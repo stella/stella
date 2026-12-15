@@ -22,7 +22,7 @@ import {
  * produce identical bytes, which is why nothing here reads the clock or
  * draws randomness.
  */
-import type { PDF, PDFPage } from "@libpdf/core";
+import type { PDF, PdfObject } from "@libpdf/core";
 import { panic, Result, TaggedError } from "better-result";
 import * as pkijs from "pkijs";
 
@@ -114,22 +114,89 @@ export type StampPlacement =
     }
   | { status: "rejected"; reason: StampPlacementRejection };
 
+type PageBox = { height: number; width: number; x: number; y: number };
+
+/** US Letter, the box pdf.js shows for a page without a usable MediaBox. */
+const LETTER_MEDIA_BOX: PageBox = { x: 0, y: 0, width: 612, height: 792 };
+
 /**
- * The page as displayed: its CropBox and its /Rotate, both read the way the
- * browser's viewer (pdf.js) reads them, since the placement fractions come
- * from that view. LibPDF (with this repository's patch) takes the nearest
- * entry up the /Parent chain (ISO 32000-1 7.7.3.4) and normalises box
- * corners; a malformed or zero-area box, or a non-numeric /Rotate, counts as
- * none rather than letting an ancestor's value show through, as in pdf.js. A CropBox is reduced to its intersection with the MediaBox
- * (ISO 32000-1 14.11.2); when the two do not overlap that intersection is
- * empty and defines no page to show, so viewers show the MediaBox instead,
- * and a stamp is placed on the MediaBox too rather than on an empty page no
- * box could fit. A /Rotate that is not a multiple of 90 counts as none.
+ * An inheritable page attribute (ISO 32000-1 7.7.3.4) as pdf.js reads it:
+ * the nearest node on the page's /Parent chain that holds the key decides,
+ * even when its value is malformed or names a missing object, so an
+ * ancestor's value never shows through a bad entry on the page.
  */
-const displayedPage = (page: PDFPage) => ({
-  box: page.getCropBox(),
-  rotation: page.rotation,
-});
+const nearestEntry = (
+  pdf: PDF,
+  page: PdfDict,
+  key: string,
+): PdfObject | undefined => {
+  const resolve = (ref: PdfRef): PdfObject | null => pdf.getObject(ref);
+  const seen = new Set<PdfDict>();
+  let node: PdfDict | undefined = page;
+  while (node !== undefined && !seen.has(node)) {
+    seen.add(node);
+    if (node.has(key)) {
+      return node.get(key, resolve);
+    }
+    node = node.getDict("Parent", resolve);
+  }
+  return undefined;
+};
+
+/**
+ * A page box as pdf.js accepts one: exactly four numbers spanning a positive
+ * area, corners in any order. Anything else counts as no box.
+ */
+const asBox = (pdf: PDF, value: PdfObject | undefined): PageBox | null => {
+  if (!(value instanceof PdfArray) || value.length !== 4) {
+    return null;
+  }
+  const [ax = Number.NaN, ay = Number.NaN, bx = Number.NaN, by = Number.NaN] =
+    value.toArray().map((entry) => {
+      const number = entry instanceof PdfRef ? pdf.getObject(entry) : entry;
+      return number instanceof PdfNumber ? number.value : Number.NaN;
+    });
+  const box = {
+    x: Math.min(ax, bx),
+    y: Math.min(ay, by),
+    width: Math.abs(bx - ax),
+    height: Math.abs(by - ay),
+  };
+  return Number.isFinite(box.width) &&
+    Number.isFinite(box.height) &&
+    box.width > 0 &&
+    box.height > 0
+    ? box
+    : null;
+};
+
+/**
+ * The page as displayed: its view box and its /Rotate, both read the way the
+ * browser's viewer (pdf.js) reads them, since the placement fractions come
+ * from that view. The view is the CropBox reduced to its intersection with
+ * the MediaBox (ISO 32000-1 14.11.2); when the two do not overlap that
+ * intersection defines no page to show, so the viewer shows the MediaBox,
+ * and a stamp is placed on the MediaBox too. A /Rotate that is not a
+ * multiple of 90 counts as none.
+ */
+const displayedPage = (pdf: PDF, page: PdfDict) => {
+  const media =
+    asBox(pdf, nearestEntry(pdf, page, "MediaBox")) ?? LETTER_MEDIA_BOX;
+  const crop = asBox(pdf, nearestEntry(pdf, page, "CropBox")) ?? media;
+  const x = Math.max(crop.x, media.x);
+  const y = Math.max(crop.y, media.y);
+  const width = Math.min(crop.x + crop.width, media.x + media.width) - x;
+  const height = Math.min(crop.y + crop.height, media.y + media.height) - y;
+  const box = width > 0 && height > 0 ? { x, y, width, height } : media;
+  const rotate = nearestEntry(pdf, page, "Rotate");
+  const degrees = rotate instanceof PdfNumber ? rotate.value : 0;
+  const normalized = degrees % 90 === 0 ? ((degrees % 360) + 360) % 360 : 0;
+  const rotation: StampRotation =
+    normalized === 90 || normalized === 180 || normalized === 270
+      ? normalized
+      : 0;
+  return { box, rotation };
+};
 
 /**
  * How many points one unit of this page's user space is (/UserUnit, PDF
@@ -211,7 +278,7 @@ export const placeStamp = ({
     return { status: "rejected", reason: "off_page" };
   }
 
-  const { box: crop, rotation } = displayedPage(page);
+  const { box: crop, rotation } = displayedPage(pdf, page.dict);
   const turned = rotation === 90 || rotation === 270;
   const displayedWidth = turned ? crop.height : crop.width;
   const displayedHeight = turned ? crop.width : crop.height;

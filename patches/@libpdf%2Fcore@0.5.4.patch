@@ -1,27 +1,8 @@
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 6e86c4afd1e326812f18ba49662e3c91faf717e1..f4063cd14f2330667ff17d6ff9341bba8801e125 100644
+index 6e86c4afd1e326812f18ba49662e3c91faf717e1..108dcf0e111fa4530fc172d8db5b13bdce394f7a 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
-@@ -2757,6 +2757,18 @@ function findInheritedPageAttribute(page, name, resolve, accept) {
- 	}
- 	return null;
- }
-+/**
-+* The nearest entry for `name` on the page or up its /Parent chain, unchecked.
-+* pdf.js reads the page boxes and /Rotate this way: a malformed entry on the
-+* page, or a reference to a missing object, is the page's value (none), and
-+* does not let an ancestor's show through.
-+*/
-+function findNearestPageAttribute(page, name, resolve) {
-+	for (const node of pageTreeAncestry(page, resolve)) {
-+		if (node.has(name)) return node.get(name, resolve) ?? null;
-+	}
-+	return null;
-+}
- function getInheritedPageResources(page, resolve) {
- 	return findInheritedPageAttribute(page, "Resources", resolve, (value) => value instanceof PdfDict ? value : null);
- }
-@@ -14591,10 +14603,66 @@ const GLYPH_TO_UNICODE = {
+@@ -14591,10 +14591,66 @@ const GLYPH_TO_UNICODE = {
  	sfthyphen: 173
  };
  /**
@@ -90,45 +71,7 @@ index 6e86c4afd1e326812f18ba49662e3c91faf717e1..f4063cd14f2330667ff17d6ff9341bba
  }
  //#endregion
  //#region src/fonts/encodings/differences.ts
-@@ -27592,8 +27660,8 @@ var PDFPage = class PDFPage {
- 	* Page rotation in degrees (0, 90, 180, or 270).
- 	*/
- 	get rotation() {
--		const rotate = findInheritedPageAttribute(this.dict, "Rotate", this.ctx.resolve.bind(this.ctx), (value) => value instanceof PdfNumber ? value : null);
--		if (rotate) {
-+		const rotate = findNearestPageAttribute(this.dict, "Rotate", this.ctx.resolve.bind(this.ctx));
-+		if (rotate instanceof PdfNumber) {
- 			const value = rotate.value % 360;
- 			if (value === 90 || value === -270) return 90;
- 			if (value === 180 || value === -180) return 180;
-@@ -29189,19 +29257,22 @@ var PDFPage = class PDFPage {
- 		return box ? intersectRect(box, this.getMediaBoxCorners()) : null;
- 	}
- 	/**
--	* Only MediaBox and CropBox are inheritable (PDF 1.7 Table 30). Malformed and
--	* zero-area boxes are ignored, as in pdf.js.
-+	* Only MediaBox and CropBox are inheritable (PDF 1.7 Table 30). As in pdf.js,
-+	* the nearest entry decides, and a malformed or zero-area one counts as no box
-+	* (the caller's fallback), never as the ancestor's: a box is exactly four
-+	* numbers with positive area.
- 	*/
- 	getBox(name) {
- 		const resolve = this.ctx.resolve.bind(this.ctx);
- 		const accept = (value) => {
-+			const array = value?.type === "ref" ? resolve(value) : value;
-+			if (array?.type !== "array" || array.length !== 4) return null;
- 			const corners = parseRect(value, resolve);
- 			if (!corners) return null;
- 			const [llx, lly, urx, ury] = corners;
- 			return urx > llx && ury > lly ? corners : null;
- 		};
--		if (name === "MediaBox" || name === "CropBox") return findInheritedPageAttribute(this.dict, name, resolve, accept);
--		const value = this.dict.get(name, resolve);
-+		const value = name === "MediaBox" || name === "CropBox" ? findNearestPageAttribute(this.dict, name, resolve) : this.dict.get(name, resolve);
- 		return value ? accept(value) : null;
- 	}
- 	/**
-@@ -35377,8 +35448,7 @@ function createEmbeddedFileStream(data, filename, options = {}) {
+@@ -35377,8 +35433,7 @@ function createEmbeddedFileStream(data, filename, options = {}) {
  	const params = new PdfDict(paramsEntries);
  	const streamEntries = [["Type", PdfName.of("EmbeddedFile")], ["Params", params]];
  	if (mimeType) {
