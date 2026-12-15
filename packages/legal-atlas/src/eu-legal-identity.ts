@@ -18,19 +18,15 @@ export type EuCelexKind =
   | { type: "consolidation"; on: string };
 
 /**
- * The kind a bare or prefixed CELEX number states, or null for anything this
- * grammar does not read, a consolidation of no calendar day included: never a
- * kind guessed from part of a number.
+ * The one reading of a bare uppercase CELEX number, for its identity and its
+ * kind alike. Null for anything this grammar does not read, a consolidation
+ * of no calendar day included: never a kind guessed from part of a number.
  */
-export const readEuCelexKind = (raw: string): EuCelexKind | null => {
-  const identifier = normalizeEuLegalIdentifier(raw);
-  if (identifier === null) {
-    return null;
-  }
-  if (CELEX_PRIMARY.test(identifier)) {
+const readCelex = (celex: string): EuCelexKind | null => {
+  if (CELEX_PRIMARY.test(celex)) {
     return { type: "act" };
   }
-  const suffixes = CELEX_SECONDARY.exec(identifier)?.groups;
+  const suffixes = CELEX_SECONDARY.exec(celex)?.groups;
   if (suffixes === undefined) {
     return null;
   }
@@ -43,6 +39,12 @@ export const readEuCelexKind = (raw: string): EuCelexKind | null => {
   }
   const on = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`;
   return isApiDate(on) ? { type: "consolidation", on } : null;
+};
+
+/** The kind the CELEX number in an identifier states, or null without one. */
+export const readEuCelexKind = (raw: string): EuCelexKind | null => {
+  const identifier = normalizeEuLegalIdentifier(raw);
+  return identifier === null ? null : readCelex(identifier);
 };
 
 /**
@@ -61,7 +63,7 @@ export const normalizeEuLegalIdentifier = (raw: string): string | null => {
     return null;
   }
   const celex = value.replace(/^CELEX:/iu, "").toUpperCase();
-  if (CELEX_SECONDARY.test(celex) || CELEX_PRIMARY.test(celex)) {
+  if (readCelex(celex) !== null) {
     return celex;
   }
   const url = Result.try(() => new URL(value)).unwrapOr(null);
@@ -82,9 +84,7 @@ export const normalizeEuLegalIdentifier = (raw: string): string | null => {
     const uri = uris.at(0);
     if (uri !== undefined && /^CELEX:/iu.test(uri)) {
       const identifier = uri.slice("CELEX:".length).toUpperCase();
-      return CELEX_SECONDARY.test(identifier) || CELEX_PRIMARY.test(identifier)
-        ? identifier
-        : null;
+      return readCelex(identifier) === null ? null : identifier;
     }
   }
   if (

@@ -114,6 +114,26 @@ test("a CELEX number states the kind of text it names, and nothing else does", (
   }
 });
 
+test("a consolidation dated on no calendar day is no identifier in any spelling", () => {
+  for (const [identifier, normalized] of [
+    ["02011L0083-20240229", "02011L0083-20240229"],
+    ["02011L0083-20230229", null],
+    ["02011L0083-20221301", null],
+    ["02011L0083-00000101", null],
+  ] as const) {
+    for (const spelling of [
+      identifier,
+      ` celex:${identifier.toLowerCase()} `,
+      `https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:${identifier}`,
+    ]) {
+      expect([spelling, normalizeEuLegalIdentifier(spelling)]).toEqual([
+        spelling,
+        normalized,
+      ]);
+    }
+  }
+});
+
 test("provision work parsing consumes normalized publisher CELEX identifiers", () => {
   const work = parseEuWorkIdentifier(" celex:32016r0679 ");
   expect(work).toMatchObject({
