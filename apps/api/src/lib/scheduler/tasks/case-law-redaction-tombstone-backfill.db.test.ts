@@ -6,7 +6,7 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
 import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
@@ -19,6 +19,7 @@ import {
   schedulerJobs,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
 import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
@@ -48,24 +49,35 @@ if (!databaseUrl || !runPostgresTests) {
     const leaseToken = `test-lease-${suffix}`;
     let sourceId = createSafeId<"caseLawSource">();
 
-    const runTask = async (task = backfillCaseLawRedactionTombstones) => {
+    /** One run, and how long after its claim it asked for the next, if it did. */
+    const runTask = async ({
+      task = backfillCaseLawRedactionTombstones,
+    } = {}): Promise<number | null> => {
       const job = await db.query.schedulerJobs.findFirst({
         where: { id: { eq: schedulerJobId } },
       });
       if (!job) {
         panic("expected scheduler job");
       }
+      const dueAt = DueSlot.of(job);
+      const continuations: Date[] = [];
       await task({
         db,
         job,
         payload: job.payload,
-        dueAt: DueSlot.of(job),
+        dueAt,
 
         runId: createSafeId<"schedulerJobRun">(),
-        scheduleContinuation: () => undefined,
+        scheduleContinuation: (nextRunAt) => {
+          continuations.push(nextRunAt);
+        },
         signal: new AbortController().signal,
         logger,
       });
+      const nextRunAt = continuations.at(-1);
+      return nextRunAt === undefined
+        ? null
+        : nextRunAt.getTime() - dueAt.claimedAtDate().getTime();
     };
 
     cleanUp(async () => {
@@ -315,15 +327,7 @@ if (!databaseUrl || !runPostgresTests) {
       ).toEqual({ enabled: false });
     });
 
-    test("a page that times out is halved, and a decision that times out alone is parked and passed", async () => {
-      // Audits before these are another test's.
-      const [start, first, held, last] = Array.from({ length: 4 }, () =>
-        createSafeId<"caseLawDecision">(),
-      ).toSorted(compareCodeUnit);
-      if (!start || !first || !held || !last) {
-        panic("expected decision ids");
-      }
-      const ids = [first, held, last];
+    const insertAudited = async (ids: readonly SafeId<"caseLawDecision">[]) => {
       await db.insert(caseLawDecisions).values(
         ids.map((id) => ({
           id,
@@ -335,20 +339,36 @@ if (!databaseUrl || !runPostgresTests) {
           sourceId,
         })),
       );
+      await db.insert(caseLawIndexJobs).values(
+        ids.map((decisionId) => ({
+          decisionId,
+          generation: "case_law_v1",
+          operation: "redact" as const,
+          status: "succeeded" as const,
+        })),
+      );
+    };
+
+    /**
+     * Three audited decisions still to repair, the job enabled to start just
+     * before them: audits further back are another test's. `between` is an id
+     * between the first two, for a decision audited later.
+     */
+    const enableOverThree = async () => {
+      const [start, first, between, held, last] = Array.from(
+        { length: 5 },
+        () => createSafeId<"caseLawDecision">(),
+      ).toSorted(compareCodeUnit);
+      if (!start || !first || !between || !held || !last) {
+        panic("expected decision ids");
+      }
       // The audit rows predate their compatibility trigger in production.
       await db.execute(sql`
         ALTER TABLE "case_law_index_jobs"
         DISABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
       `);
       try {
-        await db.insert(caseLawIndexJobs).values(
-          ids.map((decisionId) => ({
-            decisionId,
-            generation: "case_law_v1",
-            operation: "redact" as const,
-            status: "succeeded" as const,
-          })),
-        );
+        await insertAudited([first, held, last]);
       } finally {
         await db.execute(sql`
           ALTER TABLE "case_law_index_jobs"
@@ -359,70 +379,144 @@ if (!databaseUrl || !runPostgresTests) {
         .update(schedulerJobs)
         .set({ enabled: true, payload: { cursor: start } })
         .where(eq(schedulerJobs.id, schedulerJobId));
-      const readJob = async () =>
-        (await db.query.schedulerJobs.findFirst({
-          where: { id: { eq: schedulerJobId } },
-          columns: { enabled: true, payload: true },
-        })) ?? panic("expected scheduler job");
+      return { start, first, between, held, last };
+    };
 
+    const readJob = async () =>
+      (await db.query.schedulerJobs.findFirst({
+        where: { id: { eq: schedulerJobId } },
+        columns: { enabled: true, payload: true },
+      })) ?? panic("expected scheduler job");
+
+    /** Run while another transaction holds the decision's row. */
+    const whileHeld = async (
+      decisionId: SafeId<"caseLawDecision">,
+      run: () => Promise<void>,
+    ) => {
       const rowHeld = Promise.withResolvers<undefined>();
       const release = Promise.withResolvers<undefined>();
       const holder = db.transaction(async (tx) => {
         await tx
           .select({ id: caseLawDecisions.id })
           .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, held))
+          .where(eq(caseLawDecisions.id, decisionId))
           .for("update");
         rowHeld.resolve(undefined);
         await release.promise;
       });
-      const payloads: unknown[] = [];
       try {
         await rowHeld.promise;
+        await run();
+      } finally {
+        release.resolve(undefined);
+        await holder;
+      }
+    };
+
+    const redactedAmong = async (ids: readonly SafeId<"caseLawDecision">[]) =>
+      (
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(
+            and(
+              inArray(caseLawDecisions.id, ids),
+              isNotNull(caseLawDecisions.redactedAt),
+            ),
+          )
+          .orderBy(caseLawDecisions.id)
+      ).map(({ id }) => id);
+
+    test("a page that times out is halved, and a decision that times out alone is parked and passed", async () => {
+      const { start, first, between, held, last } = await enableOverThree();
+      const payloads: unknown[] = [];
+      await whileHeld(held, async () => {
         // Shorter than the page's lock timeout, so the held row times out.
         const impatient = createRedactionTombstoneBackfill({
           statementTimeoutMs: 700,
         });
         while ((await readJob()).enabled && payloads.length < 20) {
           // db-await-in-loop: each run starts from the checkpoint the last one left
-          await runTask(impatient);
-          payloads.push((await readJob()).payload);
+          await runTask({ task: impatient });
+          const { payload } = await readJob();
+          payloads.push(payload);
+          if (payloads.length === 3) {
+            // The held decision timed out in a page of two and is next, alone.
+            // An audit of a lower id now would come first in a page read anew.
+            expect(payload).toMatchObject({ cursor: first, carried: [held] });
+            // db-await-in-loop: written once, between two runs
+            await insertAudited([between]);
+          }
         }
-      } finally {
-        release.resolve(undefined);
-        await holder;
-      }
+      });
 
       const parked = [{ decisionId: held, reason: "statement-timeout" }];
-      expect(payloads).toEqual([
-        ...[20, 10, 5, 2, 1].map((pageSize) => ({
-          cursor: start,
-          pageSize,
-          parked: [],
-        })),
-        { cursor: first, pageSize: 2, parked: [] },
-        { cursor: first, pageSize: 1, parked: [] },
-        { cursor: held, pageSize: 1, parked },
-        { cursor: last, pageSize: 2, parked },
-        // The run that finds no further audit disables the job.
-        { cursor: last, pageSize: 2, parked },
-      ]);
-      const rows = await db
-        .select({
-          id: caseLawDecisions.id,
-          redactedAt: caseLawDecisions.redactedAt,
-        })
-        .from(caseLawDecisions)
-        .where(inArray(caseLawDecisions.id, ids));
-      expect(
-        new Map(rows.map(({ id, redactedAt }) => [id, redactedAt !== null])),
-      ).toEqual(
-        new Map([
-          [first, true],
-          [held, false],
-          [last, true],
-        ]),
+      expect(payloads).toEqual(
+        [
+          { cursor: start, pageSize: 1, carried: [first], parked: [] },
+          { cursor: first, pageSize: 2, carried: [], parked: [] },
+          { cursor: first, pageSize: 1, carried: [held], parked: [] },
+          { cursor: held, pageSize: 1, carried: [], parked },
+          { cursor: last, pageSize: 2, carried: [], parked },
+          // The run that finds no further audit disables the job.
+          { cursor: last, pageSize: 2, carried: [], parked },
+        ].map((payload) => ({ ...payload, lockTimeouts: 0 })),
       );
-    }, 60_000); // timeout: six runs each wait out a statement timeout
+      // The one audited in between was tombstoned by its own audit.
+      expect(await redactedAmong([first, between, held, last])).toEqual([
+        first,
+        between,
+        last,
+      ]);
+    }, 60_000); // timeout: three runs each wait out a statement timeout
+
+    test("a page turned away by a lock waits longer each time, whole, then stops the job until it is enabled again", async () => {
+      const { start, first, held, last } = await enableOverThree();
+      const runs: unknown[] = [];
+      await whileHeld(held, async () => {
+        while ((await readJob()).enabled && runs.length < 20) {
+          // db-await-in-loop: each run starts from the checkpoint the last one left
+          const backoffMs = await runTask();
+          runs.push({ backoffMs, ...(await readJob()) });
+        }
+      });
+      const turnedAway = (lockTimeouts: number) => ({
+        cursor: start,
+        pageSize: 40,
+        carried: [first, held, last],
+        parked: [],
+        lockTimeouts,
+      });
+      expect(runs).toEqual([
+        ...[2, 4, 8, 16].map((minutes, index) => ({
+          backoffMs: minutes * 60_000,
+          enabled: true,
+          payload: turnedAway(index + 1),
+        })),
+        { backoffMs: null, enabled: false, payload: turnedAway(5) },
+      ]);
+      expect(await redactedAmong([first, held, last])).toEqual([]);
+
+      await db
+        .update(schedulerJobs)
+        .set({ enabled: true })
+        .where(eq(schedulerJobs.id, schedulerJobId));
+      // Enabled again, it counts anew.
+      await whileHeld(held, async () => {
+        expect(await runTask()).toBe(2 * 60_000);
+      });
+      expect((await readJob()).payload).toEqual(turnedAway(1));
+      expect(await runTask()).toBeNull();
+      expect((await readJob()).payload).toEqual({
+        ...turnedAway(0),
+        cursor: last,
+        carried: [],
+      });
+      expect(await redactedAmong([first, held, last])).toEqual([
+        first,
+        held,
+        last,
+      ]);
+    }, 60_000); // timeout: six runs each wait out a lock timeout
   });
 }

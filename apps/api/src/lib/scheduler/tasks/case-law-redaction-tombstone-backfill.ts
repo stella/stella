@@ -33,15 +33,24 @@ import {
   lockCaseLawProjectabilitySourcesTx,
   projectCaseLawDecisionsTx,
 } from "@/api/lib/legal-search/corpus-projectability-write";
-import { isPgStatementTimeout } from "@/api/lib/pg-error";
+import { isLockWaitRefusal, isPgStatementTimeout } from "@/api/lib/pg-error";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import type { RedactionTombstoneBackfillProgress } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
-import type { SchedulerTask } from "@/api/lib/scheduler/types";
+import type {
+  SchedulerTask,
+  SchedulerTaskContext,
+} from "@/api/lib/scheduler/types";
 
 export const BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK =
   "caseLaw.backfillRedactionTombstones" as const;
 
 export const REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS = 30_000;
+
+/** Runs in a row another transaction's lock may turn away before the job stops. */
+const LOCK_TIMEOUTS_TO_STOP = 5;
+/** The wait after the first of them; each further one waits twice as long. */
+const LOCK_TIMEOUT_BACKOFF_MS = 2 * 60_000;
 
 const extendRepairedDecisions = async (
   tx: Transaction,
@@ -69,6 +78,13 @@ const progressSchema = v.object({
     ),
     REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
   ),
+  carried: v.optional(
+    v.pipe(
+      v.array(decisionIdSchema),
+      v.maxLength(REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE),
+    ),
+    [],
+  ),
   parked: v.optional(
     v.array(
       v.object({
@@ -77,6 +93,15 @@ const progressSchema = v.object({
       }),
     ),
     [],
+  ),
+  lockTimeouts: v.optional(
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(0),
+      v.maxValue(LOCK_TIMEOUTS_TO_STOP),
+    ),
+    0,
   ),
 }) satisfies v.GenericSchema<unknown, RedactionTombstoneBackfillProgress>;
 
@@ -102,13 +127,19 @@ const auditedPageTx = async (
       .limit(pageSize)
   ).flatMap(({ decisionId }) => (decisionId === null ? [] : [decisionId]));
 
+/** The decisions one run repairs, in id order, and the last of them. */
+type BackfillPage = {
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+  lastDecisionId: SafeId<"caseLawDecision">;
+};
+
 type BackfillLease = { jobId: string; leaseToken: string };
 
 /** Move the job on, under its lease. */
 const saveJobTx = async (
   tx: Pick<Transaction, "update">,
   { jobId, leaseToken }: BackfillLease,
-  changes: { enabled: false } | { payload: RedactionTombstoneBackfillProgress },
+  changes: { enabled?: false; payload: RedactionTombstoneBackfillProgress },
 ): Promise<void> => {
   // audit: skip — checkpoints a versioned one-shot repair; scheduler job runs
   // retain the operator trail.
@@ -122,33 +153,136 @@ const saveJobTx = async (
 
 /**
  * After a page ran into the statement timeout and rolled back: the next run
- * takes half of it, so one heavy decision cannot hold the graph again and
- * again. A decision that times out alone is parked and passed over.
- * Null when there was no decision to pass.
+ * takes the first half of its decisions, so one heavy decision cannot hold
+ * the graph again and again. A decision that times out alone is parked and
+ * passed over.
  */
 const shrinkPageTx = async (
   tx: Transaction,
   lease: BackfillLease,
   progress: RedactionTombstoneBackfillProgress,
+  page: BackfillPage,
 ) => {
-  if (progress.pageSize > 1) {
-    const pageSize = Math.floor(progress.pageSize / 2);
-    await saveJobTx(tx, lease, { payload: { ...progress, pageSize } });
+  if (page.decisionIds.length > 1) {
+    const pageSize = Math.floor(page.decisionIds.length / 2);
+    await saveJobTx(tx, lease, {
+      payload: {
+        ...progress,
+        pageSize,
+        carried: page.decisionIds.slice(0, pageSize),
+        lockTimeouts: 0,
+      },
+    });
     return { status: "halved" as const, pageSize };
   }
-  const decisionId = (await auditedPageTx(tx, progress)).at(0);
-  if (decisionId === undefined) {
-    return null;
-  }
+  const decisionId = page.lastDecisionId;
   const parked = { decisionId, reason: "statement-timeout" as const };
   await saveJobTx(tx, lease, {
     payload: {
       cursor: decisionId,
       pageSize: 1,
+      carried: [],
       parked: [...progress.parked, parked],
+      lockTimeouts: 0,
     },
   });
   return { status: "parked" as const, ...parked };
+};
+
+/**
+ * After a lock another transaction held turned the page away and it rolled
+ * back: the same decisions again later, each time after a longer wait. A
+ * smaller page would meet the same lock. The last run allowed stops the job,
+ * which reads pending until someone enables it, with its attempts counted
+ * anew.
+ */
+const countLockTimeoutTx = async (
+  tx: Transaction,
+  lease: BackfillLease,
+  progress: RedactionTombstoneBackfillProgress,
+  page: BackfillPage,
+) => {
+  const lockTimeouts = (progress.lockTimeouts % LOCK_TIMEOUTS_TO_STOP) + 1;
+  const payload = { ...progress, carried: page.decisionIds, lockTimeouts };
+  if (lockTimeouts === LOCK_TIMEOUTS_TO_STOP) {
+    await saveJobTx(tx, lease, { enabled: false, payload });
+    return { status: "stopped" as const, reason: "lock-timeout" as const };
+  }
+  await saveJobTx(tx, lease, { payload });
+  return {
+    status: "waiting" as const,
+    lockTimeouts,
+    backoffMs: LOCK_TIMEOUT_BACKOFF_MS * 2 ** (lockTimeouts - 1),
+  };
+};
+
+/** Record a page that rolled back, by what turned it away. */
+const saveFailedPageTx = async (
+  tx: Transaction,
+  {
+    error,
+    lease,
+    progress,
+    page,
+  }: {
+    error: unknown;
+    lease: BackfillLease;
+    progress: RedactionTombstoneBackfillProgress;
+    page: BackfillPage;
+  },
+) => {
+  if (isLockWaitRefusal(error)) {
+    return await countLockTimeoutTx(tx, lease, progress, page);
+  }
+  if (isPgStatementTimeout(error)) {
+    return await shrinkPageTx(tx, lease, progress, page);
+  }
+  return abortTransaction(error);
+};
+
+type TaskLogger = SchedulerTaskContext["logger"];
+
+const logBackfilled = (
+  logger: TaskLogger,
+  { status, repaired }: { status: "complete" | "progress"; repaired: number },
+) => {
+  logger.info("scheduler.case_law_redaction_tombstones_backfilled", {
+    "caseLawRedactionTombstones.repaired": repaired,
+    "caseLawRedactionTombstones.status": status,
+  });
+};
+
+const logFailedPage = (
+  logger: TaskLogger,
+  outcome: Awaited<ReturnType<typeof saveFailedPageTx>>,
+) => {
+  switch (outcome.status) {
+    case "halved":
+      logger.warn("scheduler.case_law_redaction_tombstones_page_halved", {
+        "caseLawRedactionTombstones.pageSize": outcome.pageSize,
+      });
+      break;
+    case "parked":
+      logger.error("scheduler.case_law_redaction_tombstone_parked", {
+        "caseLawRedactionTombstones.decisionId": outcome.decisionId,
+        "caseLawRedactionTombstones.reason": outcome.reason,
+      });
+      break;
+    case "waiting":
+      logger.warn("scheduler.case_law_redaction_tombstones_lock_timeout", {
+        "caseLawRedactionTombstones.lockTimeouts": outcome.lockTimeouts,
+        "caseLawRedactionTombstones.backoffMs": outcome.backoffMs,
+      });
+      break;
+    case "stopped":
+      logger.error("scheduler.case_law_redaction_tombstones_stopped", {
+        "caseLawRedactionTombstones.reason": outcome.reason,
+      });
+      break;
+    default:
+      outcome satisfies never;
+      panic("Unhandled redaction tombstone backfill outcome");
+  }
 };
 
 /**
@@ -158,7 +292,7 @@ const shrinkPageTx = async (
  */
 export const createRedactionTombstoneBackfill =
   ({ statementTimeoutMs }: { statementTimeoutMs: number }): SchedulerTask =>
-  async ({ db, job, logger, signal }) => {
+  async ({ db, dueAt, job, logger, scheduleContinuation, signal }) => {
     signal.throwIfAborted();
     const progress = v.parse(progressSchema, job.payload ?? {});
     const lease = {
@@ -173,20 +307,40 @@ export const createRedactionTombstoneBackfill =
     const runner = async <T>(
       run: (tx: Transaction) => Promise<T>,
     ): Promise<T> => await withAggregateTransaction(db, run);
-    // A tombstoned decision answers no citation, so the page is graph work.
-    const repairPageTx = async (
-      tx: ExclusiveCitationGraphTransaction<Transaction>,
-    ) => {
+    const boundTx = async (tx: Transaction) =>
       await setSharedTransactionTimeouts(tx, {
         statementTimeoutMs,
         lockTimeoutMs: 1000,
       });
-      const decisionIds = await auditedPageTx(tx, progress);
-      const lastDecisionId = decisionIds.at(-1);
-      if (!lastDecisionId) {
-        await saveJobTx(tx, lease, { enabled: false });
-        return { status: "complete" as const, repaired: 0 };
-      }
+    // The page is fixed before the repair, so a repair that fails still knows
+    // which decisions it took. An audit written later tombstones its decision
+    // itself, in its insert trigger.
+    const decisionIds =
+      progress.carried.length > 0
+        ? progress.carried.map(brandPersistedCaseLawDecisionId)
+        : await runner(async (tx) => {
+            await boundTx(tx);
+            return await auditedPageTx(tx, progress);
+          });
+    const lastDecisionId = decisionIds.at(-1);
+    if (lastDecisionId === undefined) {
+      await runner(
+        async (tx) =>
+          await saveJobTx(tx, lease, {
+            enabled: false,
+            payload: { ...progress, lockTimeouts: 0 },
+          }),
+      );
+      logBackfilled(logger, { status: "complete", repaired: 0 });
+      return;
+    }
+    const page = { decisionIds, lastDecisionId };
+
+    // A tombstoned decision answers no citation, so the page is graph work.
+    const repairPageTx = async (
+      tx: ExclusiveCitationGraphTransaction<Transaction>,
+    ) => {
+      await boundTx(tx);
 
       // The sources first, then the rows: the desired writers' lock order, so
       // the tombstone below projects each decision in this transaction.
@@ -318,6 +472,8 @@ export const createRedactionTombstoneBackfill =
             progress.pageSize * 2,
             REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
           ),
+          carried: [],
+          lockTimeouts: 0,
         },
       });
       return { status: "progress" as const, repaired: repaired.length };
@@ -328,38 +484,24 @@ export const createRedactionTombstoneBackfill =
         await queueCitationGraphTransaction(runner, repairPageTx),
       catch: (cause: unknown) => cause,
     });
-    const afterFailure = async (error: unknown) =>
-      (isPgStatementTimeout(error)
-        ? await runner(async (tx) => await shrinkPageTx(tx, lease, progress))
-        : null) ?? abortTransaction(error);
-    const outcome = ran.isErr() ? await afterFailure(ran.error) : ran.value;
-
-    // Null: the graph stayed held past the wait; the next run takes this page.
-    switch (outcome?.status) {
-      case undefined:
-        break;
-      case "halved":
-        logger.warn("scheduler.case_law_redaction_tombstones_page_halved", {
-          "caseLawRedactionTombstones.pageSize": outcome.pageSize,
-        });
-        break;
-      case "parked":
-        logger.error("scheduler.case_law_redaction_tombstone_parked", {
-          "caseLawRedactionTombstones.decisionId": outcome.decisionId,
-          "caseLawRedactionTombstones.reason": outcome.reason,
-        });
-        break;
-      case "complete":
-      case "progress":
-        logger.info("scheduler.case_law_redaction_tombstones_backfilled", {
-          "caseLawRedactionTombstones.repaired": outcome.repaired,
-          "caseLawRedactionTombstones.status": outcome.status,
-        });
-        break;
-      default:
-        outcome satisfies never;
-        panic("Unhandled redaction tombstone backfill outcome");
+    if (ran.isOk()) {
+      // Null: the graph stayed held past the wait; the next run takes this
+      // page.
+      if (ran.value !== null) {
+        logBackfilled(logger, ran.value);
+      }
+      return;
     }
+    const stopped = await runner(
+      async (tx) =>
+        await saveFailedPageTx(tx, { error: ran.error, lease, progress, page }),
+    );
+    if (stopped.status === "waiting") {
+      scheduleContinuation(
+        new Date(dueAt.claimedAtDate().getTime() + stopped.backoffMs),
+      );
+    }
+    logFailedPage(logger, stopped);
   };
 
 export const backfillCaseLawRedactionTombstones =

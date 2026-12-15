@@ -134,25 +134,35 @@ test("validates only once the tombstone backfill reaches its fixed point, and re
         WHERE id = $1`,
       [decisionId],
     );
-    // A decision the backfill parked may still hold its payload: pending.
-    const setParked = async (parked: readonly unknown[]) => {
+    // A disabled job that parked a decision or stopped on locks left rows
+    // that may still hold their payload: pending, with what it stopped on.
+    const stopWith = async (progress: Record<string, unknown>) => {
       await client.query(
-        `UPDATE scheduler_jobs
-            SET payload = jsonb_build_object('cursor', NULL, 'parked', $2::text::jsonb)
-          WHERE id = $1`,
-        [REDACTION_TOMBSTONE_BACKFILL_JOB_ID, JSON.stringify(parked)],
+        "UPDATE scheduler_jobs SET payload = $2::text::jsonb WHERE id = $1",
+        [REDACTION_TOMBSTONE_BACKFILL_JOB_ID, JSON.stringify(progress)],
       );
     };
-    await setParked([{ decisionId, reason: "statement-timeout" }]);
-    expect(await repair.readCompletion(connection)).toMatchObject({
-      type: "pending",
-      reason: expect.stringContaining("waits for"),
-    });
-    expect(await repair.repair(connection, tables)).toEqual({
-      type: "complete",
-    });
-    expect(await readValidated(client)).toBe(false);
-    await setParked([]);
+    const parked = [{ decisionId, reason: "statement-timeout" }];
+    for (const { progress, reason } of [
+      { progress: { cursor: null, parked }, reason: "(statement-timeout)" },
+      {
+        progress: { cursor: decisionId, parked: [], lockTimeouts: 5 },
+        reason: "(lock-timeout)",
+      },
+    ]) {
+      // db-await-in-loop: each state replaces the one before on the same job
+      await stopWith(progress);
+      expect(await repair.readCompletion(connection)).toMatchObject({
+        type: "pending",
+        cursor: progress.cursor,
+        reason: expect.stringContaining(reason),
+      });
+      expect(await repair.repair(connection, tables)).toEqual({
+        type: "complete",
+      });
+      expect(await readValidated(client)).toBe(false);
+    }
+    await stopWith({ cursor: decisionId, parked: [], lockTimeouts: 0 });
 
     expect(await repair.repair(connection, tables)).toEqual({
       type: "complete",

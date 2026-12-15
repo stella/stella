@@ -3561,7 +3561,8 @@ export const lockCaseLawDecisionRows = async ({
  * Unpublishing a decision takes its neighbours' citation-stats stripes in a
  * trigger, and deciding their citations again then locks the neighbours'
  * rows. `withDecisionCitationStatsLocks` takes rows before stripes, so the
- * rows come first here too.
+ * rows come first here too. It locks them `FOR NO KEY UPDATE`, as the
+ * neighbours are here: a row that references one can still be inserted.
  */
 export const lockCaseLawDecisionRowsForRemoval = async ({
   tx,
@@ -3586,6 +3587,7 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
         JOIN case_law_decisions decision ON decision.id = removed.id
         JOIN case_law_decisions version
           ON version.language_group_key = decision.language_group_key
+         AND version.language_group_key IS NOT NULL
     ),
     cited AS MATERIALIZED (
       SELECT DISTINCT outgoing.cited_decision_id AS id
@@ -3601,6 +3603,7 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
         FROM versions
         JOIN case_law_citations incoming
           ON incoming.cited_decision_id = versions.id
+         AND incoming.cited_decision_id IS NOT NULL
       UNION
       SELECT id FROM cited
       UNION
@@ -3609,13 +3612,28 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
         JOIN case_law_decisions decision ON decision.id = cited.id
         JOIN case_law_decisions version
           ON version.language_group_key = decision.language_group_key
+         AND version.language_group_key IS NOT NULL
+    ),
+    ordered AS MATERIALIZED (
+      SELECT touched.id,
+             touched.id IN (SELECT removed.id FROM removed) AS is_removed
+        FROM touched
+       ORDER BY touched.id
     )
-    -- As an array, the set is read through the primary key whatever size the
-    -- planner guesses for it.
-    SELECT id FROM case_law_decisions
-    WHERE id = ANY (ARRAY(SELECT touched.id FROM touched))
-    ORDER BY id
-    FOR UPDATE
+    -- One row at a time in id order, each in its own mode: locking the
+    -- removed ones again in the stronger mode would wait with the rest held.
+    SELECT removed_row.id AS removed_id, neighbour_row.id AS neighbour_id
+      FROM ordered
+      LEFT JOIN LATERAL (
+        SELECT decision.id FROM case_law_decisions decision
+         WHERE decision.id = ordered.id AND ordered.is_removed
+           FOR UPDATE
+      ) removed_row ON true
+      LEFT JOIN LATERAL (
+        SELECT decision.id FROM case_law_decisions decision
+         WHERE decision.id = ordered.id AND NOT ordered.is_removed
+           FOR NO KEY UPDATE
+      ) neighbour_row ON true
   `);
   caseLawSourceLockState(tx).decisionRowsHeld = true;
 };

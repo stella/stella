@@ -31,11 +31,32 @@ type ParkedRedactionTombstone = {
 export type RedactionTombstoneBackfillProgress = {
   cursor: string | null;
   pageSize: number;
+  /**
+   * The decisions the next page takes instead of reading the audits, when
+   * the last page rolled back: the same ones, or the first half of them. An
+   * audit written since can then not stand in for one that ran out of time.
+   */
+  carried: readonly string[];
   parked: readonly ParkedRedactionTombstone[];
+  /**
+   * Runs in a row another transaction's lock turned away. The last one
+   * allowed disables the job, which then continues from its cursor once
+   * enabled again.
+   */
+  lockTimeouts: number;
 };
 
+/** Why a backfill is pending: still at work, or stopped short and on what. */
+type RedactionTombstoneBackfillPendingReason =
+  "running" | "lock-timeout" | ParkedRedactionTombstone["reason"];
+
 export type RedactionTombstoneBackfillCompletion =
-  { type: "complete" } | { type: "pending"; cursor: string | null };
+  | { type: "complete" }
+  | {
+      type: "pending";
+      cursor: string | null;
+      reason: RedactionTombstoneBackfillPendingReason;
+    };
 
 type Query = {
   query: (
@@ -44,12 +65,27 @@ type Query = {
   ) => Promise<readonly unknown[]>;
 };
 
+const pendingReasonOf = (
+  value: unknown,
+): RedactionTombstoneBackfillPendingReason | null => {
+  switch (value) {
+    case null:
+    case "running":
+    case "lock-timeout":
+    case "statement-timeout":
+      return value;
+    default:
+      return panic("Redaction tombstone backfill job has an invalid shape");
+  }
+};
+
 /**
  * Where the backfill stands. It is a one-shot job that disables itself, under
  * its lease, once a page past its cursor finds no further redaction audit, so
- * a disabled job is the fixed point, unless it parked a decision, which may
- * still hold its payload. A database with no redaction audit has nothing to
- * backfill, whether or not the job was created yet.
+ * a disabled job is the fixed point, unless it stopped on locks before that
+ * or parked a decision, which may still hold its payload. A database with no
+ * redaction audit has nothing to backfill, whether or not the job was created
+ * yet.
  */
 export const readRedactionTombstoneBackfillCompletion = async (
   connection: Query,
@@ -57,7 +93,13 @@ export const readRedactionTombstoneBackfillCompletion = async (
   const job = (
     await connection.query(
       `SELECT enabled, payload->>'cursor' AS cursor,
-              coalesce(payload->'parked', '[]'::jsonb) <> '[]'::jsonb AS has_parked
+              CASE
+                WHEN enabled THEN 'running'
+                WHEN coalesce(payload->'lockTimeouts', '0'::jsonb) <> '0'::jsonb
+                  THEN 'lock-timeout'
+                WHEN coalesce(payload->'parked', '[]'::jsonb) <> '[]'::jsonb
+                  THEN 'statement-timeout'
+              END AS reason
          FROM public.scheduler_jobs
         WHERE id = $1`,
       [REDACTION_TOMBSTONE_BACKFILL_JOB_ID],
@@ -66,13 +108,13 @@ export const readRedactionTombstoneBackfillCompletion = async (
   if (
     job !== undefined &&
     (!isRecord(job) ||
-      typeof job["enabled"] !== "boolean" ||
-      typeof job["has_parked"] !== "boolean" ||
       !(job["cursor"] === null || typeof job["cursor"] === "string"))
   ) {
     return panic("Redaction tombstone backfill job has an invalid shape");
   }
-  if (job?.["enabled"] === false && job["has_parked"] === false) {
+  // A job not created yet has its whole range ahead of it.
+  const reason = job === undefined ? "running" : pendingReasonOf(job["reason"]);
+  if (reason === null) {
     return { type: "complete" };
   }
   const audits = await connection.query(
@@ -87,5 +129,6 @@ export const readRedactionTombstoneBackfillCompletion = async (
   return {
     type: "pending",
     cursor: typeof cursor === "string" ? cursor : null,
+    reason,
   };
 };
