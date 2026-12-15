@@ -94,21 +94,10 @@ export const importInfoSoudAgendaItems = async ({
   workspaceId,
   signals,
 }: ImportInfoSoudAgendaItemsOptions): Promise<ImportInfoSoudAgendaItemsResult> => {
-  // Previously a bare `pg_advisory_xact_lock(hashtext(workspaceId))` —
-  // a domain accidentally shared with unrelated property-write
-  // (`lockWorkspacePropertyWrites`) and time-entry advisory locks,
-  // and NOT shared with the entity-count check every other
-  // entity-creating path serializes on. That meant a concurrent
-  // infosoud import and, say, an upload could each read a passing
-  // count and both insert, overshooting `LIMITS.entitiesCount`.
-  // Locking the workspace row instead puts this on the same lock
-  // manager and canonical order as every other entity-creating path
-  // (see `lockWorkspaceForEntityCreate`), which closes that race and
-  // rechecks active status under the lock after the InfoSoud request. This
-  // insert never touches `document_counters` (agenda items are
-  // `task`-kind entities, which don't get a doc stamp) or a parent
-  // entity, so the workspace-row lock is the only one this path
-  // needs.
+  // The matter row serializes this import with every other path that counts
+  // and inserts entities, and rechecks the status after the InfoSoud request.
+  // Agenda items are `task` entities without a document stamp or a parent, so
+  // no further lock is needed.
   const workspaceStatus = await lockWorkspaceForEntityCreate(tx, workspaceId);
   if (workspaceStatus !== "active") {
     return {

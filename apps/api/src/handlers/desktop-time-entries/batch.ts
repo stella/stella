@@ -43,7 +43,10 @@ import {
 } from "@/api/lib/billing/time-entry-insert";
 import type { SafeId } from "@/api/lib/branded-types";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import {
+  lockWorkspaceLifecycles,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { hasMemberPermission } from "@/api/lib/permission-authorization";
 
@@ -383,9 +386,9 @@ export const createDesktopTimeEntryBatchEndpoint = (
           if (preparedBatch.isErr()) {
             return abortTransaction(preparedBatch.error);
           }
-          // Sort matter locks to preserve lock order across concurrent batches.
+          await lockWorkspaceLifecycles(tx, workspaceIds);
           for (const workspaceId of workspaceIds) {
-            // db-await-in-loop: ordered lock acquisition over the sorted matters; at most DESKTOP_ACTIVITY_REVIEW_LIMIT
+            // db-await-in-loop: one count per matter whose key is already held; at most DESKTOP_ACTIVITY_REVIEW_LIMIT
             const capacity = await lockTimeEntryCapacity({
               tx,
               workspaceId,
