@@ -1,14 +1,19 @@
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 
 import { EU_ECLI_COURT_REGISTRY } from "@stll/api-contract/case-law-courts";
 import { DECISION_REVIEW_KINDS } from "@stll/api-contract/case-law-reviews";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   appealReviewLinks,
+  DASH,
+  marksOwnDocket,
   procedureRoles,
   remedyKindOf,
   reviewKindOf,
   settlesAppealStatus,
+  storedDocketKeyOf,
 } from "./review-kind";
 
 const COURT_OF_JUSTICE = EU_ECLI_COURT_REGISTRY.C.name;
@@ -119,4 +124,37 @@ test("a ruling with both appeal and remedy links is a broken owner rule", () => 
   expect(() =>
     appealReviewLinks([{ kind: "appeal" }, { kind: "revision" }]),
   ).toThrow("A ruling has both appeal and remedy links");
+});
+
+test("generated: a zero-padded docket keys and marks as its unpadded form, and never as another number", () => {
+  const costs = new RegExp(String.raw`\s+P${DASH}DEP`, "u");
+  assertProperty(
+    "generated: a zero-padded docket keys and marks as its unpadded form, and never as another number",
+    fc.property(
+      fc.constantFrom("C", "T"),
+      fc.integer({ min: 0, max: 9999 }),
+      fc.integer({ min: 0, max: 9999 }),
+      fc.integer({ min: 1, max: 3 }),
+      fc.integer({ min: 0, max: 99 }),
+      fc.constantFrom("-", "‑", "–", "−", "‐"),
+      fc.constantFrom("", " P", " P-DEP", " RX"),
+      (court, number, other, zeros, year, dash, suffix) => {
+        const yy = String(year).padStart(2, "0");
+        // The oracle: the docket as the CELEX number gives it, unpadded.
+        const plain = `${court}-${String(number)}/${yy}`;
+        const padded = `${court}${dash}${"0".repeat(zeros)}${String(number)}/${yy}`;
+        expect(storedDocketKeyOf(`${padded}${suffix}`)).toBe(
+          storedDocketKeyOf(`${plain}${suffix}`),
+        );
+        if (court !== "C") {
+          return;
+        }
+        const label = `${padded} P-DEP`;
+        expect(marksOwnDocket(label, plain, costs)).toBe(true);
+        expect(marksOwnDocket(label, `C-${String(other)}/${yy}`, costs)).toBe(
+          other === number,
+        );
+      },
+    ),
+  );
 });

@@ -6,7 +6,7 @@ import type { DecisionReviewKind } from "@stll/api-contract/case-law-reviews";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { decisionCitationKeyOf } from "./citation-extractor";
-import { celexToCaseNumber } from "./eu-case-number";
+import { celexToCaseNumber, unpaddedDocket } from "./eu-case-number";
 
 /**
  * The one owner of what a review link is. A link's kind is never stored:
@@ -24,11 +24,12 @@ export const DASH = `[${DASHES}]`;
 
 /**
  * An EU docket's key, from the one owner every `citation_key` writer uses,
- * or null for a text that names no docket.
+ * or null for a text that names no docket. A label that pads the case number
+ * keys as the docket the CELEX number gives.
  */
 const docketKeyOf = (docket: string) =>
   decisionCitationKeyOf({
-    caseNumber: docket,
+    caseNumber: unpaddedDocket(docket),
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     country: "EU",
   });
