@@ -1989,25 +1989,31 @@ impl ActivityManager {
         }
       }
     }
-    let mut changed = Vec::new();
     for (date, segments) in &mut self.days {
       let before = segments.len();
       segments.retain(|segment| !exclusion.matches_identifier(&segment.app_identifier));
       if segments.len() != before {
         self.dirty.insert(*date);
-        changed.push(*date);
       }
     }
     self.flush(Utc::now())?;
     // A skipped row of work no matter claimed is named by the document
     // path or window title it was recorded under: once that app's time is
-    // gone, so is the name.
-    for date in changed {
+    // gone, so is the name. Every day is checked, not only the days changed
+    // now, so a deletion retried after a partial failure still forgets them.
+    let mut dates: Vec<NaiveDate> = self.days.keys().copied().collect();
+    dates.extend(self.skipped.keys().copied());
+    dates.sort_unstable();
+    dates.dedup();
+    let open = self.open.as_ref().map(|open| open.segment.clone());
+    for date in dates {
       let ids = self.skipped_for_day(date)?;
-      let segments = self.days.get(&date).map_or(&[][..], Vec::as_slice);
+      let mut segments = self.days.get(&date).cloned().unwrap_or_default();
+      // The stretch being recorded is not in the day yet.
+      segments.extend(open.clone());
       let kept: Vec<String> = ids
         .iter()
-        .filter(|id| skipped_row_still_recorded(id, segments))
+        .filter(|id| skipped_row_still_recorded(id, &segments))
         .cloned()
         .collect();
       if kept.len() == ids.len() {
@@ -8873,18 +8879,25 @@ mod tests {
       // Still recorded, or naming no recorded detail: kept.
       "unmatched:window:mail:mail title@300000",
       "matter:lease",
+      // Named by the stretch still being recorded, not yet in the day.
+      "unmatched:app:notes@600000",
     ];
     let mut manager = recording_manager();
     manager.persistence = ActivityPersistence::Encrypted(store.clone());
     for id in skipped {
       manager.set_skipped(day, id.into(), true).unwrap();
     }
+    manager.observe(at(10), active("notes"));
     manager
       .exclude_app("word", "Word", ActivityHistoryDisposition::Delete)
       .unwrap();
     assert_eq!(
       store.load_skipped(day).unwrap(),
-      ["matter:lease", "unmatched:window:mail:mail title@300000"]
+      [
+        "matter:lease",
+        "unmatched:app:notes@600000",
+        "unmatched:window:mail:mail title@300000"
+      ]
     );
     ActivityStore::remove(&root).unwrap();
   }

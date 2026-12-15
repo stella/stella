@@ -2777,8 +2777,11 @@ function useSkippedRows({
     new Map(),
   );
   const [failed, setFailed] = useState<string | null>(null);
-  /** Each row's latest change, so an older failure takes nothing back. */
+  /** Each row's latest change, so an older answer neither takes anything
+   * back nor speaks. */
   const attempts = useRef(new Map<string, number>());
+  /** What the day file last confirmed for each row this window changed. */
+  const confirmed = useRef(new Map<string, boolean>());
   const leftOut = new Set(skipped);
   for (const [id, isSkipped] of changes) {
     if (isSkipped) {
@@ -2796,17 +2799,28 @@ function useSkippedRows({
         invoke("activity_set_skipped", { date, id, skipped: isSkipped }),
       );
       if (Result.isOk(kept)) {
+        confirmed.current.set(id, isSkipped);
+      }
+      if (attempts.current.get(id) !== attempt) {
+        return;
+      }
+      if (Result.isOk(kept)) {
         setFailed(null);
         return;
       }
       setFailed(t("skipFailed"));
-      if (attempts.current.get(id) === attempt) {
-        setChanges((current) => {
-          const next = new Map(current);
+      // Back to what the day file holds: its last confirmed answer, else
+      // the day's snapshot.
+      const held = confirmed.current.get(id);
+      setChanges((current) => {
+        const next = new Map(current);
+        if (held === undefined) {
           next.delete(id);
-          return next;
-        });
-      }
+        } else {
+          next.set(id, held);
+        }
+        return next;
+      });
     };
     void keep();
   };

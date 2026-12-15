@@ -194,7 +194,7 @@ const RECORDS: [Record; 9] = [
       ),
       field(
         "skipped",
-        "The review rows the member skipped, by their row ids: a matter's id, or the piece of work no matter claimed, named by its app, window title or document path and start. Deleting an app's history forgets the rows named after it.",
+        "The review rows the member skipped, by their row ids: a matter's id, or the piece of work no matter claimed, named by its app, window title, document path or site and start. Deleting an app's history forgets the rows named after it.",
         Leaves::Never,
       ),
       field(
