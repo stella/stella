@@ -20,18 +20,22 @@ import {
   MAINTAIN_DATA_EXPORTS_TASK,
 } from "@/api/lib/scheduler/tasks/data-export-maintenance";
 import { SWEEP_REQUEST_RECEIPTS_TASK } from "@/api/lib/scheduler/tasks/request-receipt-retention";
-import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import {
+  type GatedTestDb,
+  withGatedTestClients,
+} from "@/api/tests/gated-test-database";
 import { flowReviewGateFixture } from "@/api/tests/helpers/flow-review-gate";
 
 import { seedDataExportScenario } from "./data-export-seed";
-import { withQueryPerfFixture } from "./fixture";
+import { createQueryPerfDeadline } from "./deadline";
+import { dropRetainedQueryPerfFixture, withQueryPerfFixture } from "./fixture";
 import {
   explainOwnerStatementWork,
   metricsFromPlan,
   scaleViolations,
   scheduledJobBudgetProblems,
 } from "./measurement";
-import { type SettledLayout, settleMeasuredLayout } from "./replay-state";
+import { migratedTemplateOf, queryPerfDatabaseName } from "./profiles";
 import { withQueryPerfRollback } from "./rollback";
 import { measureScheduledJobRun } from "./scheduled-run";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
@@ -40,14 +44,9 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
 describe.skipIf(!enabled)("scheduled receipt measurement (postgres)", () => {
   test("measures the task's committed retention once and retains a live receipt", async () => {
-    // A disposable clone: the measurement rewrites the tables the run wrote.
-    await withQueryPerfFixture({
-      databaseUrl:
-        process.env["STELLA_POSTGRES_TEST_TEMPLATE_URL"] ??
-        process.env["DATABASE_URL"] ??
-        panic("Missing PostgreSQL test URL"),
-      profileId: "corpus",
-      run: async (_database, _deadline, openClient) => {
+    await withGatedTestClients(
+      process.env["DATABASE_URL"] ?? panic("Missing PostgreSQL test URL"),
+      async ({ openClient }) => {
         const { db } = openClient();
         const fixture = await flowReviewGateFixture(db, {
           intermediate: false,
@@ -107,8 +106,8 @@ describe.skipIf(!enabled)("scheduled receipt measurement (postgres)", () => {
           await fixture.cleanup();
         }
       },
-    });
-  }, 180_000); // timeout: the clone and the measurement run inside the fixture's own 150-second deadline.
+    );
+  });
 });
 
 // Each case registers through its own test() call under a literal title: the
@@ -399,92 +398,42 @@ describe.skipIf(!enabled)("scheduled export measurement (postgres)", () => {
   }
 });
 
-describe.skipIf(!enabled)("measured layout (postgres)", () => {
-  const withLayoutFixture = async (run: (db: GatedTestDb) => Promise<void>) => {
+describe.skipIf(!enabled)("scheduled job clones (postgres)", () => {
+  test("a job measured in a fresh clone of its template reads and writes the same pages every time", async () => {
+    const databaseUrl =
+      process.env["STELLA_POSTGRES_TEST_TEMPLATE_URL"] ??
+      process.env["DATABASE_URL"] ??
+      panic("Missing PostgreSQL test URL");
+    const seeded = `${queryPerfDatabaseName("scheduled_job", migratedTemplateOf(databaseUrl))}_pair`;
+    const deadline = createQueryPerfDeadline({
+      profileId: "scheduled_job",
+      timeoutMs: 240_000,
+    });
+    // Each job updates its own table in place, joined to the other's.
+    const jobs = {
+      a: sql`UPDATE clone_job_a SET v = clone_job_a.v + 1
+        FROM clone_job_b WHERE clone_job_b.id = clone_job_a.id AND clone_job_a.id <= 3000`,
+      b: sql`UPDATE clone_job_b SET v = clone_job_b.v + 1
+        FROM clone_job_a WHERE clone_job_a.id = clone_job_b.id AND clone_job_b.id <= 3000`,
+    };
+    // Measured, rolled back, then run for real, as an in-place job is.
+    const measureJob = async (db: GatedTestDb, job: keyof typeof jobs) => {
+      const { plan } = await withQueryPerfRollback(
+        db,
+        async (tx) =>
+          await explainOwnerStatementWork(tx, jobs[job], `UPDATE ${job}`),
+      );
+      await db.execute(jobs[job]);
+      return metricsFromPlan(plan).sharedBlocks;
+    };
+    // The jobs' template, seeded once.
     await withQueryPerfFixture({
-      databaseUrl:
-        process.env["STELLA_POSTGRES_TEST_TEMPLATE_URL"] ??
-        process.env["DATABASE_URL"] ??
-        panic("Missing PostgreSQL test URL"),
-      profileId: "corpus",
-      run: async (_database, _deadline, openClient) => {
-        const { db } = openClient({
-          max: 1,
-          connection: QUERY_PERF_CONNECTION_SETTINGS,
-        });
-        await run(db);
-      },
-    });
-  };
-  const settledNames = (settled: SettledLayout) =>
-    settled.tables.map(({ name }) => name).toSorted();
-  const tableState = async (db: GatedTestDb, table: string) => {
-    await db.execute(sql`SELECT pg_catalog.pg_stat_force_next_flush()`);
-    return executedRows(
-      await db.execute(sql`SELECT pg_relation_size(relid)::int AS bytes,
-          n_dead_tup::int AS dead
-        FROM pg_catalog.pg_stat_user_tables WHERE relname = ${table}`),
-    );
-  };
-
-  test("a write inside a rolled-back savepoint is settled from the dead tuples it left", async () => {
-    await withLayoutFixture(async (db) => {
-      await db.execute(
-        sql`CREATE TABLE layout_savepoint (id integer PRIMARY KEY, label text NOT NULL) WITH (autovacuum_enabled = false)`,
-      );
-      await db.execute(
-        sql`INSERT INTO layout_savepoint SELECT n, 'row ' || n FROM generate_series(1, 2000) n`,
-      );
-      expect(settledNames(await settleMeasuredLayout(db))).toContain(
-        "layout_savepoint",
-      );
-      const settledState = await tableState(db, "layout_savepoint");
-      class SavepointRollbackError extends Error {
-        override readonly name = "SavepointRollbackError";
-      }
-      await db.transaction(async (tx) => {
-        await tx
-          .transaction(async (child) => {
-            await child.execute(
-              sql`INSERT INTO layout_savepoint SELECT n, 'row ' || n FROM generate_series(2001, 4000) n`,
-            );
-            throw new SavepointRollbackError();
-          })
-          .then(
-            () => panic("The savepoint committed"),
-            (error: unknown) => {
-              if (!(error instanceof SavepointRollbackError)) {
-                throw error;
-              }
-            },
-          );
-      });
-      const written = await tableState(db, "layout_savepoint");
-      expect(written).not.toEqual(settledState);
-      // No transaction reports it: the dead tuples alone name the table.
-      expect(settledNames(await settleMeasuredLayout(db))).toEqual([
-        "layout_savepoint",
-      ]);
-      expect(await tableState(db, "layout_savepoint")).toEqual(settledState);
-      expect(settledNames(await settleMeasuredLayout(db))).toEqual([]);
-    });
-  }, 180_000); // timeout: the clone and its settles run inside the fixture's own 150-second deadline.
-
-  test("jobs measured in either order read and write the same pages", async () => {
-    await withLayoutFixture(async (db) => {
-      // Each job updates its own table in place, joined to the other's.
-      const jobs = {
-        a: sql`UPDATE layout_job_a SET v = layout_job_a.v + 1
-          FROM layout_job_b WHERE layout_job_b.id = layout_job_a.id AND layout_job_a.id <= 3000`,
-        b: sql`UPDATE layout_job_b SET v = layout_job_b.v + 1
-          FROM layout_job_a WHERE layout_job_a.id = layout_job_b.id AND layout_job_b.id <= 3000`,
-      };
-      const measureInOrder = async (
-        order: readonly (keyof typeof jobs)[],
-        settle: boolean,
-      ) => {
-        await db.execute(sql`DROP TABLE IF EXISTS layout_job_a, layout_job_b`);
-        for (const table of ["layout_job_a", "layout_job_b"]) {
+      databaseUrl,
+      profileId: "scheduled_job",
+      deadline,
+      retainAs: seeded,
+      run: async (db) => {
+        for (const table of ["clone_job_a", "clone_job_b"]) {
           // db-await-in-loop: one table per statement.
           await db.execute(
             sql`CREATE TABLE ${sql.identifier(table)} (id integer PRIMARY KEY, v integer NOT NULL) WITH (autovacuum_enabled = false)`,
@@ -496,32 +445,36 @@ describe.skipIf(!enabled)("measured layout (postgres)", () => {
           // db-await-in-loop: current statistics for the planner.
           await db.execute(sql`ANALYZE ${sql.identifier(table)}`);
         }
-        const pages = new Map<keyof typeof jobs, number>();
-        for (const job of order) {
-          if (settle) {
-            // db-await-in-loop: each job starts from the layout its live rows decide.
-            await settleMeasuredLayout(db);
-          }
-          // db-await-in-loop: measured, rolled back, then run for real, as an in-place job is.
-          const { plan } = await withQueryPerfRollback(
-            db,
-            async (tx) =>
-              await explainOwnerStatementWork(tx, jobs[job], `UPDATE ${job}`),
-          );
-          pages.set(job, metricsFromPlan(plan).sharedBlocks);
-          // db-await-in-loop: the job's committed work is the next job's history.
-          await db.execute(jobs[job]);
-        }
-        await db.execute(sql`DROP TABLE layout_job_a, layout_job_b`);
-        return pages;
-      };
-      const forward = await measureInOrder(["a", "b"], true);
-      const backward = await measureInOrder(["b", "a"], true);
-      expect(backward).toEqual(forward);
-      // Without settling, the job that runs second reads the first's dead rows.
-      const unsettledForward = await measureInOrder(["a", "b"], false);
-      const unsettledBackward = await measureInOrder(["b", "a"], false);
-      expect(unsettledBackward).not.toEqual(unsettledForward);
+      },
     });
-  }, 180_000); // timeout: the clone and four seeded job orders run inside the fixture's own 150-second deadline.
+    const inClone = async (order: readonly (keyof typeof jobs)[]) =>
+      await withQueryPerfFixture({
+        databaseUrl,
+        profileId: "scheduled_job",
+        deadline,
+        template: seeded,
+        run: async (db) => {
+          const pages: number[] = [];
+          for (const job of order) {
+            // db-await-in-loop: a job's committed work is the next job's history.
+            pages.push(await measureJob(db, job));
+          }
+          return pages;
+        },
+      });
+    try {
+      const [alone] = await inClone(["b"]);
+      const [again] = await inClone(["b"]);
+      expect(again).toBe(alone);
+      // In a database another job wrote first, the same job reads its dead rows.
+      const [, afterAnother] = await inClone(["a", "b"]);
+      expect(afterAnother).not.toBe(alone);
+    } finally {
+      await dropRetainedQueryPerfFixture({
+        databaseUrl,
+        name: seeded,
+        profileId: "scheduled_job",
+      });
+    }
+  }, 270_000); // timeout: the seeded template and three clones of it run inside the test's own 240-second deadline.
 });

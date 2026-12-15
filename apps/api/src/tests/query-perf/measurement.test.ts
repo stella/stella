@@ -30,13 +30,13 @@ import {
   scaledTimeViolations,
 } from "./plan-analyzer";
 import { PLAN_EXCEPTIONS } from "./plan-exceptions";
-import { assertCapturedJobStatements } from "./replay-state";
 import {
   confirmedExecutionTimes,
   median,
   QUERY_PERF_TIME_CONFIRMATION_SAMPLES,
 } from "./sampling";
 import {
+  assertCapturedJobStatements,
   classifyMeasuredStatement,
   queuedExportReadWork,
   sampledStatementFindings,

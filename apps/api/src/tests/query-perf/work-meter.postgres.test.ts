@@ -19,7 +19,6 @@ import {
   metricsFromPlan,
   writeScaleViolations,
 } from "./measurement";
-import { settleMeasuredLayout } from "./replay-state";
 import { withQueryPerfRollback } from "./rollback";
 import { measureWork } from "./work-meter";
 
@@ -379,24 +378,24 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
   test("an index-only count of the table inside a write fails the page check, which rows cannot see", async () => {
     // Shared tables: temporary tables count local buffers, not pages.
     await db.execute(
-      sql`DROP TABLE IF EXISTS work_meter_settle_written, work_meter_settle_corpus`,
+      sql`DROP TABLE IF EXISTS work_meter_index_only_written, work_meter_index_only_corpus`,
     );
     await db.execute(
-      sql`CREATE TABLE work_meter_settle_corpus (id integer PRIMARY KEY, label text NOT NULL)`,
+      sql`CREATE TABLE work_meter_index_only_corpus (id integer PRIMARY KEY, label text NOT NULL)`,
     );
     await db.execute(
-      sql`CREATE TABLE work_meter_settle_written (id integer PRIMARY KEY, label text NOT NULL)`,
+      sql`CREATE TABLE work_meter_index_only_written (id integer PRIMARY KEY, label text NOT NULL)`,
     );
     try {
       const write = (planted: boolean) =>
         planted
-          ? sql`INSERT INTO work_meter_settle_written
-              SELECT id, label FROM work_meter_settle_corpus
+          ? sql`INSERT INTO work_meter_index_only_written
+              SELECT id, label FROM work_meter_index_only_corpus
               WHERE id BETWEEN 1 AND 50
-                AND (SELECT count(*) FROM work_meter_settle_corpus) > 0
+                AND (SELECT count(*) FROM work_meter_index_only_corpus) > 0
               ON CONFLICT (id) DO NOTHING`
-          : sql`INSERT INTO work_meter_settle_written
-              SELECT id, label FROM work_meter_settle_corpus
+          : sql`INSERT INTO work_meter_index_only_written
+              SELECT id, label FROM work_meter_index_only_corpus
               WHERE id BETWEEN 1 AND 50 ON CONFLICT (id) DO NOTHING`;
       const measure = async (planted = false) =>
         await withQueryPerfRollback(db, async (tx) => {
@@ -406,7 +405,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
           const { plan, rowsTouched } = await explainOwnerStatementWork(
             tx,
             write(planted),
-            "INSERT INTO work_meter_settle_written SELECT",
+            "INSERT INTO work_meter_index_only_written SELECT",
           );
           return {
             writeMetrics: metricsFromPlan(plan),
@@ -417,10 +416,10 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       // Every page all-visible, so the count reads the index alone.
       const grow = async (rows: number) => {
         await db.execute(
-          sql`INSERT INTO work_meter_settle_corpus SELECT n, 'row ' || n FROM generate_series(1, ${rows}) n ON CONFLICT DO NOTHING`,
+          sql`INSERT INTO work_meter_index_only_corpus SELECT n, 'row ' || n FROM generate_series(1, ${rows}) n ON CONFLICT DO NOTHING`,
         );
-        await db.execute(sql`VACUUM (ANALYZE) work_meter_settle_corpus`);
-        await db.execute(sql`VACUUM work_meter_settle_written`);
+        await db.execute(sql`VACUUM (ANALYZE) work_meter_index_only_corpus`);
+        await db.execute(sql`VACUUM work_meter_index_only_written`);
       };
 
       await grow(50_000);
@@ -444,17 +443,9 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
       expect(violations.join("\n")).not.toContain("rows touched");
     } finally {
       await db.execute(
-        sql`DROP TABLE work_meter_settle_written, work_meter_settle_corpus`,
+        sql`DROP TABLE work_meter_index_only_written, work_meter_index_only_corpus`,
       );
     }
-  });
-
-  test("settles tables only in a query-perf fixture database", async () => {
-    const refusal = await settleMeasuredLayout(db).then(
-      () => "settled",
-      (error: unknown) => (error instanceof Error ? error.message : "refused"),
-    );
-    expect(refusal).toContain("it runs only in a query-perf fixture database");
   });
 
   test("tells heap-only updates from updates that write index entries", async () => {

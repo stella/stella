@@ -13,7 +13,9 @@ import { createQueryPerfDeadline, type QueryPerfDeadline } from "./deadline";
 import {
   dropRetainedQueryPerfFixture,
   runQueryPerfProfile,
+  type TimedQueryPerfFixture,
   withQueryPerfFixture,
+  withTimedQueryPerfFixture,
 } from "./fixture";
 import { migratedTemplateOf, queryPerfDatabaseName } from "./profiles";
 
@@ -77,13 +79,11 @@ export const seedCorpus = async (databaseUrl: string) => {
   return await seeded.seed;
 };
 
-/** Only a sole consumer may write to the seed. Teardown owns it in either mode. */
-export const withSeededCorpus = async <T>({
-  databaseUrl,
-  timeoutMs,
-  mode = "clone",
-  run,
-}: SeededCorpusOptions<T>) => {
+/** Claims the retained seed for one measurement; a consumer must be its only user. */
+const claimSeed = async (
+  databaseUrl: string,
+  mode: NonNullable<SeededCorpusOptions<unknown>["mode"]>,
+) => {
   if (
     !seeded ||
     seeded.databaseUrl !== databaseUrl ||
@@ -93,7 +93,17 @@ export const withSeededCorpus = async <T>({
     return panic("The retained corpus is unavailable for this measurement");
   }
   seeded.status = mode === "consume" ? "consumed" : "shared";
-  const seed = await seeded.seed;
+  return await seeded.seed;
+};
+
+/** Only a sole consumer may write to the seed. Teardown owns it in either mode. */
+export const withSeededCorpus = async <T>({
+  databaseUrl,
+  timeoutMs,
+  mode = "clone",
+  run,
+}: SeededCorpusOptions<T>) => {
+  const seed = await claimSeed(databaseUrl, mode);
   const deadline = createQueryPerfDeadline({ profileId: "corpus", timeoutMs });
   const name = seededCorpusName(databaseUrl);
   const measure = async (
@@ -110,6 +120,51 @@ export const withSeededCorpus = async <T>({
   return mode === "consume"
     ? await runQueryPerfProfile({ ...profile, fixtureName: name })
     : await withQueryPerfFixture({ ...profile, template: name });
+};
+
+/** The database a scheduled job's clone copies. */
+export type ScheduledJobTemplate = "seeded-corpus" | "migrated";
+
+/**
+ * A fresh clone for one scheduled job, which measures both its sizes in it in
+ * a fixed order. A job's numbers then depend on that job alone: adding or
+ * reordering another job changes none of them. A job that seeds every row it
+ * reads copies the migrated template, a tenth of the seeded corpus's size.
+ */
+export const withScheduledJobClone = async <T>({
+  databaseUrl,
+  deadline,
+  template,
+  run,
+}: {
+  databaseUrl: string;
+  /** The test's one budget, spanning every job's clone. */
+  deadline: QueryPerfDeadline;
+  template: ScheduledJobTemplate;
+  run: (fixture: TimedQueryPerfFixture) => Promise<T>;
+}) => {
+  switch (template) {
+    case "seeded-corpus": {
+      await claimSeed(databaseUrl, "clone");
+      return await withTimedQueryPerfFixture({
+        databaseUrl,
+        profileId: "corpus",
+        deadline,
+        template: seededCorpusName(databaseUrl),
+        run,
+      });
+    }
+    case "migrated":
+      return await withTimedQueryPerfFixture({
+        databaseUrl,
+        profileId: "scheduled_job",
+        deadline,
+        run,
+      });
+    default:
+      template satisfies never;
+      return panic("Unknown scheduled job template", template);
+  }
 };
 
 /** Drops the seeded corpus once its tests have run; a no-op when none seeded it. */

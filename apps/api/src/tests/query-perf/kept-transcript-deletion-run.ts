@@ -53,7 +53,6 @@ export const measureKeptTranscriptDeletionHistory = async (
       history,
       ...(await measureScheduledTaskReplay({
         openClient,
-        database: db,
         label: "kept transcript deletion",
         task: fixtureRun,
         now,

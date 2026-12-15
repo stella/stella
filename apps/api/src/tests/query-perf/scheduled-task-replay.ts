@@ -24,13 +24,6 @@ import {
 } from "./measurement";
 import {
   assertCapturedJobStatements,
-  combineSettled,
-  flushStatisticsAtTransactionEnd,
-  settleMeasuredLayout,
-  type TouchedTable,
-  transactionChangedTables,
-} from "./replay-state";
-import {
   type CapturedStatement,
   classifyMeasuredStatement,
 } from "./scheduled-run";
@@ -56,8 +49,6 @@ const rollbackMeasurement = async ({
     try: async () =>
       await database.transaction(async (tx) => {
         await run(tx);
-        // The settle step that follows reads what this transaction wrote.
-        await flushStatisticsAtTransactionEnd(tx);
         tx.rollback();
       }),
     catch: (error: unknown) => error,
@@ -93,12 +84,6 @@ const STATEMENT_KEYWORDS = new Set([
 
 type ScheduledTaskReplayOptions = {
   openClient: GatedTestClientScope["openClient"];
-  /**
-   * The connection the scenario was seeded through. Statistics are flushed
-   * per connection, so the settle step reads them on this one, where they
-   * include the seed's writes.
-   */
-  database: GatedTestDb;
   /** What the measured job is called in failures. */
   label: string;
   task: SchedulerTask;
@@ -114,16 +99,12 @@ type ScheduledTaskReplayOptions = {
  */
 export const measureScheduledTaskReplay = async ({
   openClient,
-  database,
   label,
   task,
   now,
 }: ScheduledTaskReplayOptions) => {
-  // The size's layout: what its seed and earlier jobs wrote is rewritten.
-  const settledLayout = await settleMeasuredLayout(database);
   const captured: CapturedStatement[] = [];
   let recording = false;
-  let touched: TouchedTable[] = [];
   const { db } = openClient({
     connection: QUERY_PERF_CONNECTION_SETTINGS,
     logger: {
@@ -153,11 +134,9 @@ export const measureScheduledTaskReplay = async ({
       );
       recording = false;
       assertMeasurementOutcome(label, outcome);
-      touched = await transactionChangedTables(tx);
     },
   });
   assertCapturedJobStatements(label, captured);
-  const settledCapture = await settleMeasuredLayout(database, touched);
   const statements = captured.filter(({ text }) => {
     const keyword = text.trim().split(/\s+/u).at(0)?.toLowerCase() ?? "";
     if (CONTROL_KEYWORDS.has(keyword)) {
@@ -200,7 +179,6 @@ export const measureScheduledTaskReplay = async ({
       }
     },
   });
-  const settledReplay = await settleMeasuredLayout(database, touched);
   const metricsOf = (kind?: "read" | "write") =>
     sumMetrics(
       measured
@@ -221,6 +199,5 @@ export const measureScheduledTaskReplay = async ({
       0,
     ),
     statements: statements.length,
-    ...combineSettled(settledLayout, settledCapture, settledReplay),
   };
 };

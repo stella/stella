@@ -206,7 +206,6 @@ export const measureChatLimitReminderHistory = async (
       history,
       ...(await measureScheduledTaskReplay({
         openClient,
-        database: db,
         label: "chat limit reminder",
         task: sendChatLimitReminders,
         now: NOW,

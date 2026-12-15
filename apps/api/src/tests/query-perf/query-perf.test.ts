@@ -16,7 +16,11 @@ import { BACKGROUND_REPLAY_ARMS } from "@/api/handlers/case-law/ingestion/replay
 import { QUEUE_REQUEUE_OUTCOME } from "@/api/lib/bullmq-requeue";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
-import { READ_BUDGETS, readBudgetPages } from "@/api/lib/db/read-budgets";
+import {
+  READ_BUDGETS,
+  readBudgetPages,
+  type ScheduledJobReadBudgetId,
+} from "@/api/lib/db/read-budgets";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   corpusProjectionOutstandingIntentProbe,
@@ -49,11 +53,14 @@ import measureLegislationCandidates from "./corpus-statement-entries/statement.l
 import {
   CORPUS_SEED_HANG_GUARD_MS,
   dropSeededCorpus,
+  type ScheduledJobTemplate,
   seedCorpus,
+  withScheduledJobClone,
   withSeededCorpus,
 } from "./corpus-template";
 import { seedDataExportScenario } from "./data-export-seed";
-import { withQueryPerfFixture } from "./fixture";
+import { createQueryPerfDeadline } from "./deadline";
+import { type TimedQueryPerfFixture, withQueryPerfFixture } from "./fixture";
 import {
   applyProductionStateStatistics,
   estimatedGenerationStates,
@@ -75,6 +82,7 @@ import {
   statementScaleViolations,
   writeScaleViolations,
 } from "./measurement";
+import type { ScheduledJobMeasurement } from "./measurement-definition";
 import { QUERY_PERF_PROFILES } from "./profiles";
 import { seedRedactionTombstoneScenario } from "./redaction-tombstone-seed";
 import {
@@ -112,7 +120,16 @@ const runsOnShard = (shard: "1" | "2"): boolean =>
  * pays for the shared seed, which runs before the tests under its own guard.
  */
 const CORPUS_PROFILE_TIMEOUT_MS = 300_000;
-const SCHEDULED_JOB_PROFILE_TIMEOUT_MS = 400_000;
+/**
+ * Every scheduled job measures in a clone of its own. Each clone adds its
+ * copy and drop to the measurements' guard: a seeded-corpus copy took 17 to
+ * 22 seconds on a loaded workstation, a migrated-template copy 3 to 7.
+ */
+const SCHEDULED_JOB_CLONE_ALLOWANCE_MS = 30_000;
+const SCHEDULED_JOB_PROFILE_TIMEOUT_MS =
+  400_000 +
+  Object.keys(SCHEDULED_JOB_MEASUREMENTS).length *
+    SCHEDULED_JOB_CLONE_ALLOWANCE_MS;
 const describeScheduledScenario = (scenario: ScheduledJobScenario) => {
   switch (scenario.type) {
     case "case-law":
@@ -164,6 +181,45 @@ const backfillFixture = (jobId: string) => {
     };
   }
   return undefined;
+};
+
+/** Whether a scenario reads rows the corpus seed wrote. */
+const scenarioReadsSeededCorpus = (scenario: ScheduledJobScenario) => {
+  switch (scenario.type) {
+    case "case-law":
+      // The served generations it moves between are the seed's.
+      return true;
+    case "redaction-tombstones":
+      // Its cohort joins the generations the corpus seed serves.
+      return true;
+    case "data-exports":
+    case "request-receipts":
+      return false;
+    default:
+      scenario satisfies never;
+      return panic("Unknown scheduled measurement scenario", scenario);
+  }
+};
+
+/**
+ * The template a job's clone copies: the seeded corpus when its source rows
+ * or scenarios live there, the migrated template when it seeds all it reads.
+ */
+const scheduledJobTemplate = (
+  jobId: string,
+  measurement: ScheduledJobMeasurement,
+): ScheduledJobTemplate => {
+  if (measurement.measure !== undefined) {
+    return "migrated";
+  }
+  if (backfillFixture(jobId) !== undefined) {
+    return "seeded-corpus";
+  }
+  return measurement.scenarios.some(({ size }) =>
+    scenarioReadsSeededCorpus(size),
+  )
+    ? "seeded-corpus"
+    : "migrated";
 };
 
 const provisionBackfillFixtureBytes = async (database: GatedTestDb) => {
@@ -774,28 +830,29 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
   }
 
   if (runsOnShard("1")) {
-    test("scheduled jobs stay within their budgets at production shape", async () => {
-      const databaseUrl =
-        process.env["DATABASE_URL"] ??
-        panic("DATABASE_URL required for query perf");
-      const measured = new Set<string>();
-      // Every measurement runs and logs before the verdict, so one run reports
-      // all of them.
-      const problems: string[] = [];
-      const note = (problem: string | undefined) => {
-        if (problem !== undefined) {
-          problems.push(problem);
-        }
-      };
-      await withSeededCorpus({
-        databaseUrl,
-        // The scheduled jobs own the only corpus on shard 1. An unsharded
-        // run still needs the untouched seed for the other measurements.
-        mode: runsOnShard("2") ? "clone" : "consume",
-        timeoutMs: SCHEDULED_JOB_PROFILE_TIMEOUT_MS,
-        run: async ({ db, deadline, openClient }) => {
+    test(
+      "scheduled jobs stay within their budgets at production shape",
+      async () => {
+        const databaseUrl =
+          process.env["DATABASE_URL"] ??
+          panic("DATABASE_URL required for query perf");
+        const measured = new Set<string>();
+        // Every measurement runs and logs before the verdict, so one run reports
+        // all of them.
+        const problems: string[] = [];
+        const note = (problem: string | undefined) => {
+          if (problem !== undefined) {
+            problems.push(problem);
+          }
+        };
+        // One job, both sizes in a fixed order, in the clone it alone measures in.
+        const measureJob = async (
+          { db, deadline, openClient, cloneMs }: TimedQueryPerfFixture,
+          jobId: string,
+          budgetId: ScheduledJobReadBudgetId,
+          measurement: ScheduledJobMeasurement,
+        ) => {
           const runMetrics = async (
-            jobId: string,
             task: string,
             scenario?: ScheduledJobScenario,
           ) => {
@@ -824,9 +881,6 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 scenario satisfies never;
                 panic("Unknown scheduled measurement scenario", scenario);
             }
-            const measurement =
-              SCHEDULED_JOB_MEASUREMENTS[jobId] ??
-              panic(`No measurement for ${jobId}`);
             const release =
               scenario?.type === "case-law"
                 ? await measurement.prepare?.({
@@ -928,8 +982,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 readMetrics: run.readMetrics,
                 writeMetrics: run.writeMetrics,
                 writeRowsTouched: run.writeRowsTouched,
-                settledTables: run.settledTables,
-                settleMs: Math.round(run.settleMs),
+                cloneMs,
                 writtenRows: run.writtenRows,
                 statements: run.statements,
               });
@@ -949,188 +1002,193 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
               await release?.();
             }
           };
-          // Every job that declares a budget, judged against the budget its own
-          // registration names; the census makes each one have a measurement.
-          for (const job of DECLARED_SCHEDULER_JOBS) {
-            if (typeof job.reads !== "object") {
-              continue;
+          if (measurement.measure !== undefined) {
+            const { measure, flags = [] } = measurement;
+            const flagsBefore = flags.map((flag) => [flag, env[flag]] as const);
+            for (const flag of flags) {
+              testState.setConfig(flag, true);
             }
-            const budgetId = job.reads.budget;
-            const jobId = job.id;
-            const measurement = SCHEDULED_JOB_MEASUREMENTS[jobId];
-            if (measurement === undefined) {
-              note(`${jobId} declares ${budgetId} but has no measurement`);
-              continue;
-            }
-            measured.add(budgetId);
-            if (measurement.measure !== undefined) {
-              const { measure, flags = [] } = measurement;
-              const flagsBefore = flags.map(
-                (flag) => [flag, env[flag]] as const,
-              );
-              for (const flag of flags) {
-                testState.setConfig(flag, true);
-              }
-              // db-await-in-loop: every writing job measures its fixed batch at both independently seeded history sizes.
-              const runs = await deadline
-                .run(`measure ${jobId}`, async () => await measure(openClient))
-                .finally(() => {
-                  for (const [flag, value] of flagsBefore) {
-                    testState.setConfig(flag, value);
-                  }
-                });
-              for (const run of runs) {
-                log({ event: "read_budget_job_run", jobId, ...run });
-                for (const problem of scheduledJobBudgetProblems(
-                  budgetId,
-                  run,
-                )) {
-                  note(problem);
+            // db-await-in-loop: every writing job measures its fixed batch at both independently seeded history sizes.
+            const runs = await deadline
+              .run(`measure ${jobId}`, async () => await measure(openClient))
+              .finally(() => {
+                for (const [flag, value] of flagsBefore) {
+                  testState.setConfig(flag, value);
                 }
+              });
+            for (const run of runs) {
+              log({ event: "read_budget_job_run", jobId, cloneMs, ...run });
+              for (const problem of scheduledJobBudgetProblems(budgetId, run)) {
+                note(problem);
               }
-              const small =
-                runs.at(0) ?? panic("Missing small writing-job measurement");
-              const large =
-                runs.at(1) ?? panic("Missing large writing-job measurement");
-              for (const violation of [
-                ...scaleViolations({
-                  size: small.readMetrics.sharedBlocks,
-                  double: large.readMetrics.sharedBlocks,
-                }),
-                ...writeScaleViolations({ size: small, double: large }),
-                ...statementScaleViolations({
-                  size: small.statements,
-                  double: large.statements,
-                }),
-              ]) {
-                note(`${jobId}: ${violation}`);
-              }
-              continue;
             }
-            const backfill = backfillFixture(jobId);
-            if (backfill !== undefined) {
-              const runs: Awaited<ReturnType<typeof runMetrics>>[] = [];
-              for (const rows of [backfill.sizes.base, backfill.sizes.double]) {
-                // db-await-in-loop: the source table grows before the second bounded run is measured.
-                const result = await deadline.run(
-                  `run ${jobId} with ${String(rows)} source rows`,
-                  async () => {
-                    await backfill.seed(db, rows);
-                    const countResult = await db.execute(
-                      jobId === SCHEDULER_BACKFILL_IDS.provisionState
-                        ? sql`SELECT count(*)::int AS count FROM case_law_decisions
+            const small =
+              runs.at(0) ?? panic("Missing small writing-job measurement");
+            const large =
+              runs.at(1) ?? panic("Missing large writing-job measurement");
+            for (const violation of [
+              ...scaleViolations({
+                size: small.readMetrics.sharedBlocks,
+                double: large.readMetrics.sharedBlocks,
+              }),
+              ...writeScaleViolations({ size: small, double: large }),
+              ...statementScaleViolations({
+                size: small.statements,
+                double: large.statements,
+              }),
+            ]) {
+              note(`${jobId}: ${violation}`);
+            }
+            return;
+          }
+          const backfill = backfillFixture(jobId);
+          if (backfill !== undefined) {
+            const runs: Awaited<ReturnType<typeof runMetrics>>[] = [];
+            for (const rows of [backfill.sizes.base, backfill.sizes.double]) {
+              // db-await-in-loop: the source table grows before the second bounded run is measured.
+              const result = await deadline.run(
+                `run ${jobId} with ${String(rows)} source rows`,
+                async () => {
+                  await backfill.seed(db, rows);
+                  const countResult = await db.execute(
+                    jobId === SCHEDULER_BACKFILL_IDS.provisionState
+                      ? sql`SELECT count(*)::int AS count FROM case_law_decisions
                           WHERE source_id = '01990000-00c3-7000-8000-000000000001'::uuid`
-                        : sql`SELECT count(*)::int AS count FROM legislation_documents
+                      : sql`SELECT count(*)::int AS count FROM legislation_documents
                           WHERE publisher_expression_id IS NULL`,
-                    );
-                    const countRow = executedRows(countResult).at(0);
-                    const count =
-                      typeof countRow === "object" &&
-                      countRow !== null &&
-                      "count" in countRow
-                        ? countRow.count
-                        : undefined;
-                    expect(
-                      count,
-                      `${jobId} fixture must grow to ${String(rows)} source rows`,
-                    ).toBe(rows);
-                    if (jobId === SCHEDULER_BACKFILL_IDS.provisionState) {
-                      const firstPage =
-                        await db.execute(sql`SELECT source_id::text AS source
+                  );
+                  const countRow = executedRows(countResult).at(0);
+                  const count =
+                    typeof countRow === "object" &&
+                    countRow !== null &&
+                    "count" in countRow
+                      ? countRow.count
+                      : undefined;
+                  expect(
+                    count,
+                    `${jobId} fixture must grow to ${String(rows)} source rows`,
+                  ).toBe(rows);
+                  if (jobId === SCHEDULER_BACKFILL_IDS.provisionState) {
+                    const firstPage =
+                      await db.execute(sql`SELECT source_id::text AS source
                       FROM case_law_decisions ORDER BY id LIMIT 50`);
-                      expect(executedRows(firstPage)).toEqual(
-                        Array.from({ length: 50 }, () => ({
-                          source: "01990000-00c3-7000-8000-000000000001",
-                        })),
-                      );
-                    }
-                    return await runMetrics(jobId, measurement.task);
-                  },
-                );
-                runs.push(result);
-                for (const problem of scheduledJobBudgetProblems(
-                  budgetId,
-                  result,
-                )) {
-                  note(problem);
-                }
+                    expect(executedRows(firstPage)).toEqual(
+                      Array.from({ length: 50 }, () => ({
+                        source: "01990000-00c3-7000-8000-000000000001",
+                      })),
+                    );
+                  }
+                  return await runMetrics(measurement.task);
+                },
+              );
+              runs.push(result);
+              for (const problem of scheduledJobBudgetProblems(
+                budgetId,
+                result,
+              )) {
+                note(problem);
               }
-              const size =
-                runs.at(0) ?? panic("missing base backfill measurement");
-              const double =
-                runs.at(1) ?? panic("missing double backfill measurement");
-              for (const violation of [
-                ...scaleViolations({
-                  size: size.readMetrics.sharedBlocks,
-                  double: double.readMetrics.sharedBlocks,
-                  indexSearches: {
-                    size: size.readIndexSearches,
-                    double: double.readIndexSearches,
-                  },
-                }),
-                ...writeScaleViolations({ size, double }),
-                ...statementScaleViolations({
-                  size: size.statements.length,
-                  double: double.statements.length,
-                }),
-              ]) {
-                note(`${jobId} on backfill source rows: ${violation}`);
-              }
+            }
+            const size =
+              runs.at(0) ?? panic("missing base backfill measurement");
+            const double =
+              runs.at(1) ?? panic("missing double backfill measurement");
+            for (const violation of [
+              ...scaleViolations({
+                size: size.readMetrics.sharedBlocks,
+                double: double.readMetrics.sharedBlocks,
+                indexSearches: {
+                  size: size.readIndexSearches,
+                  double: double.readIndexSearches,
+                },
+              }),
+              ...writeScaleViolations({ size, double }),
+              ...statementScaleViolations({
+                size: size.statements.length,
+                double: double.statements.length,
+              }),
+            ]) {
+              note(`${jobId} on backfill source rows: ${violation}`);
+            }
+            return;
+          }
+          for (const scenario of measurement.scenarios) {
+            const label = describeScheduledScenario(scenario.size);
+            // db-await-in-loop: scenarios move the served generations, so they run one at a time.
+            const size = await deadline.run(
+              `run ${jobId} on ${label}`,
+              async () => await runMetrics(measurement.task, scenario.size),
+            );
+            for (const problem of scheduledJobBudgetProblems(budgetId, size)) {
+              note(problem);
+            }
+            const twin = scenario.double;
+            if (twin === undefined) {
               continue;
             }
-            for (const scenario of measurement.scenarios) {
-              const label = describeScheduledScenario(scenario.size);
-              // db-await-in-loop: scenarios move the served generations, so they run one at a time.
-              const size = await deadline.run(
-                `run ${jobId} on ${label}`,
-                async () =>
-                  await runMetrics(jobId, measurement.task, scenario.size),
-              );
-              for (const problem of scheduledJobBudgetProblems(
-                budgetId,
-                size,
-              )) {
-                note(problem);
-              }
-              const twin = scenario.double;
-              if (twin === undefined) {
-                continue;
-              }
-              // db-await-in-loop: the twin scenario moves the served generations after the first run finished.
-              const double = await deadline.run(
-                `run ${jobId} on ${describeScheduledScenario(twin)}`,
-                async () => await runMetrics(jobId, measurement.task, twin),
-              );
-              for (const problem of scheduledJobBudgetProblems(
-                budgetId,
-                double,
-              )) {
-                note(problem);
-              }
-              for (const violation of [
-                ...scaleViolations({
-                  size: size.readMetrics.sharedBlocks,
-                  double: double.readMetrics.sharedBlocks,
-                  indexSearches: {
-                    size: size.readIndexSearches,
-                    double: double.readIndexSearches,
-                  },
-                }),
-                ...writeScaleViolations({ size, double }),
-                ...statementScaleViolations({
-                  size: size.statements.length,
-                  double: double.statements.length,
-                }),
-              ]) {
-                note(`${jobId} on ${label}: ${violation}`);
-              }
+            // db-await-in-loop: the twin scenario moves the served generations after the first run finished.
+            const double = await deadline.run(
+              `run ${jobId} on ${describeScheduledScenario(twin)}`,
+              async () => await runMetrics(measurement.task, twin),
+            );
+            for (const problem of scheduledJobBudgetProblems(
+              budgetId,
+              double,
+            )) {
+              note(problem);
+            }
+            for (const violation of [
+              ...scaleViolations({
+                size: size.readMetrics.sharedBlocks,
+                double: double.readMetrics.sharedBlocks,
+                indexSearches: {
+                  size: size.readIndexSearches,
+                  double: double.readIndexSearches,
+                },
+              }),
+              ...writeScaleViolations({ size, double }),
+              ...statementScaleViolations({
+                size: size.statements.length,
+                double: double.statements.length,
+              }),
+            ]) {
+              note(`${jobId} on ${label}: ${violation}`);
             }
           }
-        },
-      });
-      expect(problems).toEqual([]);
-      expect([...measured].toSorted()).toEqual(scheduledJobBudgets());
-    }, 420_000); // timeout: the clone and its measurements run inside the test's own deadline; the seed runs before the test.
+        };
+        // One budget spans every job's clone and measurements.
+        const jobsDeadline = createQueryPerfDeadline({
+          profileId: "corpus",
+          timeoutMs: SCHEDULED_JOB_PROFILE_TIMEOUT_MS,
+        });
+        // Every job that declares a budget, judged against the budget its own
+        // registration names; the census makes each one have a measurement.
+        for (const job of DECLARED_SCHEDULER_JOBS) {
+          if (typeof job.reads !== "object") {
+            continue;
+          }
+          const budgetId = job.reads.budget;
+          const jobId = job.id;
+          const measurement = SCHEDULED_JOB_MEASUREMENTS[jobId];
+          if (measurement === undefined) {
+            note(`${jobId} declares ${budgetId} but has no measurement`);
+            continue;
+          }
+          measured.add(budgetId);
+          // db-await-in-loop: each job measures in a fresh clone of its own, one job at a time.
+          await withScheduledJobClone({
+            databaseUrl,
+            deadline: jobsDeadline,
+            template: scheduledJobTemplate(jobId, measurement),
+            run: async (fixture) =>
+              await measureJob(fixture, jobId, budgetId, measurement),
+          });
+        }
+        expect(problems).toEqual([]);
+        expect([...measured].toSorted()).toEqual(scheduledJobBudgets());
+      },
+      SCHEDULED_JOB_PROFILE_TIMEOUT_MS + 20_000, // timeout: every job's clone and measurements run inside the test's own deadline; the seed runs before the test.
+    );
   }
 
   if (runsOnShard("2")) {

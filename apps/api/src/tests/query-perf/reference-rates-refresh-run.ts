@@ -103,7 +103,6 @@ export const measureReferenceRateRefreshHistory = async (
     // db-await-in-loop: one measured run per independently seeded history size.
     const measured = await measureScheduledTaskReplay({
       openClient,
-      database: db,
       label: REFRESH_REFERENCE_RATES_TASK,
       task,
       now: new Date("2026-12-08T12:00:00Z"),

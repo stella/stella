@@ -293,9 +293,9 @@ const SCALE_SLACK_ROWS = 64;
  * the first run's written rows and held to the reads' tolerance.
  *
  * Pages see what rows cannot: an index-only scan, a parallel worker's reads,
- * TOAST. They are exact only because the measurement gives every size and
- * every job the layout its live rows decide (`settleMeasuredLayout`). Rows see growth
- * that the static page budgets' headroom would hide.
+ * TOAST. They repeat run to run because every job is measured in a fresh
+ * clone of its template, both sizes in a fixed order. Rows see growth that
+ * the static page budgets' headroom would hide.
  */
 export const writeScaleViolations = ({
   size,

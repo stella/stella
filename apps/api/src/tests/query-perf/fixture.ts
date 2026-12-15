@@ -341,3 +341,32 @@ export const withQueryPerfFixture = async <T>({
     { closeMode: "force" },
   );
 };
+
+/** A fixture clone, with how long it took to become usable. */
+export type TimedQueryPerfFixture = {
+  db: GatedTestDb;
+  deadline: QueryPerfDeadline;
+  openClient: GatedTestClientScope["openClient"];
+  /** From the request to a usable clone: stale-name drop, copy and setup. */
+  cloneMs: number;
+};
+
+/** `withQueryPerfFixture` that also hands `run` the clone's own duration. */
+export const withTimedQueryPerfFixture = async <T>({
+  run,
+  ...options
+}: Omit<QueryPerfFixtureOptions<T>, "run"> & {
+  run: (fixture: TimedQueryPerfFixture) => Promise<T>;
+}) => {
+  const requestedAt = performance.now();
+  return await withQueryPerfFixture({
+    ...options,
+    run: async (db, deadline, openClient) =>
+      await run({
+        db,
+        deadline,
+        openClient,
+        cloneMs: Math.round(performance.now() - requestedAt),
+      }),
+  });
+};
