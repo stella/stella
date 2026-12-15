@@ -506,19 +506,20 @@ const RateTablesView = ({
   const submitRateTable: Parameters<
     typeof CreateRateTableForm
   >[0]["onSubmit"] = async (values) =>
-    await writes.createTable(values).then(
-      () => {
+    await writes
+      .createTable(values)
+      .then(() => {
         setShowForm(false);
         return undefined;
-      },
-      (error: unknown) =>
+      })
+      .catch((error: unknown) =>
         fieldIssueOrToast(
           error,
           "name",
           t("common.somethingWentWrong"),
           isFormOpen,
         ),
-    );
+      );
 
   const handleSetDefault = (id: string) => writes.setDefaultTable(id);
 

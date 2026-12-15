@@ -74,10 +74,7 @@ export const createClientDocumentLocaleOwner = (
   const enqueue = async <T>(work: () => Promise<T>): Promise<T> => {
     const next = tail.then(work);
     // The caller receives failures; the next document action must still run.
-    tail = next.then(
-      () => undefined,
-      () => undefined,
-    );
+    tail = Promise.allSettled([next]).then(() => undefined);
     return next;
   };
 

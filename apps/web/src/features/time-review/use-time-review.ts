@@ -131,10 +131,9 @@ export const useTimeReview = () => {
     request: Promise<ReviewBatch<TRefusal>>,
     refusalText: (reason: TRefusal) => string,
   ) => {
-    const outcome = await request.then(
-      (batch) => ({ type: "answered" as const, batch }),
-      (error: unknown) => ({ type: "failed" as const, error }),
-    );
+    const outcome = await request
+      .then((batch) => ({ type: "answered" as const, batch }))
+      .catch((error: unknown) => ({ type: "failed" as const, error }));
     if (outcome.type === "failed") {
       itemErrors.show(
         ids,

@@ -1,6 +1,8 @@
 import { isPanic } from "better-result";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
 import { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachment-read-error";
 import en from "@/i18n/langs/en.json";
@@ -184,12 +186,11 @@ describe("a file picked in the composer", () => {
   );
 
   test("read as anything but a data URL string is an invariant violation", async () => {
-    const thrown = await withFileReader(
-      { type: "load", result: new ArrayBuffer(1) },
-      async () => await buildChatRequestMessage(pickedFileDraft),
-    ).then(
-      () => undefined,
-      (error: unknown) => error,
+    const thrown = await rejectionOf(
+      withFileReader(
+        { type: "load", result: new ArrayBuffer(1) },
+        async () => await buildChatRequestMessage(pickedFileDraft),
+      ),
     );
     expect(isPanic(thrown)).toBe(true);
   });

@@ -53,8 +53,8 @@ for (const deploymentEnabled of [false, true]) {
       });
 
       try {
-        const outcome: unknown = await Promise.resolve()
-          .then(() =>
+        const outcome: unknown = await Promise.allSettled([
+          Promise.resolve().then(() =>
             loader({
               context: {
                 queryClient,
@@ -62,11 +62,10 @@ for (const deploymentEnabled of [false, true]) {
               },
               params: { workspaceId: "matter-a" },
             }),
-          )
-          .then(
-            () => undefined,
-            (error: unknown) => error,
-          );
+          ),
+        ]).then(([settlement]) =>
+          settlement.status === "fulfilled" ? undefined : settlement.reason,
+        );
         const enabled = deploymentEnabled && status === "enabled";
         if (enabled) {
           expect(outcome).toBeUndefined();

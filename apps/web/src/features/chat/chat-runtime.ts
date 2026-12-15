@@ -1747,10 +1747,7 @@ export const createChatRuntime = ({
     }
     startTurn();
     sendTiming.started(options?.timingSurface, message.id);
-    const delivered = stream.then(
-      () => undefined,
-      () => undefined,
-    );
+    const delivered = Promise.allSettled([stream]).then(() => undefined);
     clientDelivery = delivered;
     detached(
       (async () => {

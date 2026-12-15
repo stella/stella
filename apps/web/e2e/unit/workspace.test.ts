@@ -2,6 +2,8 @@ import { request as playwrightRequest } from "@playwright/test";
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   createTestWorkspaceWithOperations,
   deleteTestWorkspace,
@@ -54,10 +56,7 @@ describe("test workspace setup", () => {
           failure.name,
         );
 
-        const rejection = await result.then(
-          () => null,
-          (error: unknown) => error,
-        );
+        const rejection = await rejectionOf(result);
         expect(rejection).toBeInstanceOf(Error);
         expect(deletedId).toBe(createdId);
       }),

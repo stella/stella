@@ -48,12 +48,11 @@ describe("a provision read in one version", () => {
 
   test("fails when the version's structure could not be looked in", async () => {
     answerMiss("document_unavailable");
-    const error = await client()
-      .query(provisionInVersionOptions({ anchor, documentId }))
-      .then(
-        () => null,
-        (error_: unknown) => error_,
-      );
+    const error = await Promise.allSettled([
+      client().query(provisionInVersionOptions({ anchor, documentId })),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
+    );
     expect(error).toMatchObject({ status: 404 });
   });
 

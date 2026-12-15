@@ -12,6 +12,7 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   type DesktopRunnerApprovalMode,
 } from "@stll/api-contract/desktop-runner";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createBrowserApprovalState } from "./browser-approval-state";
 import { createBrowserToolExecutionCache } from "./browser-tool-execution";
@@ -247,12 +248,9 @@ describe("chat browser tool execution cache", () => {
       state,
     );
 
-    const outcome = await cache
-      .executeOnce("call-1", { action: "snapshot" }, RUN)
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const outcome = await rejectionOf(
+      cache.executeOnce("call-1", { action: "snapshot" }, RUN),
+    );
     expect(outcome).toBeInstanceOf(Error);
     expect(
       state.decide({

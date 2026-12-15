@@ -119,10 +119,9 @@ for (const feature of Object.values(CALLER_FEATURE)) {
         load: async () => {
           throw failure;
         },
-      }).then(
-        () => ({ status: "resolved" as const }),
-        (error: unknown) => ({ status: "rejected" as const, error }),
-      );
+      })
+        .then(() => ({ status: "resolved" as const }))
+        .catch((error: unknown) => ({ status: "rejected" as const, error }));
       expect(outcome).toEqual({ status: "rejected", error: failure });
     });
   });

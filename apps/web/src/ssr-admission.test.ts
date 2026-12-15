@@ -608,7 +608,7 @@ const applyStep = async ({
       const markAnswered = () => {
         arrival.answered = true;
       };
-      void arrival.response.then(markAnswered, markAnswered);
+      void Promise.allSettled([arrival.response.finally(markAnswered)]);
       arrivals.push(arrival);
       return;
     }

@@ -49,9 +49,9 @@ describe("the DOM test network guard", () => {
   ])(
     "refuses an unmocked fetch to %s and records it even when the caller swallows the rejection",
     async (url) => {
-      const outcome = await fetch(url).then(
-        () => "answered",
-        () => "rejected",
+      const outcome = await Promise.allSettled([fetch(url)]).then(
+        ([settlement]) =>
+          settlement.status === "fulfilled" ? "answered" : "rejected",
       );
 
       expect(outcome).toBe("rejected");

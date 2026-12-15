@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { DOCUMENT_TRANSLATION_RUN_ERROR_CODES } from "@stll/api-contract/document-translation";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { DOCUMENT_TRANSLATION_TARGET_CODES } from "./document-language-picker.logic";
 import {
@@ -169,19 +170,18 @@ describe("document translation output handoff", () => {
     let navigated = false;
     let closed = false;
 
-    const rejection = await openDocumentTranslationOutput({
-      closeDialog: () => {
-        closed = true;
-      },
-      prepareDestination: async () => {
-        throw new Error("destination unavailable");
-      },
-      navigate: async () => {
-        navigated = true;
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      openDocumentTranslationOutput({
+        closeDialog: () => {
+          closed = true;
+        },
+        prepareDestination: async () => {
+          throw new Error("destination unavailable");
+        },
+        navigate: async () => {
+          navigated = true;
+        },
+      }),
     );
 
     expect(rejection).toMatchObject({ message: "destination unavailable" });

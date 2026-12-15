@@ -297,18 +297,17 @@ describe("canonical decision redirect", () => {
       // A citation chip opens the decision at a block. Canonicalising the path
       // must not drop the fragment, or the reader lands at the top of the
       // decision instead of on the passage the answer cited.
-      const redirected = await loadPublicCaseLawDecisionRoute({
-        hash,
-        params: {
-          country: "cze",
-          court: "synthetic-court",
-          slug: "stale-slug",
-        },
-        queryClient: seedStaleSlug(),
-        search: {},
-      }).then(
-        () => panic("Expected the stale slug to redirect."),
-        (error: unknown) => error,
+      const redirected = await rejectionOf(
+        loadPublicCaseLawDecisionRoute({
+          hash,
+          params: {
+            country: "cze",
+            court: "synthetic-court",
+            slug: "stale-slug",
+          },
+          queryClient: seedStaleSlug(),
+          search: {},
+        }),
       );
 
       expect(redirected).toMatchObject({
@@ -321,18 +320,17 @@ describe("canonical decision redirect", () => {
   );
 
   test("a decision opened at no passage keeps a bare canonical URL", async () => {
-    const redirected = await loadPublicCaseLawDecisionRoute({
-      hash: "",
-      params: {
-        country: "cze",
-        court: "synthetic-court",
-        slug: "stale-slug",
-      },
-      queryClient: seedStaleSlug(),
-      search: {},
-    }).then(
-      () => panic("Expected the stale slug to redirect."),
-      (error: unknown) => error,
+    const redirected = await rejectionOf(
+      loadPublicCaseLawDecisionRoute({
+        hash: "",
+        params: {
+          country: "cze",
+          court: "synthetic-court",
+          slug: "stale-slug",
+        },
+        queryClient: seedStaleSlug(),
+        search: {},
+      }),
     );
 
     expect(redirected).toMatchObject({
@@ -383,14 +381,13 @@ describe("pre-transliteration path redirect", () => {
     params: { country: string; court: string; slug: string },
     queryClient: QueryClient,
   ): Promise<unknown> =>
-    await loadPublicCaseLawDecisionRoute({
-      hash: "",
-      params,
-      queryClient,
-      search: {},
-    }).then(
-      () => panic("Expected the path to redirect."),
-      (error: unknown) => error,
+    await rejectionOf(
+      loadPublicCaseLawDecisionRoute({
+        hash: "",
+        params,
+        queryClient,
+        search: {},
+      }),
     );
 
   test("moves the old court segment permanently to the new one", async () => {
@@ -507,18 +504,17 @@ describe("absorbed supplement redirect", () => {
       slugPageKey(PUBLIC_COUNTRY, "synthetic-reasons"),
       JUDGMENT,
     );
-    return await loadPublicCaseLawDecisionRoute({
-      hash,
-      params: {
-        country: "cze",
-        court: "synthetic-court",
-        slug: "synthetic-reasons",
-      },
-      queryClient,
-      search: {},
-    }).then(
-      () => panic("Expected the absorbed reasons to redirect."),
-      (error: unknown) => error,
+    return await rejectionOf(
+      loadPublicCaseLawDecisionRoute({
+        hash,
+        params: {
+          country: "cze",
+          court: "synthetic-court",
+          slug: "synthetic-reasons",
+        },
+        queryClient,
+        search: {},
+      }),
     );
   };
 
@@ -568,18 +564,17 @@ describe("absorbed supplement redirect", () => {
       ...JUDGMENT,
       documentWindow: WHOLE_DOCUMENT_WINDOW,
     });
-    const redirected = await loadPublicCaseLawDecisionRoute({
-      hash: "p-4",
-      params: {
-        country: "cze",
-        court: "synthetic-court",
-        slug: "synthetic-reasons",
-      },
-      queryClient,
-      search: {},
-    }).then(
-      () => panic("Expected the absorbed reasons to redirect."),
-      (error: unknown) => error,
+    const redirected = await rejectionOf(
+      loadPublicCaseLawDecisionRoute({
+        hash: "p-4",
+        params: {
+          country: "cze",
+          court: "synthetic-court",
+          slug: "synthetic-reasons",
+        },
+        queryClient,
+        search: {},
+      }),
     );
 
     expect(redirected).toHaveProperty("options.hash", `${ANCHOR_PREFIX}p-4`);

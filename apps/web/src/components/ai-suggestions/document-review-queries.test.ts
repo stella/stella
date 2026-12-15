@@ -1,6 +1,7 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, describe, expect, mock } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 import { waitFor } from "@stll/test-kit";
 
@@ -75,17 +76,14 @@ test("cached and detect reads stay separate, reuse detection, and do not retry f
   });
   expect(fetchMock).toHaveBeenCalledTimes(2);
 
-  const failedDetection = await queryClient
-    .query(
+  const failedDetection = await rejectionOf(
+    queryClient.query(
       documentReviewPartiesOptions(
         { ...target, entityId: "document-with-error" },
         "detect",
       ),
-    )
-    .then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    ),
+  );
   expect(failedDetection).toBeInstanceOf(APIError);
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(requestBodies.at(2)).toEqual({

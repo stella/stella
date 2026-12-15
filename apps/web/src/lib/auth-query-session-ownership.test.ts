@@ -1,6 +1,7 @@
 import { CancelledError, QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred } from "@stll/test-kit";
 
 import { MEMBER_SESSION } from "@/lib/account/auth-session.test-fixtures";
@@ -341,10 +342,7 @@ describe("session-owned auth queries", () => {
       "postMessage",
     ).mockImplementation(() => undefined);
     try {
-      const outcome = await refreshAuthQueries(queryClient).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const outcome = await rejectionOf(refreshAuthQueries(queryClient));
       expect(outcome).toBeInstanceOf(Error);
       expect(roleRequests()).toHaveLength(1);
       expect(signal).toHaveBeenCalledTimes(1);
@@ -369,9 +367,10 @@ describe("session-owned auth queries", () => {
       "postMessage",
     ).mockImplementation(() => undefined);
     try {
-      const outcome = await refreshAuthQueries(queryClient).then(
-        () => null,
-        (error: unknown) => error,
+      const outcome = await Promise.allSettled([
+        refreshAuthQueries(queryClient),
+      ]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
       );
       expect(outcome).toBeInstanceOf(Error);
       expect(queryClient.getQueryData(roleOptions.queryKey)).toBeUndefined();

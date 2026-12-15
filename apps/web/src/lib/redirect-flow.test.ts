@@ -64,12 +64,11 @@ const runBeforeLoad = async (
   if (!isRouteHook(beforeLoad)) {
     throw new TypeError("route has no beforeLoad");
   }
-  const outcome = await Promise.resolve()
-    .then(() => beforeLoad(args))
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  const outcome = await Promise.allSettled([
+    Promise.resolve().then(() => beforeLoad(args)),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
   if (outcome === null) {
     return null;
   }

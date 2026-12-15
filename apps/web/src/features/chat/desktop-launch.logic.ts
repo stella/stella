@@ -145,9 +145,11 @@ export const createDesktopLaunch = ({
 
   /** Waits `milliseconds` unless `signal` ends it first; never rejects. */
   const pause = async (milliseconds: number, signal: AbortSignal) =>
-    await sleep(milliseconds, signal).then(
-      () => "elapsed" as const,
-      () => "elapsed" as const,
+    await Promise.allSettled([sleep(milliseconds, signal)]).then(
+      ([settlement]) =>
+        settlement.status === "fulfilled"
+          ? ("elapsed" as const)
+          : ("elapsed" as const),
     );
 
   /**
