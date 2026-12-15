@@ -23,6 +23,7 @@ import {
   parseActivityCalendarDay,
 } from "./activity-calendar-events";
 import type { TimedSegment } from "./activity-logic";
+import { useActivityTime } from "./activity-time";
 import type {
   ActivityCalendarSource,
   ActivityDaySnapshot,
@@ -105,7 +106,7 @@ function useCalendarColumn(
   lane: CalendarEventLane,
 ): DayCalendarColumn | null {
   const t = useTranslations("activity");
-  const format = useFormatter();
+  const { range: timeRange } = useActivityTime();
   const durationLabel = useDurationLabel();
   const header = {
     id: CALENDAR_COLUMN_ID,
@@ -125,10 +126,7 @@ function useCalendarColumn(
       return panic("Unhandled calendar day state");
   }
   const blocks = lane.timed.map((event): DayCalendarBlock => {
-    const range = format.dateTimeRange(event.startMs, event.endMs, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+    const range = timeRange(event.startMs, event.endMs);
     const title =
       event.title.length > 0 ? event.title : t("calendarEventUntitled");
     return {

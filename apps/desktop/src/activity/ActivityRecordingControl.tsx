@@ -6,6 +6,7 @@ import { ChevronDownIcon, PauseIcon, PlayIcon } from "@stll/ui/icons";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 
 import { STOP_REASON_KEYS } from "./activity-outages";
+import { useActivityTime } from "./activity-time";
 import type { ActivityRecordingState } from "./activity-types";
 
 export const ActivityRecordingControl = ({
@@ -13,7 +14,7 @@ export const ActivityRecordingControl = ({
   state,
 }: ActivityRecordingControlProps) => {
   const t = useTranslations("activity");
-  const format = useFormatter();
+  const { time } = useActivityTime();
   const { pause, persistence, recordingStatus, stoppedReason } = state;
   if (recordingStatus === "off") {
     return null;
@@ -24,14 +25,7 @@ export const ActivityRecordingControl = ({
       {pause?.type === "timed" ? (
         <span className="text-muted-foreground text-xs" role="status">
           {t("resumeAt", {
-            time: format.dateTime(
-              Temporal.Instant.from(pause.resumeAt).epochMilliseconds,
-              {
-                hour: "2-digit",
-                hourCycle: "h23",
-                minute: "2-digit",
-              },
-            ),
+            time: time(Temporal.Instant.from(pause.resumeAt).epochMilliseconds),
           })}
         </span>
       ) : null}

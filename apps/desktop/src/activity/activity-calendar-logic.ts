@@ -642,6 +642,24 @@ export const matchedSuggestions = (
     .map(toSuggestion)
     .sort((left, right) => left.startMs - right.startMs);
 
+/**
+ * The day's work to review: every group not drafted and not skipped, a
+ * matter's time and each piece of work no matter claimed, each with exactly
+ * the ranges it recorded. Most recent first, so new work appears on top and
+ * the rows below keep their place.
+ */
+export const reviewSuggestions = (
+  groups: readonly DayReviewGroup[],
+  skipped: ReadonlySet<string>,
+): ActivitySuggestion[] =>
+  groups
+    .filter((group) => !skipped.has(group.id))
+    .map(toSuggestion)
+    .sort(
+      (left, right) =>
+        right.endMs - left.endMs || left.id.localeCompare(right.id),
+    );
+
 /** The parts of `range` no drafted entry covers, in time order; an empty or
  * backwards range has none. */
 export const undraftedParts = (
@@ -726,6 +744,7 @@ export const manualSuggestion = ({
     evidence: appEvidence(clipped),
     id,
     matter,
+    session: null,
     matterBasis: basis,
     ranges: parts.map(({ startMs, endMs }) => ({
       start: Temporal.Instant.fromEpochMilliseconds(startMs).toString(),
@@ -1012,3 +1031,12 @@ export const draftedBlocks = (
     return contiguousRuns(ranges).map((run) => ({ ...run, entryId, matter }));
   });
 };
+
+/**
+ * Whether an entry on `matter` bills by default on the reviewed day: the
+ * firm's rule as the shortlist carries it. No matter yet, or one found only
+ * by search, which carries no default, starts billable.
+ */
+export const billableByDefault = (
+  matter: DesktopTimeEntryMatterCandidate | null | undefined,
+) => matter?.billableByDefault ?? true;

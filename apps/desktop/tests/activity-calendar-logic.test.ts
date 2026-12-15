@@ -18,6 +18,7 @@ import {
   matchedSuggestions,
   nextSuggestion,
   rangeBreakdown,
+  reviewSuggestions,
   segmentTitles,
   shortSegmentThresholdMs,
   suggestionPieces,
@@ -57,6 +58,7 @@ const matter = (id: string, name: string) =>
       newlyAssignedAt: null,
       upcomingDeadline: null,
     },
+    billableByDefault: true,
   }) satisfies DesktopTimeEntryMatterCandidate;
 const LEASE = matter("lease", "Beta lease");
 const SERVICES = matter("services", "Service agreement");
@@ -829,6 +831,23 @@ describe("suggestions", () => {
         ({ id }) => id,
       ),
     ).toEqual(["lease"]);
+  });
+
+  test("the review lists unmatched work too, most recent first, and leaves skipped rows out", () => {
+    const { groups } = fixture();
+    const rows = reviewSuggestions(groups, new Set());
+    expect(rows.map((row) => row.matter?.id ?? null)).toEqual([
+      null,
+      "lease",
+      "services",
+    ]);
+    // Unmatched work claims exactly what it recorded.
+    expect(rows.at(0)?.runs).toEqual([{ startMs: ms(90), endMs: ms(100) }]);
+    expect(
+      reviewSuggestions(groups, new Set(["lease"])).map(
+        (row) => row.matter?.id ?? null,
+      ),
+    ).toEqual([null, "services"]);
   });
 
   test("a long idle gap splits a suggestion into separate blocks", () => {

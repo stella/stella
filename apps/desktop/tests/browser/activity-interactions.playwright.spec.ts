@@ -14,6 +14,8 @@ import {
   isActivityDaySnapshot,
 } from "../../src/activity/activity-types";
 import type { ActivityDaySnapshot } from "../../src/activity/activity-types";
+import { ACTIVITY_VIEW_STORAGE_KEY } from "../../src/activity/activity-view";
+import type { ActivityWindowView } from "../../src/activity/activity-view";
 import previewApps from "../../src/activity/preview-apps.json" with { type: "json" };
 import arMessages from "../../src/i18n/langs/ar.json" with { type: "json" };
 import enMessages from "../../src/i18n/langs/en.json" with { type: "json" };
@@ -69,6 +71,14 @@ const SNAPSHOT = {
   stoppedReason: null,
 } satisfies ActivityDaySnapshot;
 
+/** The first open: recording off and nothing recorded yet, which shows the
+ * welcome. With history, the day's review shows it instead. */
+const FIRST_OPEN_SNAPSHOT = {
+  ...SNAPSHOT,
+  recordingStatus: "off",
+  segments: [],
+} satisfies ActivityDaySnapshot;
+
 const PENDING_BATCH = {
   idempotencyKey: "stored-recovery-key",
   entries: [
@@ -108,6 +118,9 @@ type InstallNativeBoundaryOptions = {
   /** Whether the matters a day is matched against answer at once, or wait
    * until the test calls `releaseCandidates`. */
   candidates?: "answer" | "held";
+  /** The view the window last showed. The calendar unless a test reviews
+   * the day: most tests here drive the calendar. */
+  windowView?: ActivityWindowView;
 };
 
 type DraftingFixture = {
@@ -202,9 +215,16 @@ const installNativeBoundary = async ({
   activityEnabled = true,
   drafting = DRAFTING,
   candidates = "answer",
+  windowView = "calendar",
 }: InstallNativeBoundaryOptions) => {
   expect(isActivityDaySnapshot(snapshot)).toBe(true);
   await setFixedBrowserTime(page, new Date(`${snapshot.today}T10:00:00Z`));
+  await page.addInitScript(
+    ([key, chosen]) => {
+      window.localStorage.setItem(key, chosen);
+    },
+    [ACTIVITY_VIEW_STORAGE_KEY, windowView] as const,
+  );
   await installTauriIpc(page, {
     windowLabel: view === "settings" ? "main" : "activity",
     unhandled: "resolveUndefined",
@@ -668,6 +688,8 @@ const installNativeBoundary = async ({
                     newlyAssignedAt: null,
                     upcomingDeadline: null,
                   },
+                  // The firm bills the fourth matter's time only by choice.
+                  billableByDefault: id !== "matter-4",
                 }) satisfies DesktopTimeEntryMatterCandidate,
             ),
             // Tenths of an hour, as many firms bill.
@@ -763,9 +785,12 @@ const installNativeBoundary = async ({
   if (snapshot.persistence === "deletionOnly") {
     await expect(deletionOnlyNotice).toBeVisible();
   } else if (
+    // The welcome is the first open: nothing recorded yet today.
     snapshot.recordingStatus === "off" &&
     snapshot.pendingBatch === null &&
-    snapshot.deletionStatus !== "pending"
+    snapshot.deletionStatus !== "pending" &&
+    snapshot.segments.length === 0 &&
+    snapshot.date === snapshot.today
   ) {
     await expect(
       page.getByRole("heading", {
@@ -2052,7 +2077,7 @@ test("detail capture is unchecked in welcome and recording starts without enabli
 }) => {
   await installNativeBoundary({
     page,
-    snapshot: { ...SNAPSHOT, recordingStatus: "off" },
+    snapshot: FIRST_OPEN_SNAPSHOT,
   });
   const details = page.getByRole("checkbox", {
     name: enMessages.activity.captureDetails,
@@ -2077,7 +2102,7 @@ test("detail capture changes only on explicit choice in the welcome", async ({
 }) => {
   await installNativeBoundary({
     page,
-    snapshot: { ...SNAPSHOT, recordingStatus: "off" },
+    snapshot: FIRST_OPEN_SNAPSHOT,
   });
   const details = page.getByRole("checkbox", {
     name: enMessages.activity.captureDetails,
@@ -2508,7 +2533,7 @@ for (const language of ["en", "ar"] as const) {
     await page.setViewportSize({ width: 560, height: 950 });
     await installNativeBoundary({
       page,
-      snapshot: { ...SNAPSHOT, recordingStatus: "off" },
+      snapshot: FIRST_OPEN_SNAPSHOT,
       language,
     });
     await expect(
@@ -2988,10 +3013,15 @@ test("a suggestion card shows each app with its native icon", async ({
 });
 
 test("a call segment reads as a call in the calendar", async ({ page }) => {
+  const teamsIcon =
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jB1sAAAAASUVORK5CYII=";
   await installNativeBoundary({
     page,
     snapshot: {
       ...SNAPSHOT,
+      sourceAppVisuals: [
+        { key: "com.microsoft.teams2", iconDataUrl: teamsIcon, color: null },
+      ],
       segments: [
         ...SNAPSHOT.segments,
         {
@@ -3015,9 +3045,12 @@ test("a call segment reads as a call in the calendar", async ({ page }) => {
     "aria-label",
     new RegExp(`^${escapePattern(callLabel)}, `, "u"),
   );
-  await expect(call.locator("svg.lucide-phone")).toHaveCount(1);
+  // A call shows the app it was held in by that app's own icon; an app
+  // with no icon of its own shows the generic app window.
+  await expect(call.locator("img")).toHaveAttribute("src", teamsIcon);
+  await expect(page.locator("svg.lucide-phone")).toHaveCount(0);
   const editor = blocks.filter({ hasText: "Example Editor" });
-  await expect(editor.locator("svg.lucide-phone")).toHaveCount(0);
+  await expect(editor.locator("svg.lucide-app-window").first()).toBeVisible();
 });
 
 test("call recording is on by default and changes only on explicit choice", async ({
@@ -3239,7 +3272,7 @@ const MINORITY_SNAPSHOT = {
   ],
 } satisfies ActivityDaySnapshot;
 
-test("a range a matter holds only a minority of starts on no matter, non-billable and undescribed", async ({
+test("a range a matter holds only a minority of starts on no matter, billable and undescribed", async ({
   page,
 }) => {
   await installNativeBoundary({ page, snapshot: MINORITY_SNAPSHOT });
@@ -3263,9 +3296,10 @@ test("a range a matter holds only a minority of starts on no matter, non-billabl
   await page.mouse.up();
   const card = suggestionCard(page, enMessages.activity.newEntry);
   await expect(card).toBeFocused();
+  // No matter yet: the entry starts billable.
   await expect(
     card.getByRole("switch", { name: enMessages.activity.entryBillable }),
-  ).not.toBeChecked();
+  ).toBeChecked();
   await expect(card.getByText(enMessages.activity.chooseMatter)).toBeVisible();
   await expect(
     card.getByText(enMessages.activity.rangeMostlyUnmatched),
@@ -3283,15 +3317,16 @@ test("a range a matter holds only a minority of starts on no matter, non-billabl
   await expect(
     card.getByRole("button", { name: acceptName(enMessages) }),
   ).toBeDisabled();
-  // Choosing the matter makes the time billable, as a matter's card starts.
+  // The first matter chosen sets the firm's default for it, as a matter's
+  // card starts: this firm bills the fourth matter's time only by choice.
   await card
     .getByRole("button", { name: enMessages.activity.chooseMatter })
     .click();
-  await chooseMatter(page, /Second matter/u);
-  const chosen = suggestionCard(page, "Second matter");
+  await chooseMatter(page, /Fourth matter/u);
+  const chosen = suggestionCard(page, "Fourth matter");
   await expect(
     chosen.getByRole("switch", { name: enMessages.activity.entryBillable }),
-  ).toBeChecked();
+  ).not.toBeChecked();
   await expect(
     chosen.getByText(enMessages.activity.rangeMostlyUnmatched),
   ).toHaveCount(0);
@@ -4020,4 +4055,204 @@ test("Settings allows stella AI drafts again with the consent a card asks for", 
     )
     .toContain("billing_draft_grant_consent");
   expect(await draftInvocations(page)).toEqual([]);
+});
+
+/** A day to review: a document on a matter, then correspondence no rule
+ * files yet. */
+const REVIEW_SNAPSHOT = {
+  ...SNAPSHOT,
+  captureDetails: true,
+  detailsAccess: "ready",
+  segments: [
+    {
+      appIdentifier: "com.example.editor",
+      appName: "Example Editor",
+      document: "/Matters/Lease review.docx",
+      matterId: "matter-1",
+      start: "2026-10-07T09:00:00Z",
+      end: "2026-10-07T09:30:00Z",
+    },
+    {
+      appIdentifier: "com.example.mail",
+      appName: "Example Mail",
+      windowTitle: "Client correspondence",
+      start: "2026-10-07T09:40:00Z",
+      end: "2026-10-07T09:55:00Z",
+    },
+  ],
+} satisfies ActivityDaySnapshot;
+
+const review = enMessages.activity.review;
+
+test("Review saves a row as the entry it shows, through the confirmed batch", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const lease = page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" });
+  await lease.getByRole("button", { name: review.makeEntry }).click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  await expect(
+    editor.getByRole("checkbox", { name: enMessages.activity.entryBillable }),
+  ).toBeChecked();
+  await editor.getByRole("button", { name: review.createEntry }).click();
+  await expect
+    .poll(async () => batchRequests(await tauriInvocations(page)))
+    .toEqual([
+      expect.objectContaining({
+        date: REVIEW_SNAPSHOT.date,
+        items: [
+          {
+            entry: expect.objectContaining({
+              matterId: "matter-1",
+              durationMinutes: 30,
+              billable: true,
+            }),
+            // Exactly the recorded work, never the time around it.
+            ranges: [
+              { start: "2026-10-07T09:00:00Z", end: "2026-10-07T09:30:00Z" },
+            ],
+          },
+        ],
+      }),
+    ]);
+});
+
+test("a matter's billing default sets Billable, and a skipped row can be put back", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const mail = page
+    .getByRole("listitem")
+    .filter({ hasText: "Client correspondence" });
+  await mail.getByRole("button", { name: review.makeEntry }).click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  const billable = editor.getByRole("checkbox", {
+    name: enMessages.activity.entryBillable,
+  });
+  // No matter yet: the entry starts billable.
+  await expect(billable).toBeChecked();
+  await editor
+    .getByRole("button", { name: enMessages.activity.chooseMatter })
+    .click();
+  await chooseMatter(page, /Fourth matter/u);
+  await expect(billable).not.toBeChecked();
+
+  await editor
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await expect(mail).toHaveCount(0);
+  await page.getByRole("button", { name: "1 skipped" }).click();
+  await page.getByRole("button", { name: review.putBack }).click();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Client correspondence" }),
+  ).toHaveCount(1);
+  expect(batchRequests(await tauriInvocations(page))).toEqual([]);
+});
+
+test("with only short activities left, nothing hidden opens and no search message shows", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...REVIEW_SNAPSHOT,
+      segments: [
+        ...REVIEW_SNAPSHOT.segments.slice(1),
+        {
+          appIdentifier: "com.example.mail",
+          appName: "Example Mail",
+          windowTitle: "Inbox",
+          start: "2026-10-07T09:57:00Z",
+          end: "2026-10-07T09:58:30Z",
+        },
+      ],
+    },
+    windowView: "review",
+  });
+  const mail = page
+    .getByRole("listitem")
+    .filter({ hasText: "Client correspondence" });
+  await mail.getByRole("button", { name: review.makeEntry }).click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  await editor
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await expect(mail).toHaveCount(0);
+  // The short activities stay closed: none of them opens behind the toggle.
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByText(review.noMatches)).toHaveCount(0);
+  await page.getByRole("button", { name: /^Short activities/u }).click();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Inbox" }),
+  ).toHaveCount(1);
+});
+
+test("adding time by hand starts clean each time", async ({ page }) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const addManually = page.getByRole("button", { name: review.addManually });
+  const narrative = page
+    .locator("[data-activity-entry-editor]")
+    .getByRole("textbox", { name: enMessages.activity.entryNarrative });
+  await addManually.click();
+  await narrative.fill("Call with the other side");
+  await page
+    .locator("[data-activity-entry-editor]")
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await addManually.click();
+  await expect(narrative).toHaveValue("");
+});
+
+test("Review's header opens Settings from a quiet link", async ({ page }) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  await page
+    .locator("header")
+    .getByRole("button", { name: enMessages.activity.settings, exact: true })
+    .click();
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page)).map(({ command }) => command),
+    )
+    .toContain("activity_open_settings");
+});
+
+test("with history and recording off, the day's review shows with a way to start", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: { ...REVIEW_SNAPSHOT, recordingStatus: "off" },
+    windowView: "review",
+  });
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Lease review.docx" }),
+  ).toHaveCount(1);
+  await page
+    .locator("header")
+    .getByRole("button", { name: enMessages.activity.welcomeStart })
+    .click();
+  await expect
+    .poll(async () => await tauriInvocations(page))
+    .toContainEqual({
+      command: "activity_set_recording_status",
+      args: { status: "recording" },
+    });
 });

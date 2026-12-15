@@ -20,6 +20,9 @@ type ReadFixture = Awaited<ReturnType<typeof seedEntityReadScaling>>;
 /** Ids asked per measured request: the fixed response size. */
 const ASKED = 10;
 
+/** The reviewed day each matter's billing default is read for. */
+const REVIEWED_DATE = "2026-10-07";
+
 /**
  * The organization holds `size` matters; the desktop asks for a fixed ten:
  * half of them its own, the rest unknown or another organization's. Only the
@@ -73,7 +76,7 @@ export const measureDesktopMatterResolve = async (fixture: ReadFixture) => {
       {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ids: asked }),
+        body: JSON.stringify({ date: REVIEWED_DATE, ids: asked }),
       },
     );
     const desktop = await desktopScalingAccount({
@@ -90,7 +93,7 @@ export const measureDesktopMatterResolve = async (fixture: ReadFixture) => {
       const response = await endpoint.handler(
         asTestRaw<Parameters<typeof endpoint.handler>[0]>({
           request,
-          body: { ids: asked },
+          body: { date: REVIEWED_DATE, ids: asked },
           route: "/v1/desktop/matter-candidates/resolve" satisfies ApiRoutePath,
         }),
       );

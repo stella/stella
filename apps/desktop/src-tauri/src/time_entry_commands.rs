@@ -139,9 +139,12 @@ pub async fn time_entry_candidates(
   caller: ActivityCaller,
   gates: State<'_, FeatureGates>,
   accounts: State<'_, AccountState>,
+  date: String,
 ) -> Result<CandidatesResponse, String> {
+  let day = activity::parse_date(&date)?;
   let account = linked_account(&caller, &gates, &accounts).await?;
-  let candidates = time_entry_submit::candidates(&account).await?;
+  let candidates =
+    time_entry_submit::candidates(&account, &activity::format_date(day)).await?;
   require_account(&caller, &gates, &account)?;
   drop(account);
   Ok(candidates)
@@ -199,10 +202,14 @@ pub async fn time_entry_resolve_matters(
   caller: ActivityCaller,
   gates: State<'_, FeatureGates>,
   accounts: State<'_, AccountState>,
+  date: String,
   ids: Vec<String>,
 ) -> Result<Vec<MatterResolution>, String> {
+  let day = activity::parse_date(&date)?;
   let account = linked_account(&caller, &gates, &accounts).await?;
-  let resolved = time_entry_submit::resolve_matters(&account, &ids).await?;
+  let resolved =
+    time_entry_submit::resolve_matters(&account, &activity::format_date(day), &ids)
+      .await?;
   require_account(&caller, &gates, &account)?;
   drop(account);
   Ok(resolved)

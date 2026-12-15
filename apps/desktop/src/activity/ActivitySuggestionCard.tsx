@@ -42,6 +42,7 @@ import { detectDesktopPlatform, formatShortcut } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
 import {
   appRows,
+  billableByDefault,
   hasWindowTitles,
   rangeBreakdown,
   titleRows,
@@ -411,14 +412,20 @@ export const ActivitySuggestionCard = ({
               disabledReason={editingDisabledReason}
               label={edit.matter?.name ?? t("chooseMatter")}
               // Codes follow the matter's billing format, so a new matter
-              // drops them until it is drafted again. A card that started on
-              // no matter starts non-billable; the first matter chosen makes
-              // it billable, as every matter's card starts.
+              // drops them until it is drafted again. The first matter chosen
+              // on a card that started on none sets the firm's billing
+              // default for it, as every matter's card starts.
               onChoose={(matter) =>
                 onEdit({
                   matter,
                   classification: null,
-                  ...(edit.matter === null ? { billable: true } : {}),
+                  ...(edit.matter === null
+                    ? {
+                        billable: billableByDefault(
+                          candidates.find(({ id }) => id === matter.id),
+                        ),
+                      }
+                    : {}),
                 })
               }
             />
@@ -748,7 +755,7 @@ const ShortcutHint = ({ label }: { label: string }) => (
 
 /** Whether drafting refused the card's matter: time entries can no longer
  * be created on it, so the card cannot create one either. */
-const refusesMatter = (view: DraftAssistView) =>
+export const refusesMatter = (view: DraftAssistView) =>
   (view.type === "failed" && view.kind === "refused") ||
   (view.type === "ready" && view.refineFailure === "refused");
 
@@ -762,7 +769,7 @@ const DRAFT_FAILURE_MESSAGES = {
   failed: "aiDraftFailed",
 } as const satisfies Record<DraftFailureKind, string>;
 
-const DraftAssistStrip = ({
+export const DraftAssistStrip = ({
   view,
   onDraft,
   onAllow,

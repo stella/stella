@@ -47,6 +47,7 @@ const matter = (
       upcomingDeadline: null,
       ...signals,
     },
+    billableByDefault: true,
   }) satisfies DesktopTimeEntryMatterCandidate;
 
 const document = (documentPath: string): SegmentEvidence => ({

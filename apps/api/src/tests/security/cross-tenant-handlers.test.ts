@@ -1240,15 +1240,19 @@ const desktopCredentialIsolationCases = (): IsolationCase[] => [
         features: { "activity-timeline": { status: "enabled" } },
       }),
   },
-  ...["candidates", "matters"].map((path): IsolationCase => ({
-    name: `desktop ${path}`,
+  // Candidates carry each matter's billing default for the reviewed day.
+  ...[
+    { name: "candidates", path: "/candidates?date=2026-10-07" },
+    { name: "matters", path: "/matters" },
+  ].map(({ name, path }): IsolationCase => ({
+    name: `desktop ${name}`,
     runAAgainstB: async ({ desktopA }) => {
-      const response = await desktopA(desktopRequest(`/${path}`));
+      const response = await desktopA(desktopRequest(path));
       expect(response.status).toBe(200);
       return await response.json();
     },
     runBPositive: async ({ desktopB }) => {
-      const response = await desktopB(desktopRequest(`/${path}`));
+      const response = await desktopB(desktopRequest(path));
       expect(response.status).toBe(200);
       return await response.json();
     },

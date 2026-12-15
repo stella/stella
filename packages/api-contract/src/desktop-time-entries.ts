@@ -57,10 +57,19 @@ export const desktopMatterCandidateSchema = v.strictObject({
     newlyAssignedAt: v.nullable(v.pipe(v.string(), v.maxLength(64))),
     upcomingDeadline: v.nullable(v.pipe(v.string(), v.maxLength(64))),
   }),
+  /** Whether time on the matter that day bills by default, by the rule web
+   * suggestions follow: the member has a rate there, or the matter has a
+   * billing arrangement. */
+  billableByDefault: v.boolean(),
 });
 export type DesktopTimeEntryMatterCandidate = v.InferOutput<
   typeof desktopMatterCandidateSchema
 >;
+/** The reviewed day, which decides each matter's billing default. */
+export const desktopMatterCandidatesQuerySchema = v.strictObject({
+  date: apiDateSchema,
+});
+
 export const desktopMatterCandidatesResponseSchema = v.strictObject({
   matters: v.pipe(
     v.array(desktopMatterCandidateSchema),
@@ -92,6 +101,8 @@ export const DESKTOP_MATTER_ACCESS = ["accessible", "inaccessible"] as const;
  * carries, so the request is a POST with them in its body.
  */
 export const desktopMatterResolveBodySchema = v.strictObject({
+  /** The reviewed day, which decides each matter's billing default. */
+  date: apiDateSchema,
   ids: v.pipe(
     v.array(desktopMatterIdSchema),
     v.minLength(1),

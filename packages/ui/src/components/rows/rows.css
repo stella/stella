@@ -1,0 +1,25 @@
+/* The row language's geometry (./index.tsx). Two densities, one set of
+ * names: `comfortable` everywhere by default, `compact` where an app root
+ * sets `data-density="compact"` (the desktop app). Type, colour, radius and
+ * controls never change with density. */
+
+:root {
+  --rows-max-width: 44rem;
+  --rows-page-inset: 24px;
+  --rows-header-gap: 24px;
+  --rows-section-gap: 28px;
+  --rows-heading-gap: 8px;
+  --rows-min-height: 56px;
+  --rows-inset-x: 16px;
+  --rows-inset-y: 12px;
+  --rows-media: 32px;
+}
+
+[data-density="compact"] {
+  --rows-header-gap: 20px;
+  --rows-section-gap: 24px;
+  --rows-min-height: 48px;
+  --rows-inset-x: 14px;
+  --rows-inset-y: 9px;
+  --rows-media: 28px;
+}
