@@ -441,7 +441,8 @@ const updateContainedTabs = async <T>(
     publishOwners(ownersOf(next));
     return result;
   };
-  const next = containmentTail.then(apply, apply);
+  // The tail never rejects, so the change waits only for its turn.
+  const next = containmentTail.then(apply);
   containmentTail = next.catch(() => undefined);
   return await next;
 };

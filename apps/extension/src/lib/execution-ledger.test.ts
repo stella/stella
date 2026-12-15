@@ -7,6 +7,7 @@ import {
   BROWSER_CONTROL_PROTOCOL_VERSION,
   type BrowserControlResult,
 } from "@stll/api-contract/browser-control";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   executeAtMostOnce,
@@ -86,10 +87,7 @@ describe("browser action execution ledger", () => {
       toolCallId: "tool-call-1",
     };
 
-    const crashError = await executeAtMostOnce(options).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const crashError = await rejectionOf(executeAtMostOnce(options));
     expect(crashError).toBeInstanceOf(TypeError);
     expect(crashError).toHaveProperty("message", "simulated worker crash");
     const retried = await executeAtMostOnce(options);

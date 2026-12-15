@@ -45,9 +45,8 @@ export const sendToStellaTab: WebDownloadSend = async (target, message) => {
       : chrome.tabs.sendMessage(target.tabId, message, {
           documentId: target.documentId,
         });
-  return await sent.then(
-    () => true,
-    () => false,
+  return await Promise.allSettled([sent]).then(
+    ([settlement]) => settlement.status === "fulfilled",
   );
 };
 

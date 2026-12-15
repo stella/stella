@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { createControlSession } from "./control-session";
 
 const deferred = () => {
@@ -145,10 +147,7 @@ describe("browser control session", () => {
     const failed = session.change(async () => {
       await Promise.reject(new Error("storage unavailable"));
     });
-    const failure = await failed.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const failure = await rejectionOf(failed);
     expect(failure).toHaveProperty("message", "storage unavailable");
 
     expect(

@@ -639,7 +639,8 @@ export const downloadNoticeMessage = ({
 let noticeTail: Promise<unknown> = Promise.resolve();
 
 const serializeNotices = async <T>(task: () => Promise<T>): Promise<T> => {
-  const next = noticeTail.then(task, task);
+  // The tail never rejects, so the task waits only for its turn.
+  const next = noticeTail.then(task);
   noticeTail = next.catch(() => undefined);
   return await next;
 };
@@ -903,10 +904,11 @@ const runJudgement = async (
   // The web connection paired when Chrome reported the download: one paired
   // while it was traced never takes it.
   const reportedAt = clock.now();
-  const pairing = await readBrowserController().then(
-    (controller) => controller?.controllerId ?? null,
-    () => null,
-  );
+  const [controller] = await Promise.allSettled([readBrowserController()]);
+  const pairing =
+    controller.status === "fulfilled"
+      ? (controller.value?.controllerId ?? null)
+      : null;
   const owner = await traceDownload(download, scope, clock);
   const receiver =
     owner === "contained"
@@ -916,13 +918,14 @@ const runJudgement = async (
     dropDelivery(download.id);
     webCaptures.delete(download.id);
   };
-  const current = await chrome.downloads.search({ id: download.id }).then(
-    ([item]) => item,
-    (error: unknown) => {
-      release();
-      throw error;
-    },
-  );
+  const [searched] = await Promise.allSettled([
+    chrome.downloads.search({ id: download.id }),
+  ]);
+  if (searched.status === "rejected") {
+    release();
+    throw searched.reason;
+  }
+  const [current] = searched.value;
   const action = downloadAction(
     owner,
     current?.state ?? download.state,
@@ -1173,7 +1176,8 @@ const markShownPdf = async (key: string): Promise<boolean> => {
     });
     return true;
   };
-  const next = shownSavesTail.then(mark, mark);
+  // The tail never rejects, so the mark waits only for its turn.
+  const next = shownSavesTail.then(mark);
   shownSavesTail = next.catch(() => undefined);
   return await next;
 };
