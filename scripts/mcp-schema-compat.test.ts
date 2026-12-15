@@ -413,8 +413,8 @@ describe("an output node that fits one released alternative", () => {
       schemaBreaks("output", released, {
         ...nullableObject,
         type: ["object", "null", "string"],
-      }).map(({ rule }) => rule),
-    ).toContain("output-type-changed");
+      }),
+    ).toEqual([{ path: "/anyOf/0/type", rule: "output-type-changed" }]);
   });
 
   test("still breaks when its properties differ from the alternative", () => {
@@ -428,7 +428,10 @@ describe("an output node that fits one released alternative", () => {
         { anyOf: [branch, { type: "null" }] },
         { ...branch, properties: { title: numberSchema } },
       ),
-    ).not.toEqual([]);
+    ).toEqual([
+      { path: "/anyOf/0/type", rule: "output-type-changed" },
+      { path: "/anyOf/0/properties/title/type", rule: "output-type-changed" },
+    ]);
   });
 
   test("still breaks when it closes an object the alternative left open", () => {
@@ -437,7 +440,44 @@ describe("an output node that fits one released alternative", () => {
         ...nullableObject,
         additionalProperties: false,
       }),
-    ).not.toEqual([]);
+    ).toEqual([
+      { path: "/anyOf/0/type", rule: "output-type-changed" },
+      { path: "/anyOf/0/additionalProperties", rule: "output-object-closed" },
+      { path: "/anyOf/1/additionalProperties", rule: "output-object-closed" },
+    ]);
+  });
+
+  // A consumer of `oneOf` refuses a value two branches match, and `null`
+  // matches both of these.
+  test("still breaks against a released oneOf", () => {
+    expect(
+      schemaBreaks(
+        "output",
+        { oneOf: [nullableObject, { type: "null" }] },
+        nullableObject,
+      ),
+    ).toEqual([
+      { path: "/oneOf/0/type", rule: "output-type-changed" },
+      { path: "", rule: "output-union-changed" },
+    ]);
+  });
+
+  test("still breaks when it drops a constraint stated beside the alternatives", () => {
+    expect(
+      schemaBreaks(
+        "output",
+        {
+          properties: { title: stringSchema },
+          required: ["title"],
+          ...released,
+        },
+        nullableObject,
+      ),
+    ).toEqual([
+      { path: "/anyOf/0/type", rule: "output-type-changed" },
+      { path: "/anyOf/0/properties/title", rule: "output-property-removed" },
+      { path: "/anyOf/1/properties/title", rule: "output-property-removed" },
+    ]);
   });
 
   test("an input that drops a released alternative still tightens", () => {
@@ -446,8 +486,8 @@ describe("an output node that fits one released alternative", () => {
         "input",
         { anyOf: [stringSchema, numberSchema] },
         stringSchema,
-      ).map(({ rule }) => rule),
-    ).toContain("input-constraint-tightened");
+      ),
+    ).toEqual([{ path: "/anyOf/1/type", rule: "input-constraint-tightened" }]);
   });
 });
 
