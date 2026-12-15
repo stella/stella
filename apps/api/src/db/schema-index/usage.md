@@ -4,240 +4,240 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## usage_policies · `usagePolicies` · usage.ts:121 · rls
+## usage_policies · `usagePolicies` · usage.ts:122 · rls
 
 ```text
-usage_policies.id                            pUuid        pk,not null       usage.ts:124
-usage_policies.policy_key                    varchar      not null          usage.ts:125
-usage_policies.display_name                  varchar      not null          usage.ts:126
-usage_policies.description                   text         null              usage.ts:127
-usage_policies.kind                          text         default,not null  usage.ts:128
-usage_policies.monthly_usage_units           integer      not null          usage.ts:132
-usage_policies.hosted_policy_ref             text         null              usage.ts:133
-usage_policies.price_amount_cents            integer      null              usage.ts:136  Catalog display data is deployment-owned (seeded from operator config), so public source carries the mechanism, not a price list.
-usage_policies.price_currency                varchar      null              usage.ts:137
-usage_policies.billing_interval              text         null              usage.ts:138
-usage_policies.price_basis                   text         default,not null  usage.ts:141
-usage_policies.daily_allowance_micro_units   integer      null              usage.ts:148  Per-seat budget sizes in micro-units, operator-seeded like the price fields.
-usage_policies.fallback_weekly_micro_units   integer      null              usage.ts:149
-usage_policies.storage_bytes_per_assignment  bigint       null              usage.ts:150
-usage_policies.max_members                   integer      null              usage.ts:157  Operator-seeded member bound, read through the `organization_member_capacity` database function together with the seat count of a per-seat policy.
-usage_policies.service_actions_per_period    integer      null              usage.ts:158
-usage_policies.visibility                    text         default,not null  usage.ts:161  Hidden by default: a seeded policy only appears in the catalog endpoint once the operator explicitly marks it public.
-usage_policies.sort_order                    integer      default,not null  usage.ts:165
-usage_policies.active                        boolean      default,not null  usage.ts:166
-usage_policies.created_at                    timestamptz  default,not null  usage.ts:167
+usage_policies.id                            pUuid        pk,not null       usage.ts:125
+usage_policies.policy_key                    varchar      not null          usage.ts:126
+usage_policies.display_name                  varchar      not null          usage.ts:127
+usage_policies.description                   text         null              usage.ts:128
+usage_policies.kind                          text         default,not null  usage.ts:129
+usage_policies.monthly_usage_units           integer      not null          usage.ts:133
+usage_policies.hosted_policy_ref             text         null              usage.ts:134
+usage_policies.price_amount_cents            integer      null              usage.ts:137  Catalog display data is deployment-owned (seeded from operator config), so public source carries the mechanism, not a price list.
+usage_policies.price_currency                varchar      null              usage.ts:138
+usage_policies.billing_interval              text         null              usage.ts:139
+usage_policies.price_basis                   text         default,not null  usage.ts:142
+usage_policies.daily_allowance_micro_units   integer      null              usage.ts:149  Per-seat budget sizes in micro-units, operator-seeded like the price fields.
+usage_policies.fallback_weekly_micro_units   integer      null              usage.ts:150
+usage_policies.storage_bytes_per_assignment  bigint       null              usage.ts:151
+usage_policies.max_members                   integer      null              usage.ts:158  Operator-seeded member bound, read through the `organization_member_capacity` database function together with the seat count of a per-seat policy.
+usage_policies.service_actions_per_period    integer      null              usage.ts:159
+usage_policies.visibility                    text         default,not null  usage.ts:162  Hidden by default: a seeded policy only appears in the catalog endpoint once the operator explicitly marks it public.
+usage_policies.sort_order                    integer      default,not null  usage.ts:166
+usage_policies.active                        boolean      default,not null  usage.ts:167
+usage_policies.created_at                    timestamptz  default,not null  usage.ts:168
 ```
 
-## usage_entitlements · `usageEntitlements` · usage.ts:255 · rls
+## usage_entitlements · `usageEntitlements` · usage.ts:256 · rls
 
 ```text
-usage_entitlements.id                              pUuid               pk,not null       usage.ts:258
-usage_entitlements.organization_id                 safeOrganizationId  fk,not null       usage.ts:259
-usage_entitlements.usage_policy_id                 safeUuid            fk,not null       usage.ts:262
-usage_entitlements.status                          text                not null          usage.ts:265
-usage_entitlements.seats                           integer             not null          usage.ts:266
-usage_entitlements.hosted_peak_seats               integer             null              usage.ts:275  Highest seat count applied inside the current period, maintained by the hosted webhook dispatcher and reset on period rollover.
-usage_entitlements.current_period_start            timestamptz         not null          usage.ts:276
-usage_entitlements.current_period_end              timestamptz         not null          usage.ts:277
-usage_entitlements.hosted_account_ref              text                null              usage.ts:278
-usage_entitlements.hosted_entitlement_external_id  text                null              usage.ts:279
-usage_entitlements.hosted_last_event_at            timestamptz         null              usage.ts:288  Provider-reported occurrence time of the last applied lifecycle event.
-usage_entitlements.hosted_entitlement_created_at   timestamptz         null              usage.ts:290  Provider creation time identifies the current external generation.
-usage_entitlements.cancel_at_period_end            boolean             default,not null  usage.ts:297  True when hosted access is scheduled to end but remains usable until `current_period_end`.
-usage_entitlements.source                          text                not null          usage.ts:301
-usage_entitlements.created_at                      timestamptz         default,not null  usage.ts:302
-usage_entitlements.updated_at                      timestamptz         default,not null  usage.ts:303
+usage_entitlements.id                              pUuid               pk,not null       usage.ts:259
+usage_entitlements.organization_id                 safeOrganizationId  fk,not null       usage.ts:260
+usage_entitlements.usage_policy_id                 safeUuid            fk,not null       usage.ts:263
+usage_entitlements.status                          text                not null          usage.ts:266
+usage_entitlements.seats                           integer             not null          usage.ts:267
+usage_entitlements.hosted_peak_seats               integer             null              usage.ts:276  Highest seat count applied inside the current period, maintained by the hosted webhook dispatcher and reset on period rollover.
+usage_entitlements.current_period_start            timestamptz         not null          usage.ts:277
+usage_entitlements.current_period_end              timestamptz         not null          usage.ts:278
+usage_entitlements.hosted_account_ref              text                null              usage.ts:279
+usage_entitlements.hosted_entitlement_external_id  text                null              usage.ts:280
+usage_entitlements.hosted_last_event_at            timestamptz         null              usage.ts:289  Provider-reported occurrence time of the last applied lifecycle event.
+usage_entitlements.hosted_entitlement_created_at   timestamptz         null              usage.ts:291  Provider creation time identifies the current external generation.
+usage_entitlements.cancel_at_period_end            boolean             default,not null  usage.ts:298  True when hosted access is scheduled to end but remains usable until `current_period_end`.
+usage_entitlements.source                          text                not null          usage.ts:302
+usage_entitlements.created_at                      timestamptz         default,not null  usage.ts:303
+usage_entitlements.updated_at                      timestamptz         default,not null  usage.ts:304
 ```
 
-## hosted_checkout_claims · `hostedCheckoutClaims` · usage.ts:375 · rls
+## hosted_checkout_claims · `hostedCheckoutClaims` · usage.ts:376 · rls
 
 The organization's open hosted subscription checkout, at most one.
 
 ```text
-hosted_checkout_claims.organization_id      safeOrganizationId  pk,fk,not null    usage.ts:378
-hosted_checkout_claims.claim_id             safeUuid            not null          usage.ts:382  Identifies one start, so a stale request releases only its own claim.
-hosted_checkout_claims.hosted_session_id    text                null              usage.ts:383
-hosted_checkout_claims.hosted_checkout_url  text                null              usage.ts:389  The provider page for the created session.
-hosted_checkout_claims.usage_policy_id      safeUuid            null              usage.ts:391  The requested policy and seat count; a matching start reuses the session.
-hosted_checkout_claims.seats                integer             null              usage.ts:392
-hosted_checkout_claims.expires_at           timestamptz         not null          usage.ts:393
-hosted_checkout_claims.created_at           timestamptz         default,not null  usage.ts:394
+hosted_checkout_claims.organization_id      safeOrganizationId  pk,fk,not null    usage.ts:379
+hosted_checkout_claims.claim_id             safeUuid            not null          usage.ts:383  Identifies one start, so a stale request releases only its own claim.
+hosted_checkout_claims.hosted_session_id    text                null              usage.ts:384
+hosted_checkout_claims.hosted_checkout_url  text                null              usage.ts:390  The provider page for the created session.
+hosted_checkout_claims.usage_policy_id      safeUuid            null              usage.ts:392  The requested policy and seat count; a matching start reuses the session.
+hosted_checkout_claims.seats                integer             null              usage.ts:393
+hosted_checkout_claims.expires_at           timestamptz         not null          usage.ts:394
+hosted_checkout_claims.created_at           timestamptz         default,not null  usage.ts:395
 ```
 
-## organization_access_states · `organizationAccessStates` · usage.ts:468 · rls
+## organization_access_states · `organizationAccessStates` · usage.ts:469 · rls
 
 ```text
-organization_access_states.organization_id        safeOrganizationId  pk,fk,not null    usage.ts:471
-organization_access_states.state                  text                not null          usage.ts:474
-organization_access_states.origin                 text                default,not null  usage.ts:475
-organization_access_states.evaluation_started_at  timestamptz         null              usage.ts:479
-organization_access_states.evaluation_ends_at     timestamptz         null              usage.ts:480
-organization_access_states.evaluation_ended_at    timestamptz         null              usage.ts:481
-organization_access_states.created_at             timestamptz         default,not null  usage.ts:482
-organization_access_states.updated_at             timestamptz         default,not null  usage.ts:483
+organization_access_states.organization_id        safeOrganizationId  pk,fk,not null    usage.ts:472
+organization_access_states.state                  text                not null          usage.ts:475
+organization_access_states.origin                 text                default,not null  usage.ts:476
+organization_access_states.evaluation_started_at  timestamptz         null              usage.ts:480
+organization_access_states.evaluation_ends_at     timestamptz         null              usage.ts:481
+organization_access_states.evaluation_ended_at    timestamptz         null              usage.ts:482
+organization_access_states.created_at             timestamptz         default,not null  usage.ts:483
+organization_access_states.updated_at             timestamptz         default,not null  usage.ts:484
 ```
 
-## organization_configured_access · `organizationConfiguredAccess` · usage.ts:547 · rls
+## organization_configured_access · `organizationConfiguredAccess` · usage.ts:548 · rls
 
 Separate from the original standing: feature disablement and older builds read organization_access_states without observing or rewriting this overlay.
 
 ```text
-organization_configured_access.organization_id                 safeOrganizationId  pk,fk,not null    usage.ts:550
-organization_configured_access.source_signature                text                not null          usage.ts:551
-organization_configured_access.source_event_at                 timestamptz         null              usage.ts:552
-organization_configured_access.source_entitlement_external_id  text                not null          usage.ts:553
-organization_configured_access.source_entitlement_created_at   timestamptz         null              usage.ts:556
-organization_configured_access.source_entitlement_status       text                not null          usage.ts:557
-organization_configured_access.source_cancel_at_period_end     boolean             not null          usage.ts:560
-organization_configured_access.configured_access_status        text                not null          usage.ts:561
-organization_configured_access.configured_period_ends_at       timestamptz         null              usage.ts:564
-organization_configured_access.payment_retry_ends_at           timestamptz         null              usage.ts:565
-organization_configured_access.service_actions_per_period      integer             null              usage.ts:566
-organization_configured_access.updated_at                      timestamptz         default,not null  usage.ts:567
+organization_configured_access.organization_id                 safeOrganizationId  pk,fk,not null    usage.ts:551
+organization_configured_access.source_signature                text                not null          usage.ts:552
+organization_configured_access.source_event_at                 timestamptz         null              usage.ts:553
+organization_configured_access.source_entitlement_external_id  text                not null          usage.ts:554
+organization_configured_access.source_entitlement_created_at   timestamptz         null              usage.ts:557
+organization_configured_access.source_entitlement_status       text                not null          usage.ts:558
+organization_configured_access.source_cancel_at_period_end     boolean             not null          usage.ts:561
+organization_configured_access.configured_access_status        text                not null          usage.ts:562
+organization_configured_access.configured_period_ends_at       timestamptz         null              usage.ts:565
+organization_configured_access.payment_retry_ends_at           timestamptz         null              usage.ts:566
+organization_configured_access.service_actions_per_period      integer             null              usage.ts:567
+organization_configured_access.updated_at                      timestamptz         default,not null  usage.ts:568
 ```
 
-## usage_allocations · `usageAllocations` · usage.ts:606 · rls
+## usage_allocations · `usageAllocations` · usage.ts:607 · rls
 
 ```text
-usage_allocations.id                    pUuid               pk,not null       usage.ts:609
-usage_allocations.organization_id       safeOrganizationId  fk,not null       usage.ts:610
-usage_allocations.period_start          timestamptz         not null          usage.ts:613
-usage_allocations.period_end            timestamptz         not null          usage.ts:614
-usage_allocations.units                 integer             not null          usage.ts:615
-usage_allocations.reason                text                not null          usage.ts:616
-usage_allocations.source_type           text                not null          usage.ts:617
-usage_allocations.source_ref            text                null              usage.ts:620
-usage_allocations.seat_scope_user_id    text                null              usage.ts:627  For allocations attached to a specific initiating seat, this records that user's id for future per-seat attribution.
-usage_allocations.allocated_by_user_id  text                fk,null           usage.ts:628
-usage_allocations.created_at            timestamptz         default,not null  usage.ts:631
+usage_allocations.id                    pUuid               pk,not null       usage.ts:610
+usage_allocations.organization_id       safeOrganizationId  fk,not null       usage.ts:611
+usage_allocations.period_start          timestamptz         not null          usage.ts:614
+usage_allocations.period_end            timestamptz         not null          usage.ts:615
+usage_allocations.units                 integer             not null          usage.ts:616
+usage_allocations.reason                text                not null          usage.ts:617
+usage_allocations.source_type           text                not null          usage.ts:618
+usage_allocations.source_ref            text                null              usage.ts:621
+usage_allocations.seat_scope_user_id    text                null              usage.ts:628  For allocations attached to a specific initiating seat, this records that user's id for future per-seat attribution.
+usage_allocations.allocated_by_user_id  text                fk,null           usage.ts:629
+usage_allocations.created_at            timestamptz         default,not null  usage.ts:632
 ```
 
-## account_deletion_requests · `accountDeletionRequests` · usage.ts:674 · rls
+## account_deletion_requests · `accountDeletionRequests` · usage.ts:675 · rls
 
 ```text
-account_deletion_requests.id                       pUuid               pk,not null             usage.ts:677
-account_deletion_requests.user_id                  text                fk,not null             usage.ts:678
-account_deletion_requests.organization_ids         safeOrganizationId  array,default,not null  usage.ts:682
-account_deletion_requests.workspace_ids            safeWorkspaceId     array,default,not null  usage.ts:686
-account_deletion_requests.task_reassignment_count  integer             default,not null        usage.ts:690
-account_deletion_requests.status                   varchar             default,not null        usage.ts:694
-account_deletion_requests.erasure_report           jsonb               default,not null        usage.ts:699
-account_deletion_requests.storage_cleanup          jsonb               not null                usage.ts:703
-account_deletion_requests.attempt_count            integer             default,not null        usage.ts:706
-account_deletion_requests.error_message            text                null                    usage.ts:707
-account_deletion_requests.created_at               timestamptz         default,not null        usage.ts:708
-account_deletion_requests.updated_at               timestamptz         default,not null        usage.ts:709
-account_deletion_requests.completed_at             timestamptz         null                    usage.ts:713
+account_deletion_requests.id                       pUuid               pk,not null             usage.ts:678
+account_deletion_requests.user_id                  text                fk,not null             usage.ts:679
+account_deletion_requests.organization_ids         safeOrganizationId  array,default,not null  usage.ts:683
+account_deletion_requests.workspace_ids            safeWorkspaceId     array,default,not null  usage.ts:687
+account_deletion_requests.task_reassignment_count  integer             default,not null        usage.ts:691
+account_deletion_requests.status                   varchar             default,not null        usage.ts:695
+account_deletion_requests.erasure_report           jsonb               default,not null        usage.ts:700
+account_deletion_requests.storage_cleanup          jsonb               not null                usage.ts:704
+account_deletion_requests.attempt_count            integer             default,not null        usage.ts:707
+account_deletion_requests.error_message            text                null                    usage.ts:708
+account_deletion_requests.created_at               timestamptz         default,not null        usage.ts:709
+account_deletion_requests.updated_at               timestamptz         default,not null        usage.ts:710
+account_deletion_requests.completed_at             timestamptz         null                    usage.ts:714
 ```
 
-## account_deletion_effect_chunks · `accountDeletionEffectChunks` · usage.ts:732 · rls
+## account_deletion_effect_chunks · `accountDeletionEffectChunks` · usage.ts:733 · rls
 
 Bounded, independently claimable external effects for account erasure.
 
 ```text
-account_deletion_effect_chunks.id                                    pUuid     pk,not null  usage.ts:735
-account_deletion_effect_chunks.request_id                            safeUuid  not null     usage.ts:736
-account_deletion_effect_chunks.{...destructiveEffectChunkColumns()}  spread                 usage.ts:737
+account_deletion_effect_chunks.id                                    pUuid     pk,not null  usage.ts:736
+account_deletion_effect_chunks.request_id                            safeUuid  not null     usage.ts:737
+account_deletion_effect_chunks.{...destructiveEffectChunkColumns()}  spread                 usage.ts:738
 ```
 
-## usage_events · `usageEvents` · usage.ts:747 · rls
+## usage_events · `usageEvents` · usage.ts:748 · rls
 
 ```text
-usage_events.id                     pUuid               pk,not null       usage.ts:750
-usage_events.organization_id        safeOrganizationId  fk,not null       usage.ts:751
-usage_events.workspace_id           safeWorkspaceId     fk,null           usage.ts:754
-usage_events.user_id                text                fk,not null       usage.ts:758
-usage_events.period_start           timestamptz         not null          usage.ts:762
-usage_events.period_end             timestamptz         not null          usage.ts:763
-usage_events.action_type            text                not null          usage.ts:764
-usage_events.model_role             varchar             not null          usage.ts:765
-usage_events.units_consumed         integer             not null          usage.ts:766
-usage_events.raw_usage_micro_units  bigint              null              usage.ts:767
-usage_events.service_tier           text                not null          usage.ts:768
-usage_events.is_byok                boolean             default,not null  usage.ts:771
-usage_events.lane                   text                default,not null  usage.ts:777  Which budget this event settles against.
-usage_events.action_kind            text                null              usage.ts:778
-usage_events.logical_phase_id       text                null              usage.ts:779
-usage_events.trace_id               text                null              usage.ts:780
-usage_events.idempotency_key        text                null              usage.ts:781
-usage_events.created_at             timestamptz         default,not null  usage.ts:782
+usage_events.id                     pUuid               pk,not null       usage.ts:751
+usage_events.organization_id        safeOrganizationId  fk,not null       usage.ts:752
+usage_events.workspace_id           safeWorkspaceId     fk,null           usage.ts:755
+usage_events.user_id                text                fk,not null       usage.ts:759
+usage_events.period_start           timestamptz         not null          usage.ts:763
+usage_events.period_end             timestamptz         not null          usage.ts:764
+usage_events.action_type            text                not null          usage.ts:765
+usage_events.model_role             varchar             not null          usage.ts:766
+usage_events.units_consumed         integer             not null          usage.ts:767
+usage_events.raw_usage_micro_units  bigint              null              usage.ts:768
+usage_events.service_tier           text                not null          usage.ts:769
+usage_events.is_byok                boolean             default,not null  usage.ts:772
+usage_events.lane                   text                default,not null  usage.ts:778  Which budget this event settles against.
+usage_events.action_kind            text                null              usage.ts:779
+usage_events.logical_phase_id       text                null              usage.ts:780
+usage_events.trace_id               text                null              usage.ts:781
+usage_events.idempotency_key        text                null              usage.ts:782
+usage_events.created_at             timestamptz         default,not null  usage.ts:783
 ```
 
-## usage_seat_assignments · `usageSeatAssignments` · usage.ts:858 · rls
+## usage_seat_assignments · `usageSeatAssignments` · usage.ts:859 · rls
 
 Which members occupy the organisation's purchased seats.
 
 ```text
-usage_seat_assignments.id                   pUuid               pk,not null       usage.ts:861
-usage_seat_assignments.organization_id      safeOrganizationId  fk,not null       usage.ts:862
-usage_seat_assignments.user_id              text                fk,not null       usage.ts:865
-usage_seat_assignments.assigned_by_user_id  text                fk,null           usage.ts:866
-usage_seat_assignments.created_at           timestamptz         default,not null  usage.ts:869
+usage_seat_assignments.id                   pUuid               pk,not null       usage.ts:862
+usage_seat_assignments.organization_id      safeOrganizationId  fk,not null       usage.ts:863
+usage_seat_assignments.user_id              text                fk,not null       usage.ts:866
+usage_seat_assignments.assigned_by_user_id  text                fk,null           usage.ts:867
+usage_seat_assignments.created_at           timestamptz         default,not null  usage.ts:870
 ```
 
-## organization_file_usage · `organizationFileUsage` · usage.ts:930 · rls
+## organization_file_usage · `organizationFileUsage` · usage.ts:931 · rls
 
 ```text
-organization_file_usage.organization_id  safeOrganizationId  pk,fk,not null    usage.ts:933
-organization_file_usage.committed_bytes  bigint              default,not null  usage.ts:936
-organization_file_usage.reserved_bytes   bigint              default,not null  usage.ts:940
-organization_file_usage.updated_at       timestamptz         default,not null  usage.ts:944
+organization_file_usage.organization_id  safeOrganizationId  pk,fk,not null    usage.ts:934
+organization_file_usage.committed_bytes  bigint              default,not null  usage.ts:937
+organization_file_usage.reserved_bytes   bigint              default,not null  usage.ts:941
+organization_file_usage.updated_at       timestamptz         default,not null  usage.ts:945
 ```
 
-## organization_file_objects · `organizationFileObjects` · usage.ts:983 · rls
+## organization_file_objects · `organizationFileObjects` · usage.ts:984 · rls
 
 ```text
-organization_file_objects.object_key                    text                pk,not null       usage.ts:986
-organization_file_objects.organization_id               safeOrganizationId  fk,not null       usage.ts:987
-organization_file_objects.size_bytes                    bigint              not null          usage.ts:990
-organization_file_objects.pending_size_bytes            bigint              null              usage.ts:991
-organization_file_objects.write_id                      text                null              usage.ts:992
-organization_file_objects.expected_sha256_hex           text                null              usage.ts:993
-organization_file_objects.reservation_started_at        timestamptz         null              usage.ts:994
-organization_file_objects.reconciliation_state          text                default,not null  usage.ts:996   Active rows are eligible for bounded recovery; quarantined mismatches require operator repair.
-organization_file_objects.reconciliation_attempt_count  integer             default,not null  usage.ts:1002
-organization_file_objects.reconcile_after               timestamptz         null              usage.ts:1007  Durable backoff cursor for unresolved writes; null after settlement or quarantine.
-organization_file_objects.status                        text                not null          usage.ts:1008
-organization_file_objects.created_at                    timestamptz         default,not null  usage.ts:1009
-organization_file_objects.updated_at                    timestamptz         default,not null  usage.ts:1010
+organization_file_objects.object_key                    text                pk,not null       usage.ts:987
+organization_file_objects.organization_id               safeOrganizationId  fk,not null       usage.ts:988
+organization_file_objects.size_bytes                    bigint              not null          usage.ts:991
+organization_file_objects.pending_size_bytes            bigint              null              usage.ts:992
+organization_file_objects.write_id                      text                null              usage.ts:993
+organization_file_objects.expected_sha256_hex           text                null              usage.ts:994
+organization_file_objects.reservation_started_at        timestamptz         null              usage.ts:995
+organization_file_objects.reconciliation_state          text                default,not null  usage.ts:997   Active rows are eligible for bounded recovery; quarantined mismatches require operator repair.
+organization_file_objects.reconciliation_attempt_count  integer             default,not null  usage.ts:1003
+organization_file_objects.reconcile_after               timestamptz         null              usage.ts:1008  Durable backoff cursor for unresolved writes; null after settlement or quarantine.
+organization_file_objects.status                        text                not null          usage.ts:1009
+organization_file_objects.created_at                    timestamptz         default,not null  usage.ts:1010
+organization_file_objects.updated_at                    timestamptz         default,not null  usage.ts:1011
 ```
 
-## usage_lane_counters · `usageLaneCounters` · usage.ts:1100 · rls
+## usage_lane_counters · `usageLaneCounters` · usage.ts:1101 · rls
 
 ```text
-usage_lane_counters.id               pUuid               pk,not null       usage.ts:1103
-usage_lane_counters.organization_id  safeOrganizationId  fk,not null       usage.ts:1104
-usage_lane_counters.user_id          text                fk,not null       usage.ts:1107
-usage_lane_counters.kind             text                not null          usage.ts:1111
-usage_lane_counters.bucket_start     timestamptz         not null          usage.ts:1112
-usage_lane_counters.micro_units      bigint              default,not null  usage.ts:1113
-usage_lane_counters.updated_at       timestamptz         default,not null  usage.ts:1117
+usage_lane_counters.id               pUuid               pk,not null       usage.ts:1104
+usage_lane_counters.organization_id  safeOrganizationId  fk,not null       usage.ts:1105
+usage_lane_counters.user_id          text                fk,not null       usage.ts:1108
+usage_lane_counters.kind             text                not null          usage.ts:1112
+usage_lane_counters.bucket_start     timestamptz         not null          usage.ts:1113
+usage_lane_counters.micro_units      bigint              default,not null  usage.ts:1114
+usage_lane_counters.updated_at       timestamptz         default,not null  usage.ts:1118
 ```
 
-## usage_provider_webhook_events · `hostedUsageWebhookEvents` · usage.ts:1160 · rls
+## usage_provider_webhook_events · `hostedUsageWebhookEvents` · usage.ts:1161 · rls
 
 ```text
-usage_provider_webhook_events.event_id       text         pk,not null       usage.ts:1165  Provider event ID; making it the PK keeps duplicate deliveries structural no-ops via ON CONFLICT DO NOTHING.
-usage_provider_webhook_events.event_type     text         not null          usage.ts:1166
-usage_provider_webhook_events.payload        jsonb        not null          usage.ts:1167
-usage_provider_webhook_events.processed_at   timestamptz  default,not null  usage.ts:1168
-usage_provider_webhook_events.result         text         not null          usage.ts:1169
-usage_provider_webhook_events.error_message  text         null              usage.ts:1170
-usage_provider_webhook_events.replay_audit   jsonb        null              usage.ts:1172  Ordered replay attempts survive redaction; ignored attempts remain eligible.
+usage_provider_webhook_events.event_id       text         pk,not null       usage.ts:1166  Provider event ID; making it the PK keeps duplicate deliveries structural no-ops via ON CONFLICT DO NOTHING.
+usage_provider_webhook_events.event_type     text         not null          usage.ts:1167
+usage_provider_webhook_events.payload        jsonb        not null          usage.ts:1168
+usage_provider_webhook_events.processed_at   timestamptz  default,not null  usage.ts:1169
+usage_provider_webhook_events.result         text         not null          usage.ts:1170
+usage_provider_webhook_events.error_message  text         null              usage.ts:1171
+usage_provider_webhook_events.replay_audit   jsonb        null              usage.ts:1173  Ordered replay attempts survive redaction; ignored attempts remain eligible.
 ```
 
-## hosted_customer_erasures · `hostedCustomerErasures` · usage.ts:1226 · rls
+## hosted_customer_erasures · `hostedCustomerErasures` · usage.ts:1227 · rls
 
 Reference-free provider deletion intents which survive the organization cascade.
 
 ```text
-hosted_customer_erasures.id                     uuid         pk,default,not null  usage.ts:1229
-hosted_customer_erasures.external_customer_ref  text         unique,not null      usage.ts:1230
-hosted_customer_erasures.status                 text         default,not null     usage.ts:1231
-hosted_customer_erasures.attempts               integer      default,not null     usage.ts:1235
-hosted_customer_erasures.next_attempt_at        timestamptz  default,not null     usage.ts:1236
-hosted_customer_erasures.last_error_code        varchar      null                 usage.ts:1237
-hosted_customer_erasures.created_at             timestamptz  default,not null     usage.ts:1238
-hosted_customer_erasures.updated_at             timestamptz  default,not null     usage.ts:1239
+hosted_customer_erasures.id                     uuid         pk,default,not null  usage.ts:1230
+hosted_customer_erasures.external_customer_ref  text         unique,not null      usage.ts:1231
+hosted_customer_erasures.status                 text         default,not null     usage.ts:1232
+hosted_customer_erasures.attempts               integer      default,not null     usage.ts:1236
+hosted_customer_erasures.next_attempt_at        timestamptz  default,not null     usage.ts:1237
+hosted_customer_erasures.last_error_code        varchar      null                 usage.ts:1238
+hosted_customer_erasures.created_at             timestamptz  default,not null     usage.ts:1239
+hosted_customer_erasures.updated_at             timestamptz  default,not null     usage.ts:1240
 ```

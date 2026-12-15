@@ -4,28 +4,28 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## action_cost_records · `actionCostRecords` · action-costs.ts:12 · rls
+## action_cost_records · `actionCostRecords` · action-costs.ts:13 · rls
 
 ```text
-action_cost_records.organization_id        safeOrganizationId  fk,not null  action-costs.ts:15
-action_cost_records.action_kind            text                not null     action-costs.ts:18
-action_cost_records.logical_phase_id       text                not null     action-costs.ts:19
-action_cost_records.user_id                text                fk,null      action-costs.ts:20
-action_cost_records.admitted_at            timestamptz         not null     action-costs.ts:23
-action_cost_records.settled_at             timestamptz         null         action-costs.ts:24
-action_cost_records.estimated_micro_units  bigint              null         action-costs.ts:25
+action_cost_records.organization_id        safeOrganizationId  fk,not null  action-costs.ts:16
+action_cost_records.action_kind            text                not null     action-costs.ts:19
+action_cost_records.logical_phase_id       text                not null     action-costs.ts:20
+action_cost_records.user_id                text                fk,null      action-costs.ts:21
+action_cost_records.admitted_at            timestamptz         not null     action-costs.ts:24
+action_cost_records.settled_at             timestamptz         null         action-costs.ts:25
+action_cost_records.estimated_micro_units  bigint              null         action-costs.ts:26
 ```
 
-## action_cost_calls · `actionCostCalls` · action-costs.ts:55 · rls
+## action_cost_calls · `actionCostCalls` · action-costs.ts:56 · rls
 
 Logical attribution survives a dropped parent observation; reporting counts it.
 
 ```text
-action_cost_calls.organization_id       safeOrganizationId  fk,not null  action-costs.ts:58
-action_cost_calls.action_kind           text                not null     action-costs.ts:61
-action_cost_calls.logical_phase_id      text                not null     action-costs.ts:62
-action_cost_calls.call_id               text                not null     action-costs.ts:63
-action_cost_calls.kind                  text                not null     action-costs.ts:64
-action_cost_calls.occurred_at           timestamptz         not null     action-costs.ts:65
-action_cost_calls.measured_micro_units  bigint              null         action-costs.ts:66
+action_cost_calls.organization_id       safeOrganizationId  fk,not null  action-costs.ts:59
+action_cost_calls.action_kind           text                not null     action-costs.ts:62
+action_cost_calls.logical_phase_id      text                not null     action-costs.ts:63
+action_cost_calls.call_id               text                not null     action-costs.ts:64
+action_cost_calls.kind                  text                not null     action-costs.ts:65
+action_cost_calls.occurred_at           timestamptz         not null     action-costs.ts:66
+action_cost_calls.measured_micro_units  bigint              null         action-costs.ts:67
 ```

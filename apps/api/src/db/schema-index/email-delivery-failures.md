@@ -4,12 +4,12 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## email_delivery_failures · `emailDeliveryFailures` · email-delivery-failures.ts:19 · rls
+## email_delivery_failures · `emailDeliveryFailures` · email-delivery-failures.ts:21 · rls
 
 The latest failure the mail provider reported for an address, whether or not an account uses it, so the sign-in screen can say why a code does not arrive.
 
 ```text
-email_delivery_failures.address    text         pk,not null  email-delivery-failures.ts:23  The address mail failed to reach, folded by `normalizeEmail`.
-email_delivery_failures.reason     text         not null     email-delivery-failures.ts:25  Why the provider could not deliver, classified from its bounce.
-email_delivery_failures.failed_at  timestamptz  not null     email-delivery-failures.ts:29  When the provider reported the failure.
+email_delivery_failures.address    text         pk,not null  email-delivery-failures.ts:25  The address mail failed to reach, folded by `normalizeEmail`.
+email_delivery_failures.reason     text         not null     email-delivery-failures.ts:27  Why the provider could not deliver, classified from its bounce.
+email_delivery_failures.failed_at  timestamptz  not null     email-delivery-failures.ts:31  When the provider reported the failure.
 ```

@@ -4,13 +4,13 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## desktop_device_proof_replays · `desktopDeviceProofReplays` · desktop-device-proof-replay.ts:8 · rls
+## desktop_device_proof_replays · `desktopDeviceProofReplays` · desktop-device-proof-replay.ts:10 · rls
 
 Short-lived device proof receipts, readable only through the table owner.
 
 ```text
-desktop_device_proof_replays.jkt         text         not null          desktop-device-proof-replay.ts:11
-desktop_device_proof_replays.jti         text         not null          desktop-device-proof-replay.ts:12
-desktop_device_proof_replays.expires_at  timestamptz  not null          desktop-device-proof-replay.ts:13
-desktop_device_proof_replays.created_at  timestamptz  default,not null  desktop-device-proof-replay.ts:14
+desktop_device_proof_replays.jkt         text         not null          desktop-device-proof-replay.ts:13
+desktop_device_proof_replays.jti         text         not null          desktop-device-proof-replay.ts:14
+desktop_device_proof_replays.expires_at  timestamptz  not null          desktop-device-proof-replay.ts:15
+desktop_device_proof_replays.created_at  timestamptz  default,not null  desktop-device-proof-replay.ts:16
 ```

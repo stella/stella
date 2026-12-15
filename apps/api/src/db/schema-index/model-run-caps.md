@@ -4,16 +4,16 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## model_run_budgets · `modelRunBudgets` · model-run-caps.ts:34 · rls
+## model_run_budgets · `modelRunBudgets` · model-run-caps.ts:35 · rls
 
 An organization's counter for one kind of model run: how many of its runs are queued or running, and how many started on the current Europe/Prague day.
 
 ```text
-model_run_budgets.organization_id  safeOrganizationId  fk,not null       model-run-caps.ts:37
-model_run_budgets.run_kind         text                not null          model-run-caps.ts:39  Which kind of run this counter caps (`MODEL_RUN_KINDS`).
-model_run_budgets.active_runs      integer             default,not null  model-run-caps.ts:40
-model_run_budgets.starts_day       date                default,not null  model-run-caps.ts:41
-model_run_budgets.starts_today     integer             default,not null  model-run-caps.ts:45
-model_run_budgets.active_limit     integer             default,not null  model-run-caps.ts:48  The limits in force at the latest start; a worker applies the lower of these and the configured caps.
-model_run_budgets.daily_limit      integer             default,not null  model-run-caps.ts:52
+model_run_budgets.organization_id  safeOrganizationId  fk,not null       model-run-caps.ts:38
+model_run_budgets.run_kind         text                not null          model-run-caps.ts:40  Which kind of run this counter caps (`MODEL_RUN_KINDS`).
+model_run_budgets.active_runs      integer             default,not null  model-run-caps.ts:41
+model_run_budgets.starts_day       date                default,not null  model-run-caps.ts:42
+model_run_budgets.starts_today     integer             default,not null  model-run-caps.ts:46
+model_run_budgets.active_limit     integer             default,not null  model-run-caps.ts:49  The limits in force at the latest start; a worker applies the lower of these and the configured caps.
+model_run_budgets.daily_limit      integer             default,not null  model-run-caps.ts:53
 ```
