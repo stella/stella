@@ -142,6 +142,7 @@ export const measureChatCommandReceiptSweepHistory = async (
       history,
       ...(await measureScheduledTaskReplay({
         openClient,
+        database: db,
         label: "chat command receipt sweep",
         task: sweepChatCommandReceipts,
         now: NOW,

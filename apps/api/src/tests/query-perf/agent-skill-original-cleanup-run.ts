@@ -48,6 +48,7 @@ export const measureAgentSkillOriginalCleanupHistory = async (
       history,
       ...(await measureScheduledTaskReplay({
         openClient,
+        database: db,
         label: "agent skill original cleanup",
         task: fixtureRun,
         now,

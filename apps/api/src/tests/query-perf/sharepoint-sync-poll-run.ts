@@ -342,6 +342,7 @@ export const measureSharepointSyncPollHistory = async (
       async () =>
         await measureScheduledTaskReplay({
           openClient,
+          database: db,
           label: "SharePoint sync poll",
           task: pollOnReplayDatabase,
           now: NOW,

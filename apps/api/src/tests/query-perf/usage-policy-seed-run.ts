@@ -106,6 +106,7 @@ export const measureUsagePolicySeedHistory = async (
     // db-await-in-loop: one measured run per independently seeded history size.
     const run = await measureScheduledTaskReplay({
       openClient,
+      database: db,
       label: "usage policy seed reconcile",
       // The registered task, with this fixture's configuration in place of
       // the deployment's.

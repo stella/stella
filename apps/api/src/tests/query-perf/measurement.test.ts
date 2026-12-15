@@ -30,6 +30,7 @@ import {
   scaledTimeViolations,
 } from "./plan-analyzer";
 import { PLAN_EXCEPTIONS } from "./plan-exceptions";
+import { assertCapturedJobStatements } from "./replay-state";
 import {
   confirmedExecutionTimes,
   median,
@@ -304,6 +305,25 @@ test("rows touched per written row hold across corpus sizes", () => {
       double: run(10_000, 60_000 + 200 * 40_000),
     }).join("\n"),
   ).toContain("rows touched per written row grow with the corpus");
+});
+
+test("a capture holding the measurement's own statistics queries is refused", () => {
+  const jobStatements = [
+    { text: "SELECT id FROM case_law_decisions WHERE source_id = $1" },
+    { text: "UPDATE case_law_provision_extractions SET state = $1" },
+  ];
+  expect(() => {
+    assertCapturedJobStatements("job", jobStatements);
+  }).not.toThrow();
+  for (const own of [
+    "SELECT counters.relname FROM pg_catalog.pg_stat_xact_user_tables counters",
+    "SELECT pg_catalog.pg_stat_force_next_flush()",
+    'SELECT relname FROM "pg_stat_user_tables"',
+  ]) {
+    expect(() => {
+      assertCapturedJobStatements("job", [...jobStatements, { text: own }]);
+    }).toThrow("stop recording before reading them");
+  }
 });
 
 test("a writer called by a quoted or qualified name is a write, and an unknown volatile function is refused", () => {

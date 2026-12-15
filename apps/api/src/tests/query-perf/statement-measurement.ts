@@ -87,14 +87,30 @@ export const capturedStatementQuery = ({
     sql.raw(""),
   );
 
-/** Intercept prepared queries, covering raw SQL, builders and relational reads alike. */
 /**
- * The order statements on one connection are measured and run in. A nested
- * transaction has a session of its own on its parent's connection, so the
- * whole transaction tree shares one queue: no statement's real execution can
- * fall between another statement's readings of the transaction's counters.
+ * The order operations on one transaction run in: each statement with its
+ * probe, planner setup and checks, and each nested transaction from its
+ * SAVEPOINT to its RELEASE or ROLLBACK TO. A nested transaction issues its
+ * savepoint through the driver, outside any prepared query, so it holds its
+ * parent's queue for its whole span and orders its own operations on a queue
+ * of its own: no operation can fall between another's counter readings or
+ * inside another's savepoint. A statement on the parent issued from inside
+ * its own nested transaction would wait for that transaction to end.
  */
 type ConnectionQueue = { tail: Promise<void> };
+
+/** Run `operation` after every operation queued before it. */
+const queued = async <Value>(
+  queue: ConnectionQueue,
+  operation: () => Promise<Value>,
+): Promise<Value> => {
+  const next = queue.tail.then(operation);
+  // The caller receives next's rejection; later operations still run.
+  queue.tail = Promise.allSettled([next]).then(() => undefined);
+  return await next;
+};
+
+/** Intercept prepared queries, covering raw SQL, builders and relational reads alike. */
 
 const instrumentSession = (
   database: Pick<GatedTestDb, "_">,
@@ -110,10 +126,10 @@ const instrumentSession = (
     // Forward the caller's result type; it cannot be inferred from the SQL arguments.
     const prepared = prepare<T>(...args);
     const execute = prepared.execute.bind(prepared);
-    prepared.execute = async (values) => {
+    prepared.execute = async (values) =>
       // Keep each probe/rollback/real-execute pair together when the job
       // issues concurrent queries on this connection.
-      const next = queue.tail.then(async () => {
+      await queued(queue, async () => {
         const query = prepared.getQuery();
         const probe = await Result.tryPromise({
           try: async () =>
@@ -133,10 +149,6 @@ const instrumentSession = (
         probe.value();
         return value;
       });
-      // The caller receives next's rejection; later cleanup can still run.
-      queue.tail = Promise.allSettled([next]).then(() => undefined);
-      return await next;
-    };
     return prepared;
   };
   return () => {
@@ -224,8 +236,12 @@ export const measureJobStatements = async <T>({
     work: (transaction: TransactionOf<GatedTestDb>) => Promise<Value>,
     queue: ConnectionQueue,
   ): Promise<Value> => {
-    await outsideJob(
-      async () => await applyPlannerSettings(tx, plannerOverrides),
+    await queued(
+      queue,
+      async () =>
+        await outsideJob(
+          async () => await applyPlannerSettings(tx, plannerOverrides),
+        ),
     );
     const nativeTransaction = tx.transaction.bind(tx);
     const restore = instrumentSession(
@@ -235,14 +251,24 @@ export const measureJobStatements = async <T>({
       queue,
     );
     tx.transaction = async (nested) =>
-      await nativeTransaction(
-        async (child) => await inTransaction(child, nested, queue),
+      await queued(
+        queue,
+        async () =>
+          await nativeTransaction(
+            async (child) =>
+              await inTransaction(child, nested, { tail: Promise.resolve() }),
+          ),
       );
     try {
       const value = await work(tx);
       restore();
-      await outsideJob(
-        async () => await assertPlannerSettings(tx, "owner", plannerOverrides),
+      await queued(
+        queue,
+        async () =>
+          await outsideJob(
+            async () =>
+              await assertPlannerSettings(tx, "owner", plannerOverrides),
+          ),
       );
       return value;
     } finally {

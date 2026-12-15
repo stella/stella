@@ -62,7 +62,10 @@ import {
   scaledTimeViolations,
 } from "./plan-analyzer";
 import {
-  settleMeasuredTables,
+  assertCapturedJobStatements,
+  combineSettled,
+  flushStatisticsAtTransactionEnd,
+  settleMeasuredLayout,
   type TouchedTable,
   transactionChangedTables,
 } from "./replay-state";
@@ -633,15 +636,20 @@ const measureBackfillJobRun = async ({
       ? job.reads.budget
       : panic(`${jobId} has no measured read budget`);
   const captured: CapturedStatement[] = [];
+  let recording = true;
   const logger: Logger = {
     logQuery: (text, params) => {
-      captured.push({ text, params });
+      if (recording) {
+        captured.push({ text, params });
+      }
     },
   };
   const { sql: rawClient } = openClient({
     connection: QUERY_PERF_CONNECTION_SETTINGS,
   });
   const runId = Bun.randomUUIDv7();
+  // The size's layout: what its seed and earlier jobs wrote is rewritten.
+  const settledLayout = await settleMeasuredLayout(database);
   let touched: TouchedTable[] = [];
   const committed = await rawClient
     .begin(async (transactionClient) => {
@@ -706,7 +714,10 @@ const measureBackfillJobRun = async ({
       );
       assertMeasurementOutcome(jobId, outcome);
       capturedConnection.assertBalanced();
+      // The measurement's own reads are not the job's statements.
+      recording = false;
       touched = await transactionChangedTables(db);
+      await flushStatisticsAtTransactionEnd(db);
       throw new CapturedRunRollbackError();
     })
     .then(() => true)
@@ -719,18 +730,18 @@ const measureBackfillJobRun = async ({
   if (committed) {
     panic(`${jobId} capture transaction committed`);
   }
-  const settledBefore = await settleMeasuredTables(database, touched);
+  assertCapturedJobStatements(jobId, captured);
+  const settledCapture = await settleMeasuredLayout(database, touched);
   const statements = await measureScheduledStatementsInOrder({
     database,
     jobId,
     readBudgetId,
     captured,
   });
-  const settledAfter = await settleMeasuredTables(database, touched);
+  const settledReplay = await settleMeasuredLayout(database, touched);
   return {
     ...summarizeScheduledRun(statements),
-    settledTables: touched.length,
-    settleMs: settledBefore + settledAfter,
+    ...combineSettled(settledLayout, settledCapture, settledReplay),
   };
 };
 
@@ -832,6 +843,10 @@ export const measureScheduledJobRun = async ({
     where: { id: { eq: job.id } },
   });
   const ownerDeadlineMs = QUERY_PERF_OWNER_DEADLINES[readBudgetId];
+  // The job writes in place and its pages feed the write scale check: each
+  // size starts from the layout its live rows decide, whatever the reseed and
+  // the jobs before it wrote.
+  const settledLayout = await settleMeasuredLayout(database);
   const measured = await measureJobStatements({
     label: jobId,
     database,
@@ -894,10 +909,10 @@ export const measureScheduledJobRun = async ({
       };
     },
   );
-  // No write scale check reads these runs, so nothing is settled before them.
+  // What the run committed and its rolled-back probes left is rewritten too.
+  const settledRun = await settleMeasuredLayout(database);
   return {
     ...summarizeScheduledRun(statements),
-    settledTables: 0,
-    settleMs: 0,
+    ...combineSettled(settledLayout, settledRun),
   };
 };

@@ -174,6 +174,7 @@ export const measureLibraryUsageRecountHistory = async (
       history,
       ...(await measureScheduledTaskReplay({
         openClient,
+        database: db,
         label: "library usage recount",
         task: recountLibraryUsage,
         now: NOW,

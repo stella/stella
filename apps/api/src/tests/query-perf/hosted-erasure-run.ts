@@ -5,7 +5,10 @@ import { hostedCustomerErasures } from "@/api/db/schema";
 import { HostedUsageProviderApiError } from "@/api/lib/hosted-usage-provider/client";
 import { createSchedulerTaskRegistry } from "@/api/lib/scheduler/registry";
 import { ERASE_HOSTED_CUSTOMERS_TASK } from "@/api/lib/scheduler/tasks/hosted-customer-erasure";
-import type { GatedTestClientScope } from "@/api/tests/gated-test-database";
+import type {
+  GatedTestClientScope,
+  GatedTestDb,
+} from "@/api/tests/gated-test-database";
 
 import { measureScheduledTaskReplay } from "./scheduled-task-replay";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
@@ -15,6 +18,7 @@ const noopTask = () => undefined;
 /** Replay the registered writing task's statements in order, then roll back. */
 const measureHostedErasureRun = async (
   openClient: GatedTestClientScope["openClient"],
+  database: GatedTestDb,
 ) => {
   const now = new Date("2026-10-29T00:00:00Z");
   const task =
@@ -40,6 +44,7 @@ const measureHostedErasureRun = async (
     panic("Erasure task is unregistered");
   return await measureScheduledTaskReplay({
     openClient,
+    database,
     label: "erasure",
     task,
     now,
@@ -66,7 +71,7 @@ export const measureHostedErasureHistory = async (
     // db-await-in-loop: one measured task run per independently seeded history size.
     measurements.push({
       history,
-      ...(await measureHostedErasureRun(openClient)),
+      ...(await measureHostedErasureRun(openClient, db)),
     });
   }
   return measurements;

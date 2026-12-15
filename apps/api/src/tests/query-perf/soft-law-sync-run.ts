@@ -149,6 +149,7 @@ export const measureSoftLawSyncHistory = async (
     // db-await-in-loop: one measured run per independently seeded history size.
     const measured = await measureScheduledTaskReplay({
       openClient,
+      database: db,
       label: "soft-law sync",
       task: registered,
       now: new Date("2026-10-29T00:00:00Z"),

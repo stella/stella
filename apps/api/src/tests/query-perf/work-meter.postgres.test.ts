@@ -19,7 +19,7 @@ import {
   metricsFromPlan,
   writeScaleViolations,
 } from "./measurement";
-import { settleMeasuredTables } from "./replay-state";
+import { settleMeasuredLayout } from "./replay-state";
 import { withQueryPerfRollback } from "./rollback";
 import { measureWork } from "./work-meter";
 
@@ -450,7 +450,7 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
   });
 
   test("settles tables only in a query-perf fixture database", async () => {
-    const refusal = await settleMeasuredTables(db, []).then(
+    const refusal = await settleMeasuredLayout(db).then(
       () => "settled",
       (error: unknown) => (error instanceof Error ? error.message : "refused"),
     );
