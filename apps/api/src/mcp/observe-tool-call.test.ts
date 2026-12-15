@@ -27,6 +27,10 @@ import {
   setMcpMetricToolName,
 } from "@/api/mcp/request-metrics";
 import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import {
+  MCP_TOOL_CALL_PHASE,
+  timeMcpToolCallPhase,
+} from "@/api/mcp/tool-call-phases";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -316,6 +320,49 @@ test.each([
     expect(phases?.slotWait).toBe(recorded);
   },
 );
+
+test("a call's log line carries the phases its tool timed, whole, added up, failed ones included", async () => {
+  const logRecords: LogRecord[] = [];
+  setLogSinkForTesting((record) => {
+    logRecords.push(record);
+  });
+  const clock = { now: 0 };
+  const realNow = performance.now.bind(performance);
+  performance.now = () => clock.now;
+  const advance = (ms: number) => async () => {
+    clock.now += ms;
+    await Promise.resolve();
+  };
+  try {
+    await observeMcpToolCall({
+      context: customerContext(),
+      mode: "default",
+      toolName: "search",
+      run: async () => {
+        await timeMcpToolCallPhase(MCP_TOOL_CALL_PHASE.matter, advance(120.4));
+        await timeMcpToolCallPhase(MCP_TOOL_CALL_PHASE.decisions, advance(10));
+        await rejectionOf(
+          timeMcpToolCallPhase(MCP_TOOL_CALL_PHASE.decisions, async () => {
+            clock.now += 5.3;
+            await Promise.reject(new Error("The country read failed"));
+          }),
+        );
+        return await Promise.resolve(result());
+      },
+    });
+  } finally {
+    performance.now = realNow;
+  }
+  // Outside a call the time goes nowhere, and nothing throws.
+  await timeMcpToolCallPhase(MCP_TOOL_CALL_PHASE.corpus, advance(1));
+  const attributes = logRecords.find(
+    ({ message }) => message === "mcp.tool_call.completed",
+  )?.attributes;
+  expect(attributes?.["matter_ms"]).toBe(120);
+  expect(attributes?.["decisions_ms"]).toBe(15);
+  expect(attributes).not.toHaveProperty("corpus_ms");
+  expect(attributes).not.toHaveProperty("statutes_ms");
+});
 
 describe("MCP tool refusal logs", () => {
   const completedRecord = async (callResult: CallToolResult) => {
