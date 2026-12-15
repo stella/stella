@@ -26,10 +26,12 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisionIdentifiers,
+  caseLawDecisionRetiredSlugs,
   caseLawDecisions,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { caseLawDecisionSlugNeedsRefresh } from "@/api/handlers/case-law/decisions/slug";
 import {
   citationKeyOf,
   decisionIdentifiersFromStoredMetadata,
@@ -60,7 +62,8 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
  * `case_number` holds the primary citable reference and a persisted type
  * says what kind it is. The crawl, a refresh that changes the kind, a replay
  * of the stored payload and the identifier backfill must all leave the same
- * row: one id and slug, the typed identifiers, the docket kept beside a
+ * row: one id, a slug that follows the reference (the old one kept as the
+ * decision's retired slug), the typed identifiers, the docket kept beside a
  * reporter primary, and a legacy docket key and a case-file key only where
  * the primary is a docket. A docket-primary decision of an existing jurisdiction must come out
  * exactly as it did before the type existed.
@@ -197,6 +200,27 @@ const byTypeThenValue = (
   }
   return leftKey < rightKey ? -1 : 1;
 };
+
+/** Whether a stored slug is one of its current reference's own slugs. */
+const slugMatchesReference = ({
+  caseNumber,
+  slug,
+}: {
+  caseNumber: string;
+  slug: string | null;
+}) => slug !== null && !caseLawDecisionSlugNeedsRefresh({ caseNumber, slug });
+
+/** The slugs a decision gave up, oldest first, typed as a stored slug is. */
+const retiredSlugsOf = async (
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<(string | null)[]> =>
+  (
+    await db
+      .select({ slug: caseLawDecisionRetiredSlugs.slug })
+      .from(caseLawDecisionRetiredSlugs)
+      .where(eq(caseLawDecisionRetiredSlugs.decisionId, decisionId))
+      .orderBy(asc(caseLawDecisionRetiredSlugs.createdAt))
+  ).map(({ slug }) => slug);
 
 const storedDecision = async (
   sourceId: SafeId<"caseLawSource">,
@@ -472,7 +496,11 @@ test("a docket upgraded to a reporter primary keeps the row and drops its docket
   const upgraded = await storedDecision(sourceId, "cluster-2");
 
   expect(upgraded.id).toBe(docket.id);
-  expect(upgraded.slug).toBe(docket.slug);
+  // The reader slug follows the new primary; the old one stays this
+  // decision's, so its links still find it.
+  expect(slugMatchesReference(upgraded)).toBe(true);
+  expect(upgraded.slug).not.toBe(docket.slug);
+  expect(await retiredSlugsOf(upgraded.id)).toEqual([docket.slug]);
   expect(upgraded.languageGroupKey).toBe(docket.languageGroupKey);
   expect(upgraded.caseNumber).toBe(REPORTER);
   expect(upgraded.caseNumberType).toBe(
@@ -506,7 +534,9 @@ test("a replay upgrading a docket primary to its reporter citation, the backfill
     expect(first.report.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
     const replayed = await storedDecision(sourceId, "cluster-3");
     expect(replayed.id).toBe(crawled.id);
-    expect(replayed.slug).toBe(crawled.slug);
+    expect(slugMatchesReference(replayed)).toBe(true);
+    expect(replayed.slug).not.toBe(crawled.slug);
+    expect(await retiredSlugsOf(replayed.id)).toEqual([crawled.slug]);
     expect(replayed.languageGroupKey).toBe(crawled.languageGroupKey);
     expect(replayed.caseNumber).toBe(REPORTER);
     expect(replayed.caseNumberType).toBe(

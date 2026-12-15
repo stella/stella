@@ -6,7 +6,6 @@ import {
   caseLawCitations,
   caseLawDecisions,
   caseLawSources,
-  publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -66,7 +65,7 @@ beforeAll(
         citationKey: "11c/153/2025-28",
         sourceDocumentId: "doc-1",
         decisionDate: "2025-03-01",
-        slug: "11-c-153-2025-28",
+        slug: "with-sheet",
         languageGroupKey: "with-sheet",
       },
       {
@@ -79,7 +78,7 @@ beforeAll(
         citationKey: "10a/46/2015 - 66",
         sourceDocumentId: "doc-3",
         decisionDate: "2025-03-03",
-        slug: null,
+        slug: "with-spaced-sheet",
         languageGroupKey: "with-spaced-sheet",
       },
       {
@@ -175,35 +174,28 @@ test("the normalization splits the docket and decides its citations again", asyn
 
   const [split] = await db
     .select({
-      caseNumber: publishedCaseLawDecisions.caseNumber,
-      sheetNumber: publishedCaseLawDecisions.sheetNumber,
-      citationKey: publishedCaseLawDecisions.citationKey,
-      slug: publishedCaseLawDecisions.slug,
+      caseNumber: caseLawDecisions.caseNumber,
+      sheetNumber: caseLawDecisions.sheetNumber,
+      citationKey: caseLawDecisions.citationKey,
     })
-    .from(publishedCaseLawDecisions)
-    .where(eq(publishedCaseLawDecisions.id, withSheet));
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, withSheet));
   expect(split).toEqual({
     caseNumber: "11 C 153/2025",
     sheetNumber: "28",
     citationKey: null,
-    slug: "11-c-153-2025",
   });
 
   const [spaced] = await db
     .select({
       caseNumber: caseLawDecisions.caseNumber,
       sheetNumber: caseLawDecisions.sheetNumber,
-      slug: caseLawDecisions.slug,
     })
     .from(caseLawDecisions)
     .where(eq(caseLawDecisions.id, withSpacedSheet));
   // The spacing belongs to the suffix, not the docket: a docket left holding
   // a trailing space matches no citation and is a second key for one case.
-  expect(spaced).toEqual({
-    caseNumber: "10 A 46/2015",
-    sheetNumber: "66",
-    slug: null,
-  });
+  expect(spaced).toEqual({ caseNumber: "10 A 46/2015", sheetNumber: "66" });
 
   const [reopened] = await db
     .select({

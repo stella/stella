@@ -94,6 +94,6 @@ await runScriptWithErrorOutput(async () => {
       .map(([country, counts]) => ({ country, ...counts })),
     resumeAfter: rows.length > PAGE_SIZE ? (counted.at(-1)?.id ?? null) : null,
   };
-  await Bun.write(Bun.stdout, `${JSON.stringify(output, null, 2)}\n`);
+  console.log(JSON.stringify(output, null, 2));
   process.exit(0);
 });

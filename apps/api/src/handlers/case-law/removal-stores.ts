@@ -195,6 +195,9 @@ export const CASE_LAW_REMOVAL_STORES = {
     type: "tombstone",
     owner: "erasure alias fence",
   },
+  // Kept with the decision tombstone, like its current slug: an old link
+  // answers as unknown and the slug never goes to another decision.
+  case_law_decision_retired_slugs: { type: "tombstone", owner: "erasure" },
   case_law_decision_alias_moved_identities: {
     type: "tombstone",
     owner: "erasure alias fence",

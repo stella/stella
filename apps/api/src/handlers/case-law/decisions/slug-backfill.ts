@@ -8,6 +8,7 @@ import { CASE_LAW_DECISIONS_SLUG_UIDX } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { CASE_LAW_DECISION_RETIRED_SLUGS_PKEY } from "@/api/handlers/case-law/decisions/retired-slugs";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugNeedsRefresh,
@@ -21,22 +22,30 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 
 const BATCH_SIZE = 200;
-type BackfillRow = {
+type SlugWriteRow = {
   id: SafeId<"caseLawDecision">;
   caseNumber: string;
+  slug: string | null;
 };
-type SlugWriteRow = BackfillRow & { slug: string | null };
+
+/**
+ * Which rows a backfill pass writes: those with no slug yet, or also those
+ * whose slug no longer matches their docket. The second is the operator's
+ * refresh run, started after `count-stale-case-law-slugs.ts`; nothing runs it
+ * on its own.
+ */
+export type CaseLawSlugBackfillMode = "unallocated" | "refresh-stale";
 
 export type CaseLawSlugBackfillResult = {
   written: number;
   failed: number;
 };
 
+/** The candidate is held: another decision's current slug, or one it gave up. */
 const isSlugUniqueViolation = (error: unknown): boolean =>
-  isPgConstraintError(
-    error,
-    PG_ERROR.UNIQUE_VIOLATION,
-    CASE_LAW_DECISIONS_SLUG_UIDX,
+  [CASE_LAW_DECISIONS_SLUG_UIDX, CASE_LAW_DECISION_RETIRED_SLUGS_PKEY].some(
+    (constraint) =>
+      isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, constraint),
   );
 
 /** Allocate a slug for the observed docket, with the row id as collision salt.
@@ -105,7 +114,7 @@ export const refreshCaseLawDecisionSlugTx = async (
   if (
     caseLawDecisionSlugNeedsRefresh(row) &&
     !(await writeCaseLawDecisionSlug(
-      (work) => withAggregateSavepoint(tx, work),
+      async (work) => await withAggregateSavepoint(tx, work),
       row,
     ))
   ) {
@@ -115,19 +124,23 @@ export const refreshCaseLawDecisionSlugTx = async (
 
 /**
  * Assign a unique public slug to every `case_law_decisions` row whose
- * `slug` is still null. Shared by the standalone backfill CLI and the
+ * `slug` is still null, and in the refresh mode also move every slug that no
+ * longer matches its docket. Shared by the standalone backfill CLI and the
  * dev seed so the slug algorithm has a single source of truth.
  *
  * Slug assignment first tries the familiar case-number base. A collision
  * retries a stable digest of the persisted decision id; the unique index is
- * the allocator, so the backfill never scans the global slug namespace.
+ * the allocator, so the backfill never scans the global slug namespace. A
+ * moved slug is kept as the decision's retired slug by the table's trigger,
+ * so its old links still find the decision.
  *
- * Idempotent (only processes null-slug rows) and resumable (keyset by id):
- * a row that fails stays null and cannot stall the scan, so re-running
- * retries the stragglers.
+ * Idempotent (each write is a compare-and-set on the row's docket and slug)
+ * and resumable (keyset by id): a row that fails keeps its slug and cannot
+ * stall the scan, so re-running retries the stragglers.
  */
 export const backfillCaseLawSlugs = async (
   db: ScopedDb,
+  mode: CaseLawSlugBackfillMode = "unallocated",
 ): Promise<CaseLawSlugBackfillResult> => {
   let lastId: SafeId<"caseLawDecision"> | null = null;
   let written = 0;
@@ -136,15 +149,19 @@ export const backfillCaseLawSlugs = async (
   while (true) {
     const idFilter: SQL | undefined =
       lastId === null ? undefined : gt(caseLawDecisions.id, lastId);
-    const where = idFilter
-      ? and(isNull(caseLawDecisions.slug), idFilter)
-      : isNull(caseLawDecisions.slug);
+    // The refresh judges a slug against its docket in code, so it reads
+    // every row; the first pass reads only the unallocated ones.
+    const where =
+      mode === "refresh-stale"
+        ? idFilter
+        : and(isNull(caseLawDecisions.slug), idFilter);
 
     // db-await-in-loop: sequential keyset pagination: next page cursor (lastId) depends on this query
-    const rows: BackfillRow[] = await db((tx) =>
+    const rows: SlugWriteRow[] = await db((tx) =>
       tx
         .select({
           id: caseLawDecisions.id,
+          slug: caseLawDecisions.slug,
           caseNumber: caseLawDecisions.caseNumber,
         })
         .from(caseLawDecisions)
@@ -157,13 +174,13 @@ export const backfillCaseLawSlugs = async (
       break;
     }
 
-    for (const row of rows) {
+    const due = rows.filter(
+      (row) => row.slug === null || caseLawDecisionSlugNeedsRefresh(row),
+    );
+    for (const row of due) {
       try {
         // db-await-in-loop: per-row unique-index compare-and-set; one collision must not abort the batch
-        const wrote = await writeCaseLawDecisionSlug(db, {
-          ...row,
-          slug: null,
-        });
+        const wrote = await writeCaseLawDecisionSlug(db, row);
         if (wrote) {
           written += 1;
         }

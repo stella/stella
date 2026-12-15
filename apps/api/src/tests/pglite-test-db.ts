@@ -62,6 +62,7 @@ import {
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawRetiredDecisions,
+  installPgliteCaseLawRetiredSlugs,
   installPgliteCaseLawSitemapChanges,
   installPgliteCaseLawSourceAttempts,
   installPgliteCaseLawSourceRedistribution,
@@ -644,6 +645,7 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_decision_citation_stats",
       "case_law_decision_citation_stats_state",
       "case_law_decision_anchor_redirects",
+      "case_law_decision_retired_slugs",
       "case_law_withdrawal_holds"
     TO stella_ingestion
   `,
@@ -1135,6 +1137,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusProjectionDeleteTasks(db);
   await installPgliteCaseLawPopulationCounts(db);
   await installPgliteCaseLawRetiredDecisions(db);
+  await installPgliteCaseLawRetiredSlugs(db);
   await installPgliteCaseLawMatterLinkExists(db);
   await installPgliteCaseLawSourceAttempts(db);
   await installPgliteCorpusIndexSeedingLifecycle(db);

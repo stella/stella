@@ -16,6 +16,10 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { refreshHostDecisionIdentifiersTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
+  CASE_LAW_DECISION_RETIRED_SLUGS_PKEY,
+  retiredCaseLawSlugsTx,
+} from "@/api/handlers/case-law/decisions/retired-slugs";
+import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugLadder,
 } from "@/api/handlers/case-law/decisions/slug";
@@ -239,7 +243,8 @@ type DecisionSlugLadder = (attempt: SlugAllocationAttempt) => string;
 
 /**
  * Insert a new decision's row under the first slug of its ladder the slug
- * index does not already hold, in the row write's transaction.
+ * index does not already hold and no decision gave up, in the row write's
+ * transaction.
  *
  * A taken candidate is skipped by `ON CONFLICT DO NOTHING` whose target is
  * the slug index alone (its column and its partial predicate), so the
@@ -255,11 +260,22 @@ const insertDecisionRowTx = async (
   slugLadder: DecisionSlugLadder,
 ): Promise<SafeId<"caseLawDecision">> => {
   // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
-  const finalAttempt = CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.at(-1);
+  const retired = await retiredCaseLawSlugsTx(
+    tx,
+    CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map(slugLadder),
+  );
+  const open = CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.filter(
+    (attempt) => !retired.has(slugLadder(attempt)),
+  );
+  // Candidates past the base are digests of this decision's identity, so
+  // only a digest collision can leave none open.
+  const finalAttempt = open.at(-1);
   if (finalAttempt === undefined) {
-    panic("Case-law decision slug allocation has no attempts");
+    return panic(
+      "Every slug candidate of a new case-law decision is retired by another decision",
+    );
   }
-  for (const attempt of CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS) {
+  for (const attempt of open) {
     if (attempt === finalAttempt) {
       break;
     }
@@ -333,7 +349,6 @@ type RowUpdate = Pick<
   | "staleDatePolicyBasis"
   | "endsWithdrawalAt"
   | "withdrawnCopy"
-  | "replacedState"
 >;
 
 /**
@@ -352,7 +367,6 @@ const refreshDecisionRowTx = async (
       staleDatePolicyBasis,
       endsWithdrawalAt,
       withdrawnCopy,
-      replacedState,
     },
     payloadNeedsGuard,
     projectionLock,
@@ -392,13 +406,13 @@ const refreshDecisionRowTx = async (
     });
   }
   const updatedRow = updated.at(0);
-  // A changed identity commits even when the payload guard leaves the
-  // stored document in place. Only authoritative writes may also repair a
-  // stale slug without changing the docket.
+  // A docket this write changed moves the reader slug with it, even when the
+  // payload guard leaves the stored document in place. A slug already out of
+  // step with an unchanged docket waits for the operator's refresh run.
   if (
     updatedRow !== undefined &&
     !preservesExistingDetail &&
-    (!payloadNeedsGuard || updatedRow.caseNumber !== replacedState?.caseNumber)
+    updatedRow.caseNumber !== existing.caseNumber
   ) {
     await refreshCaseLawDecisionSlugTx(tx, updatedRow);
   }
@@ -791,7 +805,6 @@ const writeDecisionRow = async (
               staleDatePolicyBasis,
               endsWithdrawalAt,
               withdrawnCopy,
-              replacedState,
             },
             payloadNeedsGuard,
             projectionLock,
@@ -907,13 +920,16 @@ export const writeDecisionRowWithSlug = async (
 
 /**
  * Whether a row write lost a race to insert the same publisher identity,
- * fallback identity or fallback content. The contract release relies on the
- * fallback unique indexes the expansion validated online.
+ * fallback identity or fallback content, or chose a slug another decision
+ * gave up while it ran. The contract release relies on the fallback unique
+ * indexes the expansion validated online. A retry reads the slug as retired
+ * and skips it.
  */
 export const isConcurrentIdentityInsert = (error: unknown): boolean =>
   [
     CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX,
     "case_law_decisions_pkey",
+    CASE_LAW_DECISION_RETIRED_SLUGS_PKEY,
     ...FALLBACK_DECISION_UNIQUE_INDEXES.map(({ name }) => name),
   ].some((constraint) =>
     isPgConstraintError(error, PG_ERROR.UNIQUE_VIOLATION, constraint),

@@ -37,7 +37,11 @@ import {
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import { publicCountriesFor } from "@stll/api-contract/public-country-capability";
 
-import { caseLawSources, unredactedCaseLawDecisions } from "@/api/db/schema";
+import {
+  caseLawDecisionRetiredSlugs,
+  caseLawSources,
+  unredactedCaseLawDecisions,
+} from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -152,9 +156,33 @@ const gateCountries = (surface: GateSurface): readonly string[] =>
 const isListed = (countries: readonly string[], country: string): boolean =>
   countries.some((candidate) => candidate === country);
 
+/**
+ * Which slug a slug locator matches: the decision's current one, or one it
+ * gave up. The retired row names its decision, so an old slug leads straight
+ * to the decision whatever it is called now.
+ */
+type SlugLookup = "current" | "retired";
+
+const slugMatch = (slug: string, lookup: SlugLookup) => {
+  switch (lookup) {
+    case "current":
+      return eq(unredactedCaseLawDecisions.slug, slug);
+    case "retired":
+      return sql`${unredactedCaseLawDecisions.id} = (
+        SELECT ${caseLawDecisionRetiredSlugs.decisionId}
+          FROM ${caseLawDecisionRetiredSlugs}
+         WHERE ${caseLawDecisionRetiredSlugs.slug} = ${slug})`;
+    default: {
+      lookup satisfies never;
+      return panic(`Unhandled slug lookup: ${String(lookup)}`);
+    }
+  }
+};
+
 const locatorCondition = (
   locator: DecisionSubjectLocator,
   countries: readonly string[],
+  lookup: SlugLookup = "current",
 ) => {
   switch (locator.kind) {
     case "id":
@@ -168,14 +196,15 @@ const locatorCondition = (
       ) {
         return null;
       }
+      // The same country and language rules hold for both lookups.
       return language === null
         ? and(
             eq(unredactedCaseLawDecisions.country, country),
-            eq(unredactedCaseLawDecisions.slug, locator.slug),
+            slugMatch(locator.slug, lookup),
           )
         : and(
             eq(unredactedCaseLawDecisions.country, country),
-            eq(unredactedCaseLawDecisions.slug, locator.slug),
+            slugMatch(locator.slug, lookup),
             sql`replace(lower(${unredactedCaseLawDecisions.language}), '_', '-') = ${language}`,
           );
     }
@@ -277,7 +306,17 @@ const resolveSubjectIn = async (
   if (condition === null) {
     return null;
   }
-  const row = await selectLocatedRow(tx, condition);
+  // A slug the decision gave up is read only when no decision holds it now,
+  // so a current slug costs nothing extra; both pass the same gate below.
+  const retiredCondition =
+    locator.kind === "slug"
+      ? locatorCondition(locator, countries, "retired")
+      : null;
+  const row =
+    (await selectLocatedRow(tx, condition)) ??
+    (retiredCondition === null
+      ? undefined
+      : await selectLocatedRow(tx, retiredCondition));
   // An erased row is in no view, so its address is not found even where an
   // alias still names it. No other retired row is ever removed.
   if (row === undefined) {

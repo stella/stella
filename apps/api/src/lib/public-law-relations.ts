@@ -28,6 +28,7 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawCoverageSlices: "case_law_coverage_slices",
   caseLawDecisionAliases: "case_law_decision_aliases",
   caseLawDecisionAnchorRedirects: "case_law_decision_anchor_redirects",
+  caseLawDecisionRetiredSlugs: "case_law_decision_retired_slugs",
   caseLawDecisionIdentifiers: "case_law_decision_identifiers",
   caseLawDecisionJudges: "case_law_decision_judges",
   caseLawDecisionReviews: "case_law_decision_reviews",
@@ -580,6 +581,11 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     decision_id: "required",
     from_anchor: "required",
     to_anchor: "required",
+  },
+  // A slug a decision held before; the slug read falls back to it on a miss.
+  case_law_decision_retired_slugs: {
+    slug: "required",
+    decision_id: "required",
   },
   case_law_decision_identifiers: {
     decision_id: "required",

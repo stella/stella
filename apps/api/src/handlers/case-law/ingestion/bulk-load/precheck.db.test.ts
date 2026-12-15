@@ -180,6 +180,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     "4100012", // such a row holds its docket in another language
     "4100013", // another source's row stored before publisher ids holds its docket
     "4100014", // a row of the source with a publisher id holds its docket
+    "4100015", // every slug of its ladder is held or was given up by another decision
   ].map(recordFor);
   const byDocument = (id: string) =>
     records.find(({ record }) => record.sourceDocumentId === id) ??
@@ -245,6 +246,16 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     sourceDocumentId: "4100140",
     caseNumber: byDocument("4100014").record.row.caseNumber,
   });
+  for (const [index, slug] of slugsOf(byDocument("4100015")).entries()) {
+    await storeDecision(150 + index, { slug });
+    if (index % 2 === 0) {
+      // Moving off the slug retires it, held by no row.
+      await db
+        .update(caseLawDecisions)
+        .set({ slug: `${slug}-moved` })
+        .where(eq(caseLawDecisions.id, decisionId(150 + index)));
+    }
+  }
 
   const checked = (await precheck(records)).unwrap("the chunk is valid");
 
@@ -257,6 +268,7 @@ test("every stored key keeps its record out of the chunk, with the kind that say
     { line: 5, sourceDocumentId: "4100006", kind: "slugs-exhausted" },
     { line: 9, sourceDocumentId: "4100010", kind: "redacted" },
     { line: 10, sourceDocumentId: "4100011", kind: "identity-legacy" },
+    { line: 14, sourceDocumentId: "4100015", kind: "slugs-exhausted" },
   ]);
   expect(checked.loadable.map(({ record }) => record.sourceDocumentId)).toEqual(
     ["4100007", "4100008", "4100009", "4100012", "4100013", "4100014"],

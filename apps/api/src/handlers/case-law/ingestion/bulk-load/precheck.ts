@@ -6,6 +6,7 @@ import {
   CASE_LAW_BULK_LOAD_SOURCE_DOCUMENT_ID_LENGTH,
   type CaseLawBulkLoadExceptionKind,
   caseLawDecisionAliases,
+  caseLawDecisionRetiredSlugs,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
 } from "@/api/db/schema";
@@ -201,8 +202,9 @@ export const precheckBulkChunkTx = async (
   const decisions = caseLawDecisions;
   const identities = caseLawDecisionSourceIdentities;
   const aliases = caseLawDecisionAliases;
+  const retiredSlugs = caseLawDecisionRetiredSlugs;
   const result = await tx.execute(
-    // sql-perf-allow: index case_law_decisions_slug_uidx and case_law_decisions_source_docket_cohort_idx, bounded by five slugs and one docket per record
+    // sql-perf-allow: index case_law_decisions_slug_uidx, case_law_decision_retired_slugs_pkey and case_law_decisions_source_docket_cohort_idx, bounded by five slugs and one docket per record
     sql`
     WITH input AS (
       SELECT i.document, i.language, i.case_number, i.slugs
@@ -227,8 +229,11 @@ export const precheckBulkChunkTx = async (
                 AND legacy.source_document_id IS NULL
            ) AS "legacy",
            (
-             SELECT count(*) FROM ${decisions} AS slugged
-              WHERE slugged.slug = ANY(input.slugs)
+             (SELECT count(*) FROM ${decisions} AS slugged
+               WHERE slugged.slug = ANY(input.slugs))
+             -- A slug another decision gave up is taken too; no slug is both.
+             + (SELECT count(*) FROM ${retiredSlugs} AS given_up
+               WHERE given_up.slug = ANY(input.slugs))
            )::int AS "slugsTaken"
       FROM input
       LEFT JOIN ${decisions} AS stored

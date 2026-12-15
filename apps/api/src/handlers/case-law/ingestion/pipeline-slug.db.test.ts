@@ -11,13 +11,19 @@ import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-te
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
-import { caseLawDecisions, caseLawSources, relations } from "@/api/db/schema";
+import {
+  caseLawDecisionRetiredSlugs,
+  caseLawDecisions,
+  caseLawSources,
+  relations,
+} from "@/api/db/schema";
 import { CITATION_ARRIVAL_DRAIN_OWNER } from "@/api/handlers/case-law/citation-arrivals";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
+import { backfillCaseLawSlugs } from "@/api/handlers/case-law/decisions/slug-backfill";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -174,6 +180,85 @@ describe("case-law decision slug allocation", () => {
     const { fulltext: _fulltext, ...listing } = old;
     await refresh({ ...listing, isListingOnly: true }, 4n);
     expect(await readDecision()).toEqual({ ...after, slug: "4c-17-2020" });
+  });
+
+  test("a new decision skips a slug another decision gave up, in the same row write", async () => {
+    await ingest(decisionAt("5C/3/2021", "giving-up"));
+    (
+      await processDecision({
+        input: decisionAt("5C/33/2021", "giving-up"),
+        observationOrder: 2n,
+        sourceId,
+        scopedDb,
+        observedAt: new Date("2026-07-31T12:01:00.000Z"),
+      })
+    ).unwrap();
+    expect(await slugOfDocument("giving-up")).toBe("5c-33-2021");
+
+    const asking = newLog();
+    await ingest(decisionAt("5C/3/2021", "asking"), recordingDb(asking));
+
+    expect(await slugOfDocument("asking")).toBe(
+      createCaseLawDecisionSlugCandidate({
+        baseSlug: "5c-3-2021",
+        identity: `${sourceId}\u0000document\u0000asking`,
+        attempt: 1,
+      }),
+    );
+    // Read as retired inside the write, not refused by the trigger.
+    expect(asking.failures).toEqual([]);
+    const giver =
+      (
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "giving-up"))
+      ).at(0) ?? panic("Missing the decision that gave its slug up");
+    expect(
+      await db
+        .select({
+          slug: caseLawDecisionRetiredSlugs.slug,
+          decisionId: caseLawDecisionRetiredSlugs.decisionId,
+        })
+        .from(caseLawDecisionRetiredSlugs)
+        .where(eq(caseLawDecisionRetiredSlugs.slug, "5c-3-2021")),
+    ).toEqual([{ slug: "5c-3-2021", decisionId: giver.id }]);
+  });
+
+  test("only the refresh run moves a slug its stored docket no longer matches, keeping the old one", async () => {
+    await ingest(decisionAt("6C/9/2022", "stale-docket"));
+    await ingest(decisionAt("6C/10/2022", "current-docket"));
+    // A docket rewritten in place, as a normalization run writes it: the
+    // slug stays until the operator's refresh run.
+    await db
+      .update(caseLawDecisions)
+      .set({ caseNumber: "6C/99/2022" })
+      .where(eq(caseLawDecisions.sourceDocumentId, "stale-docket"));
+    await backfillCaseLawSlugs(scopedDb);
+    expect(await slugOfDocument("stale-docket")).toBe("6c-9-2022");
+
+    const refreshed = await backfillCaseLawSlugs(scopedDb, "refresh-stale");
+    expect(refreshed.failed).toBe(0);
+    expect(await slugOfDocument("stale-docket")).toBe("6c-99-2022");
+    expect(await slugOfDocument("current-docket")).toBe("6c-10-2022");
+    const moved =
+      (
+        await db
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "stale-docket"))
+      ).at(0) ?? panic("Missing the refreshed decision");
+    expect(
+      await db
+        .select({ decisionId: caseLawDecisionRetiredSlugs.decisionId })
+        .from(caseLawDecisionRetiredSlugs)
+        .where(eq(caseLawDecisionRetiredSlugs.slug, "6c-9-2022")),
+    ).toEqual([{ decisionId: moved.id }]);
+    // Nothing is left to move.
+    expect(await backfillCaseLawSlugs(scopedDb, "refresh-stale")).toEqual({
+      written: 0,
+      failed: 0,
+    });
   });
 
   test("a colliding base slug takes the same candidate in the one row write", async () => {
