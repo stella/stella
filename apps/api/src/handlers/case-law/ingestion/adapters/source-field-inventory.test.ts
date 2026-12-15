@@ -74,6 +74,7 @@ import { isRecord } from "@/api/lib/type-guards";
 import {
   CASE_LAW_CONFORMANCE_FIXTURES,
   coeEchrPlaceholderFixture,
+  euEcjFixture,
   huBhgyFixture,
   plCourtsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
@@ -256,6 +257,15 @@ const metadataDisplayTextCensus = (
 };
 
 const additionalFieldFixtures = (key: SourceRegistrationKey) => {
+  if (key === ADAPTER_KEYS.EU_ECJ) {
+    const workRelations = ["CONFIRMS", "DECLARES_VOID", "AMENDS"]
+      .map(
+        (relation) =>
+          `<CASE-LAW_${relation}_RESOURCE_LEGAL><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>62017TJ0814</IDENTIFIER></URI></SAMEAS></CASE-LAW_${relation}_RESOURCE_LEGAL>`,
+      )
+      .join("");
+    return [() => euEcjFixture({ workRelations })];
+  }
   if (key === ADAPTER_KEYS.HU_BHGY) {
     return [
       () =>

@@ -1,0 +1,634 @@
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import fc from "fast-check";
+
+import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
+import {
+  noticeTitleLabel,
+  parseEcjNotice,
+} from "@stll/case-law-parsers/eu-ecj-notice";
+import {
+  DECISION_SECTION_TYPES,
+  type DecisionSectionType,
+} from "@stll/legal-ast/document-types";
+import { assertProperty } from "@stll/property-testing";
+
+import { bareCitationKey } from "./citation-extractor";
+import { celexToCaseNumber } from "./eu-case-number";
+import {
+  planDecisionReviews,
+  reviewExtractionVersionOf,
+} from "./review-extractors";
+import {
+  CASE_LAW_REVIEW_EXTRACTION_VERSION,
+  REVIEW_EXTRACTION_VERSIONS,
+} from "./review-outcomes";
+
+const RELATION_TAG = {
+  confirms: "CONFIRMS",
+  declaresVoid: "DECLARES_VOID",
+  amends: "AMENDS",
+} as const;
+type Relation = keyof typeof RELATION_TAG;
+
+const relation = (kind: Relation, key: string) =>
+  `<CASE-LAW_${RELATION_TAG[kind]}_RESOURCE_LEGAL><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>${key}</IDENTIFIER></URI></SAMEAS></CASE-LAW_${RELATION_TAG[kind]}_RESOURCE_LEGAL>`;
+const workOf = (celex: string, body = "") =>
+  `<NOTICE type="branch"><WORK><RESOURCE_LEGAL_ID_CELEX><VALUE>${celex}</VALUE></RESOURCE_LEGAL_ID_CELEX>${body}</WORK></NOTICE>`;
+
+type Notice = {
+  celex: string;
+  relations?: readonly (readonly [Relation, string])[];
+  codes?: readonly string[];
+  title?: readonly string[];
+  caseIdentifier?: readonly string[];
+};
+
+/** The metadata the adapter stores for a notice: parsed relations and facts. */
+const metadataOf = ({
+  celex,
+  relations = [],
+  codes = [],
+  title = [],
+  caseIdentifier = [],
+}: Notice) => ({
+  celex,
+  reviewRelations: parseEcjNotice(
+    workOf(celex, relations.map(([kind, key]) => relation(kind, key)).join("")),
+  ).reviewRelations,
+  procedureType: codes.map((code) => ({ code })),
+  title: title.flatMap((record) => noticeTitleLabel(record) ?? []),
+  noticeTitle: [...title],
+  caseIdentifier: [...caseIdentifier],
+});
+
+type Section = { type: DecisionSectionType; text: string };
+const plan = (notice: Notice, sections: readonly Section[] = []) =>
+  planDecisionReviews({
+    country: "EU",
+    sections: sections.map((section, index) => ({
+      ...section,
+      index,
+      title: null,
+    })),
+    metadata: metadataOf(notice),
+  });
+const outcomes = (notice: Notice) =>
+  plan(notice)?.map(({ reviewedCaseNumber, outcome, evidenceStatus }) => ({
+    reviewedCaseNumber,
+    outcome,
+    evidenceStatus,
+  }));
+
+const APPEAL = "62021CJ0042";
+const RULING = "62017TJ0814";
+
+test("an outcome comes only from the relation to the ruling and the procedure codes", () => {
+  const rows: [
+    NonNullable<Notice["relations"]>,
+    string[],
+    DecisionReviewLink["outcome"],
+    DecisionReviewLink["evidenceStatus"],
+  ][] = [
+    [
+      [["declaresVoid", RULING]],
+      [],
+      "set_aside_in_whole_or_part",
+      "metadata_only",
+    ],
+    [
+      [["declaresVoid", RULING]],
+      ["PVOI=OB"],
+      "set_aside_in_whole_or_part",
+      "metadata_only",
+    ],
+    [
+      [["declaresVoid", RULING]],
+      ["PVOI=RF", "PVOI=OB"],
+      "set_aside_in_whole_or_part",
+      "metadata_only",
+    ],
+    [
+      [["declaresVoid", RULING]],
+      ["PVOI=NL", "PVOI=OB"],
+      "set_aside_in_whole_or_part",
+      "metadata_only",
+    ],
+    [
+      [["declaresVoid", RULING]],
+      ["ANNU"],
+      "set_aside_in_whole_or_part",
+      "metadata_only",
+    ],
+    [[["declaresVoid", RULING]], ["PVOI=NL"], "unknown", "conflict"],
+    [[["declaresVoid", RULING]], ["PVOI=RF", "PVOI=NL"], "unknown", "conflict"],
+    [[["declaresVoid", RULING]], ["REEX=RI", "PVOI=NL"], "unknown", "conflict"],
+    [[["declaresVoid", RULING]], ["PVOI=RF"], "unknown", "conflict"],
+    [[["declaresVoid", RULING]], ["PVOI=RF", "PVOI=RI"], "unknown", "conflict"],
+    [[["confirms", RULING]], ["PVOI=RF"], "upheld", "metadata_only"],
+    [
+      [["confirms", RULING]],
+      ["ANNU", "PVOI=RI", "PVOI=RF"],
+      "upheld",
+      "metadata_only",
+    ],
+    [[["confirms", RULING]], ["REEX=RF"], "upheld", "metadata_only"],
+    // Upheld needs a code that agrees; a bare relation says too little.
+    [[["confirms", RULING]], [], "unknown", "metadata_only"],
+    [[["confirms", RULING]], ["PVOI"], "unknown", "metadata_only"],
+    [[["confirms", RULING]], ["PVOI=NL"], "unknown", "metadata_only"],
+    [
+      [["confirms", RULING]],
+      ["PVOI=RF", "PVOI=NL"],
+      "unknown",
+      "metadata_only",
+    ],
+    [[["confirms", RULING]], ["PVOI=OB"], "unknown", "conflict"],
+    [[["confirms", RULING]], ["PVOI=RF", "PVOI=OB"], "unknown", "conflict"],
+    // A second kind on the docket, or amendment alone, is no answer.
+    [
+      [
+        ["confirms", RULING],
+        ["declaresVoid", RULING],
+      ],
+      ["PVOI=OB"],
+      "unknown",
+      "metadata_only",
+    ],
+    [
+      [
+        ["confirms", RULING],
+        ["amends", RULING],
+      ],
+      ["PVOI=RF"],
+      "unknown",
+      "metadata_only",
+    ],
+    [[["amends", RULING]], ["PVOI=OB"], "unknown", "metadata_only"],
+    // An unknown result in any code settles nothing.
+    [
+      [["declaresVoid", RULING]],
+      ["PVOI=OB", "PVOI=XX"],
+      "unknown",
+      "metadata_only",
+    ],
+    [
+      [["confirms", RULING]],
+      ["PVOI=RF", "ANNU=ZZ"],
+      "unknown",
+      "metadata_only",
+    ],
+    [[["confirms", RULING]], ["PVOI=RF", "PVOI="], "unknown", "metadata_only"],
+  ];
+  for (const [relations, codes, outcome, evidenceStatus] of rows) {
+    expect({
+      relations,
+      codes,
+      read: outcomes({ celex: APPEAL, relations, codes }),
+    }).toEqual({
+      relations,
+      codes,
+      read: [{ reviewedCaseNumber: "T-814/17", outcome, evidenceStatus }],
+    });
+  }
+});
+
+test("each related ruling is answered by its own relation, and distinct acts on one docket are never chosen between", () => {
+  expect(
+    outcomes({
+      celex: APPEAL,
+      relations: [
+        ["declaresVoid", "62019TJ0001"],
+        ["confirms", "62019TJ0002"],
+      ],
+      codes: ["PVOI=OB"],
+    }),
+  ).toEqual([
+    {
+      reviewedCaseNumber: "T-2/19",
+      outcome: "unknown",
+      evidenceStatus: "conflict",
+    },
+    {
+      reviewedCaseNumber: "T-1/19",
+      outcome: "set_aside_in_whole_or_part",
+      evidenceStatus: "metadata_only",
+    },
+  ]);
+  const twoActs = plan({
+    celex: APPEAL,
+    relations: [
+      ["declaresVoid", "62019TJ0001"],
+      ["declaresVoid", "62019TO0001"],
+    ],
+    codes: ["PVOI=OB"],
+  });
+  expect(twoActs).toEqual([
+    expect.objectContaining({
+      reviewedCaseNumber: "T-1/19",
+      reviewedCitationKey: bareCitationKey("T-1/19"),
+      outcome: "unknown",
+    }),
+  ]);
+  // Relations to Court of Justice acts or other works are no review.
+  expect(
+    plan({
+      celex: APPEAL,
+      relations: [["declaresVoid", "62019CJ0001"]],
+      codes: ["PVOI=OB"],
+    }),
+  ).toEqual([]);
+});
+
+test("the five rulings read from the Court's data", () => {
+  const read = (notice: Notice) =>
+    plan(notice)?.map(
+      ({
+        reviewedCaseNumber,
+        reviewedCitationKey,
+        outcome,
+        evidenceStatus,
+      }) => ({
+        reviewedCaseNumber,
+        reviewedCitationKey,
+        outcome,
+        evidenceStatus,
+      }),
+    );
+  const setAside = (docket: string, key: string) => [
+    {
+      reviewedCaseNumber: docket,
+      reviewedCitationKey: key,
+      outcome: "set_aside_in_whole_or_part" as const,
+      evidenceStatus: "metadata_only" as const,
+    },
+  ];
+  // C-108/26 RX: a review without a relation, its ruling named in the title.
+  expect(
+    read({
+      celex: "62026CJ0108",
+      codes: ["PREJ", "REEX"],
+      title: [
+        "Judgment of the Court (Second Chamber) of 8 October 2026.#Review of the judgment of the General Court of the European Union of 21 January 2026, D (Air traffic management decision) (T‑134/25, EU:T:2026:35) – Reference for a preliminary ruling – Air transport#Case C-108/26 RX.",
+      ],
+    }),
+  ).toEqual([
+    {
+      reviewedCaseNumber: "T-134/25",
+      reviewedCitationKey: "ECLI:EU:T:2026:35",
+      outcome: "unknown",
+      evidenceStatus: "metadata_only",
+    },
+  ]);
+  // C-611/22 P, C-883/19 P, C-362/19 P: declared void. The first two set
+  // the ruling aside in part and in whole; the data does not tell which.
+  expect(
+    read({
+      celex: "62022CJ0611",
+      relations: [["declaresVoid", "62021TJ0227"]],
+      codes: ["ANNU=RF", "ANNU=OB", "ANNU=RI", "PVOI=OB"],
+    }),
+  ).toEqual(setAside("T-227/21", "62021TJ0227"));
+  expect(
+    read({
+      celex: "62019CJ0883",
+      relations: [["declaresVoid", "62017TJ0105"]],
+      codes: ["ANNU", "PVOI=RF", "PVOI=RI", "PVOI=OB"],
+    }),
+  ).toEqual(setAside("T-105/17", "62017TJ0105"));
+  expect(
+    read({
+      celex: "62019CJ0362",
+      relations: [["declaresVoid", "62016TJ0865"]],
+      codes: ["ANNU", "PVOI=OB"],
+    }),
+  ).toEqual(setAside("T-865/16", "62016TJ0865"));
+  // C-540/23 P: confirmed, the appeal dismissed.
+  expect(
+    read({
+      celex: "62023CJ0540",
+      relations: [["confirms", "62021TJ0201"]],
+      codes: ["ANNU", "PVOI=RF"],
+    }),
+  ).toEqual([
+    {
+      reviewedCaseNumber: "T-201/21",
+      reviewedCitationKey: "62021TJ0201",
+      outcome: "upheld",
+      evidenceStatus: "metadata_only",
+    },
+  ]);
+});
+
+test("without a relation only a review by its form links, and only the single ruling its title names", () => {
+  const title = (text: string) => [`Judgment of the Court.#${text}`];
+  const named =
+    "Review of the judgment of the General Court (T-134/25, EU:T:2026:35)";
+  const reviewNotice = (notice: Omit<Notice, "celex">) =>
+    plan({ celex: "62026CJ0108", ...notice });
+  expect(reviewNotice({ codes: ["REEX"], title: title(named) })).toEqual([
+    expect.objectContaining({
+      reviewedCaseNumber: "T-134/25",
+      outcome: "unknown",
+    }),
+  ]);
+  expect(
+    reviewNotice({ title: title(named), caseIdentifier: ["C-108/26 RX"] }),
+  ).toEqual([expect.objectContaining({ reviewedCaseNumber: "T-134/25" })]);
+  // No docket, several dockets, or several ECLIs: nothing to link.
+  for (const text of [
+    "Review of the judgment of the General Court",
+    "Review (T-134/25 and T-135/25, EU:T:2026:35)",
+    "Review (T-134/25, EU:T:2026:35, EU:T:2026:36)",
+  ]) {
+    expect(reviewNotice({ codes: ["REEX"], title: title(text) })).toEqual([]);
+  }
+  // An appeal without a relation links nothing, whatever its title names.
+  for (const celex of ["62026CJ0108", "62019CJ0362"]) {
+    expect(
+      plan({
+        celex,
+        codes: ["PVOI=OB"],
+        title: title(`Appeal (T-865/16, EU:T:2019:113)#Case C-362/19 P.`),
+        caseIdentifier: ["C-362/19 P"],
+      }),
+    ).toEqual([]);
+  }
+  // Orders beside an appeal or review review no ruling, even with a relation.
+  for (const form of [
+    "P-DEP",
+    "P-REC",
+    "P-INT",
+    "P-REV",
+    "P(R)",
+    "P(I)",
+    "RX-REC",
+    "-DEP",
+    // Every dash a docket is printed with: hyphen, minus sign, en dash.
+    "P‐DEP",
+    "P−REC",
+    "RX–II–INT",
+  ]) {
+    expect({
+      form,
+      plan: plan({
+        celex: "62019CO0362",
+        relations: [["confirms", "62016TJ0865"]],
+        codes: ["PVOI=RF"],
+        caseIdentifier: [`C-362/19 ${form}`.replace(" -", "-")],
+      }),
+    }).toEqual({ form, plan: [] });
+  }
+  // The own docket itself printed with a minus sign or a hyphen.
+  for (const own of ["C−362/19", "C‐362/19"]) {
+    expect(
+      plan({
+        celex: "62019CO0362",
+        relations: [["confirms", "62016TJ0865"]],
+        codes: ["PVOI=RF"],
+        caseIdentifier: [`${own} P-DEP`],
+      }),
+    ).toEqual([]);
+  }
+});
+
+test("only a whole, well-formed branch notice of this very work may state that it reviews nothing", () => {
+  const celex = APPEAL;
+  const intact = workOf(celex, relation("confirms", RULING));
+  const read = (xml: string) =>
+    planDecisionReviews({
+      country: "EU",
+      sections: [],
+      metadata: { celex, reviewRelations: parseEcjNotice(xml).reviewRelations },
+    });
+  expect(read(intact)).toEqual([
+    expect.objectContaining({ reviewedCaseNumber: "T-814/17" }),
+  ]);
+  expect(read(workOf(celex))).toEqual([]);
+  // Any damage reads like a missing notice: no edge deleted, no stamp.
+  const value = `<VALUE>${celex}</VALUE></RESOURCE_LEGAL_ID_CELEX>`;
+  const damaged = [
+    "",
+    "   ",
+    "not xml at all",
+    `<NOTICE type="branch"/>`,
+    `<NOTICE type="branch"><WORK/></NOTICE>`,
+    `<NOTICE type="branch"><EXPRESSION/></NOTICE>`,
+    `<WORK><RESOURCE_LEGAL_ID_CELEX>${value}</WORK>`,
+    workOf("62021CJ0043"),
+    workOf(RULING, relation("confirms", RULING)),
+    `<NOTICE type="branch"><EXPRESSION>${workOf(celex)}</EXPRESSION></NOTICE>`,
+    intact.replace(` type="branch"`, ` type="identifier"`),
+    intact.replace(` type="branch"`, ""),
+    intact.replace("</NOTICE>", "</NOTICE><NOTICE/>"),
+    intact.replace("</NOTICE>", "</NOTICE>trailing"),
+    `${intact}${intact}`,
+    intact.replace(value, () => `${value}<CASE-LAW_CONFIRMS_RESOURCE_LEGAL>`),
+    intact.replace(value, () => `${value}<BROKEN attr=1>`),
+    intact.replace(value, () => `${value}&unknown;`),
+    intact.replace("</WORK>", "</WORK></WORK>"),
+    intact.replace(value, () => `${value}<A></B>`),
+    intact.replace("<SAMEAS>", "<SAMEAS><"),
+    `<NOTICE type="branch"><WORK>${workOf(celex).slice(22)}`,
+    workOf(celex, "<WORK/>").replace(
+      "</WORK></NOTICE>",
+      "</WORK><WORK/></NOTICE>",
+    ),
+  ];
+  for (let length = 0; length < intact.length; length += 1) {
+    damaged.push(intact.slice(0, length));
+  }
+  for (const xml of damaged) {
+    expect({ xml, plan: read(xml) }).toEqual({ xml, plan: null });
+  }
+  // Metadata without the notice's fields is unread too.
+  expect(
+    planDecisionReviews({ country: "EU", sections: [], metadata: { celex } }),
+  ).toBeNull();
+});
+
+/** Phrases a reader of an operative part would take for an answer. */
+const PROSE = [
+  "Sets aside the judgment of the General Court",
+  "sets aside point 2 of the operative part of the judgment under appeal",
+  "Dismisses the appeal",
+  "Dismisses the action",
+  "annule l'arrêt du Tribunal",
+  "rejette le pourvoi",
+  "zrušuje rozsudek Tribunálu",
+  "zamítá kasační opravný prostředek",
+  "Refers the case back to the General Court",
+  "Orders the Commission to pay the costs",
+  "Case C-362/19 P",
+  "Case C-108/26 RX",
+  "C-362/19 P-DEP",
+  "(T-865/16, EU:T:2019:113)",
+  "(T‑134/25, EU:T:2026:35)",
+  "T-1/19",
+  "T-2/19 and T-3/19",
+  "EU:T:2020:1",
+  "62019TJ0001",
+  "Review of the judgment of the General Court",
+];
+const prose = fc
+  .array(fc.oneof(fc.constantFrom(...PROSE), fc.string()), { maxLength: 6 })
+  .map((parts) => parts.join(" "));
+const TARGETS = ["62019TJ0001", "62019TJ0002", "62019TO0002", "62019CJ0003"];
+const CODES = [
+  "PVOI",
+  "PVOI=OB",
+  "PVOI=RF",
+  "PVOI=RI",
+  "PVOI=NL",
+  "PVOI=XX",
+  "REEX",
+  "REEX=OB",
+  "REEX=RF",
+  "ANNU",
+  "ANNU=OB",
+  "ANNU=RF",
+  "PREJ",
+  "MANQ=ZZ",
+];
+const notices = fc.record({
+  celex: fc.constantFrom(APPEAL, "62026CJ0108", "62019CO0362", RULING),
+  relations: fc.uniqueArray(
+    fc.tuple(
+      fc.constantFrom<Relation>("confirms", "declaresVoid", "amends"),
+      fc.constantFrom(...TARGETS),
+    ),
+    { maxLength: 5, selector: ([kind, key]) => `${kind}:${key}` },
+  ),
+  codes: fc.uniqueArray(fc.constantFrom(...CODES), { maxLength: 4 }),
+  title: fc.array(prose, { maxLength: 2 }),
+  caseIdentifier: fc.array(prose, { maxLength: 2 }),
+});
+const sections = fc.array(
+  fc.record({
+    type: fc.constantFrom(...DECISION_SECTION_TYPES),
+    text: prose,
+  }),
+  { maxLength: 4 },
+);
+
+/**
+ * The rule as the lead stated it, written apart from the planner: the
+ * outcome for one ruling from the kinds of relation to it and the codes.
+ */
+const expectedOutcome = (
+  kinds: ReadonlySet<Relation>,
+  codes: readonly string[],
+) => {
+  const results = codes.flatMap((code) => {
+    const [family, result] = code.split("=");
+    return result === undefined ? [] : [{ family, result }];
+  });
+  if (
+    results.some(({ result }) => !["OB", "RF", "RI", "NL"].includes(result))
+  ) {
+    return "unknown";
+  }
+  const appeal = results
+    .filter(({ family }) => family === "PVOI" || family === "REEX")
+    .map(({ result }) => result);
+  const dismissed =
+    appeal.length > 0 &&
+    appeal.every((result) => result === "RF" || result === "RI");
+  // Declared void: set aside only where a result says the appeal succeeded
+  // or the notice records no result at all.
+  if (
+    kinds.size === 1 &&
+    kinds.has("declaresVoid") &&
+    (appeal.includes("OB") || appeal.length === 0)
+  ) {
+    return "set_aside_in_whole_or_part";
+  }
+  if (kinds.size === 1 && kinds.has("confirms") && dismissed) {
+    return "upheld";
+  }
+  return "unknown";
+};
+
+test("generated: the notice alone decides, no text moves an outcome, and every version answers alike", () => {
+  const generalCourt = (key: string) => /^6\d{4}T[JO]/u.test(key);
+  assertProperty(
+    "generated: the notice alone decides, no text moves an outcome, and every version answers alike",
+    fc.property(
+      notices,
+      sections,
+      sections,
+      prose,
+      prose,
+      (notice, one, other, title, label) => {
+        const base = plan(notice, one);
+        // Another language version, with other text, gives the same plan.
+        expect(plan(notice, other)).toEqual(base);
+        const retitled = { ...notice, title: [title], caseIdentifier: [label] };
+        const relabelled = plan(retitled, other);
+        for (const [read, rows] of [
+          [notice, base],
+          [retitled, relabelled],
+        ] as const) {
+          // A generated notice is whole, so it is always read.
+          for (const review of rows ?? panic("A whole notice read as unread")) {
+            const related = read.relations.filter(
+              ([, key]) =>
+                generalCourt(key) &&
+                celexToCaseNumber(key) === review.reviewedCaseNumber,
+            );
+            const kinds = new Set(related.map(([kind]) => kind));
+            const keys = new Set(related.map(([, key]) => key));
+            // A ruling linked from the title, or one of several acts on a
+            // docket, is never answered.
+            const expected =
+              kinds.size === 0 || keys.size > 1
+                ? "unknown"
+                : expectedOutcome(kinds, read.codes);
+            expect({ read, review: review.outcome }).toEqual({
+              read,
+              review: expected,
+            });
+          }
+        }
+        // Only the case label of an order beside the appeal removes links;
+        // otherwise a relation's link and outcome survive any title.
+        const ancillary = (read: Notice) =>
+          read.celex === "62019CO0362" &&
+          [...(read.title ?? []), ...(read.caseIdentifier ?? [])].some((text) =>
+            text.includes("C-362/19 P-DEP"),
+          );
+        const byRelation = (rows: typeof base) =>
+          (rows ?? panic("A whole notice read as unread")).filter(
+            ({ reviewedCaseNumber }) =>
+              notice.relations.some(
+                ([, key]) =>
+                  generalCourt(key) &&
+                  celexToCaseNumber(key) === reviewedCaseNumber,
+              ),
+          );
+        if (ancillary(notice) === ancillary(retitled)) {
+          expect(byRelation(relabelled)).toEqual(byRelation(base));
+        }
+      },
+    ),
+    { numRuns: 2000 },
+  );
+});
+
+test("each extractor stamps its own version under the stream version the guard raises", () => {
+  const versions = Object.values(REVIEW_EXTRACTION_VERSIONS);
+  expect(
+    versions.every((version) => version <= CASE_LAW_REVIEW_EXTRACTION_VERSION),
+  ).toBe(true);
+  expect(Math.max(...versions)).toBe(CASE_LAW_REVIEW_EXTRACTION_VERSION);
+  // An EU change leaves Czech rows current: they keep the stamp of the last
+  // stream change that re-read them.
+  expect(REVIEW_EXTRACTION_VERSIONS.CZE).toBe(4);
+  expect(reviewExtractionVersionOf("CZE")).toBe(REVIEW_EXTRACTION_VERSIONS.CZE);
+  expect(reviewExtractionVersionOf("EU")).toBe(REVIEW_EXTRACTION_VERSIONS.EU);
+  expect(
+    plan({ celex: APPEAL, relations: [["confirms", RULING]] })?.map(
+      ({ parserVersion }) => parserVersion,
+    ),
+  ).toEqual([REVIEW_EXTRACTION_VERSIONS.EU]);
+});

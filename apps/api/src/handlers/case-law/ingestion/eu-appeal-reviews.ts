@@ -1,0 +1,314 @@
+import { panic } from "better-result";
+import * as v from "valibot";
+
+import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
+import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
+import type { EcjNoticeFacts } from "@stll/case-law-parsers/eu-ecj-notice";
+
+import { bareCitationKey } from "./citation-extractor";
+import { celexToCaseNumber } from "./eu-case-number";
+import { REVIEW_EXTRACTION_VERSIONS } from "./review-outcomes";
+
+/**
+ * Court of Justice appeals and reviews of General Court rulings, read only
+ * from the Court's structured data in the Cellar branch notice: its relations
+ * to the reviewed ruling and the procedure's outcome codes. The notice is the
+ * same for every language version, and no text of the decision is read, so
+ * every version gives the same answer.
+ */
+
+type Outcome = DecisionReviewLink["outcome"];
+type EvidenceStatus = DecisionReviewLink["evidenceStatus"];
+type Relation = Exclude<keyof EcjNoticeFacts["reviewRelations"], "work">;
+const RELATIONS = [
+  "confirms",
+  "declaresVoid",
+  "amends",
+] as const satisfies readonly Relation[];
+
+/**
+ * The procedure results the Court records on an appeal (`PVOI=…`) or review
+ * (`REEX=…`): obtained, dismissed as unfounded, dismissed as inadmissible,
+ * no need to adjudicate. Any other result is unknown and settles nothing.
+ */
+const PROCEDURE_RESULTS = ["OB", "RF", "RI", "NL"] as const;
+type ProcedureResult = (typeof PROCEDURE_RESULTS)[number];
+const isProcedureResult = (value: string): value is ProcedureResult =>
+  PROCEDURE_RESULTS.some((result) => result === value);
+
+/**
+ * The results the appeal and review codes record, or null when any code
+ * records a result that is not a known one.
+ */
+const procedureResults = (
+  codes: readonly string[],
+): ReadonlySet<ProcedureResult> | null => {
+  const results = new Set<ProcedureResult>();
+  for (const code of codes) {
+    const groups = /^(?<family>[^=]*)=(?<result>.*)$/u.exec(code)?.groups;
+    const result = groups?.["result"];
+    if (result === undefined) {
+      continue;
+    }
+    if (!isProcedureResult(result)) {
+      return null;
+    }
+    if (groups?.["family"] === "PVOI" || groups?.["family"] === "REEX") {
+      results.add(result);
+    }
+  }
+  return results;
+};
+
+/**
+ * The outcome the notice states for one reviewed ruling.
+ *
+ * - Declared void, and a code says the appeal succeeded or the notice
+ *   records no result: set aside, in whole or in part. The relation does not
+ *   tell which, so neither "overturned" nor "partly" is said. Results that
+ *   never say it succeeded (no need to adjudicate, dismissals) contradict the
+ *   relation.
+ * - Only confirmed, with at least one code and every code a dismissal:
+ *   upheld.
+ * - Anything else is unknown; a relation the codes contradict is a conflict.
+ */
+const noticeOutcome = ({
+  relations,
+  codes,
+}: {
+  relations: ReadonlySet<Relation>;
+  codes: readonly string[];
+}): { outcome: Outcome; evidenceStatus: EvidenceStatus } => {
+  const unknown = {
+    outcome: "unknown",
+    evidenceStatus: "metadata_only",
+  } as const;
+  const results = procedureResults(codes);
+  if (results === null || relations.size !== 1) {
+    return unknown;
+  }
+  const dismissed =
+    results.size > 0 &&
+    [...results].every((result) => result === "RF" || result === "RI");
+  const obtained = results.has("OB");
+  if (relations.has("declaresVoid")) {
+    return obtained || results.size === 0
+      ? {
+          outcome: "set_aside_in_whole_or_part",
+          evidenceStatus: "metadata_only",
+        }
+      : { outcome: "unknown", evidenceStatus: "conflict" };
+  }
+  if (relations.has("confirms")) {
+    if (obtained) {
+      return { outcome: "unknown", evidenceStatus: "conflict" };
+    }
+    return dismissed
+      ? { outcome: "upheld", evidenceStatus: "metadata_only" }
+      : unknown;
+  }
+  return unknown;
+};
+
+const relations = v.array(v.string());
+const notice = v.object({
+  celex: v.string(),
+  reviewRelations: v.object({
+    work: relations,
+    confirms: relations,
+    declaresVoid: relations,
+    amends: relations,
+  }),
+  procedureType: v.optional(v.array(v.object({ code: v.string() })), []),
+  // The Office's whole title record: the label line, parties, subject chain
+  // and case designation. `title` holds only the label line, which names
+  // neither a reviewed ruling nor the act's own form.
+  noticeTitle: v.optional(v.array(v.string()), []),
+  caseIdentifier: v.optional(v.array(v.string()), []),
+});
+type Notice = v.InferOutput<typeof notice>;
+
+const GENERAL_COURT_CELEX = /^6\d{4}T[JO]\d{4}(?:\(\d+\))?$/u;
+
+/**
+ * The dashes a docket is printed with (hyphen-minus, non-breaking hyphen,
+ * en dash, minus sign, hyphen), as the members of a character class. Every
+ * docket pattern here takes them from this one place.
+ */
+const DASHES = String.raw`\-‑–−‐`;
+const DASH = `[${DASHES}]`;
+
+const GENERAL_COURT_DOCKET = new RegExp(
+  String.raw`\bT\s*${DASH}\s*0*(?<number>\d{1,4})\s*\/\s*(?<year>\d{2})\b`,
+  "gu",
+);
+const GENERAL_COURT_ECLI =
+  /\b(?:ECLI:)?EU:T:(?<year>\d{4}):(?<number>\d{1,6})\b/gu;
+
+type Target = {
+  key: string;
+  relations: Set<Relation>;
+  /** Distinct acts share the docket: no answer is read for it. */
+  ambiguous: boolean;
+};
+
+/** The General Court rulings the notice relates this work to, by docket. */
+const relationTargets = (reviewRelations: Notice["reviewRelations"]) => {
+  const targets = new Map<string, Target>();
+  for (const relation of RELATIONS) {
+    for (const key of reviewRelations[relation]) {
+      if (!GENERAL_COURT_CELEX.test(key)) {
+        continue;
+      }
+      const docket = celexToCaseNumber(key);
+      const previous = targets.get(docket);
+      if (previous === undefined) {
+        targets.set(docket, {
+          key,
+          relations: new Set([relation]),
+          ambiguous: false,
+        });
+        continue;
+      }
+      previous.relations.add(relation);
+      // The storage identity is a docket. Never choose between distinct acts on it.
+      if (previous.key !== key) {
+        previous.key = bareCitationKey(docket);
+        previous.ambiguous = true;
+      }
+    }
+  }
+  return targets;
+};
+
+const marksOwnDocket = (text: string, own: string, form: RegExp) =>
+  [
+    ...text.matchAll(
+      new RegExp(
+        String.raw`\bC\s*${DASH}\s*\d+\/\d{2}(?=${form.source})`,
+        "gu",
+      ),
+    ),
+  ].some((match) => bareCitationKey(match[0]) === bareCitationKey(own));
+
+/** The own docket marked as a review: `C-108/26 RX`, `C-579/12 RX-II`. */
+const REVIEW_FORM = new RegExp(
+  String.raw`\s+RX(?:${DASH}II)?(?![\w(${DASHES}])`,
+  "u",
+);
+
+/**
+ * An order beside the appeal on its docket: costs (`-DEP`), rectification
+ * (`-REC`), interpretation (`-INT`), revision (`-REV`), interim relief
+ * (`(R)`), intervention (`(I)`). It reviews no ruling of its own.
+ */
+const ANCILLARY_FORM = new RegExp(
+  String.raw`\s*(?:P|RX(?:${DASH}II)?)?\s*(?:${DASH}\s*(?:DEP|REC|INT|REV)\b|\(\s*[RI]\s*\))`,
+  "u",
+);
+
+/**
+ * The one ruling a review's notice title names, by its docket and the ECLI
+ * printed with it, or undefined when the title names none or several.
+ */
+const titleTarget = (title: readonly string[]) => {
+  const text = title.join("\n");
+  const dockets = new Set(
+    [...text.matchAll(GENERAL_COURT_DOCKET)].flatMap(({ groups }) => {
+      const number = groups?.["number"];
+      const year = groups?.["year"];
+      return number === undefined || year === undefined
+        ? []
+        : [`T-${number}/${year}`];
+    }),
+  );
+  const eclis = new Set(
+    [...text.matchAll(GENERAL_COURT_ECLI)].flatMap(({ groups }) => {
+      const number = groups?.["number"];
+      const year = groups?.["year"];
+      return number === undefined || year === undefined
+        ? []
+        : [`ECLI:EU:T:${year}:${number}`];
+    }),
+  );
+  const [docket] = dockets;
+  const [ecli] = eclis;
+  if (dockets.size !== 1 || docket === undefined || eclis.size > 1) {
+    return undefined;
+  }
+  return {
+    docket,
+    target: {
+      key: ecli ?? bareCitationKey(docket),
+      relations: new Set<Relation>(),
+      ambiguous: false,
+    },
+  };
+};
+
+/**
+ * The General Court rulings this Court of Justice act reviews, with the
+ * outcome its notice states. `null` is unread: the notice is missing,
+ * damaged or of another work.
+ *
+ * A ruling is linked only from a structured relation, or, for a review by
+ * its procedure (`REEX`) or docket (`RX`) without one, from the single
+ * docket its notice title names, with an unknown outcome.
+ */
+export const planEuReviews = ({
+  metadata,
+}: {
+  metadata: Record<string, unknown>;
+}) => {
+  const parsed = v.safeParse(notice, metadata);
+  if (!parsed.success) {
+    return null;
+  }
+  const { celex, reviewRelations, procedureType, noticeTitle, caseIdentifier } =
+    parsed.output;
+  // Only a notice of this very work may state that it has no relations; a
+  // damaged, empty or foreign notice reads like a missing one.
+  if (!reviewRelations.work.includes(celex)) {
+    return null;
+  }
+  if (!/^6\d{4}C[JO]\d{4}(?:\(\d+\))?$/u.test(celex)) {
+    return [];
+  }
+  const own = celexToCaseNumber(celex);
+  const labels = [...caseIdentifier, ...noticeTitle];
+  if (labels.some((text) => marksOwnDocket(text, own, ANCILLARY_FORM))) {
+    return [];
+  }
+  const codes = procedureType.map(({ code }) => code);
+  const targets = relationTargets(reviewRelations);
+  if (targets.size === 0) {
+    const reviewByForm =
+      codes.some((code) => /^REEX(?:=.*)?$/u.test(code)) ||
+      labels.some((text) => marksOwnDocket(text, own, REVIEW_FORM));
+    const named = reviewByForm ? titleTarget(noticeTitle) : undefined;
+    if (named === undefined) {
+      return [];
+    }
+    targets.set(named.docket, named.target);
+  }
+  return Array.from(targets, ([reviewedCaseNumber, target]) => {
+    const { outcome, evidenceStatus } = target.ambiguous
+      ? ({ outcome: "unknown", evidenceStatus: "metadata_only" } as const)
+      : noticeOutcome({ relations: target.relations, codes });
+    return {
+      reviewedCaseNumber,
+      reviewedCourt: "General Court",
+      reviewedCitationKey: target.key,
+      reviewedDocketFamilyKey:
+        docketFamilyKeyOf(reviewedCaseNumber, "EU") ??
+        panic("Invalid General Court docket"),
+      reviewedDecisionDate: null,
+      reviewedSheetNumber: null,
+      outcome,
+      source: "metadata" as const,
+      evidenceStatus,
+      openingEvidence: [],
+      parserVersion: REVIEW_EXTRACTION_VERSIONS.EU,
+    };
+  });
+};

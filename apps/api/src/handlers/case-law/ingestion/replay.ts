@@ -132,8 +132,10 @@ import {
   type ReplayRowOutcome,
   type ReplayUnwritten,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
-import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import {
+  planDecisionReviews,
+  reviewExtractionVersionOf,
+} from "@/api/handlers/case-law/ingestion/review-extractors";
 import { olderSharedTextRule } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import {
@@ -2256,7 +2258,8 @@ const heldOnDryRun = ({
 }): boolean => !writes && reading.heldAtRead !== null;
 
 /** Which derivations a complete write of an observation makes. */
-type CompleteWriteDerives = { citations: boolean; reviews: boolean };
+/** `reviews` is the version of the extractor that restates them, or false. */
+type CompleteWriteDerives = { citations: boolean; reviews: number | false };
 
 const versionBehind = (stored: number | null, current: number): boolean =>
   stored === null || stored < current;
@@ -2276,11 +2279,8 @@ const derivationsBehind = (
       versions.citationExtractionVersion,
       CASE_LAW_CITATION_EXTRACTION_VERSION,
     )) ||
-  (derives.reviews &&
-    versionBehind(
-      versions.reviewExtractionVersion,
-      CASE_LAW_REVIEW_EXTRACTION_VERSION,
-    ));
+  (derives.reviews !== false &&
+    versionBehind(versions.reviewExtractionVersion, derives.reviews));
 
 /**
  * Whether a stored row proves its citations without a parse: a complete
@@ -2328,7 +2328,8 @@ const plannedDerivedOutputs = (
     restatesReviews,
     completeDerives: {
       citations: citations.type === "rewritten",
-      reviews: restatesReviews,
+      reviews:
+        restatesReviews && reviewExtractionVersionOf(options.input.country),
     },
     heldAtRead: null,
   };
@@ -2370,9 +2371,10 @@ const readDocumentKeptChange = async ({
             country: composed.country,
             incomingCarriesDocument: shape.incomingCarriesDocument,
           }),
-          reviews: writeRestatesReviews(composed, {
-            sections: decisionSections(composed),
-          }),
+          reviews:
+            writeRestatesReviews(composed, {
+              sections: decisionSections(composed),
+            }) && reviewExtractionVersionOf(composed.country),
         };
   return Result.ok({
     change: {
@@ -3134,14 +3136,9 @@ const derivedOutputCurrent = (derives: CompleteWriteDerives): SQL[] => [
         ),
       ]
     : []),
-  ...(derives.reviews
-    ? [
-        gte(
-          caseLawDecisions.reviewExtractionVersion,
-          CASE_LAW_REVIEW_EXTRACTION_VERSION,
-        ),
-      ]
-    : []),
+  ...(derives.reviews === false
+    ? []
+    : [gte(caseLawDecisions.reviewExtractionVersion, derives.reviews)]),
 ];
 
 /**

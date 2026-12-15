@@ -1,12 +1,14 @@
-// parser-output-unchanged: [case-law-reviews] Coverage and persistence use the same jurisdiction dispatch.
 import { sql } from "drizzle-orm";
 
 import { caseLawDecisionReviews, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import type { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import {
+  type planDecisionReviews,
+  reviewExtractionVersionOf,
+} from "@/api/handlers/case-law/ingestion/review-extractors";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { caseNumberKeysMatchSql } from "@/api/lib/case-law/case-number-match-key";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { readsDecisionReviews } from "@/api/lib/case-law/review-coverage";
@@ -138,7 +140,7 @@ export const writeDecisionReviews = async (
     counts.extractionVersions += executedRows(
       await replayRawWrite({
         table: caseLawDecisions,
-        values: { reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION },
+        values: { reviewExtractionVersion: reviewExtractionVersionOf(country) },
         predicate: sql`${caseLawDecisions.id} = ${decisionId}::uuid AND ${caseLawDecisions.country} = ${country}`,
         operation: { kind: "update" },
         result: { kind: "rows", columns: sql`1` },
@@ -178,18 +180,26 @@ export const writeDecisionReviews = async (
         },
         {
           name: "resolved",
+          // sql-perf-allow: index case_law_decisions_republished_ruling_idx, bounded by one country, court and docket family per review
           query: sql`
       SELECT review.reviewing_decision_id, review.reviewed_court,
         review.reviewed_case_number, review.reviewed_decision_date,
         CASE WHEN count(candidate.id) = 1 THEN min(candidate.id::text)::uuid END AS target
       FROM affected review
       LEFT JOIN LATERAL (
-        SELECT decision.id
+        SELECT min(decision.id::text)::uuid AS id
         FROM ${caseLawDecisions} decision
         WHERE decision.country = (SELECT country FROM ${caseLawDecisions} reviewer
           WHERE reviewer.id = review.reviewing_decision_id)
           AND decision.court = review.reviewed_court
           AND decision.docket_family_key = review.reviewed_docket_family_key
+          -- An unpinned docket names a judgment. It must not settle on an
+          -- order (interim relief, costs) while the judgment is absent.
+          AND (decision.country <> 'EU'
+            OR decision.metadata->>'celex' = review.reviewed_citation_key
+            OR decision.ecli = review.reviewed_citation_key
+            OR (${caseNumberKeysMatchSql(sql`decision.citation_key`, sql`review.reviewed_citation_key`)}
+              AND decision.metadata->>'celex' ~ '^6[0-9]{4}[CTF]J'))
           AND decision.id <> review.reviewing_decision_id
           AND decision.redacted_at IS NULL
           AND jsonb_extract_path_text(decision.metadata, '_stellaPartialObservation', 'isListingOnly') IS DISTINCT FROM 'true'
@@ -198,7 +208,11 @@ export const writeDecisionReviews = async (
             OR decision.sheet_number = review.reviewed_sheet_number
             OR decision.case_number ~ ('[-‐‑‒–—−] *' || review.reviewed_sheet_number || '$')
             OR split_part(decision.ecli, '.', array_length(string_to_array(decision.ecli, '.'), 1)) = review.reviewed_sheet_number)
-        ORDER BY decision.id
+        -- Translations of the same EU act count once, keyed by the work's
+        -- CELEX, which every language version carries even where one lacks
+        -- the ECLI. Distinct acts on an unpinned docket stay ambiguous.
+        GROUP BY COALESCE(CASE WHEN decision.country = 'EU' THEN
+          COALESCE(decision.metadata->>'celex', decision.ecli) END, decision.id::text)
         LIMIT 2
       ) candidate ON true
       GROUP BY review.reviewing_decision_id, review.reviewed_court, review.reviewed_case_number, review.reviewed_decision_date`,
