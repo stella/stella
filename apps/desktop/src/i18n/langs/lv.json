@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "Lietotnes nosaukums sākas ar “{value}”",
     "ruleBrowserHost": "Vietne ir {value} vai tās apakšdomēns",
     "ruleDocumentPathContains": "Dokumenta ceļā ir “{value}”",
+    "ruleDocumentPathEquals": "Dokuments “{value}”",
     "ruleDocumentPathStartsWith": "Dokumenti mapē “{value}”",
     "ruleProposalAccept": "Vienmēr",
     "ruleProposalBrowserHost": "Vai vienmēr piesaistīt {value} un tā apakšdomēnus lietai {matter}?",

@@ -84,6 +84,7 @@ const SelectedRangeCard = ({
     <ActivitySuggestionCard
       assist={{ type: "hidden" }}
       candidates={[]}
+      onChooseMatter={noop}
       earlierEntries={[]}
       codeNames={[]}
       edit={{
@@ -310,6 +311,7 @@ const ConsentCard = ({
   <ActivitySuggestionCard
     assist={{ consent, type: "consent" }}
     candidates={[]}
+    onChooseMatter={noop}
     codeNames={[]}
     earlierEntries={[]}
     edit={{
@@ -511,6 +513,7 @@ const renderAssist = async (
       <ActivitySuggestionCard
         assist={assist}
         candidates={[]}
+        onChooseMatter={noop}
         codeNames={[]}
         earlierEntries={[]}
         edit={{

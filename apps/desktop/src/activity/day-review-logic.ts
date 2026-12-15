@@ -100,10 +100,16 @@ const workSession = (segment: TimedSegment): WorkSession & { key: string } => {
       title: segment.appName,
     };
   }
+  // Named by its file name, keyed by its whole path: two documents of one
+  // name in different folders are different work.
   const document =
     segment.document === null ? "" : documentName(segment.document);
-  if (document !== "") {
-    return { key: `document:${document}`, kind: "document", title: document };
+  if (segment.document !== null && document !== "") {
+    return {
+      key: `document:${segment.document}`,
+      kind: "document",
+      title: document,
+    };
   }
   if (segment.windowTitle !== null && segment.windowTitle.trim() !== "") {
     return {

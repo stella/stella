@@ -49,6 +49,7 @@ import {
   calendarHours,
   contiguousRuns,
   draftedBlocks,
+  hourRowAt,
   manualSuggestion,
   matchedSuggestions,
   nextSuggestion,
@@ -157,6 +158,11 @@ type CandidateState =
   | ({
       type: "ready";
       resolved: DesktopMatterResolution[];
+      /** Every id a resolve read has answered: a read that names no matter
+       * for an id still settles it, so matching never waits on it forever. */
+      answered: readonly string[];
+      /** The candidates read this answers, so a newer one asks again. */
+      generation: number;
     } & DesktopMatterCandidatesResponse);
 type BatchItem = {
   entry: DesktopTimeEntryBatch["entries"][number];
@@ -364,7 +370,7 @@ type SubmissionFeedbackProps = {
   onRetry: () => void;
 };
 
-const SubmissionFeedback = ({
+export const SubmissionFeedback = ({
   submission,
   errorMessage,
   onRetry,
@@ -418,8 +424,6 @@ type ActivityDayCalendarProps = {
   onPreferencesChange: (preferences: ActivityCalendarPreferences) => void;
   onCopy: (text: string, onSettled: (copied: boolean) => void) => void;
   onCaptureCommand: CaptureCommandRunner;
-  /** Opens the member's own time for the day in stella web. */
-  onOpenDayTime: () => void;
 };
 
 type SuggestionAcceptanceInput = {
@@ -515,6 +519,8 @@ const suggestionAcceptance = ({
 type DaySessionOptions = {
   snapshot: ActivityDaySnapshot;
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
+  /** Opens the member's own time for the day in stella web. */
+  onOpenDayTime: () => void;
 };
 
 /**
@@ -526,6 +532,7 @@ type DaySessionOptions = {
 export function useActivityDaySession({
   snapshot,
   onReviewStatusChange,
+  onOpenDayTime,
 }: DaySessionOptions) {
   const t = useTranslations("activity");
   const nowMs = Temporal.Now.instant().epochMilliseconds;
@@ -574,17 +581,50 @@ export function useActivityDaySession({
       setLeftOut((current) => new Set([...current, suggestion.id]));
     }
   };
+  /** What the member already recorded on the day, on any device. */
+  const elsewhere = useRecordedElsewhere(snapshot, onOpenDayTime);
   const restore = (id: string) =>
     setLeftOut(
       (current) => new Set([...current].filter((kept) => kept !== id)),
     );
+  /** Files the entry under `matter`. Codes follow the matter's billing
+   * format, so a new matter drops them until it is drafted again. The first
+   * matter chosen on an entry that started on none sets the firm's billing
+   * default for it, as every matter's entry starts; a later choice keeps the
+   * member's own. The default is the one the day resolved for the matter,
+   * shortlisted or recorded. */
+  const chooseMatter = (
+    suggestion: ActivitySuggestion,
+    matter: DesktopMatter,
+  ) =>
+    narratives.update(suggestion, {
+      matter,
+      classification: null,
+      ...(narratives.editFor(suggestion).matter === null
+        ? {
+            billable: billableByDefault(
+              review.matters.find(({ id }) => id === matter.id) ??
+                review.day.openMatters.get(matter.id),
+            ),
+          }
+        : {}),
+    });
   return {
     acceptance,
+    chooseMatter,
     billing: entryBilling(review.candidates),
     drafting,
     editable,
     editingDisabledReason,
+    elsewhere,
     errorMessage,
+    /** The day's matching still waits on the shortlist, the matters the day
+     * names outside it, or this computer's learning: a row shown now would
+     * change identity when they arrive, taking an edit or a skip with it. */
+    matching:
+      review.candidates.type === "loading" ||
+      review.resolving ||
+      review.learning.learningStore.state.type === "loading",
     narratives,
     nowMs,
     restore,
@@ -607,7 +647,6 @@ export const ActivityDayCalendar = ({
   onPreferencesChange,
   onCopy,
   onCaptureCommand,
-  onOpenDayTime,
 }: ActivityDayCalendarProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
@@ -623,7 +662,7 @@ export const ActivityDayCalendar = ({
     submitBatch,
     timeZone,
   } = session;
-  const elsewhere = useRecordedElsewhere(snapshot, onOpenDayTime);
+  const { elsewhere } = session;
   const { candidates, day, suggestions } = review;
   const [openCard, setOpenCard] = useState<OpenCard>({ type: "closed" });
   const titlesNotices = useTitlesNotices(snapshot, onCaptureCommand);
@@ -649,7 +688,8 @@ export const ActivityDayCalendar = ({
     focusMs:
       day.segments.at(-1)?.endMs ??
       (snapshot.date === snapshot.today ? nowMs : null),
-    startHour: hours.startHour,
+    date: snapshot.date,
+    hours,
     timeZone,
   });
 
@@ -690,7 +730,7 @@ export const ActivityDayCalendar = ({
   // under a pointer or focus already on it. The grid shimmers meanwhile where
   // activity was recorded.
   const columns = useCalendarColumns({
-    phase: candidates.type === "loading" ? "pending" : "ready",
+    phase: session.matching ? "pending" : "ready",
     segments: day.segments,
     unrecorded,
     granularity: preferences.granularity,
@@ -723,6 +763,9 @@ export const ActivityDayCalendar = ({
           draftedEntries: review.draftedEntries,
         }}
         candidates={review.matters}
+        onChooseMatter={(matter) =>
+          session.chooseMatter(openSuggestion, matter)
+        }
         editingDisabledReason={editingDisabledReason}
         timeLabel={summaryLabel(suggestionSummary(openSuggestion))}
         sourceAppVisuals={snapshot.sourceAppVisuals}
@@ -849,13 +892,16 @@ export const ActivityDayCalendar = ({
  * after that is the member's own.
  */
 const usePositionOnce = ({
+  date,
   focusMs,
-  startHour,
+  hours,
   timeZone,
 }: {
+  date: string;
   focusMs: number | null;
-  /** The grid's first hour; its hour labels follow one per hour. */
-  startHour: number;
+  /** The grid's wall-clock hours; its hour rows follow one per elapsed hour
+   * from the first, so a daylight-saving day has one more or one fewer. */
+  hours: { endHour: number; startHour: number };
   timeZone: string;
 }) => {
   const positioned = useRef(false);
@@ -864,14 +910,11 @@ const usePositionOnce = ({
       return;
     }
     positioned.current = true;
-    const hour =
-      Temporal.Instant.fromEpochMilliseconds(focusMs).toZonedDateTimeISO(
-        timeZone,
-      ).hour;
     const rows = [
       ...wrapper.querySelectorAll<HTMLElement>("[data-slot=day-calendar-hour]"),
     ];
-    const target = rows.at(Math.max(0, hour - startHour)) ?? rows.at(-1);
+    const target =
+      rows.at(hourRowAt({ date, hours, ms: focusMs, timeZone })) ?? rows.at(-1);
     target?.scrollIntoView({ block: "center" });
   };
 };
@@ -2262,16 +2305,19 @@ function useDayMatters({
     learningStore.state.type === "ready"
       ? learningStore.state.value
       : EMPTY_MATTER_LEARNING;
-  const { candidates, refreshCandidates } = useMatterCandidates(snapshot.date, [
-    ...recordedMatterIds(snapshot),
-    ...suggestedMatterIds({
-      evidence: timed.map((segment) =>
-        segmentEvidence(segment, snapshot.captureDetails),
-      ),
-      learning,
-      nowMs,
-    }),
-  ]);
+  const { candidates, refreshCandidates, resolving } = useMatterCandidates(
+    snapshot.date,
+    [
+      ...recordedMatterIds(snapshot),
+      ...suggestedMatterIds({
+        evidence: timed.map((segment) =>
+          segmentEvidence(segment, snapshot.captureDetails),
+        ),
+        learning,
+        nowMs,
+      }),
+    ],
+  );
   useForgetInaccessible({ candidates, learningStore });
   const matters = candidates.type === "ready" ? candidates.matters : [];
   const day = matchDay({
@@ -2300,6 +2346,7 @@ function useDayMatters({
     matters,
     candidates,
     refreshCandidates,
+    resolving,
     learningStore,
     learnFrom,
   };
@@ -2381,7 +2428,7 @@ function useForgetInaccessible({
 }
 
 /** The next rule to propose, and why learning is not working, if it is not. */
-const MatterLearningNotice = ({
+export const MatterLearningNotice = ({
   learning: {
     learningStore: { state, saveFailed, update, retry },
   },
@@ -2480,6 +2527,8 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
             matters,
             timeMinimumUnitMinutes,
             resolved: [],
+            answered: [],
+            generation: request,
           });
         }
         return undefined;
@@ -2504,15 +2553,23 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
           ids: recordedIds,
           candidates: candidates.matters,
           resolved: candidates.resolved,
-        }).join(" ")
+        })
+          .filter((id) => !candidates.answered.includes(id))
+          .join(" ")
       : "";
+  const generation = candidates.type === "ready" ? candidates.generation : 0;
   useExternalSyncEffect(() => {
     if (unresolved === "") {
-      return;
+      return undefined;
     }
-    const request = candidateRequest.current;
+    // A read the day's ids or a newer candidates read have moved past
+    // settles nothing: the next one asks for every id still open.
+    let live = true;
+    const request = generation;
+    const settles = () => live && request === candidateRequest.current;
+    const asked = unresolved.split(" ");
     resolveMatters(
-      unresolved.split(" "),
+      asked,
       async (ids) =>
         await invoke<DesktopMatterResolution[]>("time_entry_resolve_matters", {
           date,
@@ -2520,12 +2577,13 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
         }),
     )
       .then((resolved) => {
-        if (request === candidateRequest.current) {
+        if (settles()) {
           setCandidates((current) =>
             current.type === "ready"
               ? {
                   ...current,
                   resolved: [...current.resolved, ...resolved],
+                  answered: [...current.answered, ...asked],
                 }
               : current,
           );
@@ -2533,12 +2591,15 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
         return undefined;
       })
       .catch(() => {
-        if (request === candidateRequest.current) {
+        if (settles()) {
           setCandidates({ type: "failed" });
         }
       });
-  }, [date, unresolved]);
-  return { candidates, refreshCandidates };
+    return () => {
+      live = false;
+    };
+  }, [date, generation, unresolved]);
+  return { candidates, refreshCandidates, resolving: unresolved !== "" };
 }
 
 /**

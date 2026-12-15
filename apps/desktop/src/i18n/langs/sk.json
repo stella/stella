@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "Názov aplikácie začína „{value}“",
     "ruleBrowserHost": "Web je {value} alebo jeho subdoména",
     "ruleDocumentPathContains": "Cesta k dokumentu obsahuje „{value}“",
+    "ruleDocumentPathEquals": "Dokument „{value}“",
     "ruleDocumentPathStartsWith": "Dokumenty v priečinku „{value}“",
     "ruleProposalAccept": "Vždy",
     "ruleProposalBrowserHost": "Vždy priraďovať {value} a jeho subdomény k spisu {matter}?",

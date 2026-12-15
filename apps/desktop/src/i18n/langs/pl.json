@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "Nazwa aplikacji zaczyna się od „{value}”",
     "ruleBrowserHost": "Witryna to {value} lub jej subdomena",
     "ruleDocumentPathContains": "Ścieżka dokumentu zawiera „{value}”",
+    "ruleDocumentPathEquals": "Dokument „{value}”",
     "ruleDocumentPathStartsWith": "Dokumenty w folderze „{value}”",
     "ruleProposalAccept": "Zawsze",
     "ruleProposalBrowserHost": "Zawsze przypisywać {value} i jej subdomeny do sprawy {matter}?",

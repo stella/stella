@@ -852,6 +852,23 @@ describe("work no matter claimed, as pieces of work", () => {
     ]);
   });
 
+  test("two documents of one name in different folders are two sessions, each under its name", () => {
+    const result = reviewPieces([
+      piece(0, 10, { document: "/client-a/Notes.docx" }),
+      piece(12, 20, { document: "/client-b/Notes.docx" }),
+    ]);
+    const sessions = result.groups.filter(({ matter }) => matter === null);
+    expect(
+      sessions.map(({ session, segments }) => [
+        session?.title,
+        [...new Set(segments.map(({ document }) => document))],
+      ]),
+    ).toEqual([
+      ["Notes.docx", ["/client-a/Notes.docx"]],
+      ["Notes.docx", ["/client-b/Notes.docx"]],
+    ]);
+  });
+
   test("a call is named a call, and work too brief to review alone waits as short", () => {
     const result = reviewPieces([
       piece(0, 30, { call: true, windowTitle: "Weekly sync" }),

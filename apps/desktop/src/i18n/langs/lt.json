@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "Programos pavadinimas prasideda „{value}“",
     "ruleBrowserHost": "Svetainė yra {value} arba jos subdomenas",
     "ruleDocumentPathContains": "Dokumento kelyje yra „{value}“",
+    "ruleDocumentPathEquals": "Dokumentas „{value}“",
     "ruleDocumentPathStartsWith": "Dokumentai aplanke „{value}“",
     "ruleProposalAccept": "Visada",
     "ruleProposalBrowserHost": "Ar visada priskirti {value} ir jos subdomenus bylai {matter}?",

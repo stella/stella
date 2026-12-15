@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 import {
   DAY_CALENDAR_ONE_LINE_BLOCK_MIN_PX,
   DAY_CALENDAR_SLOT_HEIGHT_PX,
+  getDayBounds,
   granularityMs,
 } from "@stll/ui/day-calendar.logic";
 import type {
@@ -56,6 +57,29 @@ export const calendarHours = ({
   }
   return { endHour, startHour };
 };
+
+/** The hour row of a day's grid that holds `ms`. Rows follow one per elapsed
+ * hour from the grid's first, so on a daylight-saving day a wall-clock hour
+ * repeats or is missing and only the instant tells the rows apart. Before
+ * the grid is its first row. */
+export const hourRowAt = ({
+  date,
+  hours,
+  ms,
+  timeZone,
+}: {
+  date: string;
+  hours: { endHour: number; startHour: number };
+  ms: number;
+  timeZone: string;
+}) =>
+  Math.max(
+    0,
+    Math.floor(
+      (ms - getDayBounds({ date, ...hours, timeZone }).startMs) /
+        (60 * MINUTE_MS),
+    ),
+  );
 
 /** The wall-clock hour an instant falls in on `day`, rounded to a whole hour;
  * before the day is 0 and after it is 24. */

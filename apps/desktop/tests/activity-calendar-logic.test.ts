@@ -14,6 +14,7 @@ import {
   calendarHours,
   contiguousRuns,
   draftedBlocks,
+  hourRowAt,
   manualSuggestion,
   matchedSuggestions,
   nextSuggestion,
@@ -768,6 +769,49 @@ describe("worked minutes", () => {
     },
     propertyTestTimeout(10_000),
   );
+});
+
+describe("the hour row an instant falls in", () => {
+  const zoned = (date: string, time: string) =>
+    Temporal.PlainDateTime.from(`${date}T${time}`).toZonedDateTime(
+      "Europe/Prague",
+    ).epochMilliseconds;
+  const hours = { startHour: 1, endHour: 18 };
+
+  test("an ordinary day counts one row per hour from the first", () => {
+    expect(
+      hourRowAt({
+        date: "2026-10-24",
+        hours,
+        ms: zoned("2026-10-24", "09:00"),
+        timeZone: "Europe/Prague",
+      }),
+    ).toBe(8);
+  });
+
+  test("on the day the clocks go back, a time after the repeated hour lands on its own row", () => {
+    // 02:00 occurs twice, so the 09:00 row is the ninth after 01:00, not the
+    // eighth a wall-clock difference would give.
+    expect(
+      hourRowAt({
+        date: "2026-10-25",
+        hours,
+        ms: zoned("2026-10-25", "09:00"),
+        timeZone: "Europe/Prague",
+      }),
+    ).toBe(9);
+  });
+
+  test("an instant before the grid opens its first row", () => {
+    expect(
+      hourRowAt({
+        date: "2026-10-24",
+        hours,
+        ms: zoned("2026-10-24", "00:10"),
+        timeZone: "Europe/Prague",
+      }),
+    ).toBe(0);
+  });
 });
 
 describe("calendar hours", () => {

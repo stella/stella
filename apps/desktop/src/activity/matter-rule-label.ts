@@ -17,7 +17,7 @@ const RULE_LABEL_KEYS = {
   app: { contains: "ruleAppContains", startsWith: "ruleAppStartsWith" },
 } as const satisfies Record<
   Exclude<MatterRuleField, "browserHost">,
-  Record<Exclude<MatterRuleOp, "domain">, string>
+  Record<Exclude<MatterRuleOp, "domain" | "equals">, string>
 >;
 
 /** What a rule matches, in one phrase: "Window title contains “X”". */
@@ -29,6 +29,11 @@ export const useRuleLabel = () => {
     }
     if (op === "domain") {
       return panic("Domain matcher requires a browser host");
+    }
+    if (op === "equals") {
+      return field === "documentPath"
+        ? t("ruleDocumentPathEquals", { value })
+        : panic("An exact matcher requires a document path");
     }
     return t(RULE_LABEL_KEYS[field][op], { value });
   };

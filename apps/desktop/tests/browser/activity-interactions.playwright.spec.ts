@@ -121,6 +121,14 @@ type InstallNativeBoundaryOptions = {
   /** The view the window last showed. The calendar unless a test reviews
    * the day: most tests here drive the calendar. */
   windowView?: ActivityWindowView;
+  /** The member's entries on the day from every device and the web. */
+  dayEntries?: DesktopDayEntriesResponse["entries"];
+  /** Whether this computer's matter learning can be read. */
+  matterLearning?: "stored" | "unreadable";
+  /** How a matter the day names outside the shortlist is resolved: the
+   * member may not open it, the read waits until the test calls
+   * `releaseResolve` and then opens it, or the read names nothing for it. */
+  resolve?: "inaccessible" | "held" | "silent";
 };
 
 type DraftingFixture = {
@@ -139,27 +147,37 @@ type DraftingFixture = {
 
 const RELEASE_DRAFT = "__STELLA_TEST_RELEASE_DRAFT__";
 const RELEASE_CANDIDATES = "__STELLA_TEST_RELEASE_CANDIDATES__";
+const RELEASE_RESOLVE = "__STELLA_TEST_RELEASE_RESOLVE__";
 
-/** Lets the held read of the matters a day is matched against answer. */
-const releaseCandidates = async (page: Page) => {
+/** Waits until a read is held under `key`. */
+const readHeld = async (page: Page, key: string) => {
   await expect
     .poll(async () =>
       page.evaluate(
-        (key) => typeof Reflect.get(window, key) === "function",
-        RELEASE_CANDIDATES,
+        (held) => typeof Reflect.get(window, held) === "function",
+        key,
       ),
     )
     .toBe(true);
-  await page.evaluate((key) => {
-    const release: unknown = Reflect.get(window, key);
+};
+
+/** Lets the read held under `key` answer. */
+const releaseHeld = async (page: Page, key: string) => {
+  await readHeld(page, key);
+  await page.evaluate((held) => {
+    const release: unknown = Reflect.get(window, held);
     const isRelease = (value: unknown): value is () => void =>
       typeof value === "function";
     if (!isRelease(release)) {
-      throw new TypeError("No matters read is held");
+      throw new TypeError("No read is held");
     }
     release();
-  }, RELEASE_CANDIDATES);
+  }, key);
 };
+
+/** Lets the held read of the matters a day is matched against answer. */
+const releaseCandidates = async (page: Page) =>
+  releaseHeld(page, RELEASE_CANDIDATES);
 
 const heldDrafts = async (page: Page) =>
   page.evaluate((key) => {
@@ -216,6 +234,9 @@ const installNativeBoundary = async ({
   drafting = DRAFTING,
   candidates = "answer",
   windowView = "calendar",
+  dayEntries = [],
+  matterLearning = "stored",
+  resolve = "inaccessible",
 }: InstallNativeBoundaryOptions) => {
   expect(isActivityDaySnapshot(snapshot)).toBe(true);
   await setFixedBrowserTime(page, new Date(`${snapshot.today}T10:00:00Z`));
@@ -243,6 +264,10 @@ const installNativeBoundary = async ({
       releaseDraftKey: RELEASE_DRAFT,
       candidates,
       releaseCandidatesKey: RELEASE_CANDIDATES,
+      dayEntries,
+      matterLearning,
+      resolve,
+      releaseResolveKey: RELEASE_RESOLVE,
       settingsWindow: {
         account: ACCOUNT,
         activityEnabled,
@@ -267,6 +292,10 @@ const installNativeBoundary = async ({
         releaseDraftKey,
         candidates: candidatesFixture,
         releaseCandidatesKey,
+        dayEntries: dayEntriesFixture,
+        matterLearning: matterLearningFixture,
+        resolve: resolveFixture,
+        releaseResolveKey,
         settingsWindow,
       },
       { emit },
@@ -312,11 +341,16 @@ const installNativeBoundary = async ({
         },
         // No matter rules or learning yet; a save advances nothing the
         // tests read back.
-        activity_get_matter_learning: () => ({
-          type: "stored",
-          revision: 0,
-          learning: { rules: [], learned: [], tallies: [] },
-        }),
+        activity_get_matter_learning: () => {
+          if (matterLearningFixture === "unreadable") {
+            throw new Error("Matter learning unavailable");
+          }
+          return {
+            type: "stored",
+            revision: 0,
+            learning: { rules: [], learned: [], tallies: [] },
+          };
+        },
         activity_save_matter_learning: () => ({ type: "saved", revision: 1 }),
         activity_get_matter_rules: () => ({
           type: "stored",
@@ -696,9 +730,46 @@ const installNativeBoundary = async ({
             timeMinimumUnitMinutes: 6,
           } satisfies DesktopMatterCandidatesResponse;
         },
-        // Nothing on these matters from another computer or the web.
+        time_entry_resolve_matters: async (args) => {
+          const ids = args["ids"];
+          if (!Array.isArray(ids)) {
+            throw new TypeError("A resolve read names its ids");
+          }
+          if (resolveFixture === "silent") {
+            return [];
+          }
+          if (resolveFixture === "inaccessible") {
+            return ids.map((id: unknown) => ({
+              type: "inaccessible",
+              id: String(id),
+            }));
+          }
+          const held = Promise.withResolvers<undefined>();
+          Reflect.set(window, releaseResolveKey, () => {
+            held.resolve(undefined);
+          });
+          await held.promise;
+          return ids.map((id: unknown) => ({
+            type: "accessible",
+            matter: {
+              id: String(id),
+              name: "Outside matter",
+              reference: "M-009",
+              color: null,
+              clientName: "Example client",
+              signals: {
+                lastWorkedAt: null,
+                newlyAssignedAt: null,
+                upcomingDeadline: null,
+              },
+              billableByDefault: true,
+            },
+          }));
+        },
+        // Nothing on these matters from another computer or the web, unless
+        // a test says so.
         time_entry_day_entries: () =>
-          ({ entries: [] }) satisfies DesktopDayEntriesResponse,
+          ({ entries: dayEntriesFixture }) satisfies DesktopDayEntriesResponse,
         time_entry_submit_batch_confirmed: async (args) => {
           batchAttempts += 1;
           if (validation === "hold-first" && batchAttempts === 1) {
@@ -4255,4 +4326,228 @@ test("with history and recording off, the day's review shows with a way to start
       command: "activity_set_recording_status",
       args: { status: "recording" },
     });
+});
+
+test("Review offers a stored batch's retry and saves it under the same key", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...REVIEW_SNAPSHOT,
+      pendingBatch: PENDING_BATCH,
+      deletionStatus: "pending",
+    },
+    windowView: "review",
+  });
+  await page
+    .getByRole("button", {
+      name: enMessages.activity.pendingRetry,
+      exact: true,
+    })
+    .click();
+  await expect(page.getByRole("status")).toContainText("1 draft created");
+  expect(batchRequests(await tauriInvocations(page))).toEqual([
+    expect.objectContaining({
+      idempotencyKey: PENDING_BATCH.idempotencyKey,
+    }),
+  ]);
+});
+
+test("the header says when recorded work is kept only in memory", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: { ...REVIEW_SNAPSHOT, persistence: "memoryOnly" },
+    windowView: "review",
+  });
+  await expect(page.locator("header")).toContainText(
+    `${enMessages.activity.recording} · ${enMessages.activity.memoryOnly}`,
+  );
+});
+
+test("Review says why titles are not recorded, with the way to fix it", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: { ...REVIEW_SNAPSHOT, detailsAccess: "accessibilityRequired" },
+    windowView: "review",
+  });
+  await expect(
+    page.getByRole("region", { name: enMessages.activity.titlesNotRecorded }),
+  ).toBeVisible();
+});
+
+test("Review's rows wait for the day's matters, so none changes under an edit", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    candidates: "held",
+  });
+  const rows = page.getByRole("button", { name: review.makeEntry });
+  await expect(page.locator('[aria-busy="true"]')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await releaseCandidates(page);
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Lease review.docx" }),
+  ).toHaveCount(1);
+});
+
+/** A day that names a matter outside the shortlist. */
+const OUTSIDE_MATTER_SNAPSHOT = {
+  ...REVIEW_SNAPSHOT,
+  segments: [
+    {
+      appIdentifier: "com.example.editor",
+      appName: "Example Editor",
+      document: "/Matters/Side letter.docx",
+      matterId: "0b9f4c7e-3d2a-4f1b-9c8e-5a6d7e8f9a0b",
+      start: "2026-10-07T09:00:00Z",
+      end: "2026-10-07T09:30:00Z",
+    },
+  ],
+} satisfies ActivityDaySnapshot;
+
+test("Review's rows wait for the matters the day names outside the shortlist", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: OUTSIDE_MATTER_SNAPSHOT,
+    windowView: "review",
+    resolve: "held",
+  });
+  // The shortlist has answered; only the matter outside it is still read.
+  await readHeld(page, RELEASE_RESOLVE);
+  const rows = page.getByRole("button", { name: review.makeEntry });
+  await expect(page.locator('[aria-busy="true"]')).toBeVisible();
+  await expect(rows).toHaveCount(0);
+  await releaseHeld(page, RELEASE_RESOLVE);
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Side letter.docx" }),
+  ).toContainText("Outside matter");
+});
+
+test("Review lists the day's rows when a resolve read names nothing for a matter", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: OUTSIDE_MATTER_SNAPSHOT,
+    windowView: "review",
+    resolve: "silent",
+  });
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "Side letter.docx" }),
+  ).toHaveCount(1);
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+});
+
+test("an entry says what its matter already has from elsewhere that day", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    dayEntries: [{ id: "web-1", matterId: "matter-1", durationMinutes: 45 }],
+  });
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" })
+    .getByRole("button", { name: review.makeEntry })
+    .click();
+  await expect(
+    page
+      .locator("[data-activity-entry-editor]")
+      .locator("[data-activity-recorded-elsewhere]"),
+  ).toContainText("45 min");
+});
+
+test("choosing the same matter again keeps Billable as the member set it, and unbilled time shows no billed amount", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" })
+    .getByRole("button", { name: review.makeEntry })
+    .click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  const billable = editor.getByRole("checkbox", {
+    name: enMessages.activity.entryBillable,
+  });
+  await expect(editor).toContainText("bills");
+  await billable.click();
+  await expect(billable).not.toBeChecked();
+  await expect(editor).not.toContainText("bills");
+  await editor.getByRole("button", { name: "Example matter" }).click();
+  await chooseMatter(page, /Example matter/u);
+  await expect(billable).not.toBeChecked();
+});
+
+test("matter rules that cannot be read are said in Review, and Remember waits for them", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    matterLearning: "unreadable",
+  });
+  await expect(page.getByRole("alert")).toContainText(
+    enMessages.activity.matterLearningFailed,
+  );
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" })
+    .getByRole("button", { name: review.makeEntry })
+    .click();
+  await expect(
+    page
+      .locator("[data-activity-entry-editor]")
+      .getByRole("checkbox", { name: review.rememberForDocument }),
+  ).toHaveCount(0);
+});
+
+test("Remember files exactly the one document, not every path that starts with it", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" })
+    .getByRole("button", { name: review.makeEntry })
+    .click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  await editor
+    .getByRole("checkbox", { name: review.rememberForDocument })
+    .click();
+  await editor.getByRole("button", { name: review.createEntry }).click();
+  await expect
+    .poll(async () =>
+      (await tauriInvocations(page))
+        .filter(({ command }) => command === "activity_save_matter_learning")
+        .map(({ args }) => JSON.stringify(args)),
+    )
+    .toContainEqual(
+      expect.stringMatching(
+        /"field":"documentPath","id":"[^"]+","matterId":"matter-1","op":"equals","value":"\/Matters\/Lease review\.docx"/u,
+      ),
+    );
 });

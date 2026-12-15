@@ -458,7 +458,11 @@ const ActionControl = ({
           </MenuTrigger>
           <MenuPopup align="end">
             {action.items.map((item) => (
-              <MenuItem key={item.label} onClick={item.onSelect}>
+              <MenuItem
+                disabled={disabled || pending}
+                key={item.label}
+                onClick={item.onSelect}
+              >
                 {item.label}
               </MenuItem>
             ))}
@@ -502,13 +506,20 @@ const DestructiveAction = ({
       >
         {action.label}
       </Button>
+      {/* A row that turns inactive while its dialog is open cannot be
+          confirmed again until it can act. */}
       <DestructiveConfirmDialog
         cancelLabel={action.confirm.cancelLabel}
         confirmLabel={action.confirm.confirmLabel}
         confirmation={action.confirm.confirmation}
         description={action.confirm.description}
         inputLabel={action.confirm.inputLabel}
-        onConfirm={action.onConfirm}
+        loading={pending}
+        onConfirm={() =>
+          disabledReason === undefined && !pending
+            ? action.onConfirm()
+            : "keep-open"
+        }
         onOpenChange={setOpen}
         open={open}
         title={action.confirm.title}
@@ -806,6 +817,7 @@ const ItemRow = ({
 const ShortcutRow = ({
   description,
   editLabel,
+  help,
   keys,
   onEdit,
   state = READY,
@@ -818,6 +830,7 @@ const ShortcutRow = ({
         <RowText
           description={description}
           descriptionId={ids.description}
+          help={help}
           state={state}
           title={title}
           titleId={ids.title}

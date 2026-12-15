@@ -321,6 +321,7 @@
   "activity.ruleAppStartsWith": "App name starts with “{value}”",
   "activity.ruleBrowserHost": "Site is {value} or a subdomain",
   "activity.ruleDocumentPathContains": "Document path contains “{value}”",
+  "activity.ruleDocumentPathEquals": "The document “{value}”",
   "activity.ruleDocumentPathStartsWith": "Documents in “{value}”",
   "activity.ruleProposalAccept": "Always",
   "activity.ruleProposalBrowserHost": "Always assign {value} and its subdomains to {matter}?",

@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "O nome do app começa com “{value}”",
     "ruleBrowserHost": "O site é {value} ou um subdomínio",
     "ruleDocumentPathContains": "O caminho do documento contém “{value}”",
+    "ruleDocumentPathEquals": "O documento “{value}”",
     "ruleDocumentPathStartsWith": "Documentos em “{value}”",
     "ruleProposalAccept": "Sempre",
     "ruleProposalBrowserHost": "Sempre atribuir {value} e seus subdomínios ao caso {matter}?",

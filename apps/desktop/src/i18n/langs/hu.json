@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "Az alkalmazás neve így kezdődik: „{value}”",
     "ruleBrowserHost": "A webhely {value} vagy annak aldomainje",
     "ruleDocumentPathContains": "A dokumentum elérési útja tartalmazza: „{value}”",
+    "ruleDocumentPathEquals": "Dokumentum: „{value}”",
     "ruleDocumentPathStartsWith": "Dokumentumok itt: „{value}”",
     "ruleProposalAccept": "Mindig",
     "ruleProposalBrowserHost": "Mindig a(z) {matter} ügyhöz rendeli a(z) {value} domaint és aldomainjeit?",

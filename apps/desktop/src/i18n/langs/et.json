@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "Rakenduse nimi algab „{value}“",
     "ruleBrowserHost": "Sait on {value} või selle alamdomeen",
     "ruleDocumentPathContains": "Dokumendi tee sisaldab „{value}“",
+    "ruleDocumentPathEquals": "Dokument „{value}“",
     "ruleDocumentPathStartsWith": "Dokumendid kaustas „{value}“",
     "ruleProposalAccept": "Alati",
     "ruleProposalBrowserHost": "Kas siduda {value} ja selle alamdomeenid alati toimikuga {matter}?",

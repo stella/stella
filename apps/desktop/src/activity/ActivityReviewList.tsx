@@ -30,12 +30,12 @@ import {
 import { ItemRow, RowsEmpty, RowsPanel, RowsSection } from "@stll/ui/rows";
 import type { RowMedia } from "@stll/ui/rows";
 import { SearchField } from "@stll/ui/search-field";
+import { Skeleton } from "@stll/ui/skeleton";
 import { Textarea } from "@stll/ui/textarea";
 import { TimeField, TimeFieldGroup } from "@stll/ui/time-field";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 
 import {
-  billableByDefault,
   manualSuggestion,
   wallClockTime,
   withMovedEdge,
@@ -46,10 +46,18 @@ import { STOP_REASON_KEYS } from "./activity-outages";
 import { useActivityTime } from "./activity-time";
 import type { ActivityDaySnapshot } from "./activity-types";
 import type { ActivityWindowView } from "./activity-view";
+import {
+  MatterLearningNotice,
+  SubmissionFeedback,
+} from "./ActivityDayCalendar";
 import type { ActivityDaySession } from "./ActivityDayCalendar";
 import { ActivitySentFacts, useStoredFact } from "./ActivityDisclosure";
 import { ActivityRecordingControl } from "./ActivityRecordingControl";
-import { DraftAssistStrip, refusesMatter } from "./ActivitySuggestionCard";
+import {
+  DraftAssistStrip,
+  RecordedElsewhereNote,
+  refusesMatter,
+} from "./ActivitySuggestionCard";
 import type { WorkSessionKind } from "./day-review-logic";
 import { MatterPicker } from "./MatterPicker";
 import {
@@ -93,9 +101,13 @@ const RecordingState = ({ snapshot }: { snapshot: ActivityDaySnapshot }) => {
       recording: { label: t("recording"), tone: "success" },
     } as const
   )[snapshot.recordingStatus];
+  // Recorded work kept only in memory does not survive a restart.
   return (
     <ListItemStatus className="text-sm" tone={tone}>
-      {label}
+      {snapshot.persistence === "memoryOnly" &&
+      snapshot.recordingStatus !== "off"
+        ? `${label} · ${t("memoryOnly")}`
+        : label}
     </ListItemStatus>
   );
 };
@@ -346,9 +358,15 @@ const EntryEditor = ({
   const edit = narratives.editFor(suggestion);
   const assist = narratives.view(suggestion);
   const document = documentPath(suggestion);
+  // A rule can only be kept once this computer's learning has been read;
+  // until then, or when it cannot be, the offer waits and the notice above
+  // the list says why.
+  const canRemember =
+    document !== null && review.learning.learningStore.state.type === "ready";
   const [remember, setRemember] = useState(false);
+  // Only a billable entry bills time.
   const durationLabel =
-    session.billing.type === "known"
+    session.billing.type === "known" && edit.billable
       ? t("review.durationValue", {
           billed: billed(
             suggestion.workedMinutes,
@@ -373,7 +391,7 @@ const EntryEditor = ({
     return suggestion.workedMinutes > 0 ? undefined : t("entryNeedsDuration");
   })();
   const create = () => {
-    if (remember && document !== null && edit.matter !== null) {
+    if (remember && canRemember && edit.matter !== null) {
       const matterId = edit.matter.id;
       review.learning.learningStore.update((current) => ({
         ...current,
@@ -383,7 +401,7 @@ const EntryEditor = ({
             field: "documentPath",
             id: crypto.randomUUID(),
             matterId,
-            op: "startsWith",
+            op: "equals",
             value: document,
           },
         ],
@@ -404,19 +422,9 @@ const EntryEditor = ({
               candidates={review.matters}
               disabledReason={editingDisabledReason}
               label={edit.matter?.name ?? t("chooseMatter")}
-              // Codes follow the matter's billing format, so a new matter
-              // drops them until it is drafted again.
-              onChoose={(matter) =>
-                narratives.update(suggestion, {
-                  billable: billableByDefault(
-                    review.matters.find(({ id }) => id === matter.id),
-                  ),
-                  classification: null,
-                  matter,
-                })
-              }
+              onChoose={(matter) => session.chooseMatter(suggestion, matter)}
             />
-            {document === null ? null : (
+            {canRemember ? (
               <Label className="text-muted-foreground flex items-center gap-2 text-xs font-normal">
                 <Checkbox
                   checked={remember}
@@ -424,8 +432,19 @@ const EntryEditor = ({
                 />
                 {t("review.rememberForDocument")}
               </Label>
-            )}
+            ) : null}
           </div>
+          {edit.matter === null ? null : (
+            <div className="col-start-2 empty:hidden">
+              <RecordedElsewhereNote
+                matterId={edit.matter.id}
+                notice={{
+                  ...session.elsewhere,
+                  draftedEntries: review.draftedEntries,
+                }}
+              />
+            </div>
+          )}
           <span className="text-muted-foreground text-xs">
             {t("review.duration")}
           </span>
@@ -676,9 +695,80 @@ const ReviewNotice = ({
   </RowsSection>
 );
 
+/** What stands between the member and the list: a stop, why titles are
+ * not recorded or the browser question, matters or rules that could not be
+ * read, and a batch to retry. */
+const ReviewNotices = ({
+  snapshot,
+  session,
+  captureNotice,
+  onOpenSettings,
+}: Pick<
+  ActivityReviewProps,
+  "captureNotice" | "onOpenSettings" | "session" | "snapshot"
+>) => {
+  const t = useTranslations("activity");
+  const { review } = session;
+  return (
+    <>
+      {snapshot.stoppedReason === null ? null : (
+        <ReviewNotice
+          action={{ label: t("settings"), onPress: onOpenSettings }}
+          description={`${t("stoppedNotice", {
+            reason: t(STOP_REASON_KEYS[snapshot.stoppedReason]),
+          })}${
+            snapshot.stoppedReason === "notAvailable"
+              ? ` ${t("notAvailableHint")}`
+              : ""
+          }`}
+          title={t("review.stoppedTitle")}
+        />
+      )}
+      {snapshot.stoppedReason === null ? captureNotice : null}
+      {review.candidates.type === "failed" &&
+      snapshot.stoppedReason === null ? (
+        <ReviewNotice
+          action={{ label: t("retry"), onPress: review.refreshCandidates }}
+          description={t("candidatesFailed")}
+          title={t("review.mattersUnavailable")}
+        />
+      ) : null}
+      <MatterLearningNotice day={review.day} learning={review.learning} />
+      <SubmissionFeedback
+        errorMessage={session.errorMessage}
+        onRetry={() => {
+          if (session.submission.type === "retry") {
+            session.submitBatch(session.submission, () => undefined);
+          }
+        }}
+        submission={session.submission}
+      />
+    </>
+  );
+};
+
+/** The rows' place while the day's matching settles. */
+const MatchingRows = () => {
+  const t = useTranslations("activity");
+  return (
+    <RowsSection title={t("review.toReview")}>
+      <RowsPanel>
+        <div aria-busy="true" className="flex flex-col gap-3">
+          <Skeleton className="h-9 rounded-md" />
+          <Skeleton className="h-9 rounded-md" />
+          <Skeleton className="h-9 rounded-md" />
+        </div>
+      </RowsPanel>
+    </RowsSection>
+  );
+};
+
 type ActivityReviewProps = {
   snapshot: ActivityDaySnapshot;
   session: ActivityDaySession;
+  /** Why titles are not recorded, or the browser question; a stop notice
+   * takes its place. */
+  captureNotice: React.ReactNode;
   onOpenTimesheet: () => void;
   onOpenSettings: () => void;
 };
@@ -692,6 +782,7 @@ type ActivityReviewProps = {
 export const ActivityReview = ({
   snapshot,
   session,
+  captureNotice,
   onOpenTimesheet,
   onOpenSettings,
 }: ActivityReviewProps) => {
@@ -757,34 +848,12 @@ export const ActivityReview = ({
     />
   );
   const notices = (
-    <>
-      {snapshot.stoppedReason === null ? null : (
-        <ReviewNotice
-          action={{ label: t("settings"), onPress: onOpenSettings }}
-          description={`${t("stoppedNotice", {
-            reason: t(STOP_REASON_KEYS[snapshot.stoppedReason]),
-          })}${
-            snapshot.stoppedReason === "notAvailable"
-              ? ` ${t("notAvailableHint")}`
-              : ""
-          }`}
-          title={t("review.stoppedTitle")}
-        />
-      )}
-      {review.candidates.type === "failed" &&
-      snapshot.stoppedReason === null ? (
-        <ReviewNotice
-          action={{ label: t("retry"), onPress: review.refreshCandidates }}
-          description={t("candidatesFailed")}
-          title={t("review.mattersUnavailable")}
-        />
-      ) : null}
-      {session.errorMessage === null ? null : (
-        <p className="text-destructive text-sm" role="alert">
-          {session.errorMessage}
-        </p>
-      )}
-    </>
+    <ReviewNotices
+      captureNotice={captureNotice}
+      onOpenSettings={onOpenSettings}
+      session={session}
+      snapshot={snapshot}
+    />
   );
 
   // A day that cannot be read is never an empty or a reviewed one.
@@ -800,6 +869,15 @@ export const ActivityReview = ({
   }
 
   const nothingRecorded = totals.recordedMs === 0;
+  // Rows wait for the day's matching, as the calendar's blocks do.
+  if (session.matching && !nothingRecorded) {
+    return (
+      <div className="flex flex-col gap-6">
+        {notices}
+        <MatchingRows />
+      </div>
+    );
+  }
   const caughtUp =
     !nothingRecorded && items.length === 0 && review.shortItems.length === 0;
   let emptyMessage: string | null = null;

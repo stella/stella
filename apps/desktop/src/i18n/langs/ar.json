@@ -338,6 +338,7 @@
     "ruleAppStartsWith": "اسم التطبيق يبدأ بـ«{value}»",
     "ruleBrowserHost": "الموقع هو {value} أو نطاق فرعي منه",
     "ruleDocumentPathContains": "مسار المستند يحتوي على «{value}»",
+    "ruleDocumentPathEquals": "المستند «{value}»",
     "ruleDocumentPathStartsWith": "المستندات في «{value}»",
     "ruleProposalAccept": "دائمًا",
     "ruleProposalBrowserHost": "هل تريد إسناد {value} ونطاقاته الفرعية دائمًا إلى الملف {matter}؟",

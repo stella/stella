@@ -104,7 +104,11 @@ const Day = ({
   snapshot: ActivityDaySnapshot;
   onReviewStatusChange?: (status: string) => void;
 }) => {
-  const session = useActivityDaySession({ onReviewStatusChange, snapshot });
+  const session = useActivityDaySession({
+    onOpenDayTime: noop,
+    onReviewStatusChange,
+    snapshot,
+  });
   return (
     <ActivityDayCalendar
       header={null}
@@ -114,7 +118,6 @@ const Day = ({
       onPreferencesChange={noop}
       onCopy={noop}
       onCaptureCommand={noop}
-      onOpenDayTime={noop}
     />
   );
 };
@@ -253,7 +256,11 @@ test("a brief touch added and then skipped can still be put back", async () => {
   });
   const { result } = testing.renderHook(
     () =>
-      useActivityDaySession({ onReviewStatusChange: noop, snapshot: SNAPSHOT }),
+      useActivityDaySession({
+        onOpenDayTime: noop,
+        onReviewStatusChange: noop,
+        snapshot: SNAPSHOT,
+      }),
     {
       wrapper: ({ children }: { children: React.ReactNode }) => (
         <DesktopIntlProvider language="en" messages={defaultMessages}>

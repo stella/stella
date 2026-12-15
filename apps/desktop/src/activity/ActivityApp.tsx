@@ -368,8 +368,9 @@ const OpenSettingsButton = ({ onOpen }: { onOpen: () => void }) => {
 };
 
 type DayContentProps = {
-  /** The day's one-time question about a browser, if any. */
-  browserQuestion: React.ReactNode;
+  /** Why titles are not recorded, or the day's one-time question about a
+   * browser (`captureNotice`). */
+  captureNotice: React.ReactNode;
   header: React.ReactNode;
   preferences: ActivityCalendarPreferences;
   onPreferencesChange: (preferences: ActivityCalendarPreferences) => void;
@@ -380,7 +381,7 @@ type DayContentProps = {
 };
 
 const DayContent = ({
-  browserQuestion,
+  captureNotice,
   header,
   preferences,
   onPreferencesChange,
@@ -391,9 +392,8 @@ const DayContent = ({
 }: DayContentProps) => {
   const t = useTranslations("activity");
   // One notice at a time: a stop comes first, since nothing else can change
-  // while it lasts; without Accessibility no title is recorded, so a question
-  // about a browser's titles waits until access is fixed.
-  let notice: React.ReactNode = browserQuestion;
+  // while it lasts.
+  let notice: React.ReactNode = captureNotice;
   if (snapshot.stoppedReason !== null) {
     notice = (
       <p role="status" className="bg-muted rounded-lg px-3 py-2 text-sm">
@@ -405,8 +405,6 @@ const DayContent = ({
           : null}
       </p>
     );
-  } else if (titlesNeedAccessibility(snapshot)) {
-    notice = <TitlesAccessStrip onCommand={onCommand} />;
   }
   if (snapshot.unreadable && !reviewVisible) {
     return (
@@ -425,9 +423,6 @@ const DayContent = ({
       header={header}
       notice={notice}
       onCaptureCommand={onCommand}
-      onOpenDayTime={() =>
-        onCommand("time_entry_open_day_time", { date: snapshot.date })
-      }
       snapshot={snapshot}
       preferences={preferences}
       onPreferencesChange={onPreferencesChange}
@@ -446,6 +441,9 @@ const DayContent = ({
 type DayViewProps = {
   snapshot: ActivityDaySnapshot;
   view: ActivityWindowView;
+  /** Why titles are not recorded, or the browser question, shown under
+   * either view's header while Activity is not stopped. */
+  captureNotice: ReactNode;
   header: (totals: ReviewTotals) => ReactNode;
   calendar: (header: ReactNode, session: ActivityDaySession) => ReactElement;
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
@@ -458,13 +456,18 @@ type DayViewProps = {
 const DayView = ({
   snapshot,
   view,
+  captureNotice,
   header,
   calendar,
   onReviewStatusChange,
   onOpenTimesheet,
   onOpenSettings,
 }: DayViewProps): ReactElement => {
-  const session = useActivityDaySession({ onReviewStatusChange, snapshot });
+  const session = useActivityDaySession({
+    onOpenDayTime: onOpenTimesheet,
+    onReviewStatusChange,
+    snapshot,
+  });
   const top = header(reviewTotals(session));
   if (view === "calendar") {
     return calendar(top, session);
@@ -473,6 +476,7 @@ const DayView = ({
     <>
       {top}
       <ActivityReview
+        captureNotice={captureNotice}
         onOpenSettings={onOpenSettings}
         onOpenTimesheet={onOpenTimesheet}
         session={session}
@@ -678,6 +682,17 @@ const ActivityApp = () => {
   }
 
   const { snapshot } = view;
+  // Without Accessibility no title is recorded, so a question about a
+  // browser's titles waits until access is fixed.
+  const captureNotice = titlesNeedAccessibility(snapshot) ? (
+    <TitlesAccessStrip onCommand={runCommand} />
+  ) : (
+    <BrowserQuestion
+      onCommand={runCommand}
+      snapshot={snapshot}
+      state={browserQuestion}
+    />
+  );
   const reviewVisible =
     reviewStatus !== "editing" || snapshot.pendingBatch !== null;
   if (snapshot.persistence === "initializing" && !reviewVisible) {
@@ -728,6 +743,7 @@ const ActivityApp = () => {
       ) : null}
       <DayView
         key={snapshot.date}
+        captureNotice={captureNotice}
         snapshot={snapshot}
         view={windowView}
         onReviewStatusChange={setReviewStatus}
@@ -757,13 +773,7 @@ const ActivityApp = () => {
             onPreferencesChange={setPreferences}
             reviewVisible={reviewVisible}
             session={session}
-            browserQuestion={
-              <BrowserQuestion
-                onCommand={runCommand}
-                snapshot={snapshot}
-                state={browserQuestion}
-              />
-            }
+            captureNotice={captureNotice}
             header={header}
             onCommand={runCommand}
             snapshot={snapshot}
