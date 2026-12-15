@@ -18,6 +18,7 @@ import {
   insertChatTurnAcceptanceOnTx,
 } from "@/api/handlers/chat/chat-turn-persistence";
 import type { ChatTurnExecution } from "@/api/handlers/chat/chat-turn-persistence";
+import { findUnsettledStoredToolCalls } from "@/api/handlers/chat/chat-turn-settlement";
 import {
   loadStoredTurnSettlement,
   persistStreamedTurn,
@@ -25,6 +26,7 @@ import {
 import type { StreamedTurnSettlementContext } from "@/api/handlers/chat/turns/settle";
 import type {
   ChatPart,
+  ChatTurnOutcome,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -288,6 +290,64 @@ describe("a turn settled from its stored rows", () => {
         (part) => part.type === "tool-call" && part.id === HARNESS_CALL.id,
       ),
     ).toBe(true);
+  });
+
+  test.each([
+    {
+      name: "a failed run that stopped inside a call",
+      outcome: { type: "failed", error: "unknown" },
+      call: {
+        ...SERVER_CALL,
+        arguments: '{"cursor":"ab',
+        input: undefined,
+        output: undefined,
+        state: "input-streaming",
+      },
+    },
+    {
+      name: "a completed run whose call failed its checks",
+      outcome: { type: "completed" },
+      call: { ...SERVER_CALL, arguments: '{"limit":', input: { limit: 5 } },
+    },
+  ] satisfies {
+    name: string;
+    outcome: ChatTurnOutcome;
+    call: ChatPart;
+  }[])("keeps the answer of $name", async ({ call, outcome }) => {
+    const seeded = await seedRunningTurnWithCheckpoint();
+    const context = await loadedContext(seeded);
+
+    const stored = await persistStreamedTurn({
+      context: { ...context, toolCalls: { ownership: "cloud", tools: {} } },
+      event: {
+        outcome,
+        responseMessage: {
+          ...completedAnswer(seeded, [READING, call, DONE]),
+          metadata: { turnOutcome: outcome },
+        },
+      },
+    });
+
+    expect(stored.isOk() ? stored.value.settlement : stored.error).toEqual({
+      type: "stored",
+      outcome,
+    });
+    const turn = await readTurn(seeded.execution.id);
+    expect(turn.status).toBe(outcome.type);
+    expect(turn.executionId).toBeNull();
+    const { parts } = await readMessage(seeded.checkpointMessageId);
+    expect(
+      parts.flatMap((part) => (part.type === "text" ? [part.content] : [])),
+    ).toEqual([READING.content, DONE.content]);
+    // The call is stored closed, so no later turn runs it or waits on it.
+    expect(findUnsettledStoredToolCalls({ outcome: "failed", parts })).toEqual(
+      [],
+    );
+    expect(
+      parts.flatMap((part) =>
+        part.type === "tool-call" ? [[part.id, part.state]] : [],
+      ),
+    ).toEqual([[SERVER_CALL.id, "error"]]);
   });
 
   test("refuses a call the computer did not run, and leaves the turn running", async () => {

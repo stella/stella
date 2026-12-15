@@ -1050,6 +1050,13 @@ const terminalToolCallError = (part: ChatToolCallPart): ChatToolCallPart => {
   });
 };
 
+/** `part` closed with the error it is stored with. */
+export const failedToolCall = (
+  part: ChatToolCallPart,
+  output: { error: string },
+): ChatToolCallPart =>
+  toChatToolCallPart({ ...terminalToolCallError(part), output });
+
 type ChatToolResultPart = Extract<ChatPart, { type: "tool-result" }>;
 
 /** A declined call as it is stored, and the result answering it. */

@@ -767,7 +767,7 @@
       "behaviour": "A turn the user stops mid-stream stores no call that reads as waiting on the user, whether or not its input finished streaming.",
       "status": "active",
       "file": "src/handlers/chat/chat-message-persistence.ts",
-      "search": "  isCutShortOutcome(outcome)\n    ? cutShortAssistantMessage({ message, outcome, unstarted })\n    : settleTerminalAssistantMessage(message, outcome, unstarted);",
+      "search": "  isStoppedOutcome(outcome)\n    ? stoppedAssistantMessage({ message, outcome, unstarted })\n    : settleTerminalAssistantMessage(message, outcome, unstarted);",
       "replace": "  settleTerminalAssistantMessage(message, outcome, unstarted);",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-0.integration.test.ts",
@@ -978,7 +978,7 @@
       "status": "retired",
       "reason": "Since #5234 a dropped connection detaches the client and the run goes on, so no scenario cuts a turn off this way; no remaining chat integration or unit suite fails under this mutation.",
       "file": "src/handlers/chat/chat-message-persistence.ts",
-      "search": "  isCutShortOutcome(outcome)\n",
+      "search": "  isStoppedOutcome(outcome)\n",
       "replace": "  outcome.type === \"cancelled\"\n",
       "scenario": {
         "file": "src/handlers/chat/live-reload-parity-3.integration.test.ts",
