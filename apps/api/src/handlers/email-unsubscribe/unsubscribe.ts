@@ -1,13 +1,17 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { classifyFailure } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { RawRouteInput, TokenHandlerConfig } from "@/api/lib/api-handlers";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
-import { turnOffEmailNotifications } from "@/api/lib/db/account-row";
+import {
+  turnOffEmailNotifications,
+  turnOffEmailNotificationsIn,
+} from "@/api/lib/db/account-row";
 import {
   checkEmailUnsubscribeToken,
   emailUnsubscribeTokenParam,
@@ -33,7 +37,7 @@ type UnsubscribeCaller = Exclude<
  * The token is the whole credential: a link that is not one stella signed is
  * refused the same way however it is malformed.
  */
-export const verifyUnsubscribeCaller = (
+const verifyUnsubscribeCaller = (
   raw: RawRouteInput,
   { key, now }: { key: Uint8Array; now: number },
 ): Result<UnsubscribeCaller, HandlerError<404>> => {
@@ -64,7 +68,13 @@ const unsubscribeOutcome = (
 
 /** How each setting a link can name is turned off; one entry per setting. */
 const turnOff = {
-  email_notifications: turnOffEmailNotifications,
+  email_notifications: async (
+    userId: SafeId<"user">,
+    database: SettingsDatabase | undefined,
+  ) =>
+    database === undefined
+      ? await turnOffEmailNotifications(userId)
+      : await turnOffEmailNotificationsIn(database, userId),
 } as const satisfies Record<
   EmailUnsubscribeSetting,
   (
@@ -84,11 +94,14 @@ const config = {
   body: v.optional(
     v.object({ "List-Unsubscribe": v.optional(v.literal("One-Click")) }),
   ),
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Sets one switch on the account the signed link names; no other row shares an invariant with it, and repeating it is harmless.",
+  },
 } satisfies TokenHandlerConfig;
 
-type SettingsDatabase = NonNullable<
-  Parameters<typeof turnOffEmailNotifications>[1]
->;
+type SettingsDatabase = Parameters<typeof turnOffEmailNotificationsIn>[0];
 
 /**
  * Turns notification emails off for the person a signed link names, without
@@ -116,12 +129,16 @@ export const createUnsubscribeFromEmail = ({
         Result.tryPromise({
           try: async () =>
             await turnOff[caller.setting](caller.userId, database),
-          catch: () =>
-            new HandlerError({
-              status: 503,
-              code: "service_unavailable",
-              message: "Your email settings could not be saved. Try again.",
-            }),
+          catch: (cause) =>
+            classifyFailure(
+              new HandlerError({
+                status: 503,
+                code: "service_unavailable",
+                message: "Your email settings could not be saved. Try again.",
+                cause,
+              }),
+              "email_unsubscribe_write_failed",
+            ),
         }),
       );
       return Result.ok(unsubscribeOutcome("unsubscribed"));

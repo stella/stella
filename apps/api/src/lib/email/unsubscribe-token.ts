@@ -11,7 +11,7 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
  * The settings an email may turn off without signing in. A token names one of
  * them and one person; it can change nothing else.
  */
-export const EMAIL_UNSUBSCRIBE_SETTINGS = ["email_notifications"] as const;
+const EMAIL_UNSUBSCRIBE_SETTINGS = ["email_notifications"] as const;
 export type EmailUnsubscribeSetting =
   (typeof EMAIL_UNSUBSCRIBE_SETTINGS)[number];
 
@@ -123,7 +123,11 @@ export const checkEmailUnsubscribeToken = ({
   }
   const decoded = Result.try({
     try: (): unknown =>
-      JSON.parse(Buffer.from(payload, "base64url").toString("utf-8")),
+      JSON.parse(
+        new TextDecoder("utf-8", { fatal: true }).decode(
+          Buffer.from(payload, "base64url"),
+        ),
+      ),
     catch: (cause) => cause,
   });
   if (Result.isError(decoded)) {
@@ -163,5 +167,9 @@ export const emailUnsubscribeLinks = ({
   token: string;
 }): { pageUrl: string; oneClickUrl: string } => ({
   pageUrl: new URL(`/unsubscribe#${token}`, frontendUrl).toString(),
-  oneClickUrl: `${apiBaseUrl.replace(/\/+$/u, "")}/public/email-unsubscribe/${encodeURIComponent(token)}`,
+  // Relative to the API base, so a base with a path keeps it.
+  oneClickUrl: new URL(
+    `public/email-unsubscribe/${encodeURIComponent(token)}`,
+    apiBaseUrl.endsWith("/") ? apiBaseUrl : `${apiBaseUrl}/`,
+  ).toString(),
 });

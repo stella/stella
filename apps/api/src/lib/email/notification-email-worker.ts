@@ -46,13 +46,13 @@ const FAILED_SINK = failureSink({
 });
 
 /** Who a notification is for, read from its row. */
-export type NotificationEmailRecipient = {
+type NotificationEmailRecipient = {
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
 };
 
 /** The notification as its recipient may still see it. */
-export type VisibleEmailNotification = {
+type VisibleEmailNotification = {
   kind: (typeof notifications.$inferSelect)["kind"];
   workspaceId: SafeId<"workspace"> | null;
   metadata: unknown;

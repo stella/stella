@@ -134,6 +134,48 @@ test("public invoice transports cannot change route identity, method, path, body
   }
 });
 
+const emailUnsubscribeWrites = `
+import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
+export const emailUnsubscribe = {
+  route: INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe,
+  open: async (token: string) => apiClient.public["email-unsubscribe"]({ token }).post({}, { fetch: { credentials: "omit" } }),
+} as const;
+`;
+const emailUnsubscribeSource = `
+import { createApiClient } from "@stll/api-client";
+export const apiClient = createApiClient(baseUrl, options);
+export const api = apiClient.v1;
+${emailUnsubscribeWrites}
+`;
+
+test("only the manifest-bound email unsubscribe write in the canonical owner is exempt", () => {
+  expect(
+    countUndeclaredApiClientWrites(emailUnsubscribeSource, INTERNAL_UI_OWNER),
+  ).toBe(0);
+  expect(
+    countUndeclaredApiClientWrites(
+      `import { apiClient } from "@/lib/api";\n${emailUnsubscribeWrites}`,
+      "apps/web/src/lib/another-transport.ts",
+    ),
+  ).toBe(1);
+  const mutations = [
+    emailUnsubscribeSource.replace(
+      "route: INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe",
+      "route: INTERNAL_UI_TRANSPORT_ROUTES.invoiceLinkView",
+    ),
+    emailUnsubscribeSource.replace(".post({}", ".patch({}"),
+    emailUnsubscribeSource.replace(".post({}", ".post({ extra }"),
+    emailUnsubscribeSource.replace("({ token })", "({ token, extra })"),
+    emailUnsubscribeSource.replace(
+      '.public["email-unsubscribe"]',
+      '.public["other-unsubscribe"]',
+    ),
+  ];
+  for (const mutation of mutations) {
+    expect(countUndeclaredApiClientWrites(mutation, INTERNAL_UI_OWNER)).toBe(1);
+  }
+});
+
 test("only the two manifest-bound writes in their owning module are exempt", () => {
   expect(
     countUndeclaredApiClientWrites(internalUiSource, INTERNAL_UI_OWNER),

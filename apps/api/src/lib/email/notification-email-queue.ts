@@ -18,7 +18,7 @@ const NOTIFICATION_EMAIL_JOB_NAME = "send";
  * The notifications that also reach a person by email, while their email
  * notifications setting is on. Each needs its own template.
  */
-export const EMAIL_NOTIFICATION_KINDS = [
+const EMAIL_NOTIFICATION_KINDS = [
   NOTIFICATION_KIND.TASK_ASSIGNED,
 ] as const satisfies readonly NotificationKind[];
 export type EmailNotificationKind = (typeof EMAIL_NOTIFICATION_KINDS)[number];

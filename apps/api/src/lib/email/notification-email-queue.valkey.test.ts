@@ -1,6 +1,8 @@
 import { Queue } from "bullmq";
 import { describe, expect, test } from "bun:test";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   enqueueNotificationEmails,
@@ -30,15 +32,15 @@ describe.skipIf(!enabled)("notification email queue over Valkey", () => {
       await enqueueNotificationEmails([first], queue);
 
       const jobs = await queue.getJobs(["waiting", "delayed", "active"]);
-      expect(jobs.map(({ id }) => id).toSorted()).toEqual(
+      expect(jobs.map(({ id }) => id ?? "").toSorted(compareCodeUnit)).toEqual(
         [
           notificationEmailJobId(first),
           notificationEmailJobId(second),
-        ].toSorted(),
+        ].toSorted(compareCodeUnit),
       );
-      expect(jobs.map(({ data }) => data.notificationId).toSorted()).toEqual(
-        [first, second].toSorted(),
-      );
+      expect(
+        jobs.map(({ data }) => data.notificationId).toSorted(compareCodeUnit),
+      ).toEqual([first, second].toSorted(compareCodeUnit));
     } finally {
       await queue.obliterate({ force: true });
       await queue.close();

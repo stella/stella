@@ -119,6 +119,41 @@ const exactInvoiceLinkWrite = ({
   );
 };
 
+// `apiClient.public["email-unsubscribe"]({ token }).post({}, options)`: the
+// signed token is the whole credential, so the write carries no body.
+const exactEmailUnsubscribeWrite = (
+  methodTarget: Expression,
+  body: Extract<Expression, { type: "ObjectExpression" }>,
+): boolean => {
+  if (
+    methodTarget.type !== "CallExpression" ||
+    methodTarget.optional ||
+    methodTarget.arguments.length !== 1
+  ) {
+    return false;
+  }
+  const parameters = methodTarget.arguments.at(0);
+  const route = methodTarget.callee;
+  if (
+    parameters === undefined ||
+    parameters.type === "SpreadElement" ||
+    !shorthandBody(parameters, "token") ||
+    route.type !== "MemberExpression" ||
+    !route.computed ||
+    route.optional ||
+    route.property.type !== "Literal" ||
+    route.property.value !== "email-unsubscribe"
+  ) {
+    return false;
+  }
+  const client = directProperty(route.object, "public");
+  return (
+    client?.type === "Identifier" &&
+    client.name === "apiClient" &&
+    body.properties.length === 0
+  );
+};
+
 const exactInternalUiWrite = (
   call: CallExpression,
   routeId: string,
@@ -139,6 +174,9 @@ const exactInternalUiWrite = (
     routeId === INTERNAL_UI_TRANSPORT_ROUTES.invoiceLinkDownload.id
   ) {
     return exactInvoiceLinkWrite({ methodTarget, body, routeId });
+  }
+  if (routeId === INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe.id) {
+    return exactEmailUnsubscribeWrite(methodTarget, body);
   }
   if (call.arguments.length !== 1) {
     return false;
@@ -315,6 +353,12 @@ const isOwnedInternalUiWrite = (
       "invoiceLinkDownload",
       "invoiceLinkDownload",
       INTERNAL_UI_TRANSPORT_ROUTES.invoiceLinkDownload.id,
+      "open",
+    ],
+    [
+      "emailUnsubscribe",
+      "emailUnsubscribe",
+      INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe.id,
       "open",
     ],
     [

@@ -505,7 +505,7 @@ export const sendInvoiceLinkEmail = async ({
 };
 
 /** The task assigned email, rendered: what {@link sendTaskAssignedEmail} sends. */
-export const renderTaskAssignedEmail = (props: TaskAssignedEmailProps) => {
+const renderTaskAssignedEmail = (props: TaskAssignedEmailProps) => {
   const { html, text } = renderEmail(<TaskAssigned.Email {...props} />);
   return {
     html,
