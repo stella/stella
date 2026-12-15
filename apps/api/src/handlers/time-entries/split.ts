@@ -171,7 +171,10 @@ const splitEntry = createSafeHandler(
       );
     }
 
-    const splitGroupId = createSafeId<"timeEntry">();
+    // The parts are named by the entry they replace, the first one split
+    // when a part is split again, so a client that created that entry can
+    // tell its time is still held.
+    const splitGroupId = original.splitGroupId ?? original.id;
     const now = new Date();
     const newEntryIds: SafeId<"timeEntry">[] = [];
 

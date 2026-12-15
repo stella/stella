@@ -227,9 +227,24 @@ describe("time on the matter from another computer or the web", () => {
             dayEntries: {
               type: "ready",
               entries: [
-                { id: "laptop", matterId: MATTER.id, durationMinutes: 60 },
-                { id: "web", matterId: MATTER.id, durationMinutes: 30 },
-                { id: "here", matterId: MATTER.id, durationMinutes: 45 },
+                {
+                  id: "laptop",
+                  matterId: MATTER.id,
+                  durationMinutes: 60,
+                  splitFrom: null,
+                },
+                {
+                  id: "web",
+                  matterId: MATTER.id,
+                  durationMinutes: 30,
+                  splitFrom: null,
+                },
+                {
+                  id: "here",
+                  matterId: MATTER.id,
+                  durationMinutes: 45,
+                  splitFrom: null,
+                },
               ],
             },
             // This computer's own entry is not time from elsewhere.

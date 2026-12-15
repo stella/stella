@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -236,7 +236,7 @@ const readEntry = async (id: SafeId<"timeEntry">) => {
 
 const readSplitSuccessors = async (id: SafeId<"timeEntry">) =>
   await testDb
-    .select({ userId: timeEntries.userId })
+    .select({ id: timeEntries.id, userId: timeEntries.userId })
     .from(timeEntries)
     .where(eq(timeEntries.splitGroupId, id));
 
@@ -504,6 +504,23 @@ describe("time entry changes between members of one organization", () => {
       expect(successor.userId).toBe(actors.timekeeper.userId);
     }
   });
+});
+
+test("split parts are named by the entry they replace, the first one when a part is split again", async () => {
+  const split =
+    entryOperations.find((operation) => operation.name === "split") ??
+    panic("Entry operations include split");
+  const id = await seedEntry({ owner: "owner" });
+
+  expect(statusOf(await split.run("owner", id))).toBeNull();
+  const parts = await readSplitSuccessors(id);
+  expect(parts).toHaveLength(2);
+  const part = parts.at(0) ?? panic("A split has parts");
+
+  expect(statusOf(await split.run("owner", part.id))).toBeNull();
+  const after = await readSplitSuccessors(id);
+  expect(after).toHaveLength(3);
+  expect(after.map((successor) => successor.id)).not.toContain(part.id);
 });
 
 test("concurrent splits that read the same original create only one successor group", async () => {

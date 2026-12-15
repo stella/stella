@@ -522,8 +522,11 @@ const suggestionAcceptance = ({
       afterSaved(suggestion),
     );
   };
+  /** A saved entry takes its edits with it: time the row gains later is
+   * new work and starts from the template. */
   const afterSaved =
     (suggestion: ActivitySuggestion) => (items: readonly BatchItem[]) => {
+      narratives.forget(suggestion);
       onSaved(suggestion, items);
     };
   return { accept, acceptStructure };
@@ -1944,30 +1947,14 @@ const draftAssistView = ({
   };
 };
 
-/**
- * Each suggestion's editable fields and its stella AI description. Nothing
- * about a suggestion leaves the window until the user has consented on the
- * server and then asks for a draft on that card, which lists what a draft
- * sends first; text the user typed meanwhile always wins over the draft. A
- * refinement is a proposal the user accepts or dismisses; the last applied
- * change can be undone.
- */
-function useSuggestionDrafts({
-  drafting,
-  date,
-  timeZone,
-  captureDetails,
-  billingDefault,
-}: SuggestionDraftsOptions) {
+/** A row's description before anyone wrote one, from what it recorded. */
+function useNarrativeTemplate() {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const [edits, setEdits] = useState<Record<string, StoredSuggestionEdit>>({});
-  const [statuses, setStatuses] = useState<Record<string, DraftStatus>>({});
-
   // The template never exceeds what a time entry accepts. A card that starts
   // on no matter starts with no description: its time is not one matter's
   // work until the user says whose it is.
-  const template = (suggestion: ActivitySuggestion) => {
+  return (suggestion: ActivitySuggestion) => {
     if (suggestion.matter === null) {
       return "";
     }
@@ -1988,6 +1975,38 @@ function useSuggestionDrafts({
           });
     return text.slice(0, DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH);
   };
+}
+
+/** The record without `id`'s entry. */
+const withoutKey =
+  (id: string) =>
+  <T,>(current: Record<string, T>): Record<string, T> => {
+    const { [id]: _dropped, ...rest } = current;
+    return rest;
+  };
+
+/**
+ * Each suggestion's editable fields and its stella AI description. Nothing
+ * about a suggestion leaves the window until the user has consented on the
+ * server and then asks for a draft on that card, which lists what a draft
+ * sends first; text the user typed meanwhile always wins over the draft. A
+ * refinement is a proposal the user accepts or dismisses; the last applied
+ * change can be undone.
+ */
+function useSuggestionDrafts({
+  drafting,
+  date,
+  timeZone,
+  captureDetails,
+  billingDefault,
+}: SuggestionDraftsOptions) {
+  const [edits, setEdits] = useState<Record<string, StoredSuggestionEdit>>({});
+  const [statuses, setStatuses] = useState<Record<string, DraftStatus>>({});
+  /** Each row's latest draft request; an answer to an older one, or to a
+   * row whose entry was saved meanwhile, changes nothing. */
+  const latestDraft = useRef(new Map<string, string>());
+
+  const template = useNarrativeTemplate();
   const storedFor = (suggestion: ActivitySuggestion): StoredSuggestionEdit =>
     edits[suggestion.id] ?? untouchedEdit(suggestion, template(suggestion));
   const shown = (edit: StoredSuggestionEdit) => shownEdit(edit, billingDefault);
@@ -2075,6 +2094,7 @@ function useSuggestionDrafts({
     }
     const request = crypto.randomUUID();
     const id = suggestion.id;
+    latestDraft.current.set(id, request);
     setStatus(id, { request, type: "writing" });
     void send(suggestion, matter.id).then((answer) => {
       switch (answer.type) {
@@ -2093,6 +2113,9 @@ function useSuggestionDrafts({
         default:
           answer satisfies never;
           return panic("Unhandled draft answer");
+      }
+      if (latestDraft.current.get(id) !== request) {
+        return undefined;
       }
       settle(id, request, {
         ...draftedFrom(answer.draft, answer.target),
@@ -2129,6 +2152,7 @@ function useSuggestionDrafts({
     }
     const request = crypto.randomUUID();
     const id = suggestion.id;
+    latestDraft.current.set(id, request);
     const drafted: Drafted = { ...status, refineFailure: null };
     setStatus(id, { drafted, request, type: "refining" });
     // A draft for another matter cannot be refined; a new matter is drafted
@@ -2167,6 +2191,12 @@ function useSuggestionDrafts({
 
   return {
     editFor,
+    /** Drops a row's edits, draft and any answer still on its way. */
+    forget: (suggestion: ActivitySuggestion) => {
+      latestDraft.current.delete(suggestion.id);
+      setEdits(withoutKey(suggestion.id));
+      setStatuses(withoutKey(suggestion.id));
+    },
     update: (
       suggestion: ActivitySuggestion,
       { billable, ...change }: SuggestionEditChange,

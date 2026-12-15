@@ -66,6 +66,7 @@ export const createDesktopDayEntriesEndpoint = (
                 id: timeEntries.id,
                 matterId: workspaces.id,
                 durationMinutes: timeEntries.durationMinutes,
+                splitFrom: timeEntries.splitGroupId,
               })
               .from(timeEntries)
               .innerJoin(workspaces, timeEntryMatterJoin())
@@ -99,11 +100,14 @@ export const createDesktopDayEntriesEndpoint = (
           );
         case "complete":
           return Result.ok({
-            entries: read.rows.map(({ id, matterId, durationMinutes }) => ({
-              id: String(id),
-              matterId: String(matterId),
-              durationMinutes,
-            })),
+            entries: read.rows.map(
+              ({ id, matterId, durationMinutes, splitFrom }) => ({
+                id: String(id),
+                matterId: String(matterId),
+                durationMinutes,
+                splitFrom: splitFrom === null ? null : String(splitFrom),
+              }),
+            ),
           });
         default:
           read satisfies never;

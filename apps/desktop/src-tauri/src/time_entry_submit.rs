@@ -143,13 +143,14 @@ struct ResolveResponse {
 }
 
 /// One of the member's own entries on a work date: its matter and minutes,
-/// never a time of day.
+/// never a time of day, and the entry it was split from, if any.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DayEntry {
   id: String,
   matter_id: String,
   duration_minutes: u32,
+  split_from: Option<String>,
 }
 
 /// The member's own client entries on one work date, from any device or the
@@ -601,7 +602,12 @@ mod tests {
           "/v1/desktop/day-entries" => {
             assert_eq!(uri.query(), Some("date=2026-10-07"));
             serde_json::json!({
-              "entries": [{"id": "entry", "matterId": "matter", "durationMinutes": 90}],
+              "entries": [{
+                "id": "entry",
+                "matterId": "matter",
+                "durationMinutes": 90,
+                "splitFrom": "earlier",
+              }],
             })
           }
           _ => panic!("Unexpected matter lookup route"),
@@ -628,6 +634,7 @@ mod tests {
     let day = day_entries(&account, "2026-10-07").await.unwrap();
     assert_eq!(day.entries.len(), 1);
     assert_eq!(day.entries[0].duration_minutes, 90);
+    assert_eq!(day.entries[0].split_from.as_deref(), Some("earlier"));
     drop(account);
     assert_eq!(requests.load(Ordering::SeqCst), 4);
     server.abort();

@@ -4696,7 +4696,14 @@ test("an entry says what its matter already has from elsewhere that day", async 
     page,
     snapshot: REVIEW_SNAPSHOT,
     windowView: "review",
-    dayEntries: [{ id: "web-1", matterId: "matter-1", durationMinutes: 45 }],
+    dayEntries: [
+      {
+        id: "web-1",
+        matterId: "matter-1",
+        durationMinutes: 45,
+        splitFrom: null,
+      },
+    ],
   });
   await page
     .getByRole("listitem")

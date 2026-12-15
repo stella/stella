@@ -767,10 +767,33 @@ describe("time recorded elsewhere on a suggestion's matter", () => {
     end: at(60),
     entryId,
   });
-  const entry = (id: string, matterId: string, durationMinutes: number) => ({
+  const entry = (
+    id: string,
+    matterId: string,
+    durationMinutes: number,
+    splitFrom: string | null = null,
+  ) => ({
     id,
     matterId,
     durationMinutes,
+    splitFrom,
+  });
+
+  test("an entry this computer created stays its own once split on the web, and a split entry from elsewhere still counts", () => {
+    expect(
+      recordedElsewhere({
+        dayEntries: {
+          type: "ready",
+          entries: [
+            entry("mine-part-1", "a", 20, "mine"),
+            entry("mine-part-2", "a", 10, "mine"),
+            entry("web-part", "a", 15, "web"),
+          ],
+        },
+        draftedEntries: [drafted("mine")],
+        matterId: "a",
+      }),
+    ).toEqual({ type: "recorded", minutes: 15 });
   });
 
   test("counts the matter's entries this computer did not create", () => {

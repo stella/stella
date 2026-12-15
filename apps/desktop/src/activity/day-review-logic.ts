@@ -1066,7 +1066,8 @@ type RecordedElsewhereOptions = {
 /**
  * The time already on a suggestion's matter for the reviewed day that this
  * computer did not submit: from another computer or the web. An entry this
- * computer created stays its own wherever it was edited later.
+ * computer created stays its own wherever it was edited later, and so do the
+ * parts it was split into.
  */
 export const recordedElsewhere = ({
   dayEntries,
@@ -1085,7 +1086,10 @@ export const recordedElsewhere = ({
       const ownEntryIds = new Set(draftedEntries.map(({ entryId }) => entryId));
       let minutes = 0;
       for (const entry of dayEntries.entries) {
-        if (entry.matterId === matterId && !ownEntryIds.has(entry.id)) {
+        const own =
+          ownEntryIds.has(entry.id) ||
+          (entry.splitFrom !== null && ownEntryIds.has(entry.splitFrom));
+        if (entry.matterId === matterId && !own) {
           minutes += entry.durationMinutes;
         }
       }
