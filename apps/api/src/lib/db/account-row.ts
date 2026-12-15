@@ -474,25 +474,3 @@ export const readNotificationEmailAccount = async (
     emailNotifications: row.emailNotifications,
   };
 };
-
-/**
- * Turns notification emails off for one person: what an email's unsubscribe
- * link does, without a session. Repeating it changes nothing further; false
- * when no such account exists.
- */
-export const turnOffEmailNotifications = async (
-  userId: SafeId<"user">,
-): Promise<boolean> => await turnOffEmailNotificationsIn(rootDb, userId);
-
-/** {@link turnOffEmailNotifications} through the connection a caller names. */
-export const turnOffEmailNotificationsIn = async (
-  database: Pick<typeof rootDb, "update">,
-  userId: SafeId<"user">,
-): Promise<boolean> => {
-  const rows = await database
-    .update(user)
-    .set({ emailNotifications: false, updatedAt: new Date() })
-    .where(and(eq(user.id, userId), isNull(user.deletedAt)))
-    .returning({ id: user.id });
-  return rows.length > 0;
-};

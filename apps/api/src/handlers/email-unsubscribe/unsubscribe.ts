@@ -6,12 +6,9 @@ import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { RawRouteInput, TokenHandlerConfig } from "@/api/lib/api-handlers";
+import { getAuth } from "@/api/lib/auth";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  turnOffEmailNotifications,
-  turnOffEmailNotificationsIn,
-} from "@/api/lib/db/account-row";
 import {
   checkEmailUnsubscribeToken,
   emailUnsubscribeTokenParam,
@@ -66,22 +63,31 @@ const unsubscribeOutcome = (
   status: UnsubscribeOutcome["status"],
 ): UnsubscribeOutcome => ({ status });
 
-/** How each setting a link can name is turned off; one entry per setting. */
-const turnOff = {
-  email_notifications: async (
-    userId: SafeId<"user">,
-    database: SettingsDatabase | undefined,
-  ) =>
-    database === undefined
-      ? await turnOffEmailNotifications(userId)
-      : await turnOffEmailNotificationsIn(database, userId),
-} as const satisfies Record<
-  EmailUnsubscribeSetting,
-  (
-    userId: SafeId<"user">,
-    database: SettingsDatabase | undefined,
-  ) => Promise<boolean>
->;
+/** The account field each setting a link can name turns off. */
+const SETTING_FIELD = {
+  email_notifications: "emailNotifications",
+} as const satisfies Record<EmailUnsubscribeSetting, string>;
+
+type SettingField = (typeof SETTING_FIELD)[EmailUnsubscribeSetting];
+
+/** Sets one account field to false; false when no such account exists. */
+type TurnOffAccountField = (
+  userId: SafeId<"user">,
+  field: SettingField,
+) => Promise<boolean>;
+
+/**
+ * Through the same account update the profile switch makes, so its checks
+ * run and every open session of the account hears the change.
+ */
+const turnOffThroughAccountUpdate: TurnOffAccountField = async (
+  userId: SafeId<"user">,
+  field: SettingField,
+) => {
+  const { internalAdapter } = await getAuth().$context;
+  const updated = await internalAdapter.updateUser(userId, { [field]: false });
+  return updated !== null;
+};
 
 const config = {
   effect: "write",
@@ -101,18 +107,16 @@ const config = {
   },
 } satisfies TokenHandlerConfig;
 
-type SettingsDatabase = Parameters<typeof turnOffEmailNotificationsIn>[0];
-
 /**
  * Turns notification emails off for the person a signed link names, without
  * a session: the email's own link and a mail client's unsubscribe button both
  * land here. Repeating it is harmless.
  */
 export const createUnsubscribeFromEmail = ({
-  database,
+  turnOff = turnOffThroughAccountUpdate,
 }: {
-  /** Where the setting is written; the owner connection unless a test says. */
-  database?: SettingsDatabase;
+  /** How the setting is written; the account update unless a test says. */
+  turnOff?: TurnOffAccountField;
 } = {}) =>
   createSafeTokenHandler(
     config,
@@ -128,7 +132,7 @@ export const createUnsubscribeFromEmail = ({
       yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await turnOff[caller.setting](caller.userId, database),
+            await turnOff(caller.userId, SETTING_FIELD[caller.setting]),
           catch: (cause) =>
             classifyFailure(
               new HandlerError({

@@ -44,9 +44,6 @@ type WorkerDatabase = Parameters<typeof createNotificationEmailDeps>[0];
 type RlsDatabase = NonNullable<
   Parameters<typeof createNotificationEmailDeps>[1]["rlsDatabase"]
 >;
-type SettingsDatabase = NonNullable<
-  NonNullable<Parameters<typeof createUnsubscribeFromEmail>[0]>["database"]
->;
 type ReadingDatabase = Parameters<typeof readNotificationEmailAccount>[0];
 
 const API_BASE = "https://api.example.test";
@@ -71,7 +68,15 @@ beforeAll(async () => {
         {
           "/email-unsubscribe/:token": {
             POST: createUnsubscribeFromEmail({
-              database: asTestRaw<SettingsDatabase>(testDb),
+              // The account update, on the test connection.
+              turnOff: async (userId: SafeId<"user">, field) => {
+                const rows = await testDb
+                  .update(user)
+                  .set({ [field]: false })
+                  .where(eq(user.id, userId))
+                  .returning({ id: user.id });
+                return rows.length > 0;
+              },
             }),
           },
         },
