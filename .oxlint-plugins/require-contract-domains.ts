@@ -1,4 +1,4 @@
-import { eslintCompatPlugin, type Node } from "@oxlint/plugins";
+import { eslintCompatPlugin, type ESTree, type Node } from "@oxlint/plugins";
 import { readFileSync } from "node:fs";
 
 import { parseContractDomainLedger } from "../scripts/contract-domain-ledger.ts";
@@ -10,7 +10,10 @@ import {
   isAstNode,
   isIdentifier,
   isIdentifierReference,
+  isImportedFrom,
   isStringLiteral,
+  isTestFile,
+  NAMESPACE_IMPORT,
   resolveVariable,
 } from "./utils.ts";
 
@@ -37,6 +40,8 @@ const LIMIT_METHODS = new Set([
   "minValue",
 ]);
 const LIMIT_PROPERTIES = new Set(["maxLength", "minLength", "maxSize", "max"]);
+
+const FAST_CHECK_IMPORTS = new Set(["default", NAMESPACE_IMPORT]);
 
 const FIXTURE_SUFFIX =
   ".oxlint-plugins/__fixtures__/require-contract-domains.fixture.tsx";
@@ -207,6 +212,38 @@ export default eslintCompatPlugin({
             }) === true
           );
         };
+        const isGeneratorBound = (options: ESTree.Node, name: string) => {
+          if (options.type !== "ObjectExpression") {
+            return false;
+          }
+          const call = options.parent;
+          if (
+            call.type !== "CallExpression" ||
+            call.callee.type !== "MemberExpression" ||
+            call.callee.computed ||
+            !isIdentifier(call.callee.property)
+          ) {
+            return false;
+          }
+          const generator = call.callee.property.name;
+          if (name === "max") {
+            if (generator !== "integer" || call.arguments.at(0) !== options) {
+              return false;
+            }
+          } else if (
+            (name !== "minLength" && name !== "maxLength") ||
+            !["string", "array", "uniqueArray"].includes(generator) ||
+            call.arguments.at(generator === "string" ? 0 : 1) !== options
+          ) {
+            return false;
+          }
+          return isImportedFrom({
+            context,
+            node: call.callee.object,
+            modules: ["fast-check"],
+            names: FAST_CHECK_IMPORTS,
+          });
+        };
         const typeOptions = {
           isContractImport,
           isBuiltInArray: (node: unknown): boolean => {
@@ -334,7 +371,8 @@ export default eslintCompatPlugin({
             if (
               name !== null &&
               LIMIT_PROPERTIES.has(name) &&
-              numericLiteral(node.value)
+              numericLiteral(node.value) &&
+              !(isTestFile(file) && isGeneratorBound(node.parent, name))
             ) {
               report(node, name, node.value.value);
             }
