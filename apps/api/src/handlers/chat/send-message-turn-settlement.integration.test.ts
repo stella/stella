@@ -72,6 +72,7 @@ const invalidAskUserCall = {
   arguments: JSON.stringify(invalidAskUserInput),
   id: "ask-user-invalid",
   input: invalidAskUserInput,
+  metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
   name: ASK_USER_TOOL_NAME,
   state: "input-complete",
   type: "tool-call",
