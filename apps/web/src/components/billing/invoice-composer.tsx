@@ -1016,12 +1016,21 @@ const TimeEntriesTable = ({
               </RowText>
             </TableCell>
             <TableCell>
-              <Switch
-                aria-label={t("billing.invoiceComposer.noCharge")}
-                checked={choice.noCharge}
-                disabled={locked || excluded}
-                onCheckedChange={(noCharge) => onChoice(entry, { noCharge })}
-              />
+              {locked ? (
+                choice.noCharge && (
+                  <RowText excluded={excluded}>
+                    {t("billing.invoiceComposer.noCharge")}
+                  </RowText>
+                )
+              ) : (
+                <Switch
+                  aria-label={t("billing.invoiceComposer.noCharge")}
+                  checked={choice.noCharge}
+                  disabled={excluded}
+                  disabledReason={t("billing.invoiceComposer.include")}
+                  onCheckedChange={(noCharge) => onChoice(entry, { noCharge })}
+                />
+              )}
             </TableCell>
           </TableRow>
         );

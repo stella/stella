@@ -149,6 +149,7 @@ export const OrganizationSlugCard = ({
                 <Switch
                   checked={mode === "opaque"}
                   disabled={mutation.isPending}
+                  disabledReason={t("common.saving")}
                   id="organization-slug-opaque"
                   onCheckedChange={(checked) => {
                     setMode(checked ? "opaque" : "explicit");

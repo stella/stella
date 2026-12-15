@@ -105,6 +105,7 @@ import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
+  formatFullTimestamp,
   FULL_DATE_LONG_TIME_FORMAT,
   MEDIUM_DATE_SHORT_TIME_FORMAT,
 } from "@/lib/relative-time";
@@ -1387,16 +1388,21 @@ const ActivityList = ({
                     padding differs by breakpoint and lives inside the cell. */}
                 <TableCell className="md:table-cell" flush>
                   <div className="px-4 pt-3 md:py-2.5">
-                    <time
-                      className="text-muted-foreground text-xs tabular-nums"
-                      dateTime={item.activityAt}
+                    <Tooltip
+                      content={formatFullTimestamp(item.activityAt)}
+                      render={
+                        <time
+                          className="text-muted-foreground text-xs tabular-nums"
+                          dateTime={item.activityAt}
+                        />
+                      }
                     >
                       {format.dateTime(
                         Temporal.Instant.from(item.activityAt)
                           .epochMilliseconds,
                         MEDIUM_DATE_SHORT_TIME_FORMAT,
                       )}
-                    </time>
+                    </Tooltip>
                   </div>
                 </TableCell>
                 <TableCell

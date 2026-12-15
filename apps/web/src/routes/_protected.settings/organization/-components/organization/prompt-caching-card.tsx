@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
 import { SettingsPanel, settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
@@ -22,6 +23,7 @@ export const PromptCachingCard = ({
   disabled,
   feedback,
 }: ToggleSettingsSectionProps) => {
+  const t = useTranslations();
   const { activeOrganizationId, id: userId } = useAuthenticatedUser();
   const settingsQuery = useQuery(
     organizationSettingsOptions({
@@ -65,6 +67,7 @@ export const PromptCachingCard = ({
           id={ids.control}
           checked={enabled}
           disabled={disabled}
+          disabledReason={t("common.saving")}
           onCheckedChange={onChange}
         />
       }

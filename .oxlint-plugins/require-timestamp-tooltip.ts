@@ -7,6 +7,7 @@
 // Allowed:
 //   <TableCell><Timestamp value={item.createdAt} /></TableCell>
 //   <TableCell><Tooltip content={formatFullTimestamp(date)} render={<span />}>{formatter.dateTime(date)}</Tooltip></TableCell>
+//   <TableCell>{formatter.dateTime(plainDateEpoch(entry.dateWorked), SHORT_DATE)}</TableCell>
 
 import { eslintCompatPlugin, type Ranged } from "@oxlint/plugins";
 
@@ -31,6 +32,15 @@ const lineOf = (context: LineContext, node: Ranged): number => {
   return context.sourceCode.getLocFromIndex(start).line;
 };
 
+// A plain calendar date has no time of day to reveal. `plainDateEpoch` is the
+// one way to format such a date, so its result names one.
+const isPlainDate = (value: unknown): boolean =>
+  isAstNode(value) &&
+  value.type === "CallExpression" &&
+  isAstNode(value.callee) &&
+  value.callee.type === "Identifier" &&
+  value.callee.name === "plainDateEpoch";
+
 const isTimestampFormatCall = (node: unknown): boolean => {
   if (!isAstNode(node)) {
     return false;
@@ -49,7 +59,7 @@ const isTimestampFormatCall = (node: unknown): boolean => {
     callee.property.type === "Identifier" &&
     callee.property.name === "dateTime"
   ) {
-    return true;
+    return !(Array.isArray(node.arguments) && isPlainDate(node.arguments[0]));
   }
   return false;
 };
