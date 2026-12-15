@@ -581,12 +581,14 @@ export const searchPageEnd = ({
 type ToolPageAnswer = {
   nextCursor: unknown;
   paginationOutcome?: { readonly type: string } | undefined;
+  pageReach?: never;
 };
 
 /**
  * What follows a page an agent tool answered. A tool states the page's
  * reach in its outcome and answers no reach of its own; a paged answer
- * with no outcome is a plain list, which ends at its last cursor.
+ * with no outcome is a plain list, which ends at its last cursor. A page
+ * that states its reach is read by `searchPageEnd`, so it is refused here.
  */
 export const toolPageEnd = ({
   nextCursor,
