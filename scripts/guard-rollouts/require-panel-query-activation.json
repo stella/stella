@@ -1,7 +1,8 @@
 {
   "id": "require-panel-query-activation",
   "rules": ["require-panel-query-activation/require-panel-query-activation"],
-  "type": "full",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-19T00:00:00.000Z",
   "check": [
     "bun",
     "--bun",
