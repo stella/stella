@@ -38,9 +38,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         expect(at200.rows).toBe(1);
         expect(at10.statements).toBeGreaterThan(0);
         expect(at10.transactionRoundTrips).toBeGreaterThan(0);
-        expect(readScalingViolations({ small: at10, large: at200 })).toEqual(
-          [],
-        );
+        expect(
+          readScalingViolations({
+            small: at10,
+            large: at200,
+            budget: { maxStatements: 5, maxTransactionRoundTrips: 2 },
+          }),
+        ).toEqual([]);
       });
     }, 120_000); // timeout: seeds and reads memory rows at two cardinalities in real PostgreSQL
   },
