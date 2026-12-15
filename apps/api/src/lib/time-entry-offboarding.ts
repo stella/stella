@@ -26,6 +26,7 @@ import {
   timerSeconds,
 } from "@/api/lib/billing/time-timers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 
 /**
  * Close the removed member's single active timer while the caller's
@@ -93,9 +94,7 @@ export const closeRemovedMemberActiveTimer = async ({
       if (activeTimer) {
         let workspaceExists = true;
         if (activeTimer.workspaceId !== null) {
-          await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtext(${activeTimer.workspaceId}))`,
-          );
+          await lockWorkspaceLifecycle(tx, activeTimer.workspaceId);
           const [lockedWorkspace] = await tx
             .select({ id: workspaces.id })
             .from(workspaces)

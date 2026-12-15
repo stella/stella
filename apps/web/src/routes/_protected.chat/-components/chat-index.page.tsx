@@ -62,6 +62,7 @@ import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
 import {
+  notifyNewThreadHandoffError,
   readHandoffThread,
   startNewThreadCommandHandoff,
 } from "@/features/chat/lib/start-new-thread-command-handoff";
@@ -88,7 +89,7 @@ import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
 import { useChatWebSearchPreferenceStore } from "@/lib/chat-web-search-store";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { fetchWorkspaceNavigationPage } from "@/lib/memory-api";
 import { usePinnedStore } from "@/lib/pinned-store";
 import type { ChatPrompt } from "@/lib/prompts/types";
@@ -493,7 +494,7 @@ export function ChatIndexPage() {
         threadRef,
       });
       if (handoff.isErr()) {
-        notifyUserError(handoff.error, t("chat.sendErrorMessageEmpty"));
+        notifyNewThreadHandoffError(handoff.error);
         return CHAT_SEND_KEPT;
       }
       await navigate({
@@ -562,13 +563,19 @@ export function ChatIndexPage() {
     });
 
     // Start the stream before navigation and require
-    // the user message to be locally visible. If the
-    // TanStack boundary fails before appending, this
-    // throws here so the composer restores the draft
-    // instead of navigating to an empty thread.
-    await chat.startRouteHandoffMessage(message.value, {
+    // the user message to be locally visible. A send
+    // that failed while it was prepared throws here, so
+    // the composer restores the draft instead of
+    // navigating to an empty thread.
+    const started = await chat.startRouteHandoffMessage(message.value, {
       timingSurface: "chat-thread",
     });
+    if (started.isErr()) {
+      // The chat's first message is still being sent: this one stays in the
+      // composer.
+      notifyUserProblem(t("chat.sendErrorNotStarted"));
+      return CHAT_SEND_KEPT;
+    }
 
     await navigate({
       to: "/chat/$threadId",

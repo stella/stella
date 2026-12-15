@@ -1,8 +1,9 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
 
 import {
   organization,
-  p,
   safeOrganizationId,
   sql,
   timestamptz,

@@ -1,4 +1,6 @@
-import { globalCaseLawPolicies, p, sql, timestamptz } from "./common";
+import * as p from "drizzle-orm/pg-core";
+
+import { globalCaseLawPolicies, sql, timestamptz } from "./common";
 
 /** Why the last refresh of a series stored nothing. */
 export const REFERENCE_RATE_REFRESH_FAILURE_CODES = [

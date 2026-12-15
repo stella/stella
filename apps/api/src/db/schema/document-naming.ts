@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   entityFeatureGateChecks,
@@ -6,7 +7,6 @@ import {
 } from "../entity-feature-gate-columns";
 import {
   organization,
-  p,
   safeOrganizationId,
   safeUuid,
   safeWorkspaceId,

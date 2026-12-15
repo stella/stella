@@ -1,11 +1,25 @@
 import { panic } from "better-result";
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+import { visitorKeys } from "oxc-parser";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 
+import {
+  type ArrowFunctionExpression,
+  type CallExpression,
+  type Function as OxcFunction,
+  lineStarts,
+  locator,
+  type Node,
+  type ObjectExpression,
+  type ObjectProperty,
+  parentMap,
+  parseSource,
+  type Program,
+  type StringLiteral,
+} from "../packages/scripts/src/syntax-tree";
 import { BASELINE_PATHS } from "./baseline-paths";
 import {
   generateMutationQueryCensus,
@@ -130,219 +144,495 @@ type Finding = {
   disposition: "legacy" | "invalid-declaration";
 };
 type ImportMap = Map<string, { module: string; imported: string }>;
+/** A function value: what a binding or an export can name and a call runs. */
+type FunctionNode = OxcFunction | ArrowFunctionExpression;
 type Binding = {
   name: string;
-  scope: ts.Node;
-  value?: ts.Expression;
+  scope: Node;
+  value?: Node;
   mutable: boolean;
-  functionLike?: ts.FunctionLikeDeclaration;
+  functionLike?: FunctionNode;
 };
 type FactoryFunctionArgs = {
   module: ModuleIndex;
-  expression: ts.Expression;
-  reference: ts.Node;
+  expression: Node;
+  reference: Node;
   modules: ReadonlyMap<string, ModuleIndex>;
   seen: Set<string>;
 };
 type TaggedReaderArgs = {
   module: ModuleIndex;
-  expression: ts.Expression;
-  reference: ts.Node;
+  expression: Node;
+  reference: Node;
   names: ReadonlySet<string>;
   modules: ReadonlyMap<string, ModuleIndex>;
   seen: Set<string>;
 };
 type ModuleIndex = {
   file: string;
-  source: ts.SourceFile;
+  source: Program;
+  text: string;
+  /** Each node's parent, which oxc leaves unset. */
+  parents: ReadonlyMap<Node, Node>;
+  /** 1-based line and UTF-16 column of an offset. */
+  locate: (offset: number) => { line: number; column: number };
+  /** Where each comment ending at an offset starts. */
+  commentStarts: ReadonlyMap<number, number>;
   imports: ImportMap;
   bindings: Binding[];
 };
 
-const lexicalScope = (node: ts.Node): ts.Node => {
+// The check reads the TypeScript compiler's view of a module: an optional
+// chain is no node of its own, a method is one node with its parameters and
+// body, and a destructuring default or rest marks a parameter. The helpers
+// below give oxc's tree that shape.
+
+/** The indexed module each node belongs to, by node. */
+const moduleOfNode = new WeakMap<Node, ModuleIndex>();
+/** A node's parent in its indexed module. */
+const rawParent = (node: Node): Node | undefined =>
+  moduleOfNode.get(node)?.parents.get(node);
+
+const isNode = (value: unknown): value is Node =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof Reflect.get(value, "type") === "string";
+
+/** A node's source text, as the compiler's `getText` reads it. */
+const textOf = (node: Node): string =>
+  (moduleOfNode.get(node)?.text ?? "").slice(node.start, node.end);
+
+/** The node itself, or the expression an optional chain wraps. */
+const bare = (node: Node): Node =>
+  node.type === "ChainExpression" ? node.expression : node;
+
+const isMethodContainer = (node: Node | undefined): boolean =>
+  node?.type === "MethodDefinition" ||
+  node?.type === "TSAbstractMethodDefinition" ||
+  (node?.type === "Property" && (node.method || node.kind !== "init"));
+
+/** Nodes with no counterpart in the compiler's tree: chains and method values. */
+const isTransparent = (node: Node, parent: Node | undefined): boolean =>
+  node.type === "ChainExpression" ||
+  ((node.type === "FunctionExpression" ||
+    node.type === "TSEmptyBodyFunctionExpression") &&
+    parent !== undefined &&
+    isMethodContainer(parent) &&
+    Reflect.get(parent, "value") === node);
+
+const parentOf = (node: Node): Node | undefined => {
+  let parent = rawParent(node);
+  while (parent !== undefined && isTransparent(parent, rawParent(parent))) {
+    parent = rawParent(parent);
+  }
+  return parent;
+};
+
+/** Visit the children the compiler visits, in its order. */
+const forEachChild = (node: Node, visit: (child: Node) => void): void => {
+  const enter = (child: Node) => {
+    if (child.type === "ChainExpression") {
+      enter(child.expression);
+    } else if (isTransparent(child, node)) {
+      forEachChild(child, visit);
+    } else {
+      visit(child);
+    }
+  };
+  for (const key of visitorKeys[node.type] ?? []) {
+    const value: unknown = Reflect.get(node, key);
+    if (Array.isArray(value)) {
+      for (const item of value) {
+        if (isNode(item)) {
+          enter(item);
+        }
+      }
+    } else if (isNode(value)) {
+      enter(value);
+    }
+  }
+};
+const childrenOf = (node: Node): Node[] => {
+  const children: Node[] = [];
+  forEachChild(node, (child) => {
+    children.push(child);
+  });
+  return children;
+};
+
+const SIGNATURES: ReadonlySet<string> = new Set([
+  "TSMethodSignature",
+  "TSCallSignatureDeclaration",
+  "TSConstructSignatureDeclaration",
+  "TSIndexSignature",
+  "TSFunctionType",
+  "TSConstructorType",
+]);
+/** Functions, methods, accessors, constructors and signatures. */
+const isFunctionLike = (node: Node): boolean =>
+  node.type === "FunctionDeclaration" ||
+  node.type === "TSDeclareFunction" ||
+  node.type === "FunctionExpression" ||
+  node.type === "ArrowFunctionExpression" ||
+  isMethodContainer(node) ||
+  SIGNATURES.has(node.type);
+const isFunctionDeclaration = (node: Node): boolean =>
+  node.type === "FunctionDeclaration" || node.type === "TSDeclareFunction";
+/** An arrow function or a function expression. */
+const isFunctionValue = (node: Node): node is FunctionNode =>
+  node.type === "ArrowFunctionExpression" || node.type === "FunctionExpression";
+const functionBody = (fn: FunctionNode): Node | undefined => {
+  if (fn.type === "ArrowFunctionExpression") {
+    return bare(fn.body);
+  }
+  return fn.body ?? undefined;
+};
+
+/** A plain identifier parameter: `x`, `x = 1`, `...x` or `private x`. */
+const parameterName = (parameter: Node) => {
+  const inner =
+    parameter.type === "TSParameterProperty" ? parameter.parameter : parameter;
+  let name: Node = inner;
+  if (inner.type === "AssignmentPattern") {
+    name = inner.left;
+  } else if (inner.type === "RestElement") {
+    name = inner.argument;
+  }
+  return name.type === "Identifier" ? name : undefined;
+};
+const hasParameterInitializer = (parameter: Node): boolean =>
+  (parameter.type === "TSParameterProperty" ? parameter.parameter : parameter)
+    .type === "AssignmentPattern";
+
+const isStringLiteral = (node: Node | undefined): node is StringLiteral =>
+  node?.type === "Literal" && typeof node.value === "string";
+const isNumericLiteral = (node: Node): boolean =>
+  node.type === "Literal" && typeof node.value === "number";
+const isBigIntLiteral = (node: Node): boolean =>
+  node.type === "Literal" && typeof node.value === "bigint";
+/** `null`, `true` and `false`: keywords, not literals, to the compiler. */
+const isKeywordLiteral = (node: Node): boolean =>
+  node.type === "Literal" &&
+  (typeof node.value === "boolean" || node.raw === "null");
+const isLiteralExpression = (node: Node): boolean =>
+  (node.type === "Literal" && !isKeywordLiteral(node)) ||
+  (node.type === "TemplateLiteral" && node.expressions.length === 0) ||
+  node.type === "JSXText";
+
+const isPropertyAccess = (node: Node): boolean =>
+  node.type === "MemberExpression" && !node.computed;
+const isElementAccess = (node: Node): boolean =>
+  node.type === "MemberExpression" && node.computed;
+/** A member read's object: `a` in `a.b` and `a[b]`. */
+const accessObject = (node: Node): Node =>
+  node.type === "MemberExpression" ? bare(node.object) : node;
+/** A property read's name, `#name` for a private one. */
+const accessName = (node: Node): string => {
+  if (node.type !== "MemberExpression" || node.computed) {
+    return "";
+  }
+  return node.property.type === "PrivateIdentifier"
+    ? `#${node.property.name}`
+    : node.property.name;
+};
+const calleeOf = (call: CallExpression): Node => bare(call.callee);
+const argumentsOf = (call: CallExpression): Node[] =>
+  call.arguments.map((argument) => bare(argument));
+
+type Member = ObjectExpression["properties"][number];
+const isSpreadMember = (member: Member): boolean =>
+  member.type === "SpreadElement";
+/** `key: value`, the compiler's property assignment. */
+const isPropertyAssignment = (member: Member): member is ObjectProperty =>
+  member.type === "Property" &&
+  member.kind === "init" &&
+  !member.method &&
+  !member.shorthand;
+const isShorthandMember = (member: Member): member is ObjectProperty =>
+  member.type === "Property" && member.shorthand;
+const isComputedMember = (member: Member): boolean =>
+  member.type === "Property" && member.computed;
+/** A property assignment's value, or a shorthand member's identifier. */
+const memberValue = (member: ObjectProperty): Node => bare(member.value);
+const spreadArgument = (member: Member): Node =>
+  member.type === "SpreadElement" ? bare(member.argument) : member;
+/** A member's static name: an identifier, a string or a number. */
+const memberName = (member: Member): string | undefined => {
+  if (member.type !== "Property" || member.computed) {
+    return undefined;
+  }
+  const key = member.key;
+  if (key.type === "Identifier") {
+    return key.name;
+  }
+  if (key.type === "Literal" && typeof key.value === "string") {
+    return key.value;
+  }
+  if (key.type === "Literal" && typeof key.value === "number") {
+    return String(key.value);
+  }
+  return undefined;
+};
+
+/** A destructuring-free assignment target the compiler reads without parentheses. */
+const assignedTarget = (node: Node): Node | undefined => {
+  if (node.type === "AssignmentExpression") {
+    // oxc drops parentheses around an assignment target; the compiler keeps them.
+    return node.left.start === node.start ? node.left : undefined;
+  }
+  return undefined;
+};
+const updatedOperand = (node: Node): Node | undefined => {
+  if (node.type !== "UpdateExpression") {
+    return undefined;
+  }
+  const parenthesized = node.prefix
+    ? node.argument.end !== node.end
+    : node.argument.start !== node.start;
+  return parenthesized ? undefined : node.argument;
+};
+/** The operand of `++`/`--`; a parenthesized one reads through the parentheses. */
+const updatedExpression = (node: Node): Node | undefined =>
+  node.type === "UpdateExpression" ? node.argument : undefined;
+
+/** The compiler's whitespace: JavaScript's plus U+0085 and U+200B. */
+const TRIVIA = /[\s\u0085\u200b]/u;
+/** The compiler's start of a node, before its leading trivia. */
+const tsPos = (module: ModuleIndex, node: Node): number => {
+  if (node.type === "Program") {
+    return 0;
+  }
+  if (node.type === "StaticBlock") {
+    // The compiler's block starts after the `static` keyword.
+    return node.start + "static".length;
+  }
+  const parent = rawParent(node);
+  let position =
+    (parent?.type === "ExportNamedDeclaration" ||
+      parent?.type === "ExportDefaultDeclaration") &&
+    parent.declaration === node
+      ? parent.start
+      : node.start;
+  for (;;) {
+    while (position > 0 && TRIVIA.test(module.text[position - 1] ?? "")) {
+      position -= 1;
+    }
+    const comment = module.commentStarts.get(position);
+    if (comment === undefined) {
+      break;
+    }
+    position = comment;
+  }
+  return position === (module.source.hashbang?.end ?? -1) ? 0 : position;
+};
+
+const lexicalScope = (module: ModuleIndex, node: Node): Node => {
   for (
-    let current = node.parent;
-    !ts.isSourceFile(current);
-    current = current.parent
+    let current = parentOf(node);
+    current !== undefined && current.type !== "Program";
+    current = parentOf(current)
   ) {
     if (
-      ts.isSourceFile(current) ||
-      ts.isBlock(current) ||
-      ts.isFunctionLike(current)
+      current.type === "BlockStatement" ||
+      current.type === "StaticBlock" ||
+      isFunctionLike(current)
     ) {
       return current;
     }
   }
-  return node.getSourceFile();
+  return module.source;
+};
+
+/** An identifier a variable declaration, a catch clause's included, binds. */
+const declaredName = (node: Node): string | undefined => {
+  if (node.type === "VariableDeclarator") {
+    return node.id.type === "Identifier" ? node.id.name : undefined;
+  }
+  const parent = rawParent(node);
+  return node.type === "Identifier" &&
+    parent?.type === "CatchClause" &&
+    parent.param === node
+    ? node.name
+    : undefined;
 };
 
 const indexSource = ({ file, text }: Source): ModuleIndex => {
-  const source = ts.createSourceFile(
-    file,
+  // The compiler read `.tsx` as TSX and everything else as TypeScript.
+  const parsed = parseSource(
+    file.endsWith(".tsx") || /\.d\.[cm]?ts$/u.test(file)
+      ? file
+      : file.replace(/\.[^./]*$/u, ".ts"),
     text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
-  const imports: ImportMap = new Map();
-  const bindings: Binding[] = [];
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isImportDeclaration(node) &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      const clause = node.importClause;
-      const module = node.moduleSpecifier.text;
-      if (clause?.name) {
-        imports.set(clause.name.text, { module, imported: "default" });
-      }
-      const namedBindings = clause?.namedBindings;
-      if (namedBindings && ts.isNamedImports(namedBindings)) {
-        for (const item of namedBindings.elements) {
-          imports.set(item.name.text, {
-            module,
-            imported: (item.propertyName ?? item.name).text,
+  const source = parsed.program;
+  const parents = parentMap(source);
+  const module: ModuleIndex = {
+    file,
+    source,
+    text,
+    parents,
+    locate: locator(text),
+    commentStarts: new Map(
+      parsed.comments.map((comment) => [comment.end, comment.start]),
+    ),
+    imports: new Map(),
+    bindings: [],
+  };
+  moduleOfNode.set(source, module);
+  for (const node of parents.keys()) {
+    moduleOfNode.set(node, module);
+  }
+  const { imports, bindings } = module;
+  const visit = (node: Node) => {
+    if (node.type === "ImportDeclaration") {
+      const importedModule = node.source.value;
+      for (const specifier of node.specifiers) {
+        if (specifier.type === "ImportDefaultSpecifier") {
+          imports.set(specifier.local.name, {
+            module: importedModule,
+            imported: "default",
+          });
+        } else if (specifier.type === "ImportSpecifier") {
+          imports.set(specifier.local.name, {
+            module: importedModule,
+            imported:
+              specifier.imported.type === "Identifier"
+                ? specifier.imported.name
+                : specifier.imported.value,
+          });
+        } else {
+          imports.set(specifier.local.name, {
+            module: importedModule,
+            imported: "*",
           });
         }
       }
-      if (namedBindings && ts.isNamespaceImport(namedBindings)) {
-        imports.set(namedBindings.name.text, { module, imported: "*" });
-      }
     }
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
-      const declarationList = node.parent;
-      const mutable =
-        !ts.isVariableDeclarationList(declarationList) ||
-        declarationList.getFirstToken()?.kind !== ts.SyntaxKind.ConstKeyword;
+    const declared = declaredName(node);
+    if (declared !== undefined) {
+      const list = rawParent(node);
       const binding: Binding = {
-        name: node.name.text,
-        scope: lexicalScope(node),
-        mutable,
+        name: declared,
+        scope: lexicalScope(module, node),
+        mutable:
+          node.type !== "VariableDeclarator" ||
+          list?.type !== "VariableDeclaration" ||
+          list.kind !== "const",
       };
-      if (node.initializer) {
-        binding.value = node.initializer;
-        if (
-          ts.isArrowFunction(node.initializer) ||
-          ts.isFunctionExpression(node.initializer)
-        ) {
-          binding.functionLike = node.initializer;
+      const initializer =
+        node.type === "VariableDeclarator" && node.init
+          ? bare(node.init)
+          : undefined;
+      if (initializer) {
+        binding.value = initializer;
+        if (isFunctionValue(initializer)) {
+          binding.functionLike = initializer;
         }
       }
       bindings.push(binding);
     }
-    if (ts.isParameter(node) && ts.isIdentifier(node.name)) {
+    const owner = rawParent(node);
+    const name = parameterName(node);
+    if (
+      name &&
+      owner !== undefined &&
+      (owner.type === "FunctionDeclaration" ||
+        owner.type === "TSDeclareFunction" ||
+        owner.type === "FunctionExpression" ||
+        owner.type === "TSEmptyBodyFunctionExpression" ||
+        owner.type === "ArrowFunctionExpression") &&
+      (owner.params as readonly Node[]).includes(node)
+    ) {
       bindings.push({
-        name: node.name.text,
-        scope: node.parent,
+        name: name.name,
+        scope: parentOf(node) ?? owner,
         mutable: true,
       });
     }
-    if (ts.isFunctionExpression(node) && node.name) {
+    if (node.type === "FunctionExpression" && node.id) {
       bindings.push({
-        name: node.name.text,
+        name: node.id.name,
         scope: node,
         mutable: false,
         value: node,
         functionLike: node,
       });
     }
-    if (ts.isFunctionDeclaration(node) && node.name) {
+    if (
+      (node.type === "FunctionDeclaration" ||
+        node.type === "TSDeclareFunction") &&
+      node.id
+    ) {
       bindings.push({
-        name: node.name.text,
-        scope: lexicalScope(node),
+        name: node.id.name,
+        scope: lexicalScope(module, node),
         mutable: true,
         functionLike: node,
       });
-    } else if (ts.isClassDeclaration(node) && node.name) {
+    } else if (node.type === "ClassDeclaration" && node.id) {
       bindings.push({
-        name: node.name.text,
-        scope: lexicalScope(node),
+        name: node.id.name,
+        scope: lexicalScope(module, node),
         mutable: true,
       });
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(source);
-  return { file, source, imports, bindings };
+  return module;
 };
 
-const unwrap = (node: ts.Expression): ts.Expression => {
+const unwrap = (input: Node): Node => {
+  const node = bare(input);
   if (
-    ts.isParenthesizedExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isNonNullExpression(node) ||
-    ts.isTypeAssertionExpression(node)
+    node.type === "ParenthesizedExpression" ||
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "TSNonNullExpression" ||
+    node.type === "TSTypeAssertion"
   ) {
     return unwrap(node.expression);
   }
   return node;
 };
 
-const propertyName = (name: ts.PropertyName | ts.BindingName | undefined) => {
-  if (!name) {
-    return undefined;
-  }
-  if (
-    ts.isIdentifier(name) ||
-    ts.isStringLiteral(name) ||
-    ts.isNumericLiteral(name)
-  ) {
-    return name.text;
-  }
-  return undefined;
-};
-
-const objectProperty = (
-  object: ts.Expression,
-  key: string,
-): ts.Expression | undefined => {
+const objectProperty = (object: Node, key: string): Node | undefined => {
   const value = unwrap(object);
-  if (!ts.isObjectLiteralExpression(value)) {
+  if (value.type !== "ObjectExpression") {
     return undefined;
   }
   const found = value.properties.find((item) =>
-    ts.isPropertyAssignment(item) || ts.isShorthandPropertyAssignment(item)
-      ? propertyName(item.name) === key
+    isPropertyAssignment(item) || isShorthandMember(item)
+      ? memberName(item) === key
       : false,
   );
-  if (found && ts.isPropertyAssignment(found)) {
-    return found.initializer;
-  }
-  if (found && ts.isShorthandPropertyAssignment(found)) {
-    return found.name;
-  }
-  return undefined;
+  return found && (isPropertyAssignment(found) || isShorthandMember(found))
+    ? memberValue(found)
+    : undefined;
 };
 
-const hasExactProperty = (object: ts.Expression, key: string): boolean => {
+const hasExactProperty = (object: Node, key: string): boolean => {
   const value = unwrap(object);
-  if (!ts.isObjectLiteralExpression(value)) {
+  if (value.type !== "ObjectExpression") {
     return false;
   }
   return (
-    !value.properties.some(ts.isSpreadAssignment) &&
-    value.properties.filter(
-      (item) => item.name && propertyName(item.name) === key,
-    ).length === 1
+    !value.properties.some(isSpreadMember) &&
+    value.properties.filter((item) => memberName(item) === key).length === 1
   );
 };
 
-const hasExactProperties = (
-  object: ts.Expression,
-  keys: readonly string[],
-): boolean => {
+const hasExactProperties = (object: Node, keys: readonly string[]): boolean => {
   const value = unwrap(object);
   if (
-    !ts.isObjectLiteralExpression(value) ||
-    value.properties.some(ts.isSpreadAssignment)
+    value.type !== "ObjectExpression" ||
+    value.properties.some(isSpreadMember)
   ) {
     return false;
   }
   const actual = value.properties.map((property) =>
-    ts.isPropertyAssignment(property) ||
-    ts.isShorthandPropertyAssignment(property)
-      ? propertyName(property.name)
+    isPropertyAssignment(property) || isShorthandMember(property)
+      ? memberName(property)
       : undefined,
   );
   const actualKeys = actual.filter((key): key is string => key !== undefined);
@@ -353,13 +643,13 @@ const hasExactProperties = (
   );
 };
 
-const callName = (call: ts.CallExpression) => {
-  const callee = unwrap(call.expression);
-  if (ts.isIdentifier(callee)) {
-    return callee.text;
+const callName = (call: CallExpression) => {
+  const callee = unwrap(calleeOf(call));
+  if (callee.type === "Identifier") {
+    return callee.name;
   }
-  if (ts.isPropertyAccessExpression(callee)) {
-    return callee.name.text;
+  if (isPropertyAccess(callee)) {
+    return accessName(callee);
   }
   return undefined;
 };
@@ -367,12 +657,16 @@ const callName = (call: ts.CallExpression) => {
 const localBinding = (
   module: ModuleIndex,
   name: string,
-  reference: ts.Node,
+  reference: Node,
 ): Binding | undefined => {
-  const scopes: ts.Node[] = [];
-  for (let scope: ts.Node = reference; ; scope = scope.parent) {
+  const scopes: Node[] = [];
+  for (
+    let scope: Node | undefined = reference;
+    scope !== undefined;
+    scope = parentOf(scope)
+  ) {
     scopes.push(scope);
-    if (ts.isSourceFile(scope)) {
+    if (scope.type === "Program") {
       break;
     }
   }
@@ -394,39 +688,39 @@ const localBinding = (
 
 const resolveLocal = (
   module: ModuleIndex,
-  expression: ts.Expression,
-  reference: ts.Node = expression,
+  expression: Node,
+  reference: Node = expression,
   seen = new Set<string>(),
-): ts.Expression | undefined => {
+): Node | undefined => {
   const current = unwrap(expression);
-  if (!ts.isIdentifier(current)) {
+  if (current.type !== "Identifier") {
     return current;
   }
-  if (seen.has(current.text)) {
+  if (seen.has(current.name)) {
     return undefined;
   }
-  const binding = localBinding(module, current.text, reference);
+  const binding = localBinding(module, current.name, reference);
   if (!binding) {
     return current;
   }
   if (!binding.value || binding.mutable) {
     return undefined;
   }
-  seen.add(current.text);
+  seen.add(current.name);
   return resolveLocal(module, binding.value, binding.scope, seen);
 };
 
 const importedFrom = (
   module: ModuleIndex,
-  expression: ts.Expression,
+  expression: Node,
   exportName: string,
   expectedModule: string,
 ): boolean => {
   const resolved = resolveLocal(module, expression);
-  if (!resolved || !ts.isIdentifier(resolved)) {
+  if (resolved?.type !== "Identifier") {
     return false;
   }
-  const imported = module.imports.get(resolved.text);
+  const imported = module.imports.get(resolved.name);
   return (
     imported?.imported === exportName && imported.module === expectedModule
   );
@@ -434,52 +728,61 @@ const importedFrom = (
 
 const canonicalCall = (
   module: ModuleIndex,
-  call: ts.CallExpression,
+  call: CallExpression,
   exportName: string,
 ): boolean =>
   importedFrom(
     module,
-    call.expression,
+    calleeOf(call),
     exportName,
     exportName === READER_HELPER ? READER_HELPER_MODULE : HELPER_MODULE,
   );
 
+/** A top-level variable statement's declaration list, exported or not. */
+const variableStatement = (statement: Node) => {
+  if (statement.type === "VariableDeclaration") {
+    return { list: statement, exported: false };
+  }
+  if (
+    statement.type === "ExportNamedDeclaration" &&
+    statement.declaration?.type === "VariableDeclaration"
+  ) {
+    return { list: statement.declaration, exported: true };
+  }
+  return undefined;
+};
+const declarationNamed = (
+  list: Extract<Node, { type: "VariableDeclaration" }>,
+  name: string,
+) =>
+  list.declarations.find(
+    (item) => item.id.type === "Identifier" && item.id.name === name,
+  );
+
 const resourceTypeNames = (text: string): Set<string> => {
-  const source = ts.createSourceFile(
-    API_CONTRACT_MODULE,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const declaration = source.statements.find(
-    (statement) =>
-      ts.isVariableStatement(statement) &&
-      statement.declarationList.declarations.some(
-        (item) =>
-          ts.isIdentifier(item.name) && item.name.text === "RESOURCE_TYPE",
-      ),
-  );
-  if (!declaration || !ts.isVariableStatement(declaration)) {
+  const source = parseSource(API_CONTRACT_MODULE, text).program;
+  const declaration = source.body
+    .map(variableStatement)
+    .find(
+      (statement) =>
+        statement !== undefined &&
+        declarationNamed(statement.list, "RESOURCE_TYPE") !== undefined,
+    );
+  if (!declaration) {
     return panic("RESOURCE_TYPE declaration is missing");
   }
-  const binding = declaration.declarationList.declarations.find(
-    (item) => ts.isIdentifier(item.name) && item.name.text === "RESOURCE_TYPE",
-  );
-  if (
-    !binding?.initializer ||
-    !ts.isObjectLiteralExpression(unwrap(binding.initializer))
-  ) {
+  const binding = declarationNamed(declaration.list, "RESOURCE_TYPE");
+  if (!binding?.init || unwrap(binding.init).type !== "ObjectExpression") {
     return panic("RESOURCE_TYPE is not a static object literal");
   }
-  const resourceObject = unwrap(binding.initializer);
-  if (!ts.isObjectLiteralExpression(resourceObject)) {
+  const resourceObject = unwrap(binding.init);
+  if (resourceObject.type !== "ObjectExpression") {
     return panic("RESOURCE_TYPE is not a static object literal");
   }
   return new Set(
     resourceObject.properties.flatMap((property) =>
-      ts.isPropertyAssignment(property)
-        ? [propertyName(property.name)].filter(
+      isPropertyAssignment(property)
+        ? [memberName(property)].filter(
             (name): name is string => name !== undefined,
           )
         : [],
@@ -487,14 +790,50 @@ const resourceTypeNames = (text: string): Set<string> => {
   );
 };
 
+/** An array literal's elements; a hole is the compiler's omitted expression. */
+const arrayElements = (node: Node): (Node | null)[] | undefined =>
+  node.type === "ArrayExpression"
+    ? node.elements.map((element) => (element ? bare(element) : null))
+    : undefined;
+
+const isResourceTypeMember = (
+  module: ModuleIndex,
+  element: Node | null,
+  names: ReadonlySet<string>,
+): boolean => {
+  const value = element && unwrap(element);
+  if (
+    !value ||
+    !isPropertyAccess(value) ||
+    accessObject(value).type !== "Identifier"
+  ) {
+    return false;
+  }
+  return (
+    names.has(accessName(value)) &&
+    (importedFrom(
+      module,
+      accessObject(value),
+      "RESOURCE_TYPE",
+      API_CONTRACT_IMPORT,
+    ) ||
+      importedFrom(
+        module,
+        accessObject(value),
+        "RESOURCE_TYPE",
+        RESOURCE_REF_IMPORT,
+      ))
+  );
+};
+
 const isValidResourceList = (
   module: ModuleIndex,
-  options: ts.Expression | undefined,
+  options: Node | undefined,
   names: ReadonlySet<string>,
 ): boolean => {
   if (
     !options ||
-    !ts.isObjectLiteralExpression(unwrap(options)) ||
+    unwrap(options).type !== "ObjectExpression" ||
     !hasExactProperty(options, "resources")
   ) {
     return false;
@@ -503,41 +842,20 @@ const isValidResourceList = (
   if (!resources) {
     return false;
   }
-  const resourceArray = unwrap(resources);
-  if (!ts.isArrayLiteralExpression(resourceArray)) {
+  const elements = arrayElements(unwrap(resources));
+  if (
+    !elements ||
+    elements.length === 0 ||
+    elements.some((element) => element?.type === "SpreadElement")
+  ) {
     return false;
   }
-  const elements = resourceArray.elements;
-  if (elements.length === 0 || elements.some(ts.isSpreadElement)) {
-    return false;
-  }
-  return elements.every((element) => {
-    const value = unwrap(element);
-    if (
-      !ts.isPropertyAccessExpression(value) ||
-      !ts.isIdentifier(value.expression)
-    ) {
-      return false;
-    }
-    return (
-      names.has(value.name.text) &&
-      (importedFrom(
-        module,
-        value.expression,
-        "RESOURCE_TYPE",
-        API_CONTRACT_IMPORT,
-      ) ||
-        importedFrom(
-          module,
-          value.expression,
-          "RESOURCE_TYPE",
-          RESOURCE_REF_IMPORT,
-        ))
-    );
-  });
+  return elements.every((element) =>
+    isResourceTypeMember(module, element, names),
+  );
 };
 
-const isScopeObject = (object: ts.ObjectLiteralExpression): boolean => {
+const isScopeObject = (object: Node): boolean => {
   if (!hasExactProperty(object, "type")) {
     return false;
   }
@@ -546,10 +864,10 @@ const isScopeObject = (object: ts.ObjectLiteralExpression): boolean => {
     return false;
   }
   const value = unwrap(type);
-  if (!ts.isStringLiteral(value)) {
+  if (!isStringLiteral(value)) {
     return false;
   }
-  if (value.text === "organization") {
+  if (value.value === "organization") {
     const fields = ["type", "organizationId"];
     if (objectProperty(object, "userId")) {
       fields.push("userId");
@@ -561,57 +879,54 @@ const isScopeObject = (object: ts.ObjectLiteralExpression): boolean => {
         .every((field) => isReaderIdentity(objectProperty(object, field)))
     );
   }
-  if (value.text === "user") {
+  if (value.value === "user") {
     return (
       hasExactProperties(object, ["type", "userId"]) &&
       isReaderIdentity(objectProperty(object, "userId"))
     );
   }
-  if (value.text === "current-session") {
+  if (value.value === "current-session") {
     return hasExactProperties(object, ["type"]);
   }
-  if (value.text === "workspace-set") {
+  if (value.value === "workspace-set") {
     return (
       hasExactProperties(object, ["type", "workspaceIds"]) &&
       objectProperty(object, "workspaceIds") !== undefined
     );
   }
   return (
-    value.text === "workspace" &&
+    value.value === "workspace" &&
     hasExactProperty(object, "workspaceId") &&
     objectProperty(object, "workspaceId") !== undefined
   );
 };
 
-const isReaderIdentity = (expression: ts.Expression | undefined): boolean => {
+const isReaderIdentity = (expression: Node | undefined): boolean => {
   if (expression === undefined) {
     return false;
   }
   const value = unwrap(expression);
   return (
-    !ts.isNumericLiteral(value) &&
-    !ts.isBigIntLiteral(value) &&
-    ![
-      ts.SyntaxKind.NullKeyword,
-      ts.SyntaxKind.TrueKeyword,
-      ts.SyntaxKind.FalseKeyword,
-    ].includes(value.kind) &&
-    !(ts.isIdentifier(value) && value.text === "undefined") &&
-    (!ts.isStringLiteral(value) || value.text.length > 0)
+    !isNumericLiteral(value) &&
+    !isBigIntLiteral(value) &&
+    !isKeywordLiteral(value) &&
+    !(value.type === "Identifier" && value.name === "undefined") &&
+    (!isStringLiteral(value) || value.value.length > 0)
   );
 };
 
-const isValidScopeObject = (scope: ts.Expression | undefined): boolean => {
+const isValidScopeObject = (scope: Node | undefined): boolean => {
   if (!scope) {
     return false;
   }
   const value = unwrap(scope);
-  if (ts.isConditionalExpression(value)) {
+  if (value.type === "ConditionalExpression") {
     return (
-      isValidScopeObject(value.whenTrue) && isValidScopeObject(value.whenFalse)
+      isValidScopeObject(bare(value.consequent)) &&
+      isValidScopeObject(bare(value.alternate))
     );
   }
-  return ts.isObjectLiteralExpression(value) && isScopeObject(value);
+  return value.type === "ObjectExpression" && isScopeObject(value);
 };
 
 /**
@@ -620,24 +935,22 @@ const isValidScopeObject = (scope: ts.Expression | undefined): boolean => {
  * A literal, non-empty list of distinct contract names; undefined when the
  * list is not one.
  */
-const keptCurrentByNames = (
-  config: ts.Expression,
-): readonly string[] | undefined => {
+const keptCurrentByNames = (config: Node): readonly string[] | undefined => {
   const list = objectProperty(config, "keptCurrentBy");
   if (!list) {
     return undefined;
   }
-  const value = unwrap(list);
+  const elements = arrayElements(unwrap(list));
   if (
-    !ts.isArrayLiteralExpression(value) ||
-    value.elements.length === 0 ||
-    value.elements.some(ts.isSpreadElement)
+    !elements ||
+    elements.length === 0 ||
+    elements.some((element) => element?.type === "SpreadElement")
   ) {
     return undefined;
   }
-  const names = value.elements.map((element) => {
-    const item = unwrap(element);
-    return ts.isStringLiteral(item) ? item.text : undefined;
+  const names = elements.map((element) => {
+    const item = element ? unwrap(element) : undefined;
+    return isStringLiteral(item) ? item.value : undefined;
   });
   const literal = names.filter((name): name is string => name !== undefined);
   return literal.length === names.length &&
@@ -648,17 +961,17 @@ const keptCurrentByNames = (
 
 const isValidHelperConfig = (
   module: ModuleIndex,
-  config: ts.Expression | undefined,
+  config: Node | undefined,
   names: ReadonlySet<string>,
 ): boolean => {
   if (!config) {
     return false;
   }
   const metadata = unwrap(config);
-  if (ts.isConditionalExpression(metadata)) {
+  if (metadata.type === "ConditionalExpression") {
     return (
-      isValidHelperConfig(module, metadata.whenTrue, names) &&
-      isValidHelperConfig(module, metadata.whenFalse, names)
+      isValidHelperConfig(module, bare(metadata.consequent), names) &&
+      isValidHelperConfig(module, bare(metadata.alternate), names)
     );
   }
   const type = objectProperty(config, "type");
@@ -666,8 +979,8 @@ const isValidHelperConfig = (
     const value = unwrap(type);
     return (
       hasExactProperties(config, ["type"]) &&
-      ts.isStringLiteral(value) &&
-      value.text === "independent"
+      isStringLiteral(value) &&
+      value.value === "independent"
     );
   }
   const organizationReads = objectProperty(config, "organizationReads");
@@ -705,16 +1018,16 @@ const isPublicTokenContract = ({ writes }: MutationContract) =>
 
 const parseMutationContract = (
   module: ModuleIndex,
-  property: ts.ObjectLiteralElementLike,
-  writesByKey: ReadonlyMap<string, ts.Expression>,
+  property: Member,
+  writesByKey: ReadonlyMap<string, Node>,
   names: ReadonlySet<string>,
 ): { key: string; contract: MutationContract } | undefined => {
-  if (!ts.isPropertyAssignment(property)) {
+  if (!isPropertyAssignment(property)) {
     return undefined;
   }
-  const key = propertyName(property.name);
-  const value = unwrap(property.initializer);
-  if (!key || !ts.isObjectLiteralExpression(value)) {
+  const key = memberName(property);
+  const value = unwrap(memberValue(property));
+  if (!key || value.type !== "ObjectExpression") {
     return undefined;
   }
   const resourceExpression = objectProperty(value, "resources");
@@ -722,44 +1035,23 @@ const parseMutationContract = (
   if (!resourceExpression || !writesExpression) {
     return undefined;
   }
-  const resourceValue = unwrap(resourceExpression);
-  const writesValue = unwrap(writesExpression);
-  if (
-    !ts.isArrayLiteralExpression(resourceValue) ||
-    !ts.isArrayLiteralExpression(writesValue)
-  ) {
+  const resourceElements = arrayElements(unwrap(resourceExpression));
+  const writeElements = arrayElements(unwrap(writesExpression));
+  if (!resourceElements || !writeElements) {
     return undefined;
   }
   const resources: string[] = [];
-  for (const resource of resourceValue.elements) {
-    const item = unwrap(resource);
-    if (
-      !ts.isPropertyAccessExpression(item) ||
-      !ts.isIdentifier(item.expression) ||
-      !names.has(item.name.text) ||
-      !(
-        importedFrom(
-          module,
-          item.expression,
-          "RESOURCE_TYPE",
-          API_CONTRACT_IMPORT,
-        ) ||
-        importedFrom(
-          module,
-          item.expression,
-          "RESOURCE_TYPE",
-          RESOURCE_REF_IMPORT,
-        )
-      )
-    ) {
+  for (const resource of resourceElements) {
+    const item = resource && unwrap(resource);
+    if (!item || !isResourceTypeMember(module, item, names)) {
       return undefined;
     }
-    resources.push(item.name.text);
+    resources.push(accessName(item));
   }
   const writes: string[] = [];
-  for (const write of writesValue.elements) {
-    const item = unwrap(write);
-    if (!ts.isObjectLiteralExpression(item)) {
+  for (const write of writeElements) {
+    const item = write && unwrap(write);
+    if (item?.type !== "ObjectExpression") {
       return undefined;
     }
     const method = objectProperty(item, "method");
@@ -769,10 +1061,10 @@ const parseMutationContract = (
     }
     const methodValue = unwrap(method);
     const routeValue = unwrap(route);
-    if (!ts.isStringLiteral(methodValue) || !ts.isStringLiteral(routeValue)) {
+    if (!isStringLiteral(methodValue) || !isStringLiteral(routeValue)) {
       return undefined;
     }
-    writes.push(`${methodValue.text.toUpperCase()} ${routeValue.text}`);
+    writes.push(`${methodValue.value.toUpperCase()} ${routeValue.value}`);
   }
   if (!resources.length || !writes.length) {
     return undefined;
@@ -790,17 +1082,16 @@ const parseMutationContract = (
 const declaredObject = (
   module: ModuleIndex | undefined,
   name: string,
-): ts.ObjectLiteralExpression | undefined => {
-  for (const statement of module?.source.statements ?? []) {
-    if (!ts.isVariableStatement(statement)) {
+): ObjectExpression | undefined => {
+  for (const statement of module?.source.body ?? []) {
+    const variables = variableStatement(statement);
+    if (!variables) {
       continue;
     }
-    const binding = statement.declarationList.declarations.find(
-      (item) => ts.isIdentifier(item.name) && item.name.text === name,
-    );
-    const value = binding?.initializer && unwrap(binding.initializer);
+    const binding = declarationNamed(variables.list, name);
+    const value = binding?.init ? unwrap(binding.init) : undefined;
     if (value) {
-      return ts.isObjectLiteralExpression(value) ? value : undefined;
+      return value.type === "ObjectExpression" ? value : undefined;
     }
   }
   return undefined;
@@ -825,15 +1116,15 @@ const mutationContracts = (
   if (!module || !contractsObject || !writesObject) {
     return new Map();
   }
-  const writesByKey = new Map<string, ts.Expression>();
+  const writesByKey = new Map<string, Node>();
   for (const property of writesObject.properties) {
-    const key = ts.isPropertyAssignment(property)
-      ? propertyName(property.name)
+    const key = isPropertyAssignment(property)
+      ? memberName(property)
       : undefined;
-    if (!key || !ts.isPropertyAssignment(property) || writesByKey.has(key)) {
+    if (!key || !isPropertyAssignment(property) || writesByKey.has(key)) {
       return new Map();
     }
-    writesByKey.set(key, property.initializer);
+    writesByKey.set(key, memberValue(property));
   }
   if (writesByKey.size !== contractsObject.properties.length) {
     return new Map();
@@ -850,8 +1141,8 @@ const mutationContracts = (
 };
 
 type MutationContractErrorArgs = {
-  call: ts.CallExpression;
-  mutationFn: ts.Expression;
+  call: CallExpression;
+  mutationFn: Node;
   entry: Pick<
     MutationQueryCensus["mutations"][number],
     "writes" | "unresolved"
@@ -860,26 +1151,26 @@ type MutationContractErrorArgs = {
 };
 
 /** Which closed scope a resourceMutation names; a missing scope is a workspace write. */
-const scopeKind = (scope: ts.Expression | undefined) => {
+const scopeKind = (scope: Node | undefined) => {
   if (scope === undefined) {
     return "workspace";
   }
   const type = objectProperty(scope, "type");
   const scopeType = type && unwrap(type);
-  if (!scopeType || !ts.isStringLiteral(scopeType)) {
+  if (!scopeType || !isStringLiteral(scopeType)) {
     return "invalid";
   }
   if (
     ["workspace", "organization", PUBLIC_TOKEN_SCOPE].includes(
-      scopeType.text,
+      scopeType.value,
     ) &&
     hasExactProperties(scope, ["type"])
   ) {
-    return scopeType.text;
+    return scopeType.value;
   }
-  return scopeType.text === "organization-projection" &&
+  return scopeType.value === "organization-projection" &&
     hasExactProperties(scope, ["type", "userId", "organizationId"])
-    ? scopeType.text
+    ? scopeType.value
     : "invalid";
 };
 
@@ -889,7 +1180,7 @@ const mutationContractError = ({
   entry,
   contracts,
 }: MutationContractErrorArgs): string | undefined => {
-  const options = call.arguments.at(0);
+  const options = argumentsOf(call).at(0);
   if (
     !options ||
     !(
@@ -914,12 +1205,12 @@ const mutationContractError = ({
     return "resourceMutation mutation key must be a string literal.";
   }
   const mutationValue = unwrap(mutation);
-  if (!ts.isStringLiteral(mutationValue)) {
+  if (!isStringLiteral(mutationValue)) {
     return "resourceMutation mutation key must be a string literal.";
   }
-  const contract = contracts.get(mutationValue.text);
+  const contract = contracts.get(mutationValue.value);
   if (!contract) {
-    return `resourceMutation names unknown contract ${mutationValue.text}.`;
+    return `resourceMutation names unknown contract ${mutationValue.value}.`;
   }
   // A public token write reaches only public routes, and a write to a public
   // route carries no member session to scope its invalidation.
@@ -928,11 +1219,8 @@ const mutationContractError = ({
       ? "A public token resourceMutation must name a contract whose writes are all public routes."
       : "A contract whose writes are public routes must use the public token scope.";
   }
-  const normalizedHelperCall = call.getText().replace(/\s+/gu, " ").trim();
-  const normalizedMutationFn = mutationFn
-    .getText()
-    .replace(/\s+/gu, " ")
-    .trim();
+  const normalizedHelperCall = textOf(call).replace(/\s+/gu, " ").trim();
+  const normalizedMutationFn = textOf(mutationFn).replace(/\s+/gu, " ").trim();
   const unresolved = entry.unresolved.filter(
     ({ reason, file, expression }) =>
       !(
@@ -966,26 +1254,25 @@ const mutationContractError = ({
 };
 
 type MutationOptionsShape = {
-  properties: readonly (readonly [string, ts.Expression])[];
+  properties: readonly (readonly [string, Node])[];
 };
 
 type MutationOptionsShapeArgs = {
   module: ModuleIndex;
-  expression: ts.Expression;
-  reference?: ts.Node;
+  expression: Node;
+  reference?: Node;
   seen?: Set<Binding>;
 };
 
-const optionsAliasRoot = (expression: ts.Expression) => {
+const optionsAliasRoot = (expression: Node) => {
   let root = unwrap(expression);
-  while (
-    ts.isPropertyAccessExpression(root) ||
-    ts.isElementAccessExpression(root)
-  ) {
-    root = unwrap(root.expression);
+  while (isPropertyAccess(root) || isElementAccess(root)) {
+    root = unwrap(accessObject(root));
   }
-  return ts.isIdentifier(root) ? root : undefined;
+  return root.type === "Identifier" ? root : undefined;
 };
+
+const OBJECT_MUTATORS = new Set(["assign", "defineProperty", "setPrototypeOf"]);
 
 const hasBindingPropertyMutation = (module: ModuleIndex, binding: Binding) => {
   const aliases = new Set([binding]);
@@ -998,7 +1285,7 @@ const hasBindingPropertyMutation = (module: ModuleIndex, binding: Binding) => {
       }
       const root = optionsAliasRoot(candidate.value);
       const source = root
-        ? localBinding(module, root.text, candidate.scope)
+        ? localBinding(module, root.name, candidate.scope)
         : undefined;
       if (source && aliases.has(source)) {
         aliases.add(candidate);
@@ -1006,69 +1293,64 @@ const hasBindingPropertyMutation = (module: ModuleIndex, binding: Binding) => {
       }
     }
   }
-  const refersToAlias = (expression: ts.Expression, reference: ts.Node) => {
+  const refersToAlias = (expression: Node, reference: Node) => {
     const root = optionsAliasRoot(expression);
     if (!root) {
       return false;
     }
-    const resolved = localBinding(module, root.text, reference);
+    const resolved = localBinding(module, root.name, reference);
     return resolved !== undefined && aliases.has(resolved);
   };
-  let mutated = false;
-  const visit = (node: ts.Node) => {
-    const assignedExpression = ts.isBinaryExpression(node)
-      ? node.left
-      : undefined;
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-      assignedExpression !== undefined &&
-      ((ts.isIdentifier(assignedExpression) &&
-        refersToAlias(assignedExpression, assignedExpression)) ||
-        ((ts.isPropertyAccessExpression(assignedExpression) ||
-          ts.isElementAccessExpression(assignedExpression)) &&
-          refersToAlias(assignedExpression.expression, assignedExpression)))
-    ) {
-      mutated = true;
-      return;
+  const assignsAlias = (node: Node) => {
+    const assigned = assignedTarget(node);
+    if (assigned === undefined) {
+      return false;
     }
-    if (
-      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-      [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(
-        node.operator,
-      ) &&
-      refersToAlias(node.operand, node)
-    ) {
-      mutated = true;
-      return;
+    if (assigned.type === "Identifier") {
+      return refersToAlias(assigned, assigned);
     }
-    if (
-      ts.isDeleteExpression(node) &&
-      (ts.isPropertyAccessExpression(node.expression) ||
-        ts.isElementAccessExpression(node.expression)) &&
-      refersToAlias(node.expression.expression, node.expression)
-    ) {
-      mutated = true;
-      return;
+    return (
+      (isPropertyAccess(assigned) || isElementAccess(assigned)) &&
+      refersToAlias(accessObject(assigned), assigned)
+    );
+  };
+  const deletesAliasMember = (node: Node) => {
+    if (node.type !== "UnaryExpression" || node.operator !== "delete") {
+      return false;
     }
-    const firstArgument = ts.isCallExpression(node)
-      ? node.arguments.at(0)
-      : undefined;
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.expression.getText() === "Object" &&
-      ["assign", "defineProperty", "setPrototypeOf"].includes(
-        node.expression.name.text,
-      ) &&
+    const target = bare(node.argument);
+    return (
+      (isPropertyAccess(target) || isElementAccess(target)) &&
+      refersToAlias(accessObject(target), target)
+    );
+  };
+  const mutatesThroughObject = (node: Node) => {
+    if (node.type !== "CallExpression") {
+      return false;
+    }
+    const callee = calleeOf(node);
+    const firstArgument = argumentsOf(node).at(0);
+    return (
+      isPropertyAccess(callee) &&
+      textOf(accessObject(callee)) === "Object" &&
+      OBJECT_MUTATORS.has(accessName(callee)) &&
       firstArgument !== undefined &&
       refersToAlias(firstArgument, node)
+    );
+  };
+  let mutated = false;
+  const visit = (node: Node) => {
+    const operand = updatedExpression(node);
+    if (
+      assignsAlias(node) ||
+      (operand !== undefined && refersToAlias(operand, node)) ||
+      deletesAliasMember(node) ||
+      mutatesThroughObject(node)
     ) {
       mutated = true;
       return;
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(module.source);
   return mutated;
@@ -1076,8 +1358,8 @@ const hasBindingPropertyMutation = (module: ModuleIndex, binding: Binding) => {
 
 type UnchangedOptionsBindingArgs = {
   module: ModuleIndex;
-  identifier: ts.Identifier;
-  reference: ts.Node;
+  identifier: Extract<Node, { type: "Identifier" }>;
+  reference: Node;
 };
 
 const unchangedOptionsBinding = ({
@@ -1085,7 +1367,7 @@ const unchangedOptionsBinding = ({
   identifier,
   reference,
 }: UnchangedOptionsBindingArgs) => {
-  const binding = localBinding(module, identifier.text, reference);
+  const binding = localBinding(module, identifier.name, reference);
   if (
     !binding?.value ||
     binding.mutable ||
@@ -1099,28 +1381,30 @@ const unchangedOptionsBinding = ({
 type TaggedSpreadStatus = "unresolved" | "untagged" | "tagged" | "invalid";
 type TaggedSpreadValidationArgs = {
   module: ModuleIndex;
-  expression: ts.Expression;
-  reference: ts.Node;
+  expression: Node;
+  reference: Node;
   allowedOverrides: ReadonlySet<string>;
-  isTaggedSpread: (expression: ts.Expression, reference: ts.Node) => boolean;
+  isTaggedSpread: (expression: Node, reference: Node) => boolean;
   seen?: Set<Binding>;
 };
 
 /** Prove every override key without granting credit for an untagged source. */
-const isReaderOverrideSpread = (expression: ts.Expression): boolean => {
+const isReaderOverrideSpread = (expression: Node): boolean => {
   const value = unwrap(expression);
-  if (ts.isConditionalExpression(value)) {
-    return [value.whenTrue, value.whenFalse].every(isReaderOverrideSpread);
+  if (value.type === "ConditionalExpression") {
+    return [bare(value.consequent), bare(value.alternate)].every(
+      isReaderOverrideSpread,
+    );
   }
   return (
-    ts.isObjectLiteralExpression(value) &&
+    value.type === "ObjectExpression" &&
     value.properties.every((property) => {
-      if (ts.isSpreadAssignment(property)) {
-        return isReaderOverrideSpread(property.expression);
+      if (isSpreadMember(property)) {
+        return isReaderOverrideSpread(spreadArgument(property));
       }
       return (
-        !ts.isComputedPropertyName(property.name) &&
-        READER_SPREAD_OVERRIDES.has(propertyName(property.name) ?? "")
+        !isComputedMember(property) &&
+        READER_SPREAD_OVERRIDES.has(memberName(property) ?? "")
       );
     })
   );
@@ -1135,7 +1419,7 @@ const validateTaggedSpreadOverrides = ({
   seen = new Set<Binding>(),
 }: TaggedSpreadValidationArgs): TaggedSpreadStatus => {
   const value = unwrap(expression);
-  if (ts.isIdentifier(value)) {
+  if (value.type === "Identifier") {
     const resolved = unchangedOptionsBinding({
       module,
       identifier: value,
@@ -1153,16 +1437,17 @@ const validateTaggedSpreadOverrides = ({
       seen: new Set(seen).add(resolved.binding),
     });
   }
-  if (!ts.isObjectLiteralExpression(value)) {
+  if (value.type !== "ObjectExpression") {
     return "unresolved";
   }
   let tagged = false;
   for (const property of value.properties) {
-    if (ts.isSpreadAssignment(property)) {
+    if (isSpreadMember(property)) {
+      const spread = spreadArgument(property);
       if (tagged) {
         if (
           allowedOverrides === READER_SPREAD_OVERRIDES &&
-          isReaderOverrideSpread(property.expression)
+          isReaderOverrideSpread(spread)
         ) {
           continue;
         }
@@ -1170,7 +1455,7 @@ const validateTaggedSpreadOverrides = ({
       }
       const nested = validateTaggedSpreadOverrides({
         module,
-        expression: property.expression,
+        expression: spread,
         reference: property,
         allowedOverrides,
         isTaggedSpread,
@@ -1179,14 +1464,13 @@ const validateTaggedSpreadOverrides = ({
       if (nested === "invalid") {
         return "invalid";
       }
-      tagged =
-        nested === "tagged" || isTaggedSpread(property.expression, property);
+      tagged = nested === "tagged" || isTaggedSpread(spread, property);
       continue;
     }
     if (
       tagged &&
-      (ts.isComputedPropertyName(property.name) ||
-        !allowedOverrides.has(propertyName(property.name) ?? ""))
+      (isComputedMember(property) ||
+        !allowedOverrides.has(memberName(property) ?? ""))
     ) {
       return "invalid";
     }
@@ -1201,7 +1485,7 @@ const mutationOptionsShape = ({
   seen = new Set<Binding>(),
 }: MutationOptionsShapeArgs): MutationOptionsShape | undefined => {
   const value = unwrap(expression);
-  if (ts.isIdentifier(value)) {
+  if (value.type === "Identifier") {
     const resolved = unchangedOptionsBinding({
       module,
       identifier: value,
@@ -1219,15 +1503,15 @@ const mutationOptionsShape = ({
       seen: next,
     });
   }
-  if (!ts.isObjectLiteralExpression(value)) {
+  if (value.type !== "ObjectExpression") {
     return undefined;
   }
-  const properties: (readonly [string, ts.Expression])[] = [];
+  const properties: (readonly [string, Node])[] = [];
   for (const property of value.properties) {
-    if (ts.isSpreadAssignment(property)) {
+    if (isSpreadMember(property)) {
       const spread = mutationOptionsShape({
         module,
-        expression: property.expression,
+        expression: spreadArgument(property),
         reference: property,
         seen: new Set(seen),
       });
@@ -1237,16 +1521,12 @@ const mutationOptionsShape = ({
       properties.push(...spread.properties);
       continue;
     }
-    if (ts.isPropertyAssignment(property)) {
-      const key = propertyName(property.name);
+    if (isPropertyAssignment(property) || isShorthandMember(property)) {
+      const key = memberName(property);
       if (!key) {
         return undefined;
       }
-      properties.push([key, property.initializer]);
-      continue;
-    }
-    if (ts.isShorthandPropertyAssignment(property)) {
-      properties.push([property.name.text, property.name]);
+      properties.push([key, memberValue(property)]);
       continue;
     }
     return undefined;
@@ -1254,48 +1534,45 @@ const mutationOptionsShape = ({
   return { properties };
 };
 
-const isBoundMutationArgument = (value: ts.Expression): boolean => {
+const isBoundMutationArgument = (value: Node): boolean => {
   const node = unwrap(value);
-  if (ts.isIdentifier(node) || ts.isLiteralExpression(node)) {
+  if (node.type === "Identifier" || isLiteralExpression(node)) {
     return true;
   }
-  if (ts.isPropertyAccessExpression(node)) {
-    return isBoundMutationArgument(node.expression);
+  if (isPropertyAccess(node)) {
+    return isBoundMutationArgument(accessObject(node));
   }
   return (
-    ts.isObjectLiteralExpression(node) &&
-    node.properties.every((property) =>
-      ts.isShorthandPropertyAssignment(property)
-        ? property.objectAssignmentInitializer === undefined
-        : ts.isPropertyAssignment(property) &&
-          !ts.isComputedPropertyName(property.name) &&
-          isBoundMutationArgument(property.initializer),
+    node.type === "ObjectExpression" &&
+    node.properties.every(
+      (property) =>
+        isShorthandMember(property) ||
+        (isPropertyAssignment(property) &&
+          !property.computed &&
+          isBoundMutationArgument(memberValue(property))),
     )
   );
 };
 
 /** A scope adapter must return the owned promise, with no other executed work. */
-const boundMutationCall = (
-  expression: ts.Expression,
-): ts.CallExpression | undefined => {
+const boundMutationCall = (expression: Node): CallExpression | undefined => {
   if (
-    !(ts.isArrowFunction(expression) || ts.isFunctionExpression(expression)) ||
-    (ts.isFunctionExpression(expression) &&
-      expression.asteriskToken !== undefined) ||
-    expression.parameters.some(
+    !isFunctionValue(expression) ||
+    expression.generator ||
+    expression.params.some(
       (parameter) =>
-        !ts.isIdentifier(parameter.name) || parameter.initializer !== undefined,
+        parameterName(parameter) === undefined ||
+        hasParameterInitializer(parameter),
     )
   ) {
     return undefined;
   }
-  const body = expression.body;
-  let returned: ts.Expression | undefined;
-  if (ts.isBlock(body)) {
-    const statement =
-      body.statements.length === 1 ? body.statements[0] : undefined;
-    if (statement && ts.isReturnStatement(statement)) {
-      returned = statement.expression;
+  const body = functionBody(expression);
+  let returned: Node | undefined;
+  if (body?.type === "BlockStatement") {
+    const statement = body.body.length === 1 ? body.body[0] : undefined;
+    if (statement?.type === "ReturnStatement") {
+      returned = statement.argument ? bare(statement.argument) : undefined;
     }
   } else {
     returned = body;
@@ -1304,79 +1581,80 @@ const boundMutationCall = (
     return undefined;
   }
   const value = unwrap(returned);
-  const call = ts.isAwaitExpression(value) ? unwrap(value.expression) : value;
-  return ts.isCallExpression(call) &&
-    call.arguments.every(isBoundMutationArgument)
+  const call =
+    value.type === "AwaitExpression" ? unwrap(value.argument) : value;
+  return call.type === "CallExpression" &&
+    argumentsOf(call).every(isBoundMutationArgument)
     ? call
     : undefined;
 };
 
-const isPureMutationFactoryValue = (expression: ts.Expression): boolean => {
+const isPureMutationFactoryValue = (expression: Node): boolean => {
   const value = unwrap(expression);
   if (
-    ts.isIdentifier(value) ||
-    ts.isLiteralExpression(value) ||
-    [
-      ts.SyntaxKind.NullKeyword,
-      ts.SyntaxKind.TrueKeyword,
-      ts.SyntaxKind.FalseKeyword,
-    ].includes(value.kind)
+    value.type === "Identifier" ||
+    isLiteralExpression(value) ||
+    isKeywordLiteral(value)
   ) {
     return true;
   }
-  if (ts.isPropertyAccessExpression(value)) {
-    return isPureMutationFactoryValue(value.expression);
+  if (isPropertyAccess(value)) {
+    return isPureMutationFactoryValue(accessObject(value));
   }
   if (
-    ts.isBinaryExpression(value) &&
-    [
-      ts.SyntaxKind.QuestionQuestionToken,
-      ts.SyntaxKind.EqualsEqualsEqualsToken,
-      ts.SyntaxKind.ExclamationEqualsEqualsToken,
-    ].includes(value.operatorToken.kind)
+    (value.type === "LogicalExpression" && value.operator === "??") ||
+    (value.type === "BinaryExpression" &&
+      (value.operator === "===" || value.operator === "!=="))
   ) {
     return (
-      isPureMutationFactoryValue(value.left) &&
-      isPureMutationFactoryValue(value.right)
+      isPureMutationFactoryValue(bare(value.left)) &&
+      isPureMutationFactoryValue(bare(value.right))
     );
   }
-  if (ts.isConditionalExpression(value)) {
+  if (value.type === "ConditionalExpression") {
     return (
-      isPureMutationFactoryValue(value.condition) &&
-      isPureMutationFactoryValue(value.whenTrue) &&
-      isPureMutationFactoryValue(value.whenFalse)
+      isPureMutationFactoryValue(bare(value.test)) &&
+      isPureMutationFactoryValue(bare(value.consequent)) &&
+      isPureMutationFactoryValue(bare(value.alternate))
     );
   }
   return (
-    ts.isObjectLiteralExpression(value) &&
-    value.properties.every((property) =>
-      ts.isShorthandPropertyAssignment(property)
-        ? property.objectAssignmentInitializer === undefined
-        : ts.isPropertyAssignment(property) &&
-          !ts.isComputedPropertyName(property.name) &&
-          (ts.isArrowFunction(unwrap(property.initializer)) ||
-            isPureMutationFactoryValue(property.initializer)),
+    value.type === "ObjectExpression" &&
+    value.properties.every(
+      (property) =>
+        isShorthandMember(property) ||
+        (isPropertyAssignment(property) &&
+          !property.computed &&
+          (unwrap(memberValue(property)).type === "ArrowFunctionExpression" ||
+            isPureMutationFactoryValue(memberValue(property)))),
     )
   );
 };
+
+/** A destructuring default or a rest element anywhere in a parameter. */
+const hasParameterDefault = (node: Node): boolean =>
+  node.type === "AssignmentPattern" ||
+  node.type === "RestElement" ||
+  (node.type === "TSParameterProperty" &&
+    node.parameter.type === "AssignmentPattern") ||
+  childrenOf(node).some(hasParameterDefault);
 
 /** Imported factories qualify only when evaluating them directly returns the
  * canonical owner, without eager work or an opaque returned function. */
 const resolvedMutationHelper = (
   module: ModuleIndex,
-  expression: ts.Expression,
+  expression: Node,
   modules: ReadonlyMap<string, ModuleIndex>,
-): ts.CallExpression | undefined => {
+): CallExpression | undefined => {
   const resolved = resolveLocal(module, expression, expression);
   if (!resolved) {
     return undefined;
   }
-  if (!ts.isCallExpression(resolved)) {
+  if (resolved.type !== "CallExpression") {
     const invocation = boundMutationCall(resolved);
     const owner =
-      invocation && resolveLocal(module, invocation.expression, invocation);
-    return owner &&
-      ts.isCallExpression(owner) &&
+      invocation && resolveLocal(module, calleeOf(invocation), invocation);
+    return owner?.type === "CallExpression" &&
       canonicalCall(module, owner, MUTATION_HELPER)
       ? owner
       : undefined;
@@ -1384,54 +1662,40 @@ const resolvedMutationHelper = (
   if (canonicalCall(module, resolved, MUTATION_HELPER)) {
     return resolved;
   }
-  if (!resolved.arguments.every(isPureMutationFactoryValue)) {
+  if (!argumentsOf(resolved).every(isPureMutationFactoryValue)) {
     return undefined;
   }
   const target = factoryFunction({
     module,
-    expression: resolved.expression,
+    expression: calleeOf(resolved),
     reference: resolved,
     modules,
     seen: new Set(),
   });
-  if (
-    !target ||
-    target.functionLike.asteriskToken ||
-    target.functionLike.modifiers?.some(
-      (modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword,
-    )
-  ) {
+  if (!target || target.functionLike.generator || target.functionLike.async) {
     return undefined;
   }
-  const hasParameterDefault = (node: ts.Node): boolean =>
-    ((ts.isParameter(node) || ts.isBindingElement(node)) &&
-      (node.initializer !== undefined || node.dotDotDotToken !== undefined)) ||
-    ts.forEachChild(node, hasParameterDefault) === true;
-  if (target.functionLike.parameters.some(hasParameterDefault)) {
+  if (target.functionLike.params.some(hasParameterDefault)) {
     return undefined;
   }
-  const body = target.functionLike.body;
+  const body = functionBody(target.functionLike);
   const statement =
-    body && ts.isBlock(body) && body.statements.length === 1
-      ? body.statements[0]
+    body?.type === "BlockStatement" && body.body.length === 1
+      ? body.body[0]
       : undefined;
-  const returned = body && ts.isBlock(body) ? undefined : body;
+  const returned = body?.type === "BlockStatement" ? undefined : body;
   const returnExpression =
-    statement && ts.isReturnStatement(statement)
-      ? statement.expression
+    statement?.type === "ReturnStatement"
+      ? (statement.argument ?? undefined)
       : returned;
-  const owner =
-    returnExpression && ts.isExpression(returnExpression)
-      ? unwrap(returnExpression)
-      : undefined;
+  const owner = returnExpression ? unwrap(returnExpression) : undefined;
   if (
-    !owner ||
-    !ts.isCallExpression(owner) ||
+    owner?.type !== "CallExpression" ||
     !canonicalCall(target.module, owner, MUTATION_HELPER)
   ) {
     return undefined;
   }
-  const options = owner.arguments.at(0);
+  const options = argumentsOf(owner).at(0);
   return options && isPureMutationFactoryValue(options) ? owner : undefined;
 };
 
@@ -1442,8 +1706,8 @@ const isTaggedMutationSpread = ({
   modules,
 }: {
   module: ModuleIndex;
-  expression: ts.Expression;
-  reference: ts.Node;
+  expression: Node;
+  reference: Node;
   modules: ReadonlyMap<string, ModuleIndex>;
 }) => {
   const shape = mutationOptionsShape({ module, expression, reference });
@@ -1464,7 +1728,7 @@ type MutationExecutionResult =
 type MutationExecutionArgs = {
   module: ModuleIndex;
   modules: ReadonlyMap<string, ModuleIndex>;
-  call: ts.CallExpression;
+  call: CallExpression;
   entry: MutationQueryCensus["mutations"][number];
   contracts: ReadonlyMap<string, MutationContract>;
 };
@@ -1487,7 +1751,7 @@ const nestedResourceMutationError = ({
   for (const boundary of entry.resourceMutations ?? []) {
     const module = modules.get(boundary.file);
     const call = module && findCall(module, boundary);
-    const options = call?.arguments.at(0);
+    const options = call ? argumentsOf(call).at(0) : undefined;
     const mutationFn = options && objectProperty(options, "mutationFn");
     if (
       !module ||
@@ -1512,17 +1776,17 @@ const nestedResourceMutationError = ({
 
 const hasNestedMutationHelper = (
   module: ModuleIndex,
-  call: ts.CallExpression,
+  call: CallExpression,
 ): boolean => {
-  const nestedHelpers = new Set<ts.CallExpression>();
-  const visit = (node: ts.Node) => {
+  const nestedHelpers = new Set<CallExpression>();
+  const visit = (node: Node) => {
     if (
-      ts.isCallExpression(node) &&
+      node.type === "CallExpression" &&
       canonicalCall(module, node, MUTATION_HELPER)
     ) {
       nestedHelpers.add(node);
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(call);
   return nestedHelpers.size > 0;
@@ -1533,7 +1797,7 @@ const validateResourceMutationOptOut = ({
   entry,
   contracts,
 }: {
-  resource: ts.Expression;
+  resource: Node;
   entry: MutationQueryCensus["mutations"][number];
   contracts: ReadonlyMap<string, MutationContract>;
 }): MutationExecutionResult => {
@@ -1544,11 +1808,11 @@ const validateResourceMutationOptOut = ({
   if (
     !hasExactProperties(resource, ["type", "reason"]) ||
     !typeValue ||
-    !ts.isStringLiteral(typeValue) ||
-    typeValue.text !== "none" ||
+    !isStringLiteral(typeValue) ||
+    typeValue.value !== "none" ||
     !reasonValue ||
-    !ts.isStringLiteral(reasonValue) ||
-    !/\S/u.test(reasonValue.text)
+    !isStringLiteral(reasonValue) ||
+    !/\S/u.test(reasonValue.value)
   ) {
     return {
       status: "invalid",
@@ -1585,7 +1849,7 @@ const validateResourceMutationContract = ({
   entry,
   contracts,
 }: {
-  resource: ts.Expression;
+  resource: Node;
   entry: MutationQueryCensus["mutations"][number];
   contracts: ReadonlyMap<string, MutationContract>;
 }): MutationExecutionResult => {
@@ -1610,17 +1874,17 @@ const validateResourceMutationContract = ({
   const publicToken = scope === PUBLIC_TOKEN_SCOPE;
   const mutation = objectProperty(resource, "mutation");
   const mutationValue = mutation && unwrap(mutation);
-  if (!mutationValue || !ts.isStringLiteral(mutationValue)) {
+  if (!mutationValue || !isStringLiteral(mutationValue)) {
     return {
       status: "invalid",
       reason: "useResourceMutation mutation key must be a string literal.",
     };
   }
-  const contract = contracts.get(mutationValue.text);
+  const contract = contracts.get(mutationValue.value);
   if (!contract) {
     return {
       status: "invalid",
-      reason: `useResourceMutation names unknown contract ${mutationValue.text}.`,
+      reason: `useResourceMutation names unknown contract ${mutationValue.value}.`,
     };
   }
   if (publicToken !== isPublicTokenContract(contract)) {
@@ -1664,7 +1928,7 @@ const validateResourceMutationHook = ({
   entry,
   contracts,
 }: Omit<MutationExecutionArgs, "modules">): MutationExecutionResult => {
-  const options = call.arguments.at(0);
+  const options = argumentsOf(call).at(0);
   const spreadValidation = options
     ? validateTaggedSpreadOverrides({
         module,
@@ -1736,7 +2000,7 @@ const inspectMutationExecution = ({
       contracts,
     });
   }
-  const options = call.arguments.at(0);
+  const options = argumentsOf(call).at(0);
   const spreadValidation = options
     ? validateTaggedSpreadOverrides({
         module,
@@ -1765,21 +2029,21 @@ const inspectMutationExecution = ({
   const orderedMutationFunctions =
     shape?.properties.filter(([key]) => key === "mutationFn") ?? [];
   const finalMutationFunction = orderedMutationFunctions.at(-1)?.[1];
-  const helperCalls = new Set<ts.CallExpression>();
+  const helperCalls = new Set<CallExpression>();
   for (const [, expression] of orderedMutationFunctions) {
     const helper = resolvedMutationHelper(module, expression, modules);
     if (helper) {
       helperCalls.add(helper);
     }
   }
-  const visit = (node: ts.Node) => {
+  const visit = (node: Node) => {
     if (
-      ts.isCallExpression(node) &&
+      node.type === "CallExpression" &&
       canonicalCall(module, node, MUTATION_HELPER)
     ) {
       helperCalls.add(node);
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(call);
   const selectedHelper = finalMutationFunction
@@ -1841,15 +2105,13 @@ const inspectMutationExecution = ({
 const findCall = (
   module: ModuleIndex,
   location: { line: number; column: number; callee: string },
-): ts.CallExpression | undefined => {
-  if (
-    location.line < 1 ||
-    location.line >
-      module.source.getLineAndCharacterOfPosition(module.source.end).line + 1
-  ) {
+): CallExpression | undefined => {
+  const starts = lineStarts(module.text);
+  if (location.line < 1 || location.line > starts.length) {
     return undefined;
   }
-  const lineText = module.source.text.split(/\r?\n/u)[location.line - 1];
+  // The column bound splits on LF and CRLF only, as the compiler-based check did.
+  const lineText = module.text.split(/\r?\n/u)[location.line - 1];
   if (
     lineText === undefined ||
     location.column < 1 ||
@@ -1857,46 +2119,63 @@ const findCall = (
   ) {
     return undefined;
   }
-  const start = module.source.getPositionOfLineAndCharacter(
-    location.line - 1,
-    location.column - 1,
-  );
-  let result: ts.CallExpression | undefined;
-  const visit = (node: ts.Node) => {
+  const lineStart = starts[location.line - 1] ?? 0;
+  const start = lineStart + location.column - 1;
+  const nextLineStart = starts[location.line];
+  if (
+    nextLineStart === undefined
+      ? start > module.text.length
+      : start >= nextLineStart
+  ) {
+    // The compiler asserts a position within its line.
+    return panic("Debug Failure. False expression.");
+  }
+  let result: CallExpression | undefined;
+  const visit = (node: Node) => {
     if (
-      ts.isCallExpression(node) &&
-      node.getStart(module.source) === start &&
-      node.expression.getText(module.source).replace(/\s+/gu, " ").trim() ===
-        location.callee
+      node.type === "CallExpression" &&
+      node.start === start &&
+      textOf(calleeOf(node)).replace(/\s+/gu, " ").trim() === location.callee
     ) {
       result = node;
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(module.source);
   return result;
 };
 
-const enclosingFunctionName = (node: ts.Node): string | undefined => {
+const enclosingFunctionName = (node: Node): string | undefined => {
   for (
-    let current = node.parent;
-    !ts.isSourceFile(current);
-    current = current.parent
+    let current = parentOf(node);
+    current !== undefined && current.type !== "Program";
+    current = parentOf(current)
   ) {
     if (
-      (ts.isFunctionDeclaration(current) ||
-        ts.isFunctionExpression(current) ||
-        ts.isArrowFunction(current)) &&
-      current.name &&
-      ts.isIdentifier(current.name)
+      (current.type === "FunctionDeclaration" ||
+        current.type === "TSDeclareFunction" ||
+        current.type === "FunctionExpression") &&
+      current.id
     ) {
-      return current.name.text;
+      return current.id.name;
     }
-    if (ts.isVariableDeclaration(current) && ts.isIdentifier(current.name)) {
-      return current.name.text;
+    if (
+      current.type === "VariableDeclarator" &&
+      current.id.type === "Identifier"
+    ) {
+      return current.id.name;
     }
-    if (ts.isPropertyAssignment(current) && current.initializer === node) {
-      return propertyName(current.name);
+    const owner = rawParent(current);
+    const member =
+      owner?.type === "ObjectExpression"
+        ? owner.properties.find((item) => item === current)
+        : undefined;
+    if (
+      member &&
+      isPropertyAssignment(member) &&
+      memberValue(member) === node
+    ) {
+      return memberName(member);
     }
   }
   return undefined;
@@ -1904,34 +2183,34 @@ const enclosingFunctionName = (node: ts.Node): string | undefined => {
 
 const wrappedReaderCall = (
   module: ModuleIndex,
-  reader: ts.CallExpression,
+  reader: CallExpression,
   names: ReadonlySet<string>,
 ): boolean => {
   for (
-    let current = reader.parent;
-    !ts.isSourceFile(current);
-    current = current.parent
+    let current = parentOf(reader);
+    current !== undefined && current.type !== "Program";
+    current = parentOf(current)
   ) {
-    if (!ts.isCallExpression(current)) {
+    if (current.type !== "CallExpression") {
       continue;
     }
-    const first = current.arguments.at(0);
+    const first = argumentsOf(current).at(0);
     if (!first || !isWithin(reader, first)) {
       continue;
     }
     if (!canonicalCall(module, current, READER_HELPER)) {
       continue;
     }
-    return isValidHelperConfig(module, current.arguments.at(1), names);
+    return isValidHelperConfig(module, argumentsOf(current).at(1), names);
   }
   return false;
 };
 
-const isWithin = (node: ts.Node, ancestor: ts.Node): boolean => {
+const isWithin = (node: Node, ancestor: Node): boolean => {
   for (
-    let current: ts.Node = node;
-    !ts.isSourceFile(current);
-    current = current.parent
+    let current: Node | undefined = node;
+    current !== undefined && current.type !== "Program";
+    current = parentOf(current)
   ) {
     if (current === ancestor) {
       return true;
@@ -1966,85 +2245,71 @@ const importedModule = (
     .find((candidate) => candidate !== undefined);
 };
 
+/** The declaration a top-level `export` statement carries. */
+const exportedDeclaration = (statement: Node): Node | undefined =>
+  (statement.type === "ExportNamedDeclaration" ||
+    statement.type === "ExportDefaultDeclaration") &&
+  statement.declaration
+    ? statement.declaration
+    : undefined;
+
 const exportedFunction = (
   module: ModuleIndex,
   name: string,
   seen = new Set<string>(),
-): ts.FunctionLikeDeclaration | undefined => {
+): FunctionNode | undefined => {
   if (seen.has(name)) {
     return undefined;
   }
   seen.add(name);
-  for (const statement of module.source.statements) {
-    if (
-      !ts.canHaveModifiers(statement) ||
-      !ts
-        .getModifiers(statement)
-        ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
-    ) {
+  for (const statement of module.source.body) {
+    const declaration = exportedDeclaration(statement);
+    if (!declaration) {
       continue;
     }
-    if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) {
+    if (
+      (declaration.type === "FunctionDeclaration" ||
+        declaration.type === "TSDeclareFunction") &&
+      declaration.id?.name === name
+    ) {
       return hasIdentifierAssignment(module.source, name)
         ? undefined
-        : statement;
+        : declaration;
     }
-    if (!ts.isVariableStatement(statement)) {
+    if (declaration.type !== "VariableDeclaration") {
       continue;
     }
-    const declaration = statement.declarationList.declarations.find(
-      (item) => ts.isIdentifier(item.name) && item.name.text === name,
-    );
-    if (!declaration?.initializer) {
+    const variable = declarationNamed(declaration, name);
+    if (!variable?.init) {
       continue;
     }
-    if (
-      statement.declarationList.getFirstToken()?.kind !==
-      ts.SyntaxKind.ConstKeyword
-    ) {
+    if (declaration.kind !== "const") {
       return undefined;
     }
-    const initializer = unwrap(declaration.initializer);
-    if (
-      ts.isArrowFunction(initializer) ||
-      ts.isFunctionExpression(initializer)
-    ) {
+    const initializer = unwrap(variable.init);
+    if (isFunctionValue(initializer)) {
       return initializer;
     }
-    if (ts.isIdentifier(initializer)) {
-      return exportedFunction(module, initializer.text, seen);
+    if (initializer.type === "Identifier") {
+      return exportedFunction(module, initializer.name, seen);
     }
   }
   return undefined;
 };
 
-const hasIdentifierAssignment = (
-  source: ts.SourceFile,
-  name: string,
-): boolean => {
+const hasIdentifierAssignment = (source: Program, name: string): boolean => {
   let reassigned = false;
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      node.operatorToken.kind <= ts.SyntaxKind.LastAssignment &&
-      ts.isIdentifier(node.left) &&
-      node.left.text === name
-    ) {
+  const visit = (node: Node) => {
+    const assigned = assignedTarget(node);
+    if (assigned?.type === "Identifier" && assigned.name === name) {
       reassigned = true;
     }
-    if (
-      (ts.isPrefixUnaryExpression(node) || ts.isPostfixUnaryExpression(node)) &&
-      [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(
-        node.operator,
-      ) &&
-      ts.isIdentifier(node.operand) &&
-      node.operand.text === name
-    ) {
+    const operand = updatedOperand(node);
+    if (operand?.type === "Identifier" && operand.name === name) {
       reassigned = true;
     }
     if (!reassigned) {
-      ts.forEachChild(node, visit);
+      forEachChild(node, visit);
     }
   };
   visit(source);
@@ -2058,21 +2323,20 @@ const factoryFunction = ({
   modules,
   seen,
 }: FactoryFunctionArgs):
-  | { module: ModuleIndex; functionLike: ts.FunctionLikeDeclaration }
-  | undefined => {
+  { module: ModuleIndex; functionLike: FunctionNode } | undefined => {
   const callee = unwrap(expression);
-  if (!ts.isIdentifier(callee)) {
+  if (callee.type !== "Identifier") {
     return undefined;
   }
-  const binding = localBinding(module, callee.text, reference);
+  const binding = localBinding(module, callee.name, reference);
   if (binding) {
     if (binding.functionLike) {
-      if (binding.mutable && !ts.isFunctionDeclaration(binding.functionLike)) {
+      if (binding.mutable && !isFunctionDeclaration(binding.functionLike)) {
         return undefined;
       }
       if (
-        ts.isFunctionDeclaration(binding.functionLike) &&
-        hasIdentifierAssignment(module.source, callee.text)
+        isFunctionDeclaration(binding.functionLike) &&
+        hasIdentifierAssignment(module.source, callee.name)
       ) {
         return undefined;
       }
@@ -2085,14 +2349,11 @@ const factoryFunction = ({
       return undefined;
     }
     const initializer = unwrap(binding.value);
-    if (
-      ts.isArrowFunction(initializer) ||
-      ts.isFunctionExpression(initializer)
-    ) {
+    if (isFunctionValue(initializer)) {
       return { module, functionLike: initializer };
     }
-    if (ts.isIdentifier(initializer)) {
-      const key = `${module.file}:${initializer.text}:${binding.scope.pos}`;
+    if (initializer.type === "Identifier") {
+      const key = `${module.file}:${initializer.name}:${String(tsPos(module, binding.scope))}`;
       if (seen.has(key)) {
         return undefined;
       }
@@ -2107,7 +2368,7 @@ const factoryFunction = ({
     }
     return undefined;
   }
-  const imported = module.imports.get(callee.text);
+  const imported = module.imports.get(callee.name);
   if (
     !imported ||
     imported.imported === "*" ||
@@ -2120,11 +2381,15 @@ const factoryFunction = ({
   return target && functionLike ? { module: target, functionLike } : undefined;
 };
 
+/** A function's identity across modules, as the compiler's offsets give it. */
+const functionKey = (module: ModuleIndex, functionLike: FunctionNode) =>
+  `${module.file}:${String(tsPos(module, functionLike))}:${String(functionLike.end)}`;
+
 type TaggedFactoryArgs = Omit<
   FactoryFunctionArgs,
   "expression" | "reference"
 > & {
-  functionLike: ts.FunctionLikeDeclaration;
+  functionLike: FunctionNode;
   names: ReadonlySet<string>;
 };
 const functionReturnsTaggedReader = ({
@@ -2134,56 +2399,58 @@ const functionReturnsTaggedReader = ({
   modules,
   seen,
 }: TaggedFactoryArgs): boolean => {
-  if (!functionLike.body) {
+  const body = functionBody(functionLike);
+  if (!body) {
     return false;
   }
-  if (!ts.isBlock(functionLike.body)) {
+  if (body.type !== "BlockStatement") {
     return isTaggedReaderValue({
       module,
-      expression: functionLike.body,
-      reference: functionLike.body,
+      expression: body,
+      reference: body,
       names,
       modules,
       seen,
     });
   }
-  const returns: ts.ReturnStatement[] = [];
-  const collect = (node: ts.Node) => {
-    if (ts.isFunctionLike(node) && node !== functionLike) {
+  const returns: Extract<Node, { type: "ReturnStatement" }>[] = [];
+  const collect = (node: Node) => {
+    if (isFunctionLike(node) && node !== functionLike) {
       return;
     }
-    if (ts.isReturnStatement(node)) {
+    if (node.type === "ReturnStatement") {
       returns.push(node);
       return;
     }
-    ts.forEachChild(node, collect);
+    forEachChild(node, collect);
   };
-  collect(functionLike.body);
-  const lastStatement = functionLike.body.statements.at(-1);
+  collect(body);
+  const lastStatement = body.body.at(-1);
   return (
     returns.length > 0 &&
-    lastStatement !== undefined &&
-    ts.isReturnStatement(lastStatement) &&
-    returns.every(
-      (item) =>
-        item.expression !== undefined &&
-        isTaggedReaderValue({
-          module,
-          expression: item.expression,
-          reference: item.expression,
-          names,
-          modules,
-          seen: new Set(seen),
-        }),
-    )
+    lastStatement?.type === "ReturnStatement" &&
+    returns.every((item) => {
+      if (!item.argument) {
+        return false;
+      }
+      const returned = bare(item.argument);
+      return isTaggedReaderValue({
+        module,
+        expression: returned,
+        reference: returned,
+        names,
+        modules,
+        seen: new Set(seen),
+      });
+    })
   );
 };
 
 type ForwardedReaderOptionsArgs = {
   module: ModuleIndex;
-  expression: ts.Expression;
-  reference: ts.Node;
-  parameter: ts.ParameterDeclaration;
+  expression: Node;
+  reference: Node;
+  parameter: Node;
   seen: Set<Binding>;
 };
 
@@ -2195,12 +2462,13 @@ const forwardsReaderOptions = ({
   seen,
 }: ForwardedReaderOptionsArgs): boolean => {
   const value = unwrap(expression);
-  if (ts.isIdentifier(value)) {
-    const parameterBinding = localBinding(module, value.text, reference);
+  if (value.type === "Identifier") {
+    const parameterBinding = localBinding(module, value.name, reference);
     if (
-      ts.isIdentifier(parameter.name) &&
-      value.text === parameter.name.text &&
-      parameterBinding?.scope === parameter.parent &&
+      parameterName(parameter) !== undefined &&
+      value.name === parameterName(parameter)?.name &&
+      parameterBinding !== undefined &&
+      parameterBinding.scope === parentOf(parameter) &&
       !hasBindingPropertyMutation(module, parameterBinding)
     ) {
       return true;
@@ -2221,8 +2489,8 @@ const forwardsReaderOptions = ({
       seen: new Set(seen).add(resolved.binding),
     });
   }
-  if (ts.isConditionalExpression(value)) {
-    return [value.whenTrue, value.whenFalse].every((branch) =>
+  if (value.type === "ConditionalExpression") {
+    return [bare(value.consequent), bare(value.alternate)].every((branch) =>
       forwardsReaderOptions({
         module,
         expression: branch,
@@ -2232,7 +2500,7 @@ const forwardsReaderOptions = ({
       }),
     );
   }
-  if (!ts.isObjectLiteralExpression(value)) {
+  if (value.type !== "ObjectExpression") {
     return false;
   }
   return (
@@ -2255,7 +2523,7 @@ const forwardsReaderOptions = ({
 
 type WrapperForwardsReaderOptionsArgs = {
   module: ModuleIndex;
-  functionLike: ts.FunctionLikeDeclaration;
+  functionLike: FunctionNode;
   modules: ReadonlyMap<string, ModuleIndex>;
   seen: Set<string>;
 };
@@ -2266,28 +2534,29 @@ const wrapperForwardsReaderOptions = ({
   modules,
   seen,
 }: WrapperForwardsReaderOptionsArgs): boolean | undefined => {
-  const parameter = functionLike.parameters.at(0);
-  if (!functionLike.body) {
+  const parameter = functionLike.params.at(0);
+  const body = functionBody(functionLike);
+  if (!body) {
     return undefined;
   }
   const readerForwards: boolean[] = [];
-  const visit = (node: ts.Node) => {
+  const visit = (node: Node) => {
     if (readerForwards.includes(false)) {
       return;
     }
-    if (ts.isFunctionLike(node) && node !== functionLike) {
+    if (isFunctionLike(node) && node !== functionLike) {
       return;
     }
-    if (!ts.isCallExpression(node)) {
-      ts.forEachChild(node, visit);
+    if (node.type !== "CallExpression") {
+      forEachChild(node, visit);
       return;
     }
     const name = callName(node);
     if (name && READER_EXECUTORS.has(name)) {
-      const options = node.arguments.at(0);
+      const options = argumentsOf(node).at(0);
       readerForwards.push(
         parameter !== undefined &&
-          ts.isIdentifier(parameter.name) &&
+          parameterName(parameter) !== undefined &&
           options !== undefined &&
           forwardsReaderOptions({
             module,
@@ -2301,14 +2570,14 @@ const wrapperForwardsReaderOptions = ({
     }
     const target = factoryFunction({
       module,
-      expression: node.expression,
+      expression: calleeOf(node),
       reference: node,
       modules,
       seen: new Set(),
     });
     if (target) {
-      const argument = node.arguments.at(0);
-      const key = `${target.module.file}:${target.functionLike.pos}:${target.functionLike.end}`;
+      const argument = argumentsOf(node).at(0);
+      const key = functionKey(target.module, target.functionLike);
       const nestedForwards = !seen.has(key)
         ? wrapperForwardsReaderOptions({
             module: target.module,
@@ -2321,7 +2590,7 @@ const wrapperForwardsReaderOptions = ({
         readerForwards.push(
           nestedForwards &&
             parameter !== undefined &&
-            ts.isIdentifier(parameter.name) &&
+            parameterName(parameter) !== undefined &&
             argument !== undefined &&
             forwardsReaderOptions({
               module,
@@ -2334,9 +2603,9 @@ const wrapperForwardsReaderOptions = ({
       }
       return;
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
-  visit(functionLike.body);
+  visit(body);
   return readerForwards.length > 0 ? readerForwards.every(Boolean) : undefined;
 };
 
@@ -2359,16 +2628,14 @@ const importedReaderOptions = ({
   modules,
 }: {
   module: ModuleIndex;
-  identifier: ts.Identifier;
-  reference: ts.Node;
+  identifier: Extract<Node, { type: "Identifier" }>;
+  reference: Node;
   modules: ReadonlyMap<string, ModuleIndex>;
-}):
-  | { module: ModuleIndex; expression: ts.Expression; reference: ts.Node }
-  | undefined => {
-  if (localBinding(module, identifier.text, reference)) {
+}): { module: ModuleIndex; expression: Node; reference: Node } | undefined => {
+  if (localBinding(module, identifier.name, reference)) {
     return undefined;
   }
-  const imported = module.imports.get(identifier.text);
+  const imported = module.imports.get(identifier.name);
   if (!imported) {
     return undefined;
   }
@@ -2376,31 +2643,23 @@ const importedReaderOptions = ({
   if (!owner) {
     return undefined;
   }
-  const statement = owner.source.statements.find(
-    (item) =>
-      ts.isVariableStatement(item) &&
-      ts
-        .getModifiers(item)
-        ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) &&
-      item.declarationList.declarations.some(
-        (declaration) =>
-          ts.isIdentifier(declaration.name) &&
-          declaration.name.text === imported.imported,
-      ),
-  );
-  if (!statement || !ts.isVariableStatement(statement)) {
+  const statement = owner.source.body
+    .map(variableStatement)
+    .find(
+      (item) =>
+        item?.exported === true &&
+        declarationNamed(item.list, imported.imported) !== undefined,
+    );
+  if (!statement) {
     return undefined;
   }
-  const declaration = statement.declarationList.declarations.find(
-    (item) =>
-      ts.isIdentifier(item.name) && item.name.text === imported.imported,
-  );
-  if (!declaration || !ts.isIdentifier(declaration.name)) {
+  const declaration = declarationNamed(statement.list, imported.imported);
+  if (declaration?.id.type !== "Identifier") {
     return undefined;
   }
   const resolved = unchangedOptionsBinding({
     module: owner,
-    identifier: declaration.name,
+    identifier: declaration.id,
     reference: declaration,
   });
   // Only an actual canonical construction earns imported-constant ownership.
@@ -2408,8 +2667,7 @@ const importedReaderOptions = ({
   const initializer = resolved && unwrap(resolved.expression);
   if (
     !resolved ||
-    !initializer ||
-    !ts.isCallExpression(initializer) ||
+    initializer?.type !== "CallExpression" ||
     !canonicalCall(owner, initializer, READER_HELPER)
   ) {
     return undefined;
@@ -2441,7 +2699,7 @@ const isTaggedReaderValue = ({
   seen,
 }: TaggedReaderArgs): boolean => {
   const value = unwrap(expression);
-  if (ts.isIdentifier(value)) {
+  if (value.type === "Identifier") {
     const resolved = unchangedOptionsBinding({
       module,
       identifier: value,
@@ -2457,7 +2715,7 @@ const isTaggedReaderValue = ({
       if (!imported) {
         return false;
       }
-      const key = `${imported.module.file}:imported-options:${imported.reference.pos}`;
+      const key = `${imported.module.file}:imported-options:${String(tsPos(imported.module, imported.reference))}`;
       return (
         !seen.has(key) &&
         isTaggedReaderValue({
@@ -2468,7 +2726,7 @@ const isTaggedReaderValue = ({
         })
       );
     }
-    const key = `${module.file}:options:${resolved.reference.pos}:${value.text}`;
+    const key = `${module.file}:options:${String(tsPos(module, resolved.reference))}:${value.name}`;
     if (seen.has(key)) {
       return false;
     }
@@ -2481,11 +2739,11 @@ const isTaggedReaderValue = ({
       seen: new Set(seen).add(key),
     });
   }
-  if (ts.isConditionalExpression(value)) {
+  if (value.type === "ConditionalExpression") {
     return (
       isTaggedReaderValue({
         module,
-        expression: value.whenTrue,
+        expression: bare(value.consequent),
         reference,
         names,
         modules,
@@ -2493,7 +2751,7 @@ const isTaggedReaderValue = ({
       }) &&
       isTaggedReaderValue({
         module,
-        expression: value.whenFalse,
+        expression: bare(value.alternate),
         reference,
         names,
         modules,
@@ -2501,7 +2759,7 @@ const isTaggedReaderValue = ({
       })
     );
   }
-  if (ts.isObjectLiteralExpression(value)) {
+  if (value.type === "ObjectExpression") {
     const validation = validateTaggedSpreadOverrides({
       module,
       expression: value,
@@ -2519,15 +2777,15 @@ const isTaggedReaderValue = ({
     });
     return validation === "tagged";
   }
-  if (!ts.isCallExpression(value)) {
+  if (value.type !== "CallExpression") {
     return false;
   }
   if (canonicalCall(module, value, READER_HELPER)) {
-    return isValidHelperConfig(module, value.arguments.at(1), names);
+    return isValidHelperConfig(module, argumentsOf(value).at(1), names);
   }
   const target = factoryFunction({
     module,
-    expression: value.expression,
+    expression: calleeOf(value),
     reference: value,
     modules,
     seen: new Set(),
@@ -2535,7 +2793,7 @@ const isTaggedReaderValue = ({
   if (!target) {
     return false;
   }
-  const key = `${target.module.file}:${target.functionLike.pos}:${target.functionLike.end}`;
+  const key = functionKey(target.module, target.functionLike);
   if (seen.has(key)) {
     return false;
   }
@@ -2551,19 +2809,19 @@ const isTaggedReaderValue = ({
 
 const hasNestedReaderHelper = (
   module: ModuleIndex,
-  call: ts.CallExpression,
+  call: CallExpression,
 ): boolean => {
   let found = false;
-  const visit = (node: ts.Node) => {
+  const visit = (node: Node) => {
     if (
       !found &&
-      ts.isCallExpression(node) &&
+      node.type === "CallExpression" &&
       canonicalCall(module, node, READER_HELPER)
     ) {
       found = true;
       return;
     }
-    ts.forEachChild(node, visit);
+    forEachChild(node, visit);
   };
   visit(call);
   return found;
@@ -2571,12 +2829,12 @@ const hasNestedReaderHelper = (
 
 const resolveUnchangedLocal = (
   module: ModuleIndex,
-  expression: ts.Expression,
-  reference: ts.Node,
+  expression: Node,
+  reference: Node,
   seen = new Set<Binding>(),
-): ts.Expression | undefined => {
+): Node | undefined => {
   const current = unwrap(expression);
-  if (!ts.isIdentifier(current)) {
+  if (current.type !== "Identifier") {
     return current;
   }
   const resolved = unchangedOptionsBinding({
@@ -2602,7 +2860,7 @@ const validateResourceQueryHook = ({
   contracts,
 }: {
   module: ModuleIndex;
-  call: ts.CallExpression;
+  call: CallExpression;
   names: ReadonlySet<string>;
   contracts: ReadonlySet<string>;
 }): { status: "valid" } | { status: "invalid"; reason: string } => {
@@ -2613,7 +2871,7 @@ const validateResourceQueryHook = ({
         "useResourceQuery wraps options with resourceQueryOptions automatically and must not nest resourceQueryOptions.",
     };
   }
-  const options = call.arguments.at(0);
+  const options = argumentsOf(call).at(0);
   const shape = options
     ? mutationOptionsShape({ module, expression: options, reference: call })
     : undefined;
@@ -2653,20 +2911,20 @@ type ReaderState =
       status: "valid";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex;
-      call: ts.CallExpression;
+      call: CallExpression;
     }
   | {
       status: "invalid";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex;
-      call: ts.CallExpression;
+      call: CallExpression;
       reason: string;
     }
   | {
       status: "legacy";
       entry: MutationQueryCensus["readers"][number];
       module: ModuleIndex | undefined;
-      call: ts.CallExpression | undefined;
+      call: CallExpression | undefined;
     };
 type ReaderStatesArgs = {
   entries: MutationQueryCensus["readers"];
@@ -2679,7 +2937,7 @@ type ReaderStatesArgs = {
     line: number;
     column: number;
     callee: string;
-  }) => ts.CallExpression | undefined;
+  }) => CallExpression | undefined;
 };
 const createReaderStates = ({
   entries,
@@ -2717,12 +2975,12 @@ const createReaderStates = ({
             reason: validation.reason,
           };
     }
-    const options = call.arguments.at(
+    const options = argumentsOf(call).at(
       ROUTE_READER_HELPERS.has(callName(call) ?? "") ? 1 : 0,
     );
     const target = factoryFunction({
       module,
-      expression: call.expression,
+      expression: calleeOf(call),
       reference: call,
       modules: indexed,
       seen: new Set(),
@@ -2746,9 +3004,7 @@ const createReaderStates = ({
           module: target.module,
           functionLike: target.functionLike,
           modules: indexed,
-          seen: new Set([
-            `${target.module.file}:${target.functionLike.pos}:${target.functionLike.end}`,
-          ]),
+          seen: new Set([functionKey(target.module, target.functionLike)]),
         }) === true &&
         isTaggedReaderValue({
           module,
@@ -2827,15 +3083,15 @@ const coveredReaderIds = (
 /** Whether a reader names a write it is kept current by that no contract
  *  registers. */
 const namesUnknownContract = (
-  config: ts.Expression | undefined,
+  config: Node | undefined,
   contracts: ReadonlySet<string>,
 ): boolean => {
   if (config !== undefined) {
     const value = unwrap(config);
-    if (ts.isConditionalExpression(value)) {
+    if (value.type === "ConditionalExpression") {
       return (
-        namesUnknownContract(value.whenTrue, contracts) ||
-        namesUnknownContract(value.whenFalse, contracts)
+        namesUnknownContract(bare(value.consequent), contracts) ||
+        namesUnknownContract(bare(value.alternate), contracts)
       );
     }
   }
@@ -2853,25 +3109,23 @@ const invalidReaderHelperFindings = (
     if (module.file === REALTIME_MODULE) {
       continue;
     }
-    const visit = (node: ts.Node) => {
+    const visit = (node: Node) => {
       if (
-        ts.isCallExpression(node) &&
+        node.type === "CallExpression" &&
         canonicalCall(module, node, READER_HELPER) &&
-        (!isValidHelperConfig(module, node.arguments.at(1), names) ||
-          namesUnknownContract(node.arguments.at(1), contracts))
+        (!isValidHelperConfig(module, argumentsOf(node).at(1), names) ||
+          namesUnknownContract(argumentsOf(node).at(1), contracts))
       ) {
-        const { line, character } = module.source.getLineAndCharacterOfPosition(
-          node.getStart(module.source),
-        );
+        const { line, column } = module.locate(node.start);
         findings.push({
-          id: `${module.file}:${READER_HELPER}:${line + 1}:${character + 1}:reader-helper`,
+          id: `${module.file}:${READER_HELPER}:${String(line)}:${String(column)}:reader-helper`,
           file: module.file,
           reason:
             "resourceQueryOptions requires valid resources and scope metadata (optionally the registered writes that keep it current in place) or an explicit independent declaration.",
           disposition: "invalid-declaration",
         });
       }
-      ts.forEachChild(node, visit);
+      forEachChild(node, visit);
     };
     visit(module.source);
   }
@@ -2916,6 +3170,7 @@ const collectReaderFindings = (
 };
 
 /** Returns exact legacy IDs and malformed helper uses; additions are never silently accepted. */
+
 export const inspectMutationQueryInvalidation = (
   census: MutationQueryCensus,
   sources: readonly Source[],
@@ -2932,7 +3187,7 @@ export const inspectMutationQueryInvalidation = (
     indexed.get(RESOURCE_MUTATION_WRITES.file),
     names,
   );
-  const calls = new Map<string, ts.CallExpression>();
+  const calls = new Map<string, CallExpression>();
   const find = (entry: {
     id: string;
     file: string;

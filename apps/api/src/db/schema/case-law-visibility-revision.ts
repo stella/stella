@@ -1,4 +1,6 @@
-import { caseLawIngestionOnlyPolicies, p, sql } from "./common";
+import * as p from "drizzle-orm/pg-core";
+
+import { caseLawIngestionOnlyPolicies, sql } from "./common";
 
 export const CASE_LAW_VISIBILITY_REVISION_ID = 1;
 

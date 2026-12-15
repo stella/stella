@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { FACT_CONFIDENCES } from "@/api/lib/lists/fact-details";
 import {
   GRAPH_EDGE_KINDS,
@@ -18,7 +20,6 @@ import {
 } from "../entity-feature-gate-columns";
 import { entityFeaturePolicies } from "../entity-feature-policies";
 import {
-  p,
   safeUuid,
   safeWorkspaceId,
   sql,

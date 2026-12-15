@@ -1,9 +1,10 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type { BatchState } from "@stll/db-load-gate/health";
 
 import { caseLawSources } from "./case-law";
 import {
   jsonb,
-  p,
   publicLawReaderPolicies,
   safeUuid,
   sql,

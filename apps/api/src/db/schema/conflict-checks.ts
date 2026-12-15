@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   CONFLICT_CHECK_DECISIONS,
   CONFLICT_CHECK_LIMITS,
@@ -15,7 +17,6 @@ import type { StoredConflictResults } from "@/api/lib/conflict-check/stored-resu
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

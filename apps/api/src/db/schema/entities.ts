@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type {
   AiCellSettlement,
   ApiFileSecurityRejectionDetails,
@@ -43,7 +45,6 @@ import {
   LIST_ITEM_TYPES,
   organization,
   organizationCheck,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

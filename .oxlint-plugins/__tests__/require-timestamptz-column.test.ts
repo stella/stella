@@ -48,3 +48,56 @@ test("does not exempt a columns basename in another directory", async () => {
     ),
   ).toEqual([2]);
 });
+
+test("rejects a namespace timestamp call on drizzle-orm/pg-core", async () => {
+  expect(
+    await lintSingleRule(
+      "require-timestamptz-column",
+      'import * as p from "drizzle-orm/pg-core";\nexport const column = p.timestamp("at", { withTimezone: true });',
+    ),
+  ).toEqual([2]);
+});
+
+test("rejects every re-export that would carry pg-core or its timestamp to another file", async () => {
+  expect(
+    await lintSingleRule(
+      "require-timestamptz-column",
+      'import * as p from "drizzle-orm/pg-core";\nimport { timestamp as stock, customType } from "drizzle-orm/pg-core";\nexport { p };\nexport { stock };\nexport const alias = p;\nexport * from "drizzle-orm/pg-core";\nexport * as pg from "drizzle-orm/pg-core";\nexport { timestamp as column } from "drizzle-orm/pg-core";\nexport { customType };',
+    ),
+  ).toEqual([3, 4, 5, 6, 7, 8, 9]);
+});
+
+test("accepts type-only re-exports and other pg-core members", async () => {
+  expect(
+    await lintSingleRule(
+      "require-timestamptz-column",
+      'import { text } from "drizzle-orm/pg-core";\nexport type { PgColumn } from "drizzle-orm/pg-core";\nexport { integer } from "drizzle-orm/pg-core";\nexport { text };',
+    ),
+  ).toEqual([]);
+});
+
+test("rejects default exports, loaded namespaces and destructured timestamp re-exports", async () => {
+  const results = await Promise.all(
+    [
+      'import * as p from "drizzle-orm/pg-core";\nexport default p;',
+      'import * as p from "drizzle-orm/pg-core";\nexport default p.timestamp;',
+      'export const pg = require("drizzle-orm/pg-core");',
+      'export const pg = await import("drizzle-orm/pg-core");',
+      'import * as p from "drizzle-orm/pg-core";\nexport const { timestamp } = p;',
+      'import * as p from "drizzle-orm/pg-core";\nexport const { text, ...rest } = p;',
+    ].map(
+      async (source) =>
+        await lintSingleRule("require-timestamptz-column", source),
+    ),
+  );
+  expect(results.map((lines) => lines.length)).toEqual([1, 1, 1, 1, 1, 1]);
+});
+
+test("accepts inline type-only specifiers and destructured other members", async () => {
+  expect(
+    await lintSingleRule(
+      "require-timestamptz-column",
+      'import * as p from "drizzle-orm/pg-core";\nexport { type timestamp } from "drizzle-orm/pg-core";\nexport { text, type timestamp as Stock } from "drizzle-orm/pg-core";\nexport const { text: column } = p;',
+    ),
+  ).toEqual([]);
+});

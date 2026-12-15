@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { CONTACT_TYPES } from "@stll/api-contract";
 import type {
@@ -29,7 +30,6 @@ import {
   organizationCheck,
   orgPolicies,
   orgReadOnlyPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

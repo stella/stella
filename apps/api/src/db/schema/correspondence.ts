@@ -1,4 +1,5 @@
 import type { SQLWrapper } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import type { CertifiedEmailEnvelope } from "@stll/api-contract/certified-email";
 import {
@@ -34,7 +35,6 @@ import {
   jsonb,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

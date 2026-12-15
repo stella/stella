@@ -89,7 +89,10 @@ import type { RedistributableDecisionSubject } from "@/api/lib/case-law/public-s
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { pgTimestampCursorValue } from "@/api/lib/db-pagination";
 import { defineWindowedRead } from "@/api/lib/files/windowed-read-surface";
-import { readCorpusTombstones } from "@/api/lib/legal-search/corpus-reads";
+import {
+  corpusTombstoneReaderForTx,
+  primedCorpusTombstoneReader,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -427,32 +430,39 @@ const citationTextReadFailure = failureSink({
   expected: [],
 });
 
-type DecisionTextGroupOptions = {
+type DecisionTextPageOptions = {
+  /** Test seam; production asks the table over `caseLawDb`. */
   readTombstones?: CorpusTombstoneReader;
   caseLawDb: CaseLawPublicReadDb;
   pointers: readonly PassageSourcePointer[];
   countries: readonly string[];
 };
 
+const astLocations = (pointers: readonly PassageSourcePointer[]): string[] =>
+  pointers.flatMap(({ astS3Key }) => (astS3Key === null ? [] : [astS3Key]));
+
+/**
+ * Which of these decisions may be read now. The rows and the denial list are
+ * asked in one transaction, so admitting a page costs the same whatever the
+ * page holds.
+ */
 const readCitationAdmission = async ({
   caseLawDb,
   pointers,
   countries,
-  readTombstones = readCorpusTombstones,
-}: DecisionTextGroupOptions) => {
-  const fresh = await caseLawDb(
-    async (tx) =>
-      await readPassageSourcePointers(
-        tx,
-        pointers.map(({ id }) => id),
-        countries,
-      ),
-  );
+  readTombstones,
+}: DecisionTextPageOptions) => {
+  const { fresh, tombstones } = await caseLawDb(async (tx) => ({
+    fresh: await readPassageSourcePointers(
+      tx,
+      pointers.map(({ id }) => id),
+      countries,
+    ),
+    tombstones: await (readTombstones ?? corpusTombstoneReaderForTx(tx))(
+      astLocations(pointers),
+    ),
+  }));
   const freshById = new Map(fresh.map((pointer) => [pointer.id, pointer]));
-  const locations = pointers.flatMap(({ astS3Key }) =>
-    astS3Key === null ? [] : [astS3Key],
-  );
-  const tombstones = await readTombstones(locations);
   const allowed = new Set(
     pointers
       .filter((pointer) => {
@@ -467,10 +477,10 @@ const readCitationAdmission = async ({
       })
       .map(({ id }) => id),
   );
-  return { allowed, freshById };
+  return { allowed, freshById, tombstones };
 };
 
-type DecisionTextAttemptOptions = DecisionTextGroupOptions & {
+type DecisionTextAttemptOptions = DecisionTextPageOptions & {
   /** Citing decisions whose page rows carry evidence windows; only these read section text eagerly. */
   evidenceDecisionIds: ReadonlySet<string>;
 };
@@ -551,42 +561,38 @@ const unavailableAttempt = (
   refreshed: [],
 });
 
-const readDecisionTextAttempt = async ({
-  readTombstones = readCorpusTombstones,
+type DecisionPayloadGroupOptions = {
+  caseLawDb: CaseLawPublicReadDb;
+  /** Admitted decisions, at most `PASSAGE_AST_GROUP_SIZE` of them. */
+  admitted: readonly PassageSourcePointer[];
+  evidenceDecisionIds: ReadonlySet<string>;
+  readTombstones: CorpusTombstoneReader;
+  /** Collects the decisions whose payload version moved during the read. */
+  changed: Set<SafeId<"caseLawDecision">>;
+};
+
+/** The payloads of one bounded group; null where a decision has none to give. */
+const readDecisionPayloadGroup = async ({
   caseLawDb,
-  pointers,
-  countries,
+  admitted,
   evidenceDecisionIds,
-}: DecisionTextAttemptOptions): Promise<DecisionTextAttempt> => {
-  const admission = { caseLawDb, pointers, countries, readTombstones };
-  const before = await Result.tryPromise(
-    async () => await readCitationAdmission(admission),
-  );
-  if (Result.isError(before)) {
-    observeFailure(before.error, {
-      sink: citationTextReadFailure,
-      ctx: { phase: "admission" },
-    });
-    return unavailableAttempt(pointers);
-  }
+  readTombstones,
+  changed,
+}: DecisionPayloadGroupOptions) => {
   // Storage-backed AST hits never start the Postgres AST read.
   const payloadBatch = <K extends DecisionPayloadColumn>(
     column: K,
     versions: readonly PassageSourcePointer[],
   ) => versionedPayloadBatch({ caseLawDb, column, versions });
-  const readAst = payloadBatch(
-    "documentAst",
-    pointers.filter(({ textWithheldReason }) => textWithheldReason === null),
-  );
+  const readAst = payloadBatch("documentAst", admitted);
   // Section text is read only where a page row renders evidence from it or
   // the section index misses its cache; each decision's sections are read once.
-  const admitted = pointers.filter(({ id }) => before.value.allowed.has(id));
   const evidenceRead = await readEvidenceSectionGroup({
     caseLawDb,
     versions: admitted.filter(({ id }) => evidenceDecisionIds.has(id)),
   });
   if (Result.isError(evidenceRead)) {
-    return unavailableAttempt(pointers);
+    return admitted.map(({ id }) => ({ status: "unavailable" as const, id }));
   }
   const readEvidenceSections = (pointer: PassageSourcePointer) =>
     evidenceRead.value.get(pointer.id) ?? { kind: "version-changed" as const };
@@ -598,15 +604,8 @@ const readDecisionTextAttempt = async ({
     evidenceDecisionIds.has(pointer.id)
       ? readEvidenceSections(pointer)
       : await readIndexSections(pointer);
-  const changed = new Set<SafeId<"caseLawDecision">>();
-  const entries = await Promise.all(
-    pointers.map(async (pointer) => {
-      if (
-        pointer.textWithheldReason !== null ||
-        !before.value.allowed.has(pointer.id)
-      ) {
-        return null;
-      }
+  return await Promise.all(
+    admitted.map(async (pointer) => {
       const onVersionChanged = () => {
         changed.add(pointer.id);
       };
@@ -685,6 +684,56 @@ const readDecisionTextAttempt = async ({
           };
     }),
   );
+};
+
+/**
+ * The page is admitted once before its payloads are read and once after, so
+ * the last word on every decision is asked when the whole page has been read.
+ * Payload reads answer erasure from the first admission instead of asking
+ * per document.
+ */
+const readDecisionTextAttempt = async ({
+  evidenceDecisionIds,
+  ...page
+}: DecisionTextAttemptOptions): Promise<DecisionTextAttempt> => {
+  const { caseLawDb, pointers } = page;
+  const before = await Result.tryPromise(
+    async () => await readCitationAdmission(page),
+  );
+  if (Result.isError(before)) {
+    observeFailure(before.error, {
+      sink: citationTextReadFailure,
+      ctx: { phase: "admission" },
+    });
+    return unavailableAttempt(pointers);
+  }
+  const readTombstones = primedCorpusTombstoneReader({
+    locations: astLocations(pointers),
+    denied: before.value.tombstones,
+    read:
+      page.readTombstones ??
+      (async (locations) =>
+        await caseLawDb(
+          async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
+        )),
+  });
+  const admitted = pointers.filter(
+    ({ id, textWithheldReason }) =>
+      textWithheldReason === null && before.value.allowed.has(id),
+  );
+  const changed = new Set<SafeId<"caseLawDecision">>();
+  const entries: Awaited<ReturnType<typeof readDecisionPayloadGroup>> = [];
+  for (const group of chunkItems(admitted, PASSAGE_AST_GROUP_SIZE)) {
+    entries.push(
+      ...(await readDecisionPayloadGroup({
+        caseLawDb,
+        admitted: group,
+        evidenceDecisionIds,
+        readTombstones,
+        changed,
+      })),
+    );
+  }
   const textByDecision = new Map<string, DecisionTextRead>(
     pointers.map(({ id, textWithheldReason, extractionWarnings }) => [
       String(id),
@@ -710,7 +759,7 @@ const readDecisionTextAttempt = async ({
     }
   }
   const after = await Result.tryPromise(
-    async () => await readCitationAdmission(admission),
+    async () => await readCitationAdmission(page),
   );
   if (Result.isError(after)) {
     observeFailure(after.error, {
@@ -756,25 +805,25 @@ const readDecisionTextAttempt = async ({
   return { textByDecision, refreshed };
 };
 
-type ReadDecisionTextGroupOptions = DecisionTextAttemptOptions & {
+type ReadDecisionTextPageOptions = DecisionTextAttemptOptions & {
   attempt?: number;
 };
 
-export const readDecisionTextGroup = async ({
+export const readDecisionTextPage = async ({
   attempt = 1,
-  ...group
-}: ReadDecisionTextGroupOptions): Promise<Map<string, DecisionTextRead>> => {
-  const { textByDecision, refreshed } = await readDecisionTextAttempt(group);
+  ...page
+}: ReadDecisionTextPageOptions): Promise<Map<string, DecisionTextRead>> => {
+  const { textByDecision, refreshed } = await readDecisionTextAttempt(page);
   if (refreshed.length === 0 || attempt >= PASSAGE_VERSION_ATTEMPTS) {
     return textByDecision;
   }
-  const retried = await readDecisionTextGroup({
-    ...group,
+  const retried = await readDecisionTextPage({
+    ...page,
     pointers: refreshed.map(({ current }) => current),
     // Evidence windows stay bound to the text eligibility the page admitted.
     evidenceDecisionIds: new Set(
       refreshed.flatMap(({ previous, current }) =>
-        group.evidenceDecisionIds.has(current.id) &&
+        page.evidenceDecisionIds.has(current.id) &&
         current.textEligibilityFingerprint ===
           previous.textEligibilityFingerprint
           ? [current.id]
@@ -817,18 +866,16 @@ const readCitationTexts = async ({
       disposition: UNAVAILABLE_DECISION_TEXT,
     }),
   );
-  const textByDecision = new Map<string, DecisionTextRead>();
-  for (const group of chunkItems(pointers, PASSAGE_AST_GROUP_SIZE)) {
-    const entries = await readDecisionTextGroup({
-      caseLawDb,
-      pointers: group,
-      countries,
-      evidenceDecisionIds,
-    });
-    for (const [id, text] of entries) {
-      textByDecision.set(id, text);
-    }
-  }
+  // A page that names no readable decision has nothing to admit.
+  const textByDecision =
+    pointers.length === 0
+      ? new Map<string, DecisionTextRead>()
+      : await readDecisionTextPage({
+          caseLawDb,
+          pointers,
+          countries,
+          evidenceDecisionIds,
+        });
   for (const entry of admitted) {
     const disposition = textByDecision.get(entry.citingId);
     if (disposition !== undefined) {

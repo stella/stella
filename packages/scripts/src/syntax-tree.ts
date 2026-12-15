@@ -314,7 +314,8 @@ export const ancestorsOf = function* (
 /** ECMAScript line terminators: LF, CR, CRLF as one, LS and PS. */
 const LINE_TERMINATOR = /\r\n?|[\n\u2028\u2029]/gu;
 
-const lineStarts = (text: string): number[] => [
+/** The offset each line of `text` starts at, as `locate` numbers lines. */
+export const lineStarts = (text: string): number[] => [
   0,
   ...Array.from(
     text.matchAll(LINE_TERMINATOR),

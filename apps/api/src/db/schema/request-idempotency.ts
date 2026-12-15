@@ -1,10 +1,11 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { userOrganizationPolicies } from "@/api/db/rls";
 
 import { reviewResetOwnerPolicies } from "../review-reset-policies";
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   sql,

@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { PROVIDER_EVENT_REPLAY_AUDIT_TEXT_PATH } from "@/api/lib/hosted-usage-provider/replay-audit";
 import type { ProviderEventReplayAudit } from "@/api/lib/hosted-usage-provider/replay-audit";
 import { CONFIGURED_ACCESS_STATUSES } from "@/api/lib/usage/configured-access";
@@ -12,7 +14,6 @@ import {
   organization,
   organizationCheck,
   orgReadOnlyPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

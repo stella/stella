@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -32,6 +32,7 @@ import {
   retirePublishedObjectCleanupIntentsInTransaction,
 } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transition } from "@/api/lib/db/transitions";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
@@ -269,9 +270,7 @@ export const finalizeDesktopEditSessionHandler = async ({
     // 500 instead of a clean 409, for only a marginal lock-duration win on
     // this low-frequency, single-entity path.
     const result = await authorizedSession.value.scopedDb(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${authorizedSession.value.workspaceId}))`,
-      );
+      await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
       const workspaceRows = await tx
         .select({ status: workspaces.status })
         .from(workspaces)

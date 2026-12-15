@@ -16,7 +16,7 @@ import type { Match, ScanContext, Scanner } from "@/api/lib/file-scan/scanner";
 import { hasZipMagic } from "@/api/lib/file-scan/zip";
 
 const MAX_ARCHIVE_ENTRIES = 1000;
-const MAX_RELATIONSHIPS_ENTRY_BYTES = 1024 * 1024;
+const MAX_RELATIONSHIPS_ENTRY_BYTES = 4 * 1024 * 1024;
 const MAX_RELATIONSHIPS_TOTAL_BYTES = 8 * 1024 * 1024;
 const WORD_OPENXML_FORMATS = Object.entries(OFFICE_ARCHIVE_FORMATS).filter(
   ([, format]) => format.family === "word",

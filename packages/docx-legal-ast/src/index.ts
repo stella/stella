@@ -44,7 +44,59 @@ type InlineContent =
 
 const HEADING_STYLE_NAME_PATTERN =
   /^(?:heading|nadpis|überschrift|nagłówek|titre|encabezado|título|titolo|kop|rubrik|overskrift|címsor)\s*(\d+)$/iu;
+const SHORT_HEADING_STYLE_NAME_PATTERN = /^h([1-6])(?:$|[\s_-])/iu;
+const CHARACTER_STYLE_SUFFIX_PATTERN = /\bchar$/iu;
 const IMPLICIT_HEADING_MAX_LENGTH = 160;
+
+const parseHeadingStyleLevel = (value: string): HeadingLevel | null => {
+  const trimmed = value.trim();
+  if (trimmed.length === 0 || CHARACTER_STYLE_SUFFIX_PATTERN.test(trimmed)) {
+    return null;
+  }
+  const match =
+    HEADING_STYLE_NAME_PATTERN.exec(trimmed) ??
+    SHORT_HEADING_STYLE_NAME_PATTERN.exec(trimmed);
+  if (!match?.[1]) {
+    return null;
+  }
+  const parsed = parseIntegerToken(match[1], { sign: "unsigned" }).unwrapOr(
+    null,
+  );
+  return parsed !== null ? clampHeadingLevel(parsed) : null;
+};
+
+const PROVISION_LIST_SEPARATOR_PATTERN =
+  /,\s*(?:§§?|čl\.|art\.|sec\.|\p{Nd}+)/iu;
+const SECOND_SECTION_SIGN_PATTERN = /§.*§/u;
+
+/**
+ * Returns true when `plainText` is a concise standalone legal provision heading
+ * (e.g. `§ 655`, `§ 1729 Pre-contractual liability`, `Art. 12 Scope`,
+ * `Section 42 Definitions`, `المادة 12`), excluding comma-separated cross-reference
+ * lists such as `§ 655, § 687, § 857`.
+ */
+export const isLegalProvisionHeadingText = (plainText: string): boolean => {
+  const trimmed = plainText.trim();
+  if (
+    trimmed.length < 2 ||
+    trimmed.length > IMPLICIT_HEADING_MAX_LENGTH ||
+    trimmed.endsWith(";") ||
+    trimmed.endsWith(",")
+  ) {
+    return false;
+  }
+  if (!IMPLICIT_PROVISION_HEADING_PATTERN.test(trimmed)) {
+    return false;
+  }
+  if (PROVISION_LIST_SEPARATOR_PATTERN.test(trimmed)) {
+    return false;
+  }
+  const withoutLeadingDoubleSign = trimmed.replace(/^§§\s*/u, "");
+  if (SECOND_SECTION_SIGN_PATTERN.test(withoutLeadingDoubleSign)) {
+    return false;
+  }
+  return true;
+};
 
 const IMPLICIT_DIVISION_HEADING_PATTERN =
   /^(?:chapter|part|title|subtitle|book|division|subdivision|subchapter|schedule|appendix|annex|volume|vol\.|kapitel|teil|buch|abschnitt|unterabschnitt|anhang|chapitre|partie|titre|sous-titre|livre|annexe|libro|título|capítulo|sección|parte|anexo|titolo|capo|sezione|allegato|seção|boek|afdeling|hoofdstuk|avdelning|kapittel|afsnit|kapitola|část|hlava|díl|oddíl|pododdíl|kniha|příloha|część|księga|tytuł|dział|rozdział|załącznik|rész|könyv|cím|fejezet|melléklet|osa|peatükk|jagu|skyrius|skirsnis|nodaļa|sadaļa|الباب|الفصل|القسم|الكتاب|الفرع|الملحق)\s+(?:\p{Nd}+|[ivxlcdm]+|\p{L}+)/iu;
@@ -100,13 +152,10 @@ export const createDocxHeadingResolver = (
 
     const style = byId.get(styleId);
     if (!style) {
-      const idMatch = HEADING_STYLE_NAME_PATTERN.exec(styleId);
-      const parsedLevel = idMatch?.[1]
-        ? parseIntegerToken(idMatch[1], { sign: "unsigned" }).unwrapOr(null)
-        : null;
+      const parsedLevel = parseHeadingStyleLevel(styleId);
       const resolved: DocxHeadingResolution =
         parsedLevel !== null
-          ? { kind: "heading", level: clampHeadingLevel(parsedLevel) }
+          ? { kind: "heading", level: parsedLevel }
           : { kind: "none" };
       cache.set(styleId, resolved);
       return resolved;
@@ -127,21 +176,16 @@ export const createDocxHeadingResolver = (
       return resolved;
     }
 
-    const nameMatch =
-      (style.name ? HEADING_STYLE_NAME_PATTERN.exec(style.name) : null) ??
-      HEADING_STYLE_NAME_PATTERN.exec(style.styleId);
-    if (nameMatch?.[1]) {
-      const parsedLevel = parseIntegerToken(nameMatch[1], {
-        sign: "unsigned",
-      }).unwrapOr(null);
-      if (parsedLevel !== null) {
-        const resolved: DocxHeadingResolution = {
-          kind: "heading",
-          level: clampHeadingLevel(parsedLevel),
-        };
-        cache.set(styleId, resolved);
-        return resolved;
-      }
+    const parsedLevel =
+      (style.name ? parseHeadingStyleLevel(style.name) : null) ??
+      parseHeadingStyleLevel(style.styleId);
+    if (parsedLevel !== null) {
+      const resolved: DocxHeadingResolution = {
+        kind: "heading",
+        level: parsedLevel,
+      };
+      cache.set(styleId, resolved);
+      return resolved;
     }
 
     if (style.basedOn) {
@@ -571,7 +615,7 @@ export const inferImplicitLegalHeadingLevel = (
   if (IMPLICIT_DIVISION_HEADING_PATTERN.test(plainText)) {
     return 1;
   }
-  if (IMPLICIT_PROVISION_HEADING_PATTERN.test(plainText)) {
+  if (isLegalProvisionHeadingText(plainText)) {
     return 2;
   }
   return null;

@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   DEFAULT_INVOICE_LAYOUT,
   INVOICE_LANGUAGES,
@@ -62,10 +64,10 @@ import { BILLING_ARRANGEMENT_MODES } from "./billing-arrangements";
 import {
   centsColumn,
   EXPENSE_CATEGORIES,
+  jsonb,
   member,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,
@@ -612,7 +614,7 @@ export const timeEntrySuggestions = p.pgTable(
       () => timeEntries.id,
       { onDelete: "set null" },
     ),
-    evidence: p.jsonb().$type<TimeEntrySuggestionEvidence[]>(),
+    evidence: jsonb().$type<TimeEntrySuggestionEvidence[]>(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
@@ -1961,7 +1963,7 @@ export const desktopTimeEntryBatches = p.pgTable(
       .text({ enum: DESKTOP_TIME_ENTRY_BATCH_STATUSES })
       .notNull()
       .default(DESKTOP_TIME_ENTRY_BATCH_STATUSES[0]),
-    result: p.jsonb().$type<DesktopTimeEntryBatchResponse>(),
+    result: jsonb().$type<DesktopTimeEntryBatchResponse>(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [

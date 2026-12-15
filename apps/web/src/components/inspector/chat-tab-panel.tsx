@@ -108,7 +108,10 @@ import { useSuggestChatThreadTitle } from "@/features/chat/hooks/use-suggest-cha
 import { useSuggestedFollowupPrompts } from "@/features/chat/hooks/use-suggested-followup-prompts";
 import { legalDocumentChatContext } from "@/features/chat/legal-document-chat-context";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
-import { startNewThreadCommandHandoff } from "@/features/chat/lib/start-new-thread-command-handoff";
+import {
+  notifyNewThreadHandoffError,
+  startNewThreadCommandHandoff,
+} from "@/features/chat/lib/start-new-thread-command-handoff";
 import {
   chatThreadOptions,
   chatThreadTitleOptions,
@@ -726,7 +729,7 @@ export const ChatTabPanel = ({
         threadRef: newThreadRef,
       });
       if (handoff.isErr()) {
-        notifyUserError(handoff.error, t("chat.sendErrorMessageEmpty"));
+        notifyNewThreadHandoffError(handoff.error);
         return CHAT_SEND_KEPT;
       }
       leave();

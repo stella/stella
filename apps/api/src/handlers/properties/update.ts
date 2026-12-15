@@ -28,6 +28,7 @@ import {
   resourceIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { serializeAITool } from "@/api/lib/markdown/ai-tool";
@@ -45,7 +46,6 @@ import {
   propertyDependencyReadLimit,
 } from "@/api/lib/properties/dependency-limits";
 import { propertyKindsForUpdate } from "@/api/lib/properties/property-kinds";
-import { lockWorkspacePropertyWrites } from "@/api/lib/properties/property-lock";
 import { UPDATE_PROPERTY_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
 
 type PropertyWithDeps = {
@@ -311,7 +311,7 @@ const updateProperty = createSafeHandler(
 
     const txResult = yield* Result.await(
       safeDb(async (tx) => {
-        await lockWorkspacePropertyWrites(tx, workspaceId);
+        await lockWorkspaceLifecycle(tx, workspaceId);
         const propertyRows = await tx
           .select({
             id: properties.id,

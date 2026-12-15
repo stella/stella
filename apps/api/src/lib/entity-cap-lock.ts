@@ -12,7 +12,8 @@ import type { RowLockMode } from "@/api/lib/db/aggregate-lock";
  *
  * All paths that insert rows counted against `LIMITS.entitiesCount`
  * — or that must serialize with such an insert — take locks in this
- * order, inside the same transaction:
+ * order, inside the same transaction (a path that also needs the matter
+ * key takes `lockWorkspaceLifecycle` before step 1):
  *
  *   1. `lockWorkspacesForEntityCap` (this function): a row-level
  *      `SELECT ... FOR UPDATE` on every `workspaces` row the
@@ -52,10 +53,7 @@ import type { RowLockMode } from "@/api/lib/db/aggregate-lock";
  *     inserts, previously unlocked (or advisory-locked under a
  *     separate `entity-cap:` domain in #1126) count-then-insert
  *     sequences.
- *   - `infosoud/agenda-import.ts` — moved here from its own bare
- *     `pg_advisory_xact_lock(hashtext(workspaceId))` domain (shared,
- *     confusingly, with unrelated property-write and time-entry
- *     locks); see that file's comment for why the move is safe.
+ *   - `infosoud/agenda-import.ts` — single-workspace insert.
  *
  *   - `workspaces/contacts/create.ts` — takes the parent lock before its
  *     contact count and insert; the contact-capacity trigger uses the same

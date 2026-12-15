@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   libraryUsageEventPolicies,
   libraryUsageItemPolicies,
@@ -5,7 +7,6 @@ import {
 
 import {
   organization,
-  p,
   safeOrganizationId,
   safeUuid,
   sql,

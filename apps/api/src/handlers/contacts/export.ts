@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -7,15 +7,18 @@ import {
   CONTACT_IMPORT_SCHEMA_VERSION,
 } from "@stll/api-contract";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
 import { contactToPortableImport } from "@/api/handlers/contacts/contact-import-export";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
   CONTACT_DIRECTORY_AUDIT_RESOURCE_ID,
 } from "@/api/lib/audit-log";
+import type { SafeId } from "@/api/lib/branded-types";
 import { escapeCSV } from "@/api/lib/csv";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -93,84 +96,135 @@ const serializeContactExport = (
   };
 };
 
-const exportContacts = createSafeRootHandler(
-  config,
-  async function* ({ safeDb, session, query, recordAuditEvent }) {
-    const format = query.format ?? "csv";
-    const exportResult = yield* Result.await(
-      safeDb(async (tx) => {
-        const contactsToExport = await tx
-          .select({
-            type: contacts.type,
-            displayName: contacts.displayName,
-            prefix: contacts.prefix,
-            firstName: contacts.firstName,
-            middleName: contacts.middleName,
-            lastName: contacts.lastName,
-            suffix: contacts.suffix,
-            organizationName: contacts.organizationName,
-            emails: contacts.emails,
-            phones: contacts.phones,
-            addresses: contacts.addresses,
-            notes: contacts.notes,
-            tags: contacts.tags,
-            registrationNumber: contacts.registrationNumber,
-            taxId: contacts.taxId,
-            dateOfBirthYear: contacts.dateOfBirthYear,
-            dateOfBirthMonth: contacts.dateOfBirthMonth,
-            dateOfBirthDay: contacts.dateOfBirthDay,
-            nationalityCodes: contacts.nationalityCodes,
-          })
-          .from(contacts)
-          .where(eq(contacts.organizationId, session.activeOrganizationId))
-          .orderBy(asc(contacts.displayName), asc(contacts.id))
-          .limit(LIMITS.contactsCount + 1);
-        if (contactsToExport.length > LIMITS.contactsCount) {
-          return { status: "too-many" as const };
-        }
-        const document = serializeContactExport(
-          contactsToExport.map(contactToPortableImport),
+type ExportContactsOptions = {
+  organizationId: SafeId<"organization">;
+  safeDb: SafeDb;
+  recordAuditEvent: AuditRecorder;
+  scope:
+    | { type: "directory"; format: ContactExportFormat }
+    | { type: "selection"; contactIds: readonly SafeId<"contact">[] };
+};
+
+export async function* exportContacts({
+  organizationId,
+  safeDb,
+  recordAuditEvent,
+  scope,
+}: ExportContactsOptions) {
+  const ids =
+    scope.type === "selection" ? [...new Set(scope.contactIds)] : undefined;
+  const format = scope.type === "directory" ? scope.format : "csv";
+  const exportResult = yield* Result.await(
+    safeDb(async (tx) => {
+      const contactsToExport = await tx
+        .select({
+          type: contacts.type,
+          displayName: contacts.displayName,
+          prefix: contacts.prefix,
+          firstName: contacts.firstName,
+          middleName: contacts.middleName,
+          lastName: contacts.lastName,
+          suffix: contacts.suffix,
+          organizationName: contacts.organizationName,
+          emails: contacts.emails,
+          phones: contacts.phones,
+          addresses: contacts.addresses,
+          notes: contacts.notes,
+          tags: contacts.tags,
+          registrationNumber: contacts.registrationNumber,
+          taxId: contacts.taxId,
+          dateOfBirthYear: contacts.dateOfBirthYear,
+          dateOfBirthMonth: contacts.dateOfBirthMonth,
+          dateOfBirthDay: contacts.dateOfBirthDay,
+          nationalityCodes: contacts.nationalityCodes,
+        })
+        .from(contacts)
+        .where(
+          and(
+            eq(contacts.organizationId, organizationId),
+            ids && inArray(contacts.id, ids),
+          ),
+        )
+        .orderBy(asc(contacts.displayName), asc(contacts.id))
+        .limit(LIMITS.contactsCount + 1);
+      if (contactsToExport.length > LIMITS.contactsCount) {
+        return { status: "too-many" as const };
+      }
+      if (ids && (ids.length === 0 || contactsToExport.length !== ids.length)) {
+        return { status: "unavailable" as const };
+      }
+      const document = serializeContactExport(
+        contactsToExport.map(contactToPortableImport),
+        format,
+      );
+      if (
+        Buffer.byteLength(document.body, "utf-8") > CONTACT_EXPORT_BYTE_LIMIT
+      ) {
+        return { status: "too-large" as const };
+      }
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.DOWNLOAD,
+        resourceType: AUDIT_RESOURCE_TYPE.CONTACT_DIRECTORY,
+        resourceId: CONTACT_DIRECTORY_AUDIT_RESOURCE_ID,
+        metadata: {
+          scope: scope.type,
           format,
-        );
-        if (
-          Buffer.byteLength(document.body, "utf-8") > CONTACT_EXPORT_BYTE_LIMIT
-        ) {
-          return { status: "too-large" as const };
-        }
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DOWNLOAD,
-          resourceType: AUDIT_RESOURCE_TYPE.CONTACT_DIRECTORY,
-          resourceId: CONTACT_DIRECTORY_AUDIT_RESOURCE_ID,
-        });
-        return { status: "ready" as const, document };
+          rowCount: contactsToExport.length,
+        },
+      });
+      return { status: "ready" as const, document };
+    }),
+  );
+  if (exportResult.status === "unavailable") {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: "not_found",
+        message: "One or more selected contacts are unavailable",
       }),
     );
-    if (exportResult.status === "too-large") {
-      return Result.err(
-        new HandlerError({
-          status: 413,
-          message: "Contact export exceeds the download size limit",
-        }),
-      );
-    }
-    if (exportResult.status === "too-many") {
-      return Result.err(
-        new HandlerError({
-          status: 413,
-          message: "Contact export exceeds the row limit",
-        }),
-      );
-    }
+  }
+  if (exportResult.status === "too-large") {
+    return Result.err(
+      new HandlerError({
+        status: 413,
+        code: "contact_export_too_large",
+        message: "Contact export exceeds the download size limit",
+      }),
+    );
+  }
+  if (exportResult.status === "too-many") {
+    return Result.err(
+      new HandlerError({
+        status: 413,
+        code: "contact_export_too_large",
+        message: "Contact export exceeds the row limit",
+      }),
+    );
+  }
 
+  return Result.ok(exportResult.document);
+}
+
+export default createSafeRootHandler(
+  config,
+  async function* ({ safeDb, session, query, recordAuditEvent }) {
+    const result = yield* exportContacts({
+      safeDb,
+      organizationId: session.activeOrganizationId,
+      recordAuditEvent,
+      scope: { type: "directory", format: query.format ?? "csv" },
+    });
+    if (result.status === "error") {
+      return result;
+    }
     return Result.ok(
       secureDocumentResponse({
-        body: exportResult.document.body,
-        contentType: exportResult.document.contentType,
+        body: result.value.body,
+        contentType: result.value.contentType,
         disposition: "attachment",
-        fileName: sanitizeFilename(exportResult.document.fileName),
+        fileName: sanitizeFilename(result.value.fileName),
       }),
     );
   },
 );
-
-export default exportContacts;
