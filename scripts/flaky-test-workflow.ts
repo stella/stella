@@ -23,38 +23,87 @@ export const QUARANTINE_ACTION =
 const PRESERVED_QUARANTINE_ACTION =
   "./.quarantine-tooling/.github/actions/flaky-test-quarantine" as const;
 
+// Operators that end one simple command and start the next: a test run
+// chained after another command is still a test run.
+const COMMAND_SEPARATORS: ReadonlySet<string> = new Set([
+  "&&",
+  "||",
+  ";",
+  ";;",
+  ";&",
+  ";;&",
+  "|",
+  "|&",
+  "&",
+  "(",
+  ")",
+]);
+
+/** The words of each simple command on one shell line, in order. */
+const lineCommands = (line: string): readonly (readonly string[])[] => {
+  const parsed = Result.try(() => parse(line, (name) => `$${name}`));
+  if (parsed.isErr()) {
+    return line
+      .split(/&&|\|\||[;|&()]/u)
+      .map((command) => command.trim().split(/\s+/u));
+  }
+  const commands: string[][] = [[]];
+  for (const token of parsed.value) {
+    if (typeof token === "string") {
+      commands.at(-1)?.push(token);
+    } else if ("comment" in token) {
+      break;
+    } else if (token.op === "glob") {
+      commands.at(-1)?.push(token.pattern);
+    } else if (COMMAND_SEPARATORS.has(token.op)) {
+      commands.push([]);
+    } else {
+      // A redirection: its target is not the command's executable.
+      commands.at(-1)?.push("");
+    }
+  }
+  return commands;
+};
+
+/** Whether the `bun` at `bunIndex` runs a test script or the test runner. */
+const runsTestsFrom = (words: readonly string[], bunIndex: number) => {
+  let executableIndex = bunIndex + 1;
+  while (words.at(executableIndex)?.startsWith("-")) {
+    const option = words.at(executableIndex);
+    if (option === "--cwd" || option === "--filter") {
+      executableIndex += 1;
+    }
+    executableIndex += 1;
+  }
+  if (words.at(executableIndex) === "run") {
+    executableIndex += 1;
+  }
+  const executable = words.at(executableIndex);
+  return (
+    executable === "test" ||
+    executable?.startsWith("test:") === true ||
+    executable?.endsWith("/run-tests.ts") === true ||
+    executable === "run-tests.ts"
+  );
+};
+
+/**
+ * Whether a `run:` script starts Bun tests anywhere: on any line, in any
+ * command of a `&&`, `||`, `;` or `|` chain, and across backslash-continued
+ * lines, so a test run behind a setup command is still seen.
+ */
 export const includesBunTestCommand = (command: string): boolean =>
-  command.split("\n").some((part) => {
-    if (!/\bbun\b/u.test(part)) {
-      return false;
-    }
-    const parsed = Result.try(() => parse(part, (name) => `$${name}`));
-    const words = parsed.isOk()
-      ? parsed.value.map((token) => (typeof token === "string" ? token : ""))
-      : part.trim().split(/\s+/u);
-    const bunIndex = words.indexOf("bun");
-    if (bunIndex === -1) {
-      return false;
-    }
-    let executableIndex = bunIndex + 1;
-    while (words.at(executableIndex)?.startsWith("-")) {
-      const option = words.at(executableIndex);
-      if (option === "--cwd" || option === "--filter") {
-        executableIndex += 1;
-      }
-      executableIndex += 1;
-    }
-    if (words.at(executableIndex) === "run") {
-      executableIndex += 1;
-    }
-    const executable = words.at(executableIndex);
-    return (
-      executable === "test" ||
-      executable?.startsWith("test:") === true ||
-      executable?.endsWith("/run-tests.ts") === true ||
-      executable === "run-tests.ts"
+  command
+    .replaceAll(/\\\r?\n/gu, " ")
+    .split("\n")
+    .filter((line) => /\bbun\b/u.test(line))
+    .some((line) =>
+      lineCommands(line).some((words) =>
+        words.some(
+          (word, index) => word === "bun" && runsTestsFrom(words, index),
+        ),
+      ),
     );
-  });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
