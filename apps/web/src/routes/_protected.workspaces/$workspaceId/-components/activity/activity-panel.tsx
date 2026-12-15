@@ -1388,21 +1388,21 @@ const ActivityList = ({
                     padding differs by breakpoint and lives inside the cell. */}
                 <TableCell className="md:table-cell" flush>
                   <div className="px-4 pt-3 md:py-2.5">
-                    <Tooltip
-                      content={formatFullTimestamp(item.activityAt)}
-                      render={
-                        <time
-                          className="text-muted-foreground text-xs tabular-nums"
-                          dateTime={item.activityAt}
-                        />
-                      }
+                    <time
+                      className="text-muted-foreground text-xs tabular-nums"
+                      dateTime={item.activityAt}
                     >
-                      {format.dateTime(
-                        Temporal.Instant.from(item.activityAt)
-                          .epochMilliseconds,
-                        MEDIUM_DATE_SHORT_TIME_FORMAT,
-                      )}
-                    </Tooltip>
+                      <Tooltip
+                        content={formatFullTimestamp(item.activityAt)}
+                        render={<span />}
+                      >
+                        {format.dateTime(
+                          Temporal.Instant.from(item.activityAt)
+                            .epochMilliseconds,
+                          MEDIUM_DATE_SHORT_TIME_FORMAT,
+                        )}
+                      </Tooltip>
+                    </time>
                   </div>
                 </TableCell>
                 <TableCell
