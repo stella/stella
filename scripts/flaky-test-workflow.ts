@@ -39,40 +39,96 @@ const COMMAND_SEPARATORS: ReadonlySet<string> = new Set([
   ")",
 ]);
 
-// GitHub substitutes `${{ ... }}` before the shell sees the script, so an
-// expression is one opaque word to the shell, whatever it contains.
-const GITHUB_EXPRESSION = /\$\{\{[\s\S]*?\}\}/gu;
 const EXPRESSION_PLACEHOLDER = "github-expression";
+
+/**
+ * GitHub substitutes `${{ ... }}` before the shell sees the script, so an
+ * expression is one opaque word to the shell, whatever it contains. As in
+ * GitHub's parser, an expression ends at the first `}}` outside a
+ * single-quoted string (`''` closes and reopens one); an unclosed `${{` is
+ * left as it is.
+ */
+const replaceGithubExpressions = (source: string): string => {
+  let result = "";
+  let index = 0;
+  while (index < source.length) {
+    const start = source.indexOf("${{", index);
+    if (start === -1) {
+      return result + source.slice(index);
+    }
+    let inString = false;
+    let end = -1;
+    for (let cursor = start + 3; cursor < source.length; cursor += 1) {
+      if (source.charAt(cursor) === "'") {
+        inString = !inString;
+      } else if (!inString && source.startsWith("}}", cursor)) {
+        end = cursor + 2;
+        break;
+      }
+    }
+    if (end === -1) {
+      return result + source.slice(index);
+    }
+    result += source.slice(index, start) + EXPRESSION_PLACEHOLDER;
+    index = end;
+  }
+  return result;
+};
 
 type ShellScript = {
   /** One line: unquoted newlines become `;`, comments and continuations go. */
   script: string;
-  /** Whether an unquoted, unescaped `bun` word appears outside comments. */
+  /** Whether a word that reads `bun` after quote removal appears outside comments. */
   hasBunWord: boolean;
 };
 
 /**
  * Rewrites a multi-line script the way bash reads it, as one line the
  * tokenizer can split into commands. A backslash before a newline continues
- * the line, except inside a comment or single quotes; a comment starts at an
- * unquoted `#` that begins a word and ends at the newline.
+ * the line, except inside a comment or quotes; a comment starts at an
+ * unquoted `#` that begins a word and ends at the newline. An ANSI-C `$'...'`
+ * string, where a backslash escapes the next character, stays as written:
+ * the tokenizer decodes it. A word whose ANSI-C string has an escape may
+ * spell `bun`, so it counts as one and the tokenizer decides.
  */
 const readShellScript = (source: string): ShellScript => {
   let script = "";
-  let quote: "none" | "single" | "double" = "none";
-  // The unquoted characters of the current word; quoted or escaped parts
-  // break a `bun` match with a character no word contains.
+  let quote: "none" | "single" | "double" | "ansi" = "none";
+  // The current word after quote removal, as the tokenizer will see it.
   let word = "";
+  let wordStarted = false;
+  let wordHasEscapedAnsi = false;
   let hasBunWord = false;
   const endWord = () => {
-    hasBunWord ||= word === "bun";
+    hasBunWord ||= wordStarted && (word === "bun" || wordHasEscapedAnsi);
     word = "";
+    wordStarted = false;
+    wordHasEscapedAnsi = false;
   };
   for (let index = 0; index < source.length; index += 1) {
     const character = source.charAt(index);
+    if (quote === "ansi") {
+      if (character === "\\" && index + 1 < source.length) {
+        script += character + source.charAt(index + 1);
+        wordHasEscapedAnsi = true;
+        index += 1;
+      } else {
+        script += character;
+        if (character === "'") {
+          quote = "none";
+        } else {
+          word += character;
+        }
+      }
+      continue;
+    }
     if (quote === "single") {
+      if (character === "'") {
+        quote = "none";
+      } else {
+        word += character;
+      }
       script += character;
-      quote = character === "'" ? "none" : "single";
       continue;
     }
     if (character === "\\") {
@@ -83,20 +139,30 @@ const readShellScript = (source: string): ShellScript => {
         continue;
       }
       script += character + rest.charAt(0);
-      word += "\0";
+      word += rest.charAt(0);
+      wordStarted = true;
       index += 1;
       continue;
     }
     if (quote === "double") {
+      if (character === '"') {
+        quote = "none";
+      } else {
+        word += character;
+      }
       script += character;
-      quote = character === '"' ? "none" : "double";
       continue;
     }
-    if (character === "'" || character === '"') {
+    if (character === "$" && source.charAt(index + 1) === "'") {
+      quote = "ansi";
+      script += "$'";
+      wordStarted = true;
+      index += 1;
+    } else if (character === "'" || character === '"') {
       quote = character === "'" ? "single" : "double";
       script += character;
-      word += "\0";
-    } else if (character === "#" && word === "") {
+      wordStarted = true;
+    } else if (character === "#" && !wordStarted) {
       const newline = source.indexOf("\n", index);
       index = (newline === -1 ? source.length : newline) - 1;
     } else if (character === "#") {
@@ -112,6 +178,7 @@ const readShellScript = (source: string): ShellScript => {
     } else {
       script += character;
       word += character;
+      wordStarted = true;
     }
   }
   endWord();
@@ -170,12 +237,13 @@ const runsTestsFrom = (words: readonly string[], bunIndex: number) => {
  * Whether a `run:` script starts Bun tests anywhere: on any line, in any
  * command of a `&&`, `||`, `;` or `|` chain, and across backslash-continued
  * lines, so a test run behind a setup command is still seen. A script the
- * tokenizer cannot read counts as a test run when an unquoted `bun` word is
- * in it, so the guard fails closed without reading quoted text as commands.
+ * tokenizer cannot read counts as a test run when a word reading `bun` after
+ * quote removal is in it, so the guard fails closed without reading quoted
+ * text such as `echo "bun test"` as commands.
  */
 export const includesBunTestCommand = (command: string): boolean => {
   const { script, hasBunWord } = readShellScript(
-    command.replaceAll(GITHUB_EXPRESSION, () => EXPRESSION_PLACEHOLDER),
+    replaceGithubExpressions(command),
   );
   if (!hasBunWord) {
     return false;

@@ -295,6 +295,18 @@ describe("chained Bun test commands", () => {
     `bun run lint ${dollarBraces("{ inputs.flag == 'a b' }")} && bun test`,
     "# setup notes end in a backslash \\\nbun test",
     "bun run build a#b\nbun test",
+    // The executable is read after quote removal, as the shell reads it.
+    '"bun" test',
+    "\\bun test",
+    "$'bun' test",
+    // A backslash escapes a quote inside an ANSI-C string.
+    "echo $'it\\'s'\nbun test",
+    // The tokenizer decodes ANSI-C escapes, so an escaped spelling counts.
+    "$'\\x62un' test",
+    "bun $'\\164est'",
+    // An expression ends at the first `}}` outside its quoted strings.
+    `echo ${dollarBraces("{ '}}' }")} && bun test`,
+    `echo ${dollarBraces("{ 'it''s }}' }")} && bun test`,
   ])("sees a test run in any command of the chain: %j", (run) => {
     expect(includesBunTestCommand(run)).toBe(true);
     const fixture = { jobs: { check: { steps: [{ run }] } } };
@@ -309,16 +321,21 @@ describe("chained Bun test commands", () => {
     "bun run build # bun test",
     "bun run build && echo test",
     `bun run build ${dollarBraces("{ matrix.x }")} && echo "a; bun test b"`,
+    "echo $'bun test'",
+    `echo ${dollarBraces("{ ' && bun test }}' }")}`,
   ])("finds no test run in a chain without one: %j", (run) => {
     expect(includesBunTestCommand(run)).toBe(false);
   });
 
   // `${a b}` is not a substitution the tokenizer can read.
-  test("counts an unreadable script as a test run only for an unquoted bun", () => {
+  test("counts an unreadable script as a test run only for a bun word", () => {
     const unreadable = dollarBraces("a b");
     expect(includesBunTestCommand(`echo ${unreadable} && bun run build`)).toBe(
       true,
     );
+    expect(
+      includesBunTestCommand(`echo ${unreadable} && "bun" run build`),
+    ).toBe(true);
     expect(includesBunTestCommand(`echo ${unreadable} "bun test"`)).toBe(false);
   });
 
