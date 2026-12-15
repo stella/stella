@@ -6,6 +6,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { ECLI_COURT_REGISTRY, type RegisteredCourt } from "./case-law-courts";
 import {
+  CASELESS_SHORT_CODES,
   courtCitationIndex,
   directoryCourtAliases,
   foldCourtText,
@@ -42,6 +43,22 @@ const readsAs = (country: string, text: string) =>
   readCourtCitation(courtCitationIndex(country), text);
 
 describe("court citation aliases", () => {
+  test("a code-shaped town is a court only where its name covers the word", () => {
+    const sopot = {
+      type: "court",
+      courts: ["POL:Sąd Rejonowy w Sopocie"],
+    } as const;
+    expect(readsAs("POL", "SR SOPOT")).toEqual([sopot]);
+    expect(readsAs("POL", "SR SOPOT99")).toEqual([
+      { type: "ecli-code", code: "SOPOT99" },
+      { type: "unrecognized" },
+    ]);
+    expect(readsAs("POL", "SR SOPOT SANOK99")).toEqual([
+      { type: "ecli-code", code: "SANOK99" },
+      sopot,
+    ]);
+  });
+
   test("every country with an identity surface declares a court citation grammar with courts", () => {
     expect(IDENTITY_COUNTRIES.length).toBeGreaterThan(0);
     for (const country of IDENTITY_COUNTRIES) {
@@ -64,9 +81,11 @@ describe("court citation aliases", () => {
     for (const { country, court, key, aliases } of directoryCourts) {
       expect(aliases.length, court.name).toBeGreaterThan(1);
       for (const alias of aliases) {
-        expect(readsAs(country, alias), `${country} ${alias}`).toEqual([
-          { type: "court", courts: [key] },
-        ]);
+        for (const spelled of [alias, alias.toLocaleUpperCase("und")]) {
+          expect(readsAs(country, spelled), `${country} ${spelled}`).toEqual([
+            { type: "court", courts: [key] },
+          ]);
+        }
       }
       const index = courtCitationIndex(country);
       for (const code of court.ecliCodes.filter(
@@ -311,10 +330,14 @@ describe("court citation aliases", () => {
             ascii: foldCourtText(alias).join(" "),
             "as-is": alias,
           }[casing];
-          // A lone short code reads only in capitals (`ÚS`, not `us`).
+          // A lone short code reads only in capitals (`ÚS`, not `us`), unless
+          // it is no word in any language (`nss`).
           const [only, ...more] = foldCourtText(alias);
           const bareCode =
-            only !== undefined && more.length === 0 && only.length <= 3;
+            only !== undefined &&
+            more.length === 0 &&
+            only.length <= 3 &&
+            !CASELESS_SHORT_CODES.has(only);
           if (bareCode && cased !== cased.toLocaleUpperCase("und")) {
             expect(readsAs(country, cased)).toEqual([]);
             return;

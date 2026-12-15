@@ -1089,6 +1089,13 @@
     "title": "contacts.search"
   },
   {
+    "access": "read",
+    "command": ["capability", "contacts", "selection-export"],
+    "description": "Export selected organization contacts as a portable CSV string. Call contacts.list to get contact IDs. If any contact is unavailable, refresh the selection and try again.",
+    "name": "capability:contacts.selection.export",
+    "title": "contacts.selection.export"
+  },
+  {
     "access": "write",
     "command": ["capability", "contacts", "update"],
     "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",
@@ -2598,7 +2605,7 @@
   {
     "access": "write",
     "command": ["capability", "memories", "update"],
-    "description": "Change one assistant memory: accept a suggested memory (status active), retire it (status archived), pin or unpin it, or edit its content. Archiving is how a memory is removed; an archived memory must be set active again before its content can change. Firm-wide memory needs firm-memory permission, matter memory needs permission to update that active matter.",
+    "description": "Change one assistant memory: accept a suggested memory (status active), permanently dismiss a suggested memory (status archived deletes an unapproved suggestion rather than archiving it), retire an active or stale memory (status archived, reversible by setting status active again before editing its content), pin or unpin it, or edit its content. Firm-wide memory needs firm-memory permission, matter memory needs permission to update that active matter.",
     "name": "capability:memories.update",
     "title": "memories.update"
   },

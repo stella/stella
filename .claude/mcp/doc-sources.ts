@@ -300,6 +300,10 @@ export const DOC_SOURCES = {
     dependencies: ["uniwind"],
     url: "https://docs.uniwind.dev/llms.txt",
   },
+  "@embedpdf/pdfium": {
+    dependencies: ["@embedpdf/pdfium"],
+    url: "https://www.embedpdf.com/llms.txt",
+  },
 } as const satisfies Record<string, DocSource>;
 
 const NO_LLMS_TXT_CHECKED_AT = "2026-10-25T00:00:00.000Z";
@@ -772,11 +776,11 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
   ...["@dnd-kit/core", "@dnd-kit/sortable"].map(
     (dependency) =>
       ({
-        checkedAt: "2026-10-28T00:00:00.000Z",
+        checkedAt: "2026-12-15T00:00:00.000Z",
         dependency,
         explanation:
           "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
-        expiresAt: "2026-11-27T00:00:00.000Z",
+        expiresAt: "2027-01-14T00:00:00.000Z",
         reason: "no-llms-txt",
       }) satisfies NoLlmsTxtExclusion,
   ),
@@ -794,11 +798,11 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
   ].map(
     (dependency) =>
       ({
-        checkedAt: "2026-10-15T00:00:00.000Z",
+        checkedAt: "2026-12-15T00:00:00.000Z",
         dependency,
         explanation:
           "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
-        expiresAt: "2026-11-14T00:00:00.000Z",
+        expiresAt: "2027-01-14T00:00:00.000Z",
         reason: "no-llms-txt",
       }) satisfies NoLlmsTxtExclusion,
   ),
@@ -827,115 +831,108 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-24T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@noble/hashes",
     explanation:
       "The repository's https://raw.githubusercontent.com/paulmillr/noble-hashes/main/llms.txt returns 404. Use the official README and API declarations at https://github.com/paulmillr/noble-hashes directly; the shared SHA-256 owner uses create(), update() and digest() for bounded browser Blob hashing.",
-    expiresAt: "2026-11-23T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-30T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "whatwg-fetch",
     explanation:
       "https://github.github.io/fetch/llms.txt and the repository's llms.txt return 404. Use the README at https://github.com/JakeChampion/fetch directly; the iOS app's request tests use only its Headers, Request and Response classes, which React Native installs as globals.",
-    expiresAt: "2026-11-27T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-20T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "lzma1",
     explanation:
       "https://xseman.github.io/lzma1/llms.txt and the repository's llms.txt return 404. Use the README and type declarations at https://github.com/xseman/lzma1 directly; PAY by square uses only compress() with explicit lc/lp/pb/dictSize options.",
-    expiresAt: "2026-11-19T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-24T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "bysquare",
     explanation:
       "https://raw.githubusercontent.com/xseman/bysquare/master/llms.txt and the typescript/llms.txt path return 404. Use the TypeScript README and API declarations at https://github.com/xseman/bysquare/tree/master/typescript directly; the package is used only as an independent PAY by square decoder in tests.",
-    expiresAt: "2026-11-23T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
+
   {
-    checkedAt: "2026-10-25T00:00:00.000Z",
-    dependency: "@embedpdf/pdfium",
-    explanation:
-      "https://www.embedpdf.com/llms.txt returns no llms.txt. The package ships no llms.txt and its README links none. The functions it wraps are PDFium's public C API; read the headers at https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/ directly.",
-    expiresAt: "2026-11-16T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
-  {
-    checkedAt: "2026-10-25T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@types/emscripten",
     explanation:
       "https://emscripten.org/llms.txt returns no llms.txt. Type declarations for the Emscripten runtime that @embedpdf/pdfium's module extends; they have no documentation site of their own. Use the Emscripten API reference at https://emscripten.org/docs/api_reference/ and the declarations directly.",
-    expiresAt: "2026-11-16T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-13T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@myriaddreamin/typst-ts-renderer",
     explanation:
       "https://myriad-dreamin.github.io/typst.ts/llms.txt and https://typst.app/llms.txt return 404. Use the typst.ts guide at https://myriad-dreamin.github.io/typst.ts/cookery/ and the Typst reference at https://typst.app/docs/ directly.",
-    expiresAt: "2026-11-12T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-13T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@myriaddreamin/typst-ts-web-compiler",
     explanation:
       "https://myriad-dreamin.github.io/typst.ts/llms.txt and https://typst.app/llms.txt return 404. Use the typst.ts guide at https://myriad-dreamin.github.io/typst.ts/cookery/ and the Typst reference at https://typst.app/docs/ directly.",
-    expiresAt: "2026-11-12T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-19T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "pele",
     explanation:
       "https://pele.run/llms.txt and https://raw.githubusercontent.com/obsidianmd/pele/main/llms.txt return 404. Use the documentation at https://pele.run and the README at https://github.com/obsidianmd/pele#readme directly.",
-    expiresAt: "2026-11-18T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-11T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "shell-quote",
     explanation:
       "https://raw.githubusercontent.com/ljharb/shell-quote/main/llms.txt returns 404. Use the canonical package README at https://github.com/ljharb/shell-quote#readme directly.",
-    expiresAt: "2026-11-10T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-07T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@gdp-ts/core",
     explanation:
       "https://raw.githubusercontent.com/rauchg/gdp-ts/HEAD/llms.txt returns 404. Use the package README at https://github.com/rauchg/gdp-ts#readme directly.",
-    expiresAt: "2026-11-06T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "d3-scale",
     explanation:
       "https://d3js.org/llms.txt returns 404. Use the official scale API reference at https://d3js.org/d3-scale directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@types/d3-scale",
     explanation:
       "Type declarations for d3-scale have no separate documentation site. https://d3js.org/llms.txt returns 404; use https://d3js.org/d3-scale and the declarations in @types/d3-scale directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@tailwindcss/postcss",
     explanation:
       "https://tailwindcss.com/llms.txt returns 404. Use the PostCSS installation guide at https://tailwindcss.com/docs/installation/using-postcss directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
@@ -971,123 +968,123 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "playwright-core",
     explanation:
       "https://playwright.dev/llms.txt returns 404. Use the canonical documentation at https://playwright.dev/docs/api/class-browser directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "postcss",
     explanation:
       "https://postcss.org/llms.txt returns 404. Use the API reference at https://postcss.org/api/ directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@sparticuz/chromium-min",
     explanation:
       "https://raw.githubusercontent.com/Sparticuz/chromium/main/llms.txt returns 404. Use the canonical documentation at https://github.com/Sparticuz/chromium directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "mdast-util-from-markdown",
     explanation:
       "https://unifiedjs.com/llms.txt and the canonical repository's raw llms.txt endpoint return 404. Use the parser API at https://github.com/syntax-tree/mdast-util-from-markdown directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "mdast-util-gfm",
     explanation:
       "https://unifiedjs.com/llms.txt and the canonical repository's raw llms.txt endpoint return 404. Use the GFM tree extension API at https://github.com/syntax-tree/mdast-util-gfm directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-06T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "micromark-extension-gfm",
     explanation:
       "https://unifiedjs.com/llms.txt and the canonical repository's raw llms.txt endpoint return 404. Use the GFM syntax extension API at https://github.com/micromark/micromark-extension-gfm directly.",
-    expiresAt: "2026-11-05T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-30T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@standard-schema/spec",
     explanation:
       "https://standardschema.dev/llms.txt returns 404. Use the specification at https://standardschema.dev and the typed interfaces in @standard-schema/spec directly.",
-    expiresAt: "2026-11-29T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-26T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "mailauth",
     explanation:
       "https://raw.githubusercontent.com/postalsys/mailauth/HEAD/llms.txt returns no llms.txt. The canonical repository has no llms.txt (raw endpoint returns 404). Use the authentication API documentation at https://github.com/postalsys/mailauth directly.",
-    expiresAt: "2026-11-25T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-25T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "linkify-it",
     explanation:
       "https://markdown-it.github.io/linkify-it/llms.txt returns no llms.txt. The canonical raw repository and documentation-site llms.txt endpoints return 404. Use the API reference at https://markdown-it.github.io/linkify-it/ and repository documentation at https://github.com/markdown-it/linkify-it directly.",
-    expiresAt: "2026-11-13T04:36:26.734Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-26T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "tldts",
     explanation:
       "https://raw.githubusercontent.com/remusao/tldts/HEAD/llms.txt returns no llms.txt. The canonical repository has no llms.txt (raw endpoint returns 404). Use the domain parsing API documentation at https://github.com/remusao/tldts directly.",
-    expiresAt: "2026-11-25T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-26T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "ajv",
     explanation:
       "https://ajv.js.org/llms.txt returns 404. Use the API reference at https://ajv.js.org/api.html and the strict-mode rules at https://ajv.js.org/strict-mode.html directly.",
-    expiresAt: "2026-11-25T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-26T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "ajv-formats",
     explanation:
       "https://ajv.js.org/llms.txt returns no llms.txt. The Ajv project publishes no llms.txt. Use the format list in the README at https://github.com/ajv-validator/ajv-formats directly.",
-    expiresAt: "2026-11-25T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-26T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "cldr-misc-full",
     explanation:
       "https://cldr.unicode.org/llms.txt, https://www.unicode.org/llms.txt and the repository llms.txt at https://raw.githubusercontent.com/unicode-org/cldr-json/HEAD/llms.txt return 404. A CLDR JSON data package with no API; the Unicode CLDR project publishes no llms.txt. Use the data layout at https://github.com/unicode-org/cldr-json and the exemplar-character specification at https://unicode.org/reports/tr35/tr35-general.html#Character_Elements directly.",
-    expiresAt: "2026-11-25T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-26T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "asn1js",
     explanation:
       "https://asn1js.org/llms.txt, https://asn1js.org/llms-full.txt, https://asn1js.org/docs/llms.txt and the repository llms.txt return 404; the project publishes no llms.txt. Use the documentation at https://asn1js.org/docs/api/, the README at https://github.com/PeculiarVentures/ASN1.js and the typed API in its package directly.",
-    expiresAt: "2026-11-25T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-26T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "pkijs",
     explanation:
       "https://pkijs.org/llms.txt, https://pkijs.org/llms-full.txt, https://pkijs.org/docs/llms.txt and the repository llms.txt return 404; the project publishes no llms.txt. Use the documentation at https://pkijs.org/docs/installation and https://pkijs.org/docs/api/ and the typed API in its package directly.",
-    expiresAt: "2026-11-25T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
@@ -1099,27 +1096,27 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-13T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "isbot",
     explanation:
       "https://raw.githubusercontent.com/omrilotan/isbot/main/llms.txt returns 404 and https://isbot.js.org/llms.txt returns 404. Use the canonical README at https://github.com/omrilotan/isbot#readme directly.",
-    expiresAt: "2026-11-12T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-23T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "hyparquet",
     explanation:
       "https://hyparam.github.io/hyparquet/llms.txt returns 404 and the project publishes no other llms.txt. Use the README at https://github.com/hyparam/hyparquet and the typed API in its package (src/types.d.ts) directly.",
-    expiresAt: "2026-11-22T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-25T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "temporal-polyfill",
     explanation:
       "https://raw.githubusercontent.com/fullcalendar/temporal-polyfill/HEAD/llms.txt returns no llms.txt. The package publishes Markdown documentation at https://github.com/fullcalendar/temporal-polyfill and API documentation at https://tc39.es/proposal-temporal/docs/, but neither publishes llms.txt. Use those canonical references directly.",
-    expiresAt: "2026-11-07T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
 );

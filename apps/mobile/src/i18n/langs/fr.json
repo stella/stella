@@ -498,6 +498,7 @@
       "search-across-matters": "Recherche dans tous les dossiers",
       "search-all-past-chats": "Rechercher dans toutes les conversations",
       "search-chat-history": "Recherche dans l’historique des conversations",
+      "search-memory": "Recherche dans la mémoire",
       "search-past-chats": "Recherche dans les conversations précédentes",
       "set_field_value": "Définir la valeur du champ",
       "set_practice_jurisdictions": "Définir les juridictions d’exercice",
@@ -763,9 +764,11 @@
     "openSource": "Ouvrir la source d’origine",
     "retry": "Réessayer",
     "share": "Partager",
+    "textLeftCorpus": "Cette décision n'est plus disponible ici",
     "textPending": "Le texte de la décision est en cours de récupération",
     "textReadFailed": "Le texte de la décision n'a pas pu être chargé",
     "textUnavailable": "Aucun texte n'est disponible pour cette décision",
+    "textWithheld": "Les conditions de la source ne permettent pas d'afficher ce texte ici",
     "title": "Jurisprudence"
   },
   "link": {

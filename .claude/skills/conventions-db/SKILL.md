@@ -16,8 +16,6 @@ search the generated index first: `rg <word> apps/api/src/db/schema-index` gives
 one line per column with its builder, flags, `file:line` and the first sentence
 of its comment, so lead a column's comment with what the column means.
 
-- Reserve `.$type<T>()` for branded or structured types. Use a native
-  PostgreSQL enum only when the value set is genuinely permanent. [review]
 - Use cascade deletes for workspace-owned dependants and restrict deletes for
   shared file references. Trace the full FK graph before multi-resource
   deletion. [review]

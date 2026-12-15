@@ -1726,7 +1726,7 @@ export const chatThreadCompactions = p.pgTable(
 );
 
 /** Whose memory a row is: the firm, one lawyer, or one matter. */
-const AI_MEMORY_SCOPES = ["organization", "user", "workspace"] as const;
+export const AI_MEMORY_SCOPES = ["organization", "user", "workspace"] as const;
 
 export type AiMemoryScope = (typeof AI_MEMORY_SCOPES)[number];
 

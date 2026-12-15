@@ -9,27 +9,20 @@ import {
 } from "./junit-test-cases";
 
 /**
- * The chat mutation matrix (apps/api/scripts/chat-mutation-matrix.json) and
- * the scenario tests its entries name. Its runner,
- * apps/api/scripts/chat-mutation-matrix.ts, runs one scenario test at a time
- * with `-t`; the API and web test runners check after every run that each
- * active entry of a scenario file they ran still names a test that ran.
+ * The mutation runner selects individual tests with `-t`. When the API or
+ * web runner executes a whole file, it checks that every active scenario
+ * registered for that file ran.
  */
-
-/** Repository-relative, for messages. */
-export const CHAT_MUTATION_MATRIX_FILE =
-  "apps/api/scripts/chat-mutation-matrix.json";
-export const CHAT_MUTATION_MATRIX_PATH = path.resolve(
-  import.meta.dir,
-  "../../..",
-  CHAT_MUTATION_MATRIX_FILE,
-);
+const MATRIX_FILES = [
+  "apps/api/scripts/chat-mutation-matrix.json",
+  "apps/api/scripts/sharepoint-mutation-matrix.json",
+];
 
 /** Entry paths are relative to apps/api; one under this prefix lies in the
  *  web app and runs with the web app's test runner. */
 export const MATRIX_WEB_PREFIX = "../web/";
 
-export type ChatMatrixEntry = {
+export type MutationEntry = {
   behaviour: string;
   file: string;
   fix: string;
@@ -48,7 +41,7 @@ export type ChatMatrixEntry = {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const isEntry = (value: unknown): value is ChatMatrixEntry => {
+const isEntry = (value: unknown): value is MutationEntry => {
   if (!isRecord(value)) {
     return false;
   }
@@ -67,9 +60,7 @@ const isEntry = (value: unknown): value is ChatMatrixEntry => {
   );
 };
 
-export const readChatMatrix = (
-  matrixPath: string = CHAT_MUTATION_MATRIX_PATH,
-): ChatMatrixEntry[] => {
+const readEntries = (matrixPath: string): MutationEntry[] => {
   const parsed: unknown = JSON.parse(readFileSync(matrixPath, "utf-8"));
   const entries = isRecord(parsed) ? parsed["entries"] : undefined;
   if (!Array.isArray(entries) || !entries.every(isEntry)) {
@@ -77,6 +68,13 @@ export const readChatMatrix = (
   }
   return entries;
 };
+
+export const readMutationMatrix = (matrixPath?: string) =>
+  matrixPath === undefined
+    ? MATRIX_FILES.flatMap((file) =>
+        readEntries(path.resolve(import.meta.dir, "../../..", file)),
+      )
+    : readEntries(matrixPath);
 
 const escapeRegExp = (text: string): string =>
   text.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
@@ -90,7 +88,7 @@ export const scenarioTestPattern = (test: string): string =>
   `^(?:.* )?${escapeRegExp(test)}$`;
 
 /** An active entry's scenario, its file relative to the package that runs it. */
-export type ChatMatrixScenario = {
+export type MutationScenario = {
   readonly file: string;
   readonly id: string;
   readonly test: string;
@@ -98,9 +96,9 @@ export type ChatMatrixScenario = {
 
 /** The active entries whose scenario runs in the api or the web package. */
 export const activeMatrixScenarios = (
-  entries: readonly ChatMatrixEntry[],
+  entries: readonly MutationEntry[],
   testPackage: "api" | "web",
-): ChatMatrixScenario[] =>
+): MutationScenario[] =>
   entries.flatMap(({ id, scenario, status }) => {
     if (status !== "active") {
       return [];
@@ -136,7 +134,7 @@ export const narrowsTestSelection = (args: readonly string[]): boolean =>
       ),
   );
 
-export type MissingScenario = ChatMatrixScenario & {
+export type MissingScenario = MutationScenario & {
   /** `skipped`: the test ran as skip or todo; `absent`: no test matched. */
   readonly why: "absent" | "skipped";
 };
@@ -152,7 +150,7 @@ export const missingMatrixScenarios = ({
   testCases,
 }: {
   readonly ranFiles: ReadonlySet<string>;
-  readonly scenarios: readonly ChatMatrixScenario[];
+  readonly scenarios: readonly MutationScenario[];
   readonly testCases: readonly JunitTestCase[];
 }): MissingScenario[] => {
   const ran = new Set([...ranFiles].map(toPosixPath));
@@ -178,7 +176,7 @@ export const missingScenarioMessage = (
   missing: readonly MissingScenario[],
 ): string =>
   [
-    `${String(missing.length)} active ${CHAT_MUTATION_MATRIX_FILE} ${missing.length === 1 ? "entry names a scenario test" : "entries name scenario tests"} that did not run:`,
+    `${String(missing.length)} active mutation matrix ${missing.length === 1 ? "entry names a scenario test" : "entries name scenario tests"} that did not run:`,
     ...missing.map(
       ({ file, id, test, why }) =>
         `  ${id}: ${file}: ${JSON.stringify(test)} ${why === "skipped" ? "is skipped" : "matches no test"}`,
@@ -192,7 +190,7 @@ export const missingScenarioMessage = (
  */
 export const matrixScenariosToCheck = ({
   args,
-  matrixPath = CHAT_MUTATION_MATRIX_PATH,
+  matrixPath,
   propertyRun,
   testPackage,
 }: {
@@ -200,14 +198,14 @@ export const matrixScenariosToCheck = ({
   readonly matrixPath?: string;
   readonly propertyRun: boolean;
   readonly testPackage: "api" | "web";
-}): ChatMatrixScenario[] =>
+}): MutationScenario[] =>
   propertyRun || narrowsTestSelection(args)
     ? []
-    : activeMatrixScenarios(readChatMatrix(matrixPath), testPackage);
+    : activeMatrixScenarios(readMutationMatrix(matrixPath), testPackage);
 
 /** Whether any of `files` is a scenario file, so its run needs a report. */
 export const hasMatrixScenarioFile = (
-  scenarios: readonly ChatMatrixScenario[],
+  scenarios: readonly MutationScenario[],
   files: ReadonlySet<string>,
 ): boolean => {
   const posixFiles = new Set([...files].map(toPosixPath));
@@ -225,7 +223,7 @@ export const verifyMatrixScenarios = ({
 }: {
   readonly junitPath: string;
   readonly ranFiles: ReadonlySet<string>;
-  readonly scenarios: readonly ChatMatrixScenario[];
+  readonly scenarios: readonly MutationScenario[];
 }): string | undefined => {
   if (!hasMatrixScenarioFile(scenarios, ranFiles)) {
     return undefined;
@@ -233,7 +231,7 @@ export const verifyMatrixScenarios = ({
   if (!existsSync(junitPath)) {
     // Bun exits 0 when it cannot write the report, e.g. into a directory
     // that does not exist.
-    return `The test run wrote no JUnit report at ${junitPath}, so the ${CHAT_MUTATION_MATRIX_FILE} scenarios it ran cannot be checked. Give --reporter-outfile a path in a directory that exists.`;
+    return `The test run wrote no JUnit report at ${junitPath}, so the mutation matrix scenarios it ran cannot be checked. Give --reporter-outfile a path in a directory that exists.`;
   }
   const missing = missingMatrixScenarios({
     ranFiles,

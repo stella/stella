@@ -42,7 +42,7 @@ type MemoryResponse = ReturnType<typeof toMemoryResponse>;
 
 // Columns intentionally not sent to the client (memories list and the
 // account export share this response).
-const UNPROJECTED_AI_MEMORY_COLUMNS = [
+export const UNPROJECTED_AI_MEMORY_COLUMNS = [
   // Tenant id: the caller already knows its active organization.
   "organizationId",
   // Owner id: `scope` says whose memory it is, and the caller is that owner

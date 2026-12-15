@@ -227,12 +227,6 @@ true`, plus `rerere.autoupdate true` to auto-stage what it resolves; one-off:
   workspace"). Where the two meet, rename at the boundary, once.
   [test: apps/api/src/mcp/input-vocabulary.test.ts]
 
-## Project Overview
-
-**Monorepo:** runnable services and clients live in `apps/` (`api`, `web`, desktop,
-mobile, landing, collaboration, playground, and focused runners); shared or
-publishable code lives in `packages/`. Use Glob/Grep to explore.
-
 ## Convention Routing
 
 Before changing a convention-governed domain, read and apply the matching
@@ -322,12 +316,13 @@ memory batches) to catch common CI failures in seconds locally.
 `.github/workflows/ci.yml`; use it before pushing broader code changes instead
 of hand-picking individual checks. For changes confined to documentation or skill
 instructions, run the owning generators and validators plus formatting checks
-instead. Passing does not certify `ci-result`: a pull request runs the core
-checks, the web and landing builds, and the path-scoped image smokes (the API
-image on arm64 only), while browser and e2e suites, service-backed suites, the
-other release architectures, and the mobile, Windows, and desktop Rust checks
-run only in the merge queue.
-`--all` checks every package instead of only those affected vs `origin/main`.
+instead. `--all` checks every package instead of only those affected vs
+`origin/main`.
+
+For the actual PR and merge-group checks, see the planner in
+`.github/workflows/ci.yml`. Preview browser selection with
+`bun scripts/e2e-spec-shards.ts select <changed paths...>`.
+
 For fast local pre-push loops on narrow edits, `bun run check:pr-guards` runs
 the path-scoped policy, snapshot, and rollout guards, and
 `bun run typecheck:changed` runs file-scoped typechecking on modified TypeScript

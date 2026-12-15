@@ -633,6 +633,13 @@
       "stoppedWorking": "Vaše připojení ke službě <name>{server}</name> přestalo fungovat.",
       "waitingApproval": "Vaše připojení ke službě <name>{server}</name> čeká na schválení."
     },
+    "memoryAttribution": {
+      "forget": "Zapomenout",
+      "referenced": "Použito",
+      "title": "Paměť použitá v této odpovědi",
+      "trigger": "Paměť ({count})",
+      "unavailable": "Tato paměť již není dostupná."
+    },
     "mention": {
       "category": {
         "entities": "V tomto spisu",
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Vyhledávání napříč spisy",
       "search-all-past-chats": "Prohledat všechny chaty",
       "search-chat-history": "Prohledávání historie chatu",
+      "search-memory": "Prohledávání paměti",
       "search-past-chats": "Prohledávání předchozích chatů",
       "set_field_value": "Nastavit hodnotu pole",
       "set_practice_jurisdictions": "Nastavit jurisdikce",

@@ -109,6 +109,8 @@ import type {
   ParagraphRole,
 } from "@stll/legal-ast/document-ast";
 import { projectPlainText } from "@stll/legal-ast/document-ast";
+// parser-output-unchanged: the shared owner spells the same positional anchor.
+import { positionalBlockAnchor } from "@stll/legal-ast/stable-block-anchors";
 import { decodeUtf8 } from "@stll/mojibake/declared-charset";
 import { sha256Hex } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
@@ -886,7 +888,7 @@ export const czUohsDocumentAst = ({
   const headings = czUohsHeadings(texts, roles);
   const blocks: Block[] = paragraphs.map((runs, index): Block => {
     const id = `b${index + 1}`;
-    const anchorId = `p-${index + 1}`;
+    const anchorId = positionalBlockAnchor({ kind: "p", ordinal: index + 1 });
     const inlines: Inline[] = pdfRunInlines(runs);
     const plainText = projectPlainText(inlines);
     const heading = headings[index];

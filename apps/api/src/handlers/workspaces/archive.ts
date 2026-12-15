@@ -12,6 +12,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -60,9 +61,7 @@ export const archiveWorkspaceHandler = async function* ({
       // before the workspace row lock to keep lock ordering acyclic, then hold
       // it through the active-timer check so archive cannot strand a timer
       // that starts concurrently.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`,
-      );
+      await lockWorkspaceLifecycle(tx, workspaceId);
       // Lock the workspace before inspecting dispatches. OCR takes this same
       // lock immediately before it claims a run, so archive cannot race a
       // provider dispatch after the workspace becomes read-only.

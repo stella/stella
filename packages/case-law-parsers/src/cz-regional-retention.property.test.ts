@@ -20,6 +20,9 @@ import {
 
 const parseRegionalDecision = guardParser(uncheckedParseRegionalDecision);
 
+const VERDICT_PLAIN = "verdictplaintextqz";
+const JUSTIFICATION_PLAIN = "reasoningplaintextqz";
+
 const paragraph = fc.record({
   styleLocalId: fc.integer({ min: 1, max: 4 }),
   spans: fc.array(
@@ -110,6 +113,15 @@ test(
             paragraphs
               .map((para) => para.texts.map(({ text }) => text).join(""))
               .join("\n\n");
+          // A structured section without any text shows its plain text instead.
+          const shown = (paragraphs: typeof header, plainText: string) =>
+            textOf(paragraphs).trim() === "" ? plainText : textOf(paragraphs);
+          const verdictPlain =
+            mode === "structured" ? VERDICT_PLAIN : textOf(verdict);
+          const justificationPlain =
+            mode === "structured" ? JUSTIFICATION_PLAIN : textOf(justification);
+          const shownVerdict = shown(verdict, verdictPlain);
+          const shownJustification = shown(justification, justificationPlain);
           const input = {
             caseNumber: "property-fixture",
             ecli: undefined,
@@ -129,25 +141,23 @@ test(
               bold: localId === 2 || localId === 4,
               italic: localId === 3 || localId === 4,
             })),
-            verdictText:
-              mode === "structured"
-                ? "verdictfallbackqzexcluded"
-                : textOf(verdict),
-            justificationText:
-              mode === "structured"
-                ? "reasoningfallbackqzexcluded"
-                : textOf(justification),
+            verdictText: verdictPlain,
+            justificationText: justificationPlain,
           } satisfies ParseRegionalInput;
           const parsed = parseRegionalDecision(input);
           expectMarkerRetention(parsed.fulltext, marked.markers);
-          expect(parsed.fulltext).not.toContain("verdictfallbackqzexcluded");
-          expect(parsed.fulltext).not.toContain("reasoningfallbackqzexcluded");
+          expect(parsed.fulltext.includes(VERDICT_PLAIN)).toBe(
+            shownVerdict === VERDICT_PLAIN,
+          );
+          expect(parsed.fulltext.includes(JUSTIFICATION_PLAIN)).toBe(
+            shownJustification === JUSTIFICATION_PLAIN,
+          );
           expect(
             validateAst(
               buildValidationHtml([
                 textOf(header),
-                textOf(verdict),
-                textOf(justification),
+                shownVerdict,
+                shownJustification,
                 textOf(information),
               ]),
               parsed.documentAst.blocks,

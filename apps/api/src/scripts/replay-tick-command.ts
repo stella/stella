@@ -47,6 +47,7 @@ import {
   createCaseLawMaintenanceCleanupHandles,
   createMaintenanceSessionHandles,
   enterCaseLawMaintenanceLane,
+  failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
 import type {
   CaseLawSourceIngestionLease,
@@ -422,6 +423,32 @@ type ReplaySlotSessionOptions = {
   fixture: ReplayTickRuntimeOptions;
 };
 
+/**
+ * The maintenance lane for one batch, waited for on the tick's own session
+ * with non-blocking tries; null, and a log line, when it stays held.
+ */
+const acquireReplayBatchLane = async ({
+  connection,
+  laneWaitMs,
+  signal,
+}: Pick<
+  Parameters<typeof acquireMaintenanceBatchLane>[0],
+  "connection" | "laneWaitMs"
+> & { signal: AbortSignal }) => {
+  const release = await acquireMaintenanceBatchLane({
+    connection,
+    laneWaitMs,
+    now,
+    sleep: async (milliseconds) => {
+      await sleep(milliseconds, undefined, { signal });
+    },
+  });
+  if (release === null) {
+    log({ event: "case_law.replay.tick", status: "maintenance-held" });
+  }
+  return release;
+};
+
 const runReplayOnSlotSession = async ({
   connection,
   runtime,
@@ -537,20 +564,8 @@ const runReplayOnSlotSession = async ({
           reserveBatch: async (source, day) =>
             await store.reserveBatch(source, day, lastVerdict),
           acquireLease: leaseOwner.acquireLease,
-          acquireBatchLane: async (laneWaitMs) => {
-            const release = await acquireMaintenanceBatchLane({
-              connection,
-              laneWaitMs,
-              now,
-            });
-            if (release === null) {
-              log({
-                event: "case_law.replay.tick",
-                status: "maintenance-held",
-              });
-            }
-            return release;
-          },
+          acquireBatchLane: async (laneWaitMs) =>
+            await acquireReplayBatchLane({ connection, laneWaitMs, signal }),
           acquireHeavySlot: async () => {
             const slotAttempt = await slot.tryAcquire();
             if (slotAttempt.isErr()) {
@@ -743,6 +758,9 @@ const resetReplayDryRun = async ({
       return true;
     },
   });
+  if (reset.status === "overran") {
+    return failOverranMaintenancePass(reset);
+  }
   return reset.status === "ran" ? reset.value : false;
 };
 

@@ -109,6 +109,7 @@ export const TAGGED_FAILURE_REASON = {
   ChatTurnDeliveryOverflow: "tagged_failure",
   ChatTurnDroppedPartsError: "tagged_failure",
   ChatTurnNotOwnedError: "tagged_failure",
+  ChatTurnRefusedToolCallError: "tagged_failure",
   ChatTurnStopRequestedError: "tagged_failure",
   ChatTurnUnsettledToolCallError: "tagged_failure",
   ChatTurnsUnsettledError: "tagged_failure",

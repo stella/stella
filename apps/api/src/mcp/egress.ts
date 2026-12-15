@@ -19,6 +19,10 @@ import {
 import type { McpMode } from "@/api/mcp/constants";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import type { AnonymizedFieldBoundaryError } from "@/api/mcp/field-markers";
+import {
+  markMcpToolCallStillRunning,
+  MCP_TOOL_CALL_STILL_RUNNING,
+} from "@/api/mcp/tool-call-outcome";
 import type {
   InternalToolResult,
   McpCompatFetchSubject,
@@ -457,7 +461,7 @@ const finalizeCompatSearch = async ({
     }
   }
 
-  return untypedToolDataResult(
+  const answered = untypedToolDataResult(
     projectionPayload(COMPAT_SEARCH_OUTPUT_SCHEMA, {
       nextCursor: plan.nextCursor,
       ...(plan.paginationOutcome === undefined
@@ -466,6 +470,9 @@ const finalizeCompatSearch = async ({
       results,
     }),
   );
+  return plan[MCP_TOOL_CALL_STILL_RUNNING] === true
+    ? markMcpToolCallStillRunning(answered)
+    : answered;
 };
 
 const finalizeCompatFetch = async ({

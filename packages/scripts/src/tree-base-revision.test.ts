@@ -3,6 +3,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -163,6 +164,54 @@ test("repository selectors from a hook cannot redirect the base lookup", () => {
         env: { ...localEnv(), GIT_DIR: path.join(repoRoot, "absent") },
       }),
     ).toBe(git("rev-parse", "HEAD"));
+  });
+});
+
+test("a separate Git directory resolves only its own working tree and object store", () => {
+  withRepository((repoRoot, git) => {
+    const { fork, payloadBase, tip } = advanceMainPastPayloadBase(
+      repoRoot,
+      git,
+    );
+    const gitDir = path.join(repoRoot, ".git");
+    const workTree = path.join(repoRoot, "mirror");
+    mkdirSync(workTree);
+    const env = {
+      ...localEnv(),
+      GIT_DIR: gitDir,
+      GIT_WORK_TREE: workTree,
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: path.join(repoRoot, "objects"),
+    };
+    renameSync(
+      path.join(gitDir, "objects"),
+      env.GIT_ALTERNATE_OBJECT_DIRECTORIES,
+    );
+    mkdirSync(path.join(gitDir, "objects"));
+    expect(treeBaseRevision({ repoRoot: workTree, env })).toBe(fork);
+    expect(
+      treeBaseRevision({ repoRoot: workTree, env, baseRef: payloadBase }),
+    ).toBe(payloadBase);
+    expect(
+      treeBaseRevision({ repoRoot: workTree, env, baseRef: "origin/main" }),
+    ).toBe(tip);
+    expect(() =>
+      treeBaseRevision({ repoRoot: workTree, env, baseRef: "missing" }),
+    ).toThrow("Tree comparison base unavailable");
+    withRepository((other, otherGit) => {
+      const local = otherGit("rev-parse", "origin/main");
+      expect(local).not.toBe(tip);
+      const nested = path.join(other, "src");
+      mkdirSync(nested);
+      for (const directory of [other, nested]) {
+        expect(
+          treeBaseRevision({
+            repoRoot: directory,
+            baseRef: "origin/main",
+            env: { ...env, GIT_WORK_TREE: other },
+          }),
+        ).toBe(local);
+      }
+    });
   });
 });
 

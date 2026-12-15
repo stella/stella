@@ -652,8 +652,7 @@ test("failed regeneration keeps one fresh assistant and sanitized partials survi
   ]);
 });
 
-// oxlint-disable-next-line require-contract-domains/require-contract-domains -- These are tested reader actions, not API domain values.
-test.each(["create", "follow-up", "regenerate"] as const)(
+test.each(["create", "follow-up", "regenerate"])(
   "a truncated %s stream yields to the authoritative terminal answer without a stale card error",
   async (action) => {
     fakeServer(true);
@@ -754,8 +753,7 @@ test.each(["create", "follow-up", "regenerate"] as const)(
   },
 );
 
-// oxlint-disable-next-line require-contract-domains/require-contract-domains -- These are tested reader actions, not API domain values.
-test.each(["follow-up", "regenerate", "share", "delete"] as const)(
+test.each(["follow-up", "regenerate", "share", "delete"])(
   "reading an older completed answer preserves a rejected %s operation error",
   async (action) => {
     fakeServer();
@@ -1368,8 +1366,7 @@ test("persisted streaming answers poll to completion and release mutations", asy
   expect(hook.result.current.answers).toEqual([]);
 });
 
-// oxlint-disable-next-line require-contract-domains/require-contract-domains -- These are test server behaviors, not API domain values.
-test.each(["never", "hanging"] as const)(
+test.each(["never", "hanging"])(
   "persisted claims stop polling at timeout when the server is %s",
   async (settlement) => {
     const server = pollingServer(settlement);
@@ -1435,13 +1432,7 @@ test.each(["never", "hanging"] as const)(
   },
 );
 
-// oxlint-disable-next-line require-contract-domains/require-contract-domains -- These are fake recovery HTTP outcomes, not API domain values.
-test.each([
-  "complete",
-  "streaming",
-  "unavailable",
-  "concurrent-completion",
-] as const)(
+test.each(["complete", "streaming", "unavailable", "concurrent-completion"])(
   "reopening an expired cached claim reconciles the server outcome %s before timing out",
   async (outcome) => {
     // oxlint-disable-next-line no-restricted-properties -- The fixture owns the claim clock at the HTTP recovery boundary.

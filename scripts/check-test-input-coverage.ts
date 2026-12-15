@@ -20,14 +20,25 @@
 //
 //   bun scripts/check-test-input-coverage.ts
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+import { API, ModuleKind, ModuleResolutionKind } from "tsrs/async";
 
 import { isPathInside, repoRelativePath } from "@stll/portable-path";
 
 import { failCheck } from "../packages/scripts/src/check-failure";
+import {
+  type CallExpression,
+  type ImportDeclaration,
+  type Node,
+  type ObjectMethodProperty,
+  type ObjectProperty,
+  parseSource,
+  type Program,
+  type TemplateElement,
+  walk,
+} from "../packages/scripts/src/syntax-tree";
 import { readStringLiterals, readTestInputs } from "./test-input-readers";
 
 export { readStringLiterals, readTestInputs } from "./test-input-readers";
@@ -54,9 +65,9 @@ const WORKSPACE_DEPENDENCY_PROTOCOL = "workspace:";
 const TURBO_GLOBAL_INPUTS = new Set(["package.json", "bun.lock", TURBO_CONFIG]);
 const TEST_MODULE_RESOLUTION_OPTIONS = {
   allowImportingTsExtensions: true,
-  module: ts.ModuleKind.ESNext,
-  moduleResolution: ts.ModuleResolutionKind.Bundler,
-} satisfies ts.CompilerOptions;
+  module: ModuleKind.ESNext,
+  moduleResolution: ModuleResolutionKind.Bundler,
+};
 
 /** Directories no test reads as repository source. */
 const IGNORED_SEGMENTS = [
@@ -468,27 +479,263 @@ const PATH_EXTENSION_CALLS = new Set(["join", "resolve"]);
 /** Calls whose result names the same entry as their first argument. */
 const PATH_IDENTITY_CALLS = new Set(["realpath", "realpathSync"]);
 
-const callName = (call: ts.CallExpression): string | undefined => {
-  const { expression } = call;
-  if (ts.isIdentifier(expression)) {
-    return expression.text;
-  }
-  return ts.isPropertyAccessExpression(expression)
-    ? expression.name.text
-    : undefined;
+/** A parsed module and what the readers below look up in it. */
+type SyntaxModule = {
+  readonly program: Program;
+  /** Every node's parent: oxc nodes carry no parent links. */
+  readonly parents: ReadonlyMap<Node, Node>;
+  /**
+   * The destructuring an assignment or a `for` head without a declaration
+   * writes to (`[first = fallback] = list`). TypeScript reads it as the array
+   * and object literals it looks like, so a default in it is an assignment.
+   */
+  readonly assignmentPatterns: ReadonlySet<Node>;
+  /** The 1-based line of an offset. */
+  readonly line: (offset: number) => number;
 };
 
+const markAssignmentPattern = (
+  node: Node | null,
+  patterns: Set<Node>,
+): void => {
+  if (node?.type === "ArrayPattern") {
+    patterns.add(node);
+    for (const element of node.elements) {
+      markAssignmentPattern(element, patterns);
+    }
+  } else if (node?.type === "ObjectPattern") {
+    patterns.add(node);
+    for (const property of node.properties) {
+      patterns.add(property);
+      markAssignmentPattern(
+        property.type === "Property" ? property.value : property.argument,
+        patterns,
+      );
+    }
+  } else if (node?.type === "AssignmentPattern") {
+    patterns.add(node);
+    markAssignmentPattern(node.left, patterns);
+  } else if (node?.type === "RestElement") {
+    patterns.add(node);
+    markAssignmentPattern(node.argument, patterns);
+  }
+};
+
+const parseModule = (fileName: string, source: string): SyntaxModule => {
+  const { program, locate } = parseSource(fileName, source);
+  const parents = new Map<Node, Node>();
+  const assignmentPatterns = new Set<Node>();
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (parent !== undefined) {
+      parents.set(node, parent);
+    }
+    if (node.type === "AssignmentExpression") {
+      markAssignmentPattern(node.left, assignmentPatterns);
+    } else if (
+      (node.type === "ForInStatement" || node.type === "ForOfStatement") &&
+      node.left.type !== "VariableDeclaration"
+    ) {
+      markAssignmentPattern(node.left, assignmentPatterns);
+    }
+  });
+  return {
+    assignmentPatterns,
+    line: (offset) => locate(offset).line,
+    parents,
+    program,
+  };
+};
+
+/**
+ * A node's parent as TypeScript's tree has it. An optional chain has no node
+ * of its own there, so the climb steps over oxc's `ChainExpression`.
+ */
+const parentStep = (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): { readonly child: Node; readonly parent: Node } | undefined => {
+  let child = node;
+  let parent = parents.get(child);
+  while (parent?.type === "ChainExpression") {
+    child = parent;
+    parent = parents.get(parent);
+  }
+  return parent === undefined ? undefined : { child, parent };
+};
+
+/** Escapes a template cooks to a character of their own. */
+const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
+  '"': '"',
+  "'": "'",
+  b: "\b",
+  f: "\f",
+  n: "\n",
+  r: "\r",
+  t: "\t",
+  v: "\v",
+};
+const HEX_DIGIT = /^[\da-f]$/iu;
+const OCTAL_DIGIT = /^[0-7]$/u;
+/** Escapes that end a line continuation: they cook to nothing. */
+const LINE_TERMINATORS = new Set(["\n", "\r", "\u2028", "\u2029"]);
+
+/**
+ * A `\u{...}` escape starting at `start`: its character, or its raw text
+ * when it names no code point.
+ */
+const codePointEscape = (
+  raw: string,
+  start: number,
+): readonly [string, number] => {
+  let end = start + 3;
+  while (end < raw.length && HEX_DIGIT.test(raw.charAt(end))) {
+    end += 1;
+  }
+  const digits = raw.slice(start + 3, end);
+  const value = digits === "" ? -1 : Number.parseInt(digits, 16);
+  const closed = raw.charAt(end) === "}";
+  if (closed) {
+    end += 1;
+  }
+  return value < 0 || value > 0x10_ff_ff || !closed
+    ? [raw.slice(start, end), end]
+    : [String.fromCodePoint(value), end];
+};
+
+/**
+ * A `\uXXXX` or `\xXX` escape starting at `start` with `length` hex digits:
+ * its character, or its raw text up to the first digit missing.
+ */
+const hexEscape = (
+  raw: string,
+  start: number,
+  length: number,
+): readonly [string, number] => {
+  for (let end = start + 2; end < start + 2 + length; end += 1) {
+    if (!HEX_DIGIT.test(raw.charAt(end))) {
+      return [raw.slice(start, end), end];
+    }
+  }
+  const end = start + 2 + length;
+  return [
+    String.fromCodePoint(Number.parseInt(raw.slice(start + 2, end), 16)),
+    end,
+  ];
+};
+
+/**
+ * The text of the escape starting at `start` in a template's raw text, and
+ * where it ends, as TypeScript's scanner cooks it in a tagged template: an
+ * invalid escape (`\unknown`, `\x7`, `\1`) keeps its raw text.
+ */
+const templateEscape = (
+  raw: string,
+  start: number,
+): readonly [string, number] => {
+  const escaped = raw.charAt(start + 1);
+  let end = start + 2;
+  if (escaped === "0" && !/^\d$/u.test(raw.charAt(end))) {
+    return ["\0", end];
+  }
+  if (/^[0-7]$/u.test(escaped)) {
+    // Up to two more octal digits after 0 to 3, one more after 4 to 7.
+    for (let more = escaped <= "3" ? 2 : 1; more > 0; more -= 1) {
+      if (OCTAL_DIGIT.test(raw.charAt(end))) {
+        end += 1;
+      }
+    }
+    return [raw.slice(start, end), end];
+  }
+  if (escaped === "8" || escaped === "9") {
+    return [raw.slice(start, end), end];
+  }
+  if (escaped === "u") {
+    return raw.charAt(end) === "{"
+      ? codePointEscape(raw, start)
+      : hexEscape(raw, start, 4);
+  }
+  if (escaped === "x") {
+    return hexEscape(raw, start, 2);
+  }
+  if (LINE_TERMINATORS.has(escaped)) {
+    return ["", escaped === "\r" && raw.charAt(end) === "\n" ? end + 1 : end];
+  }
+  return [SIMPLE_ESCAPES[escaped] ?? escaped, end];
+};
+
+/**
+ * A template part's text as TypeScript reads it. oxc cooks none of a tagged
+ * template part that holds an invalid escape (in practice `String.raw`);
+ * TypeScript cooks its valid escapes and keeps the invalid ones raw.
+ */
+const templateText = (quasi: TemplateElement): string => {
+  if (quasi.value.cooked !== null) {
+    return quasi.value.cooked;
+  }
+  const { raw } = quasi.value;
+  let text = "";
+  let index = 0;
+  for (
+    let backslash = raw.indexOf("\\");
+    backslash !== -1;
+    backslash = raw.indexOf("\\", index)
+  ) {
+    const [value, end] = templateEscape(raw, backslash);
+    text += raw.slice(index, backslash) + value;
+    index = end;
+  }
+  return text + raw.slice(index);
+};
+
+/** A string literal's or a plain template's text, else none. */
+const stringText = (node: Node | null | undefined): string | undefined => {
+  if (node?.type === "Literal") {
+    return typeof node.value === "string" ? node.value : undefined;
+  }
+  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
+    const [quasi] = node.quasis;
+    return quasi === undefined ? undefined : templateText(quasi);
+  }
+  return undefined;
+};
+
+/** An import or export name, written as an identifier or a string. */
+const moduleExportName = (node: Node): string =>
+  node.type === "Identifier"
+    ? node.name
+    : (stringText(node) ?? panic(`Unexpected module export name ${node.type}`));
+
+/** A member read's name (`#name` for a private one), or none when computed. */
+const memberName = (node: Node): string | undefined => {
+  if (node.type !== "MemberExpression" || node.computed) {
+    return undefined;
+  }
+  return node.property.type === "PrivateIdentifier"
+    ? `#${node.property.name}`
+    : node.property.name;
+};
+
+/** A node's index in a list of nodes, or -1. */
+const indexIn = (list: readonly Node[], node: Node): number =>
+  list.indexOf(node);
+
+const callName = (call: CallExpression): string | undefined =>
+  call.callee.type === "Identifier"
+    ? call.callee.name
+    : memberName(call.callee);
+
 const isMethodOf = (
-  call: ts.CallExpression,
+  call: CallExpression,
   receiver: string,
   method: string,
 ): boolean =>
-  ts.isPropertyAccessExpression(call.expression) &&
-  ts.isIdentifier(call.expression.expression) &&
-  call.expression.expression.text === receiver &&
-  call.expression.name.text === method;
+  call.callee.type === "MemberExpression" &&
+  call.callee.object.type === "Identifier" &&
+  call.callee.object.name === receiver &&
+  memberName(call.callee) === method;
 
-const isWriteCall = (call: ts.CallExpression): boolean => {
+const isWriteCall = (call: CallExpression): boolean => {
   const name = callName(call);
   return (
     (name !== undefined && WRITE_CALLS.has(name)) ||
@@ -496,32 +743,183 @@ const isWriteCall = (call: ts.CallExpression): boolean => {
   );
 };
 
+/** An entry of an object literal (not of a destructuring). */
+const isObjectLiteralEntry = (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): node is ObjectProperty | ObjectMethodProperty =>
+  node.type === "Property" && parents.get(node)?.type === "ObjectExpression";
+
+/**
+ * TypeScript's `PropertyAssignment` (`key: value`) or
+ * `ShorthandPropertyAssignment` (`key`): an entry of an object literal that
+ * is no method or accessor.
+ */
+const objectLiteralEntryKind = (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): "shorthand" | "assignment" | undefined => {
+  if (!isObjectLiteralEntry(node, parents)) {
+    return undefined;
+  }
+  if (node.shorthand) {
+    return "shorthand";
+  }
+  return node.kind === "init" && !node.method ? "assignment" : undefined;
+};
+
+/** Whether a destructuring entry is a shorthand (`{ name }`, `{ name = x }`). */
+const isShorthandProperty = (node: Node | undefined): boolean =>
+  node?.type === "Property" && node.shorthand;
+
+/**
+ * The identifiers a parameter or a destructuring binds: TypeScript's
+ * parameter and binding element names.
+ */
+const bindingIdentifiers = function* (
+  pattern: Node | null,
+): Generator<Node & { readonly type: "Identifier" }> {
+  if (pattern?.type === "Identifier") {
+    yield pattern;
+  } else if (pattern?.type === "TSParameterProperty") {
+    yield* bindingIdentifiers(pattern.parameter);
+  } else if (pattern?.type === "AssignmentPattern") {
+    yield* bindingIdentifiers(pattern.left);
+  } else if (pattern?.type === "RestElement") {
+    yield* bindingIdentifiers(pattern.argument);
+  } else if (pattern?.type === "ArrayPattern") {
+    for (const element of pattern.elements) {
+      yield* bindingIdentifiers(element);
+    }
+  } else if (pattern?.type === "ObjectPattern") {
+    for (const property of pattern.properties) {
+      yield* bindingIdentifiers(
+        property.type === "Property" ? property.value : property,
+      );
+    }
+  }
+};
+
+/** The parameters of a function, a method, a signature or a function type. */
+const parametersOf = (node: Node): readonly Node[] => {
+  if (
+    node.type === "FunctionDeclaration" ||
+    node.type === "FunctionExpression" ||
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "TSDeclareFunction" ||
+    node.type === "TSEmptyBodyFunctionExpression" ||
+    node.type === "TSMethodSignature" ||
+    node.type === "TSCallSignatureDeclaration" ||
+    node.type === "TSConstructSignatureDeclaration" ||
+    node.type === "TSFunctionType" ||
+    node.type === "TSConstructorType"
+  ) {
+    return node.params;
+  }
+  return node.type === "TSIndexSignature" ? node.parameters : [];
+};
+
 type Bindings = {
+  /** The module the bindings come from, whose tree a value climbs. */
+  readonly module: SyntaxModule;
   /** Names a parameter, a destructuring pattern, or a loop binds. */
   readonly opaque: ReadonlySet<string>;
   /** Every identifier that uses a name's value. */
-  readonly references: ReadonlyMap<string, readonly ts.Identifier[]>;
+  readonly references: ReadonlyMap<string, readonly Node[]>;
   /** Every expression a declaration or a plain `=` assigns to a name. */
-  readonly values: ReadonlyMap<string, readonly ts.Expression[]>;
+  readonly values: ReadonlyMap<string, readonly Node[]>;
 };
 
-const isIdentifierAssignment = (
-  node: ts.Node,
-): node is ts.BinaryExpression & { readonly left: ts.Identifier } =>
-  ts.isBinaryExpression(node) &&
-  ts.isIdentifier(node.left) &&
-  node.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-  node.operatorToken.kind <= ts.SyntaxKind.LastAssignment;
+/**
+ * Whether an identifier counts as a use of a name the way TypeScript's
+ * identifiers do: every one but a declared variable's name, the name an
+ * assignment writes, a member read's name and an object literal's key. Type
+ * names, labels, import names and JSX names all count.
+ */
+/** Whether a JSX name counts as a use: JSX's `this` is a keyword to TypeScript, and a member's name no use. */
+const isJsxReference = (
+  node: Node & { readonly type: "JSXIdentifier" },
+  parent: Node,
+): boolean =>
+  !(
+    (parent.type === "JSXMemberExpression" && parent.property === node) ||
+    (node.name === "this" &&
+      (parent.type === "JSXMemberExpression" ||
+        parent.type === "JSXOpeningElement" ||
+        parent.type === "JSXClosingElement"))
+  );
+
+/**
+ * Whether an entry's identifier counts as a use: a key-value entry's key, of
+ * an object literal or of an object an assignment writes to, does not; a
+ * destructuring declaration's key does.
+ */
+const isEntryReference = (
+  node: Node,
+  entry: Node & { readonly type: "Property" },
+  module: SyntaxModule,
+): boolean => {
+  const holder = module.parents.get(entry);
+  return !(
+    entry.key === node &&
+    !entry.computed &&
+    !entry.shorthand &&
+    !entry.method &&
+    entry.kind === "init" &&
+    (holder?.type === "ObjectExpression" ||
+      (holder !== undefined && module.assignmentPatterns.has(holder)))
+  );
+};
+
+/**
+ * Whether an identifier counts as a use of a name the way TypeScript's
+ * identifiers do: every one but a declared variable's name, the name an
+ * assignment writes, a member read's name and an object literal's key. Type
+ * names, labels, import names and JSX names all count.
+ */
+const isReference = (
+  node: Node & { readonly type: "Identifier" | "JSXIdentifier" },
+  module: SyntaxModule,
+): boolean => {
+  const parent = module.parents.get(node);
+  if (parent === undefined) {
+    return true;
+  }
+  if (node.type === "JSXIdentifier") {
+    return isJsxReference(node, parent);
+  }
+  if (parent.type === "Property") {
+    return isEntryReference(node, parent, module);
+  }
+  return !(
+    (parent.type === "VariableDeclarator" && parent.id === node) ||
+    (parent.type === "CatchClause" && parent.param === node) ||
+    (parent.type === "AssignmentExpression" && parent.left === node) ||
+    (parent.type === "AssignmentPattern" &&
+      parent.left === node &&
+      module.assignmentPatterns.has(parent) &&
+      !isShorthandProperty(module.parents.get(parent))) ||
+    (parent.type === "MemberExpression" &&
+      !parent.computed &&
+      parent.property === node) ||
+    (parent.type === "MetaProperty" && parent.meta === node) ||
+    // A class constructor has no name node in TypeScript's tree.
+    ((parent.type === "MethodDefinition" ||
+      parent.type === "TSAbstractMethodDefinition") &&
+      parent.kind === "constructor" &&
+      parent.key === node)
+  );
+};
 
 /**
  * Bindings are matched by name across the whole file, ignoring scope. That only
  * ever makes the rule stricter: every use of every same-named binding has to
  * qualify, and every value assigned to any of them.
  */
-const readBindings = (sourceFile: ts.SourceFile): Bindings => {
+const readBindings = (module: SyntaxModule): Bindings => {
   const opaque = new Set<string>();
-  const references = new Map<string, ts.Identifier[]>();
-  const values = new Map<string, ts.Expression[]>();
+  const references = new Map<string, Node[]>();
+  const values = new Map<string, Node[]>();
   const add = <T>(map: Map<string, T[]>, name: string, value: T): void => {
     const list = map.get(name);
     if (list === undefined) {
@@ -530,44 +928,53 @@ const readBindings = (sourceFile: ts.SourceFile): Bindings => {
       list.push(value);
     }
   };
-  const visit = (node: ts.Node): void => {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
-      const list = node.parent;
+  const bindOpaque = (pattern: Node | null): void => {
+    for (const identifier of bindingIdentifiers(pattern)) {
+      opaque.add(identifier.name);
+    }
+  };
+  walk(module.program, (node, ancestors) => {
+    if (node.type === "VariableDeclarator") {
+      const head = ancestors.at(-2);
+      const inLoopHead =
+        (head?.type === "ForInStatement" || head?.type === "ForOfStatement") &&
+        head.left === ancestors.at(-1);
+      if (node.id.type !== "Identifier" || inLoopHead) {
+        bindOpaque(node.id);
+      } else if (node.init !== null) {
+        add(values, node.id.name, node.init);
+      }
+    } else if (node.type === "CatchClause") {
+      bindOpaque(node.param);
+    } else if (node.type === "AssignmentExpression") {
+      if (node.left.type === "Identifier") {
+        if (node.operator === "=") {
+          add(values, node.left.name, node.right);
+        } else {
+          opaque.add(node.left.name);
+        }
+      }
+    } else if (node.type === "AssignmentPattern") {
+      // A default where an assignment writes is an assignment of its own,
+      // except a shorthand's (`{ name = fallback } = value`).
       if (
-        !ts.isVariableDeclarationList(list) ||
-        ts.isForInStatement(list.parent) ||
-        ts.isForOfStatement(list.parent)
+        node.left.type === "Identifier" &&
+        module.assignmentPatterns.has(node) &&
+        !isShorthandProperty(ancestors.at(-1))
       ) {
-        opaque.add(node.name.text);
-      } else if (node.initializer !== undefined) {
-        add(values, node.name.text, node.initializer);
+        add(values, node.left.name, node.right);
       }
-    } else if (
-      (ts.isParameter(node) || ts.isBindingElement(node)) &&
-      ts.isIdentifier(node.name)
-    ) {
-      opaque.add(node.name.text);
-    } else if (isIdentifierAssignment(node)) {
-      if (node.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-        add(values, node.left.text, node.right);
-      } else {
-        opaque.add(node.left.text);
+    } else if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+      if (isReference(node, module)) {
+        add(references, node.name, node);
       }
-    } else if (ts.isIdentifier(node)) {
-      const { parent } = node;
-      const isBindingName =
-        (ts.isVariableDeclaration(parent) && parent.name === node) ||
-        (isIdentifierAssignment(parent) && parent.left === node) ||
-        (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
-        (ts.isPropertyAssignment(parent) && parent.name === node);
-      if (!isBindingName) {
-        add(references, node.text, node);
+    } else {
+      for (const parameter of parametersOf(node)) {
+        bindOpaque(parameter);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
-  return { opaque, references, values };
+  });
+  return { module, opaque, references, values };
 };
 
 /**
@@ -577,21 +984,23 @@ const readBindings = (sourceFile: ts.SourceFile): Bindings => {
  * never qualifies.
  */
 const isTemporaryPath = (
-  expression: ts.Expression,
+  expression: Node,
   bindings: Bindings,
   seen: ReadonlySet<string>,
 ): boolean => {
   let inner = expression;
   while (
-    ts.isAwaitExpression(inner) ||
-    ts.isParenthesizedExpression(inner) ||
-    ts.isAsExpression(inner) ||
-    ts.isSatisfiesExpression(inner) ||
-    ts.isNonNullExpression(inner)
+    inner.type === "AwaitExpression" ||
+    inner.type === "ParenthesizedExpression" ||
+    inner.type === "TSAsExpression" ||
+    inner.type === "TSSatisfiesExpression" ||
+    inner.type === "TSNonNullExpression" ||
+    inner.type === "ChainExpression"
   ) {
-    inner = inner.expression;
+    inner =
+      inner.type === "AwaitExpression" ? inner.argument : inner.expression;
   }
-  if (ts.isCallExpression(inner)) {
+  if (inner.type === "CallExpression") {
     const name = callName(inner);
     if (name !== undefined && TEMP_DIRECTORY_CALLS.has(name)) {
       return true;
@@ -604,10 +1013,10 @@ const isTemporaryPath = (
       isTemporaryPath(first, bindings, seen)
     );
   }
-  if (!ts.isIdentifier(inner)) {
+  if (inner.type !== "Identifier") {
     return false;
   }
-  const name = inner.text;
+  const { name } = inner;
   if (seen.has(name) || bindings.opaque.has(name)) {
     return false;
   }
@@ -623,19 +1032,31 @@ const isTemporaryPath = (
  * Nodes that carry a value into their parent unchanged in kind: a literal in
  * an array, an object, a concatenation or a branch is still that value.
  */
-const passesValueThrough = (parent: ts.Node, child: ts.Node): boolean =>
-  ts.isArrayLiteralExpression(parent) ||
-  ts.isObjectLiteralExpression(parent) ||
-  ts.isPropertyAssignment(parent) ||
-  ts.isShorthandPropertyAssignment(parent) ||
-  ts.isSpreadElement(parent) ||
-  ts.isSpreadAssignment(parent) ||
-  ts.isParenthesizedExpression(parent) ||
-  ts.isAsExpression(parent) ||
-  ts.isSatisfiesExpression(parent) ||
-  (ts.isBinaryExpression(parent) &&
-    parent.operatorToken.kind === ts.SyntaxKind.PlusToken) ||
-  (ts.isConditionalExpression(parent) && parent.condition !== child);
+const passesValueThrough = (
+  parent: Node,
+  child: Node,
+  parents: ReadonlyMap<Node, Node>,
+): boolean => {
+  const entry = objectLiteralEntryKind(parent, parents);
+  return (
+    parent.type === "ArrayExpression" ||
+    parent.type === "ObjectExpression" ||
+    entry === "shorthand" ||
+    // A computed key is an expression of its own, no part of the value.
+    (entry === "assignment" &&
+      !(
+        parent.type === "Property" &&
+        parent.computed &&
+        parent.key === child
+      )) ||
+    parent.type === "SpreadElement" ||
+    parent.type === "ParenthesizedExpression" ||
+    parent.type === "TSAsExpression" ||
+    parent.type === "TSSatisfiesExpression" ||
+    (parent.type === "BinaryExpression" && parent.operator === "+") ||
+    (parent.type === "ConditionalExpression" && parent.test !== child)
+  );
+};
 
 /**
  * Whether a value only ever lands in a fixture the test builds: the data of a
@@ -646,17 +1067,19 @@ const passesValueThrough = (parent: ts.Node, child: ts.Node): boolean =>
  * first, a read among them, disqualifies it.
  */
 const isFixtureValue = (
-  node: ts.Node,
+  node: Node,
   bindings: Bindings,
   seen: ReadonlySet<string>,
 ): boolean => {
-  let child = node;
-  while (!ts.isSourceFile(child)) {
-    const { parent } = child;
-    if (ts.isCallExpression(parent)) {
-      const index = ts.isExpression(child)
-        ? parent.arguments.indexOf(child)
-        : -1;
+  const { parents } = bindings.module;
+  for (
+    let step = parentStep(node, parents);
+    step !== undefined;
+    step = parentStep(step.parent, parents)
+  ) {
+    const { child, parent } = step;
+    if (parent.type === "CallExpression") {
+      const index = indexIn(parent.arguments, child);
       if (index === -1) {
         return false;
       }
@@ -675,11 +1098,11 @@ const isFixtureValue = (
       if (!isMethodOf(parent, "JSON", "stringify") || index !== 0) {
         return false;
       }
-    } else if (ts.isVariableDeclaration(parent)) {
-      if (parent.initializer !== child || !ts.isIdentifier(parent.name)) {
+    } else if (parent.type === "VariableDeclarator") {
+      if (parent.init !== child || parent.id.type !== "Identifier") {
         return false;
       }
-      const name = parent.name.text;
+      const { name } = parent.id;
       if (seen.has(name)) {
         return false;
       }
@@ -689,10 +1112,9 @@ const isFixtureValue = (
         uses.length > 0 &&
         uses.every((use) => isFixtureValue(use, bindings, next))
       );
-    } else if (!passesValueThrough(parent, child)) {
+    } else if (!passesValueThrough(parent, child, parents)) {
       return false;
     }
-    child = parent;
   }
   return false;
 };
@@ -704,23 +1126,17 @@ const literalKey = (line: number, value: string): string => `${line}:${value}`;
  * value as `readStringLiterals` reports them. A key shared with a literal used
  * any other way stays a read.
  */
-const fixtureDataLiterals = (
-  sourceFile: ts.SourceFile,
-): ReadonlySet<string> => {
-  const bindings = readBindings(sourceFile);
+const fixtureDataLiterals = (module: SyntaxModule): ReadonlySet<string> => {
+  const bindings = readBindings(module);
   const fixture = new Set<string>();
   const other = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(
-        node.getStart(sourceFile),
-      );
-      const key = literalKey(line + 1, node.text);
+  walk(module.program, (node) => {
+    const text = stringText(node);
+    if (text !== undefined) {
+      const key = literalKey(module.line(node.start), text);
       (isFixtureValue(node, bindings, new Set()) ? fixture : other).add(key);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return new Set([...fixture].filter((key) => !other.has(key)));
 };
 
@@ -746,79 +1162,103 @@ const BUN_FILESYSTEM_MEMBERS = new Set([
 const MODULE_LOADERS = new Set(["createRequire", "getBuiltinModule"]);
 
 /**
+ * The module a node loads whole, other than through an import declaration:
+ * `export ... from`, `import x = require()`, `import()` and `require()`.
+ */
+const wholeModuleSpecifier = (node: Node): Node | undefined => {
+  if (node.type === "ExportNamedDeclaration") {
+    return node.source ?? undefined;
+  }
+  if (node.type === "ExportAllDeclaration") {
+    return node.source;
+  }
+  if (
+    node.type === "TSImportEqualsDeclaration" &&
+    node.moduleReference.type === "TSExternalModuleReference"
+  ) {
+    return node.moduleReference.expression;
+  }
+  if (node.type === "ImportExpression") {
+    return node.source;
+  }
+  if (
+    node.type === "CallExpression" &&
+    node.callee.type === "Identifier" &&
+    node.callee.name === "require"
+  ) {
+    return node.arguments[0];
+  }
+  return undefined;
+};
+
+const isFilesystemModule = (specifier: Node | null | undefined): boolean => {
+  const text = stringText(specifier);
+  return text !== undefined && FILESYSTEM_MODULES.has(text);
+};
+
+/** Whether an identifier, a JSX name included, reaches the filesystem. */
+const identifierReachesFilesystem = (
+  node: Node & { readonly type: "Identifier" | "JSXIdentifier" },
+  parents: ReadonlyMap<Node, Node>,
+): boolean => {
+  if (MODULE_LOADERS.has(node.name)) {
+    return true;
+  }
+  if (node.name !== "Bun") {
+    return false;
+  }
+  const parent = parents.get(node);
+  if (parent?.type === "MemberExpression") {
+    const member = memberName(parent);
+    return !(
+      parent.object === node &&
+      member !== undefined &&
+      !BUN_FILESYSTEM_MEMBERS.has(member)
+    );
+  }
+  return !(
+    parent?.type === "JSXMemberExpression" &&
+    parent.object === node &&
+    !BUN_FILESYSTEM_MEMBERS.has(parent.property.name)
+  );
+};
+
+/**
  * Whether a module can read a file or start a process itself: it imports a
  * filesystem or process module in any form, loads modules by name, or reaches
  * `Bun` other than through a member that does neither (`Bun.JSONC`).
  */
-const reachesFilesystem = (sourceFile: ts.SourceFile): boolean => {
+const reachesFilesystem = (module: SyntaxModule): boolean => {
   let reaches = false;
-  const visit = (node: ts.Node): void => {
+  walk(module.program, (node) => {
     if (reaches) {
-      return;
+      return "skip-children";
     }
-    if (
-      ts.isImportDeclaration(node) &&
-      node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
-      ts.isStringLiteralLike(node.moduleSpecifier) &&
-      FILESYSTEM_MODULES.has(node.moduleSpecifier.text)
-    ) {
-      reaches = true;
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteralLike(node.moduleReference.expression) &&
-      FILESYSTEM_MODULES.has(node.moduleReference.expression.text)
-    ) {
-      reaches = true;
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier !== undefined &&
-      ts.isStringLiteralLike(node.moduleSpecifier) &&
-      FILESYSTEM_MODULES.has(node.moduleSpecifier.text)
-    ) {
-      reaches = true;
-    } else if (
-      ts.isCallExpression(node) &&
-      (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) &&
-          node.expression.text === "require")) &&
-      node.arguments[0] !== undefined &&
-      ts.isStringLiteralLike(node.arguments[0]) &&
-      FILESYSTEM_MODULES.has(node.arguments[0].text)
-    ) {
-      reaches = true;
-    } else if (ts.isIdentifier(node) && MODULE_LOADERS.has(node.text)) {
-      reaches = true;
-    } else if (ts.isIdentifier(node) && node.text === "Bun") {
-      const { parent } = node;
-      reaches = !(
-        ts.isPropertyAccessExpression(parent) &&
-        parent.expression === node &&
-        !BUN_FILESYSTEM_MEMBERS.has(parent.name.text)
-      );
+    if (node.type === "ImportDeclaration") {
+      reaches = node.importKind !== "type" && isFilesystemModule(node.source);
+    } else if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+      reaches = identifierReachesFilesystem(node, module.parents);
+    } else {
+      reaches = isFilesystemModule(wholeModuleSpecifier(node));
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+    return undefined;
+  });
   return reaches;
 };
 
 /** Nodes that hand their child's value to their parent as it is. */
-const passesValueUnchanged = (parent: ts.Node, child: ts.Node): boolean =>
-  ts.isParenthesizedExpression(parent) ||
-  ts.isAsExpression(parent) ||
-  ts.isSatisfiesExpression(parent) ||
-  ts.isNonNullExpression(parent) ||
-  ts.isSpreadElement(parent) ||
-  ts.isSpreadAssignment(parent) ||
-  (ts.isBinaryExpression(parent) &&
-    (parent.operatorToken.kind === ts.SyntaxKind.PlusToken ||
-      parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken ||
-      parent.operatorToken.kind === ts.SyntaxKind.BarBarToken ||
-      parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ||
-      (parent.operatorToken.kind === ts.SyntaxKind.CommaToken &&
-        parent.right === child))) ||
-  (ts.isConditionalExpression(parent) && parent.condition !== child);
+const passesValueUnchanged = (parent: Node, child: Node): boolean =>
+  parent.type === "ParenthesizedExpression" ||
+  parent.type === "TSAsExpression" ||
+  parent.type === "TSSatisfiesExpression" ||
+  parent.type === "TSNonNullExpression" ||
+  parent.type === "SpreadElement" ||
+  (parent.type === "BinaryExpression" && parent.operator === "+") ||
+  // `??`, `||` and `&&`.
+  parent.type === "LogicalExpression" ||
+  (parent.type === "SequenceExpression" &&
+    parent.expressions.at(-1) === child) ||
+  (parent.type === "ConditionalExpression" && parent.test !== child);
 
 /** Array methods that hand each element to a function. */
 const ITERATION_METHODS = new Set([
@@ -845,29 +1285,37 @@ const TERMINAL_METHODS = new Set(["has", "includes", "indexOf", "lastIndexOf"]);
  * binding.
  */
 const boundName = (
-  parent: ts.Node,
-  child: ts.Node,
+  parent: Node,
+  child: Node,
+  module: SyntaxModule,
 ): string | null | false | undefined => {
-  if (
-    ts.isVariableDeclaration(parent) ||
-    ts.isParameter(parent) ||
-    ts.isBindingElement(parent)
-  ) {
-    if (parent.initializer !== child) {
+  if (parent.type === "VariableDeclarator") {
+    if (parent.init !== child) {
       return false;
     }
-    return ts.isIdentifier(parent.name) ? parent.name.text : null;
+    return parent.id.type === "Identifier" ? parent.id.name : null;
   }
-  if (ts.isPropertyDeclaration(parent) && parent.initializer === child) {
-    return null;
+  if (parent.type === "AssignmentPattern") {
+    // A shorthand's default where an assignment writes
+    // (`{ name = fallback } = value`) binds nothing the walk follows.
+    if (
+      parent.right !== child ||
+      (module.assignmentPatterns.has(parent) &&
+        isShorthandProperty(module.parents.get(parent)))
+    ) {
+      return false;
+    }
+    return parent.left.type === "Identifier" ? parent.left.name : null;
   }
   if (
-    ts.isBinaryExpression(parent) &&
-    parent.right === child &&
-    parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-    parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    (parent.type === "PropertyDefinition" ||
+      parent.type === "AccessorProperty") &&
+    parent.value === child
   ) {
-    return ts.isIdentifier(parent.left) ? parent.left.text : null;
+    return null;
+  }
+  if (parent.type === "AssignmentExpression" && parent.right === child) {
+    return parent.left.type === "Identifier" ? parent.left.name : null;
   }
   return undefined;
 };
@@ -881,22 +1329,17 @@ type Holder = { readonly array: boolean; readonly object: boolean };
  * undefined when the child is not read through a member.
  */
 const memberStep = (
-  parent: ts.Node,
-  child: ts.Node,
+  parent: Node,
+  child: Node,
   holder: Holder,
-): { next: ts.Node; holder: Holder } | boolean | undefined => {
-  if (!(
-    (ts.isPropertyAccessExpression(parent) ||
-      ts.isElementAccessExpression(parent)) &&
-    parent.expression === child
-  )) {
+  parents: ReadonlyMap<Node, Node>,
+): { next: Node; holder: Holder } | boolean | undefined => {
+  if (!(parent.type === "MemberExpression" && parent.object === child)) {
     return undefined;
   }
-  const member = ts.isPropertyAccessExpression(parent)
-    ? parent.name.text
-    : undefined;
-  const call = parent.parent;
-  if (!(ts.isCallExpression(call) && call.expression === parent)) {
+  const member = memberName(parent);
+  const call = parents.get(parent);
+  if (!(call?.type === "CallExpression" && call.callee === parent)) {
     // A count keeps nothing of an array or a string. Once the value sits in
     // an object, the same name may be the field that holds it, so the walk
     // goes on (an array of such objects errs on the side of a read).
@@ -933,33 +1376,48 @@ const UNHELD: Holder = { array: false, object: false };
  * ends the walk. Undefined when the parent is none of these.
  */
 const holderStep = (
-  parent: ts.Node,
-  child: ts.Node,
+  parent: Node,
+  child: Node,
   holder: Holder,
-): { next: ts.Node; holder: Holder } | boolean | undefined => {
-  if (ts.isArrayLiteralExpression(parent)) {
+  parents: ReadonlyMap<Node, Node>,
+): { next: Node; holder: Holder } | boolean | undefined => {
+  if (parent.type === "ArrayExpression") {
     return { next: parent, holder: { array: true, object: holder.object } };
   }
+  const entry = objectLiteralEntryKind(parent, parents);
   if (
-    ts.isObjectLiteralExpression(parent) ||
-    ts.isShorthandPropertyAssignment(parent) ||
-    (ts.isPropertyAssignment(parent) && parent.initializer === child)
+    parent.type === "ObjectExpression" ||
+    entry === "shorthand" ||
+    (entry === "assignment" &&
+      parent.type === "Property" &&
+      parent.value === child)
   ) {
     return { next: parent, holder: { array: holder.array, object: true } };
   }
-  if (ts.isTemplateSpan(parent)) {
-    return { next: parent.parent, holder: UNHELD };
+  if (parent.type === "TemplateLiteral") {
+    return { next: parent, holder: UNHELD };
   }
-  if (ts.isForOfStatement(parent) && parent.expression === child) {
+  if (parent.type === "ForOfStatement" && parent.right === child) {
     return holder.array || holder.object;
   }
   if (
-    ts.isReturnStatement(parent) ||
-    (ts.isArrowFunction(parent) && parent.body === child)
+    parent.type === "ReturnStatement" ||
+    (parent.type === "ArrowFunctionExpression" && parent.body === child)
   ) {
     return true;
   }
-  return memberStep(parent, child, holder);
+  return memberStep(parent, child, holder, parents);
+};
+
+/** Whether the child is an argument of a call, a constructor or an `import()`. */
+const isArgumentOf = (parent: Node, child: Node): boolean => {
+  if (parent.type === "CallExpression" || parent.type === "NewExpression") {
+    return indexIn(parent.arguments, child) !== -1;
+  }
+  return (
+    parent.type === "ImportExpression" &&
+    (parent.source === child || parent.options === child)
+  );
 };
 
 /**
@@ -975,7 +1433,7 @@ const holderStep = (
  * to a call, counts too.
  */
 const isCallArgument = (
-  node: ts.Node,
+  node: Node,
   flow: {
     readonly bindings: Bindings;
     readonly escapes?: ReadonlySet<string>;
@@ -983,27 +1441,24 @@ const isCallArgument = (
   seen: ReadonlySet<string>,
   start?: Holder,
 ): boolean => {
-  let child = node;
+  const { module } = flow.bindings;
+  let step = parentStep(node, module.parents);
   let holder = start ?? UNHELD;
-  while (!ts.isSourceFile(child)) {
-    const { parent } = child;
-    if (
-      (ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
-      ts.isExpression(child) &&
-      (parent.arguments?.includes(child) ?? false)
-    ) {
+  while (step !== undefined) {
+    const { child, parent } = step;
+    if (isArgumentOf(parent, child)) {
       return !holder.object;
     }
-    const step = holderStep(parent, child, holder);
-    if (typeof step === "boolean") {
-      return step;
+    const held = holderStep(parent, child, holder, module.parents);
+    if (typeof held === "boolean") {
+      return held;
     }
-    if (step !== undefined) {
-      ({ holder } = step);
-      child = step.next;
+    if (held !== undefined) {
+      ({ holder } = held);
+      step = parentStep(held.next, module.parents);
       continue;
     }
-    const name = boundName(parent, child);
+    const name = boundName(parent, child, module);
     if (name === false) {
       return false;
     }
@@ -1026,7 +1481,7 @@ const isCallArgument = (
     if (!passesValueUnchanged(parent, child)) {
       return false;
     }
-    child = parent;
+    step = parentStep(parent, module.parents);
   }
   return false;
 };
@@ -1057,85 +1512,106 @@ const PATH_MODULES = new Set([
 /** The path module's flavours, each with its own `join`. */
 const PATH_FLAVOURS = new Set(["posix", "win32"]);
 
+const isPathModuleSpecifier = (specifier: Node | null | undefined): boolean => {
+  const text = stringText(specifier);
+  return text !== undefined && PATH_MODULES.has(text);
+};
+
+/**
+ * The names a destructuring of the path module binds to one of its flavours:
+ * `const { posix: paths } = require("node:path")`.
+ */
+const pathFlavourNames = function* (pattern: Node): Generator<string> {
+  if (pattern.type !== "ObjectPattern") {
+    return;
+  }
+  for (const property of pattern.properties) {
+    const target =
+      property.type === "Property" ? property.value : property.argument;
+    const name = target.type === "AssignmentPattern" ? target.left : target;
+    // A computed key names no flavour; a shorthand's key is its name.
+    const imported = property.type === "Property" ? property.key : name;
+    if (
+      !(property.type === "Property" && property.computed) &&
+      imported.type === "Identifier" &&
+      name.type === "Identifier" &&
+      PATH_FLAVOURS.has(imported.name)
+    ) {
+      yield name.name;
+    }
+  }
+};
+
+/** The names a declaration binds when its value is the path module loaded. */
+const loadedPathModuleNames = (
+  declarator: Node & { readonly type: "VariableDeclarator" },
+): readonly string[] => {
+  if (declarator.init === null) {
+    return [];
+  }
+  const value =
+    declarator.init.type === "AwaitExpression"
+      ? declarator.init.argument
+      : declarator.init;
+  const loaded = value.type === "ChainExpression" ? value.expression : value;
+  if (!isPathModuleSpecifier(wholeModuleSpecifier(loaded))) {
+    return [];
+  }
+  return declarator.id.type === "Identifier"
+    ? [declarator.id.name]
+    : [...pathFlavourNames(declarator.id)];
+};
+
 /**
  * The local names a module binds the path module or one of its flavours to:
  * `path`, `nodePath`, `{ posix }`, `p = require("node:path")`,
  * `p = await import("node:path")`.
  */
-const pathModuleNames = (sourceFile: ts.SourceFile): ReadonlySet<string> => {
+const pathModuleNames = (module: SyntaxModule): ReadonlySet<string> => {
   const names = new Set(["path", ...PATH_FLAVOURS]);
-  const visit = (node: ts.Node): void => {
+  walk(module.program, (node) => {
     if (
-      ts.isImportDeclaration(node) &&
-      ts.isStringLiteralLike(node.moduleSpecifier) &&
-      PATH_MODULES.has(node.moduleSpecifier.text)
+      node.type === "ImportDeclaration" &&
+      isPathModuleSpecifier(node.source)
     ) {
-      const clause = node.importClause;
-      if (clause?.name !== undefined) {
-        names.add(clause.name.text);
-      }
-      const bindings = clause?.namedBindings;
-      if (bindings !== undefined && ts.isNamespaceImport(bindings)) {
-        names.add(bindings.name.text);
-      } else if (bindings !== undefined) {
-        for (const element of bindings.elements) {
-          if (PATH_FLAVOURS.has((element.propertyName ?? element.name).text)) {
-            names.add(element.name.text);
-          }
+      for (const specifier of node.specifiers) {
+        if (
+          specifier.type !== "ImportSpecifier" ||
+          PATH_FLAVOURS.has(moduleExportName(specifier.imported))
+        ) {
+          names.add(specifier.local.name);
         }
       }
     } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteralLike(node.moduleReference.expression) &&
-      PATH_MODULES.has(node.moduleReference.expression.text)
+      node.type === "TSImportEqualsDeclaration" &&
+      isPathModuleSpecifier(wholeModuleSpecifier(node))
     ) {
-      names.add(node.name.text);
-    } else if (
-      ts.isVariableDeclaration(node) &&
-      node.initializer !== undefined
-    ) {
-      const value = ts.isAwaitExpression(node.initializer)
-        ? node.initializer.expression
-        : node.initializer;
-      const specifier = wholeModuleSpecifier(value);
-      if (
-        specifier !== undefined &&
-        ts.isStringLiteralLike(specifier) &&
-        PATH_MODULES.has(specifier.text)
-      ) {
-        if (ts.isIdentifier(node.name)) {
-          names.add(node.name.text);
-        } else if (ts.isObjectBindingPattern(node.name)) {
-          // `const { posix: paths } = require("node:path")`
-          for (const element of node.name.elements) {
-            const imported = element.propertyName ?? element.name;
-            if (
-              ts.isIdentifier(imported) &&
-              ts.isIdentifier(element.name) &&
-              PATH_FLAVOURS.has(imported.text)
-            ) {
-              names.add(element.name.text);
-            }
-          }
-        }
+      names.add(node.id.name);
+    } else if (node.type === "VariableDeclarator") {
+      for (const name of loadedPathModuleNames(node)) {
+        names.add(name);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return names;
 };
 
 /** Whether an expression names the path module or one of its flavours. */
 const isPathModule = (
-  expression: ts.Expression,
+  expression: Node,
   names: ReadonlySet<string>,
-): boolean =>
-  (ts.isIdentifier(expression) && names.has(expression.text)) ||
-  (ts.isPropertyAccessExpression(expression) &&
-    PATH_FLAVOURS.has(expression.name.text) &&
-    isPathModule(expression.expression, names));
+): boolean => {
+  if (expression.type === "Identifier") {
+    return names.has(expression.name);
+  }
+  const member = memberName(expression);
+  return (
+    expression.type === "MemberExpression" &&
+    member !== undefined &&
+    PATH_FLAVOURS.has(member) &&
+    isPathModule(expression.object, names)
+  );
+};
 
 /**
  * Whether a literal is an argument of a string method (`name.startsWith(".")`,
@@ -1145,24 +1621,27 @@ const isPathModule = (
  * are excluded.
  */
 const isTextMethodArgument = (
-  node: ts.Node,
+  node: Node,
   pathNames: ReadonlySet<string>,
+  parents: ReadonlyMap<Node, Node>,
 ): boolean => {
-  const { parent } = node;
+  const parent = parents.get(node);
+  if (parent?.type !== "CallExpression") {
+    return false;
+  }
+  const position = indexIn(parent.arguments, node);
+  const name = memberName(parent.callee);
   if (
-    !ts.isCallExpression(parent) ||
-    !ts.isExpression(node) ||
-    !parent.arguments.includes(node) ||
-    !ts.isPropertyAccessExpression(parent.expression)
+    position === -1 ||
+    parent.callee.type !== "MemberExpression" ||
+    name === undefined
   ) {
     return false;
   }
-  const { expression: receiver, name } = parent.expression;
-  const position = parent.arguments.indexOf(node);
   return (
-    TEXT_METHODS.has(name.text) &&
-    (position === 0 || !REPLACING_METHODS.has(name.text)) &&
-    !(name.text === "join" && isPathModule(receiver, pathNames))
+    TEXT_METHODS.has(name) &&
+    (position === 0 || !REPLACING_METHODS.has(name)) &&
+    !(name === "join" && isPathModule(parent.callee.object, pathNames))
   );
 };
 
@@ -1170,12 +1649,17 @@ const isTextMethodArgument = (
 const BARE_DOTS = /^\.\.?\/?$/u;
 
 /** Whether a literal names the module an import, export or require loads. */
-const isModuleSpecifier = (node: ts.Node): boolean => {
-  const { parent } = node;
+const isModuleSpecifier = (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): boolean => {
+  const parent = parents.get(node);
   return (
-    ((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) &&
-      parent.moduleSpecifier === node) ||
-    ts.isExternalModuleReference(parent)
+    ((parent?.type === "ImportDeclaration" ||
+      parent?.type === "ExportNamedDeclaration" ||
+      parent?.type === "ExportAllDeclaration") &&
+      parent.source === node) ||
+    parent?.type === "TSExternalModuleReference"
   );
 };
 
@@ -1198,135 +1682,129 @@ const mergeExposure = (
 
 /** The exported names of named imports whose local binding reaches a call. */
 const calledImports = (
-  named: ts.NamedImports,
+  declaration: ImportDeclaration,
   bindings: Bindings,
 ): readonly string[] =>
-  named.elements
-    .filter(
-      (element) =>
-        !element.isTypeOnly &&
-        (bindings.references.get(element.name.text) ?? []).some((use) =>
-          isCallArgument(use, { bindings }, new Set(), {
-            array: true,
-            object: false,
-          }),
-        ),
+  declaration.specifiers.flatMap((specifier) =>
+    specifier.type === "ImportSpecifier" &&
+    specifier.importKind !== "type" &&
+    (bindings.references.get(specifier.local.name) ?? []).some((use) =>
+      isCallArgument(use, { bindings }, new Set(), {
+        array: true,
+        object: false,
+      }),
     )
-    .map((element) => (element.propertyName ?? element.name).text);
+      ? [moduleExportName(specifier.imported)]
+      : [],
+  );
 
-/**
- * The module a node loads whole, other than through an import declaration:
- * `export ... from`, `import x = require()`, `import()` and `require()`.
- */
-const wholeModuleSpecifier = (node: ts.Node): ts.Expression | undefined => {
-  if (ts.isExportDeclaration(node)) {
-    return node.moduleSpecifier;
+/** Resolves a module specifier from a file the way a test run's bundler does. */
+type ResolveModule = (
+  specifier: string,
+  containingFile: string,
+) => Promise<string | undefined>;
+
+/** The specifier through which a node may take a module's values. */
+const exposingSpecifier = (node: Node): Node | undefined => {
+  if (node.type === "ImportDeclaration") {
+    return node.importKind === "type" ? undefined : node.source;
   }
-  if (
-    ts.isImportEqualsDeclaration(node) &&
-    ts.isExternalModuleReference(node.moduleReference)
-  ) {
-    return node.moduleReference.expression;
-  }
-  if (
-    ts.isCallExpression(node) &&
-    (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-      (ts.isIdentifier(node.expression) && node.expression.text === "require"))
-  ) {
-    return node.arguments[0];
-  }
-  return undefined;
+  return wholeModuleSpecifier(node);
 };
 
 /**
- * How `sourceFile` may pass on the values it takes from `target`: the
- * exported names it imports and passes to a call (`isCallArgument`), or
- * `"module"` when it imports the module whole or exports from it.
+ * How `module` may pass on the values it takes from `target`: the exported
+ * names it imports and passes to a call (`isCallArgument`), or `"module"`
+ * when it imports the module whole or exports from it.
  */
-const importExposure = ({
+const importExposure = async ({
+  file,
+  module,
+  resolve,
   root,
-  sourceFile,
   target,
 }: {
+  readonly file: string;
+  readonly module: SyntaxModule;
+  readonly resolve: ResolveModule;
   readonly root: string;
-  readonly sourceFile: ts.SourceFile;
   readonly target: string;
-}): Exposure => {
-  const bindings = readBindings(sourceFile);
-  const resolvesToTarget = (specifier: ts.Expression): boolean => {
-    if (!ts.isStringLiteralLike(specifier)) {
-      return false;
+}): Promise<Exposure> => {
+  const bindings = readBindings(module);
+  const specifiers = new Set<string>();
+  walk(module.program, (node) => {
+    const text = stringText(exposingSpecifier(node));
+    if (text !== undefined) {
+      specifiers.add(text);
     }
-    const resolved = ts.resolveModuleName(
-      specifier.text,
-      sourceFile.fileName,
-      TEST_MODULE_RESOLUTION_OPTIONS,
-      ts.sys,
-    ).resolvedModule;
+  });
+  const resolved = new Map(
+    await Promise.all(
+      [...specifiers].map(
+        async (specifier) =>
+          [specifier, await resolve(specifier, file)] as const,
+      ),
+    ),
+  );
+  const resolvesToTarget = (specifier: Node | null | undefined): boolean => {
+    const text = stringText(specifier);
+    const resolvedFileName =
+      text === undefined ? undefined : resolved.get(text);
     return (
-      resolved !== undefined &&
-      isPathInside(root, resolved.resolvedFileName) &&
-      repoRelativePath(root, resolved.resolvedFileName) === target
+      resolvedFileName !== undefined &&
+      isPathInside(root, resolvedFileName) &&
+      repoRelativePath(root, resolvedFileName) === target
     );
   };
   const names = new Set<string>();
   const found = { whole: false };
-  const visit = (node: ts.Node): void => {
+  walk(module.program, (node) => {
     if (
-      ts.isImportDeclaration(node) &&
-      node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
-      resolvesToTarget(node.moduleSpecifier)
+      node.type === "ImportDeclaration" &&
+      node.importKind !== "type" &&
+      resolvesToTarget(node.source)
     ) {
-      const named = node.importClause?.namedBindings;
-      if (named !== undefined && ts.isNamedImports(named)) {
-        for (const name of calledImports(named, bindings)) {
-          names.add(name);
-        }
+      for (const name of calledImports(node, bindings)) {
+        names.add(name);
       }
-      found.whole ||=
-        node.importClause?.name !== undefined ||
-        (named !== undefined && ts.isNamespaceImport(named));
+      found.whole ||= node.specifiers.some(
+        (specifier) => specifier.type !== "ImportSpecifier",
+      );
     } else {
       const specifier = wholeModuleSpecifier(node);
       found.whole ||= specifier !== undefined && resolvesToTarget(specifier);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return found.whole ? "module" : names;
 };
 
 /** The local names a module binds the values it exports under `exported`. */
 const exportedLocals = (
-  sourceFile: ts.SourceFile,
+  module: SyntaxModule,
   exported: ReadonlySet<string>,
 ): ReadonlySet<string> => {
   const locals = new Set<string>();
-  for (const statement of sourceFile.statements) {
+  for (const statement of module.program.body) {
     if (
-      ts.isVariableStatement(statement) &&
-      (statement.modifiers?.some(
-        (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-      ) ??
-        false)
+      statement.type === "ExportNamedDeclaration" &&
+      statement.declaration?.type === "VariableDeclaration"
     ) {
-      for (const declaration of statement.declarationList.declarations) {
+      for (const declaration of statement.declaration.declarations) {
         if (
-          ts.isIdentifier(declaration.name) &&
-          exported.has(declaration.name.text)
+          declaration.id.type === "Identifier" &&
+          exported.has(declaration.id.name)
         ) {
-          locals.add(declaration.name.text);
+          locals.add(declaration.id.name);
         }
       }
     } else if (
-      ts.isExportDeclaration(statement) &&
-      statement.moduleSpecifier === undefined &&
-      statement.exportClause !== undefined &&
-      ts.isNamedExports(statement.exportClause)
+      statement.type === "ExportNamedDeclaration" &&
+      statement.source === null &&
+      statement.declaration === null
     ) {
-      for (const element of statement.exportClause.elements) {
-        if (exported.has(element.name.text)) {
-          locals.add((element.propertyName ?? element.name).text);
+      for (const specifier of statement.specifiers) {
+        if (exported.has(moduleExportName(specifier.exported))) {
+          locals.add(moduleExportName(specifier.local));
         }
       }
     }
@@ -1356,35 +1834,31 @@ const exportedLocals = (
  * it sits in.
  */
 const dataOnlyLiterals = (
-  sourceFile: ts.SourceFile,
+  module: SyntaxModule,
   exposure: Exposure,
 ): ReadonlySet<string> => {
-  const opensPaths = exposure === "module" || reachesFilesystem(sourceFile);
+  const opensPaths = exposure === "module" || reachesFilesystem(module);
   const escapes =
     exposure === "module"
       ? new Set<string>()
-      : exportedLocals(sourceFile, exposure);
-  const bindings = readBindings(sourceFile);
-  const pathNames = pathModuleNames(sourceFile);
+      : exportedLocals(module, exposure);
+  const bindings = readBindings(module);
+  const pathNames = pathModuleNames(module);
   const data = new Set<string>();
   const read = new Set<string>();
-  const visit = (node: ts.Node): void => {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      const { line } = sourceFile.getLineAndCharacterOfPosition(
-        node.getStart(sourceFile),
-      );
-      const key = literalKey(line + 1, node.text);
+  walk(module.program, (node) => {
+    const text = stringText(node);
+    if (text !== undefined) {
+      const key = literalKey(module.line(node.start), text);
       const isData =
-        BARE_DOTS.test(node.text) ||
-        (!isModuleSpecifier(node) &&
-          (isTextMethodArgument(node, pathNames) ||
+        BARE_DOTS.test(text) ||
+        (!isModuleSpecifier(node, module.parents) &&
+          (isTextMethodArgument(node, pathNames, module.parents) ||
             (!opensPaths &&
               !isCallArgument(node, { bindings, escapes }, new Set()))));
       (isData ? data : read).add(key);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return new Set([...data].filter((key) => !read.has(key)));
 };
 
@@ -1405,84 +1879,76 @@ type LocalModuleRead = {
   readonly value: string;
 };
 
+/** The specifier of a module an import, export or require loads at run time. */
+const runtimeModuleSpecifier = (node: Node): Node | undefined => {
+  if (node.type === "ImportDeclaration") {
+    return node.importKind === "type" ? undefined : node.source;
+  }
+  if (
+    node.type === "ExportNamedDeclaration" ||
+    node.type === "ExportAllDeclaration" ||
+    node.type === "TSImportEqualsDeclaration"
+  ) {
+    const kind =
+      node.type === "TSImportEqualsDeclaration"
+        ? node.importKind
+        : node.exportKind;
+    return kind === "type" ? undefined : wholeModuleSpecifier(node);
+  }
+  return wholeModuleSpecifier(node);
+};
+
 /** Local imports are test dependencies even when their source omits `.ts`. */
-const localModuleReads = ({
+const localModuleReads = async ({
+  module,
   packageDir,
+  resolve,
   root,
-  sourceFile,
   testFile,
 }: {
+  readonly module: SyntaxModule;
   readonly packageDir: string;
+  readonly resolve: ResolveModule;
   readonly root: string;
-  readonly sourceFile: ts.SourceFile;
   readonly testFile: string;
-}): readonly LocalModuleRead[] => {
+}): Promise<readonly LocalModuleRead[]> => {
   const absoluteTestFile = path.join(root, testFile);
-  const specifiers: ts.StringLiteralLike[] = [];
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isImportDeclaration(node) &&
-      node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
-    ) {
-      specifiers.push(node.moduleSpecifier);
-    } else if (
-      ts.isExportDeclaration(node) &&
-      !node.isTypeOnly &&
-      node.moduleSpecifier !== undefined &&
-      ts.isStringLiteralLike(node.moduleSpecifier)
-    ) {
-      specifiers.push(node.moduleSpecifier);
-    } else if (
-      ts.isImportEqualsDeclaration(node) &&
-      !node.isTypeOnly &&
-      ts.isExternalModuleReference(node.moduleReference) &&
-      ts.isStringLiteralLike(node.moduleReference.expression)
-    ) {
-      specifiers.push(node.moduleReference.expression);
-    } else if (ts.isCallExpression(node) && node.arguments.length > 0) {
-      const [argument] = node.arguments;
-      const isDynamicImport =
-        node.expression.kind === ts.SyntaxKind.ImportKeyword;
-      const isRequire =
-        ts.isIdentifier(node.expression) && node.expression.text === "require";
-      if (
-        (isDynamicImport || isRequire) &&
-        argument !== undefined &&
-        ts.isStringLiteralLike(argument)
-      ) {
-        specifiers.push(argument);
-      }
+  const specifiers: { readonly start: number; readonly text: string }[] = [];
+  walk(module.program, (node) => {
+    const specifier = runtimeModuleSpecifier(node);
+    const text = stringText(specifier);
+    if (specifier !== undefined && text !== undefined) {
+      specifiers.push({ start: specifier.start, text });
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
 
+  const local = specifiers.filter(
+    (specifier) =>
+      isRelativeSpecifier(specifier.text) &&
+      // A specifier that stays in the package names no outside input.
+      !isInside(
+        path.posix.normalize(
+          path.posix.join(path.posix.dirname(testFile), specifier.text),
+        ),
+        packageDir,
+      ),
+  );
+  const resolved = await Promise.all(
+    local.map(async (specifier) => ({
+      specifier,
+      resolvedFileName: await resolve(specifier.text, absoluteTestFile),
+    })),
+  );
   const reads: LocalModuleRead[] = [];
-  for (const specifier of specifiers) {
-    if (!isRelativeSpecifier(specifier.text)) {
-      continue;
-    }
-    const unresolved = path.posix.normalize(
-      path.posix.join(path.posix.dirname(testFile), specifier.text),
-    );
-    if (isInside(unresolved, packageDir)) {
-      continue;
-    }
-    const resolved = ts.resolveModuleName(
-      specifier.text,
-      absoluteTestFile,
-      TEST_MODULE_RESOLUTION_OPTIONS,
-      ts.sys,
-    ).resolvedModule;
-    if (resolved === undefined) {
+  for (const { specifier, resolvedFileName } of resolved) {
+    if (resolvedFileName === undefined) {
       // The test runner reports unresolved imports; they name no source input.
       continue;
     }
-    if (!isPathInside(root, resolved.resolvedFileName)) {
+    if (!isPathInside(root, resolvedFileName)) {
       continue;
     }
-    const repositoryTarget = repoRelativePath(root, resolved.resolvedFileName);
+    const repositoryTarget = repoRelativePath(root, resolvedFileName);
     if (repositoryTarget === "") {
       continue;
     }
@@ -1494,9 +1960,7 @@ const localModuleReads = ({
       continue;
     }
     reads.push({
-      line:
-        sourceFile.getLineAndCharacterOfPosition(specifier.getStart(sourceFile))
-          .line + 1,
+      line: module.line(specifier.start),
       target: repositoryTarget,
       value: specifier.text,
     });
@@ -1614,15 +2078,17 @@ const uniqueReads = (reads: readonly OutsideRead[]): readonly OutsideRead[] => {
  * such a module only holds as data is no read (`dataOnlyLiterals`), unless
  * another followed module passes it on (`importExposure`).
  */
-const outsideReads = ({
+const outsideReads = async ({
   packageDir,
+  resolve,
   root,
   workspaceDirs,
 }: {
   readonly packageDir: string;
+  readonly resolve: ResolveModule;
   readonly root: string;
   readonly workspaceDirs: readonly string[];
-}): readonly OutsideRead[] => {
+}): Promise<readonly OutsideRead[]> => {
   const reads: OutsideRead[] = [
     ...testScriptReads({ packageDir, root }).filter(
       ({ target }) => !TURBO_GLOBAL_INPUTS.has(target),
@@ -1644,7 +2110,7 @@ const outsideReads = ({
     file: string;
     testFile: string;
     source: string;
-    sourceFile: ts.SourceFile;
+    module: SyntaxModule;
   }[] = [];
   // Followed modules each followed module imports.
   const imports = new Map<string, Set<string>>();
@@ -1656,17 +2122,13 @@ const outsideReads = ({
     const { file, testFile } = next;
     const followedModule = file !== testFile;
     const source = readFileSync(path.join(root, file), "utf-8");
-    const sourceFile = ts.createSourceFile(
-      path.join(root, file),
-      source,
-      ts.ScriptTarget.Latest,
-      true,
-    );
-    scanned.push({ file, testFile, source, sourceFile });
-    for (const read of localModuleReads({
+    const module = parseModule(path.join(root, file), source);
+    scanned.push({ file, testFile, source, module });
+    for (const read of await localModuleReads({
+      module,
       packageDir,
+      resolve,
       root,
-      sourceFile,
       testFile: file,
     })) {
       const { target } = read;
@@ -1701,9 +2163,7 @@ const outsideReads = ({
   }
   // A followed module may pass on the values it imports, and the values of
   // every module those import once it passes any on.
-  const sourceFiles = new Map(
-    scanned.map(({ file, sourceFile }) => [file, sourceFile]),
-  );
+  const modules = new Map(scanned.map(({ file, module }) => [file, module]));
   const exposures = new Map<string, Exposure>();
   const expose = (file: string, exposure: Exposure): void => {
     const before = exposures.get(file);
@@ -1724,18 +2184,30 @@ const outsideReads = ({
       }
     }
   };
-  for (const [file, sourceFile] of sourceFiles) {
-    if (imports.has(file)) {
-      for (const target of imports.get(file) ?? []) {
-        expose(target, importExposure({ root, sourceFile, target }));
-      }
-    }
+  // Each exposure only reads its module, so they resolve together and apply
+  // in import order.
+  const importExposures = await Promise.all(
+    [...modules].flatMap(([file, module]) =>
+      [...(imports.get(file) ?? [])].map(async (target) => ({
+        exposure: await importExposure({
+          file: path.join(root, file),
+          module,
+          resolve,
+          root,
+          target,
+        }),
+        target,
+      })),
+    ),
+  );
+  for (const { exposure, target } of importExposures) {
+    expose(target, exposure);
   }
-  for (const { file, testFile, source, sourceFile } of scanned) {
+  for (const { file, testFile, source, module } of scanned) {
     const followedModule = file !== testFile;
-    const fixtureData = fixtureDataLiterals(sourceFile);
+    const fixtureData = fixtureDataLiterals(module);
     const moduleData = followedModule
-      ? dataOnlyLiterals(sourceFile, exposures.get(file) ?? new Set())
+      ? dataOnlyLiterals(module, exposures.get(file) ?? new Set())
       : new Set<string>();
     for (const { callee, line, value } of readStringLiterals(source)) {
       if (callee !== undefined && NON_READ_CALLS.has(callee)) {
@@ -1777,7 +2249,45 @@ const outsideReads = ({
   return uniqueReads(reads);
 };
 
-export const checkTestInputCoverage = (root: string): readonly string[] => {
+/**
+ * Resolves specifiers with TypeScript's bundler resolution, each specifier and
+ * directory once.
+ */
+const openModuleResolver = async (
+  root: string,
+): Promise<{ resolve: ResolveModule; close: () => Promise<void> }> => {
+  const api = new API({ cwd: root });
+  const opened = await Result.tryPromise(
+    async () => await api.createModuleResolver(TEST_MODULE_RESOLUTION_OPTIONS),
+  );
+  if (opened.isErr()) {
+    await api.close();
+    return panic("Could not open the test module resolver", opened.error);
+  }
+  const resolver = opened.value;
+  const resolved = new Map<string, Promise<string | undefined>>();
+  return {
+    close: async () => {
+      await api.close();
+    },
+    resolve: async (specifier, containingFile) => {
+      const directory = path.dirname(containingFile);
+      const key = `${directory}\0${specifier}`;
+      const cached =
+        resolved.get(key) ??
+        resolver
+          .resolveModuleName(specifier, directory)
+          .then(({ resolvedModule }) => resolvedModule?.resolvedFileName);
+      resolved.set(key, cached);
+      return await cached;
+    },
+  };
+};
+
+const coverageErrors = async (
+  root: string,
+  resolve: ResolveModule,
+): Promise<readonly string[]> => {
   const workspaces = readWorkspaces(root);
   const byName = new Map(
     workspaces.map((workspace) => [workspace.name, workspace]),
@@ -1788,8 +2298,9 @@ export const checkTestInputCoverage = (root: string): readonly string[] => {
   for (const workspace of workspaces) {
     const inputs = declared.get(workspace.name) ?? [];
     const dependencyDirs = dependencyClosure(workspace, byName);
-    const reads = outsideReads({
+    const reads = await outsideReads({
       packageDir: workspace.dir,
+      resolve,
       root,
       workspaceDirs: workspaces.map(({ dir }) => dir),
     });
@@ -1827,8 +2338,19 @@ export const checkTestInputCoverage = (root: string): readonly string[] => {
   return errors;
 };
 
-const main = (): number => {
-  const errors = checkTestInputCoverage(REPO_ROOT);
+export const checkTestInputCoverage = async (
+  root: string,
+): Promise<readonly string[]> => {
+  const resolver = await openModuleResolver(root);
+  try {
+    return await coverageErrors(root, resolver.resolve);
+  } finally {
+    await resolver.close();
+  }
+};
+
+const main = async (): Promise<number> => {
+  const errors = await checkTestInputCoverage(REPO_ROOT);
   if (errors.length > 0) {
     return failCheck({
       check: "check-test-input-coverage",
@@ -1846,5 +2368,5 @@ const main = (): number => {
 };
 
 if (import.meta.main) {
-  process.exit(main());
+  process.exit(await main());
 }

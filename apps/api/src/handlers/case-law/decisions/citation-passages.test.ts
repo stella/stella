@@ -379,7 +379,6 @@ test("eligible citation text preserves doctrine evidence without polarity window
 
 test("a citing decision country change invalidates text even within the admitted surface", async () => {
   const eligibility = {
-    published: true,
     redistributable: true,
     textRevisionFingerprint: "same-text-revision",
     descriptor: { allowsDerivedAi: true },

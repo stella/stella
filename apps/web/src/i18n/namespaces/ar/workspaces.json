@@ -762,6 +762,8 @@
         "signReason": "يستخدم التوقيع الشهادة الموجودة على حاسوبك، لذا يتم داخل stella desktop.",
         "update": "تحديث stella desktop"
       },
+      "docxInspection": "راجع هذه النسخة قبل مشاركتها. التنسيقات المخفية: {hidden}. التعليقات: {comments}. حقول البيانات الوصفية: {metadata}.",
+      "docxInspectionUnavailable": "تعذّر فحص هذه النسخة. راجعها قبل مشاركتها.",
       "downloadAs": "تنزيل بصيغة…",
       "downloadAsZip": "تنزيل بصيغة ZIP",
       "downloadExtractedText": "النص المستخرج (.txt)",

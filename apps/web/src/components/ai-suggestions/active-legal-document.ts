@@ -48,6 +48,15 @@ export type ActiveLegalDocument =
       title: string;
     };
 
+export const ACTIVE_LEGAL_RUN_ON = {
+  decision: "choice",
+  "library-edition": "cloud_only",
+  statute: "choice",
+} as const satisfies Record<
+  ActiveLegalDocument["type"],
+  "choice" | "cloud_only"
+>;
+
 /**
  * The chat binding for the document a reader is reading.
  *

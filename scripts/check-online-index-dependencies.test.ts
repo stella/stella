@@ -22,16 +22,16 @@ const index = {
   introducedBy: "20261017000000_latest",
   tableName: "chat_turns",
 };
-const check = (source: string, introducedBy = index.introducedBy) =>
-  checkOnlineIndexDependencySource({
+const check = async (source: string, introducedBy = index.introducedBy) =>
+  await checkOnlineIndexDependencySource({
     file: "apps/api/src/handlers/example.ts",
     source,
     indexes: [{ ...index, introducedBy }],
     newestMigration: "20261017000000_latest",
   });
 
-test("rejects a dependency through an aliased newest index constant", () => {
-  const findings = check(
+test("rejects a dependency through an aliased newest index constant", async () => {
+  const findings = await check(
     'import { CHAT_TURNS_ORG_RUN_ID_UIDX as RUN_INDEX } from "../db/online-unique-indexes"; query.onConflictDoUpdate({ target: onlineUniqueIndexTarget(RUN_INDEX), set: row });',
   );
   expect(findings.map(({ reason }) => reason)).toEqual([
@@ -43,38 +43,40 @@ test.each([
   "query.onConflictDoUpdate({ target: [chatTurns.organizationId, chatTurns.runId], set: row });",
   "query.onConflictDoNothing({ target: [chatTurns.runId, chatTurns.organizationId] });",
   'await query(sql`INSERT INTO chat_turns VALUES (1) ON CONFLICT ("organization_id", run_id) DO NOTHING`);',
-])("rejects unbound conflict columns: %s", (source) => {
-  expect(check(source).map(({ name }) => name)).toEqual([index.name]);
+])("rejects unbound conflict columns: %s", async (source) => {
+  expect((await check(source)).map(({ name }) => name)).toEqual([index.name]);
 });
 
-test("permits older named conflict targets", () => {
+test("permits older named conflict targets", async () => {
   expect(
-    check(
+    await check(
       "query.onConflictDoUpdate({ target: onlineUniqueIndexTarget(CHAT_TURNS_ORG_RUN_ID_UIDX), set: row });",
       "20261016000000_prior",
     ),
   ).toEqual([]);
 });
 
-test("rejects raw names of older unique steps", () => {
+test("rejects raw names of older unique steps", async () => {
   expect(
-    check(
-      'error.constraint_name === "chat_turns_org_run_id_uidx"',
-      "20261016000000_prior",
+    (
+      await check(
+        'error.constraint_name === "chat_turns_org_run_id_uidx"',
+        "20261016000000_prior",
+      )
     ).at(0)?.reason,
   ).toBe("raw index name; use the exported index constant");
 });
 
-test("scopes matching columns to the target table", () => {
+test("scopes matching columns to the target table", async () => {
   expect(
-    check(
+    await check(
       "query.onConflictDoUpdate({ target: [otherTable.organizationId, otherTable.runId], set: row });",
     ),
   ).toEqual([]);
 });
 
-test("detects namespace dependencies in schema modules too", () => {
-  const findings = checkOnlineIndexDependencySource({
+test("detects namespace dependencies in schema modules too", async () => {
+  const findings = await checkOnlineIndexDependencySource({
     file: "apps/api/src/db/schema/example.ts",
     source: "uniqueIndex(names.CHAT_TURNS_ORG_RUN_ID_UIDX)",
     indexes: [index],
@@ -85,8 +87,8 @@ test("detects namespace dependencies in schema modules too", () => {
   );
 });
 
-test("refuses a dependency on an index its entry still leaves pending", () => {
-  const findings = checkOnlineIndexDependencySource({
+test("refuses a dependency on an index its entry still leaves pending", async () => {
+  const findings = await checkOnlineIndexDependencySource({
     file: "apps/api/src/handlers/example.ts",
     source:
       'import { CHAT_TURNS_ORG_RUN_ID_UIDX } from "../db/online-unique-indexes"; query.onConflictDoNothing({ target: onlineUniqueIndexTarget(CHAT_TURNS_ORG_RUN_ID_UIDX) });',
@@ -99,13 +101,13 @@ test("refuses a dependency on an index its entry still leaves pending", () => {
   ]);
 });
 
-test("detects nested expression conflict targets", () => {
+test("detects nested expression conflict targets", async () => {
   const expressionIndex = {
     ...index,
     definitionBody:
       "ON public.chat_turns USING btree (organization_id, lower((content ->> 'key'::text)))",
   };
-  const findings = checkOnlineIndexDependencySource({
+  const findings = await checkOnlineIndexDependencySource({
     file: "apps/api/src/handlers/example.ts",
     source:
       "query(sql`INSERT INTO chat_turns VALUES (1) ON CONFLICT (organization_id, lower((content ->> 'key'::text))) DO NOTHING`)",
@@ -153,46 +155,57 @@ test.each([
   'namespace.uniqueIndex("chat_turns_org_run_id_uidx").on(chatTurns.organizationId, chatTurns.runId)',
   'defineUnique("chat_turns_org_run_id_uidx").on(chatTurns.organizationId, chatTurns.runId)',
   'export const ACTIVE_INDEX = "chat_turns_org_run_id_uidx"; p.uniqueIndex(ACTIVE_INDEX).on(chatTurns.organizationId, chatTurns.runId)',
-])("schema index declarations do not consume index readiness: %s", (source) => {
-  expect(
-    checkOnlineIndexDependencySource({
-      file: "apps/api/src/db/schema/example.ts",
-      source: `import { uniqueIndex, unique as defineUnique } from "drizzle-orm/pg-core"; import * as namespace from "drizzle-orm/pg-core"; import * as p from "drizzle-orm/pg-core";\n${source}`,
-      indexes: [index],
-      newestMigration: index.introducedBy,
-    }),
-  ).toEqual([]);
-  expect(
-    check('error.constraint_name === "chat_turns_org_run_id_uidx"').at(0)?.name,
-  ).toBe(index.name);
-});
+])(
+  "schema index declarations do not consume index readiness: %s",
+  async (source) => {
+    expect(
+      await checkOnlineIndexDependencySource({
+        file: "apps/api/src/db/schema/example.ts",
+        source: `import { uniqueIndex, unique as defineUnique } from "drizzle-orm/pg-core"; import * as namespace from "drizzle-orm/pg-core"; import * as p from "drizzle-orm/pg-core";\n${source}`,
+        indexes: [index],
+        newestMigration: index.introducedBy,
+      }),
+    ).toEqual([]);
+    expect(
+      (
+        await check('error.constraint_name === "chat_turns_org_run_id_uidx"')
+      ).at(0)?.name,
+    ).toBe(index.name);
+  },
+);
 
 test.each([
   'p.uniqueIndex("chat_turns_org_run_id_uidx"); error.constraint_name === "chat_turns_org_run_id_uidx"',
-])("schema modules retain runtime dependency enforcement: %s", (source) => {
-  const findings = checkOnlineIndexDependencySource({
-    file: "apps/api/src/db/schema/example.ts",
-    source: `import * as p from "drizzle-orm/pg-core";\n${source}`,
-    indexes: [index],
-    newestMigration: index.introducedBy,
-  });
-  expect(findings.map(({ name }) => name)).toEqual([index.name]);
-  expect(findings.some(({ reason }) => reason.startsWith("raw "))).toBe(true);
-});
+])(
+  "schema modules retain runtime dependency enforcement: %s",
+  async (source) => {
+    const findings = await checkOnlineIndexDependencySource({
+      file: "apps/api/src/db/schema/example.ts",
+      source: `import * as p from "drizzle-orm/pg-core";\n${source}`,
+      indexes: [index],
+      newestMigration: index.introducedBy,
+    });
+    expect(findings.map(({ name }) => name)).toEqual([index.name]);
+    expect(findings.some(({ reason }) => reason.startsWith("raw "))).toBe(true);
+  },
+);
 
 test.each([
   "error.constraint_name === ACTIVE_INDEX",
   "query.onConflictDoNothing({ target: [chatTurns.organizationId, chatTurns.runId] })",
-])("a declaration binding does not hide its runtime use: %s", (runtime) => {
-  const findings = checkOnlineIndexDependencySource({
-    file: "apps/api/src/db/schema/example.ts",
-    source: `import * as p from "drizzle-orm/pg-core";\nexport const ACTIVE_INDEX = "chat_turns_org_run_id_uidx";\np.uniqueIndex(ACTIVE_INDEX);\n${runtime}`,
-    indexes: [index],
-    newestMigration: index.introducedBy,
-  });
-  expect(findings.map(({ line }) => line)).toEqual([4]);
-  expect(findings.at(0)?.reason).toMatch(/^raw /u);
-});
+])(
+  "a declaration binding does not hide its runtime use: %s",
+  async (runtime) => {
+    const findings = await checkOnlineIndexDependencySource({
+      file: "apps/api/src/db/schema/example.ts",
+      source: `import * as p from "drizzle-orm/pg-core";\nexport const ACTIVE_INDEX = "chat_turns_org_run_id_uidx";\np.uniqueIndex(ACTIVE_INDEX);\n${runtime}`,
+      indexes: [index],
+      newestMigration: index.introducedBy,
+    });
+    expect(findings.map(({ line }) => line)).toEqual([4]);
+    expect(findings.at(0)?.reason).toMatch(/^raw /u);
+  },
+);
 
 test.each([
   'other.uniqueIndex("chat_turns_org_run_id_uidx")',
@@ -201,14 +214,17 @@ test.each([
   'import { uniqueIndex } from "drizzle-orm/pg-core"; const run = (uniqueIndex) => uniqueIndex("chat_turns_org_run_id_uidx")',
   'import * as pg from "drizzle-orm/pg-core"; const run = (pg) => pg.unique("chat_turns_org_run_id_uidx")',
   'import { p } from "./other"; p.uniqueIndex("chat_turns_org_run_id_uidx")',
-])("unbound or shadowed builders remain runtime dependencies: %s", (source) => {
-  expect(check(source).at(0)?.reason).toBe(
-    "raw index name; use the exported index constant",
-  );
-});
+])(
+  "unbound or shadowed builders remain runtime dependencies: %s",
+  async (source) => {
+    expect((await check(source)).at(0)?.reason).toBe(
+      "raw index name; use the exported index constant",
+    );
+  },
+);
 
-test("a shadowed declaration binding does not authorize a runtime name initializer", () => {
-  const findings = checkOnlineIndexDependencySource({
+test("a shadowed declaration binding does not authorize a runtime name initializer", async () => {
+  const findings = await checkOnlineIndexDependencySource({
     file: "apps/api/src/db/schema/example.ts",
     source: `import * as p from "drizzle-orm/pg-core";
 export const ACTIVE_INDEX = "chat_turns_org_run_id_uidx";
@@ -220,7 +236,7 @@ error.constraint_name === ACTIVE_INDEX;`,
   expect(findings.map(({ line }) => line)).toEqual([2]);
 });
 
-test("entry modules require exported constants for unique index dependencies", () => {
+test("entry modules require exported constants for unique index dependencies", async () => {
   const source = `export default { type: "replacements", values: [{ replacementNames: ["${index.name}"] }] };`;
   const options = {
     file: "apps/api/src/db/online-migration-entries/replacements-example.ts",
@@ -228,7 +244,7 @@ test("entry modules require exported constants for unique index dependencies", (
     newestMigration: index.introducedBy,
   };
   expect(
-    checkOnlineIndexDependencySource({ ...options, source }).map(
+    (await checkOnlineIndexDependencySource({ ...options, source })).map(
       ({ reason }) => reason,
     ),
   ).toEqual(["raw index name; use the exported index constant"]);
@@ -238,11 +254,11 @@ test("entry modules require exported constants for unique index dependencies", (
   );
   expect(named).not.toBe(source);
   expect(
-    checkOnlineIndexDependencySource({ ...options, source: named }),
+    await checkOnlineIndexDependencySource({ ...options, source: named }),
   ).toEqual([]);
 });
 
-test("a module only pending steps after the indexes phase run may depend on a pending newest index", () => {
+test("a module only pending steps after the indexes phase run may depend on a pending newest index", async () => {
   const options = {
     file: "apps/api/src/db/example-repair.ts",
     source:
@@ -252,21 +268,28 @@ test("a module only pending steps after the indexes phase run may depend on a pe
     pendingIndexes: new Set([index.name]),
   };
   expect(
-    checkOnlineIndexDependencySource(options).map(({ reason }) => reason),
+    (await checkOnlineIndexDependencySource(options)).map(
+      ({ reason }) => reason,
+    ),
   ).toEqual([
     `depends on newest migration ${index.introducedBy}`,
     PENDING_INDEX_DEPENDENCY_REASON,
   ]);
   expect(
-    checkOnlineIndexDependencySource({ ...options, pendingStepModule: true }),
+    await checkOnlineIndexDependencySource({
+      ...options,
+      pendingStepModule: true,
+    }),
   ).toEqual([]);
   // Raw names stay refused everywhere.
   expect(
-    checkOnlineIndexDependencySource({
-      ...options,
-      source: `const key = "${index.name}";`,
-      pendingStepModule: true,
-    }).map(({ reason }) => reason),
+    (
+      await checkOnlineIndexDependencySource({
+        ...options,
+        source: `const key = "${index.name}";`,
+        pendingStepModule: true,
+      })
+    ).map(({ reason }) => reason),
   ).toEqual(["raw index name; use the exported index constant"]);
 });
 

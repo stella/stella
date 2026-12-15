@@ -13,7 +13,7 @@ import {
   matchCaseLawDecisionPath,
   normalizeCaseLawLanguageSegment,
 } from "@stll/api-contract/case-law-decision-route";
-import { decisionHasNoDocument } from "@stll/decision-reader/decision-body-state.logic";
+import { decisionShowsNoText } from "@stll/decision-reader/decision-body-state.logic";
 
 import {
   isPublicCaseLawPageCountry,
@@ -546,7 +546,7 @@ export const createPublicCaseLawDecisionHead = async ({
 
   return createPublicLawHead({
     indexing:
-      decisionHasNoDocument(decision) || decisionIsPublisherBlocked(decision)
+      decisionShowsNoText(decision) || decisionIsPublisherBlocked(decision)
         ? "noindex"
         : "default",
     alternateLinks: createDecisionAlternateLinks(decision),

@@ -152,6 +152,11 @@ export const snapToGrid = (
     bounds,
   }: OffsetOptions & { direction: SnapDirection },
 ): number => {
+  // The end of the day is on the grid even when it ends between two slots, so
+  // a time already snapped to it stays there.
+  if (ms >= bounds.endMs) {
+    return bounds.endMs;
+  }
   const step = granularityMs(granularity);
   const slots = SNAP_ROUNDING[direction]((ms - bounds.startMs) / step);
   return clampToBounds(bounds.startMs + slots * step, bounds);

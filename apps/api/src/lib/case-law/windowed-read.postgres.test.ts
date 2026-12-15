@@ -33,6 +33,7 @@ import {
   putCorpusPacks,
 } from "@/api/lib/legal-search/corpus-pack-writer";
 import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
+import { LIMITS } from "@/api/lib/limits";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -315,6 +316,114 @@ const measuredRead = async (read: () => Promise<void>) =>
     };
   });
 
+/**
+ * Statements of one cited-by page whose citing decisions all keep their
+ * structure in a shared pack, read cold and then again from the caches.
+ */
+const measureCitationPage = async (databaseUrl: string, citing: number) =>
+  await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+    const { db } = openClient({ max: 1 });
+    const fixture = await prepareFixture(db, 1);
+    const store = startFakeS3();
+    resetPublicCaseLawConfigForTesting(fixture.caseLawDb);
+    try {
+      const others = Array.from({ length: citing - 1 }, () =>
+        createSafeId<"caseLawDecision">(),
+      );
+      await db.insert(caseLawDecisions).values(
+        others.map((id) => ({
+          id,
+          sourceId: fixture.sourceId,
+          country: "CZE",
+          language: "cs",
+          court: "Court",
+          caseNumber: `Citing ${id}`,
+          sections: [
+            {
+              index: 0,
+              type: "ruling" as const,
+              title: null,
+              text: fixture.text,
+            },
+          ],
+          updatedAt: sql`${STORED_VERSION}::timestamptz`,
+        })),
+      );
+      await db.insert(caseLawCitations).values(
+        others.map((citingDecisionId) => ({
+          citingDecisionId,
+          citedDecisionId: fixture.targetId,
+          citationText: CITATION_TEXT,
+          sectionIndex: 0,
+        })),
+      );
+      const members = await Promise.all(
+        [fixture.decisionId, ...others].map(async (documentId) => {
+          const canonical = {
+            ast: {
+              ...fixture.ast,
+              source: { ...fixture.ast.source, documentId },
+            },
+            sections: [],
+            text: fixture.text,
+          };
+          const frames = await corpusPayloadFrames(canonical);
+          return {
+            documentId,
+            kind: "ast" as const,
+            bytes: frames.ast,
+            contentHash: corpusContentHash(canonical),
+          };
+        }),
+      );
+      const { packs, locations } = (
+        await planCorpusPacks({
+          jurisdiction: "CZE",
+          documents: members.map((member) => [member]),
+        })
+      ).unwrap();
+      (await putCorpusPacks({ packs })).unwrap();
+      for (const { documentId, contentHash } of members) {
+        const location =
+          locations.get(documentId)?.ast ?? panic("Missing packed AST");
+        await db
+          .update(caseLawDecisions)
+          .set({
+            astS3Key: formatCorpusLocation(location),
+            contentHash,
+            documentAst: null,
+          })
+          .where(eq(caseLawDecisions.id, documentId));
+      }
+      const measure = async () => {
+        const { statements, transactionRoundTrips } = await measuredRead(
+          async () => {
+            const read = await readGatedDecisionCitations({
+              caseLawDb: fixture.caseLawDb,
+              decisionId: fixture.targetId,
+              cursor: undefined,
+              direction: "cited_by",
+              limit: citing,
+              surface: "search",
+            });
+            if (read?.type !== "page") {
+              panic("Expected the citation page");
+            }
+            expect(read.page.items).toHaveLength(citing);
+            for (const { passage } of read.page.items) {
+              expect(passage?.text).toContain(CITATION_TEXT);
+            }
+          },
+        );
+        return { statements, transactionRoundTrips };
+      };
+      return { cold: await measure(), warm: await measure() };
+    } finally {
+      resetPublicCaseLawConfigForTesting();
+      store.stop();
+    }
+  });
+
 describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
   "production case-law window budgets",
   () => {
@@ -460,9 +569,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             "type" in result &&
             result.type === "page" &&
             "sources" in result;
+          const admittedPointers: unknown =
+            typeof result === "object" && result !== null && "fresh" in result
+              ? result.fresh
+              : undefined;
           const refreshedPointers =
-            Array.isArray(result) &&
-            result.some(
+            Array.isArray(admittedPointers) &&
+            admittedPointers.some(
               (pointer: unknown) =>
                 typeof pointer === "object" &&
                 pointer !== null &&
@@ -576,6 +689,23 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
           store.stop();
         }
       });
+    });
+
+    test("a citation page asks the same questions however many decisions cite", async () => {
+      const databaseUrl =
+        process.env["DATABASE_URL"] ?? panic("DATABASE_URL required");
+      testState.setConfig("CORPUS_STORAGE_MODE", "dual-write");
+      const group = LIMITS.caseLawCitationPassageConcurrency;
+      // One full payload group, then three.
+      const [one, three] = [
+        await measureCitationPage(databaseUrl, group),
+        await measureCitationPage(databaseUrl, 3 * group),
+      ];
+      console.info("citation-page-statements", JSON.stringify({ one, three }));
+      expect(three.warm).toEqual(one.warm);
+      // A cold page reads its section indexes once per payload group: one
+      // isolation statement and one select.
+      expect(three.cold.statements - one.cold.statements).toBe(4);
     });
 
     test("every case-law window measures its admitted production owner", async () => {

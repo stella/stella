@@ -633,6 +633,13 @@
       "stoppedWorking": "Twoje połączenie z <name>{server}</name> przestało działać.",
       "waitingApproval": "Twoje połączenie z <name>{server}</name> oczekuje na zatwierdzenie."
     },
+    "memoryAttribution": {
+      "forget": "Zapomnij",
+      "referenced": "Użyto",
+      "title": "Pamięć użyta w tej odpowiedzi",
+      "trigger": "Pamięć ({count})",
+      "unavailable": "Ta pamięć nie jest już dostępna."
+    },
     "mention": {
       "category": {
         "entities": "W tej sprawie",
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Wyszukiwanie w różnych sprawach",
       "search-all-past-chats": "Przeszukaj wszystkie czaty",
       "search-chat-history": "Przeszukiwanie historii czatu",
+      "search-memory": "Przeszukiwanie pamięci",
       "search-past-chats": "Przeszukiwanie poprzednich czatów",
       "set_field_value": "Ustaw wartość pola",
       "set_practice_jurisdictions": "Ustaw jurysdykcje praktyki",

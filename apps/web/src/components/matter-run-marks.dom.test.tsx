@@ -39,6 +39,7 @@ const waiting = (threadId: string, interaction: ChatTurnInteractionType) =>
     state: "needs-you",
     threadId,
     threadTitle: threadId,
+    waitId: threadId,
     workspaceId: MATTER_ID,
   }) satisfies ChatActiveRun;
 

@@ -633,6 +633,13 @@
       "stoppedWorking": "A(z) <name>{server}</name> szolgáltatáshoz való kapcsolódás nem működik.",
       "waitingApproval": "A(z) <name>{server}</name> szolgáltatáshoz való kapcsolódás jóváhagyásra vár."
     },
+    "memoryAttribution": {
+      "forget": "Elfelejtés",
+      "referenced": "Hivatkozva",
+      "title": "A válaszban használt memória",
+      "trigger": "Memória ({count})",
+      "unavailable": "Ez a memória már nem érhető el."
+    },
     "mention": {
       "category": {
         "entities": "Ebben az ügyben",
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Keresés az ügyek között",
       "search-all-past-chats": "Keresés az összes csevegésben",
       "search-chat-history": "Keresés a csevegési előzményekben",
+      "search-memory": "Keresés a memóriában",
       "search-past-chats": "Keresés a korábbi csevegésekben",
       "set_field_value": "Mezőérték beállítása",
       "set_practice_jurisdictions": "Joghatóságok beállítása",

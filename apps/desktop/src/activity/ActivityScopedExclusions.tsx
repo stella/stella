@@ -9,25 +9,13 @@ import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import {
-  List,
-  ListGroup,
-  ListGroupDescription,
-  ListGroupHeader,
-  ListGroupHeading,
-  ListGroupTitle,
-  ListItem,
-  ListItemActions,
-  ListItemContent,
-  ListItemDescription,
-  ListItemTitle,
-} from "@stll/ui/list";
-import {
   Select,
   SelectItem,
   SelectPopup,
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
 
 import { useSettingChanges } from "../shared/use-setting-changes";
 import { calendarDate } from "./activity-logic";
@@ -54,7 +42,6 @@ export const ActivityScopedExclusions = ({
 }) => {
   const t = useTranslations("activity");
   const settings = useTranslations("settings");
-  const titleId = useId();
   const pickerId = useId();
   const keywordId = useId();
   const [pickedApp, setPickedApp] = useState<ActivityAppExclusion>();
@@ -99,105 +86,95 @@ export const ActivityScopedExclusions = ({
     return null;
   }
   return (
-    <ListGroup aria-labelledby={titleId}>
-      <ListGroupHeader>
-        <ListGroupHeading>
-          <ListGroupTitle id={titleId}>
-            {t("scopedExclusionsTitle")}
-          </ListGroupTitle>
-          <ListGroupDescription>
-            {t("scopedExclusionsDescription")}
-          </ListGroupDescription>
-        </ListGroupHeading>
-      </ListGroupHeader>
-      {rules.length > 0 ? (
-        <List aria-labelledby={titleId}>
-          {rules.map((rule) => (
-            <ListItem key={JSON.stringify([rule.app.identifier, rule.keyword])}>
-              <ListItemContent>
-                <ListItemTitle>{rule.app.name}</ListItemTitle>
-                <ListItemDescription>
-                  <bdi>{rule.keyword}</bdi>
-                </ListItemDescription>
-              </ListItemContent>
-              <ListItemActions>
-                <Button onClick={() => change(rule, false)} variant="ghost">
-                  {t("scopedExclusionRemove")}
-                </Button>
-              </ListItemActions>
-            </ListItem>
-          ))}
-        </List>
-      ) : null}
-      {app === undefined ? null : (
-        <Form
-          density="compact"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (keyword !== "") {
-              change({ app, keyword }, true);
-            }
-          }}
+    <SettingsSection
+      description={t("scopedExclusionsDescription")}
+      title={t("scopedExclusionsTitle")}
+    >
+      {rules.map((rule) => (
+        <SettingsRow
+          description={<bdi>{rule.keyword}</bdi>}
+          key={JSON.stringify([rule.app.identifier, rule.keyword])}
+          title={<bdi>{rule.app.name}</bdi>}
         >
-          <div className="flex flex-wrap gap-2">
-            <div className="flex min-w-32 grow basis-32 flex-col gap-1">
-              <Label htmlFor={pickerId}>{settings("app")}</Label>
-              <Select
-                onValueChange={(identifier) =>
-                  setPickedApp(
-                    choices.find((choice) => choice.identifier === identifier),
-                  )
-                }
-                value={app.identifier}
+          <Button onClick={() => change(rule, false)} variant="ghost">
+            {t("scopedExclusionRemove")}
+          </Button>
+        </SettingsRow>
+      ))}
+      {app === undefined ? null : (
+        <SettingsPanel>
+          <Form
+            density="compact"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (keyword !== "") {
+                change({ app, keyword }, true);
+              }
+            }}
+          >
+            {/* The app, the words and Add share a line while it has room;
+             * Add stays at the end of the last line when they wrap. */}
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="flex min-w-32 grow basis-32 flex-col gap-1">
+                <Label htmlFor={pickerId}>{settings("app")}</Label>
+                <Select
+                  onValueChange={(identifier) =>
+                    setPickedApp(
+                      choices.find(
+                        (choice) => choice.identifier === identifier,
+                      ),
+                    )
+                  }
+                  value={app.identifier}
+                >
+                  <SelectTrigger className="w-full" id={pickerId}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {choices.map(({ identifier, name }) => (
+                      <SelectItem key={identifier} value={identifier}>
+                        {name}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+              <div className="flex min-w-32 grow basis-32 flex-col gap-1">
+                <Label htmlFor={keywordId}>{t("scopedExclusionKeyword")}</Label>
+                <Input
+                  autoCapitalize="off"
+                  autoComplete="off"
+                  id={keywordId}
+                  onChange={(event) => {
+                    setPickedApp(app);
+                    setWords(event.target.value);
+                  }}
+                  spellCheck={false}
+                  value={words}
+                />
+              </div>
+              <Button
+                className="ms-auto"
+                disabled={keyword === ""}
+                disabledReason={t("scopedExclusionKeywordRequired")}
+                type="submit"
+                variant="outline"
               >
-                <SelectTrigger className="w-full" id={pickerId}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup>
-                  {choices.map(({ identifier, name }) => (
-                    <SelectItem key={identifier} value={identifier}>
-                      {name}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
+                {t("scopedExclusionAdd")}
+              </Button>
             </div>
-            <div className="flex min-w-32 grow basis-32 flex-col gap-1">
-              <Label htmlFor={keywordId}>{t("scopedExclusionKeyword")}</Label>
-              <Input
-                autoCapitalize="off"
-                autoComplete="off"
-                id={keywordId}
-                onChange={(event) => {
-                  setPickedApp(app);
-                  setWords(event.target.value);
-                }}
-                spellCheck={false}
-                value={words}
-              />
-            </div>
-          </div>
-          <div>
-            <Button
-              disabled={keyword === ""}
-              disabledReason={t("scopedExclusionKeywordRequired")}
-              type="submit"
-              variant="outline"
-            >
-              {t("scopedExclusionAdd")}
-            </Button>
-          </div>
-        </Form>
+          </Form>
+          {keyword === "" ? null : (
+            <ScopedExclusionPreview
+              app={app}
+              date={date}
+              key={JSON.stringify([date, app.identifier, keyword])}
+              keyword={keyword}
+            />
+          )}
+        </SettingsPanel>
       )}
-      {app === undefined || keyword === "" ? null : (
-        <ScopedExclusionPreview
-          app={app}
-          date={date}
-          key={JSON.stringify([date, app.identifier, keyword])}
-          keyword={keyword}
-        />
-      )}
-    </ListGroup>
+    </SettingsSection>
   );
 };
 
@@ -253,7 +230,7 @@ const ScopedExclusionPreview = ({
     message = t("scopedExclusionPreviewFailed");
   }
   return (
-    <p className="text-muted-foreground text-xs" role="status">
+    <p className="text-muted-foreground mt-2 text-xs" role="status">
       {message}
     </p>
   );

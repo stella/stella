@@ -8,6 +8,7 @@ import {
   CHAT_INPUT_REFUSAL_CODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
 } from "@stll/api-contract";
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 import { CHAT_SEND_QUEUES_INSTEAD_CODE } from "@stll/api-contract/chat-queue";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import {
@@ -2330,7 +2331,7 @@ describe("assistant turn settlement", () => {
       status: "failed",
     }) as unknown;
 
-  test("fails the turn when the generated tool parts do not validate", async () => {
+  test("fails the turn when the run carries another owner's call", async () => {
     const { onFinish, turnUpdates } = await startStreamingTurn();
     const input = {
       analysis: "The side is not in the request.",
@@ -2343,11 +2344,10 @@ describe("assistant turn settlement", () => {
           outcome: { type: "completed" },
           responseMessage: completedMessage([
             {
-              // The text names a different call than the input: the
-              // canonical-input check rejects the part.
-              arguments: JSON.stringify({ ...input, analysis: "Which law?" }),
-              id: "call-drifted",
+              arguments: JSON.stringify(input),
+              id: "call-foreign",
               input,
+              metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
               name: "ask-user",
               state: "input-complete",
               type: "tool-call",

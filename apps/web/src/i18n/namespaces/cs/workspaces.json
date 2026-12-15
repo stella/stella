@@ -242,7 +242,7 @@
   },
   "inbox": {
     "ask": "Zeptat se",
-    "askPrompt": "Řekněte mi více o této položce v doručené poště a co mám udělat dál.\n\n{title}\n{summary}",
+    "askPrompt": "Vysvětlete mi tuto položku agendy a navrhněte další postup.\n\n{title}\n{summary}",
     "assignTo": "Přiřadit",
     "confidence": "Jistota {percent}",
     "dismissReason": "Důvod (nepovinné)",
@@ -762,6 +762,8 @@
         "signReason": "Podpis používá certifikát ve vašem počítači, proto probíhá v aplikaci stella desktop.",
         "update": "Aktualizovat stella desktop"
       },
+      "docxInspection": "Před sdílením kopii zkontrolujte. Skryté formátování: {hidden}. Komentáře: {comments}. Pole metadat: {metadata}.",
+      "docxInspectionUnavailable": "Kopii se nepodařilo prověřit. Před sdílením ji zkontrolujte.",
       "downloadAs": "Stáhnout jako…",
       "downloadAsZip": "Stáhnout .zip soubor",
       "downloadExtractedText": "Extrahovaný text (.txt)",

@@ -2490,6 +2490,19 @@ export const installPgliteMigration = async ({
   }
 };
 
+export const installPgliteDocumentProcessingPreference = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  await installPgliteMigration({
+    db,
+    migrationPath: nodePath.join(
+      DRIZZLE_DIR,
+      "20261215074000_document_processing_preference",
+      "migration.sql",
+    ),
+  });
+};
+
 /** Derive public sanctions column grants from the migration rather than mirror them. */
 export const readPglitePublicSanctionsGrants = (): string[] => {
   const migration = nodePath.join(

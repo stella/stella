@@ -762,6 +762,8 @@
         "signReason": "A assinatura usa o certificado do seu computador, por isso acontece no stella desktop.",
         "update": "Atualizar o stella desktop"
       },
+      "docxInspection": "Revise esta cópia antes de compartilhá-la. Formatações ocultas: {hidden}. Comentários: {comments}. Campos de metadados: {metadata}.",
+      "docxInspectionUnavailable": "Não foi possível analisar esta cópia. Revise-a antes de compartilhá-la.",
       "downloadAs": "Baixar como…",
       "downloadAsZip": "Baixe como ZIP",
       "downloadExtractedText": "Texto extraído (.txt)",

@@ -419,6 +419,11 @@ export const createDedicatedSession = <T extends Reservation>(
   };
   return {
     run,
+    /**
+     * The latest backend that did not release, the very error its run
+     * rejected with, so a caller can tell that failure from the work's own.
+     */
+    releaseFailure: (): Error | undefined => releaseFailure,
     close: async (): Promise<void> => {
       closing ??= (async () => {
         await active;

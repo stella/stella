@@ -498,6 +498,7 @@
       "search-across-matters": "Meklēšana vairākās lietās",
       "search-all-past-chats": "Meklēt visās tērzēšanās",
       "search-chat-history": "Meklē tērzēšanas vēsturē",
+      "search-memory": "Meklē atmiņā",
       "search-past-chats": "Meklē iepriekšējās tērzēšanās",
       "set_field_value": "Iestatīt lauka vērtību",
       "set_practice_jurisdictions": "Iestatīt prakses jurisdikcijas",
@@ -763,9 +764,11 @@
     "openSource": "Atvērt sākotnējo avotu",
     "retry": "Mēģināt vēlreiz",
     "share": "Kopīgot",
+    "textLeftCorpus": "Šis nolēmums šeit vairs nav pieejams",
     "textPending": "Nolēmuma teksts vēl tiek saņemts",
     "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
     "textUnavailable": "Šim nolēmumam teksts nav pieejams",
+    "textWithheld": "Avota noteikumi neļauj šeit parādīt šo tekstu",
     "title": "Tiesu prakse"
   },
   "link": {

@@ -31,6 +31,7 @@ import type {
   OrganizationAIProvider,
   ReasoningEffort,
 } from "@stll/ai-catalog";
+import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 import { sleep } from "@stll/concurrency/sleep";
 import { withTimeout } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
@@ -163,6 +164,20 @@ import type {
 } from "@/api/lib/tanstack-ai-models";
 import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
+
+// Preserve the provider and deployment-family discriminants when selecting options.
+type GenerationOptionsModel<
+  Model extends ResolvedTanStackTextModel = ResolvedTanStackTextModel,
+> = Model extends ResolvedTanStackTextModel
+  ? Pick<
+      Model,
+      | "provider"
+      | "modelId"
+      | "modelOptions"
+      | "deployment"
+      | ("deploymentFamily" & keyof Model)
+    >
+  : never;
 
 type GenerateTanStackInputOptions =
   | {
@@ -2212,7 +2227,7 @@ const settleStructuredOutput = async <TOutput>({
  * which leaves the allowance to the provider rather than guess one.
  */
 export const outputTokensWithinModelLimit = (
-  model: ResolvedTanStackTextModel,
+  model: GenerationOptionsModel,
   budget: number,
 ): number | undefined => {
   if (!Number.isInteger(budget) || budget <= 0) {
@@ -2227,7 +2242,7 @@ const requestedOutputTokens = (
     maxOutputTokens?: number | undefined;
     outputTokenBudget?: number | undefined;
   },
-  model: ResolvedTanStackTextModel,
+  model: GenerationOptionsModel,
 ): number | undefined =>
   options.outputTokenBudget === undefined
     ? options.maxOutputTokens
@@ -2862,7 +2877,7 @@ export const systemPromptsPatch = ({
   system,
 }: {
   caching: CachingDecision;
-  model: ResolvedTanStackTextModel;
+  model: ModelRuntimeTarget;
   system: string | LayeredSystemPrompt | undefined;
 }): { systemPrompts?: SystemPrompt[] } => {
   if (system === undefined) {
@@ -2920,7 +2935,7 @@ const conversationCacheControl = ({
 }: {
   cacheConversation: boolean;
   caching: CachingDecision;
-  model: ResolvedTanStackTextModel;
+  model: ModelRuntimeTarget;
 }) => {
   const cacheControl = tanStackCacheControl(caching);
   return cacheConversation &&
@@ -2930,7 +2945,7 @@ const conversationCacheControl = ({
     : undefined;
 };
 
-const usesCacheMarkers = (model: ResolvedTanStackTextModel): boolean =>
+const usesCacheMarkers = (model: ModelRuntimeTarget): boolean =>
   promptCachingUsesBreakpoints({
     caching: modelPromptCaching(modelRuntimeTarget(model)),
     modelId: model.modelId,
@@ -2973,7 +2988,7 @@ const anthropicThinkingReservation = (
 
 /** The thinking a Messages API request asks for, on any provider that sends one. */
 const anthropicThinking = (
-  model: ResolvedTanStackTextModel,
+  model: GenerationOptionsModel,
 ): AnthropicThinkingOption => {
   switch (model.provider) {
     case "anthropic":
@@ -3028,12 +3043,12 @@ const REASONING_EFFORT_BY_GOOGLE_LEVEL = {
 } as const satisfies Record<string, ReasoningEffort>;
 
 type ReasoningCeilingModel = Extract<
-  ResolvedTanStackTextModel,
+  GenerationOptionsModel,
   { provider: "google" | "openai" | "openrouter" }
 >;
 
 type AzureOpenAIModel = Extract<
-  ResolvedTanStackTextModel,
+  GenerationOptionsModel,
   { provider: "azure_foundry"; deploymentFamily: "openai" }
 >;
 
@@ -3120,7 +3135,7 @@ const azureOpenAICeiling = (
  * request is sent and the misfit is logged; no offered model reaches it.
  */
 export const chatTurnOutputTokens = (
-  model: ResolvedTanStackTextModel,
+  model: GenerationOptionsModel,
 ): number | undefined => {
   // A deployment name is not a catalog id, even when it reads like one: a
   // deployment's limit is its underlying model's, when stella knows it.
@@ -3185,7 +3200,7 @@ export const mergeGenerationOptions = ({
    */
   cacheConversation?: boolean | undefined;
   caching: CachingDecision;
-  model: ResolvedTanStackTextModel;
+  model: GenerationOptionsModel;
   maxOutputTokens: number | undefined;
   serviceTier: AIRequestServiceTier;
   temperature: number | undefined;

@@ -28,15 +28,19 @@ recheck confirms its premise (see below).
 A `no-llms-txt` waiver asserts that a dependency publishes no llms.txt. When
 every sample of its probe receives HTTP 404 or 410, healing records it as
 absent and renews it on main: `checkedAt` becomes the start of the UTC day and
-`expiresAt` follows 30 days later. All renewals of a run go into one proposal
+`expiresAt` follows 30 days later. A lapsed waiver renews the same way: the
+recheck its date asked for is done. Every documentation waiver in the window or
+past its date is probed on every run, within ten minutes and before the shared
+probe budget starts, so entries that share a date can be confirmed together. All
+renewals of a run go into one proposal
 on the reserved `chore/dated-waiver-renewal` branch, published and armed like
 removal proposals; a run with nothing to renew closes an open one. Read-only
 discovery checks that branch every run, so an open renewal proposal needs a
 write even when no entry is due. Entries that
 share one date constant renew only when every entry sharing it was confirmed
 absent; the others are held and named in the `dated-waiver-renewal` signal.
-A network error, timeout, redirect or any other status stays red and opens the
-private task, so an unconfirmed premise is reported, never renewed. A 200
+A network error, redirect or any other status stays red and opens the private
+task, so an unconfirmed premise is reported, never renewed. A 200
 response publishes the removal proposal that registers the source.
 Dispatching the workflow with `dry_run` probes and prints the planned renewal
 without minting a write token.
@@ -54,8 +58,10 @@ are disarmed and closed with a neutral note, with failures collected alongside
 other entry operations. A write token is minted only when entry work or proposal
 retirement is needed.
 All entries share a 45-minute probe-phase budget. Remaining time is divided
-among remaining samples, with a ten-minute ceiling per command. Exhaustion is
-recorded as red timeout evidence, leaving the workflow time to publish fix tasks.
+among remaining samples, with a ten-minute ceiling per command. A command that
+reaches the ceiling failed. One that never started, or that the shared budget cut
+off earlier, did not answer: the run reports it under its entry key and fails, no
+task is opened, and a later run probes the entry again.
 
 Removal proposals include the successful run count, command, runner, source commit
 and workflow run link. Each entry has one stable proposal branch, refreshed from
@@ -104,7 +110,9 @@ same source. Completion timestamps are recorded with both failure and green
 evidence. The total per-kind policy is declared in the private task sink.
 Fingerprints cover sources with the waiver removed and pinned dependency
 lockfiles; changing the target deadline does not qualify. Eligible evidence
-closes an earlier task so it cannot emit a stale expiry alert.
+closes an earlier task so it cannot emit a stale expiry alert. Each publishing run
+also closes every open task whose entry left the inventory or whose date moved
+past the healing window, since no later probe would reach it.
 
 Configure the repository variable `DATED_WAIVER_FIX_REPOSITORY` with the private
 companion repository's name (without its owner). Install the existing provenance
@@ -122,7 +130,8 @@ fail the default-branch check and every change that adds or edits that entry
 until the entry is removed or renewed. An unchanged elapsed temporary release-age
 exclusion only annotates; `quarantine-prune.yml` proposes its removal, and the
 lockfile release-age guard stops exempting new pins of its package. Healing
-never renews a lapsed entry or grants a grace period after expiry.
+grants no grace period after expiry, and renews only a documentation waiver it
+confirmed.
 
 An adjacent `test-quarantine-expires: <exact UTC timestamp>` comment owns a
 literal `test.skip` or `it.skip` declaration. Its probe unmasks that declaration

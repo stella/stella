@@ -633,6 +633,13 @@
       "stoppedWorking": "Tu conexión con <name>{server}</name> ha dejado de funcionar.",
       "waitingApproval": "Tu conexión con <name>{server}</name> está pendiente de aprobación."
     },
+    "memoryAttribution": {
+      "forget": "Olvidar",
+      "referenced": "Referenciada",
+      "title": "Memoria utilizada en esta respuesta",
+      "trigger": "Memoria ({count})",
+      "unavailable": "Esta memoria ya no está disponible."
+    },
     "mention": {
       "category": {
         "entities": "En este asunto",
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Buscando entre asuntos",
       "search-all-past-chats": "Buscar en todos los chats",
       "search-chat-history": "Buscando en el historial del chat",
+      "search-memory": "Buscando en la memoria",
       "search-past-chats": "Buscando en chats anteriores",
       "set_field_value": "Establecer valor del campo",
       "set_practice_jurisdictions": "Establecer jurisdicciones de práctica",

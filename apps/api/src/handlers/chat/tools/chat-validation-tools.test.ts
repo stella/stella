@@ -34,6 +34,7 @@ import {
 } from "@/api/handlers/chat/tools/past-chat-tools";
 import type { PastChatScope } from "@/api/handlers/chat/tools/past-chat-tools";
 import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
+import { SEARCH_MEMORY_TOOL_NAME } from "@/api/handlers/chat/tools/search-memory-tool";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
 import {
   FETCH_URL_TOOL_NAME,
@@ -382,6 +383,7 @@ describe("chat validation tool set", () => {
       FETCH_URL_TOOL_NAME,
       READ_DOCUMENT_TOOL_NAME,
       REMEMBER_TOOL_NAME,
+      SEARCH_MEMORY_TOOL_NAME,
       REVIEW_FOLDER_CONSISTENCY_TOOL_NAME,
       SEARCH_ALL_PAST_CHATS_TOOL_NAME,
       SPAWN_SUBAGENTS_TOOL_NAME,

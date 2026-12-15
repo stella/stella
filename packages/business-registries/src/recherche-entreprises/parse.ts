@@ -168,11 +168,12 @@ export const parseCompany = (
   matchedSiret?: string,
 ): RechercheEntreprisesCompany => {
   const headOffice = raw.siege ? parseEstablishment(raw.siege) : null;
-  const matched = matchedSiret
-    ? (raw.matching_etablissements?.find(
-        (entry) => entry.siret === matchedSiret,
-      ) ?? null)
-    : null;
+  const matched =
+    matchedSiret === undefined
+      ? null
+      : (raw.matching_etablissements?.find(
+          (entry) => entry.siret === matchedSiret,
+        ) ?? null);
   return {
     siren: raw.siren,
     name: raw.nom_complet,

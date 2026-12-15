@@ -16,11 +16,11 @@ import { getTableConfig, PgTable } from "drizzle-orm/pg-core";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 import * as v from "valibot";
 
 import { compareCodeUnit } from "@stll/collation";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
 import type { Transaction } from "@/api/db/root";
 import * as schema from "@/api/db/schema";
@@ -52,61 +52,49 @@ import type { TestDatabase } from "@/api/tests/security/test-utils";
 const sourcePath = (fileName: string) => path.join(import.meta.dir, fileName);
 const recordsPath = sourcePath("records.ts");
 const exportSourcePath = sourcePath("export-source.ts");
-const parseSource = (fileName: string) =>
-  ts.createSourceFile(
-    fileName,
-    readFileSync(fileName, "utf-8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
-const recordsAst = parseSource(recordsPath);
-const exportSourceAst = parseSource(exportSourcePath);
+const parseFile = (fileName: string) =>
+  parseSource(fileName, readFileSync(fileName, "utf-8")).program;
+const recordsAst = parseFile(recordsPath);
+const exportSourceAst = parseFile(exportSourcePath);
 
 const columnMapTableNames = (): string[] => {
   const tableNames = new Set<string>();
-  const visit = (node: ts.Node) => {
+  walk(recordsAst, (node) => {
     if (
-      ts.isVariableDeclaration(node) &&
-      node.initializer !== undefined &&
-      ts.isSatisfiesExpression(node.initializer) &&
-      ts.isTypeReferenceNode(node.initializer.type) &&
-      ts.isIdentifier(node.initializer.type.typeName) &&
-      node.initializer.type.typeName.text === "ColumnMap"
+      node.type === "VariableDeclarator" &&
+      node.init?.type === "TSSatisfiesExpression" &&
+      node.init.typeAnnotation.type === "TSTypeReference" &&
+      node.init.typeAnnotation.typeName.type === "Identifier" &&
+      node.init.typeAnnotation.typeName.name === "ColumnMap"
     ) {
-      const tableType = node.initializer.type.typeArguments?.at(0);
+      const tableType = node.init.typeAnnotation.typeArguments?.params.at(0);
       if (
-        tableType !== undefined &&
-        ts.isTypeQueryNode(tableType) &&
-        ts.isIdentifier(tableType.exprName)
+        tableType?.type === "TSTypeQuery" &&
+        tableType.exprName.type === "Identifier"
       ) {
-        tableNames.add(tableType.exprName.text);
+        tableNames.add(tableType.exprName.name);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(recordsAst);
+  });
   return [...tableNames].toSorted();
 };
 
 const sourceReadTableNames = (): string[] => {
   const tableNames = new Set<string>();
-  const visit = (node: ts.Node) => {
+  walk(exportSourceAst, (node) => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression)
+      node.type === "CallExpression" &&
+      node.callee.type === "MemberExpression" &&
+      !node.callee.computed &&
+      node.callee.property.type === "Identifier" &&
+      node.callee.property.name === "from"
     ) {
       const argument = node.arguments.at(0);
-      if (
-        node.expression.name.text === "from" &&
-        argument &&
-        ts.isIdentifier(argument)
-      ) {
-        tableNames.add(argument.text);
+      if (argument?.type === "Identifier") {
+        tableNames.add(argument.name);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(exportSourceAst);
+  });
   return [...tableNames].toSorted();
 };
 

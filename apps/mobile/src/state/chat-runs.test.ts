@@ -95,8 +95,10 @@ const run = (
   threadId,
   threadTitle: `Thread ${threadId}`,
   matterId,
-  state,
   since: "2026-11-10T08:00:00.000Z",
+  ...(state === CHAT_ACTIVE_RUN_STATE.needsYou
+    ? { state, waitId: `approval-${threadId}` }
+    : { state }),
 });
 
 const shape = (sections: ReturnType<typeof inboxSections>) =>
@@ -318,6 +320,7 @@ describe("reading unfinished runs", () => {
             workspaceId: first ? "matter-1" : null,
             state: first ? "needs-you" : "working",
             since: "2026-11-10T08:00:00.000Z",
+            ...(first ? { waitId: "approval-1" } : {}),
           },
           ...(first
             ? []
@@ -327,6 +330,13 @@ describe("reading unfinished runs", () => {
                   threadTitle: "Later",
                   workspaceId: null,
                   state: "paused",
+                  since: "2026-11-10T08:00:00.000Z",
+                },
+                {
+                  threadId: "t4",
+                  threadTitle: "Lease signature",
+                  workspaceId: null,
+                  state: "needs-you",
                   since: "2026-11-10T08:00:00.000Z",
                 },
               ]),
@@ -342,6 +352,7 @@ describe("reading unfinished runs", () => {
         state: "needs-you",
         threadId: "t1",
         threadTitle: "Lease review",
+        waitId: "approval-1",
       },
       {
         matterId: undefined,
@@ -349,6 +360,14 @@ describe("reading unfinished runs", () => {
         state: "working",
         threadId: "t2",
         threadTitle: "Lease review",
+      },
+      {
+        matterId: undefined,
+        since: "2026-11-10T08:00:00.000Z",
+        state: "needs-you",
+        threadId: "t4",
+        threadTitle: "Lease signature",
+        waitId: "since:2026-11-10T08:00:00.000Z",
       },
     ]);
     expect(calls).toEqual([

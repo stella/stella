@@ -177,9 +177,10 @@ test("planFastPreflightSteps plans module-ownership check", () => {
   }
 });
 
-test("planFastPreflightSteps plans ratchet check for package manifests, scripts/ratchet*, and top-level apps/api/src/lib/*", () => {
+test("the ratchet runs against the selected base when its resolver, metrics or inputs change", () => {
   for (const file of [
     "packages/errors/package.json",
+    "packages/scripts/src/tree-base-revision.ts",
     "scripts/ratchet.ts",
     "scripts/ratchet-allowances/foo.json",
     "apps/api/src/lib/top-level.ts",

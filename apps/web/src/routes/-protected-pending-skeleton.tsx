@@ -290,14 +290,14 @@ function ProtectedPendingSkeletonContent({
             <PanelLeftIcon className="size-4" />
           </span>
         </div>
-        {!sidebarOpen && showBell && (
-          <div className="flex h-11 shrink-0 items-center justify-center">
-            <ButtonFace size="icon-sm" variant="ghost">
-              <BellIcon className="size-4" />
-            </ButtonFace>
-          </div>
-        )}
         <div className="flex flex-col gap-1 p-2">
+          {!sidebarOpen && showBell && (
+            <div className="grid size-8 place-items-center">
+              <ButtonFace size="icon-sm" variant="ghost">
+                <BellIcon className="size-4" />
+              </ButtonFace>
+            </div>
+          )}
           {rows.map((item) => {
             const text = (
               <NavItemText

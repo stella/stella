@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import * as v from "valibot";
 
 import {
   CLI_PUBLISH_JOB,
   collectCatchUpState,
   decideCatchUp,
+  PENDING_JOB,
   resolvePublicationTag,
-  SOURCE_JOB,
   tagForPublication,
 } from "./release-npm-catch-up.mjs";
 
@@ -61,7 +64,7 @@ describe("decideCatchUp", () => {
         publications: [
           {
             ...run({ status: "in_progress", conclusion: null }),
-            refusedAtSource: false,
+            awaitedReleasePull: false,
             publishedCli: false,
           },
         ],
@@ -89,7 +92,7 @@ describe("decideCatchUp", () => {
         publications: [
           {
             ...run({ conclusion: "failure" }),
-            refusedAtSource: false,
+            awaitedReleasePull: false,
             publishedCli: false,
           },
         ],
@@ -98,15 +101,15 @@ describe("decideCatchUp", () => {
     ).toMatchObject({ dispatch: false });
   });
 
-  test("dispatches once the own publication refused before the pull request merged", () => {
+  test("dispatches once the own publication waited and the pull request merged", () => {
     expect(
       decideCatchUp({
         releasePullMerged: true,
         releaseRun: releaseDone,
         publications: [
           {
-            ...run({ conclusion: "failure" }),
-            refusedAtSource: true,
+            ...run(),
+            awaitedReleasePull: true,
             publishedCli: false,
           },
         ],
@@ -122,8 +125,8 @@ describe("decideCatchUp", () => {
         releaseRun: releaseDone,
         publications: [
           {
-            ...run({ conclusion: "failure" }),
-            refusedAtSource: true,
+            ...run(),
+            awaitedReleasePull: true,
             publishedCli: false,
           },
         ],
@@ -133,16 +136,16 @@ describe("decideCatchUp", () => {
   });
 
   test("does nothing when npm serves the version or a manual CLI publication succeeded", () => {
-    const refused = {
-      ...run({ conclusion: "failure" }),
-      refusedAtSource: true,
+    const waited = {
+      ...run(),
+      awaitedReleasePull: true,
       publishedCli: false,
     };
     expect(
       decideCatchUp({
         releasePullMerged: true,
         releaseRun: releaseDone,
-        publications: [refused],
+        publications: [waited],
         npmStatus: 200,
       }),
     ).toMatchObject({ dispatch: false });
@@ -151,10 +154,10 @@ describe("decideCatchUp", () => {
         releasePullMerged: true,
         releaseRun: releaseDone,
         publications: [
-          refused,
+          waited,
           {
             ...run({ id: 2, event: "workflow_dispatch" }),
-            refusedAtSource: false,
+            awaitedReleasePull: false,
             publishedCli: true,
           },
         ],
@@ -171,13 +174,13 @@ describe("decideCatchUp", () => {
         releaseRun: releaseDone,
         publications: [
           {
-            ...run({ conclusion: "failure" }),
-            refusedAtSource: true,
+            ...run(),
+            awaitedReleasePull: true,
             publishedCli: false,
           },
           {
             ...run({ id: 2, event: "workflow_dispatch" }),
-            refusedAtSource: false,
+            awaitedReleasePull: false,
             publishedCli: false,
           },
         ],
@@ -193,8 +196,8 @@ describe("decideCatchUp", () => {
         releaseRun: releaseDone,
         publications: [
           {
-            ...run({ conclusion: "failure" }),
-            refusedAtSource: true,
+            ...run(),
+            awaitedReleasePull: true,
             publishedCli: false,
           },
         ],
@@ -223,7 +226,16 @@ describe("tagForPublication", () => {
         event: "workflow_dispatch",
         updated_at: "2026-01-01T09:50:00Z",
       }),
-      head_branch: "v1.2.2",
+      head_branch: "main",
+      display_title: "Release Artifacts v1.2.5-rc.1",
+    },
+    {
+      ...run({
+        event: "workflow_dispatch",
+        updated_at: "2026-01-01T12:00:00Z",
+      }),
+      head_branch: "main",
+      display_title: "Release Artifacts v1.2.5",
     },
   ];
 
@@ -236,18 +248,30 @@ describe("tagForPublication", () => {
     );
   });
 
+  test("names the tag of a release run dispatched on main", () => {
+    expect(tagForPublication(releaseRuns, "2026-01-01T12:00:30Z")).toBe(
+      "v1.2.5",
+    );
+  });
+
   test("names nothing before any final release run completed", () => {
     expect(tagForPublication(releaseRuns, "2026-01-01T09:00:00Z")).toBeNull();
   });
 
-  test("reads completed push release runs for the publication's tag", async () => {
+  test("reads completed release runs of both triggers for the publication's tag", async () => {
     const queries: unknown[] = [];
     const github = {
       rest: {
         actions: {
-          listWorkflowRuns: async (options: unknown) => {
+          listWorkflowRuns: async (options: { event: string }) => {
             queries.push(options);
-            return { data: { workflow_runs: releaseRuns } };
+            return {
+              data: {
+                workflow_runs: releaseRuns.filter(
+                  ({ event }) => event === options.event,
+                ),
+              },
+            };
           },
         },
       },
@@ -259,14 +283,43 @@ describe("tagForPublication", () => {
         createdAt: "2026-01-01T09:41:00Z",
       }),
     ).toBe("v1.2.3");
-    expect(queries).toEqual([
-      expect.objectContaining({
-        workflow_id: "release.yml",
-        event: "push",
-        status: "completed",
-      }),
-    ]);
+    expect(queries).toEqual(
+      ["push", "workflow_dispatch"].map((event) =>
+        expect.objectContaining({
+          workflow_id: "release.yml",
+          event,
+          status: "completed",
+        }),
+      ),
+    );
   });
+});
+
+test("the publication workflow names the jobs the catch-up reads", () => {
+  const { jobs } = v.parse(
+    v.object({
+      jobs: v.record(
+        v.string(),
+        v.object({
+          name: v.optional(v.string()),
+          if: v.optional(v.string()),
+        }),
+      ),
+    }),
+    Bun.YAML.parse(
+      readFileSync(
+        path.join(import.meta.dir, "../.github/workflows/publish-npm.yml"),
+        "utf-8",
+      ),
+    ),
+  );
+  const named = (name: string) =>
+    Object.values(jobs).filter((job) => job.name === name);
+  expect(named(CLI_PUBLISH_JOB)).toHaveLength(1);
+  expect(named(PENDING_JOB)).toHaveLength(1);
+  expect(named(PENDING_JOB).at(0)?.if).toContain(
+    "outputs.awaits_release_pull == 'true'",
+  );
 });
 
 describe("collectCatchUpState", () => {
@@ -281,15 +334,15 @@ describe("collectCatchUpState", () => {
     releaseRuns,
     dispatchedReleaseRuns = [],
     publishRuns,
-    sourceConclusion,
-    jobsOf = () => [{ name: SOURCE_JOB, conclusion: sourceConclusion }],
+    pendingConclusion,
+    jobsOf = () => [{ name: PENDING_JOB, conclusion: pendingConclusion }],
   }: {
     releaseRuns: ReturnType<typeof run>[];
     dispatchedReleaseRuns?: (ReturnType<typeof run> & {
       display_title: string;
     })[];
     publishRuns: ReturnType<typeof run>[];
-    sourceConclusion: string;
+    pendingConclusion: string;
     jobsOf?: (runId: number) => { name: string; conclusion: string }[];
   }) => {
     const publishQueries: unknown[] = [];
@@ -334,7 +387,7 @@ describe("collectCatchUpState", () => {
         run({ event: "push", status: "in_progress", conclusion: null }),
       ],
       publishRuns: [],
-      sourceConclusion: "success",
+      pendingConclusion: "skipped",
     });
     const state = await collectCatchUpState({
       github,
@@ -373,7 +426,7 @@ describe("collectCatchUpState", () => {
         },
       ],
       publishRuns: [],
-      sourceConclusion: "failure",
+      pendingConclusion: "success",
     });
     const state = await collectCatchUpState({
       github,
@@ -393,11 +446,10 @@ describe("collectCatchUpState", () => {
         run({ id: 7, event: "push", created_at: "2026-01-01T09:41:00Z" }),
         run({
           id: 8,
-          conclusion: "failure",
           created_at: "2026-01-01T09:41:30Z",
         }),
       ],
-      sourceConclusion: "failure",
+      pendingConclusion: "success",
     });
     const state = await collectCatchUpState({
       github,
@@ -406,9 +458,9 @@ describe("collectCatchUpState", () => {
       fetchStatus: async () => 404,
     });
     expect(
-      state.publications.map(({ id, refusedAtSource }) => [
+      state.publications.map(({ id, awaitedReleasePull }) => [
         id,
-        refusedAtSource,
+        awaitedReleasePull,
       ]),
     ).toEqual([[8, true]]);
     expect(decideCatchUp(state)).toMatchObject({ dispatch: true });
@@ -417,7 +469,6 @@ describe("collectCatchUpState", () => {
   test("counts a manual run only when its CLI publication job succeeded", async () => {
     const own = run({
       id: 8,
-      conclusion: "failure",
       created_at: "2026-01-01T09:41:30Z",
     });
     const manual = run({
@@ -429,12 +480,12 @@ describe("collectCatchUpState", () => {
       const { github } = client({
         releaseRuns: [releaseDone],
         publishRuns: [own, manual],
-        sourceConclusion: "failure",
+        pendingConclusion: "success",
         jobsOf: (runId) =>
           runId === own.id
-            ? [{ name: SOURCE_JOB, conclusion: "failure" }]
+            ? [{ name: PENDING_JOB, conclusion: "success" }]
             : [
-                { name: SOURCE_JOB, conclusion: "success" },
+                { name: PENDING_JOB, conclusion: "skipped" },
                 {
                   name: `${CLI_PUBLISH_JOB} / Publish packages`,
                   conclusion: cliConclusion,

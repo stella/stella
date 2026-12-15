@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   activeMatrixScenarios,
-  readChatMatrix,
+  readMutationMatrix,
   verifyMatrixScenarios,
 } from "@stll/scripts/src/chat-matrix-scenarios";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
@@ -106,7 +106,7 @@ type RunOutcome = {
   readonly interrupted: boolean;
 };
 
-// Reports the runner adds for the chat mutation matrix check; one file per
+// Reports the runner adds for the mutation matrix check; one file per
 // run label, so parallel lanes never share one.
 let matrixReportDirectory: string | undefined;
 const matrixReportPath = (label: string): string => {
@@ -121,13 +121,13 @@ const matrixReportPath = (label: string): string => {
 };
 
 /**
- * A run that executes a chat mutation matrix scenario file in full writes a
+ * A run that executes a mutation matrix scenario file in full writes a
  * JUnit report, so a passed run can show that each active entry of the file
  * still names a test that ran.
  */
 // Whether a run leaves tests out is read from the caller's arguments in its
 // scope, not from its own: the unit run ignores DOM and e2e paths by design.
-const webMatrixScenarios = activeMatrixScenarios(readChatMatrix(), "web");
+const webMatrixScenarios = activeMatrixScenarios(readMutationMatrix(), "web");
 
 const planMatrixCheck = (run: (typeof runs)[number]) => {
   const scenarios = webMatrixScenarios.filter(({ file }) =>

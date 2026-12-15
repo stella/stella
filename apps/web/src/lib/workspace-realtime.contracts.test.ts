@@ -11,7 +11,6 @@ import { panic } from "better-result";
 import { expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 import * as v from "valibot";
 
 import {
@@ -26,6 +25,14 @@ import {
 } from "@stll/api-contract/session-sign-ins";
 import { SIGNAL_VIEW } from "@stll/api-contract/signals";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import {
+  type ArrowFunctionExpression,
+  type Function as OxcFunction,
+  type Node,
+  type ParsedSource,
+  parseSource,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 import {
   avtKeys,
@@ -680,72 +687,115 @@ test("entity-view and inbox readers register rename dependencies and preserve wo
   }
 });
 
-const syntaxValue = (node: ts.Node): ts.Node => {
+const textOf = (source: ParsedSource, node: Node) =>
+  source.sourceText.slice(node.start, node.end);
+
+/** oxc wraps an optional chain in a node of its own; the reads look through it. */
+const unchain = (node: Node): Node =>
+  node.type === "ChainExpression" ? node.expression : node;
+
+const syntaxValue = (node: Node): Node => {
   if (
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node) ||
-    ts.isParenthesizedExpression(node)
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression" ||
+    node.type === "ParenthesizedExpression"
   ) {
     return syntaxValue(node.expression);
   }
-  return node;
+  return unchain(node);
 };
 
-const propertyValue = (node: ts.Node, name: string) => {
+/** A plain property key as written; a computed key never equals a plain name. */
+const propertyKeyText = (source: ParsedSource, property: Node) =>
+  property.type === "Property" && !property.computed
+    ? textOf(source, property.key)
+    : undefined;
+
+/** A `key: value` entry: not a shorthand, a method or an accessor. */
+const isKeyValue = (property: Node | undefined) =>
+  property?.type === "Property" &&
+  property.kind === "init" &&
+  !property.method &&
+  !property.shorthand;
+
+/** A member's name; a private name keeps its `#`. */
+const memberName = (node: Node) => {
+  if (node.type !== "MemberExpression" || node.computed) {
+    return undefined;
+  }
+  return node.property.type === "PrivateIdentifier"
+    ? `#${node.property.name}`
+    : node.property.name;
+};
+
+const propertyValue = (source: ParsedSource, node: Node, name: string) => {
   const value = syntaxValue(node);
-  if (!ts.isObjectLiteralExpression(value)) {
+  if (value.type !== "ObjectExpression") {
     throw new TypeError("Contract metadata must be an object literal");
   }
   const property = value.properties.find(
-    (item) => item.name?.getText() === name,
+    (item) => propertyKeyText(source, item) === name,
   );
-  if (!property || !ts.isPropertyAssignment(property)) {
+  if (property?.type !== "Property" || !isKeyValue(property)) {
     throw new TypeError(`Contract metadata lacks ${name}`);
   }
-  return syntaxValue(property.initializer);
+  return syntaxValue(property.value);
 };
 
-const declarations = (source: ts.SourceFile) => {
-  const values = new Map<string, ts.Expression>();
-  const functions = new Map<string, ts.FunctionDeclaration>();
-  for (const statement of source.statements) {
-    if (ts.isFunctionDeclaration(statement) && statement.name) {
-      functions.set(statement.name.text, statement);
+/** A module-level statement, an exported one included. */
+const declarationOf = (statement: Node) =>
+  statement.type === "ExportNamedDeclaration" ||
+  statement.type === "ExportDefaultDeclaration"
+    ? statement.declaration
+    : statement;
+
+type FunctionNode = ArrowFunctionExpression | OxcFunction;
+
+const declarations = (source: ParsedSource) => {
+  const values = new Map<string, Node>();
+  const functions = new Map<string, FunctionNode>();
+  for (const statement of source.program.body) {
+    const declaration = declarationOf(statement);
+    if (
+      (declaration?.type === "FunctionDeclaration" ||
+        declaration?.type === "TSDeclareFunction") &&
+      declaration.id
+    ) {
+      functions.set(declaration.id.name, declaration);
       continue;
     }
-    if (!ts.isVariableStatement(statement)) {
+    if (declaration?.type !== "VariableDeclaration") {
       continue;
     }
-    for (const declaration of statement.declarationList.declarations) {
-      if (ts.isIdentifier(declaration.name) && declaration.initializer) {
-        values.set(declaration.name.text, declaration.initializer);
+    for (const item of declaration.declarations) {
+      if (item.id.type === "Identifier" && item.init) {
+        values.set(item.id.name, item.init);
       }
     }
   }
   return { functions, values };
 };
 
-const imports = (source: ts.SourceFile) => {
+const imports = (source: ParsedSource) => {
   const bindings = new Map<string, { module: string; name: string }>();
-  for (const statement of source.statements) {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier)
-    ) {
+  for (const statement of source.program.body) {
+    if (statement.type !== "ImportDeclaration") {
       continue;
     }
-    if (statement.importClause?.name) {
-      bindings.set(statement.importClause.name.text, {
-        module: statement.moduleSpecifier.text,
-        name: "default",
-      });
-    }
-    const named = statement.importClause?.namedBindings;
-    if (named && ts.isNamedImports(named)) {
-      for (const binding of named.elements) {
-        bindings.set(binding.name.text, {
-          module: statement.moduleSpecifier.text,
-          name: (binding.propertyName ?? binding.name).text,
+    for (const binding of statement.specifiers) {
+      if (binding.type === "ImportDefaultSpecifier") {
+        bindings.set(binding.local.name, {
+          module: statement.source.value,
+          name: "default",
+        });
+      }
+      if (binding.type === "ImportSpecifier") {
+        bindings.set(binding.local.name, {
+          module: statement.source.value,
+          name:
+            binding.imported.type === "Identifier"
+              ? binding.imported.name
+              : binding.imported.value,
         });
       }
     }
@@ -753,8 +803,13 @@ const imports = (source: ts.SourceFile) => {
   return bindings;
 };
 
+const stringValue = (node: Node | null | undefined) =>
+  node?.type === "Literal" && typeof node.value === "string"
+    ? node.value
+    : undefined;
+
 type AuthEndpointRoutesOptions = {
-  sources: readonly ts.SourceFile[];
+  sources: readonly ParsedSource[];
   /** The contract constants a path may name instead of a literal. */
   constants: ReadonlyMap<string, string>;
 };
@@ -768,62 +823,59 @@ const authEndpointRoutes = ({
   constants,
 }: AuthEndpointRoutesOptions) => {
   const routes = new Map<string, string>();
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      node.expression.getText() === "createAuthEndpoint"
-    ) {
+  for (const source of sources) {
+    walk(source.program, (node) => {
+      if (
+        node.type !== "CallExpression" ||
+        textOf(source, node.callee) !== "createAuthEndpoint"
+      ) {
+        return;
+      }
       const pathNode = node.arguments.at(0);
       const options = node.arguments.at(1);
-      let route: string | undefined;
-      if (pathNode && ts.isStringLiteral(pathNode)) {
-        route = pathNode.text;
-      } else if (pathNode && ts.isIdentifier(pathNode)) {
-        route = constants.get(pathNode.text);
+      let route = stringValue(pathNode);
+      if (route === undefined && pathNode?.type === "Identifier") {
+        route = constants.get(pathNode.name);
       }
       if (route === undefined || !options) {
         throw new TypeError(
-          `Auth endpoint path must be a literal or a contract constant: ${node.getText()}`,
+          `Auth endpoint path must be a literal or a contract constant: ${textOf(source, node)}`,
         );
       }
-      const method = propertyValue(options, "method");
-      if (!ts.isStringLiteral(method)) {
+      const method = stringValue(propertyValue(source, options, "method"));
+      if (method === undefined) {
         throw new TypeError(`Auth endpoint ${route} must name its method`);
       }
-      routes.set(route, method.text);
-    }
-    ts.forEachChild(node, visit);
-  };
-  for (const source of sources) {
-    visit(source);
+      routes.set(route, method);
+    });
   }
   return routes;
 };
 
-const exportedSafeHandlerConstructors = (source: ts.SourceFile) => {
+const exportedSafeHandlerConstructors = (source: ParsedSource) => {
   const names = new Set<string>();
-  for (const statement of source.statements) {
-    const modifiers = ts.canHaveModifiers(statement)
-      ? ts.getModifiers(statement)
-      : undefined;
+  for (const statement of source.program.body) {
     if (
-      !modifiers?.some(({ kind }) => kind === ts.SyntaxKind.ExportKeyword) ||
-      (!ts.isFunctionDeclaration(statement) &&
-        !ts.isVariableStatement(statement))
+      statement.type !== "ExportNamedDeclaration" &&
+      statement.type !== "ExportDefaultDeclaration"
     ) {
       continue;
     }
-    let exportedNames: ts.Identifier[];
-    if (ts.isFunctionDeclaration(statement)) {
-      exportedNames = statement.name ? [statement.name] : [];
-    } else {
-      exportedNames = statement.declarationList.declarations.flatMap(
-        ({ name }) => (ts.isIdentifier(name) ? [name] : []),
+    const { declaration } = statement;
+    let exportedNames: string[] = [];
+    if (
+      declaration?.type === "FunctionDeclaration" ||
+      declaration?.type === "TSDeclareFunction"
+    ) {
+      exportedNames = declaration.id ? [declaration.id.name] : [];
+    } else if (declaration?.type === "VariableDeclaration") {
+      exportedNames = declaration.declarations.flatMap(({ id }) =>
+        id.type === "Identifier" ? [id.name] : [],
       );
     }
-    for (const declaration of exportedNames) {
-      if (declaration.text.startsWith("createSafe")) {
-        names.add(declaration.text);
+    for (const name of exportedNames) {
+      if (name.startsWith("createSafe")) {
+        names.add(name);
       }
     }
   }
@@ -839,37 +891,49 @@ type HandlerResolverState = {
 };
 
 type HandlerConfigurationCandidate = {
-  configuration: ts.Expression | undefined;
+  configuration: Node | undefined;
 };
 
-const singleReturnExpression = (
-  functionNode: ts.FunctionLikeDeclaration,
-): ts.Expression | undefined => {
-  const body = functionNode.body;
+const singleReturnExpression = (functionNode: FunctionNode) => {
+  const { body } = functionNode;
   if (!body) {
     return undefined;
   }
-  if (ts.isArrowFunction(functionNode) && !ts.isBlock(body)) {
+  if (body.type !== "BlockStatement") {
     return body;
   }
-  if (!ts.isBlock(body)) {
-    return undefined;
-  }
-  const [statement] = body.statements;
-  return body.statements.length === 1 &&
-    statement &&
-    ts.isReturnStatement(statement)
-    ? statement.expression
+  const [statement] = body.body;
+  return body.body.length === 1 && statement?.type === "ReturnStatement"
+    ? (statement.argument ?? undefined)
     : undefined;
 };
 
-const bindingNamesOf = (name: ts.BindingName): string[] => {
-  if (ts.isIdentifier(name)) {
-    return [name.text];
+const bindingNamesOf = (name: Node): string[] => {
+  if (name.type === "Identifier") {
+    return [name.name];
   }
-  return name.elements.flatMap((element) =>
-    ts.isOmittedExpression(element) ? [] : bindingNamesOf(element.name),
-  );
+  if (name.type === "TSParameterProperty") {
+    return bindingNamesOf(name.parameter);
+  }
+  if (name.type === "AssignmentPattern") {
+    return bindingNamesOf(name.left);
+  }
+  if (name.type === "RestElement") {
+    return bindingNamesOf(name.argument);
+  }
+  if (name.type === "ObjectPattern") {
+    return name.properties.flatMap((property) =>
+      bindingNamesOf(
+        property.type === "RestElement" ? property : property.value,
+      ),
+    );
+  }
+  if (name.type === "ArrayPattern") {
+    return name.elements.flatMap((element) =>
+      element === null ? [] : bindingNamesOf(element),
+    );
+  }
+  return [];
 };
 
 const nextHandlerResolverState = (
@@ -881,43 +945,55 @@ const nextHandlerResolverState = (
   shadowed: new Set([...state.shadowed, ...localNames]),
 });
 
+/** `export default <expression>` or `export = <expression>`. */
+const exportedExpression = (source: ParsedSource) => {
+  for (const statement of source.program.body) {
+    if (statement.type === "TSExportAssignment") {
+      return statement.expression;
+    }
+    if (
+      statement.type === "ExportDefaultDeclaration" &&
+      statement.declaration.type !== "FunctionDeclaration" &&
+      statement.declaration.type !== "TSDeclareFunction" &&
+      statement.declaration.type !== "ClassDeclaration" &&
+      statement.declaration.type !== "TSInterfaceDeclaration"
+    ) {
+      return statement.declaration;
+    }
+  }
+  return undefined;
+};
+
 const realtimeConfigurationOfHandler = (
-  source: ts.SourceFile,
+  source: ParsedSource,
   safeHandlerConstructors: ReadonlySet<string>,
-): ts.Expression | undefined => {
+): Node | undefined => {
   const { functions, values } = declarations(source);
   const imported = imports(source);
-  const exported = source.statements.find(ts.isExportAssignment);
+  const exported = exportedExpression(source);
   if (!exported) {
     return undefined;
   }
 
-  const configurationFrom = (
-    expression: ts.Expression | undefined,
-  ): ts.Expression | undefined => {
+  const configurationFrom = (expression: Node | undefined) => {
     if (!expression) {
       return undefined;
     }
     const value = syntaxValue(expression);
-    if (!ts.isExpression(value)) {
-      return undefined;
-    }
-    return ts.isIdentifier(value) && values.has(value.text)
-      ? values.get(value.text)
+    return value.type === "Identifier" && values.has(value.name)
+      ? values.get(value.name)
       : value;
   };
 
   const resolveFunction = (
-    functionNode: ts.FunctionLikeDeclaration,
+    functionNode: FunctionNode,
     state: HandlerResolverState,
   ): HandlerConfigurationCandidate[] => {
     const returned = singleReturnExpression(functionNode);
     if (!returned) {
       return [];
     }
-    const localNames = functionNode.parameters.flatMap(({ name }) =>
-      bindingNamesOf(name),
-    );
+    const localNames = functionNode.params.flatMap(bindingNamesOf);
     const branch = resolve(
       returned,
       nextHandlerResolverState(state, localNames),
@@ -946,33 +1022,36 @@ const realtimeConfigurationOfHandler = (
   };
 
   const resolve = (
-    expression: ts.Expression,
+    expression: Node,
     state: HandlerResolverState,
   ): HandlerConfigurationCandidate[] => {
     if (state.depth > MAX_HANDLER_FACTORY_DEPTH) {
       return [];
     }
     const value = syntaxValue(expression);
-    if (ts.isIdentifier(value)) {
-      if (state.shadowed.has(value.text)) {
+    if (value.type === "Identifier") {
+      if (state.shadowed.has(value.name)) {
         return [];
       }
-      return resolveLocal(value.text, state);
+      return resolveLocal(value.name, state);
     }
-    if (ts.isArrowFunction(value) || ts.isFunctionExpression(value)) {
+    if (
+      value.type === "ArrowFunctionExpression" ||
+      value.type === "FunctionExpression"
+    ) {
       return resolveFunction(value, state);
     }
-    if (!ts.isCallExpression(value)) {
+    if (value.type !== "CallExpression") {
       return [];
     }
-    const callee = syntaxValue(value.expression);
-    if (!ts.isIdentifier(callee)) {
+    const callee = syntaxValue(value.callee);
+    if (callee.type !== "Identifier") {
       return [];
     }
-    if (state.shadowed.has(callee.text)) {
+    if (state.shadowed.has(callee.name)) {
       return [];
     }
-    const importBinding = imported.get(callee.text);
+    const importBinding = imported.get(callee.name);
     if (
       importBinding?.module === "@/api/lib/api-handlers" &&
       safeHandlerConstructors.has(importBinding.name)
@@ -980,19 +1059,19 @@ const realtimeConfigurationOfHandler = (
       const argument = value.arguments.at(0);
       const argumentValue = argument ? syntaxValue(argument) : undefined;
       const resolvedArgument =
-        argumentValue &&
-        ts.isIdentifier(argumentValue) &&
-        state.shadowed.has(argumentValue.text)
+        argumentValue?.type === "Identifier" &&
+        state.shadowed.has(argumentValue.name)
           ? undefined
           : configurationFrom(argument);
       return [{ configuration: resolvedArgument }];
     }
-    return resolveLocal(callee.text, state);
+    return resolveLocal(callee.name, state);
   };
 
-  const exportExpression = ts.isIdentifier(exported.expression)
-    ? (values.get(exported.expression.text) ?? exported.expression)
-    : exported.expression;
+  const exportExpression =
+    exported.type === "Identifier"
+      ? (values.get(exported.name) ?? exported)
+      : exported;
   const candidates = resolve(exportExpression, {
     seen: new Set(),
     depth: 0,
@@ -1007,9 +1086,9 @@ const realtimeConfigurationOfHandler = (
   }
   const value = syntaxValue(configuration);
   if (
-    !ts.isObjectLiteralExpression(value) ||
+    value.type !== "ObjectExpression" ||
     !value.properties.some(
-      (property) => property.name?.getText() === "realtime",
+      (property) => propertyKeyText(source, property) === "realtime",
     )
   ) {
     return undefined;
@@ -1018,7 +1097,7 @@ const realtimeConfigurationOfHandler = (
 };
 
 const handlerConfigurationFixture = (configuration: string) =>
-  ts.createSourceFile(
+  parseSource(
     "handler.fixture.ts",
     `import { createSafeHandler } from "@/api/lib/api-handlers";
 import { entityRealtimeUpdates, organizationRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -1028,12 +1107,9 @@ function registeredHandlerFactory() {
 }
 const routeHandler = () => registeredHandlerFactory();
 export default routeHandler();`,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
   );
 
-const organizationPluginIsRegistered = (source: ts.SourceFile) => {
+const organizationPluginIsRegistered = (source: ParsedSource) => {
   const imported = imports(source);
   if (
     imported.get("organization")?.module !== "better-auth/plugins" ||
@@ -1044,60 +1120,59 @@ const organizationPluginIsRegistered = (source: ts.SourceFile) => {
     return false;
   }
   const evidence = new Set<"created" | "registered">();
-  const visit = (node: ts.Node) => {
+  walk(source.program, (node) => {
+    const initializer =
+      node.type === "VariableDeclarator" && node.init
+        ? unchain(node.init)
+        : undefined;
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === "organizationPlugin" &&
-      node.initializer &&
-      ts.isCallExpression(node.initializer) &&
-      ts.isIdentifier(node.initializer.expression) &&
-      node.initializer.expression.text === "organization"
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.id.name === "organizationPlugin" &&
+      initializer?.type === "CallExpression" &&
+      initializer.callee.type === "Identifier" &&
+      initializer.callee.name === "organization"
     ) {
       evidence.add("created");
     }
     if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "betterAuth"
+      node.type !== "CallExpression" ||
+      node.callee.type !== "Identifier" ||
+      node.callee.name !== "betterAuth"
     ) {
-      const options = node.arguments.at(0);
-      if (options && ts.isObjectLiteralExpression(options)) {
-        const plugins = options.properties.find(
-          (property) =>
-            ts.isPropertyAssignment(property) &&
-            property.name.getText() === "plugins",
-        );
-        if (
-          plugins &&
-          ts.isPropertyAssignment(plugins) &&
-          ts.isArrayLiteralExpression(plugins.initializer)
-        ) {
-          const registered = plugins.initializer.elements.some(
-            (plugin) =>
-              ts.isIdentifier(plugin) && plugin.text === "organizationPlugin",
-          );
-          if (registered) {
-            evidence.add("registered");
-          } else {
-            evidence.delete("registered");
-          }
-        }
+      return;
+    }
+    const options = node.arguments.at(0);
+    if (options?.type !== "ObjectExpression") {
+      return;
+    }
+    const plugins = options.properties.find(
+      (property) =>
+        isKeyValue(property) && propertyKeyText(source, property) === "plugins",
+    );
+    if (
+      plugins?.type === "Property" &&
+      plugins.value.type === "ArrayExpression"
+    ) {
+      const registered = plugins.value.elements.some(
+        (plugin) =>
+          plugin?.type === "Identifier" && plugin.name === "organizationPlugin",
+      );
+      if (registered) {
+        evidence.add("registered");
+      } else {
+        evidence.delete("registered");
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  });
   return evidence.has("created") && evidence.has("registered");
 };
 
 test("registered handler configuration follows local factory wrappers and keeps its realtime owner", () => {
   const apiRoot = path.resolve(import.meta.dir, "../../../../apps/api/src");
-  const apiHandlers = ts.createSourceFile(
+  const apiHandlers = parseSource(
     "api-handlers.ts",
     readFileSync(path.join(apiRoot, "lib/api-handlers.ts"), "utf-8"),
-    ts.ScriptTarget.Latest,
-    true,
   );
   const safeHandlerConstructors = exportedSafeHandlerConstructors(apiHandlers);
 
@@ -1111,11 +1186,11 @@ test("registered handler configuration follows local factory wrappers and keeps 
   if (!validConfiguration) {
     throw new TypeError("Factory fixture did not resolve its handler config");
   }
-  const realtime = propertyValue(validConfiguration, "realtime");
-  if (!ts.isIdentifier(realtime)) {
+  const realtime = propertyValue(valid, validConfiguration, "realtime");
+  if (realtime.type !== "Identifier") {
     throw new TypeError("Factory fixture lost its realtime identifier");
   }
-  expect(realtime.text).toBe("entityRealtimeUpdates");
+  expect(realtime.name).toBe("entityRealtimeUpdates");
   expect(imports(valid).get("entityRealtimeUpdates")).toEqual({
     module: "@/api/handlers/realtime-resource-sets",
     name: "entityRealtimeUpdates",
@@ -1126,7 +1201,7 @@ test("registered handler configuration follows local factory wrappers and keeps 
     realtimeConfigurationOfHandler(missing, safeHandlerConstructors),
   ).toBeUndefined();
 
-  const shadowed = ts.createSourceFile(
+  const shadowed = parseSource(
     "handler-shadow.fixture.ts",
     `import { createSafeHandler } from "@/api/lib/api-handlers";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -1136,23 +1211,17 @@ function registeredHandlerFactory(config: unknown) {
 }
 const routeHandler = () => registeredHandlerFactory({ permissions: {} });
 export default routeHandler();`,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
   );
   expect(
     realtimeConfigurationOfHandler(shadowed, safeHandlerConstructors),
   ).toBeUndefined();
 
-  const shadowedImporter = ts.createSourceFile(
+  const shadowedImporter = parseSource(
     "handler-import-shadow.fixture.ts",
     `import { createSafeHandler } from "@/api/lib/api-handlers";
 import { entityRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 const routeHandler = (createSafeHandler: unknown) => createSafeHandler({ realtime: entityRealtimeUpdates }, async () => undefined);
 export default routeHandler(undefined);`,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
   );
   expect(
     realtimeConfigurationOfHandler(shadowedImporter, safeHandlerConstructors),
@@ -1169,13 +1238,14 @@ export default routeHandler(undefined);`,
     throw new TypeError("Misdirected fixture did not resolve its config");
   }
   const misdirectedRealtime = propertyValue(
+    misdirected,
     misdirectedConfiguration,
     "realtime",
   );
-  if (!ts.isIdentifier(misdirectedRealtime)) {
+  if (misdirectedRealtime.type !== "Identifier") {
     throw new TypeError("Misdirected fixture lost its realtime identifier");
   }
-  expect(imports(misdirected).get(misdirectedRealtime.text)?.name).not.toBe(
+  expect(imports(misdirected).get(misdirectedRealtime.name)?.name).not.toBe(
     "entityRealtimeUpdates",
   );
 });
@@ -1186,12 +1256,7 @@ test("every mutation resource declaration agrees with its registered backend rou
     "../../../../apps/api/src",
   );
   const readSource = (file: string) =>
-    ts.createSourceFile(
-      file,
-      readFileSync(path.resolve(apiSourceRoot, file), "utf-8"),
-      ts.ScriptTarget.Latest,
-      true,
-    );
+    parseSource(file, readFileSync(path.resolve(apiSourceRoot, file), "utf-8"));
   const localImportFile = (specifier: string, sourceFile: string) => {
     if (specifier.startsWith("@/api/")) {
       return `${specifier.slice("@/api/".length)}.ts`;
@@ -1220,70 +1285,68 @@ test("every mutation resource declaration agrees with its registered backend rou
   for (const file of routeFiles) {
     const source = readSource(file);
     const bindings = imports(source);
-    const register = (node: ts.Node) => {
-      if (
-        ts.isCallExpression(node) &&
-        ts.isPropertyAccessExpression(node.expression)
-      ) {
-        const method = node.expression.name.text.toUpperCase();
-        const suffix = node.arguments.at(0);
-        const handler = node.arguments.at(1);
-        if (
-          suffix &&
-          ts.isStringLiteral(suffix) &&
-          handler &&
-          ts.isPropertyAccessExpression(handler) &&
-          handler.name.text === "handler" &&
-          ts.isIdentifier(handler.expression)
-        ) {
-          let owner: ts.Expression = node.expression.expression;
-          while (
-            ts.isCallExpression(owner) &&
-            ts.isPropertyAccessExpression(owner.expression)
-          ) {
-            owner = owner.expression.expression;
-          }
-          if (ts.isNewExpression(owner)) {
-            const options = owner.arguments?.at(0);
-            const imported = bindings.get(handler.expression.text);
-            if (options && imported && ts.isObjectLiteralExpression(options)) {
-              const prefixProperty = options.properties.find(
-                (property) => property.name?.getText() === "prefix",
-              );
-              const prefix =
-                prefixProperty && ts.isPropertyAssignment(prefixProperty)
-                  ? syntaxValue(prefixProperty.initializer)
-                  : undefined;
-              if (!prefix || !ts.isStringLiteral(prefix)) {
-                return;
-              }
-              const route =
-                `${prefix.text.replace(/\/$/u, "")}/${suffix.text.replace(/^\//u, "")}`.replace(
-                  /\/$/u,
-                  "",
-                );
-              const key = `${method} ${route}`;
-              if (!expectedRoutes.has(key)) {
-                return;
-              }
-              const handlers = registeredRoutes.get(key) ?? [];
-              if (imported.name !== "default") {
-                throw new TypeError(
-                  `Registered handler must have an explicit default import: ${key}`,
-                );
-              }
-              handlers.push(localImportFile(imported.module, file));
-              registeredRoutes.set(key, handlers);
-            }
-          }
-        }
+    walk(source.program, (node) => {
+      if (node.type !== "CallExpression") {
+        return;
       }
-    };
-    const visit = (node: ts.Node) => {
-      register(node);
-      ts.forEachChild(node, visit);
-    };
-    visit(source);
+      const method = memberName(node.callee)?.toUpperCase();
+      const suffix = stringValue(node.arguments.at(0));
+      const handlerArgument = node.arguments.at(1);
+      const handler = handlerArgument ? unchain(handlerArgument) : undefined;
+      if (
+        node.callee.type !== "MemberExpression" ||
+        method === undefined ||
+        suffix === undefined ||
+        handler?.type !== "MemberExpression" ||
+        memberName(handler) !== "handler" ||
+        handler.object.type !== "Identifier"
+      ) {
+        return;
+      }
+      let owner: Node = node.callee.object;
+      while (
+        owner.type === "CallExpression" &&
+        memberName(owner.callee) !== undefined &&
+        owner.callee.type === "MemberExpression"
+      ) {
+        owner = owner.callee.object;
+      }
+      if (owner.type !== "NewExpression") {
+        return;
+      }
+      const options = owner.arguments.at(0);
+      const imported = bindings.get(handler.object.name);
+      if (options?.type !== "ObjectExpression" || !imported) {
+        return;
+      }
+      const prefixProperty = options.properties.find(
+        (property) => propertyKeyText(source, property) === "prefix",
+      );
+      const prefix =
+        prefixProperty?.type === "Property" && isKeyValue(prefixProperty)
+          ? stringValue(syntaxValue(prefixProperty.value))
+          : undefined;
+      if (prefix === undefined) {
+        return;
+      }
+      const route =
+        `${prefix.replace(/\/$/u, "")}/${suffix.replace(/^\//u, "")}`.replace(
+          /\/$/u,
+          "",
+        );
+      const key = `${method} ${route}`;
+      if (!expectedRoutes.has(key)) {
+        return;
+      }
+      const handlers = registeredRoutes.get(key) ?? [];
+      if (imported.name !== "default") {
+        throw new TypeError(
+          `Registered handler must have an explicit default import: ${key}`,
+        );
+      }
+      handlers.push(localImportFile(imported.module, file));
+      registeredRoutes.set(key, handlers);
+    });
   }
   const safeHandlerConstructors = exportedSafeHandlerConstructors(
     readSource("lib/api-handlers.ts"),
@@ -1335,37 +1398,40 @@ test("every mutation resource declaration agrees with its registered backend rou
           module: "@/api/lib/auth/user-projection-updates",
           name: "createUserProjectionUpdateHook",
         });
-        const registrations: ts.CallExpression[] = [];
-        const visitAuth = (node: ts.Node) => {
+        const registrations: string[] = [];
+        walk(authSource.program, (node) => {
           if (
-            ts.isCallExpression(node) &&
-            node.expression.getText() === "betterAuth"
+            node.type !== "CallExpression" ||
+            textOf(authSource, node.callee) !== "betterAuth"
           ) {
-            const options = node.arguments.at(0);
-            if (!options) {
-              throw new TypeError("Auth options are missing");
-            }
-            const hook = propertyValue(
-              propertyValue(
-                propertyValue(propertyValue(options, "databaseHooks"), "user"),
-                "update",
-              ),
-              "after",
-            );
-            if (!ts.isCallExpression(hook)) {
-              throw new TypeError(
-                "User update after hook must register its owner",
-              );
-            }
-            registrations.push(hook);
+            return;
           }
-          ts.forEachChild(node, visitAuth);
-        };
-        visitAuth(authSource);
+          const options = node.arguments.at(0);
+          if (!options) {
+            throw new TypeError("Auth options are missing");
+          }
+          const hook = propertyValue(
+            authSource,
+            propertyValue(
+              authSource,
+              propertyValue(
+                authSource,
+                propertyValue(authSource, options, "databaseHooks"),
+                "user",
+              ),
+              "update",
+            ),
+            "after",
+          );
+          if (hook.type !== "CallExpression") {
+            throw new TypeError(
+              "User update after hook must register its owner",
+            );
+          }
+          registrations.push(textOf(authSource, hook.callee));
+        });
         expect(registrations).toHaveLength(1);
-        expect(registrations.at(0)?.expression.getText()).toBe(
-          "createUserProjectionUpdateHook",
-        );
+        expect(registrations.at(0)).toBe("createUserProjectionUpdateHook");
         observedResources.add(RESOURCE_TYPE.USER);
         registeredWriteCount += 1;
         continue;
@@ -1412,13 +1478,13 @@ test("every mutation resource declaration agrees with its registered backend rou
           `Handler has no explicit realtime configuration for ${write.method} ${write.route}`,
         );
       }
-      const realtime = propertyValue(config, "realtime");
-      if (!ts.isIdentifier(realtime)) {
+      const realtime = propertyValue(handler, config, "realtime");
+      if (realtime.type !== "Identifier") {
         throw new TypeError(
           "Handler must name its realtime resource-set declaration",
         );
       }
-      const realtimeImport = imports(handler).get(realtime.text);
+      const realtimeImport = imports(handler).get(realtime.name);
       if (!realtimeImport) {
         throw new TypeError(
           "Handler realtime declaration must have an explicit import",
@@ -1427,21 +1493,22 @@ test("every mutation resource declaration agrees with its registered backend rou
       const realtimeSource = readSource(
         localImportFile(realtimeImport.module, handlerPath),
       );
-      const realtimeDeclaration = declarations(realtimeSource).values.get(
+      const declared = declarations(realtimeSource).values.get(
         realtimeImport.name,
       );
-      if (!realtimeDeclaration || !ts.isCallExpression(realtimeDeclaration)) {
+      const realtimeDeclaration = declared ? unchain(declared) : undefined;
+      if (realtimeDeclaration?.type !== "CallExpression") {
         throw new TypeError(
           "Realtime resources must be declared by a resource-set helper",
         );
       }
-      expect(realtimeDeclaration.expression.getText()).toMatch(
+      const realtimeHelper = textOf(realtimeSource, realtimeDeclaration.callee);
+      expect(realtimeHelper).toMatch(
         /^(?:workspace|organization)ResourceSetUpdates$/u,
       );
-      expect(
-        imports(realtimeSource).get(realtimeDeclaration.expression.getText())
-          ?.module,
-      ).toBe("@/api/lib/resource-set-realtime");
+      expect(imports(realtimeSource).get(realtimeHelper)?.module).toBe(
+        "@/api/lib/resource-set-realtime",
+      );
       expect(imports(realtimeSource).get("RESOURCE_TYPE")).toEqual({
         module: "@stll/api-contract",
         name: "RESOURCE_TYPE",
@@ -1450,24 +1517,26 @@ test("every mutation resource declaration agrees with its registered backend rou
       if (!argument) {
         throw new TypeError("Realtime resource set has no resources");
       }
-      const resourceNodes = ts.isArrayLiteralExpression(argument)
-        ? [...argument.elements]
-        : [argument];
-      const resources = resourceNodes.map((resourceNode) => {
+      const resourceNodes =
+        argument.type === "ArrayExpression" ? argument.elements : [argument];
+      const resources = resourceNodes.map((element) => {
+        const resourceNode = element ? unchain(element) : undefined;
+        const resourceName = resourceNode && memberName(resourceNode);
         if (
-          !ts.isPropertyAccessExpression(resourceNode) ||
-          resourceNode.expression.getText() !== "RESOURCE_TYPE"
+          resourceNode?.type !== "MemberExpression" ||
+          resourceName === undefined ||
+          textOf(realtimeSource, resourceNode.object) !== "RESOURCE_TYPE"
         ) {
           throw new TypeError(
             "Realtime resource must use the shared resource type owner",
           );
         }
         const resource = Object.entries(RESOURCE_TYPE).find(
-          ([key]) => key === resourceNode.name.text,
+          ([key]) => key === resourceName,
         );
         if (!resource) {
           throw new TypeError(
-            `Unknown realtime resource type: ${resourceNode.name.text}`,
+            `Unknown realtime resource type: ${resourceName}`,
           );
         }
         return resource[1];

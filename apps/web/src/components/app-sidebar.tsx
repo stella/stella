@@ -749,6 +749,11 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
         {/* Top navigation */}
         <SidebarGroup>
           <SidebarMenu>
+            {isCollapsed && inboxPreviewEnabled && (
+              <SidebarMenuItem className="grid size-8 place-items-center">
+                <NotificationBell />
+              </SidebarMenuItem>
+            )}
             {rows.map((item) => {
               const Icon = item.icon;
               const label = t(item.labelKey);
@@ -996,31 +1001,23 @@ const MemberSidebarHeader = ({
     ? t("inspector.showPane")
     : t("inspector.hidePane");
   return (
-    <>
-      {" "}
-      <SidebarHeader className="h-12 shrink-0 border-b p-0">
-        <div
-          className={cn(
-            "flex h-full items-center",
-            isCollapsed ? "justify-center" : "ps-3 pe-2",
-          )}
-        >
-          {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
-          {children}
-          {!isMobile && !isCollapsed && inboxPreviewEnabled && (
-            <div className="flex h-11 items-center">
-              <NotificationBell />
-            </div>
-          )}
-          <SidebarHeaderToggle label={sidebarToggleLabel} />
-        </div>
-      </SidebarHeader>
-      {isCollapsed && inboxPreviewEnabled && (
-        <div className="flex h-11 shrink-0 items-center justify-center">
-          <NotificationBell />
-        </div>
-      )}
-    </>
+    <SidebarHeader className="h-12 shrink-0 border-b p-0">
+      <div
+        className={cn(
+          "flex h-full items-center",
+          isCollapsed ? "justify-center" : "ps-3 pe-2",
+        )}
+      >
+        {!isCollapsed && <StellaWordmark className="me-auto h-5 w-auto" />}
+        {children}
+        {!isMobile && !isCollapsed && inboxPreviewEnabled && (
+          <div className="flex h-11 items-center">
+            <NotificationBell />
+          </div>
+        )}
+        <SidebarHeaderToggle label={sidebarToggleLabel} />
+      </div>
+    </SidebarHeader>
   );
 };
 

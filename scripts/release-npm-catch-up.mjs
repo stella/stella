@@ -3,27 +3,26 @@
  * publication for a final release tag.
  *
  * The release's own publication (`publish-npm.yml`, started by the final
- * Release Artifacts run) refuses at its source check while the release pull
- * request is not on main. The catch-up covers only that refusal: it acts once
- * that publication has finished having refused, the pull request has merged,
- * and npm still lacks the tag's CLI version. While the release run or its
- * publication is still going, the publication itself is the one path; it
- * passes its source check once the pull request is on main, and its
- * completion runs this decision again.
+ * Release Artifacts run) publishes nothing while the release pull request is
+ * open. The catch-up covers only that wait: it acts once that publication has
+ * finished waiting, the pull request has merged, and npm still lacks the tag's
+ * CLI version. While the release run or its publication is still going, the
+ * publication itself is the one path; it passes its source check once the pull
+ * request is on main, and its completion runs this decision again.
  *
  * @typedef {{ status: string | null, conclusion: string | null, created_at: string, updated_at: string, event: string, id: number, display_title?: string }} WorkflowRun
  * @typedef {{ name: string, conclusion: string | null }} WorkflowJob
  * @typedef {{
  *   releasePullMerged: boolean,
  *   releaseRun: WorkflowRun | null,
- *   publications: readonly (WorkflowRun & { refusedAtSource: boolean, publishedCli: boolean })[],
+ *   publications: readonly (WorkflowRun & { awaitedReleasePull: boolean, publishedCli: boolean })[],
  *   npmStatus: number,
  * }} CatchUpState
  * @typedef {{ dispatch: boolean, reason: string }} CatchUpDecision
  */
 
-/** The `publish-npm.yml` job whose source check refuses an unmerged release. */
-export const SOURCE_JOB = "Resolve release trigger";
+/** The `publish-npm.yml` job that runs only when the release is not on main yet. */
+export const PENDING_JOB = "Wait for the release pull request";
 
 /**
  * The `publish-npm.yml` job that publishes the CLI. It calls a reusable
@@ -43,6 +42,9 @@ const RELEASE_PUBLICATION_EVENTS = new Set([
 ]);
 
 const STABLE_TAG = /^v\d+\.\d+\.\d+$/u;
+
+/** `run-name` of release.yml, before the tag. */
+const RELEASE_RUN_TITLE = "Release Artifacts ";
 
 /**
  * @param {CatchUpState} state
@@ -91,7 +93,7 @@ export const decideCatchUp = ({
         "The release's own publication has not started; its completion decides again.",
     };
   }
-  if (!own.refusedAtSource) {
+  if (!own.awaitedReleasePull) {
     return {
       dispatch: false,
       reason:
@@ -122,16 +124,30 @@ export const decideCatchUp = ({
   return {
     dispatch: true,
     reason:
-      "The release's own publication refused before its pull request merged, and npm lacks the version.",
+      "The release's own publication waited for its pull request, which has merged, and npm lacks the version.",
   };
 };
 
 /**
- * The final release tag whose publication just completed: the newest stable
- * tag whose Release Artifacts push run completed before that publication
- * started.
+ * The stable tag a Release Artifacts run releases: its branch for a tag push,
+ * its run title for a dispatch on main.
  *
- * @param {readonly (WorkflowRun & { head_branch: string | null })[]} releaseRuns
+ * @param {WorkflowRun & { head_branch: string | null, display_title?: string }} run
+ * @returns {string | null}
+ */
+const tagOfReleaseRun = ({ event, head_branch, display_title }) => {
+  const tag =
+    event === "push"
+      ? head_branch
+      : display_title?.replace(RELEASE_RUN_TITLE, "");
+  return typeof tag === "string" && STABLE_TAG.test(tag) ? tag : null;
+};
+
+/**
+ * The final release tag whose publication just completed: the newest stable
+ * tag whose Release Artifacts run completed before that publication started.
+ *
+ * @param {readonly (WorkflowRun & { head_branch: string | null, display_title?: string })[]} releaseRuns
  * @param {string} publicationCreatedAt
  * @returns {string | null}
  */
@@ -139,15 +155,15 @@ export const tagForPublication = (releaseRuns, publicationCreatedAt) => {
   const started = Date.parse(publicationCreatedAt);
   const candidates = releaseRuns
     .filter(
-      ({ head_branch, event, status, updated_at }) =>
-        typeof head_branch === "string" &&
-        STABLE_TAG.test(head_branch) &&
-        event === "push" &&
-        status === "completed" &&
-        Date.parse(updated_at) <= started,
+      (run) =>
+        tagOfReleaseRun(run) !== null &&
+        run.status === "completed" &&
+        run.conclusion !== "skipped" &&
+        Date.parse(run.updated_at) <= started,
     )
     .toSorted((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-  return candidates.at(0)?.head_branch ?? null;
+  const newest = candidates.at(0);
+  return newest === undefined ? null : tagOfReleaseRun(newest);
 };
 
 /**
@@ -158,14 +174,18 @@ export const tagForPublication = (releaseRuns, publicationCreatedAt) => {
  * @returns {Promise<string | null>}
  */
 export const resolvePublicationTag = async ({ github, context, createdAt }) => {
-  const { data } = await github.rest.actions.listWorkflowRuns({
-    ...context.repo,
-    workflow_id: "release.yml",
-    event: "push",
-    status: "completed",
-    per_page: 30,
-  });
-  return tagForPublication(data.workflow_runs, createdAt);
+  const runs = [];
+  for (const event of ["push", "workflow_dispatch"]) {
+    const { data } = await github.rest.actions.listWorkflowRuns({
+      ...context.repo,
+      workflow_id: "release.yml",
+      event,
+      status: "completed",
+      per_page: 30,
+    });
+    runs.push(...data.workflow_runs);
+  }
+  return tagForPublication(runs, createdAt);
 };
 
 /**
@@ -218,7 +238,7 @@ export const collectCatchUpState = async ({
     ...pushedData.workflow_runs,
     ...dispatchedData.workflow_runs.filter(
       (/** @type {WorkflowRun} */ run) =>
-        run.display_title === `Release Artifacts ${tag}`,
+        run.display_title === `${RELEASE_RUN_TITLE}${tag}`,
     ),
   ].filter(({ conclusion }) => conclusion !== "skipped");
   const releaseRun =
@@ -226,7 +246,7 @@ export const collectCatchUpState = async ({
       (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
     )[0] ?? null;
 
-  /** @type {(WorkflowRun & { refusedAtSource: boolean, publishedCli: boolean })[]} */
+  /** @type {(WorkflowRun & { awaitedReleasePull: boolean, publishedCli: boolean })[]} */
   const publications = [];
   if (releaseRun !== null && releaseRun.status === "completed") {
     const finished = Date.parse(releaseRun.updated_at);
@@ -242,7 +262,7 @@ export const collectCatchUpState = async ({
       if (!RELEASE_PUBLICATION_EVENTS.has(run.event)) {
         continue;
       }
-      let refusedAtSource = false;
+      let awaitedReleasePull = false;
       let publishedCli = false;
       const evidence =
         run.status === "completed" &&
@@ -257,16 +277,16 @@ export const collectCatchUpState = async ({
         );
         /** @type {WorkflowJob[]} */
         const listed = jobs.jobs;
-        refusedAtSource =
+        awaitedReleasePull =
           run.event === "workflow_run" &&
           listed.some(
-            (job) => job.name === SOURCE_JOB && job.conclusion === "failure",
+            (job) => job.name === PENDING_JOB && job.conclusion === "success",
           );
         publishedCli = listed.some(
           (job) => isCliPublishJob(job.name) && job.conclusion === "success",
         );
       }
-      publications.push({ ...run, refusedAtSource, publishedCli });
+      publications.push({ ...run, awaitedReleasePull, publishedCli });
     }
     // The earliest publication after the release run is the release's own.
     publications.sort(

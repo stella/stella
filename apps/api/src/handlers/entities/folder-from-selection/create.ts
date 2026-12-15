@@ -12,6 +12,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import {
   isTreeParentGuardError,
   lockTree,
@@ -75,7 +76,9 @@ export const createFolderFromSelectionHandler = async function* ({
   const entityIds = [...new Set(body.entityIds)];
 
   const attempt = await resultTx(safeDb, async (tx) => {
-    // The tree lock comes before any row lock, as in a single move.
+    // The matter key, then the tree lock, come before any row lock, as in a
+    // single move.
+    await lockWorkspaceLifecycle(tx, workspaceId);
     await lockTree(tx, { tree: "entities", scopeId: workspaceId });
 
     const capacity = await checkEntityCreateCapacityForInsert({

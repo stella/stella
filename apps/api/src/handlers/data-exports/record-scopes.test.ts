@@ -4,7 +4,16 @@ import { getColumns, is } from "drizzle-orm";
 import { getTableConfig, PgDialect, PgTable } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+
+import {
+  ancestorsOf,
+  type CallExpression,
+  type IdentifierReference,
+  type Node,
+  parentMap,
+  parseSource,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 import * as schema from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -12,14 +21,10 @@ import { brandPersistedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 import { dataExportRecordScope } from "./record-scopes";
 
-const parse = (fileName: string): ts.SourceFile => {
+const parse = (fileName: string) => {
   const sourcePath = path.join(import.meta.dir, fileName);
-  return ts.createSourceFile(
-    sourcePath,
-    readFileSync(sourcePath, "utf-8"),
-    ts.ScriptTarget.Latest,
-    true,
-  );
+  const parsed = parseSource(sourcePath, readFileSync(sourcePath, "utf-8"));
+  return { ...parsed, parents: parentMap(parsed.program) };
 };
 
 const recordsSource = parse("records.ts");
@@ -27,28 +32,23 @@ const exportSource = parse("export-source.ts");
 
 const exportedRecordTables = (): Map<string, PgTable> => {
   const identifiers = new Set<string>();
-  const visit = (node: ts.Node) => {
+  walk(recordsSource.program, (node) => {
     if (
-      ts.isVariableDeclaration(node) &&
-      node.initializer !== undefined &&
-      ts.isSatisfiesExpression(node.initializer) &&
-      ts.isTypeReferenceNode(node.initializer.type) &&
-      ts.isIdentifier(node.initializer.type.typeName) &&
-      node.initializer.type.typeName.text === "ColumnMap"
+      node.type === "VariableDeclarator" &&
+      node.init?.type === "TSSatisfiesExpression" &&
+      node.init.typeAnnotation.type === "TSTypeReference" &&
+      node.init.typeAnnotation.typeName.type === "Identifier" &&
+      node.init.typeAnnotation.typeName.name === "ColumnMap"
     ) {
-      const typeArguments = node.initializer.type.typeArguments;
-      const tableType = typeArguments?.at(0);
+      const tableType = node.init.typeAnnotation.typeArguments?.params.at(0);
       if (
-        tableType !== undefined &&
-        ts.isTypeQueryNode(tableType) &&
-        ts.isIdentifier(tableType.exprName)
+        tableType?.type === "TSTypeQuery" &&
+        tableType.exprName.type === "Identifier"
       ) {
-        identifiers.add(tableType.exprName.text);
+        identifiers.add(tableType.exprName.name);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(recordsSource);
+  });
 
   const schemaExports = new Map(Object.entries(schema));
   const tables = new Map<string, PgTable>();
@@ -64,66 +64,75 @@ const exportedRecordTables = (): Map<string, PgTable> => {
   return tables;
 };
 
+type Argument = CallExpression["arguments"][number] | undefined;
+
 const isIdentifierArgument = (
-  argument: ts.Expression | undefined,
-  text?: string,
-): argument is ts.Identifier =>
-  argument !== undefined &&
-  ts.isIdentifier(argument) &&
-  (text === undefined || argument.text === text);
+  argument: Argument,
+  name?: string,
+): argument is IdentifierReference =>
+  argument?.type === "Identifier" &&
+  (name === undefined || argument.name === name);
 
-const isNullArgument = (argument: ts.Expression | undefined) =>
-  argument !== undefined && argument.kind === ts.SyntaxKind.NullKeyword;
+const isNullArgument = (argument: Argument) =>
+  argument?.type === "Literal" && argument.raw === "null";
 
-const callsNamed = (source: ts.SourceFile, name: string) =>
-  allCallsIn(source).filter(
-    (call) => ts.isIdentifier(call.expression) && call.expression.text === name,
-  );
-
-const hasTableFromCall = (node: ts.Node, tableName: string): boolean =>
-  allCallsIn(node).some(
-    (call) =>
-      ts.isPropertyAccessExpression(call.expression) &&
-      call.expression.name.text === "from" &&
-      isIdentifierArgument(call.arguments.at(0), tableName),
-  );
-
-const allCallsIn = (node: ts.Node): ts.CallExpression[] => {
-  const calls: ts.CallExpression[] = [];
-  const visit = (child: ts.Node) => {
-    if (ts.isCallExpression(child)) {
-      calls.push(child);
+const allCallsIn = (root: Node): CallExpression[] => {
+  const calls: CallExpression[] = [];
+  walk(root, (node) => {
+    if (node.type === "CallExpression") {
+      calls.push(node);
     }
-    ts.forEachChild(child, visit);
-  };
-  visit(node);
+  });
   return calls;
 };
 
-const enclosingFunctionBindings = (node: ts.Node) => {
+const exportCalls = allCallsIn(exportSource.program);
+
+const callsNamed = (name: string) =>
+  exportCalls.filter(
+    (call) => call.callee.type === "Identifier" && call.callee.name === name,
+  );
+
+const hasTableFromCall = (node: Node, tableName: string): boolean =>
+  allCallsIn(node).some(
+    (call) =>
+      call.callee.type === "MemberExpression" &&
+      !call.callee.computed &&
+      call.callee.property.type === "Identifier" &&
+      call.callee.property.name === "from" &&
+      isIdentifierArgument(call.arguments.at(0), tableName),
+  );
+
+/** A parameter's own name (`a`, `a = 1`, `...a`); a destructured one has none. */
+const parameterName = (parameter: Node): string => {
+  let binding = parameter;
+  if (binding.type === "AssignmentPattern") {
+    binding = binding.left;
+  } else if (binding.type === "RestElement") {
+    binding = binding.argument;
+  }
+  return binding.type === "Identifier" ? binding.name : "";
+};
+
+const enclosingFunctionBindings = (node: Node) => {
   const bindings: { name: string; parameters: string[] }[] = [];
-  let current = node.parent;
-  while (!ts.isSourceFile(current)) {
+  for (const ancestor of ancestorsOf(node, exportSource.parents)) {
     if (
-      ts.isVariableDeclaration(current) &&
-      ts.isIdentifier(current.name) &&
-      current.initializer !== undefined &&
-      (ts.isArrowFunction(current.initializer) ||
-        ts.isFunctionExpression(current.initializer))
+      ancestor.type === "VariableDeclarator" &&
+      ancestor.id.type === "Identifier" &&
+      (ancestor.init?.type === "ArrowFunctionExpression" ||
+        ancestor.init?.type === "FunctionExpression")
     ) {
       bindings.push({
-        name: current.name.text,
-        parameters: current.initializer.parameters.map((parameter) =>
-          ts.isIdentifier(parameter.name) ? parameter.name.text : "",
-        ),
+        name: ancestor.id.name,
+        parameters: ancestor.init.params.map(parameterName),
       });
     }
-    current = current.parent;
   }
   return bindings;
 };
 
-const scopeNames = (calls: readonly ts.CallExpression[], index: number) => {
+const scopeNames = (calls: readonly CallExpression[], index: number) => {
   const scopes = new Set<"null-matter" | "matter">();
   for (const call of calls) {
     const argument = call.arguments.at(index);
@@ -136,33 +145,17 @@ const scopeNames = (calls: readonly ts.CallExpression[], index: number) => {
   return scopes;
 };
 
-const scopedQueryCalls = (tableName: string) => {
-  const candidates: ts.CallExpression[] = [];
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === "dataExportRecordScope" &&
-      isIdentifierArgument(node.arguments.at(0), tableName)
-    ) {
-      let ancestor = node.parent;
-      while (!ts.isSourceFile(ancestor)) {
-        if (
-          ts.isVariableDeclaration(ancestor) &&
-          ancestor.initializer !== undefined &&
-          hasTableFromCall(ancestor.initializer, tableName)
-        ) {
-          candidates.push(node);
-          break;
-        }
-        ancestor = ancestor.parent;
-      }
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(exportSource);
-  return candidates;
-};
+const scopedQueryCalls = (tableName: string) =>
+  callsNamed("dataExportRecordScope").filter(
+    (call) =>
+      isIdentifierArgument(call.arguments.at(0), tableName) &&
+      [...ancestorsOf(call, exportSource.parents)].some(
+        (ancestor) =>
+          ancestor.type === "VariableDeclarator" &&
+          ancestor.init !== null &&
+          hasTableFromCall(ancestor.init, tableName),
+      ),
+  );
 
 const scopesFromReaderQueries = (tableName: string) => {
   const scopes = new Set<"null-matter" | "matter">();
@@ -179,12 +172,12 @@ const scopesFromReaderQueries = (tableName: string) => {
 
     const bindings = enclosingFunctionBindings(helperCall);
     for (const binding of bindings) {
-      const parameterIndex = binding.parameters.indexOf(scopeArgument.text);
+      const parameterIndex = binding.parameters.indexOf(scopeArgument.name);
       if (parameterIndex === -1) {
         continue;
       }
       for (const scope of scopeNames(
-        callsNamed(exportSource, binding.name),
+        callsNamed(binding.name),
         parameterIndex,
       )) {
         scopes.add(scope);
@@ -229,7 +222,7 @@ describe("data export record scope coverage", () => {
   test("invoice children inherit both scopes through the invoice foreign key", () => {
     const invoiceLines = schema.invoiceLines;
     const parent = schema.invoices;
-    const source = exportSource.text;
+    const source = exportSource.sourceText;
     expect(source).toContain("readInvoiceRecords(reader, null)");
     expect(source).toContain("readInvoiceRecords(reader, workspaceId)");
     expect(source).toContain("inArray(invoiceLines.invoiceId, invoiceIds)");

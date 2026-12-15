@@ -5,12 +5,12 @@ defaults:
     shell: bash
 
 # Stable CLI publication runs when the final release run completes, and it
-# refuses until the release pull request has landed on main. When that pull
+# publishes nothing while the release pull request is open. When that pull
 # request lands later, nothing else retries the publication and the next
 # release cut stops at its npm-publish-lag gate. This dispatches the manual
 # CLI publication only for that case: the release's own publication finished
-# having refused at its source check, the release pull request has merged, and
-# npm still lacks the tag's CLI version (scripts/release-npm-catch-up.mjs).
+# waiting for the pull request, the release pull request has merged, and npm
+# still lacks the tag's CLI version (scripts/release-npm-catch-up.mjs).
 # While the release run or its publication is still going, that publication is
 # the one path; its completion runs this decision again, as does the merge.
 on:

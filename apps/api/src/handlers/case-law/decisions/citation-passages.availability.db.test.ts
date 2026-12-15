@@ -29,7 +29,7 @@ import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 import {
-  readDecisionTextGroup,
+  readDecisionTextPage,
   readPassageSourcePointers,
 } from "./citation-passages";
 
@@ -162,7 +162,7 @@ const citationTextOf = async (decisionId: SafeId<"caseLawDecision">) => {
     [decisionId],
     ["CZE"],
   );
-  const texts = await readDecisionTextGroup({
+  const texts = await readDecisionTextPage({
     caseLawDb: testReader,
     pointers,
     countries: ["CZE"],

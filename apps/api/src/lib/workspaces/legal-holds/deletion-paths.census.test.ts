@@ -2,7 +2,17 @@ import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import nodePath from "node:path";
 import { fileURLToPath } from "node:url";
-import ts from "typescript6";
+
+import {
+  ancestorsOf,
+  type ImportDeclaration,
+  isFunctionLike,
+  type Node,
+  parentMap,
+  parseSource,
+  type Program,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 const SOURCE_ROOTS = {
   src: fileURLToPath(new URL("../../../", import.meta.url)),
@@ -244,88 +254,102 @@ type DeletionCensus = {
   deletions: { location: string; guarded: boolean }[];
 };
 
-const censusSource = (source: string): DeletionCensus => {
-  const file = ts.createSourceFile(
-    "census.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
+/** Each named import's local name and the export it names. */
+const namedImports = (
+  statement: ImportDeclaration,
+): { local: string; imported: string }[] =>
+  statement.specifiers.flatMap((specifier) =>
+    specifier.type === "ImportSpecifier"
+      ? [
+          {
+            local: specifier.local.name,
+            imported:
+              specifier.imported.type === "Identifier"
+                ? specifier.imported.name
+                : specifier.imported.value,
+          },
+        ]
+      : [],
   );
+
+const topLevelImports = (program: Program): ImportDeclaration[] =>
+  program.body.filter((statement) => statement.type === "ImportDeclaration");
+
+const censusSource = (
+  source: string,
+  fileName = "census.ts",
+): DeletionCensus => {
+  const { program, locate } = parseSource(fileName, source);
+  const parents = parentMap(program);
   const imports = new Map<string, string>();
   const ownerChecks = new Set<string>();
-  for (const statement of file.statements) {
-    if (!ts.isImportDeclaration(statement)) {
-      continue;
-    }
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamedImports(bindings)) {
-      for (const specifier of bindings.elements) {
-        const name = specifier.propertyName?.text ?? specifier.name.text;
-        imports.set(specifier.name.text, name);
-        if (
-          ts.isStringLiteral(statement.moduleSpecifier) &&
-          statement.moduleSpecifier.text.includes("/legal-holds/") &&
-          HOLD_CHECKS.has(name)
-        ) {
-          ownerChecks.add(specifier.name.text);
-        }
+  for (const statement of topLevelImports(program)) {
+    for (const { local, imported } of namedImports(statement)) {
+      imports.set(local, imported);
+      if (
+        statement.source.value.includes("/legal-holds/") &&
+        HOLD_CHECKS.has(imported)
+      ) {
+        ownerChecks.add(local);
       }
     }
   }
-  const canonicalName = (node: ts.Expression): string | undefined => {
-    if (ts.isIdentifier(node)) {
-      return imports.get(node.text) ?? node.text;
+  const canonicalName = (expression: Node): string | undefined => {
+    const node =
+      expression.type === "ChainExpression"
+        ? expression.expression
+        : expression;
+    if (node.type === "Identifier") {
+      return imports.get(node.name) ?? node.name;
     }
-    if (ts.isPropertyAccessExpression(node)) {
-      return node.name.text;
+    if (node.type === "MemberExpression" && !node.computed) {
+      return node.property.type === "PrivateIdentifier"
+        ? `#${node.property.name}`
+        : node.property.name;
     }
     return undefined;
   };
-  const guardOwners = new Set<ts.Node>();
-  const transactionOwner = (node: ts.Node): ts.Node => {
-    let current = node.parent;
-    let nearestFunction: ts.Node | undefined;
-    while (!ts.isSourceFile(current)) {
-      if (ts.isFunctionLike(current)) {
-        nearestFunction ??= current;
-        const parent = current.parent;
-        if (
-          (ts.isArrowFunction(current) || ts.isFunctionExpression(current)) &&
-          ts.isCallExpression(parent) &&
-          parent.arguments.includes(current) &&
-          ["safeDb", "transaction"].includes(
-            canonicalName(parent.expression) ?? "",
-          )
-        ) {
-          return current;
-        }
+  const guardOwners = new Set<Node>();
+  const transactionOwner = (node: Node): Node => {
+    let nearestFunction: Node | undefined;
+    for (const current of ancestorsOf(node, parents)) {
+      if (!isFunctionLike(current)) {
+        continue;
       }
-      current = current.parent;
+      nearestFunction ??= current;
+      const parent = parents.get(current);
+      if (
+        (current.type === "ArrowFunctionExpression" ||
+          current.type === "FunctionExpression") &&
+        parent?.type === "CallExpression" &&
+        parent.arguments.includes(current) &&
+        ["safeDb", "transaction"].includes(canonicalName(parent.callee) ?? "")
+      ) {
+        return current;
+      }
     }
-    return nearestFunction ?? file;
+    return nearestFunction ?? program;
   };
-  const findGuards = (node: ts.Node): void => {
+  walk(program, (node) => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      ownerChecks.has(node.expression.text)
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      ownerChecks.has(node.callee.name)
     ) {
       guardOwners.add(transactionOwner(node));
     }
-    ts.forEachChild(node, findGuards);
-  };
-  findGuards(file);
+  });
   const deletions: { location: string; guarded: boolean }[] = [];
-  const recordDeletion = (node: ts.Node, name: string): void => {
-    const { line } = file.getLineAndCharacterOfPosition(node.getStart(file));
+  const recordDeletion = (node: Node, name: string): void => {
     deletions.push({
-      location: `${line + 1}:${name}`,
+      location: `${locate(node.start).line}:${name}`,
       guarded: guardOwners.has(transactionOwner(node)),
     });
   };
-  const visit = (node: ts.Node): void => {
-    if (ts.isCallExpression(node)) {
-      const name = canonicalName(node.expression);
+  walk(program, (node) => {
+    if (node.type === "CallExpression") {
+      const { callee } = node;
+      const name = canonicalName(callee);
       const argument = node.arguments.at(0);
       const table = argument && canonicalName(argument);
       const tableDeletion =
@@ -333,16 +357,16 @@ const censusSource = (source: string): DeletionCensus => {
       const storageDeletion = name !== undefined && STORAGE_DELETIONS.has(name);
       const sdkDeletion =
         name === "send" &&
-        argument !== undefined &&
-        ts.isNewExpression(argument) &&
+        argument?.type === "NewExpression" &&
         ["DeleteObjectCommand", "DeleteObjectsCommand"].includes(
-          canonicalName(argument.expression) ?? "",
+          canonicalName(argument.callee) ?? "",
         );
       const bunStorageDeletion =
         name === "delete" &&
-        ts.isPropertyAccessExpression(node.expression) &&
-        ts.isCallExpression(node.expression.expression) &&
-        canonicalName(node.expression.expression.expression) === "getS3";
+        callee.type === "MemberExpression" &&
+        !callee.computed &&
+        callee.object.type === "CallExpression" &&
+        canonicalName(callee.object.callee) === "getS3";
       if (
         tableDeletion ||
         storageDeletion ||
@@ -352,111 +376,74 @@ const censusSource = (source: string): DeletionCensus => {
         recordDeletion(node, tableDeletion ? table : name);
       }
     }
-    if (ts.isTaggedTemplateExpression(node)) {
-      const tag = canonicalName(node.tag);
-      if (tag === "sql") {
-        const raw = node.template.getText(file);
-        const match = /\bDELETE\s+FROM\s+(?:public\.)?["']?([a-z_]+)/iu.exec(
-          raw,
-        );
-        const table = match?.at(1);
-        const canonicalTable = table && PROTECTED_SQL_TABLES.get(table);
-        if (canonicalTable) {
-          recordDeletion(node, canonicalTable);
-        }
+    if (
+      node.type === "TaggedTemplateExpression" &&
+      canonicalName(node.tag) === "sql"
+    ) {
+      const raw = source.slice(node.quasi.start, node.quasi.end);
+      const match = /\bDELETE\s+FROM\s+(?:public\.)?["']?([a-z_]+)/iu.exec(raw);
+      const table = match?.at(1);
+      const canonicalTable = table && PROTECTED_SQL_TABLES.get(table);
+      if (canonicalTable) {
+        recordDeletion(node, canonicalTable);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return { deletions };
 };
 
-const mapsHoldRefusal = (source: string): boolean => {
-  const file = ts.createSourceFile(
-    "refusal-census.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
+/** Local names a module imports `name` under from a matching module. */
+const importedAs = (
+  program: Program,
+  module: string,
+  name: string,
+): Set<string> =>
+  new Set(
+    topLevelImports(program)
+      .filter((statement) => statement.source.value.includes(module))
+      .flatMap(namedImports)
+      .filter(({ imported }) => imported === name)
+      .map(({ local }) => local),
   );
-  const mappers = new Set<string>();
-  for (const statement of file.statements) {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      !statement.moduleSpecifier.text.includes("/legal-holds/refusal")
-    ) {
-      continue;
-    }
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamedImports(bindings)) {
-      for (const specifier of bindings.elements) {
-        if (
-          (specifier.propertyName?.text ?? specifier.name.text) ===
-          "legalHoldRefusal"
-        ) {
-          mappers.add(specifier.name.text);
-        }
-      }
-    }
-  }
+
+const mapsHoldRefusal = (source: string, fileName = "refusal-census.ts") => {
+  const { program } = parseSource(fileName, source);
+  const mappers = importedAs(
+    program,
+    "/legal-holds/refusal",
+    "legalHoldRefusal",
+  );
   let called = false;
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      mappers.has(node.expression.text)
-    ) {
-      called = true;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  walk(program, (node) => {
+    called ||=
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      mappers.has(node.callee.name);
+  });
   return called;
 };
 
-const handlesLegalHoldActiveError = (source: string): boolean => {
-  const file = ts.createSourceFile(
-    "hold-error-census.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
+const handlesLegalHoldActiveError = (
+  source: string,
+  fileName = "hold-error-census.ts",
+) => {
+  const { program } = parseSource(fileName, source);
+  const errorNames = importedAs(
+    program,
+    "/legal-holds/errors",
+    "LegalHoldActiveError",
   );
-  const errorNames = new Set<string>();
-  for (const statement of file.statements) {
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      !statement.moduleSpecifier.text.includes("/legal-holds/errors")
-    ) {
-      continue;
-    }
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamedImports(bindings)) {
-      for (const specifier of bindings.elements) {
-        if (
-          (specifier.propertyName?.text ?? specifier.name.text) ===
-          "LegalHoldActiveError"
-        ) {
-          errorNames.add(specifier.name.text);
-        }
-      }
-    }
-  }
   let handled = false;
-  const visit = (node: ts.Node): void => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === "is" &&
-      ts.isIdentifier(node.expression.expression) &&
-      errorNames.has(node.expression.expression.text)
-    ) {
-      handled = true;
-    }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  walk(program, (node) => {
+    handled ||=
+      node.type === "CallExpression" &&
+      node.callee.type === "MemberExpression" &&
+      !node.callee.computed &&
+      node.callee.property.type === "Identifier" &&
+      node.callee.property.name === "is" &&
+      node.callee.object.type === "Identifier" &&
+      errorNames.has(node.callee.object.name);
+  });
   return handled;
 };
 
@@ -474,7 +461,7 @@ const mayDelete = (source: string): boolean =>
   );
 
 const uncoveredModule = (path: string, source: string): string[] => {
-  const { deletions } = censusSource(source);
+  const { deletions } = censusSource(source, path);
   return EXCEPTIONS.has(path)
     ? []
     : deletions
@@ -496,9 +483,11 @@ describe("legal hold deletion path census", () => {
     const plainRefusal = `
       import { LegalHoldActiveError as HoldError } from "@/api/lib/workspaces/legal-holds/errors";
       import { HandlerError } from "@/api/lib/errors/tagged-errors";
-      if (HoldError.is(result.error)) {
-        return Result.err(new HandlerError({ status: 409, message: result.error.message }));
-      }
+      export const refuse = (result) => {
+        if (HoldError.is(result.error)) {
+          return Result.err(new HandlerError({ status: 409, message: result.error.message }));
+        }
+      };
     `;
     expect(handlesLegalHoldActiveError(plainRefusal)).toBe(true);
     expect(mapsHoldRefusal(plainRefusal)).toBe(false);
@@ -506,7 +495,7 @@ describe("legal hold deletion path census", () => {
       mapsHoldRefusal(`
         import { legalHoldRefusal as mapRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
         ${plainRefusal}
-        return Result.err(mapRefusal(result.error));
+        export const mapped = (result) => Result.err(mapRefusal(result.error));
       `),
     ).toBe(true);
   });
@@ -522,7 +511,10 @@ describe("legal hold deletion path census", () => {
       const source = await Bun.file(
         nodePath.join(SOURCE_ROOTS.src, relativePath),
       ).text();
-      if (handlesLegalHoldActiveError(source) && !mapsHoldRefusal(source)) {
+      if (
+        handlesLegalHoldActiveError(source, relativePath) &&
+        !mapsHoldRefusal(source, relativePath)
+      ) {
         uncovered.push(relativePath);
       }
     }
@@ -628,7 +620,7 @@ describe("legal hold deletion path census", () => {
         if (!mayDelete(source)) {
           continue;
         }
-        const census = censusSource(source);
+        const census = censusSource(source, relativePath);
         if (census.deletions.length > 0 && EXCEPTIONS.has(path)) {
           exercisedExceptions.add(path);
         }

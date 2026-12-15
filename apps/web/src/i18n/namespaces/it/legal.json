@@ -426,10 +426,12 @@
         "publishedOnWeb": "Pubblicata sul web"
       },
       "statutes": "Norme applicabili",
+      "textLeftCorpus": "Questa decisione non è più disponibile qui",
       "textNotYetAvailable": "L’autorità giudiziaria non ha pubblicato il testo della decisione, oppure non è ancora disponibile qui.",
       "textPending": "Il testo della decisione è ancora in corso di recupero",
       "textReadFailed": "Non è stato possibile caricare il testo della decisione",
       "textUnavailable": "Nessun testo disponibile per questa decisione",
+      "textWithheld": "Le condizioni della fonte non consentono di mostrare qui questo testo",
       "unnumberedParagraphReference": "Paragrafo senza numero",
       "versionAtDecisionDateInferred": "Versione alla data della decisione (dedotta)",
       "versionBasisInferredCompact": "Data della decisione · dedotta",

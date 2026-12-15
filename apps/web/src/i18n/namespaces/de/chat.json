@@ -633,6 +633,13 @@
       "stoppedWorking": "Ihre Verbindung zu <name>{server}</name> funktioniert nicht mehr.",
       "waitingApproval": "Ihre Verbindung zu <name>{server}</name> wartet auf Genehmigung."
     },
+    "memoryAttribution": {
+      "forget": "Vergessen",
+      "referenced": "Verwendet",
+      "title": "In dieser Antwort verwendete Erinnerungen",
+      "trigger": "Erinnerungen ({count})",
+      "unavailable": "Diese Erinnerung ist nicht mehr verfügbar."
+    },
     "mention": {
       "category": {
         "entities": "In dieser Akte",
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Aktenübergreifend suchen",
       "search-all-past-chats": "Alle Chats durchsuchen",
       "search-chat-history": "Chatverlauf durchsuchen",
+      "search-memory": "Erinnerungen durchsuchen",
       "search-past-chats": "Frühere Chats durchsuchen",
       "set_field_value": "Feldwert festlegen",
       "set_practice_jurisdictions": "Jurisdiktionen festlegen",

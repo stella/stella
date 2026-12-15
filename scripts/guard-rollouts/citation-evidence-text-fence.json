@@ -1,8 +1,7 @@
 {
   "id": "citation-evidence-text-fence",
   "rules": ["citation-evidence-text-fence/citation-evidence-text-fence"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-17T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

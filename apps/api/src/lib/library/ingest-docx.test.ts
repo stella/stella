@@ -381,4 +381,96 @@ describe("ingestDocxDocument", () => {
     expect(book.sections).toHaveLength(1);
     expect(book.sections.at(0)?.title).toBe("Practical Guide to Arbitration");
   });
+
+  test("splits standalone legal provision headings styled below H2 into their own TOC sections", () => {
+    const doc = {
+      package: {
+        styles: {
+          styles: [
+            {
+              styleId: "Heading2",
+              type: "paragraph" as const,
+              name: "heading 2",
+            },
+            {
+              styleId: "H5-center",
+              type: "paragraph" as const,
+              name: "H5-center",
+            },
+          ],
+        },
+        document: {
+          content: [
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "Heading2" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "PART TWO" }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "H5-center" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "§ 655" }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Commentary on section 655.",
+                    },
+                  ],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              formatting: { styleId: "H5-center" },
+              content: [
+                {
+                  type: "run" as const,
+                  content: [{ type: "text" as const, text: "§ 656" }],
+                },
+              ],
+            },
+            {
+              type: "paragraph" as const,
+              content: [
+                {
+                  type: "run" as const,
+                  content: [
+                    {
+                      type: "text" as const,
+                      text: "Commentary on section 656.",
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        footnotes: [],
+        endnotes: [],
+      },
+    };
+
+    const book = ingestDocxDocument(doc);
+    expect(book.sections.map((s) => s.title)).toEqual([
+      "PART TWO",
+      "§ 655",
+      "§ 656",
+    ]);
+  });
 });

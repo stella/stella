@@ -29,6 +29,7 @@ import {
   LAW_COMPAT_SEARCH_CURSOR_MAX_LENGTH,
 } from "@/api/mcp/compat-shared";
 import { cursorInput, nullAsAbsent } from "@/api/mcp/input-schemas";
+import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
 import type { McpToolDefinition, McpToolHandler } from "@/api/mcp/tool-types";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
 import { validationErrorResult } from "@/api/mcp/tool-utils";
@@ -157,8 +158,9 @@ const handleLawCompatSearchTool: McpToolHandler<
     return corpus.result;
   }
   if (corpus.type === "deadline") {
-    // The cursor retries the same page after the deadline.
-    return {
+    // No hits yet and a cursor that retries the same page: an answer to ask
+    // again, logged as still running rather than as a result.
+    return markMcpToolCallStillRunning({
       egress: "compatSearch",
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
       nextCursor: encodeCompatSearchCursor({
@@ -167,7 +169,7 @@ const handleLawCompatSearchTool: McpToolHandler<
         retryNonce: corpus.retryNonce,
       }),
       results: [],
-    };
+    });
   }
 
   // The corpus results are public law, so the egress pipeline passes them

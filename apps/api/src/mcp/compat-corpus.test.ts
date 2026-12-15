@@ -49,6 +49,7 @@ import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
+import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1312,7 +1313,8 @@ describe("compat fetch reaching the public corpus", () => {
 
   // Total over the reasons: a new one fails to compile until it has an answer.
   const HELD_FETCH_ANSWERS = {
-    missing_text: { type: "withheld" },
+    not_published: { type: "read", textState: "unavailable" },
+    redistribution_withheld: { type: "withheld" },
     text_changed: { type: "read", textState: "retry" },
     gate_failed: { type: "read", textState: "retry" },
   } as const satisfies Record<
@@ -1324,22 +1326,15 @@ describe("compat fetch reaching the public corpus", () => {
     "a decision the completion check held back for %s answers that reason, not the body state",
     async (reason) => {
       await withCorpus(async () => {
+        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
         readGatedDecisionMock.mockResolvedValue({
           ...decisionHit,
           id: DECISION_ID,
           citationsFrom: [],
           citationsTo: [],
           citationsNextCursor: null,
-          // What withheldDecisionRead leaves of a read it held back.
-          documentAst: null,
-          documentPending: false,
-          documentReadFailed: false,
-          documentUnavailable: true,
-          bodyUnavailableReason: "unavailable",
-          fulltext: null,
-          source: { allowsDerivedAi: false, adapterKey: "cz-ns" },
-          textIncompleteReason: reason,
-          textWithheldReason: null,
+          ...held,
+          source: { allowsDerivedAi, adapterKey: "cz-ns" },
         });
 
         const payload = await run({

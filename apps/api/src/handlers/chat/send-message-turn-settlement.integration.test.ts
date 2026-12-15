@@ -10,12 +10,14 @@ import {
 import { eq, inArray } from "drizzle-orm";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import {
   attachTerminalTurnOutcome,
+  chatMessageFromPersisted,
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
@@ -28,6 +30,7 @@ import {
 import { ChatTurnFailureResponse } from "@/api/handlers/chat/stream-chat";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
+import type { ChatPart } from "@/api/handlers/chat/types";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -65,45 +68,55 @@ const invalidAskUserInput = {
   questions: [],
 };
 
+const invalidAskUserCall = {
+  arguments: JSON.stringify(invalidAskUserInput),
+  id: "ask-user-invalid",
+  input: invalidAskUserInput,
+  metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },
+  name: ASK_USER_TOOL_NAME,
+  state: "input-complete",
+  type: "tool-call",
+} as const satisfies ChatPart;
+
+/** A call a computer ran has no place in a turn the API ran. */
+const foreignCall = {
+  ...invalidAskUserCall,
+  metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
+} as const satisfies ChatPart;
+
 /**
  * The run calls `onFinish` once the provider stream has ended, long after the
  * handler returned the open response, so the mock settles the generation on a
  * later tick and hands the test what `onFinish` threw.
  */
 let finishFailure: Promise<unknown> = Promise.resolve(undefined);
-const streamChatDefault: StreamResponse = async ({ onFinish }) => {
-  finishFailure = Promise.resolve()
-    .then(async () => {
-      await onFinish({
-        outcome: { type: "completed" },
-        responseMessage: attachTerminalTurnOutcome({
-          message: toPersistableChatMessage({
-            id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
-            parts: [
-              {
-                arguments: JSON.stringify(invalidAskUserInput),
-                id: "ask-user-invalid",
-                input: invalidAskUserInput,
-                name: ASK_USER_TOOL_NAME,
-                state: "input-complete",
-                type: "tool-call",
-              },
-            ],
-            role: "assistant",
+const streamChatFinishing =
+  (parts: ChatPart[]): StreamResponse =>
+  async ({ onFinish }) => {
+    finishFailure = Promise.resolve()
+      .then(async () => {
+        await onFinish({
+          outcome: { type: "completed" },
+          responseMessage: attachTerminalTurnOutcome({
+            message: toPersistableChatMessage({
+              id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+              parts,
+              role: "assistant",
+            }),
+            turnOutcome: { type: "completed" },
           }),
-          turnOutcome: { type: "completed" },
-        }),
-      });
-      return null;
-    })
-    .catch((error: unknown) => error);
-  return {
-    type: "streaming",
-    response: new Response("stream started", {
-      headers: { "Content-Type": "text/event-stream" },
-    }),
+        });
+        return null;
+      })
+      .catch((error: unknown) => error);
+    return {
+      type: "streaming",
+      response: new Response("stream started", {
+        headers: { "Content-Type": "text/event-stream" },
+      }),
+    };
   };
-};
+const streamChatDefault = streamChatFinishing([foreignCall]);
 const streamChatMock = mock<StreamResponse>(streamChatDefault);
 const loadExternalMcpToolsForTest = async () => {
   const close = async () => undefined;
@@ -230,7 +243,50 @@ const createContext = ({
 };
 
 describe("settling a turn whose generation fails after the stream opened", () => {
-  test("fails the turn when the generated tool parts do not meet their schema", async () => {
+  test("stores the answer when one generated call does not meet its schema", async () => {
+    const threadId = await seedEmptyThread();
+    streamChatMock.mockImplementationOnce(
+      streamChatFinishing([
+        { content: "Here is the playbook.", type: "text" },
+        invalidAskUserCall,
+      ]),
+    );
+    await sendMessage.handler(
+      createContext({
+        message: {
+          id: toSafeId<"chatMessage">(Bun.randomUUIDv7()),
+          parts: [{ content: "Build an NDA playbook", type: "text" }],
+          role: "user",
+        },
+        threadId,
+      }),
+    );
+
+    expect(await finishFailure).toBeNull();
+    const turn = await testDb.query.chatTurns.findFirst({
+      columns: { assistantMessageId: true, status: true },
+      where: { threadId: { eq: threadId } },
+    });
+    expect(turn?.status).toBe("completed");
+    const messageId = turn?.assistantMessageId;
+    if (!messageId) {
+      throw new Error("Expected the stored answer");
+    }
+    const stored = await testDb.query.chatMessages.findFirst({
+      columns: { content: true, id: true, role: true },
+      where: { id: { eq: messageId } },
+    });
+    if (stored === undefined) {
+      throw new Error("Expected the stored answer's row");
+    }
+    expect(chatMessageFromPersisted(stored).parts).toMatchObject([
+      { content: "Here is the playbook.", type: "text" },
+      { id: invalidAskUserCall.id, state: "error", type: "tool-call" },
+      { state: "error", toolCallId: invalidAskUserCall.id },
+    ]);
+  });
+
+  test("fails the turn when the run carries another owner's call", async () => {
     const threadId = await seedEmptyThread();
     const userMessageId = toSafeId<"chatMessage">(Bun.randomUUIDv7());
 

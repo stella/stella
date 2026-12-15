@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+
+import runChatContinuation from "../agent/chat-continuation.flow";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
-// This provider ends only through Stop, so browser work cannot exhaust the run.
-const LIVE_STREAM_PROMPT = "Stream until stopped please";
 const ANSWER_START = "This mock reply streams back";
 
 test("reloading a running turn rejoins its answer without duplication", async ({
@@ -29,7 +30,7 @@ test("reloading a running turn rejoins its answer without duplication", async ({
   await expect(stop).toBeHidden({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await composer.fill(LIVE_STREAM_PROMPT);
+  await composer.fill(MOCK_CHAT_PROMPT.cancel);
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(stop).toBeVisible();
   const answer = transcript.getByText(ANSWER_START, { exact: false });
@@ -80,7 +81,7 @@ test("a pending question survives reload and continues its original turn", async
   await expect(composer).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await composer.fill("Ask me, then answer with nothing please");
+  await composer.fill(MOCK_CHAT_PROMPT.emptyContinuation);
   await page.getByRole("button", { name: "Send message" }).click();
   const transcript = page.getByRole("log");
   const submit = transcript.getByRole("button", { name: "Submit answers" });
@@ -136,7 +137,7 @@ test("Stop in another tab cancels a detached turn and settles both viewers", asy
     });
     // This turn ends only through cancellation, so reload cannot race a
     // finite mock reply finishing and morphing Stop into disabled Send.
-    await composer.fill(LIVE_STREAM_PROMPT);
+    await composer.fill(MOCK_CHAT_PROMPT.cancel);
     await page.getByRole("button", { name: "Send message" }).click();
     await expect(
       page.getByRole("log").getByText(ANSWER_START, { exact: false }),
@@ -184,4 +185,10 @@ test("Stop in another tab cancels a detached turn and settles both viewers", asy
     untrack();
     await observer.close();
   }
+});
+
+test("a second question survives the end of a continuation after reload", async ({
+  page,
+}) => {
+  await runChatContinuation({ page });
 });

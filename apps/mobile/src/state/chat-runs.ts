@@ -36,6 +36,8 @@ const runSchema = v.object({
   // draw, so its run is left out rather than failing the whole read.
   state: v.string(),
   since: v.pipe(v.string(), v.isoTimestamp()),
+  // Self-hosted servers can predate the wait identity.
+  waitId: v.optional(v.pipe(v.string(), v.minLength(1))),
 });
 
 const runsPageSchema = v.object({
@@ -48,27 +50,42 @@ export type ActiveChatRun = {
   readonly threadId: string;
   readonly threadTitle: string;
   readonly matterId: string | undefined;
-  readonly state: ChatActiveRunState;
   /** When the run entered its state. */
   readonly since: string;
-};
+} & (
+  | { readonly state: typeof CHAT_ACTIVE_RUN_STATE.working }
+  | {
+      readonly state: typeof CHAT_ACTIVE_RUN_STATE.needsYou;
+      readonly waitId: string;
+    }
+);
 
 /** The runs this build can draw, in the order the server lists them. */
 const knownRuns = (
   items: readonly v.InferOutput<typeof runSchema>[],
 ): ActiveChatRun[] =>
-  items.flatMap(({ since, state, threadId, threadTitle, workspaceId }) =>
-    isRunState(state)
-      ? [
-          {
-            matterId: workspaceId ?? undefined,
-            since,
-            state,
-            threadId,
-            threadTitle,
-          },
-        ]
-      : [],
+  items.flatMap(
+    ({
+      since,
+      state,
+      threadId,
+      threadTitle,
+      waitId,
+      workspaceId,
+    }): ActiveChatRun[] => {
+      if (!isRunState(state)) {
+        return [];
+      }
+      const base = {
+        matterId: workspaceId ?? undefined,
+        since,
+        threadId,
+        threadTitle,
+      };
+      return state === CHAT_ACTIVE_RUN_STATE.needsYou
+        ? [{ ...base, state, waitId: waitId ?? `since:${since}` }]
+        : [{ ...base, state }];
+    },
   );
 
 type ListActiveChatRunsArgs = {

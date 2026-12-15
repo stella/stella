@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/memories/bulk.ts",
+  "delta": 1,
+  "reason": "POST /v1/memories/bulk processes a bounded 1..100 sorted ID list with per-row independent transactions so each row proves live scope/workspace write authority and commits its own audit event without partial-failure lock contention."
+}

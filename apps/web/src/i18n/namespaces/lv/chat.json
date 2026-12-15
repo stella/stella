@@ -633,6 +633,13 @@
       "stoppedWorking": "Jūsu savienojums ar <name>{server}</name> vairs nedarbojas.",
       "waitingApproval": "Jūsu savienojums ar <name>{server}</name> gaida apstiprinājumu."
     },
+    "memoryAttribution": {
+      "forget": "Aizmirst",
+      "referenced": "Izmantota",
+      "title": "Šajā atbildē izmantotā atmiņa",
+      "trigger": "Atmiņa ({count})",
+      "unavailable": "Šī atmiņa vairs nav pieejama."
+    },
     "mention": {
       "category": {
         "entities": "Šajā lietā",
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Meklēšana vairākās lietās",
       "search-all-past-chats": "Meklēt visās tērzēšanās",
       "search-chat-history": "Meklē tērzēšanas vēsturē",
+      "search-memory": "Meklē atmiņā",
       "search-past-chats": "Meklē iepriekšējās tērzēšanās",
       "set_field_value": "Iestatīt lauka vērtību",
       "set_practice_jurisdictions": "Iestatīt prakses jurisdikcijas",

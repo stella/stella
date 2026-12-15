@@ -1479,6 +1479,16 @@ const withOperatorDatabase: WithCorpusDatabase = async (access, work) => {
         lockTimeout: APPLY_QUERY_TIMEOUT_MS,
         work: async ({ rootDb }) => await work(rootDb),
       });
+      if (ran.status === "overran") {
+        // The flip and the retire read a spent lane budget as this error
+        // (`corpusIndexFlipBusyReasonOf`), before or after their transaction.
+        return await Promise.reject(
+          new DOMException(
+            `The case-law maintenance lane's ${String(ran.workTimeoutMs)} ms work budget ran out`,
+            "TimeoutError",
+          ),
+        );
+      }
       return ran.status === "busy"
         ? Result.err(
             new CorpusGenerationLaneBusyError({

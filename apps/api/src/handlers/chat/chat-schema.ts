@@ -79,6 +79,7 @@ import {
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
 import { validatePrivateReceipts } from "@/api/handlers/chat/chat-secret-validation";
+import { closeRefusedCall } from "@/api/handlers/chat/chat-turn-settlement";
 import { subagentChildTool } from "@/api/handlers/chat/tools/browse-web-agent-tools";
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { resolveRegistryToolInputRefs } from "@/api/handlers/chat/tools/registry-adapter/input-ref-hydration";
@@ -2042,14 +2043,20 @@ const isChatMessageMetadataEmpty = (metadata: ChatMessageMetadata): boolean =>
   metadata.turnModel === undefined &&
   metadata.usage === undefined;
 
-export const validateToolCallParts = ({
-  allowPartialInput = false,
-  allowDeferredServerInput = false,
-  clientAuthoredCallIds,
-  message,
-  ownership,
-  tools,
-}: {
+/**
+ * Why a message's tool parts were refused, and where. `foreign-call` is a
+ * call of the other owner, `repeated-call` a second call under an id,
+ * `unmatched-result` a result of no call; `invalid-call` is a call, or a
+ * result of it, that fails its own checks.
+ */
+type ToolPartRefusal = {
+  type: "foreign-call" | "invalid-call" | "repeated-call" | "unmatched-result";
+  index: number;
+  toolCallId: string;
+  error: HandlerError<400>;
+};
+
+type CheckToolCallPartsOptions = {
   allowPartialInput?: boolean;
   allowDeferredServerInput?: boolean;
   /** See `ValidatedIncomingChatParts`; `undefined` validates every call. */
@@ -2058,7 +2065,16 @@ export const validateToolCallParts = ({
   /** Whose calls the validated ones must be; see `ChatToolCallOwnership`. */
   ownership: ChatToolCallOwnership;
   tools: ChatToolMap;
-}): Result<ChatPart[], HandlerError<400>> => {
+};
+
+const checkToolCallParts = ({
+  allowPartialInput = false,
+  allowDeferredServerInput = false,
+  clientAuthoredCallIds,
+  message,
+  ownership,
+  tools,
+}: CheckToolCallPartsOptions): Result<ChatPart[], ToolPartRefusal> => {
   const toolCallsById = new Map<string, ValidatedToolCallPart>();
   const serverAuthoredCallIds = new Set<string>();
   const parts: ChatPart[] = [];
@@ -2072,12 +2088,16 @@ export const validateToolCallParts = ({
   for (const [index, part] of message.parts.entries()) {
     if (part.type === "tool-call") {
       if (toolCallsById.has(part.id) || serverAuthoredCallIds.has(part.id)) {
-        return Result.err(
-          new HandlerError({
+        return Result.err({
+          type: "repeated-call",
+          index,
+          toolCallId: part.id,
+          error: new HandlerError({
+            code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
             status: 400,
             message: `Duplicate chat tool call id: ${part.id}`,
           }),
-        );
+        });
       }
 
       if (
@@ -2089,22 +2109,38 @@ export const validateToolCallParts = ({
         continue;
       }
 
-      const toolCallResult = validateOwnedToolCallPart({
-        ownership,
-        part,
-        validateCloudCall: () =>
-          validateToolCallPart({
-            allowPartialInput,
-            allowDeferredServerInput:
-              allowDeferredServerInput &&
-              firstAwaitedIndex !== -1 &&
-              index > firstAwaitedIndex,
-            part,
-            tools,
-          }),
-      });
+      const owned = checkToolCallOwner({ ownership, part });
+      if (Result.isError(owned)) {
+        return Result.err({
+          type: "foreign-call",
+          index,
+          toolCallId: part.id,
+          error: owned.error,
+        });
+      }
+      const toolCallResult =
+        owned.value === "harness"
+          ? Result.ok<ValidatedToolCallPart>({
+              type: "harness",
+              name: part.name,
+              part,
+            })
+          : validateToolCallPart({
+              allowPartialInput,
+              allowDeferredServerInput:
+                allowDeferredServerInput &&
+                firstAwaitedIndex !== -1 &&
+                index > firstAwaitedIndex,
+              part,
+              tools,
+            });
       if (Result.isError(toolCallResult)) {
-        return Result.err(toolCallResult.error);
+        return Result.err({
+          type: "invalid-call",
+          index,
+          toolCallId: part.id,
+          error: toolCallResult.error,
+        });
       }
 
       toolCallsById.set(part.id, toolCallResult.value);
@@ -2126,53 +2162,111 @@ export const validateToolCallParts = ({
       tools,
     });
     if (Result.isError(toolResult)) {
-      return Result.err(toolResult.error);
+      return Result.err({
+        type: toolCallsById.has(part.toolCallId)
+          ? "invalid-call"
+          : "unmatched-result",
+        index,
+        toolCallId: part.toolCallId,
+        error: toolResult.error,
+      });
     }
     parts.push(part);
   }
   return Result.ok(parts);
 };
 
+export const validateToolCallParts = (
+  options: CheckToolCallPartsOptions,
+): Result<ChatPart[], HandlerError<400>> =>
+  checkToolCallParts(options).mapError(({ error }) => error);
+
+type GeneratedToolCallParts = {
+  parts: ChatPart[];
+  /** The parts that failed their checks, for the caller to report. */
+  refused: ToolPartRefusal[];
+};
+
 /**
- * A call checked as its owner's. A harness call in a cloud turn, or a cloud
- * call in a harness turn, is refused: the first would store work the API
- * never ran under a name the registry trusts, the second would send an
- * answer to an executor that does not hold the call.
+ * What a run produced, in the form it is stored. Its answer has already
+ * reached the member, so a call that fails its checks never loses it: the
+ * call is closed as an error (`closeRefusedCall`), and a second call under an
+ * id or a result of no call is left out. Only a call of the other owner
+ * refuses the message.
  */
-const validateOwnedToolCallPart = ({
+export const settleGeneratedToolCallParts = (
+  options: Omit<CheckToolCallPartsOptions, "clientAuthoredCallIds">,
+): Result<GeneratedToolCallParts, HandlerError<400>> => {
+  const refused: ToolPartRefusal[] = [];
+  const closed = new Set<string>();
+  let { parts } = options.message;
+  for (;;) {
+    const checked = checkToolCallParts({
+      ...options,
+      message: { ...options.message, parts },
+    });
+    if (Result.isOk(checked)) {
+      return Result.ok({ parts: checked.value, refused });
+    }
+    const refusal = checked.error;
+    refused.push(refusal);
+    switch (refusal.type) {
+      case "foreign-call":
+        return Result.err(refusal.error);
+      case "repeated-call":
+      case "unmatched-result":
+        parts = parts.filter((_, index) => index !== refusal.index);
+        break;
+      case "invalid-call":
+        if (closed.has(refusal.toolCallId)) {
+          return panic("A closed chat tool call failed its checks");
+        }
+        closed.add(refusal.toolCallId);
+        parts = closeRefusedCall(parts, refusal.toolCallId);
+        break;
+      default:
+        refusal.type satisfies never;
+        return panic(`Unhandled tool part refusal: ${String(refusal.type)}`);
+    }
+  }
+};
+
+/**
+ * Who ran a call, checked against whose calls the message carries. A harness
+ * call in a cloud turn, or a cloud call in a harness turn, is refused: the
+ * first would store work the API never ran under a name the registry trusts,
+ * the second would send an answer to an executor that does not hold the call.
+ * Nothing in the chat tool registry describes a harness call, whatever its
+ * name, and the API never runs one: it is stored as the harness reported it,
+ * and storing proves its input and output are JSON.
+ */
+const checkToolCallOwner = ({
   ownership,
   part,
-  validateCloudCall,
 }: {
   ownership: ChatToolCallOwnership;
   part: ChatToolCallPart;
-  validateCloudCall: () => Result<ValidatedToolCallPart, HandlerError<400>>;
-}): Result<ValidatedToolCallPart, HandlerError<400>> => {
-  const harnessCall = isHarnessChatToolCall(part);
+}): Result<ChatToolCallOwnership, HandlerError<400>> => {
+  if (isHarnessChatToolCall(part) === (ownership === "harness")) {
+    return Result.ok(ownership);
+  }
   switch (ownership) {
     case "cloud":
-      return harnessCall
-        ? Result.err(
-            new HandlerError({
-              code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-              status: 400,
-              message: `Chat tool call ran on a computer, not in this turn: ${part.id}`,
-            }),
-          )
-        : validateCloudCall();
+      return Result.err(
+        new HandlerError({
+          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+          status: 400,
+          message: `Chat tool call ran on a computer, not in this turn: ${part.id}`,
+        }),
+      );
     case "harness":
-      // Nothing in the chat tool registry describes a harness call, whatever
-      // its name, and the API never runs one: it is stored as the harness
-      // reported it, and storing proves its input and output are JSON.
-      return harnessCall
-        ? Result.ok({ type: "harness", name: part.name, part })
-        : Result.err(
-            new HandlerError({
-              code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
-              status: 400,
-              message: `Chat tool call is not one the computer ran: ${part.id}`,
-            }),
-          );
+      return Result.err(
+        new HandlerError({
+          code: CHAT_CONTINUATION_REJECTED_ERROR_CODE,
+          status: 400,
+          message: `Chat tool call is not one the computer ran: ${part.id}`,
+        }),
+      );
     default:
       ownership satisfies never;
       return panic(`Unknown chat tool call ownership: ${String(ownership)}`);

@@ -633,6 +633,13 @@
       "stoppedWorking": "Teie ühendus teenusega <name>{server}</name> lakkas töötamast.",
       "waitingApproval": "Teie ühendus teenusega <name>{server}</name> ootab kinnitamist."
     },
+    "memoryAttribution": {
+      "forget": "Unusta",
+      "referenced": "Viidatud",
+      "title": "Selles vastuses kasutatud mälu",
+      "trigger": "Mälu ({count})",
+      "unavailable": "See mälu pole enam saadaval."
+    },
     "mention": {
       "category": {
         "entities": "Selles toimikus",
@@ -1093,6 +1100,7 @@
       "search-across-matters": "Otsing kõigis toimikutes",
       "search-all-past-chats": "Otsi kõigist vestlustest",
       "search-chat-history": "Vestlusajaloo otsimine",
+      "search-memory": "Mälu otsimine",
       "search-past-chats": "Varasemate vestluste otsimine",
       "set_field_value": "Määra välja väärtus",
       "set_practice_jurisdictions": "Määra praktikajurisdiktsioonid",

@@ -91,17 +91,15 @@ const sendEntryPoints = {
 // saying why where it does: a new one is added here once its surface really
 // cannot run turns on the member's computer.
 const runOnPatterns = {
-  cloudOnly: /\brunOn: "cloud_only"/gu,
+  cloudOnly: /\brunOn: "cloud_only"|\bconst runOn\s*=[^;]+:\s*"cloud_only";/gu,
   noModels: /\bmodels=\{null\}/gu,
   // A `/new` handoff that starts its thread on stella.
   newThreadOnStella: /\bgetRunTarget: undefined\b/gu,
 };
 const runOnDeclines = {
-  // The file chat edits the open document through the page's review queue.
-  "components/ai-suggestions/file-chat-overlay.tsx": {
-    cloudOnly: 1,
-    newThreadOnStella: 1,
-  },
+  // File editing needs the page's review queue. Decision and statute readers
+  // use the same overlay but can also choose a computer.
+  "components/ai-suggestions/file-chat-overlay.tsx": { cloudOnly: 1 },
   // Ask AI from search has no composer to choose in.
   "components/search-dialog.tsx": { newThreadOnStella: 1 },
   // The placeholder shown until the live panel has read its thread.

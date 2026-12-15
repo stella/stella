@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { clampMemorySearch } from "@stll/api-contract/memory-search";
 
-import { fetchMemoriesPage } from "@/lib/memory-api";
+import { fetchMemoriesPage, memoriesRootKey } from "@/lib/memory-api";
 import type { MemoryScope, MemoryStatus } from "@/lib/memory-api";
 
 export type { MemoryListItem, MemoryScope } from "@/lib/memory-api";
@@ -44,8 +44,7 @@ export const keepListWhileSearching = <TData>(
 };
 
 export const memoriesKeys = {
-  all: (activeOrganizationId: string) =>
-    ["memories", activeOrganizationId] as const,
+  all: memoriesRootKey,
   list: (key: MemoriesPageKey) => [
     ...memoriesKeys.all(key.activeOrganizationId),
     key.userId,

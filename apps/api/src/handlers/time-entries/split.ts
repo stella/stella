@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
@@ -16,6 +16,7 @@ import { guardRunningTimeEntries } from "@/api/lib/billing/time-entry-running";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { formatTodayInTimeZone } from "@/api/lib/timezone";
@@ -194,9 +195,7 @@ const splitEntry = createSafeHandler(
         }
         const netNew = body.splits.length - 1;
         if (netNew > 0) {
-          await tx.execute(
-            sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`,
-          );
+          await lockWorkspaceLifecycle(tx, workspaceId);
           const currentCount = await tx.$count(
             timeEntries,
             eq(timeEntries.workspaceId, workspaceId),

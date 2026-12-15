@@ -126,6 +126,7 @@ jobs:
       actions: read # Download the completed release workflow's source receipt.
       contents: read # Resolve the exact release tag and receipt.
     outputs:
+      awaits_release_pull: ${{ steps.source.outputs.awaits_release_pull }}
       eligible: ${{ steps.source.outputs.eligible }}
       release_ref: ${{ steps.source.outputs.release_ref }}
       release_sha: ${{ steps.source.outputs.release_sha }}
@@ -185,6 +186,7 @@ jobs:
             exit 1
           fi
           eligible=false
+          awaits_release_pull=false
           if [[ "$release_ref" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             receipt_status=0
             bash "$RUNNER_TEMP/check-release-publication-source.sh" "$UPSTREAM_RUN_ID" "$release_ref" "$release_sha" || receipt_status=$?
@@ -226,13 +228,38 @@ jobs:
               "https://github.com/${GITHUB_REPOSITORY}.git" \
               "+refs/heads/main:refs/remotes/origin/main" \
               "+refs/tags/${release_ref}:refs/tags/${release_ref}"
-            (cd "$history" && bash "$GITHUB_WORKSPACE/.gh-retry/scripts/check-release-source-on-main.sh" "$release_sha" "$release_ref")
+            source_status=0
+            (cd "$history" && bash "$GITHUB_WORKSPACE/.gh-retry/scripts/check-release-source-on-main.sh" "$release_sha" "$release_ref") || source_status=$?
+            case "$source_status" in
+              0) ;;
+              3)
+                eligible=false
+                awaits_release_pull=true
+                ;;
+              *) exit 1 ;;
+            esac
           fi
           {
+            echo "awaits_release_pull=${awaits_release_pull}"
             echo "eligible=${eligible}"
             echo "release_ref=${release_ref}"
             echo "release_sha=${release_sha}"
           } >> "$GITHUB_OUTPUT"
+
+  # The release is not on main yet. `release-npm-catch-up.yml` publishes it
+  # after its pull request merges, and knows a waiting publication by this job.
+  publication-wait:
+    name: Wait for the release pull request
+    needs: release-trigger
+    if: ${{ needs.release-trigger.outputs.awaits_release_pull == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Leave the publication to the catch-up
+        env:
+          RELEASE_REF: ${{ needs.release-trigger.outputs.release_ref }}
+        run: echo "${RELEASE_REF} is published once its pull request is on main." >> "$GITHUB_STEP_SUMMARY"
 
   pack:
     name: Build and pack
@@ -897,7 +924,7 @@ jobs:
         if: matrix.platform == 'windows-x64'
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
         with:
-          toolchain: 1.100.0
+          toolchain: 1.100.1
 
       - name: Install desktop Windows signing CLI
         if: matrix.platform == 'windows-x64'

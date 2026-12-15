@@ -30,7 +30,10 @@ export type DecisionPassageNumbers = CourtParagraphNumbersByDecision;
 /** A decision resolved as numbering no block. */
 const NOTHING_NUMBERED: ReadonlyMap<string, number> = new Map();
 
-export const NO_DECISION_PASSAGE_NUMBERS: DecisionPassageNumbers = new Map();
+export const NO_DECISION_PASSAGE_NUMBERS: ReadonlyMap<
+  SafeId<"caseLawDecision">,
+  ReadonlyMap<string, number>
+> = new Map();
 
 /** The numbers of the decision the prompt rendered, from that very AST. */
 export const decisionPassageNumbers = (

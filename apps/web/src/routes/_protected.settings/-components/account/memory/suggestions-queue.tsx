@@ -13,6 +13,7 @@ import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { updateMemory } from "@/lib/memory-api";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   invalidateMemories,
   memoriesOptions,
@@ -56,13 +57,18 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
   );
 
   const reviewSuggestion = useMutation({
-    mutationFn: async ({
-      memoryId,
-      status,
-    }: {
-      memoryId: string;
-      status: "active" | "archived";
-    }) => await updateMemory({ body: { status }, memoryId }),
+    mutationFn: resourceMutation({
+      mutation: "updateMemory",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async ({
+        memoryId,
+        status,
+      }: {
+        memoryId: string;
+        status: "active" | "archived";
+      }) => await updateMemory({ body: { status }, memoryId }),
+    }),
     onSuccess: async () => {
       await invalidateMemories(queryClient, activeOrganizationId);
     },

@@ -517,7 +517,7 @@ const COURT_SHORT_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /** Short codes that are no word in any served language, in any case. */
-const CASELESS_SHORT_CODES: ReadonlySet<string> = new Set([
+export const CASELESS_SHORT_CODES: ReadonlySet<string> = new Set([
   "os",
   "ks",
   "nss",
@@ -608,10 +608,53 @@ const familyCodeOf = (country: string, word: string): string | undefined => {
     : undefined;
 };
 
-/** A bare short code no longer than this is read only as typed in capitals. */
+/**
+ * A bare short code no longer than this is read only as typed in capitals,
+ * unless it is in `CASELESS_SHORT_CODES`.
+ */
 const BARE_CODE_MAX_LETTERS = 3;
 
 type Match = { start: number; end: number; keys: ReadonlySet<string> };
+
+type CitationToken = { token: string; word: number; upper: boolean };
+
+/** Every directory alias the tokens spell, less those inside a longer one. */
+const maximalAliasMatches = (
+  index: CourtCitationIndex,
+  tokens: readonly CitationToken[],
+): Match[] => {
+  const matches: Match[] = [];
+  for (let start = 0; start < tokens.length; start += 1) {
+    const longest = Math.min(tokens.length, start + index.maxAliasTokens);
+    for (let end = start + 1; end <= longest; end += 1) {
+      const phrase = tokens
+        .slice(start, end)
+        .map(({ token }) => token)
+        .join(" ");
+      const keys = index.byAlias.get(phrase);
+      // A lone short code in lower case is a word (`show us`), not `ÚS`,
+      // unless no language has that word (`nss`).
+      const lowerBareCode =
+        end - start === 1 &&
+        phrase.length <= BARE_CODE_MAX_LETTERS &&
+        !CASELESS_SHORT_CODES.has(phrase) &&
+        tokens[start]?.upper !== true;
+      if (keys !== undefined && !lowerBareCode) {
+        matches.push({ start, end, keys });
+      }
+    }
+  }
+  return matches.filter(
+    (match) =>
+      !matches.some(
+        (other) =>
+          other !== match &&
+          other.start <= match.start &&
+          other.end >= match.end &&
+          other.end - other.start > match.end - match.start,
+      ),
+  );
+};
 
 /**
  * The court constraints in a citation's words outside its reference. Every
@@ -623,16 +666,15 @@ export const readCourtCitation = (
   index: CourtCitationIndex,
   text: string,
 ): readonly CourtCitationConstraint[] => {
-  const constraints: CourtCitationConstraint[] = [];
+  const codes: { word: number; constraint: CourtCitationConstraint }[] = [];
+  // Words shaped like a code the directory does not record. `SOPOT` is one,
+  // and a town: an alias that covers the word decides first.
+  const guessedCodes = new Map<number, string>();
   const words = text
     .split(/\s+/u)
     .map(bareWord)
     .filter((word) => word !== "");
-  const tokens: {
-    token: string;
-    word: number;
-    upper: boolean;
-  }[] = [];
+  let tokens: CitationToken[] = [];
   for (const [wordIndex, word] of words.entries()) {
     const upper = word.toUpperCase();
     // A word that is itself an alias (`NS`, `ÚS`) is read with the words
@@ -647,13 +689,15 @@ export const readCourtCitation = (
       coded !== undefined &&
       (word === upper || upper.length >= 4 || /\p{N}/u.test(word))
     ) {
-      constraints.push({ type: "ecli-code", code: upper, court: coded });
+      codes.push({
+        word: wordIndex,
+        constraint: { type: "ecli-code", code: upper, court: coded },
+      });
       continue;
     }
     const familyCode = familyCodeOf(index.country, word);
     if (familyCode !== undefined && familyCode.length >= 4) {
-      constraints.push({ type: "ecli-code", code: familyCode });
-      continue;
+      guessedCodes.set(wordIndex, familyCode);
     }
     for (const token of foldCourtText(word)) {
       tokens.push({
@@ -663,43 +707,38 @@ export const readCourtCitation = (
       });
     }
   }
-  const matches: Match[] = [];
-  for (let start = 0; start < tokens.length; start += 1) {
-    const longest = Math.min(tokens.length, start + index.maxAliasTokens);
-    for (let end = start + 1; end <= longest; end += 1) {
-      const phrase = tokens
-        .slice(start, end)
-        .map(({ token }) => token)
-        .join(" ");
-      const keys = index.byAlias.get(phrase);
-      // A lone short code in lower case is a word (`show us`), not `ÚS`.
-      const lowerBareCode =
-        end - start === 1 &&
-        phrase.length <= BARE_CODE_MAX_LETTERS &&
-        tokens[start]?.upper !== true;
-      if (keys !== undefined && !lowerBareCode) {
-        matches.push({ start, end, keys });
+  // A guessed code no alias covers whole (`SOPOT99`) is a code: its parts are
+  // no words of a court's name, so the names are matched again without them.
+  let maximal = maximalAliasMatches(index, tokens);
+  const covered = (position: number): boolean =>
+    maximal.some(({ start, end }) => start <= position && position < end);
+  for (;;) {
+    const uncovered = new Set(
+      tokens.flatMap(({ word }, position) =>
+        guessedCodes.has(word) && !covered(position) ? [word] : [],
+      ),
+    );
+    if (uncovered.size === 0) {
+      break;
+    }
+    for (const word of uncovered) {
+      const code = guessedCodes.get(word);
+      if (code !== undefined) {
+        codes.push({ word, constraint: { type: "ecli-code", code } });
       }
     }
+    tokens = tokens.filter(({ word }) => !uncovered.has(word));
+    maximal = maximalAliasMatches(index, tokens);
   }
-  const maximal = matches.filter(
-    (match) =>
-      !matches.some(
-        (other) =>
-          other !== match &&
-          other.start <= match.start &&
-          other.end >= match.end &&
-          other.end - other.start > match.end - match.start,
-      ),
-  );
+  const constraints = codes
+    .toSorted((left, right) => left.word - right.word)
+    .map(({ constraint }) => constraint);
   for (const { keys } of maximal) {
     const [first, ...rest] = [...keys].toSorted();
     if (first !== undefined) {
       constraints.push({ type: "court", courts: [first, ...rest] });
     }
   }
-  const covered = (position: number): boolean =>
-    maximal.some(({ start, end }) => start <= position && position < end);
   const leftover = tokens.filter((_, position) => !covered(position));
   const leftoverWords = [...new Set(leftover.map(({ word }) => word))].flatMap(
     (wordIndex) =>

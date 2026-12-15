@@ -138,8 +138,8 @@ export type ChatThreadOptionsContext = {
     (() => DocxEditRepresentation | undefined) | undefined;
   getSendMode?: (() => ChatSendMode) | undefined;
   getUserContext?: (() => ChatUserContext) | undefined;
-  /** Where the next turn runs; absent on surfaces that only run in the cloud. */
-  getRunTarget?: (() => ChatRunTarget) | undefined;
+  /** A surface's target override for the next turn, when it has one. */
+  getRunTarget?: (() => ChatRunTarget | undefined) | undefined;
   /**
    * Present on a surface that mounts a `suggest_changes` review-queue
    * bridge (the file overlay). Its presence, not its value, keys the

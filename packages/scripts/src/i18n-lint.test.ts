@@ -16,6 +16,7 @@ import {
   findInternalIdArguments,
   findMissingPluralCategories,
   findPlaceholderMismatch,
+  findUnusablePluralCategories,
   fixStellaPrepositions,
   hasAsciiEllipsis,
   hasBareUngrammaticalStella,
@@ -382,6 +383,81 @@ describe("findMissingPluralCategories", () => {
   test("degrades to [] for an invalid locale code instead of throwing", () => {
     expect(
       findMissingPluralCategories("{n, plural, one {#} other {#}}", "!"),
+    ).toEqual([]);
+  });
+});
+
+describe("findUnusablePluralCategories", () => {
+  test("flags a branch the locale never selects", () => {
+    expect(
+      findUnusablePluralCategories(
+        "{n, plural, one {#} few {#} other {#}}",
+        "de",
+      ),
+    ).toEqual(["n#few"]);
+  });
+
+  test("allows the optional cs/sk/lt and es/fr/it/pt-BR `many`", () => {
+    for (const locale of ["cs", "sk", "lt"]) {
+      expect(
+        findUnusablePluralCategories(
+          "{n, plural, one {#} few {#} many {#} other {#}}",
+          locale,
+        ),
+      ).toEqual([]);
+    }
+    for (const locale of ["es", "fr", "it", "pt-BR"]) {
+      expect(
+        findUnusablePluralCategories(
+          "{n, plural, one {#} many {#} other {#}}",
+          locale,
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  test("passes every category the locale selects, Arabic's six included", () => {
+    expect(
+      findUnusablePluralCategories(
+        "{n, plural, zero {#} one {#} two {#} few {#} many {#} other {#}}",
+        "ar",
+      ),
+    ).toEqual([]);
+  });
+
+  test("reads an ordinal against the locale's ordinal categories", () => {
+    expect(
+      findUnusablePluralCategories(
+        "{n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}",
+        "en",
+      ),
+    ).toEqual([]);
+    expect(
+      findUnusablePluralCategories(
+        "{n, selectordinal, one {#.} other {#.}}",
+        "de",
+      ),
+    ).toEqual(["n#one"]);
+  });
+
+  test("checks a plural nested in another argument's branch", () => {
+    expect(
+      findUnusablePluralCategories(
+        "{kind, select, file {{n, plural, two {#} other {#}}} other {}}",
+        "en",
+      ),
+    ).toEqual(["n#two"]);
+  });
+
+  test("ignores exact selectors and an invalid locale code", () => {
+    expect(
+      findUnusablePluralCategories(
+        "{n, plural, =0 {none} =2 {pair} one {#} other {#}}",
+        "en",
+      ),
+    ).toEqual([]);
+    expect(
+      findUnusablePluralCategories("{n, plural, few {#} other {#}}", "!"),
     ).toEqual([]);
   });
 });
@@ -1213,6 +1289,83 @@ describe("bare error messages", () => {
         .map(([key]) => key),
     ).toEqual([]);
   });
+});
+
+test("the plural check reads the en source and untranslated copies as well", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "i18n-lint-plurals-"));
+  const langs = path.join(directory, "langs");
+  try {
+    await mkdir(langs);
+    await writeFile(
+      path.join(directory, "glossary.json"),
+      JSON.stringify({ verbs: [], legalConcepts: [], ptBR: [] }),
+    );
+    const source = {
+      files: "{n, plural, one {# file} other {# files}}",
+      onlyOther: "{n, plural, other {# items}}",
+      dead: "{n, plural, one {# day} few {# days} other {# days}}",
+    };
+    const catalogs = {
+      en: source,
+      // An untranslated copy still shows in Polish.
+      pl: {
+        ...source,
+        dead: "{n, plural, one {#} few {#} many {#} other {#}}",
+      },
+      cs: {
+        files:
+          "{n, plural, one {# soubor} few {# soubory} many {# souboru} other {# souborů}}",
+        onlyOther:
+          "{n, plural, one {# položka} few {# položky} other {# položek}}",
+        dead: "{n, plural, one {# den} few {# dny} other {# dní}}",
+      },
+    };
+    for (const [locale, catalog] of Object.entries(catalogs)) {
+      await writeFile(
+        path.join(langs, `${locale}.json`),
+        JSON.stringify(catalog),
+      );
+    }
+    const subprocess = Bun.spawn(
+      [
+        process.execPath,
+        path.join(import.meta.dir, "i18n-lint.ts"),
+        langs,
+        "--write-baseline",
+      ],
+      { stdout: "pipe", stderr: "pipe" },
+    );
+    const [exitCode, stdout, stderr] = await Promise.all([
+      subprocess.exited,
+      new Response(subprocess.stdout).text(),
+      new Response(subprocess.stderr).text(),
+    ]);
+    expect(exitCode, stdout + stderr).toBe(0);
+    const baseline: unknown = JSON.parse(
+      await readFile(path.join(directory, "i18n-lint-baseline.json"), "utf-8"),
+    );
+    const plural = isPlainRecord(baseline) ? baseline["plural"] : undefined;
+    if (!isPlainRecord(plural)) {
+      throw new Error("The baseline has no plural section");
+    }
+    const flagged = Object.entries(plural)
+      .flatMap(([key, byLocale]) =>
+        isPlainRecord(byLocale)
+          ? Object.keys(byLocale).map((locale) => `${locale} ${key}`)
+          : [],
+      )
+      .toSorted();
+    // en: `onlyOther` lacks `one`, `dead` names a `few` English never
+    // selects; the Polish copies lack few/many; Czech `many` is optional.
+    expect(flagged).toEqual([
+      "en dead",
+      "en onlyOther",
+      "pl files",
+      "pl onlyOther",
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test.each(["nested-last", "literal-last"])(

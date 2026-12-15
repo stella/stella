@@ -3,14 +3,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { ZipArchive } from "@stll/docx-core/zip";
 
+import { apiDownloadFileField, apiStatus, apiUploadDocx } from "../helpers/api";
 import {
-  apiDownloadFileField,
-  apiGet,
-  apiStatus,
-  apiUploadDocx,
-} from "../helpers/api";
+  findFileFieldForProperty,
+  readDocumentXml,
+  readEntity,
+} from "../helpers/docx";
 import { createProfileTestSession } from "../helpers/profile-session";
 import { expect, test } from "../helpers/test";
 import {
@@ -49,32 +48,6 @@ const readEvidenceMessages = async (locale: string) => {
     insertEvidence: catalog.folio.insertEvidence,
   };
 };
-
-type EntityFileField = {
-  id: string;
-  propertyId: string;
-  content: { type: string; fileName?: string };
-};
-
-type EntityWithFields = { fields: EntityFileField[] };
-
-const readEntity = async (
-  request: APIRequestContext,
-  workspaceId: string,
-  entityId: string,
-) =>
-  await apiGet<EntityWithFields>(
-    request,
-    `/entities/${workspaceId}/entity/${entityId}`,
-  );
-
-const findFileFieldForProperty = (
-  entity: EntityWithFields,
-  propertyId: string,
-) =>
-  entity.fields.find(
-    (field) => field.propertyId === propertyId && field.content.type === "file",
-  );
 
 const waitForFileFieldId = async (
   request: APIRequestContext,
@@ -132,15 +105,6 @@ const waitForDocumentContaining = async (
     throw new Error("Saved document was not updated");
   }
   return result.xml;
-};
-
-const readDocumentXml = async (docxBuffer: Buffer) => {
-  const zip = await ZipArchive.read(docxBuffer);
-  const documentXml = await zip.entry("word/document.xml")?.text();
-  if (documentXml === undefined) {
-    throw new Error("Saved DOCX is missing word/document.xml");
-  }
-  return documentXml;
 };
 
 for (const locale of ["cs", "en", "ar"] as const) {

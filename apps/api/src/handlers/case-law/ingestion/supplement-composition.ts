@@ -31,6 +31,8 @@ import type {
   ParagraphBlock,
 } from "@stll/legal-ast/document-ast";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
+// parser-output-unchanged: the shared owner spells the same positional anchor.
+import { positionalBlockAnchor } from "@stll/legal-ast/stable-block-anchors";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256 } from "@stll/sha256/bun";
 
@@ -648,7 +650,11 @@ const paragraphsOf = (
     .filter((text) => text.length > 0)
     .map((text, index) => ({
       id: `${prefix}t${index + 1}`,
-      anchorId: `${prefix}p-${index + 1}`,
+      anchorId: positionalBlockAnchor({
+        kind: "p",
+        ordinal: index + 1,
+        prefix,
+      }),
       type: "paragraph",
       inlines: [{ type: "text", text }],
       plainText: text,

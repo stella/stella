@@ -8,6 +8,8 @@ import {
   type ObjectProperty,
   parseSync,
   type Program,
+  type TemplateElement,
+  type TSType,
   visitorKeys,
 } from "oxc-parser";
 
@@ -171,10 +173,149 @@ export const walk = (
   enter(root);
 };
 
+/** Every oxc type node kind (`TSType`), for readers that skip type syntax. */
+export const TS_TYPE_NODES = {
+  TSAnyKeyword: true,
+  TSBigIntKeyword: true,
+  TSBooleanKeyword: true,
+  TSIntrinsicKeyword: true,
+  TSNeverKeyword: true,
+  TSNullKeyword: true,
+  TSNumberKeyword: true,
+  TSObjectKeyword: true,
+  TSStringKeyword: true,
+  TSSymbolKeyword: true,
+  TSUndefinedKeyword: true,
+  TSUnknownKeyword: true,
+  TSVoidKeyword: true,
+  TSArrayType: true,
+  TSConditionalType: true,
+  TSConstructorType: true,
+  TSFunctionType: true,
+  TSImportType: true,
+  TSIndexedAccessType: true,
+  TSInferType: true,
+  TSIntersectionType: true,
+  TSLiteralType: true,
+  TSMappedType: true,
+  TSNamedTupleMember: true,
+  TSTemplateLiteralType: true,
+  TSThisType: true,
+  TSTupleType: true,
+  TSTypeLiteral: true,
+  TSTypeOperator: true,
+  TSTypePredicate: true,
+  TSTypeQuery: true,
+  TSTypeReference: true,
+  TSUnionType: true,
+  TSParenthesizedType: true,
+  TSJSDocNullableType: true,
+  TSJSDocNonNullableType: true,
+  TSJSDocUnknownType: true,
+} as const satisfies Record<TSType["type"], true>;
+
+const TYPE_SYNTAX = {
+  ...TS_TYPE_NODES,
+  TSOptionalType: true,
+  TSRestType: true,
+  TSTypeAnnotation: true,
+  TSTypeParameterInstantiation: true,
+  TSTypeAliasDeclaration: true,
+  TSClassImplements: true,
+  TSInterfaceHeritage: true,
+} as const satisfies Record<
+  | TSType["type"]
+  | "TSOptionalType"
+  | "TSRestType"
+  | "TSTypeAnnotation"
+  | "TSTypeParameterInstantiation"
+  | "TSTypeAliasDeclaration"
+  | "TSClassImplements"
+  | "TSInterfaceHeritage",
+  true
+>;
+
+/**
+ * Syntax that only names types, as TypeScript's `isTypeNode` and type
+ * aliases cover it: annotations, type arguments, aliases and heritage
+ * clauses (a class's `extends` expression included). Type parameter names,
+ * interface members and enum members are not type syntax.
+ */
+export const isTypeSyntax = (node: Node, parent: Node | undefined): boolean =>
+  Object.hasOwn(TYPE_SYNTAX, node.type) ||
+  ((parent?.type === "ClassDeclaration" ||
+    parent?.type === "ClassExpression") &&
+    parent.superClass === node);
+
+const FUNCTION_LIKE: ReadonlySet<Node["type"]> = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "TSDeclareFunction",
+  "TSEmptyBodyFunctionExpression",
+  "MethodDefinition",
+  "TSAbstractMethodDefinition",
+  "TSCallSignatureDeclaration",
+  "TSConstructSignatureDeclaration",
+  "TSIndexSignature",
+  "TSMethodSignature",
+  "TSFunctionType",
+  "TSConstructorType",
+]);
+
+/**
+ * TypeScript's `isFunctionLike` over oxc nodes: functions, methods,
+ * accessors, constructors and signatures. A class or object method counts
+ * itself, as TypeScript's method node does, so a computed key belongs to
+ * it; its function value counts too, so a body stops at either.
+ */
+export const isFunctionLike = (node: Node): boolean =>
+  FUNCTION_LIKE.has(node.type) ||
+  (node.type === "Property" && (node.method || node.kind !== "init"));
+
+/**
+ * A template part's text: the cooked value, or the raw text where a tagged
+ * template holds an invalid escape and oxc cooks none of it. TypeScript
+ * cooked the valid escapes around the invalid one; raw is what such a
+ * template (in practice `String.raw`) means.
+ */
+export const templateElementText = ({ value }: TemplateElement): string =>
+  value.cooked ?? value.raw;
+
+/**
+ * Every node's parent below `root`, built in one walk. oxc nodes carry no
+ * parent links; a reader that climbs from many nodes builds this once.
+ */
+export const parentMap = (root: Node): ReadonlyMap<Node, Node> => {
+  const parents = new Map<Node, Node>();
+  walk(root, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (parent !== undefined) {
+      parents.set(node, parent);
+    }
+  });
+  return parents;
+};
+
+/** The ancestors of `node` in `parents`, nearest first, ending at the root. */
+export const ancestorsOf = function* (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): Generator<Node> {
+  for (
+    let ancestor = parents.get(node);
+    ancestor !== undefined;
+    ancestor = parents.get(ancestor)
+  ) {
+    yield ancestor;
+  }
+};
+
 /** ECMAScript line terminators: LF, CR, CRLF as one, LS and PS. */
 const LINE_TERMINATOR = /\r\n?|[\n\u2028\u2029]/gu;
 
-const lineStarts = (text: string): number[] => [
+/** The offset each line of `text` starts at, as `locate` numbers lines. */
+export const lineStarts = (text: string): number[] => [
   0,
   ...Array.from(
     text.matchAll(LINE_TERMINATOR),

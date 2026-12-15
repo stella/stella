@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -13,10 +13,15 @@ import {
   entityVersions,
   fields,
   legalLists,
+  organizationSettings,
   properties,
   workspaces,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  createAggregateSavepointDatabase,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import {
   DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
   DOCUMENT_OCR_PROCESSOR_VERSION,
@@ -24,6 +29,7 @@ import {
 } from "@/api/lib/document-processing-contract";
 import {
   createDocumentProcessingReconciliationPhases,
+  lockOcrPreference,
   processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
 import {
@@ -177,6 +183,95 @@ if (!databaseUrl || !runPostgresTests) {
     });
   });
 } else {
+  test.each(["native-extraction", "ocr"] as const)(
+    "%s claim and retry use the assigned run and lifecycle columns",
+    async (kind) => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const fixture = await seedFixture(db);
+        const { organizationId } = fixture;
+        try {
+          const runId = await fixture.insertRun({
+            kind,
+            processorVersion:
+              kind === "ocr"
+                ? DOCUMENT_OCR_PROCESSOR_VERSION
+                : DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION,
+          });
+          if (kind === "ocr") {
+            await db.insert(organizationSettings).values({
+              organizationId,
+              documentProcessingMode: "searchable-text",
+            });
+          }
+          const role = sql.identifier(
+            `claim_${Bun.randomUUIDv7().replaceAll("-", "")}`,
+          );
+          const database = asTestRaw<typeof rootDb>(db);
+          // Keep the role, assignment and claim local to this transaction.
+          const outcome = await rejectionOf(
+            withAggregateTransaction(database, async (tx) => {
+              await tx.execute(sql`CREATE ROLE ${role} NOLOGIN`);
+              await tx.execute(
+                sql`GRANT ${role} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`,
+              );
+              await tx.execute(sql`GRANT USAGE ON SCHEMA public TO ${role}`);
+              await tx.execute(sql`GRANT SELECT, UPDATE (
+                status, attempt_count, claimed_at, claimed_by, finished_at,
+                next_attempt_at, next_delivery_at, progress_completed,
+                progress_total, started_at, updated_at, error_at, error_code,
+                error_message
+              ) ON public.document_processing_runs TO ${role}`);
+              await tx.execute(
+                sql`CREATE POLICY ${role} ON public.document_processing_runs
+                  TO ${role} USING (id = ${runId}::uuid)`.inlineParams(),
+              );
+              if (kind === "ocr") {
+                await tx.execute(sql`GRANT EXECUTE ON FUNCTION
+                  public.stella_lock_ocr_preference(uuid,text) TO ${role}`);
+              }
+              await tx.execute(sql`SET LOCAL ROLE ${role}`);
+              if (kind === "ocr") {
+                expect(await lockOcrPreference(tx, runId, organizationId)).toBe(
+                  true,
+                );
+              }
+              const claimToken = Bun.randomUUIDv7();
+              const now = new Date("2026-12-15T10:00:00Z");
+              const claim = await claimDocumentProcessingAttempt({
+                database: tx,
+                runId,
+                claimToken,
+                now,
+                kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
+              });
+              expect(claim).toMatchObject({
+                status: "running",
+                attemptCount: 1,
+              });
+              const failure = await failDocumentProcessingAttempt({
+                database: createAggregateSavepointDatabase(tx),
+                runId,
+                claimToken,
+                errorCode: "processing_failed",
+                errorMessage: "Retry fixture",
+                now,
+              });
+              expect(failure).toEqual({
+                attemptCount: 1,
+                retryScheduled: true,
+              });
+              tx.rollback();
+            }),
+          );
+          expect(outcome).toBeInstanceOf(TransactionRollbackError);
+        } finally {
+          await deleteOrganizationsForTest(db, [organizationId]);
+        }
+      });
+    },
+  );
+
   test("reconciliation terminalizes exhausted queued manual runs without consuming a fresh budget", async () => {
     await withGatedTestClients(databaseUrl, async ({ openClient }) => {
       const { db } = openClient();

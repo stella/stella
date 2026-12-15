@@ -3,7 +3,8 @@ import { EventType } from "@tanstack/ai";
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { STREAM_CHUNK_COMMIT_BUDGET } from "../../../src/features/chat/stream-chunk-commit-budget";
+import { MOCK_AI_STREAM_KIND_MARKERS } from "@stll/api-contract/chat-mock-prompts";
+
 import { apiDelete, apiGet } from "../../helpers/api";
 import type { DriveScriptContext } from "../drive-context";
 import { legalClause } from "./legal-fixtures";
@@ -47,7 +48,7 @@ const runChatCensus = async ({ page, measureAction }: DriveScriptContext) => {
       const input = page.locator('[role="textbox"][contenteditable="true"]');
       if (exchanges === 1 || exchanges === 10) {
         await input.pressSequentially(
-          `Vysvětlete rizika ujednání „${legalClause(exchanges).heading}“. ${STREAM_CHUNK_COMMIT_BUDGET.text.mockAiMarker}`,
+          `Vysvětlete rizika ujednání „${legalClause(exchanges).heading}“. ${MOCK_AI_STREAM_KIND_MARKERS.text}`,
         );
         await measureAction(
           `chat ${String(exchanges)} exchanges: whole text stream`,

@@ -10,6 +10,10 @@ import {
   CHAT_LOCAL_RUN_REQUESTS_METADATA_KEY,
   type ChatLocalRunRequest,
 } from "@stll/api-contract/chat-local-run-request";
+import {
+  CHAT_CLOUD_RUN_TARGET,
+  type ChatLocalRunTarget,
+} from "@stll/api-contract/chat-run-target";
 import { REQUEST_SECRET_TOOL_NAME } from "@stll/api-contract/chat-secret";
 import type { UserInputChatToolName } from "@stll/api-contract/chat-tool-activity";
 import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
@@ -17,7 +21,10 @@ import type { chatResumeSnapshotSchema } from "@stll/chat/resume-contract";
 import { openMemberWaitKeys } from "@/components/chat/chat-ui-tools";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
-import { createChatRuntime } from "@/features/chat/chat-runtime";
+import {
+  createChatRuntime,
+  queuedChatSendOf,
+} from "@/features/chat/chat-runtime";
 import {
   __resetChatRequestStateForTests,
   acquireChatRuntime,
@@ -358,6 +365,118 @@ describe("the runtime a surface shows now", () => {
       key: threadRef,
       queryClient,
     });
+
+  const localTarget = {
+    kind: "local",
+    harness: "codex",
+    model: "gpt-6.3-astra",
+    approvals: "ask",
+    reasoningEffort: null,
+  } as const satisfies ChatLocalRunTarget;
+  const cloudComposer = {
+    ...context,
+    getRunTarget: () => CHAT_CLOUD_RUN_TARGET,
+  };
+  const localComposer = { ...context, getRunTarget: () => localTarget };
+
+  test.each([
+    ["cloud to local", cloudComposer, localComposer],
+    ["implicit to local", context, localComposer],
+    ["local to implicit", localComposer, context],
+  ] as const)(
+    "a reused runtime follows the submitting composer after moving from %s",
+    async (_name, from, to) => {
+      const queryClient = new QueryClient();
+      const data = buildThreadData();
+      const entered = Promise.withResolvers<undefined>();
+      const firstResponse = Promise.withResolvers<Response>();
+      const posted: unknown[] = [];
+      globalThis.fetch = Object.assign(
+        async (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input, init);
+          if (request.method === "POST") {
+            posted.push(await request.json());
+            if (posted.length === 1) {
+              entered.resolve(undefined);
+              return await firstResponse.promise;
+            }
+          }
+          return Response.json(
+            { message: "Turn stopped at the test boundary" },
+            { status: 400 },
+          );
+        },
+        { preconnect: previousFetch.preconnect },
+      );
+      const original = acquireFor(queryClient, data, from);
+      const first = await original.startRouteHandoffMessage({
+        content: "Summarize the facts.",
+        id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d2"),
+      });
+      await entered.promise;
+      try {
+        const busy = acquireFor(queryClient, data, to);
+        expect(busy).toBe(original);
+        if ("getRunTarget" in to) {
+          const target = to.getRunTarget();
+          expect(
+            queuedChatSendOf(
+              busy,
+              {
+                content: "When this turn ends, explain the operative part.",
+                id: toSafeId<"chatMessage">(
+                  "22222222-2222-4222-8222-2222222222d4",
+                ),
+              },
+              { body: { runTarget: target } },
+            ),
+          ).toMatchObject({ runTarget: target });
+        }
+      } finally {
+        const events = [
+          { type: "RUN_STARTED", threadId, runId: RUN_ID },
+          {
+            type: "RUN_FINISHED",
+            threadId,
+            runId: RUN_ID,
+            finishReason: "stop",
+          },
+        ];
+        firstResponse.resolve(
+          new Response(
+            events
+              .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+              .join(""),
+            {
+              headers: { "Content-Type": "text/event-stream" },
+            },
+          ),
+        );
+      }
+      await first.stream;
+      const reattached = acquireFor(queryClient, data, to);
+      expect(reattached).toBe(original);
+      const second = await reattached.startRouteHandoffMessage({
+        content: "Explain the operative part.",
+        id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d3"),
+      });
+      await second.stream;
+      expect(posted).toHaveLength(2);
+      for (const [body, surface] of [
+        [posted.at(0), from],
+        [posted.at(1), to],
+      ] as const) {
+        if ("getRunTarget" in surface) {
+          expect(body).toMatchObject({
+            forwardedProps: { runTarget: surface.getRunTarget() },
+          });
+        } else {
+          expect(body).not.toHaveProperty("forwardedProps.runTarget");
+        }
+      }
+      queryClient.clear();
+    },
+  );
 
   test("is the runtime a newer thread read rebuilt it into, on its surface only", () => {
     const queryClient = new QueryClient();

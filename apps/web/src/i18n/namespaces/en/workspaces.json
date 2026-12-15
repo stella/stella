@@ -762,6 +762,8 @@
         "signReason": "Signing uses the certificate on your computer, so it runs in stella desktop.",
         "update": "Update stella desktop"
       },
+      "docxInspection": "Before sharing, review this copy. Hidden formatting: {hidden}. Comments: {comments}. Metadata fields: {metadata}.",
+      "docxInspectionUnavailable": "This copy could not be inspected. Check it before sharing.",
       "downloadAs": "Download as…",
       "downloadAsZip": "Download as ZIP",
       "downloadExtractedText": "Extracted text (.txt)",

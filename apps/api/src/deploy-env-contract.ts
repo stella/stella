@@ -56,6 +56,10 @@ export const DEPLOY_WORKER_HOSTS = {
 >;
 
 const ALL_TASKS = Object.values(DEPLOY_TASK);
+const API_AND_REPLAY_TASKS: readonly DeployTask[] = [
+  DEPLOY_TASK.api,
+  DEPLOY_TASK.caseLawReplay,
+];
 
 type DeployEnvEntry = {
   readonly name: string;
@@ -80,7 +84,7 @@ export const DEPLOY_ENV_CONTRACT: readonly DeployEnvEntry[] = [
   },
   {
     name: "OPENROUTER_FAST_TIER_API_KEY",
-    tasks: ALL_TASKS,
+    tasks: API_AND_REPLAY_TASKS,
     kind: "secrets",
     reason:
       "Boot refuses FEATURE_FREE_TIER with a managed OpenRouter credential without a fast-tier one.",
@@ -113,7 +117,7 @@ export const DEPLOY_ENV_CONTRACT: readonly DeployEnvEntry[] = [
   },
   {
     name: "BETTER_AUTH_SECRET",
-    tasks: ALL_TASKS,
+    tasks: API_AND_REPLAY_TASKS,
     kind: "either",
     reason: "Session signing configuration is required at boot.",
   },
@@ -137,13 +141,13 @@ export const DEPLOY_ENV_CONTRACT: readonly DeployEnvEntry[] = [
   },
   {
     name: "GOTENBERG_USERNAME",
-    tasks: ALL_TASKS,
+    tasks: API_AND_REPLAY_TASKS,
     kind: "either",
     reason: "Document conversion authentication is required at boot.",
   },
   {
     name: "GOTENBERG_PASSWORD",
-    tasks: ALL_TASKS,
+    tasks: API_AND_REPLAY_TASKS,
     kind: "either",
     reason: "Document conversion authentication is required at boot.",
   },
