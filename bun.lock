@@ -2363,7 +2363,7 @@
     "@tanstack/eslint-plugin-query": "5.108.7",
     "@tanstack/eslint-plugin-router": "1.163.0",
     "@types/d3-scale": "4.0.9",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "@vitejs/plugin-react": "^6.3.1",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",
@@ -4394,7 +4394,7 @@
 
     "@types/nlcst": ["@types/nlcst@2.0.3", "", { "dependencies": { "@types/unist": "*" } }, "sha512-vSYNSDe6Ix3q+6Z7ri9lyWqgGhJTmzRjZRqyq15N0Z/1/UnVsno9G/N40NBijoYx2seFDIl0+B2mgAb9mezUCA=="],
 
-    "@types/node": ["@types/node@26.6.11", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ=="],
+    "@types/node": ["@types/node@26.6.12", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg=="],
 
     "@types/office-js": ["@types/office-js@1.0.618", "", {}, "sha512-XiXFGvwz6tpz5A3dAZZQu8EZtNZHCqJLKrk3Cj5oRuxoBN2pP6pI+HYVpKyo+tQ3N3bYtRsHf5zBV4nAV5iiZA=="],
 
