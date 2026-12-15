@@ -1,20 +1,25 @@
-import { createModel, extendAdapter } from "@tanstack/ai";
+import { createModel, extendAdapter, REASONING_LEVELS } from "@tanstack/ai";
+import type { AnyTextAdapter, ReasoningLevel } from "@tanstack/ai";
 import {
   ANTHROPIC_COMBINED_TOOLS_AND_SCHEMA_MODELS,
   ANTHROPIC_MODELS,
   createAnthropicChat,
 } from "@tanstack/ai-anthropic";
+import { createGeminiChat, GEMINI_MODELS } from "@tanstack/ai-gemini";
 import { createOpenaiChat, OPENAI_CHAT_MODELS } from "@tanstack/ai-openai";
 import { createOpenRouterText } from "@tanstack/ai-openrouter";
 import {
   OPENROUTER_CHAT_MODELS,
   OPENROUTER_JSON_OBJECT_ONLY_MODELS,
+  OPENROUTER_MODEL_REASONING,
 } from "@tanstack/ai-openrouter/model-meta";
+import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import {
+  ADAPTER_REASONING_PROVIDERS,
   BYOK_MODEL_OPTIONS,
   getCombinedToolsAndSchema,
   getModelReasoningEfforts,
@@ -22,12 +27,20 @@ import {
   getOpenRouterJsonObjectOnly,
   shouldEmitTemperature,
 } from "@stll/ai-catalog";
+import type {
+  AdapterReasoningProvider,
+  ReasoningEffort,
+} from "@stll/ai-catalog";
 
 import { createStellaOpenRouterText } from "@/api/lib/stella-openrouter-text-adapter";
 import {
   createStellaAnthropicChat,
+  createStellaGeminiChat,
   createStellaOpenAIChat,
+  tanStackModelOptionsForTask,
 } from "@/api/lib/tanstack-ai-models";
+import { isRecord } from "@/api/lib/type-guards";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 /**
  * The adapters read a few per-model facts from their own tables. stella
@@ -39,11 +52,13 @@ import {
  *   reasoning include and sampling go out explicitly in `modelOptions`.
  * - OpenRouter and Anthropic: `supportsCombinedToolsAndSchema`. Reasoning
  *   goes out explicitly in `modelOptions`; image input defaults to allowed.
- * - Gemini: nothing; its tables only serve `chat({ reasoning })`, which stella
- *   does not use (thinking goes out as `modelOptions.thinkingConfig`).
+ * - OpenAI, OpenRouter and Gemini: the levels `chat({ reasoning })` resolves
+ *   (`getAdapterReasoning`), from each model's reviewed efforts.
  */
 
 const KEY = "adapter-metadata-test-key";
+
+const testFetchState = createTestFetch();
 
 const listed = (list: readonly string[], modelId: string) =>
   list.includes(modelId);
@@ -259,6 +274,169 @@ describe("OpenRouter tools and schema in one request", () => {
     );
     expect(disagreements).toEqual([]);
   });
+});
+
+describe("chat({ reasoning }) levels", () => {
+  const bodies: unknown[] = [];
+  testFetchState.set(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+        const request =
+          input instanceof Request
+            ? input
+            : new Request(input.toString(), init);
+        bodies.push(await request.clone().json());
+        return Response.json(
+          {
+            error: { message: "stop", type: "invalid_request_error" },
+            message: "stop",
+          },
+          { status: 400 },
+        );
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+
+  /** The reasoning one turn at `level` puts on the wire (with OpenAI's
+   *  encrypted reasoning include). */
+  const sent = async (
+    provider: AdapterReasoningProvider,
+    adapter: AnyTextAdapter,
+    level: ReasoningLevel,
+  ): Promise<unknown> => {
+    bodies.length = 0;
+    for await (const _chunk of adapter.chatStream({
+      threadId: "adapter-metadata-thread",
+      logger: resolveDebugOption(false),
+      model: adapter.model,
+      messages: [{ role: "user", content: "Answer" }],
+      reasoning: { level, summary: false },
+    })) {
+      // The fixture refuses the request once the adapter has sent it.
+    }
+    expect(bodies).toHaveLength(1);
+    const [body] = bodies;
+    if (!isRecord(body)) {
+      throw new TypeError("Expected a provider request");
+    }
+    if (provider === "openai") {
+      return { reasoning: body["reasoning"], include: body["include"] };
+    }
+    if (provider === "openrouter") {
+      return body["reasoning"];
+    }
+    const config = body["generationConfig"];
+    return isRecord(config) ? config["thinkingConfig"] : undefined;
+  };
+
+  const levelOf = (effort: ReasoningEffort): ReasoningLevel =>
+    effort === "none" ? "off" : effort;
+
+  /**
+   * What the catalog's efforts give `level`, clamped the adapters' way (the
+   * level itself, else the nearest supported above, else below), sent as
+   * stella's own requests send that effort through `modelOptions`.
+   */
+  const fromCatalog = (
+    provider: AdapterReasoningProvider,
+    modelId: string,
+    level: ReasoningLevel,
+  ): unknown => {
+    const efforts = getModelReasoningEfforts(modelId) ?? [];
+    const supported = REASONING_LEVELS.filter((candidate) =>
+      efforts.some((effort) => levelOf(effort) === candidate),
+    );
+    const index = REASONING_LEVELS.indexOf(level);
+    const clamped = supported.includes(level)
+      ? level
+      : (REASONING_LEVELS.slice(index + 1).find((candidate) =>
+          supported.includes(candidate),
+        ) ??
+        REASONING_LEVELS.slice(0, index).findLast((candidate) =>
+          supported.includes(candidate),
+        ));
+    const effort = efforts.find((candidate) => levelOf(candidate) === clamped);
+    if (effort === undefined) {
+      return undefined;
+    }
+    const input = {
+      modelId,
+      task: "chat",
+      organizationId: null,
+      reasoningEffort: effort,
+    } as const;
+    if (provider === "google") {
+      return tanStackModelOptionsForTask({ ...input, provider }).thinkingConfig;
+    }
+    if (provider === "openrouter") {
+      return tanStackModelOptionsForTask({ ...input, provider }).reasoning;
+    }
+    const options = tanStackModelOptionsForTask({ ...input, provider });
+    return { reasoning: options.reasoning, include: options.include };
+  };
+
+  type Route = {
+    modelId: string;
+    stella: () => AnyTextAdapter;
+    /** The adapter's own answer, for a model its table lists. */
+    upstream: (() => AnyTextAdapter) | undefined;
+  };
+
+  const ROUTES: Record<AdapterReasoningProvider, readonly Route[]> = {
+    openai: BYOK_MODEL_OPTIONS.openai.map((modelId) => ({
+      modelId,
+      stella: () => createStellaOpenAIChat(modelId, KEY),
+      upstream: listed(OPENAI_CHAT_MODELS, modelId)
+        ? () =>
+            extendAdapter(createOpenaiChat, [
+              createModel(modelId, ["text"] as const),
+            ])(modelId, KEY)
+        : undefined,
+    })),
+    openrouter: BYOK_MODEL_OPTIONS.openrouter.map((modelId) => ({
+      modelId,
+      stella: () => createStellaOpenRouterText(modelId, KEY),
+      upstream: Object.hasOwn(OPENROUTER_MODEL_REASONING, modelId)
+        ? () =>
+            extendAdapter(createOpenRouterText, [
+              createModel(modelId, ["text"] as const),
+            ])(modelId, KEY)
+        : undefined,
+    })),
+    google: BYOK_MODEL_OPTIONS.google.map((modelId) => ({
+      modelId,
+      stella: () => createStellaGeminiChat(modelId, KEY),
+      upstream: listed(GEMINI_MODELS, modelId)
+        ? () =>
+            extendAdapter(createGeminiChat, [
+              createModel(modelId, ["text"] as const),
+            ])(modelId, KEY)
+        : undefined,
+    })),
+  };
+
+  // An offered model's levels come from the catalog. Where the adapter
+  // lists the model too, its own table must agree; a model it does not
+  // list sends what the catalog's efforts send through `modelOptions`.
+  for (const provider of ADAPTER_REASONING_PROVIDERS) {
+    test(`${provider}: every offered model sends the reasoning its levels ask for`, async () => {
+      const mismatches: unknown[] = [];
+      for (const { modelId, stella, upstream } of ROUTES[provider]) {
+        for (const level of REASONING_LEVELS) {
+          const actual = await sent(provider, stella(), level);
+          const expected =
+            upstream === undefined
+              ? fromCatalog(provider, modelId, level)
+              : await sent(provider, upstream(), level);
+          if (!Bun.deepEquals(actual, expected)) {
+            mismatches.push({ modelId, level, actual, expected });
+          }
+        }
+      }
+      expect(mismatches).toEqual([]);
+    });
+  }
 });
 
 // Model data lives in the catalog above. A model row patched into an

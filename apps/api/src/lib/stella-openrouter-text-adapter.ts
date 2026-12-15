@@ -1,6 +1,10 @@
 import { HTTPClient } from "@openrouter/sdk";
 import { createModel, EventType, extendAdapter } from "@tanstack/ai";
-import type { AdapterYieldChunk, ContentPart } from "@tanstack/ai";
+import type {
+  AdapterYieldChunk,
+  ContentPart,
+  ReasoningLevel,
+} from "@tanstack/ai";
 import {
   OPENROUTER_COMBINED_TOOLS_AND_SCHEMA_MODELS,
   OpenRouterTextAdapter,
@@ -9,14 +13,24 @@ import type {
   createOpenRouterText,
   OpenRouterConfig,
 } from "@tanstack/ai-openrouter";
-import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
+import {
+  resolveDebugOption,
+  resolveReasoning,
+} from "@tanstack/ai/adapter-internals";
 import { Result } from "better-result";
 
 import { withOptionalsNullable } from "@stll/agent-input";
 import {
   BYOK_MODEL_OPTIONS,
+  getAdapterReasoning,
   getCombinedToolsAndSchema,
   getOpenRouterJsonObjectOnly,
+  resolveReasoningEffort,
+} from "@stll/ai-catalog";
+import type {
+  AdapterReasoning,
+  ReasoningEffort,
+  ResolvedReasoningEffort,
 } from "@stll/ai-catalog";
 import { Temporal } from "@stll/time";
 
@@ -116,6 +130,49 @@ const asksForJsonObject = (options: unknown): boolean => {
   );
 };
 
+/** The effort a level sends: `off` is always `none` on OpenRouter. */
+const openRouterEffort = (
+  level: ReasoningLevel,
+  reasoning: AdapterReasoning,
+): ReasoningEffort | undefined =>
+  level === "off" ? "none" : reasoning.levels[level];
+
+/**
+ * `options` with `chat({ reasoning })` answered from the catalog's levels
+ * for an offered model, as the `reasoning.effort` the adapter would send
+ * from its own table (`off` is always `none` on OpenRouter). Any other id
+ * keeps the adapter's table.
+ */
+const withCatalogReasoning = (
+  options: OpenRouterTextOptions,
+): OpenRouterTextOptions => {
+  const { reasoning: request, ...rest } = options;
+  const reasoning = getAdapterReasoning({
+    provider: "openrouter",
+    modelId: options.model,
+  });
+  if (request === undefined || reasoning === undefined) {
+    return options;
+  }
+  const resolved =
+    reasoning === false ? undefined : resolveReasoning(request, reasoning);
+  const requested =
+    resolved === undefined || reasoning === false
+      ? undefined
+      : openRouterEffort(resolved.level, reasoning);
+  const effort =
+    requested === undefined
+      ? null
+      : resolveReasoningEffort({ modelId: options.model, requested });
+  if (effort === null) {
+    return rest;
+  }
+  const modelOptions: OpenRouterTextOptions["modelOptions"] & {
+    reasoning: { effort: ResolvedReasoningEffort };
+  } = { ...rest.modelOptions, reasoning: { effort } };
+  return { ...rest, modelOptions };
+};
+
 const DATA_URL_PREFIX = "data:";
 
 const documentFilename = (part: ContentPart): string | undefined => {
@@ -203,9 +260,10 @@ export class StellaOpenRouterTextAdapter extends OpenRouterTextAdapter<OpenRoute
   // or invented text into an optional one. On the wire an optional field
   // also admits null, so the model can say "not set"; the stream contract
   // reads each call against the declared schema, which drops that null.
+  // `chat({ reasoning })` takes an offered model's levels from the catalog.
   protected override mapOptionsToRequest(options: OpenRouterTextOptions) {
     return super.mapOptionsToRequest({
-      ...options,
+      ...withCatalogReasoning(options),
       tools: options.tools?.map((tool) =>
         tool.inputSchema === undefined
           ? tool

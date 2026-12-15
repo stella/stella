@@ -1508,6 +1508,76 @@ export const resolveReasoningEffort = ({
   return asResolvedReasoningEffort(nearest);
 };
 
+/** The `chat({ reasoning })` level (`ReasoningLevel` in `@tanstack/ai`)
+ *  under which a TanStack AI adapter sends each effort. */
+const ADAPTER_REASONING_LEVEL_BY_EFFORT = {
+  none: "off",
+  minimal: "minimal",
+  low: "low",
+  medium: "medium",
+  high: "high",
+  xhigh: "xhigh",
+  max: "max",
+} as const satisfies Record<ReasoningEffort, string>;
+
+export type AdapterReasoningLevel =
+  (typeof ADAPTER_REASONING_LEVEL_BY_EFFORT)[ReasoningEffort];
+
+/**
+ * A model's reasoning data in the shape a TanStack AI text adapter reads
+ * from its model table (`ModelReasoning` in `@tanstack/ai`): the effort
+ * each supported level sends. Efforts take no token budget.
+ */
+export type AdapterReasoning = {
+  readonly levels: Readonly<
+    Partial<Record<AdapterReasoningLevel, ReasoningEffort>>
+  >;
+  readonly budget: false;
+};
+
+/** The providers whose adapters map `chat({ reasoning })` onto an effort. */
+export const ADAPTER_REASONING_PROVIDERS = [
+  "openai",
+  "openrouter",
+  "google",
+] as const satisfies readonly BYOKProvider[];
+
+export type AdapterReasoningProvider =
+  (typeof ADAPTER_REASONING_PROVIDERS)[number];
+
+/**
+ * The reasoning data the `provider` adapter needs for a model the catalog
+ * offers there, built from the model's reviewed efforts, so an offered model
+ * the adapter does not list still sends the reasoning `chat()` asks for;
+ * `false` for an offered model without reasoning control. `undefined` for any
+ * other id, which keeps the adapter's own table.
+ */
+export const getAdapterReasoning = ({
+  provider,
+  modelId,
+}: {
+  provider: AdapterReasoningProvider;
+  modelId: string;
+}): AdapterReasoning | false | undefined => {
+  const offered: readonly string[] = BYOK_MODEL_OPTIONS[provider];
+  if (!offered.includes(modelId)) {
+    return undefined;
+  }
+  const efforts = getModelReasoningEfforts(modelId);
+  if (efforts === null || efforts.length === 0) {
+    return false;
+  }
+  return {
+    levels: Object.fromEntries(
+      efforts.map((effort) => [
+        ADAPTER_REASONING_LEVEL_BY_EFFORT[effort],
+        effort,
+      ]),
+    ),
+    budget: false,
+  };
+};
+
 export { MODEL_RATES };
 
 const MODEL_RATES_BY_ID: Readonly<Record<string, ModelRate>> =

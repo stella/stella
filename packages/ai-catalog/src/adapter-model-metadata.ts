@@ -5,7 +5,9 @@ import type { BYOKModelIdByProvider } from "./index";
  * model tables and that stella supplies through the adapters' documented
  * hooks instead (`midConversationChannels`, `supportsCombinedToolsAndSchema`).
  * Reasoning effort, encrypted reasoning, thinking and sampling already reach
- * every request explicitly through `modelOptions`, built from this catalog.
+ * every request explicitly through `modelOptions`, built from this catalog;
+ * the levels `chat({ reasoning })` resolves come from the reviewed efforts
+ * (`getAdapterReasoning` in `./index`).
  *
  * Each map is total over the provider's offered models, so offering a model
  * forces a decision here rather than a row patched into an adapter.

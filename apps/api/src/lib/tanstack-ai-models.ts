@@ -12,6 +12,9 @@ import type {
   ContentPart,
   MidConversationChannels,
   ModelMessage,
+  ModelReasoning,
+  ReasoningRequest,
+  TextOptions,
 } from "@tanstack/ai";
 import { AnthropicTextAdapter } from "@tanstack/ai-anthropic";
 import type {
@@ -24,8 +27,12 @@ import type {
   BedrockConverseProviderOptions,
   ResolvedBedrockAuth,
 } from "@tanstack/ai-bedrock";
-import { createGeminiChat } from "@tanstack/ai-gemini";
-import type { GeminiTextProviderOptions } from "@tanstack/ai-gemini";
+import { GeminiTextAdapter } from "@tanstack/ai-gemini";
+import type {
+  createGeminiChat,
+  GeminiTextConfig,
+  GeminiTextProviderOptions,
+} from "@tanstack/ai-gemini";
 import { createMistralText } from "@tanstack/ai-mistral";
 import type { MistralTextProviderOptions } from "@tanstack/ai-mistral";
 import { createAzureOpenaiText, OpenAITextAdapter } from "@tanstack/ai-openai";
@@ -35,6 +42,7 @@ import type {
   OpenAITextProviderOptions,
 } from "@tanstack/ai-openai";
 import type { OpenRouterTextModelOptions } from "@tanstack/ai-openrouter";
+import { resolveReasoning } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
@@ -42,6 +50,7 @@ import {
   AI_PROVIDERS,
   BYOK_MODEL_OPTIONS,
   DEFAULT_CONTEXT_WINDOW_TOKENS,
+  getAdapterReasoning,
   getCombinedToolsAndSchema,
   getContextWindowTokens,
   getModelImageInputCapability,
@@ -63,6 +72,7 @@ import {
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type {
+  AdapterReasoning,
   AIProvider,
   AIProviderWithoutRuntime,
   BYOKProvider,
@@ -948,11 +958,126 @@ const requireCredential = (
   throw missingProviderCredentialError(provider, envVar);
 };
 
+type GeminiChatModel = Parameters<typeof createGeminiChat>[0];
+
+type StellaGeminiTextConfig = GeminiTextConfig<GeminiChatModel>;
+
+/**
+ * The `thinkingConfig` that `chat({ reasoning })` asks of a model with the
+ * catalog's levels: the request clamped to them the adapter's way, then the
+ * thinking level stella's own requests send for that effort.
+ */
+const geminiThinkingForReasoning = (
+  modelId: string,
+  request: ReasoningRequest,
+  reasoning: AdapterReasoning | false,
+): StellaGeminiThinkingConfig | undefined => {
+  if (reasoning === false) {
+    return undefined;
+  }
+  const resolved = resolveReasoning(request, reasoning);
+  const requested =
+    resolved === undefined ? undefined : reasoning.levels[resolved.level];
+  const effort =
+    requested === undefined
+      ? null
+      : resolveReasoningEffort({ modelId, requested });
+  if (resolved === undefined || effort === null) {
+    return undefined;
+  }
+  return {
+    includeThoughts: resolved.summary,
+    thinkingLevel: googleThinkingLevelForEffort(effort),
+  };
+};
+
+/**
+ * `options` with `chat({ reasoning })` answered from the catalog's levels
+ * for an offered model, as a `thinkingConfig` in place of the one the
+ * adapter would build from its own table. Any other id keeps that table.
+ */
+const withCatalogThinking = (
+  options: TextOptions<GeminiTextProviderOptions>,
+): TextOptions<GeminiTextProviderOptions> => {
+  const { reasoning: request, ...rest } = options;
+  const reasoning = getAdapterReasoning({
+    provider: "google",
+    modelId: options.model,
+  });
+  if (request === undefined || reasoning === undefined) {
+    return options;
+  }
+  const thinkingConfig = geminiThinkingForReasoning(
+    options.model,
+    request,
+    reasoning,
+  );
+  if (thinkingConfig === undefined) {
+    return rest;
+  }
+  const modelOptions: StellaGeminiTextProviderOptions = {
+    ...rest.modelOptions,
+    thinkingConfig,
+  };
+  return { ...rest, modelOptions };
+};
+
+type GeminiStructuredOutputOptions = Parameters<
+  GeminiTextAdapter<GeminiChatModel>["structuredOutput"]
+>[0];
+
+/**
+ * The Gemini adapter with the `chat({ reasoning })` levels of every offered
+ * model taken from the catalog. The adapter reads its own table inside a
+ * private method, so the levels arrive as the `thinkingConfig` that table
+ * would have produced.
+ */
+class StellaGeminiTextAdapter extends GeminiTextAdapter<GeminiChatModel> {
+  override chatStream(
+    options: TextOptions<GeminiTextProviderOptions>,
+  ): AsyncIterable<AdapterYieldChunk> {
+    return super.chatStream(withCatalogThinking(options));
+  }
+
+  override async structuredOutput(
+    options: GeminiStructuredOutputOptions,
+  ): ReturnType<GeminiTextAdapter<GeminiChatModel>["structuredOutput"]> {
+    return await super.structuredOutput({
+      ...options,
+      chatOptions: withCatalogThinking(options.chatOptions),
+    });
+  }
+
+  override structuredOutputStream(
+    options: GeminiStructuredOutputOptions,
+  ): AsyncIterable<AdapterYieldChunk> {
+    return super.structuredOutputStream({
+      ...options,
+      chatOptions: withCatalogThinking(options.chatOptions),
+    });
+  }
+}
+
+/** Every model the catalog offers, admitted as for Anthropic below. */
+const stellaGeminiChat = extendAdapter(
+  (model: GeminiChatModel, config: StellaGeminiTextConfig) =>
+    new StellaGeminiTextAdapter(config, model),
+  BYOK_MODEL_OPTIONS.google.map((modelId) =>
+    createModel(modelId, ["text"] as const),
+  ),
+);
+
+export const createStellaGeminiChat = (
+  model: Parameters<typeof stellaGeminiChat>[0],
+  apiKey: string,
+  config?: Omit<StellaGeminiTextConfig, "apiKey">,
+): StellaGeminiTextAdapter => stellaGeminiChat(model, { apiKey, ...config });
+
 const createExtendedGeminiAdapter = (
   modelId: string,
   apiKey: string,
 ): AnyTextAdapter => {
-  const gemini = extendAdapter(createGeminiChat, [
+  const gemini = extendAdapter(createStellaGeminiChat, [
     createModel(modelId, {
       input: ["text", "image", "document"] as const,
       features: ["structured_outputs"] as const,
@@ -1225,8 +1350,9 @@ type StellaOpenAITextConfig = Omit<
 
 /**
  * The OpenAI Responses adapter with its per-model mid-conversation channels
- * taken from the catalog, which declares them for every offered model.
- * An id the catalog does not offer keeps the adapter's own table.
+ * and `chat({ reasoning })` levels taken from the catalog, which declares
+ * both for every offered model. An id the catalog does not offer keeps the
+ * adapter's own table.
  */
 class StellaOpenAITextAdapter extends OpenAITextAdapter<OpenAIChatModel> {
   // A redeclaration only: the constructor below sets it once.
@@ -1240,6 +1366,52 @@ class StellaOpenAITextAdapter extends OpenAITextAdapter<OpenAIChatModel> {
     if (declared !== undefined) {
       this.midConversationChannels = declared ?? undefined;
     }
+  }
+
+  protected override modelReasoning(model: string): ModelReasoning | undefined {
+    return (
+      getAdapterReasoning({ provider: "openai", modelId: model }) ??
+      super.modelReasoning(model)
+    );
+  }
+
+  /**
+   * The adapter drops sampling and asks for encrypted reasoning for every
+   * model in its reasoning table; a model that reasons by the catalog's
+   * levels above gets the same request.
+   */
+  protected override mapOptionsToRequest(
+    options: Parameters<OpenAITextAdapter<OpenAIChatModel>["chatStream"]>[0],
+  ) {
+    const request = super.mapOptionsToRequest(options);
+    const reasoning = getAdapterReasoning({
+      provider: "openai",
+      modelId: options.model,
+    });
+    if (reasoning === undefined || reasoning === false) {
+      return request;
+    }
+    const {
+      temperature: _temperature,
+      top_p: _topP,
+      top_logprobs: _topLogprobs,
+      ...withoutSampling
+    } = request;
+    const sampled =
+      request.reasoning?.effort === "none" ? request : withoutSampling;
+    const { include } = sampled;
+    if (options.modelOptions?.include !== undefined) {
+      return sampled;
+    }
+    const encrypted: NonNullable<typeof include> = [
+      "reasoning.encrypted_content",
+    ];
+    if (include === undefined || include === null) {
+      return { ...sampled, include: encrypted };
+    }
+    return include.includes("reasoning.encrypted_content")
+      ? sampled
+      : { ...sampled, include: [...encrypted, ...include] };
   }
 }
 
