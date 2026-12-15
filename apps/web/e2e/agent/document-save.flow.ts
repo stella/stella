@@ -11,6 +11,7 @@ import {
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
+import { drawnSavedViewTabs } from "../helpers/saved-views";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
   PLAYWRIGHT_EXPECT_TIMEOUT_20_SECONDS_MS,
@@ -105,6 +106,14 @@ export const verifyDocumentSave = async ({
       page.locator(`a[href="/workspaces/${workspace.id}"]`).click(),
     ]);
     expect(finalized.ok()).toBe(true);
+    await expect(page).toHaveURL(({ pathname }) => {
+      const prefix = `/workspaces/${workspace.id}/`;
+      return (
+        pathname.startsWith(prefix) &&
+        /^[^/]+\/?$/u.test(pathname.slice(prefix.length))
+      );
+    }, ready);
+    await expect(drawnSavedViewTabs(page).first()).toBeVisible(ready);
     await expect
       .poll(
         async () => {
