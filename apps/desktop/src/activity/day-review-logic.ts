@@ -13,7 +13,6 @@ import {
   appTotals,
   documentName,
   MINUTE_MS,
-  recordedMinutes,
   type TimedSegment,
   totalDurationMs,
 } from "./activity-logic";
@@ -146,9 +145,9 @@ export type DayReviewGroup = {
   segments: MatchedSegment[];
   ranges: ActivityRange[];
   durationMs: number;
-  /** The whole minutes the entry claims. A matter's suggestion rounds its
-   * recorded time together with the day's other suggestions, so together
-   * they never claim more than was recorded. */
+  /** The whole minutes the entry claims, by the day's one rule
+   * ({@link segmentMinutes}): together the day's rows claim its recorded
+   * minutes, rounded down once. */
   workedMinutes: number;
   /** Time no matter claimed that sits between two of this matter's own
    * stretches, each run under {@link BRIEF_MS}: offered on the suggestion,
@@ -160,10 +159,6 @@ export type DayReviewGroup = {
  * not suggested. A run of unclaimed time this short between two stretches
  * of one matter is a sliver that matter's suggestion offers. */
 export const BRIEF_MS = 2 * MINUTE_MS;
-
-/** What a brief touch claims once the member adds it: the least an entry
- * can hold, unless an entry already holds part of the matter's time. */
-const BRIEF_TOUCH_MINUTES = 1;
 
 /** Idle gaps up to this long keep one suggestion's time in one stretch. */
 export const SUGGESTION_RUN_GAP_MS = 5 * MINUTE_MS;
@@ -767,13 +762,16 @@ export const matchDay = ({
       durationMs: totalDurationMs(group),
     };
   };
+  const openSessions = unmatchedSessions(
+    matchedSegments.filter(
+      (segment) => !segment.drafted && segment.matter === null,
+    ),
+  );
   const groups = [
     ...[...grouped].map(([id, group]) => toGroup(id, group, null)),
-    ...unmatchedSessions(
-      matchedSegments.filter(
-        (segment) => !segment.drafted && segment.matter === null,
-      ),
-    ).map(({ id, segments: session, work }) => toGroup(id, session, work)),
+    ...openSessions.map(({ id, segments: session, work }) =>
+      toGroup(id, session, work),
+    ),
   ].filter((group) => group !== null);
   // A member's own assignment is never a brief touch, however short.
   const briefTouches = groups.filter(
@@ -785,12 +783,20 @@ export const matchDay = ({
   const suggested = groups.filter(
     (group) => group.matter !== null && !briefTouches.includes(group),
   );
-  const days = dayTimes(matchedSegments);
-  const workedMinutes = dayMinutes(days);
+  const minutes = segmentMinutes(matchedSegments, dayRow);
+  const workedMinutes = (rowSegments: readonly MatchedSegment[]) =>
+    rowSegments.reduce(
+      (sum, segment) =>
+        sum +
+        (minutes.get(segment) ??
+          panic("A row's segment is one of the day's segments")),
+      0,
+    );
   const slivers = sliversByMatter(matchedSegments);
   const offeredSlivers = (id: string) => {
     const offered = slivers.get(id) ?? [];
-    return offered.length > 0 && keepsOtherShares(days, id, offered)
+    return offered.length > 0 &&
+      keepsOtherMinutes(matchedSegments, minutes, id, offered)
       ? offered
       : [];
   };
@@ -798,7 +804,7 @@ export const matchDay = ({
     .filter((group) => group.matter === null)
     .map((group) => ({
       ...group,
-      workedMinutes: Math.floor(group.durationMs / MINUTE_MS),
+      workedMinutes: workedMinutes(group.segments),
       slivers: [],
     }));
   // Work no matter claimed is never a brief touch of a matter: a session too
@@ -811,7 +817,7 @@ export const matchDay = ({
     groups: [
       ...suggested.map((group) => ({
         ...group,
-        workedMinutes: workedMinutes(group),
+        workedMinutes: workedMinutes(group.segments),
         slivers: offeredSlivers(group.id),
       })),
       ...unmatched,
@@ -822,31 +828,22 @@ export const matchDay = ({
         left.id.localeCompare(right.id),
     ),
     /** Work no matter claimed, recorded too briefly to review alone,
-     * longest first. Under a minute it claims one, as a brief touch does,
-     * so an entry can still be made of it. */
+     * longest first. */
     briefSessions: sessions
       .filter(({ durationMs }) => durationMs < BRIEF_MS)
-      .map((session) => ({
-        ...session,
-        workedMinutes: Math.max(BRIEF_TOUCH_MINUTES, session.workedMinutes),
-      }))
       .sort(
         (left, right) =>
           right.durationMs - left.durationMs || left.id.localeCompare(right.id),
       ),
-    /** Matters recorded too briefly to suggest, longest first. A matter
-     * part of whose time an entry already holds adds its rest rounded down,
-     * and is no brief touch when that is no whole minute. */
+    /** Matters recorded too briefly to suggest, longest first; one that
+     * claims no whole minute of the day is no brief touch. */
     briefTouches: briefTouches
       .map((group) => ({
         ...group,
-        workedMinutes:
-          (days.get(group.id)?.draftedMs ?? 0) > 0
-            ? Math.floor(group.durationMs / MINUTE_MS)
-            : BRIEF_TOUCH_MINUTES,
+        workedMinutes: workedMinutes(group.segments),
         slivers: [],
       }))
-      .filter(({ workedMinutes: minutes }) => minutes > 0)
+      .filter(({ workedMinutes: claimed }) => claimed > 0)
       .sort(
         (left, right) =>
           right.durationMs - left.durationMs || left.id.localeCompare(right.id),
@@ -896,86 +893,71 @@ const unmatchedSessions = (segments: readonly MatchedSegment[]) => {
   return sessions;
 };
 
-/** A matter's time over the whole day: all of it, the part entries already
- * hold, and whether the member assigned any of it. */
-type DayTime = { durationMs: number; draftedMs: number; assigned: boolean };
-
-const dayTimes = (segments: readonly MatchedSegment[]) => {
-  const days = new Map<string, DayTime>();
-  for (const segment of segments) {
-    if (segment.matter === null) {
-      continue;
-    }
-    const day = days.get(segment.matter.id) ?? {
-      durationMs: 0,
-      draftedMs: 0,
-      assigned: false,
-    };
-    const durationMs = segment.endMs - segment.startMs;
-    days.set(segment.matter.id, {
-      durationMs: day.durationMs + durationMs,
-      draftedMs: day.draftedMs + (segment.drafted ? durationMs : 0),
-      assigned: day.assigned || segment.confidence === "manual",
-    });
-  }
-  return days;
-};
-
-/** Each pooled matter's share of the day's whole minutes, by largest
- * remainder; the same rule as the brief touches decides who is pooled. */
-const poolShares = (days: ReadonlyMap<string, DayTime>) => {
-  const pooled = [...days].filter(
-    ([, { durationMs, assigned }]) => durationMs >= BRIEF_MS || assigned,
-  );
-  const minutes = recordedMinutes(
-    pooled.map(([, { durationMs }]) => durationMs),
-  );
-  return new Map(pooled.map(([id], index) => [id, minutes[index] ?? 0]));
-};
-
 /**
- * The minutes each matter's suggestion claims. The day's matters share its
- * whole minutes by largest remainder over their whole-day time, drafted or
- * not, so creating one suggestion's entry never changes what the others
- * claim, and together they never claim more than was recorded. A matter part
- * of whose time an entry already holds claims its rest rounded down.
+ * The row each of the day's segments counts in for its minutes: its
+ * matter's, or for time no matter claimed, its piece of work's over the
+ * whole day, however far apart its stretches are. Only an assignment moves
+ * a segment to another row; creating an entry never does.
  */
-const dayMinutes = (days: ReadonlyMap<string, DayTime>) => {
-  const shared = poolShares(days);
-  return ({ id, durationMs }: Pick<DayReviewGroup, "id" | "durationMs">) => {
-    const day = days.get(id);
-    const own = shared.get(id);
-    return day === undefined || own === undefined || day.draftedMs > 0
-      ? Math.floor(durationMs / MINUTE_MS)
-      : own;
-  };
+const dayRow = (segment: MatchedSegment) =>
+  segment.matter === null
+    ? `work:${workSession(segment).key}`
+    : `matter:${segment.matter.id}`;
+
+/**
+ * The whole minutes each of the day's segments claims, by one rule for every
+ * row. The day's rows take turns in the order they began, each segment of a
+ * row in time order, and each segment takes the whole minutes it adds to
+ * the running total. So the rows together claim the day's recorded minutes
+ * rounded down once, no remainder is lost between rows, a run of a row's
+ * time claims within a minute of itself, and creating an entry changes no
+ * segment's minutes.
+ */
+const segmentMinutes = (
+  segments: readonly MatchedSegment[],
+  rowOf: (segment: MatchedSegment) => string,
+) => {
+  const rows = new Map<string, MatchedSegment[]>();
+  for (const segment of [...segments].sort(
+    (left, right) => left.startMs - right.startMs || left.endMs - right.endMs,
+  )) {
+    const key = rowOf(segment);
+    rows.set(key, [...(rows.get(key) ?? []), segment]);
+  }
+  // A map keeps its keys in insertion order: the order the rows began.
+  const minutes = new Map<MatchedSegment, number>();
+  let recordedMs = 0;
+  for (const segment of [...rows.values()].flat()) {
+    const before = Math.floor(recordedMs / MINUTE_MS);
+    recordedMs += segment.endMs - segment.startMs;
+    minutes.set(segment, Math.floor(recordedMs / MINUTE_MS) - before);
+  }
+  return minutes;
 };
 
 /**
- * Whether taking a matter's slivers in leaves every other matter's share as
- * it is. An entry keeps the minutes it was created with, so a share that
- * moved to the sliver's matter afterwards would be claimed twice; slivers
+ * Whether taking a matter's slivers in leaves the minutes of every other
+ * segment as they are: of every other row, and of the entries the matter's
+ * row already holds. An entry keeps the minutes it was created with, so a
+ * minute that moved away from it afterwards would be claimed twice; slivers
  * that would move one are not offered.
  */
-const keepsOtherShares = (
-  days: ReadonlyMap<string, DayTime>,
+const keepsOtherMinutes = (
+  segments: readonly MatchedSegment[],
+  before: ReadonlyMap<MatchedSegment, number>,
   matterId: string,
   slivers: readonly MatchedSegment[],
 ) => {
-  const day = days.get(matterId);
-  if (day === undefined) {
-    return false;
-  }
-  const before = poolShares(days);
-  const after = poolShares(
-    new Map(days).set(matterId, {
-      ...day,
-      durationMs: day.durationMs + totalDurationMs(slivers),
-      assigned: true,
-    }),
+  const taken = new Set(slivers);
+  const row = `matter:${matterId}`;
+  const after = segmentMinutes(segments, (segment) =>
+    taken.has(segment) ? row : dayRow(segment),
   );
-  return [...before].every(
-    ([id, minutes]) => id === matterId || after.get(id) === minutes,
+  return segments.every(
+    (segment) =>
+      taken.has(segment) ||
+      (dayRow(segment) === row && !segment.drafted) ||
+      after.get(segment) === before.get(segment),
   );
 };
 

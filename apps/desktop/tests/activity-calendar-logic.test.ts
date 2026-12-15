@@ -15,6 +15,7 @@ import {
   contiguousRuns,
   draftedBlocks,
   hourRowAt,
+  manualDefaultRange,
   manualSuggestion,
   matchedSuggestions,
   nextSuggestion,
@@ -644,8 +645,8 @@ describe("worked minutes", () => {
             ),
             { maxLength: 3 },
           ),
-          fc.boolean(),
-          (parts, draftedSpans, includeSlivers) => {
+          fc.constantFrom("none", "first", "afterAnEntry"),
+          (parts, draftedSpans, slivers) => {
             let minute = 0;
             const generated = parts.map(
               ({ app, gapMinutes, lengthMinutes, matterId }) => {
@@ -683,39 +684,62 @@ describe("worked minutes", () => {
                 manualAssignments,
                 draftedEntries: entries,
               });
-            const first = review([]);
-            // Taking in every offered sliver is the member's choice; the
-            // invariants hold after it too.
-            const assignments = includeSlivers
-              ? matchedSuggestions(first.groups, new Set()).flatMap(
-                  ({ matter: owner, slivers }) =>
-                    slivers.map(({ startMs, endMs }) => ({
-                      start: new Date(startMs).toISOString(),
-                      end: new Date(endMs).toISOString(),
-                      matterId: owner?.id ?? panic("A suggestion has a matter"),
-                    })),
-                )
-              : [];
+            // Taking in offered slivers is the member's choice, one
+            // suggestion at a time as the card does; the invariants hold
+            // after it too.
+            const takeSlivers = (
+              before: Options["manualAssignments"],
+              entries: Options["draftedEntries"],
+            ) => {
+              const assigned = [...before];
+              const owners = matchedSuggestions(
+                review(assigned, entries).groups,
+                new Set(),
+              ).map(({ id }) => id);
+              for (const owner of owners) {
+                const offered = matchedSuggestions(
+                  review(assigned, entries).groups,
+                  new Set(),
+                ).find(({ id }) => id === owner);
+                assigned.push(
+                  ...(offered?.slivers ?? []).map(({ startMs, endMs }) => ({
+                    start: new Date(startMs).toISOString(),
+                    end: new Date(endMs).toISOString(),
+                    matterId:
+                      offered?.matter?.id ?? panic("A suggestion has a matter"),
+                  })),
+                );
+              }
+              return assigned;
+            };
+            const assignments =
+              slivers === "first" ? takeSlivers([], draftedEntries) : [];
             const result = review(assignments);
             const suggestions = matchedSuggestions(result.groups, new Set());
             // Creating entries one suggestion at a time: what they claimed
             // and what is still suggested never exceed the time the day
-            // recorded on its matters.
-            const matterMs = result.segments
-              .filter(({ matter: owner }) => owner !== null)
-              .reduce((sum, { endMs, startMs }) => sum + endMs - startMs, 0);
+            // recorded, as the day's rows share its minutes by one rule.
+            const recordedMs = result.segments.reduce(
+              (sum, { endMs, startMs }) => sum + endMs - startMs,
+              0,
+            );
             const entries = [...draftedEntries];
-            let current = suggestions;
+            let current = result;
+            let assignedNow = assignments;
             let acceptedMinutes = 0;
             for (let step = 0; ; step++) {
-              const suggestedMinutes = current.reduce(
-                (sum, suggestion) => sum + suggestion.workedMinutes,
-                0,
-              );
+              // Every row of the day claims minutes: suggestions, work no
+              // matter claimed and the short activities.
+              const claimedMinutes = [
+                ...current.groups,
+                ...current.briefSessions,
+                ...current.briefTouches,
+              ].reduce((sum, { workedMinutes }) => sum + workedMinutes, 0);
               expect(
-                (acceptedMinutes + suggestedMinutes) * MINUTE,
-              ).toBeLessThanOrEqual(matterMs);
-              const next = current.at(0);
+                (acceptedMinutes + claimedMinutes) * MINUTE,
+              ).toBeLessThanOrEqual(recordedMs);
+              // Entries are made from matched and unmatched rows alike.
+              const next = reviewSuggestions(current.groups, new Set()).at(0);
               if (next === undefined) {
                 break;
               }
@@ -726,10 +750,13 @@ describe("worked minutes", () => {
                   entryId: `accepted-${String(step)}`,
                 })),
               );
-              current = matchedSuggestions(
-                review(assignments, entries).groups,
-                new Set(),
-              );
+              current = review(assignedNow, entries);
+              // Slivers taken in after an entry was made move no minute
+              // away from it.
+              if (slivers === "afterAnEntry" && step === 0) {
+                assignedNow = takeSlivers(assignedNow, entries);
+                current = review(assignedNow, entries);
+              }
             }
             const drafted = rangesOf(draftedEntries);
             const claimed: Range[] = [];
@@ -739,9 +766,20 @@ describe("worked minutes", () => {
                 0,
               );
               expect(suggestion.durationMs).toBe(ownMs);
+              // Each run of the matter's time between the entries that
+              // already hold some of it claims within a minute of itself.
+              const matterSegments = result.segments
+                .filter(
+                  ({ matter: owner }) => owner?.id === suggestion.matter?.id,
+                )
+                .toSorted((left, right) => left.startMs - right.startMs);
+              const runs = matterSegments.filter(
+                ({ drafted: held }, index) =>
+                  !held && (matterSegments[index - 1]?.drafted ?? true),
+              ).length;
               expect(
                 Math.abs(suggestion.workedMinutes * MINUTE - ownMs),
-              ).toBeLessThan(MINUTE);
+              ).toBeLessThan(Math.max(1, runs) * MINUTE);
               expect(ownMs).toBeGreaterThanOrEqual(
                 suggestion.confidence === "manual" ? 0 : BRIEF_MS,
               );
@@ -1522,6 +1560,38 @@ describe("a selected range set to the minute", () => {
       timeZone,
     }).epochMilliseconds;
   const range = { startMs: wall("10:00"), endMs: wall("10:30") };
+
+  test("a range added by hand never reaches past now, even just after midnight", () => {
+    const nowMs = wall("00:10") + 42_000;
+    expect(manualDefaultRange({ date, nowMs, timeZone, today: date })).toEqual({
+      startMs: wall("00:00"),
+      endMs: wall("00:10"),
+    });
+    expect(
+      manualDefaultRange({ date, nowMs: wall("15:20"), timeZone, today: date }),
+    ).toEqual({ startMs: wall("14:50"), endMs: wall("15:20") });
+    // A window left open past midnight still adds within the reviewed day.
+    const nextDay = Temporal.PlainDate.from(date)
+      .add({ days: 1 })
+      .toZonedDateTime({
+        plainTime: Temporal.PlainTime.from("00:20"),
+        timeZone,
+      }).epochMilliseconds;
+    expect(
+      manualDefaultRange({ date, nowMs: nextDay, timeZone, today: date }),
+    ).toEqual({
+      startMs: nextDay - 50 * MINUTE,
+      endMs: nextDay - 20 * MINUTE,
+    });
+    expect(
+      manualDefaultRange({
+        date,
+        nowMs,
+        timeZone,
+        today: "2026-10-10",
+      }),
+    ).toEqual({ startMs: wall("09:30"), endMs: wall("10:00") });
+  });
 
   test("a new end sets the entry's length to the minute", () => {
     const moved = withMovedEdge({
