@@ -147,10 +147,12 @@ import {
 } from "@/api/handlers/case-law/ingestion/reconciliation-turn";
 import {
   beginReconciliationWalk,
+  clearReconciliationWalkHeld,
   discardExpiredReconciliationWalk,
   discardReconciliationWalk,
   discardReconciliationWalkWith,
   discardStoppedReconciliationWalk,
+  markReconciliationWalkHeld,
   readReconciliationWalk,
   readReconciliationWalkPage,
   type ReconciliationWalk,
@@ -2470,6 +2472,8 @@ type WalkSliceOptions = {
   turn: ReconciliationTurn;
   continuation: SliceWalkCheckpoint;
   admitOwedBatch?: AdmitOwedBatch | undefined;
+  /** Whose mark an owed-batch hold leaves on the walk row. */
+  listingAdmission?: ListingAdmission | undefined;
   owedBatchLimits?: OwedBatchLimits | undefined;
 };
 
@@ -2936,6 +2940,7 @@ const settleListedSlice = async ({
  */
 const writeOwedItems = async ({
   admitOwedBatch,
+  listingAdmission,
   owedBatchLimits,
   lease,
   listingObservedAt,
@@ -2950,6 +2955,7 @@ const writeOwedItems = async ({
 }: Pick<
   WalkSliceOptions,
   | "admitOwedBatch"
+  | "listingAdmission"
   | "owedBatchLimits"
   | "lease"
   | "now"
@@ -2980,6 +2986,15 @@ const writeOwedItems = async ({
       admission = await admitOwedBatch({ lastBatchMs, sourceId });
     }
     if (admission.type === "hold") {
+      // The governor's hold ends the turn; the row keeps its mark past a
+      // restart, and a walk already marked keeps its first time.
+      if (listingAdmission?.heldSource(sourceId) === true) {
+        // db-await-in-loop: the turn's last statement, after which it yields
+        await markReconciliationWalkHeld(lease.fencedDb, {
+          sourceId,
+          at: now(),
+        });
+      }
       return { type: "yielded" };
     }
     if (lastBatchMs !== null && admission.gapMs > 0) {
@@ -4441,6 +4456,9 @@ const executeLeasedReconciliationUnit = async ({
     } else if (pendingWalk.id === plannedWalk?.id) {
       resumed = pendingWalk;
       options.listingAdmission?.releaseSource(sourceId);
+      if (pendingWalk.heldAt !== null) {
+        await clearReconciliationWalkHeld(lease.fencedDb, pendingWalk.id);
+      }
       if (pendingWalk.expiresAt <= resumedAt) {
         // Kept past its day only because the governor held it.
         logger.info("case_law.reconciliation.walk_held", {
@@ -4622,6 +4640,10 @@ const executeReconciliationUnit = async (
     readsListing(unit, reconciliation.storedListingRevisionKey !== undefined) &&
     (await listingAdmission.admit(sourceId)) === "hold"
   ) {
+    if (options.resumed?.heldAt === null) {
+      // The first hold seen for this walk; the row keeps it past a restart.
+      await markReconciliationWalkHeld(scopedDb, { sourceId, at: now() });
+    }
     return Result.ok({ type: "idle" });
   }
   turn.enter("acquiring-lease", turn.databaseWindowMs);
@@ -5171,6 +5193,10 @@ const planAndRunReconciliationUnit = async (
   const listingHeld =
     listingAdmission?.holdsTurn(sourceId, startedAt.getTime()) === true;
   const pendingWalk = await readReconciliationWalk(scopedDb, sourceId);
+  if (listingHeld && pendingWalk?.heldAt === null) {
+    // The first hold seen for this walk; the row keeps it past a restart.
+    await markReconciliationWalkHeld(scopedDb, { sourceId, at: startedAt });
+  }
   const resumed =
     pendingWalk !== undefined &&
     leasedWalkDiscardReason({

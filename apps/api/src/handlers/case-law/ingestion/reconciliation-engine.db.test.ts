@@ -7123,10 +7123,13 @@ test("a staged walk held by the governor past its day does not expire into a new
     // db-await-in-loop: one held rotation of the source after another
     await run();
   }
-  // Past its day and kept, with nothing written to keep it.
+  // Past its day and kept, its expiry untouched, and the hold recorded once:
+  // 104 held rotations leave the first hold's time.
   const held = await activeWalk(sourceId);
   expect(held?.id).toBe(staged.id);
   expect(held?.expiresAt.getTime()).toBe(staged.expiresAt.getTime());
+  expect(staged.heldAt?.getTime()).toBe(NOW.getTime());
+  expect(held?.heldAt?.getTime()).toBe(NOW.getTime());
   expect(staged.expiresAt.getTime()).toBeLessThan(at.getTime());
   governor.state.healthyReads = Number.POSITIVE_INFINITY;
   at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
@@ -7178,6 +7181,10 @@ test("an owed-batch hold with five minutes of the walk's day left does not end t
   expect(await runWith(governor)).toMatchObject({ type: "yielded" });
   expect((await itemStates(sourceId)).length).toBeLessThan(30);
   expect(governor.listingAdmission.heldSource(sourceId)).toBe(true);
+  // The resume cleared the first hold's mark; this hold records its own.
+  expect((await activeWalk(sourceId))?.heldAt?.getTime()).toBe(
+    clock.at.getTime(),
+  );
   // The hold ends at once, but the source's next turn comes after other
   // sources' twenty minutes, with the runner's sweep before each.
   governor.state.healthyReads = Number.POSITIVE_INFINITY;
@@ -7214,6 +7221,30 @@ test("a process restarted during a hold asks the governor before its first sweep
   restarted.state.healthyReads = Number.POSITIVE_INFINITY;
   clock.at = new Date(clock.at.getTime() + defaultConfig.holdBackoffCapMs);
   await sweepWith(restarted, clock.at);
+  expect((await activeWalk(sourceId))?.id).toBe(staged.id);
+  await expectResumedWithoutListing({
+    sourceId,
+    runWith,
+    governor: restarted,
+    listedBefore,
+  });
+});
+
+test("a hold that ended before a restart still keeps the walk at the new process's first sweep, and it resumes without listing", async () => {
+  const { sourceId, clock, staged, runWith } = await stageHeldTipWalk();
+  // The governor's hold of the first owed batch is recorded on the row.
+  expect((await activeWalk(sourceId))?.heldAt?.getTime()).toBe(NOW.getTime());
+  const listedBefore = listed.length;
+  // The hold ends, the walk's day passes before its owner's next turn, and
+  // the process restarts (a deploy) with a healthy database: the new
+  // governor remembers no held source and holds nothing.
+  clock.at = new Date(staged.expiresAt.getTime() + 30 * 60_000);
+  const restarted = busyAfter(Number.POSITIVE_INFINITY, () =>
+    clock.at.getTime(),
+  );
+  await sweepWith(restarted, clock.at);
+  expect(restarted.listingAdmission.holding(clock.at.getTime())).toBe(false);
+  expect(restarted.listingAdmission.heldSource(sourceId)).toBe(false);
   expect((await activeWalk(sourceId))?.id).toBe(staged.id);
   await expectResumedWithoutListing({
     sourceId,

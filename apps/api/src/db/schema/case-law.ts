@@ -2869,6 +2869,12 @@ export const caseLawReconciliationWalks = p.pgTable(
     observedAt: timestamptz("observed_at").notNull(),
     /** Absolute expiry from the slice's ordinary freshness or retry window. */
     expiresAt: timestamptz("expires_at").notNull(),
+    /**
+     * When a load-governor hold first stopped the walk since its owner last
+     * resumed it; null when none has. A held walk outlives `expiresAt`, up
+     * to its maximum age, across process restarts.
+     */
+    heldAt: timestamptz("held_at"),
     /** Phase the walk will next resume. The page counters describe this phase. */
     phase: p.text({ enum: RECONCILIATION_WALK_PHASES }).notNull(),
     pagesDone: p.integer("pages_done").notNull(),

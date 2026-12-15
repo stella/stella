@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 
 import type { ReconciliationSlicePage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PUBLISHER_BODY_MAX_BYTES } from "@stll/case-law-ingestion-core/publisher-response-limit";
@@ -213,14 +213,14 @@ export type WalkExpiryHolds = {
 /**
  * Whether a staged walk has expired. Its ordinary expiry holds, except that
  * a hold of the load governor never ends a walk: while a hold is in force,
- * or after one ended its source's last turn until a turn of its own resumes
- * it (`heldByGovernor`), the walk is kept, up to its maximum age. The rule
- * is read, never written, so no estimate of how long a hold or a rotation
- * lasts goes into it, and both places that expire a walk (the sweep and the
- * leased turn) apply this one.
+ * or after one stopped the walk until a turn of its own resumes it (the
+ * process's mark, `heldByGovernor`, or the row's `heldAt`, which outlives a
+ * restart), the walk is kept, up to its maximum age. No estimate of how
+ * long a hold or a rotation lasts goes into it, and both places that expire
+ * a walk (the sweep and the leased turn) apply this one.
  */
 export const reconciliationWalkExpired = (
-  walk: Pick<ReconciliationWalk, "expiresAt" | "observedAt">,
+  walk: Pick<ReconciliationWalk, "expiresAt" | "observedAt" | "heldAt">,
   nowMs: number,
   heldByGovernor: boolean,
 ): boolean => {
@@ -228,8 +228,41 @@ export const reconciliationWalkExpired = (
     return false;
   }
   return (
-    !heldByGovernor || nowMs >= walk.observedAt.getTime() + WALK_MAX_AGE_MS
+    (!heldByGovernor && walk.heldAt === null) ||
+    nowMs >= walk.observedAt.getTime() + WALK_MAX_AGE_MS
   );
+};
+
+/**
+ * Records on the source's staged walk that a hold stopped it, once: a walk
+ * already marked keeps its first time, and a source with no walk writes
+ * nothing. Callers write it only when a hold is first seen for the walk.
+ */
+export const markReconciliationWalkHeld = async (
+  scopedDb: ScopedDb,
+  { sourceId, at }: { sourceId: SafeId<"caseLawSource">; at: Date },
+): Promise<void> => {
+  await scopedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    await tx
+      .update(walks)
+      .set({ heldAt: at })
+      .where(and(eq(walks.sourceId, sourceId), isNull(walks.heldAt)));
+  });
+};
+
+/** The owner's turn reached the walk: what it does next earns from no hold. */
+export const clearReconciliationWalkHeld = async (
+  fencedDb: ScopedDb,
+  walkId: WalkId,
+): Promise<void> => {
+  await fencedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    await tx
+      .update(walks)
+      .set({ heldAt: null })
+      .where(and(eq(walks.id, walkId), isNotNull(walks.heldAt)));
+  });
 };
 
 export const discardReconciliationWalk = async (
