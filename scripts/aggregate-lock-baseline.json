@@ -2868,13 +2868,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/case-law-raw-storage.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts",
-    "fingerprint": "39a4e8d62ba9d960e915a5aa143491be6b19f7b632fc7cf0ecf1975c8441aae4",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
-  },
-  {
     "file": "apps/api/src/lib/scheduler/tasks/chat-turn-reaper.ts",
     "fingerprint": "fdf882c6147e66866bcc39e7674999a42d0f769c3fccc2246567d08693da7ee5",
     "count": 1,

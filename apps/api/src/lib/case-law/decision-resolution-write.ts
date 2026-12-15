@@ -74,6 +74,7 @@ import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,
   requeueCitationsResolvedTo,
+  withdrawCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
 import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
@@ -784,7 +785,17 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
   if (movedHolders.length > 0 || versions.length > 0 || regrouped.length > 0) {
     // Retract before announcing: the edges resolved here were decided
     // against inputs this decision no longer has, and an arrival never
-    // contests the arriving decision's own edges.
+    // contests the arriving decision's own edges. A removed decision gives
+    // its links up at once: no reader follows one to the tombstone, and one
+    // no resolver can answer again keeps none.
+    const removed = movedHolders.flatMap(({ id, after }) =>
+      after.present && !after.isResolvable ? [id] : [],
+    );
+    const withdrawn = await withdrawCitationsResolvedTo(
+      tx,
+      removed,
+      recordReopened,
+    );
     const redecided = [
       ...new Set([
         ...movedHolders.flatMap(({ id, before, after }) =>
@@ -793,7 +804,7 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
         ...versions,
         ...regrouped,
       ]),
-    ];
+    ].filter((id) => !removed.includes(id));
     const incoming =
       holderReopen === "settle"
         ? await reopenCitationsResolvedTo(tx, redecided, {
@@ -829,8 +840,14 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
         ),
       ),
     );
-    await settleReopenedCitations(tx, [incoming]);
-    reopened = incoming;
+    // What the cap leaves of the withdrawn ones is pending without a link,
+    // which the walk reads.
+    await settleReopenedCitations(tx, [incoming, withdrawn]);
+    reopened = {
+      reopened: incoming.reopened + withdrawn.reopened,
+      citationIds: [...incoming.citationIds, ...withdrawn.citationIds],
+      queuedHosts: incoming.queuedHosts,
+    };
   }
   await enqueueHolderArrivals(
     tx,

@@ -63,7 +63,7 @@ const MUTATION_OWNERS = {
     requeueEmptiedDocumentBatchTx: "requeueEmptiedDocumentBatchTx",
   },
   "lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts": {
-    backfillCaseLawRedactionTombstones: "backfillCaseLawRedactionTombstones",
+    repairPageTx: "repairPageTx",
   },
   "scripts/backfill-corpus-storage.ts": {
     enqueueBackfillRow: "enqueueBackfillRow",

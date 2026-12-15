@@ -29,7 +29,7 @@ import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-ext
 import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attachment-erasure";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
-  lockCaseLawDecisionRows,
+  lockCaseLawDecisionRowsForRemoval,
   lockCaseLawRemovalSources,
   lockCaseLawRepublication,
 } from "@/api/lib/db/aggregate-lock";
@@ -671,7 +671,7 @@ const fenceRedactionTx = async (
     });
   }
   const lockedIds = lockedSubjects.map(({ subject }) => subject.entityId);
-  await lockCaseLawDecisionRows({ tx, decisionIds: lockedIds });
+  await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: lockedIds });
   const decisions = await tx
     .select({
       id: caseLawDecisions.id,

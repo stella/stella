@@ -6,8 +6,9 @@
 
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
+import { compareCodeUnit } from "@stll/collation";
 import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import {
@@ -27,6 +28,7 @@ import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import {
   BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
   backfillCaseLawRedactionTombstones,
+  createRedactionTombstoneBackfill,
 } from "./case-law-redaction-tombstone-backfill";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -46,14 +48,14 @@ if (!databaseUrl || !runPostgresTests) {
     const leaseToken = `test-lease-${suffix}`;
     let sourceId = createSafeId<"caseLawSource">();
 
-    const runTask = async () => {
+    const runTask = async (task = backfillCaseLawRedactionTombstones) => {
       const job = await db.query.schedulerJobs.findFirst({
         where: { id: { eq: schedulerJobId } },
       });
       if (!job) {
         panic("expected scheduler job");
       }
-      await backfillCaseLawRedactionTombstones({
+      await task({
         db,
         job,
         payload: job.payload,
@@ -312,5 +314,115 @@ if (!databaseUrl || !runPostgresTests) {
         }),
       ).toEqual({ enabled: false });
     });
+
+    test("a page that times out is halved, and a decision that times out alone is parked and passed", async () => {
+      // Audits before these are another test's.
+      const [start, first, held, last] = Array.from({ length: 4 }, () =>
+        createSafeId<"caseLawDecision">(),
+      ).toSorted(compareCodeUnit);
+      if (!start || !first || !held || !last) {
+        panic("expected decision ids");
+      }
+      const ids = [first, held, last];
+      await db.insert(caseLawDecisions).values(
+        ids.map((id) => ({
+          id,
+          caseNumber: `redaction-timeout-${id}`,
+          country: "CZE",
+          court: "Test court",
+          fulltext: "text",
+          language: "cs",
+          sourceId,
+        })),
+      );
+      // The audit rows predate their compatibility trigger in production.
+      await db.execute(sql`
+        ALTER TABLE "case_law_index_jobs"
+        DISABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
+      `);
+      try {
+        await db.insert(caseLawIndexJobs).values(
+          ids.map((decisionId) => ({
+            decisionId,
+            generation: "case_law_v1",
+            operation: "redact" as const,
+            status: "succeeded" as const,
+          })),
+        );
+      } finally {
+        await db.execute(sql`
+          ALTER TABLE "case_law_index_jobs"
+          ENABLE TRIGGER "case_law_index_jobs_legacy_redaction_tombstone"
+        `);
+      }
+      await db
+        .update(schedulerJobs)
+        .set({ enabled: true, payload: { cursor: start } })
+        .where(eq(schedulerJobs.id, schedulerJobId));
+      const readJob = async () =>
+        (await db.query.schedulerJobs.findFirst({
+          where: { id: { eq: schedulerJobId } },
+          columns: { enabled: true, payload: true },
+        })) ?? panic("expected scheduler job");
+
+      const rowHeld = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const holder = db.transaction(async (tx) => {
+        await tx
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, held))
+          .for("update");
+        rowHeld.resolve(undefined);
+        await release.promise;
+      });
+      const payloads: unknown[] = [];
+      try {
+        await rowHeld.promise;
+        // Shorter than the page's lock timeout, so the held row times out.
+        const impatient = createRedactionTombstoneBackfill({
+          statementTimeoutMs: 700,
+        });
+        while ((await readJob()).enabled && payloads.length < 20) {
+          // db-await-in-loop: each run starts from the checkpoint the last one left
+          await runTask(impatient);
+          payloads.push((await readJob()).payload);
+        }
+      } finally {
+        release.resolve(undefined);
+        await holder;
+      }
+
+      const parked = [{ decisionId: held, reason: "statement-timeout" }];
+      expect(payloads).toEqual([
+        ...[20, 10, 5, 2, 1].map((pageSize) => ({
+          cursor: start,
+          pageSize,
+          parked: [],
+        })),
+        { cursor: first, pageSize: 2, parked: [] },
+        { cursor: first, pageSize: 1, parked: [] },
+        { cursor: held, pageSize: 1, parked },
+        { cursor: last, pageSize: 2, parked },
+        // The run that finds no further audit disables the job.
+        { cursor: last, pageSize: 2, parked },
+      ]);
+      const rows = await db
+        .select({
+          id: caseLawDecisions.id,
+          redactedAt: caseLawDecisions.redactedAt,
+        })
+        .from(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, ids));
+      expect(
+        new Map(rows.map(({ id, redactedAt }) => [id, redactedAt !== null])),
+      ).toEqual(
+        new Map([
+          [first, true],
+          [held, false],
+          [last, true],
+        ]),
+      );
+    }, 60_000); // timeout: six runs each wait out a statement timeout
   });
 }

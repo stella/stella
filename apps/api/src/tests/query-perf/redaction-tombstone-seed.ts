@@ -25,7 +25,10 @@ import {
   type PackMemberKind,
 } from "@/api/lib/legal-search/corpus-pack";
 import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
-import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
+import {
+  REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
+  REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE as PAGE_SIZE,
+} from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
 import { withoutTriggers } from "./corpus-seed";
@@ -97,7 +100,7 @@ const populationIds = ({ rows, cohort }: RedactionTombstoneScenario) => {
       `01890000-00d5-7000-${group}-000000000001`,
     ),
     pageEnd: toSafeId<"caseLawDecision">(
-      `01890000-00d4-7000-${group}-000000000050`,
+      `01890000-00d4-7000-${group}-${String(PAGE_SIZE).padStart(12, "0")}`,
     ),
   };
 };
@@ -326,8 +329,8 @@ export const seedRedactionTombstoneScenario = async (
        ${sql.join(pointerColumns, sql`, `)}, redacted_at, projection_epoch)
       SELECT decision_id,
         ${SOURCE_ID}::uuid, 'Measurement ' || n, NULL, 'CZE', 'Measurement court', 'cs',
-        CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'Rozhodnutí o náhradě nákladů.' ELSE NULL END,
-        CASE WHEN n <= 50 AND ${cohort} <> 'settled' THEN
+        CASE WHEN n <= ${PAGE_SIZE}::integer AND ${cohort} = 'repair' THEN 'Rozhodnutí o náhradě nákladů.' ELSE NULL END,
+        CASE WHEN n <= ${PAGE_SIZE}::integer AND ${cohort} <> 'settled' THEN
           (SELECT string_agg(md5(n::text || ':' || part::text), '') FROM generate_series(1, 128) part)
           ELSE NULL END,
         ${sql.join(pointers, sql`, `)},
@@ -409,14 +412,15 @@ export const seedRedactionTombstoneScenario = async (
           "insert case_law_citations",
           async () =>
             await tx.execute(sql`INSERT INTO case_law_citations
-      (id, citing_decision_id, cited_decision_id, citation_text, identifier_type,
+      (id, citing_decision_id, cited_decision_id, citation_text, citation_key, identifier_type,
        normalized_identifier_value, resolution_status, resolution_attempted_at)
       SELECT ('01890000-da' || substr(cited.id::text, 12))::uuid, citing.id, cited.id,
-        'ECLI:CZ:QP:2026:' || cited.id::text, 'ecli', 'ECLI:CZ:QP:2026:' || cited.id::text,
+        'ECLI:CZ:QP:2026:' || cited.id::text, lower('ECLI:CZ:QP:2026:' || cited.id::text),
+        'ecli', 'ECLI:CZ:QP:2026:' || cited.id::text,
         'resolved', '2026-01-01'::timestamptz
       FROM (SELECT (${decisionPrefix} || lpad(n::text, 12, '0'))::uuid AS id,
-          (${decisionPrefix} || lpad((n + 50)::text, 12, '0'))::uuid AS citing_id
-        FROM generate_series(1, ${rows}::integer - 50) n) cited
+          (${decisionPrefix} || lpad((n + ${PAGE_SIZE}::integer)::text, 12, '0'))::uuid AS citing_id
+        FROM generate_series(1, ${rows}::integer - ${PAGE_SIZE}::integer) n) cited
       JOIN case_law_decisions citing ON citing.id = cited.citing_id`),
         );
         await tx.execute(
@@ -570,7 +574,7 @@ export const redactionTombstonePageCompleted = async (
         .where(eq(schedulerJobs.id, REDACTION_TOMBSTONE_BACKFILL_JOB_ID))
     ).at(0) ?? panic("Missing measured redaction job");
   // The seeded population names its own ids: the control row by its case
-  // number, and the page as the first fifty audited decisions.
+  // number, and the page as the first audited decisions.
   const controlId =
     (
       await database
@@ -591,7 +595,7 @@ export const redactionTombstonePageCompleted = async (
         )
         .orderBy(caseLawDecisions.id)
         .limit(1)
-        .offset(49)
+        .offset(PAGE_SIZE - 1)
     ).at(0)?.id ?? panic("Missing redaction measurement page");
   const repaired = await database.$count(
     caseLawDecisions,

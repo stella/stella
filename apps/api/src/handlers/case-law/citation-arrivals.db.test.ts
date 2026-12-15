@@ -1462,10 +1462,9 @@ test("another decision's citation drawn to a removed holder is kept and answered
 test("a removal answers its cited holder's citations up to the settle cap and leaves the rest keyed for the walk", async () => {
   const { citing, removed, remaining, citation } = await twoHolderCorpus();
   const past = 5;
-  // The fence and the removal's stores are a write each, with a cap each.
-  const settledByWrites = 2 * CITATION_ARRIVAL_SETTLE_CAP;
-  const extra = Array.from({ length: settledByWrites + past - 1 }, () =>
-    createSafeId<"caseLawCitation">(),
+  const extra = Array.from(
+    { length: CITATION_ARRIVAL_SETTLE_CAP + past - 1 },
+    () => createSafeId<"caseLawCitation">(),
   );
   await db.insert(caseLawCitations).values(
     extra.map((id) => ({
@@ -1510,26 +1509,19 @@ test("a removal answers its cited holder's citations up to the settle cap and le
       ]),
     );
   expect(await linkCounts()).toEqual({
-    "resolved:removed": settledByWrites + past,
-  });
-  await fence(removed);
-  // The rows past the cap wait, hidden, behind the host queue.
-  expect(await linkCounts()).toEqual({
-    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP,
     "resolved:removed": CITATION_ARRIVAL_SETTLE_CAP + past,
   });
-  expect(
-    await db
-      .select({ host: caseLawCitationHostReopens.hostDecisionId })
-      .from(caseLawCitationHostReopens),
-  ).toEqual([{ host: removed }]);
-  await publisherRemoval(removed);
-  // The stores unlink what is left: the rows past the caps are pending,
-  // unlinked and keyed, which is what the walk reads.
-  expect(await linkCounts()).toEqual({
-    "resolved:remaining": settledByWrites,
+  // The fence unlinks every row: those past the cap are pending, unlinked
+  // and keyed, which is what the walk reads, so none waits for a host queue.
+  const fenced = {
+    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP,
     "pending:null": past,
-  });
+  };
+  await fence(removed);
+  expect(await linkCounts()).toEqual(fenced);
+  expect(await db.$count(caseLawCitationHostReopens)).toBe(0);
+  await publisherRemoval(removed);
+  expect(await linkCounts()).toEqual(fenced);
   const unsettled = await db
     .select({ id: caseLawCitations.id })
     .from(caseLawCitations)
@@ -1543,9 +1535,39 @@ test("a removal answers its cited holder's citations up to the settle cap and le
   expect(unsettled).toHaveLength(past);
   await walk();
   expect(await linkCounts()).toEqual({
-    "resolved:remaining": settledByWrites + past,
+    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP + past,
   });
 });
+
+test.each([
+  { name: "without a key", country: "CZE", isKeyed: false },
+  // No policy declares the country, so no resolver answers its citations.
+  { name: "from an undeclared country", country: "XXX", isKeyed: true },
+])(
+  "a citation $name keeps no link to a removed decision",
+  async ({ country, isKeyed }) => {
+    const { arriving } = await queueCorpus();
+    const later = await citeLater();
+    await db
+      .update(caseLawDecisions)
+      .set({ country })
+      .where(eq(caseLawDecisions.id, later.citing));
+    await db
+      .update(caseLawCitations)
+      .set({
+        ...(isKeyed ? {} : { citationKey: null }),
+        citedDecisionId: arriving.id,
+        resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+      })
+      .where(eq(caseLawCitations.id, later.citation));
+    await fence(arriving.id);
+    expect(await outcomeOf(later.citation)).toEqual({
+      status: CITATION_RESOLUTION_STATUS.PENDING,
+      cited: null,
+    });
+    expect(await citationsToRemoved()).toBe(0);
+  },
+);
 
 test("another decision's citation drawn to a removed sole holder is kept and left unmatched", async () => {
   const { arriving } = await queueCorpus();

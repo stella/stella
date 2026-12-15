@@ -134,6 +134,26 @@ test("validates only once the tombstone backfill reaches its fixed point, and re
         WHERE id = $1`,
       [decisionId],
     );
+    // A decision the backfill parked may still hold its payload: pending.
+    const setParked = async (parked: readonly unknown[]) => {
+      await client.query(
+        `UPDATE scheduler_jobs
+            SET payload = jsonb_build_object('cursor', NULL, 'parked', $2::text::jsonb)
+          WHERE id = $1`,
+        [REDACTION_TOMBSTONE_BACKFILL_JOB_ID, JSON.stringify(parked)],
+      );
+    };
+    await setParked([{ decisionId, reason: "statement-timeout" }]);
+    expect(await repair.readCompletion(connection)).toMatchObject({
+      type: "pending",
+      reason: expect.stringContaining("waits for"),
+    });
+    expect(await repair.repair(connection, tables)).toEqual({
+      type: "complete",
+    });
+    expect(await readValidated(client)).toBe(false);
+    await setParked([]);
+
     expect(await repair.repair(connection, tables)).toEqual({
       type: "complete",
     });

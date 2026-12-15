@@ -5,14 +5,17 @@ import { eq, inArray, sql } from "drizzle-orm";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
+  caseLawCitations,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawRemovalReconciliationItems,
   caseLawSources,
 } from "@/api/db/schema";
+import { refreshDecisionCitationStats } from "@/api/handlers/case-law/decisions/citation-stats";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import {
   lockActiveCorpusProjectionSourceTx,
   reconcileCorpusProjectionDesiredStateTx,
@@ -23,6 +26,7 @@ import {
 } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -221,6 +225,55 @@ if (!databaseUrl || !enabled) {
         ]);
       });
     }, 30_000); // timeout: two serialized redactions on separate clients, each waiting on the other's commit
+
+    test("a redaction waits for a statistics refresh of a decision citing it, neither deadlocking", async () => {
+      await withSource(async ({ openClient, decisionIds: [cited, citing] }) => {
+        const observer = openClient();
+        await observer.db.insert(caseLawCitations).values({
+          citingDecisionId: citing,
+          citedDecisionId: cited,
+          citationText: "lock order fixture",
+          resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+        });
+        const refreshPid = Promise.withResolvers<number>();
+        const proceed = Promise.withResolvers<undefined>();
+        // The refresh between its row lock and its stripe.
+        const refresh = openClient().db.transaction(async (raw) => {
+          const tx = testTransaction(raw);
+          const pid = await backendPid(tx);
+          await tx.execute(
+            sql`SELECT id FROM case_law_decisions WHERE id = ${citing}::uuid FOR NO KEY UPDATE`,
+          );
+          refreshPid.resolve(pid);
+          await proceed.promise;
+          await refreshDecisionCitationStats({ tx, decisionIds: [citing] });
+        });
+        const holdingPid = await refreshPid.promise;
+        const redactionPid = Promise.withResolvers<number>();
+        const redaction = retainingRedaction({
+          decisionId: cited,
+          scopedDb: scopedDbOf(openClient(), redactionPid.resolve),
+        });
+        try {
+          // Were the redaction to unpublish the cited decision first, it
+          // would wait here holding the stripe the refresh takes next.
+          await waitForBlockedPid(observer.sql, {
+            waitingPid: await redactionPid.promise,
+            holdingPid,
+          });
+        } finally {
+          proceed.resolve(undefined);
+        }
+        await refresh;
+        expectRedacted(await redaction);
+        expect(
+          await observer.db
+            .select({ cited: caseLawCitations.citedDecisionId })
+            .from(caseLawCitations)
+            .where(eq(caseLawCitations.citingDecisionId, citing)),
+        ).toEqual([{ cited: null }]);
+      });
+    }, 30_000); // timeout: a refresh and a redaction on separate clients, the redaction waiting on the refresh's commit
 
     test("a projection repair of a decision under redaction waits for it, neither deadlocking", async () => {
       await withSource(async ({ openClient, decisionIds: [decisionId] }) => {
