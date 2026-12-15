@@ -474,8 +474,12 @@ test("a timed pause says when recording resumes, and Resume in the same row reco
     },
   });
   const row = await rowWith(findByText, messages.paused);
+  // The time follows the window's language, here English's 12-hour clock.
   expect(within(row).getByRole("status").textContent).toMatch(
-    new RegExp(messages.resumeAt.replace("{time}", "\\d{2}:\\d{2}"), "u"),
+    new RegExp(
+      messages.resumeAt.replace("{time}", "\\d{1,2}:\\d{2}\\s[AP]M"),
+      "u",
+    ),
   );
   // One control: Resume, never a pause menu beside it.
   expect(
