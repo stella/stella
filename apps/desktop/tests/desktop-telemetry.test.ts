@@ -1,9 +1,11 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import nativeRefusals from "../fixtures/native-refusals.json" with { type: "json" };
 import {
   describeError,
   failureReason,
+  isAwaitingAccount,
   messageDigest,
   redactErrorMessage,
   rejectionReason,
@@ -114,16 +116,25 @@ describe("describeError", () => {
 });
 
 describe("failureReason", () => {
-  test("names the refusals an activity read gets from the native side", () => {
-    expect(failureReason("activity account is unavailable")).toBe(
-      "accountUnavailable",
+  test("names every refusal the native side may answer with", () => {
+    // The fixture is JSON, so its reasons are plain strings.
+    const named: Record<string, string> = Object.fromEntries(
+      Object.keys(nativeRefusals).map((refusal) => [
+        refusal,
+        failureReason(refusal),
+      ]),
     );
-    expect(failureReason("activity timeline is not available here")).toBe(
-      "windowRefused",
-    );
-    expect(failureReason("billing draft request failed")).toBe(
-      "billingRequestFailed",
-    );
+    expect(named).toEqual(nativeRefusals);
+  });
+
+  test("only an account still being opened or replaced is worth waiting for", () => {
+    for (const [refusal, reason] of Object.entries(nativeRefusals)) {
+      expect(isAwaitingAccount(refusal)).toBe(
+        reason === "accountUnavailable" || reason === "featureUnavailable",
+      );
+    }
+    expect(isAwaitingAccount(new TypeError("fixture"))).toBe(false);
+    expect(isAwaitingAccount(undefined)).toBe(false);
   });
 
   test("reads a rejection that better-result wrapped", async () => {

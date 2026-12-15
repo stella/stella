@@ -51,6 +51,7 @@ export const DESKTOP_TELEMETRY_ERROR_CODES = {
  */
 export const DESKTOP_TELEMETRY_REASONS = {
   accountUnavailable: "accountUnavailable",
+  featureUnavailable: "featureUnavailable",
   windowRefused: "windowRefused",
   billingRequestFailed: "billingRequestFailed",
   typeError: "typeError",
@@ -113,6 +114,10 @@ const NATIVE_REJECTION_REASONS: ReadonlyMap<string, DesktopTelemetryReason> =
       DESKTOP_TELEMETRY_REASONS.accountUnavailable,
     ],
     [
+      "local feature is not available now",
+      DESKTOP_TELEMETRY_REASONS.featureUnavailable,
+    ],
+    [
       "activity timeline is not available here",
       DESKTOP_TELEMETRY_REASONS.windowRefused,
     ],
@@ -121,7 +126,15 @@ const NATIVE_REJECTION_REASONS: ReadonlyMap<string, DesktopTelemetryReason> =
       DESKTOP_TELEMETRY_REASONS.windowRefused,
     ],
     [
+      "activity setup is not available here",
+      DESKTOP_TELEMETRY_REASONS.windowRefused,
+    ],
+    [
       "clipboard history is not available here",
+      DESKTOP_TELEMETRY_REASONS.windowRefused,
+    ],
+    [
+      "clipboard settings are not available here",
       DESKTOP_TELEMETRY_REASONS.windowRefused,
     ],
     [
@@ -166,6 +179,19 @@ export const failureReason = (value: unknown): DesktopTelemetryReason => {
     );
   }
   return DESKTOP_TELEMETRY_REASONS.unclassified;
+};
+
+/**
+ * Whether a read was refused only because the account's local store is being
+ * opened, closed or replaced. The native side announces the end of that, and
+ * the window reads again: it keeps what it shows and reports nothing.
+ */
+export const isAwaitingAccount = (rejection: unknown): boolean => {
+  const reason = failureReason(rejection);
+  return (
+    reason === DESKTOP_TELEMETRY_REASONS.accountUnavailable ||
+    reason === DESKTOP_TELEMETRY_REASONS.featureUnavailable
+  );
 };
 
 /**
