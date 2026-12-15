@@ -510,6 +510,8 @@ export const TAGGED_FAILURE_REASON = {
   ReferenceBlobError: "tagged_failure",
   ReferenceCoordinateError: "tagged_failure",
   ReferenceFieldError: "tagged_failure",
+  // The refresh names an unreachable publisher itself; any other kind is a defect.
+  ReferenceRateFetchError: "tagged_failure",
   ReferenceRateParseError: "tagged_failure",
   // Only when every failed series lost its publisher; any other failure
   // reports SchedulerItemsFailed.

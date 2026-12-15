@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { asc, eq, sql } from "drizzle-orm";
 
 import { Temporal } from "@stll/time";
@@ -25,6 +25,7 @@ import {
   REFERENCE_RATE_SERIES,
   type ReferenceRateSeriesId,
 } from "@/api/lib/reference-rates/series";
+import { isOutboundTransportFailure } from "@/api/lib/safe-outbound-fetch";
 
 /** The day both publishers date their rates in. */
 const REFERENCE_RATE_TIME_ZONE = "Europe/Prague";
@@ -34,10 +35,27 @@ const REFERENCE_RATE_TIME_ZONE = "Europe/Prague";
 const MAX_HISTORY_BYTES = 262_144;
 const HISTORY_REQUEST_TIMEOUT_MS = 20_000;
 
+/**
+ * Why a publisher document could not be read. Only `unreachable` is the
+ * publisher's: the request timed out or its connection failed. A request this
+ * client `refused` (its address, a redirect, the size of the answer) and an
+ * answer that is not text stay wrong until someone changes them.
+ */
+export type ReferenceRateFetchFailureKind =
+  "unreachable" | "refused" | "undecodable";
+
+export class ReferenceRateFetchError extends TaggedError(
+  "ReferenceRateFetchError",
+)<{
+  message: string;
+  kind: ReferenceRateFetchFailureKind;
+  cause?: unknown;
+}> {}
+
 /** Fetches one publisher document: its HTTP status and decoded text. */
 export type ReferenceRateTransport = (
   url: string,
-) => Promise<Result<{ status: number; text: string }, unknown>>;
+) => Promise<Result<{ status: number; text: string }, ReferenceRateFetchError>>;
 
 /** The production transport: bounded, and issued under the caller's permit. */
 export const officialReferenceRateTransport =
@@ -54,15 +72,31 @@ export const officialReferenceRateTransport =
       },
     });
     if (Result.isError(fetched)) {
-      return Result.err(fetched.error);
+      return Result.err(
+        new ReferenceRateFetchError({
+          message: fetched.error.message,
+          kind: isOutboundTransportFailure(fetched.error)
+            ? "unreachable"
+            : "refused",
+          cause: fetched.error,
+        }),
+      );
     }
     const { status, body } = fetched.value;
     // Both publishers serve ASCII digits in UTF-8; other bytes are refused,
     // never read as replacement characters.
-    return Result.try(() => ({
-      status,
-      text: new TextDecoder("utf-8", { fatal: true }).decode(body),
-    }));
+    return Result.try({
+      try: () => ({
+        status,
+        text: new TextDecoder("utf-8", { fatal: true }).decode(body),
+      }),
+      catch: (cause) =>
+        new ReferenceRateFetchError({
+          message: "The answer is not UTF-8 text",
+          kind: "undecodable",
+          cause,
+        }),
+    });
   };
 
 const PARSERS = {
@@ -192,11 +226,11 @@ export const refreshReferenceRateSeries = async ({
       status: "failed",
       code: "fetch-failed",
       detail: Result.isError(fetched)
-        ? "The publisher did not answer"
+        ? `The publisher's history was not read (${fetched.error.kind}): ${fetched.error.message}`
         : `The publisher answered HTTP ${String(fetched.value.status)}`,
-      publisherUnavailable:
-        Result.isError(fetched) ||
-        publisherCannotServeNow(fetched.value.status),
+      publisherUnavailable: Result.isError(fetched)
+        ? fetched.error.kind === "unreachable"
+        : publisherCannotServeNow(fetched.value.status),
     };
   }
   const parsed = PARSERS[definition.format](fetched.value.text, definition);

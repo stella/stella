@@ -24,6 +24,7 @@ import { schedulerParkedJobsInvariant } from "@/api/lib/observability/data-invar
 import { exceptionFingerprint } from "@/api/lib/observability/exception-fingerprint";
 import { getExceptionScope } from "@/api/lib/observability/exception-scope";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { ReferenceRateFetchError } from "@/api/lib/reference-rates/store";
 import { SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK } from "@/api/lib/scheduler/parking-consts";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1596,11 +1597,48 @@ test("scheduled job ownership scopes the same nested failure by persisted defini
 test.each([
   {
     publisher: "does not answer",
-    answer: () => Result.err(new Error("connect ECONNREFUSED")),
+    answer: () =>
+      Result.err(
+        new ReferenceRateFetchError({
+          message: "Outbound request failed",
+          kind: "unreachable",
+          cause: new Error("connect ECONNREFUSED"),
+        }),
+      ),
     expected: {
       "error.class": "ReferenceRatePublisherUnavailable",
       "failure.shadow_grade": "transient",
       "failure.shadow_reason": "upstream_unavailable",
+    },
+  },
+  {
+    publisher: "redirects elsewhere",
+    answer: () =>
+      Result.err(
+        new ReferenceRateFetchError({
+          message: "Redirects are not allowed",
+          kind: "refused",
+        }),
+      ),
+    expected: {
+      "error.class": "SchedulerItemsFailed",
+      "failure.shadow_grade": "defect",
+      "failure.shadow_reason": "tagged_failure",
+    },
+  },
+  {
+    publisher: "answers with something that is not text",
+    answer: () =>
+      Result.err(
+        new ReferenceRateFetchError({
+          message: "The answer is not UTF-8 text",
+          kind: "undecodable",
+        }),
+      ),
+    expected: {
+      "error.class": "SchedulerItemsFailed",
+      "failure.shadow_grade": "defect",
+      "failure.shadow_reason": "tagged_failure",
     },
   },
   {
