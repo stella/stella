@@ -171,6 +171,35 @@ export const walk = (
   enter(root);
 };
 
+/**
+ * Every node's parent below `root`, built in one walk. oxc nodes carry no
+ * parent links; a reader that climbs from many nodes builds this once.
+ */
+export const parentMap = (root: Node): ReadonlyMap<Node, Node> => {
+  const parents = new Map<Node, Node>();
+  walk(root, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (parent !== undefined) {
+      parents.set(node, parent);
+    }
+  });
+  return parents;
+};
+
+/** The ancestors of `node` in `parents`, nearest first, ending at the root. */
+export const ancestorsOf = function* (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): Generator<Node> {
+  for (
+    let ancestor = parents.get(node);
+    ancestor !== undefined;
+    ancestor = parents.get(ancestor)
+  ) {
+    yield ancestor;
+  }
+};
+
 /** ECMAScript line terminators: LF, CR, CRLF as one, LS and PS. */
 const LINE_TERMINATOR = /\r\n?|[\n\u2028\u2029]/gu;
 
