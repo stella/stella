@@ -96,11 +96,6 @@ const ignorePolicies = {
     reason: "Moves with oxlint, which is held at 1.90.",
     type: "documented_policy",
   },
-  "lucide-static": {
-    reason:
-      "Its glyphs are native mobile assets; a bump waits for the next store build.",
-    type: "documented_policy",
-  },
   turbo: {
     reason:
       "2.11.11 re-runs cached API typecheck tasks whose inputs did not change.",
