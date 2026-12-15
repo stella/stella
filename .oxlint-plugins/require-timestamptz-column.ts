@@ -21,6 +21,7 @@
 //   at: timestamptz("at")
 //   apps/api/src/db/columns.ts                        // defines the helper
 
+import type { ESTree } from "@oxlint/plugins";
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import type { AstNode } from "./utils.ts";
@@ -149,34 +150,28 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
+        // Re-exporting pg-core, its stock column or customType hands it to
+        // files whose own imports never name pg-core.
+        const reportPgCoreReexport = (node: ESTree.Node): void => {
+          if (
+            reexportsModuleMember(
+              context,
+              node,
+              PG_CORE_MODULE,
+              GUARDED_MEMBERS,
+            )
+          ) {
+            context.report({ node, messageId: "pgCoreReexport" });
+          }
+        };
+
         return {
           before() {
             return !isFileIn(context, [ALLOWLISTED_FILE]);
           },
-          ExportAllDeclaration(node) {
-            if (
-              reexportsModuleMember(
-                context,
-                node,
-                PG_CORE_MODULE,
-                GUARDED_MEMBERS,
-              )
-            ) {
-              context.report({ node, messageId: "pgCoreReexport" });
-            }
-          },
-          ExportNamedDeclaration(node) {
-            if (
-              reexportsModuleMember(
-                context,
-                node,
-                PG_CORE_MODULE,
-                GUARDED_MEMBERS,
-              )
-            ) {
-              context.report({ node, messageId: "pgCoreReexport" });
-            }
-          },
+          ExportAllDeclaration: reportPgCoreReexport,
+          ExportDefaultDeclaration: reportPgCoreReexport,
+          ExportNamedDeclaration: reportPgCoreReexport,
           CallExpression(node) {
             let imported = resolveImportedExpressionForEnforcement(
               context,

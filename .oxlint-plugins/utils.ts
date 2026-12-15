@@ -843,10 +843,11 @@ export const resolveImportedExpressionForEnforcement = (
 
 // Whether an export statement hands `module`'s namespace, default export or
 // one of `members` to other files: `export * from`, `export * as ns from`,
-// `export { member } from`, `export { local }` and `export const local = ...`
-// over a binding imported from `module`. A guard that checks each file's own
-// import of `module` cannot see a use in a file that imports the re-export, so
-// re-exporting is itself the defect.
+// `export { member } from`, `export { local }`, `export default local` and
+// `export const local = ...` (destructured or not) over a binding imported or
+// loaded from `module`. A guard that checks each file's own import of `module`
+// cannot see a use in a file that imports the re-export, so re-exporting is
+// itself the defect.
 export const reexportsModuleMember = (
   context: ScopeContext,
   node: unknown,
@@ -861,37 +862,42 @@ export const reexportsModuleMember = (
     imported === NAMESPACE_IMPORT ||
     imported === "default" ||
     (imported !== null && members.has(imported));
+  const resolve = (expression: unknown): ImportedBinding | null => {
+    const loaded = dynamicModuleSourceForEnforcement(expression, context);
+    return loaded === null
+      ? resolveImportedExpressionForEnforcement(context, expression)
+      : { source: loaded, imported: NAMESPACE_IMPORT };
+  };
+  const fromModule = (expression: unknown): boolean => {
+    const binding = resolve(expression);
+    return binding?.source === module && exposes(binding.imported);
+  };
   if (node.type === "ExportAllDeclaration") {
     return isStringLiteral(node.source) && node.source.value === module;
+  }
+  if (node.type === "ExportDefaultDeclaration") {
+    return fromModule(node.declaration);
   }
   if (node.type !== "ExportNamedDeclaration") {
     return false;
   }
-  const specifiers = Array.isArray(node.specifiers) ? node.specifiers : [];
+  const specifiers = (
+    Array.isArray(node.specifiers) ? node.specifiers : []
+  ).filter(
+    (specifier): specifier is AstNode =>
+      isAstNode(specifier) && specifier.exportKind !== "type",
+  );
   if (isStringLiteral(node.source)) {
     if (node.source.value !== module) {
       return false;
     }
-    return specifiers.some(
-      (specifier) =>
-        isAstNode(specifier) &&
-        (isIdentifier(specifier.local)
-          ? exposes(specifier.local.name)
-          : isStringLiteral(specifier.local) && exposes(specifier.local.value)),
+    return specifiers.some((specifier) =>
+      isIdentifier(specifier.local)
+        ? exposes(specifier.local.name)
+        : isStringLiteral(specifier.local) && exposes(specifier.local.value),
     );
   }
-  const fromModule = (expression: unknown): boolean => {
-    const binding = resolveImportedExpressionForEnforcement(
-      context,
-      expression,
-    );
-    return binding?.source === module && exposes(binding.imported);
-  };
-  if (
-    specifiers.some(
-      (specifier) => isAstNode(specifier) && fromModule(specifier.local),
-    )
-  ) {
+  if (specifiers.some((specifier) => fromModule(specifier.local))) {
     return true;
   }
   const declaration = node.declaration;
@@ -901,9 +907,36 @@ export const reexportsModuleMember = (
   const declarations = Array.isArray(declaration.declarations)
     ? declaration.declarations
     : [];
-  return declarations.some(
-    (declarator) => isAstNode(declarator) && fromModule(declarator.init),
-  );
+  return declarations.some((declarator) => {
+    if (!isAstNode(declarator)) {
+      return false;
+    }
+    if (isIdentifier(declarator.id)) {
+      return fromModule(declarator.init);
+    }
+    const pattern = declarator.id;
+    const base = resolve(declarator.init);
+    if (
+      base?.source !== module ||
+      base.imported !== NAMESPACE_IMPORT ||
+      !isAstNode(pattern) ||
+      pattern.type !== "ObjectPattern" ||
+      !Array.isArray(pattern.properties)
+    ) {
+      return false;
+    }
+    // `export const { jsonb } = p` exports that member; a rest element
+    // exports every member the pattern does not name.
+    return pattern.properties.some(
+      (property) =>
+        isAstNode(property) &&
+        (property.type === "RestElement" ||
+          (property.type === "Property" &&
+            // A computed key could name any member.
+            ((property.computed === true && !isStringLiteral(property.key)) ||
+              exposes(getPropertyName(property.key))))),
+    );
+  });
 };
 
 // A module an import may come from: a bare package specifier or a repository

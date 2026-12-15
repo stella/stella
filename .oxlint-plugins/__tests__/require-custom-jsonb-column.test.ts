@@ -84,3 +84,29 @@ test("accepts type-only re-exports and other pg-core members", async () => {
     ),
   ).toEqual([]);
 });
+
+test("rejects default exports, loaded namespaces and destructured jsonb re-exports", async () => {
+  const results = await Promise.all(
+    [
+      'import * as p from "drizzle-orm/pg-core";\nexport default p;',
+      'import * as p from "drizzle-orm/pg-core";\nexport default p.jsonb;',
+      'export const pg = require("drizzle-orm/pg-core");',
+      'export const pg = await import("drizzle-orm/pg-core");',
+      'import * as p from "drizzle-orm/pg-core";\nexport const { jsonb } = p;',
+      'import * as p from "drizzle-orm/pg-core";\nexport const { text, ...rest } = p;',
+    ].map(
+      async (source) =>
+        await lintSingleRule("require-custom-jsonb-column", source),
+    ),
+  );
+  expect(results.map((lines) => lines.length)).toEqual([1, 1, 1, 1, 1, 1]);
+});
+
+test("accepts inline type-only specifiers and destructured other members", async () => {
+  expect(
+    await lintSingleRule(
+      "require-custom-jsonb-column",
+      'import * as p from "drizzle-orm/pg-core";\nexport { type jsonb } from "drizzle-orm/pg-core";\nexport { text, type jsonb as Stock } from "drizzle-orm/pg-core";\nexport const { text: column } = p;',
+    ),
+  ).toEqual([]);
+});

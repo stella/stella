@@ -1,3 +1,4 @@
+import type { ESTree } from "@oxlint/plugins";
 import { eslintCompatPlugin } from "@oxlint/plugins";
 // Require the custom JSONB column in Drizzle schema files.
 //
@@ -152,6 +153,20 @@ export default eslintCompatPlugin({
         // Local bindings for pg-core `customType`, to detect hand-rolled
         // JSONB types outside columns.ts.
         const customTypeAliases = new Set<string>();
+        // Re-exporting pg-core, its stock column or customType hands it to
+        // files whose own imports never name pg-core.
+        const reportPgCoreReexport = (node: ESTree.Node): void => {
+          if (
+            reexportsModuleMember(
+              context,
+              node,
+              PG_CORE_MODULE,
+              GUARDED_MEMBERS,
+            )
+          ) {
+            context.report({ node, messageId: "pgCoreReexport" });
+          }
+        };
 
         return {
           before() {
@@ -197,31 +212,11 @@ export default eslintCompatPlugin({
             }
           },
 
-          ExportAllDeclaration(node) {
-            if (
-              reexportsModuleMember(
-                context,
-                node,
-                PG_CORE_MODULE,
-                GUARDED_MEMBERS,
-              )
-            ) {
-              context.report({ node, messageId: "pgCoreReexport" });
-            }
-          },
+          ExportAllDeclaration: reportPgCoreReexport,
 
-          ExportNamedDeclaration(node) {
-            if (
-              reexportsModuleMember(
-                context,
-                node,
-                PG_CORE_MODULE,
-                GUARDED_MEMBERS,
-              )
-            ) {
-              context.report({ node, messageId: "pgCoreReexport" });
-            }
-          },
+          ExportDefaultDeclaration: reportPgCoreReexport,
+
+          ExportNamedDeclaration: reportPgCoreReexport,
 
           CallExpression(node) {
             const callee = node.callee;
