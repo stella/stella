@@ -65,6 +65,7 @@
     "avt.mode.review",
     "avt.review.status.reviewed",
     "avt.verification.documentView.original",
+    "billing.approval.title",
     "billing.codes.activity",
     "billing.codes.codeLabelField",
     "billing.codes.task",
@@ -213,6 +214,7 @@
     "navigation.chat",
     "navigation.search",
     "navigation.templates",
+    "notifications.preferences.kinds.flowRunAwaitingApproval.title",
     "onboarding.catalogueCommunityHeading",
     "onboarding.catalogueDetailCost",
     "onboarding.catalogueDetailJurisdictions",
@@ -2063,6 +2065,23 @@
     ],
     "navigation.shortcutCategories.navigation": [
       "de",
+      "fr"
+    ],
+    "notifications.preferences.channel.push": [
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "it",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "notifications.preferences.kinds.mention.title": [
       "fr"
     ],
     "onboarding.stepOrganization": [

@@ -46,6 +46,33 @@
     "subject": "Nowe logowanie na Twoje konto stella",
     "time": "Czas"
   },
+  "notificationDetails": {
+    "announcement": "Ogłoszenie",
+    "assignedBy": "Przypisane przez",
+    "chat": "Czat",
+    "item": "Element",
+    "matter": "Sprawa",
+    "mentionedBy": "Wspomniane przez",
+    "report": "Raport",
+    "task": "Zadanie",
+    "workflow": "Przepływ pracy"
+  },
+  "notificationEmail": {
+    "action": "Otwórz w stella",
+    "detailsNotice": "Twoja organizacja dołącza szczegóły do e-maili z powiadomieniami. Administrator może je wyłączyć w ustawieniach organizacji.",
+    "line": {
+      "announcement": "Otwórz stella, aby je przeczytać.",
+      "flowRunAwaitingApproval": "Otwórz stella, aby sprawdzić krok i go zatwierdzić.",
+      "flowRunCompleted": "Otwórz stella, aby zobaczyć wynik.",
+      "flowRunFailed": "Otwórz stella, aby zobaczyć, co poszło nie tak.",
+      "localRunLimitReset": "Otwórz stella, aby kontynuować czat.",
+      "mention": "Otwórz stella, aby przeczytać komentarz.",
+      "taskAssigned": "Otwórz stella, aby zobaczyć zadanie."
+    },
+    "privacy": "Ze względu na ochronę prywatności ten e-mail nie zawiera szczegółów. Zaloguj się do stella, aby je zobaczyć.",
+    "reason": "Otrzymujesz ten e-mail, ponieważ w ustawieniach stella masz włączony e-mail dla tego rodzaju powiadomień.",
+    "unsubscribe": "Wyłącz te e-maile"
+  },
   "otp": {
     "changeEmail": "Użyj tego kodu, aby zweryfikować swój nowy adres e-mail.",
     "deleteAccount": "Użyj tego kodu, aby zweryfikować usunięcie swojego konta.",
@@ -118,12 +145,5 @@
       "preview": "Na koncie stella włączono uwierzytelnianie dwuskładnikowe",
       "subject": "Włączono uwierzytelnianie dwuskładnikowe na koncie stella"
     }
-  },
-  "taskAssignedEmail": {
-    "body": "Użytkownik {actorName} przydzielił Ci zadanie w aplikacji stella. Otwórz aplikację stella, aby je zobaczyć.",
-    "privacy": "Ta wiadomość nie zawiera szczegółów zadania.",
-    "reason": "Otrzymujesz tę wiadomość, ponieważ w ustawieniach aplikacji stella masz włączone powiadomienia e-mail.",
-    "subject": "Użytkownik {actorName} przydzielił Ci zadanie",
-    "unsubscribe": "Wypisz się"
   }
 }

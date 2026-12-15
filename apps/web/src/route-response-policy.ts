@@ -196,6 +196,7 @@ export const ROUTE_CACHE_CLASSES = {
   "/settings/account/connections": "private-no-store",
   "/settings/account/desktop": "private-no-store",
   "/settings/account/memory": "private-no-store",
+  "/settings/account/notifications": "private-no-store",
   "/settings/account/profile": "private-no-store",
   "/settings/account/security": "private-no-store",
   "/admin/general": "private-no-store",

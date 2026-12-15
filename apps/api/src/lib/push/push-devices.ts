@@ -203,3 +203,27 @@ export const removeDeadPushDevices = async (
     .returning({ token: pushDevices.token });
   return removed.length;
 };
+
+/**
+ * Whether the person has a phone registered in this organization, the only
+ * place its alerts go.
+ */
+export const hasPushDevice = async (
+  db: Pick<Transaction, "select">,
+  {
+    organizationId,
+    userId,
+  }: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
+): Promise<boolean> => {
+  const rows = await db
+    .select({ token: pushDevices.token })
+    .from(pushDevices)
+    .where(
+      and(
+        eq(pushDevices.userId, userId),
+        eq(pushDevices.organizationId, organizationId),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};

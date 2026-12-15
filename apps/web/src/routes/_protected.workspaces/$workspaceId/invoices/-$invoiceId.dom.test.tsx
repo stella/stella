@@ -186,6 +186,7 @@ const mountInvoice = async (
       documentNamePattern: null,
       matterNumberPadding: 3,
       matterNumberingEnabled: false,
+      notificationDetailsHidden: false,
       practiceJurisdictions: [],
       promptCachingEnabled: true,
       aiInstructions: "",

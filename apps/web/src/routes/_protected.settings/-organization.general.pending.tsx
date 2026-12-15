@@ -14,13 +14,14 @@ import { CopyControlFace } from "@/routes/_protected.settings/organization/-comp
 import { OrganizationDataBoxesCardPending } from "@/routes/_protected.settings/organization/-components/organization/data-boxes-card.pending";
 import { IdentifierPanelPending } from "@/routes/_protected.settings/organization/-components/organization/identifier-panel.pending";
 import { OrganizationJurisdictionsCardPending } from "@/routes/_protected.settings/organization/-components/organization/jurisdictions-card.pending";
+import { OrganizationNotificationDetailsCardPending } from "@/routes/_protected.settings/organization/-components/organization/notification-details-card.pending";
 import { OrganizationProfileCardPending } from "@/routes/_protected.settings/organization/-components/organization/profile-card.pending";
 import { OrganizationTimeZoneCardPending } from "@/routes/_protected.settings/organization/-components/organization/time-zone-card.pending";
 
 /*
  * The organization's General page, drawn by both phases: the heading, the
- * profile and the slug, then the practice jurisdictions, the time zone and
- * the data boxes under their headings, the id (for support and
+ * profile and the slug, then the practice jurisdictions, the time zone,
+ * notification details and the data boxes under their headings, the id (for support and
  * integrations, so it sits apart from the settings), and the danger zone. The
  * page fills the slots with the live cards; the pending phase with their
  * faces, so each card that loads lands in its own box.
@@ -51,6 +52,8 @@ type OrganizationGeneralPageShellProps = {
   organizationId: ReactNode;
   jurisdictions: ReactNode;
   timeZone: ReactNode;
+  /** Whether notification emails and alerts name what they are about. */
+  notificationDetails: ReactNode;
   dataBoxes: ReactNode;
   dangerZone: ReactNode;
 };
@@ -60,6 +63,7 @@ export const OrganizationGeneralPageShell = ({
   dangerZone,
   dataBoxes,
   jurisdictions,
+  notificationDetails,
   organizationId,
   profile,
   slug,
@@ -74,6 +78,9 @@ export const OrganizationGeneralPageShell = ({
     </GeneralSection>
     <GeneralSection title="settings.organization.timeZone.title">
       {timeZone}
+    </GeneralSection>
+    <GeneralSection title="notifications.title">
+      {notificationDetails}
     </GeneralSection>
     <GeneralSection title="settings.organization.dataBoxes.title">
       {dataBoxes}
@@ -96,6 +103,7 @@ const OrganizationGeneralPendingView = () => {
         dangerZone={<OrganizationDangerZonePending isOwner={isOwner} />}
         dataBoxes={<OrganizationDataBoxesCardPending />}
         jurisdictions={<OrganizationJurisdictionsCardPending />}
+        notificationDetails={<OrganizationNotificationDetailsCardPending />}
         organizationId={
           <IdentifierPanelPending
             action={<CopyControlFace variant="outline" />}

@@ -15284,6 +15284,9 @@
             "matterNumberingEnabled": {
               "type": "boolean"
             },
+            "notificationDetailsHidden": {
+              "type": "boolean"
+            },
             "documentNamePattern": {
               "type": ["string", "null"]
             },

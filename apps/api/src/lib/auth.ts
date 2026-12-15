@@ -1389,17 +1389,6 @@ const normalizeUserPreferences = <TUser extends Record<string, unknown>>(
         }),
       );
     }
-    const emailNotifications = user["emailNotifications"];
-    if (
-      emailNotifications !== undefined &&
-      typeof emailNotifications !== "boolean"
-    ) {
-      return Result.err(
-        new APIError("BAD_REQUEST", {
-          message: "Email notifications must be true or false",
-        }),
-      );
-    }
     const preferredName = yield* normalizeOptionalPreference(
       user["preferredName"],
       {

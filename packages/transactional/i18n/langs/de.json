@@ -46,6 +46,33 @@
     "subject": "Neue Anmeldung bei Ihrem stella-Konto",
     "time": "Zeit"
   },
+  "notificationDetails": {
+    "announcement": "Ankündigung",
+    "assignedBy": "Zugewiesen von",
+    "chat": "Chat",
+    "item": "Element",
+    "matter": "Akte",
+    "mentionedBy": "Erwähnt von",
+    "report": "Bericht",
+    "task": "Aufgabe",
+    "workflow": "Arbeitsablauf"
+  },
+  "notificationEmail": {
+    "action": "In stella öffnen",
+    "detailsNotice": "Ihre Organisation nimmt Details in Benachrichtigungs-E-Mails auf. Ein Admin kann sie in den Organisationseinstellungen ausschalten.",
+    "line": {
+      "announcement": "Öffnen Sie stella, um sie zu lesen.",
+      "flowRunAwaitingApproval": "Öffnen Sie stella, um den Schritt zu prüfen und freizugeben.",
+      "flowRunCompleted": "Öffnen Sie stella, um das Ergebnis zu sehen.",
+      "flowRunFailed": "Öffnen Sie stella, um zu sehen, was schiefgelaufen ist.",
+      "localRunLimitReset": "Öffnen Sie stella, um den Chat fortzusetzen.",
+      "mention": "Öffnen Sie stella, um den Kommentar zu lesen.",
+      "taskAssigned": "Öffnen Sie stella, um die Aufgabe zu sehen."
+    },
+    "privacy": "Zum Schutz Ihrer Daten enthält diese E-Mail keine Details. Melden Sie sich bei stella an, um sie zu sehen.",
+    "reason": "Sie erhalten diese E-Mail, weil E-Mail für diese Art von Benachrichtigung in Ihren stella-Einstellungen aktiviert ist.",
+    "unsubscribe": "Diese E-Mails deaktivieren"
+  },
   "otp": {
     "changeEmail": "Verwenden Sie diesen Code, um Ihre neue E-Mail-Adresse zu bestätigen.",
     "deleteAccount": "Verwenden Sie diesen Code, um das Löschen Ihres Kontos zu bestätigen.",
@@ -118,12 +145,5 @@
       "preview": "Die Zwei-Faktor-Authentifizierung wurde für Ihr stella-Konto aktiviert",
       "subject": "Zwei-Faktor-Authentifizierung für Ihr stella-Konto aktiviert"
     }
-  },
-  "taskAssignedEmail": {
-    "body": "{actorName} hat Ihnen in stella eine Aufgabe zugewiesen. Öffnen Sie stella, um sie anzusehen.",
-    "privacy": "Diese E-Mail enthält keine Details zur Aufgabe.",
-    "reason": "Sie erhalten diese E-Mail, weil E-Mail-Benachrichtigungen in Ihren Einstellungen von stella aktiviert sind.",
-    "subject": "{actorName} hat Ihnen eine Aufgabe zugewiesen",
-    "unsubscribe": "Abmelden"
   }
 }

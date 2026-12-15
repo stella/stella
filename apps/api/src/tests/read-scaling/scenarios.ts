@@ -14,6 +14,7 @@ import readFilesystemTree from "@/api/handlers/entities/filesystem-tree/get";
 import readEntities from "@/api/handlers/entities/list";
 import readGroupCounts from "@/api/handlers/entities/read-group-counts";
 import readVersions from "@/api/handlers/entities/versions/list";
+import readNotificationPreferences from "@/api/handlers/me/notification-preferences/get";
 import listSecurityEmails from "@/api/handlers/me/security-emails";
 import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
 import readTwoFactorRequirement from "@/api/handlers/me/two-factor-requirement";
@@ -306,6 +307,40 @@ export const readScalingScenarios = [
           statements: counter.count,
           transactionRoundTrips: counter.transactions,
           responseBytes: Buffer.byteLength(JSON.stringify(settings)),
+          rows: 1,
+        };
+      });
+    },
+  },
+  {
+    // Two bounded lookups of the caller's own rows, whatever the firm's size.
+    name: "account notification preferences",
+    expectedRows: 1,
+    definition: readNotificationPreferences,
+    measure: async (fixture: ReadFixture) => {
+      await seedOrganizationMembers(fixture);
+      return await runWithMeasuredQueryCounter(async (counter) => {
+        const response = await readNotificationPreferences.handler(
+          asTestRaw<Parameters<typeof readNotificationPreferences.handler>[0]>({
+            user: { id: fixture.userId },
+            session: { activeOrganizationId: fixture.organizationId },
+            memberRole: sessionMemberRole("owner"),
+            safeDb: fixture.safeDb,
+            request: new Request(
+              "https://example.test/v1/me/notification-preferences",
+            ),
+            route: "/v1/me/notification-preferences" satisfies ApiRoutePath,
+          }),
+        );
+        if (response instanceof HttpStatusResponse) {
+          return panic(
+            "Notification preferences scaling requires a successful handler response",
+          );
+        }
+        return {
+          statements: counter.count,
+          transactionRoundTrips: counter.transactions,
+          responseBytes: Buffer.byteLength(JSON.stringify(response)),
           rows: 1,
         };
       });

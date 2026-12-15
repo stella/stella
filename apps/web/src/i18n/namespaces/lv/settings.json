@@ -67,11 +67,13 @@
   },
   "emailUnsubscribe": {
     "changeInSettings": "Piesakieties lietotnē stella, lai mainītu e-pasta iestatījumus.",
-    "confirmAction": "Izslēgt e-pastus",
-    "confirmBody": "Jūs vairs nesaņemsiet e-pastu no lietotnes stella, kad kāds Jums piešķirs uzdevumu. E-pastus varat atkal ieslēgt iestatījumos.",
-    "confirmTitle": "Vai izslēgt e-pasta paziņojumus?",
-    "doneBody": "Tos varat atkal ieslēgt lietotnes stella iestatījumos.",
-    "doneTitle": "E-pasta paziņojumi ir izslēgti",
+    "confirmAction": "Izslēgt šos e-pastus",
+    "confirmAllAction": "Izslēgt visus e-pastus",
+    "confirmBody": "Izslēdziet e-pastus šāda veida paziņojumiem vai visus stella paziņojumu e-pastus. Tos var atkal ieslēgt iestatījumos.",
+    "confirmTitle": "Pārtraukt šos e-pastus?",
+    "doneAllBody": "Jūs vairs nesaņemsiet stella paziņojumu e-pastus. Tos var atkal ieslēgt iestatījumos.",
+    "doneKindBody": "Jūs vairs nesaņemsiet e-pastus par: {kind}. Tos var atkal ieslēgt stella iestatījumos.",
+    "doneTitle": "E-pasti ir izslēgti",
     "expiredTitle": "Šīs saites derīguma termiņš ir beidzies",
     "invalidTitle": "Šī saite nav derīga"
   },
@@ -91,6 +93,52 @@
     },
     "loadOlder": "Ielādēt vecākos",
     "markAllRead": "Atzīmēt visus kā izlasītus",
+    "preferences": {
+      "channel": {
+        "inApp": "Lietotnē",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kad jūsu organizācija publicē paziņojumu.",
+          "title": "Paziņojumi organizācijai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kad darbplūsma gaida jūsu apstiprinājumu.",
+          "title": "Apstiprinājumi"
+        },
+        "flowRunCompleted": {
+          "description": "Kad jūsu palaista darbplūsma tiek pabeigta.",
+          "title": "Pabeigtās darbplūsmas"
+        },
+        "flowRunFailed": {
+          "description": "Kad jūsu palaista darbplūsma neizdodas.",
+          "title": "Neizdevušās darbplūsmas"
+        },
+        "localRunLimitReset": {
+          "description": "Kad programmēšanas aģents jūsu datorā var turpināt tērzēšanu, par kuru jautājāt.",
+          "title": "Aģents var turpināt"
+        },
+        "mention": {
+          "description": "Kad kāds jūs piemin komentārā.",
+          "title": "Pieminējumi"
+        },
+        "reportExportFailed": {
+          "description": "Kad jūsu sāktais pārskata eksports neizdodas.",
+          "title": "Neizdevušies pārskatu eksporti"
+        },
+        "reportExportSucceeded": {
+          "description": "Kad jūsu sāktais pārskata eksports ir gatavs.",
+          "title": "Gatavie pārskatu eksporti"
+        },
+        "taskAssigned": {
+          "description": "Kad kāds jums piešķir uzdevumu.",
+          "title": "Piešķirtie uzdevumi"
+        }
+      },
+      "pushUnavailable": "Lai saņemtu push paziņojumus, pierakstieties stella lietotnē savā tālrunī.",
+      "thisBrowser": "Šī pārlūkprogramma"
+    },
     "title": "Paziņojumi",
     "unreadLabel": "{count, plural, zero {# neizlasītu paziņojumu} one {# neizlasīts paziņojums} other {# neizlasīti paziņojumi}}"
   },
@@ -405,8 +453,6 @@
       "displayNameDescription": "Tā kolēģi jūs redz lietās, komentāros un aktivitātēs.",
       "displayNameRequired": "Ievadiet attēlojamo vārdu.",
       "displayNameSaved": "Attēlojamais vārds atjaunināts",
-      "emailNotifications": "E-pasta paziņojumi",
-      "emailNotificationsDescription": "Saņemiet e-pastu, kad kāds Jums piešķir uzdevumu.",
       "enterOtp": "Apstiprinājuma kods",
       "localePreferences": "Valoda un reģions",
       "otpSentSuccess": "Apstiprinājuma kods ir nosūtīts uz jūsu e-pastu.",
@@ -869,6 +915,10 @@
       "memoryExtraction": {
         "description": "Kad ieslēgts, stella fonā pārskata apkopotos tērzēšanas pavedienus un ierosina atmiņas ierakstus, kas cilvēkam jāapstiprina, pirms tie ietekmē asistentu. Tas darbojas ar jūsu organizācijas paša AI pakalpojumu sniedzēja atslēgu, tāpēc atstājiet to izslēgtu, ja vien nevēlaties, lai šis fonā notiekošais AI lietojums tiktu attiecināts uz jūsu atslēgu.",
         "title": "Atmiņas iegūšana"
+      },
+      "notificationDetails": {
+        "description": "Paziņojumu e-pasti un push paziņojumi norāda tikai to, kas notika, nevis kuru uzdevumu, lietu vai personu tas skar.",
+        "title": "Bez detaļām e-pastos"
       },
       "organizationIdHint": "Pastāvīgs ID, kas nekad nemainās. Izmantojiet to, sazinoties ar atbalsta dienestu vai iestatot integrācijas.",
       "pastInvitations": "Iepriekšējie uzaicinājumi",

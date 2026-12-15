@@ -150,7 +150,7 @@ const exactEmailUnsubscribeWrite = (
   return (
     client?.type === "Identifier" &&
     client.name === "apiClient" &&
-    body.properties.length === 0
+    shorthandBody(body, "scope")
   );
 };
 

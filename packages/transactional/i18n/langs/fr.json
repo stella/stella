@@ -46,6 +46,33 @@
     "subject": "Nouvelle connexion à votre compte stella",
     "time": "Heure"
   },
+  "notificationDetails": {
+    "announcement": "Annonce",
+    "assignedBy": "Attribuée par",
+    "chat": "Conversation",
+    "item": "Élément",
+    "matter": "Dossier",
+    "mentionedBy": "Mentionné par",
+    "report": "Rapport",
+    "task": "Tâche",
+    "workflow": "Flux de travail"
+  },
+  "notificationEmail": {
+    "action": "Ouvrir dans stella",
+    "detailsNotice": "Votre organisation inclut des détails dans les e-mails de notification. Un administrateur peut les désactiver dans les paramètres de l’organisation.",
+    "line": {
+      "announcement": "Ouvrez stella pour la lire.",
+      "flowRunAwaitingApproval": "Ouvrez stella pour examiner l’étape et l’approuver.",
+      "flowRunCompleted": "Ouvrez stella pour voir le résultat.",
+      "flowRunFailed": "Ouvrez stella pour voir ce qui n’a pas fonctionné.",
+      "localRunLimitReset": "Ouvrez stella pour poursuivre la conversation.",
+      "mention": "Ouvrez stella pour lire le commentaire.",
+      "taskAssigned": "Ouvrez stella pour voir la tâche."
+    },
+    "privacy": "Pour protéger votre confidentialité, cet e-mail ne contient aucun détail. Connectez-vous à stella pour les consulter.",
+    "reason": "Vous recevez cet e-mail car l’e-mail est activé pour ce type de notification dans vos paramètres stella.",
+    "unsubscribe": "Désactiver ces e-mails"
+  },
   "otp": {
     "changeEmail": "Utilisez ce code pour vérifier votre nouvelle adresse e-mail.",
     "deleteAccount": "Utilisez ce code pour vérifier la suppression de votre compte.",
@@ -118,12 +145,5 @@
       "preview": "L'authentification à deux facteurs a été activée sur votre compte stella",
       "subject": "Authentification à deux facteurs activée sur votre compte stella"
     }
-  },
-  "taskAssignedEmail": {
-    "body": "{actorName} vous a attribué une tâche dans stella. Ouvrez stella pour la consulter.",
-    "privacy": "Cet e-mail ne contient aucun détail de la tâche.",
-    "reason": "Vous recevez cet e-mail, car les notifications par e-mail sont activées dans vos paramètres de stella.",
-    "subject": "{actorName} vous a attribué une tâche",
-    "unsubscribe": "Se désabonner"
   }
 }

@@ -235,6 +235,7 @@ describe("plain text of the real templates", () => {
         <ReportExportStatus.Email
           key="export"
           appUrl="https://app.stella.test/workspaces"
+          details={null}
           lang={lang}
           status="completed"
         />,

@@ -279,10 +279,6 @@ const HOST_USER_FIELDS = {
       twoFactorEnabled: TWO_FACTOR_ENABLED_FIELD,
     },
     {
-      emailNotifications: {
-        databaseDefault: { kind: "literal", value: true },
-        databaseNotNull: true,
-      },
       memoryInAnswers: {
         databaseDefault: { kind: "literal", value: true },
         databaseNotNull: true,
@@ -310,6 +306,10 @@ const HOST_USER_FIELDS = {
     returned: false,
   }),
   emailUndeliverableAt: hostField("emailUndeliverableAt", "date", {
+    input: "server-managed",
+    returned: false,
+  }),
+  notificationOverrides: hostField("notificationOverrides", "string", {
     input: "server-managed",
     returned: false,
   }),

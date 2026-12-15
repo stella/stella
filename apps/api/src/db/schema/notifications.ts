@@ -73,6 +73,12 @@ export const notifications = p.pgTable(
     entityType: p.text("entity_type", { enum: NOTIFICATION_ENTITY_TYPES }),
     entityId: p.text("entity_id"),
     idempotencyKey: p.text("idempotency_key").notNull(),
+    /**
+     * Whether the row shows in its recipient's inbox. False when they turned
+     * this kind off in the app but still take it by push or email: the row is
+     * what those deliveries read.
+     */
+    inInbox: p.boolean("in_inbox").notNull().default(true),
     /** NULL means unread. There is no `is_read` mirror to drift from this. */
     readAt: timestamptz("read_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),

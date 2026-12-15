@@ -67,11 +67,13 @@
   },
   "emailUnsubscribe": {
     "changeInSettings": "Jelentkezzen be a stella alkalmazásba az e-mail-beállítások módosításához.",
-    "confirmAction": "E-mailek kikapcsolása",
-    "confirmBody": "Nem kap többé e-mailt a stella alkalmazástól, amikor valaki feladatot rendel önhöz. Az e-maileket a beállításokban újra bekapcsolhatja.",
-    "confirmTitle": "Kikapcsolja az e-mail-értesítéseket?",
-    "doneBody": "A stella beállításaiban újra bekapcsolhatja őket.",
-    "doneTitle": "Az e-mail-értesítések ki vannak kapcsolva",
+    "confirmAction": "Ezen e-mailek kikapcsolása",
+    "confirmAllAction": "Összes e-mail kikapcsolása",
+    "confirmBody": "Kapcsolja ki az e-maileket ennél az értesítéstípusnál, vagy a stella összes értesítő e-mailjét. A beállításokban újra bekapcsolhatja őket.",
+    "confirmTitle": "Leállítja ezeket az e-maileket?",
+    "doneAllBody": "Többé nem kap értesítő e-mailt a stellától. A beállításokban újra bekapcsolhatja őket.",
+    "doneKindBody": "Többé nem kap e-mailt ehhez: {kind}. A stella beállításaiban újra bekapcsolhatja őket.",
+    "doneTitle": "Az e-mailek ki vannak kapcsolva",
     "expiredTitle": "Ez a hivatkozás lejárt",
     "invalidTitle": "Ez a hivatkozás érvénytelen"
   },
@@ -91,6 +93,52 @@
     },
     "loadOlder": "Régebbiek betöltése",
     "markAllRead": "Összes megjelölése olvasottként",
+    "preferences": {
+      "channel": {
+        "inApp": "Az appban",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Amikor a szervezete közleményt tesz közzé.",
+          "title": "Közlemények"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Amikor egy munkafolyamat az Ön jóváhagyására vár.",
+          "title": "Jóváhagyások"
+        },
+        "flowRunCompleted": {
+          "description": "Amikor egy Ön által indított munkafolyamat befejeződik.",
+          "title": "Befejezett munkafolyamatok"
+        },
+        "flowRunFailed": {
+          "description": "Amikor egy Ön által indított munkafolyamat sikertelen.",
+          "title": "Sikertelen munkafolyamatok"
+        },
+        "localRunLimitReset": {
+          "description": "Amikor a számítógépén futó programozó ügynök folytathat egy csevegést, amelyre rákérdezett.",
+          "title": "Az ügynök folytathatja"
+        },
+        "mention": {
+          "description": "Amikor valaki megemlíti Önt egy megjegyzésben.",
+          "title": "Említések"
+        },
+        "reportExportFailed": {
+          "description": "Amikor egy Ön által indított jelentésexport sikertelen.",
+          "title": "Sikertelen jelentésexportok"
+        },
+        "reportExportSucceeded": {
+          "description": "Amikor egy Ön által indított jelentésexport elkészül.",
+          "title": "Elkészült jelentésexportok"
+        },
+        "taskAssigned": {
+          "description": "Amikor valaki feladatot oszt ki Önnek.",
+          "title": "Kiosztott feladatok"
+        }
+      },
+      "pushUnavailable": "A push értesítésekhez jelentkezzen be a stella appba a telefonján.",
+      "thisBrowser": "Ez a böngésző"
+    },
     "title": "Értesítések",
     "unreadLabel": "{count, plural, one {# olvasatlan értesítés} other {# olvasatlan értesítés}}"
   },
@@ -405,8 +453,6 @@
       "displayNameDescription": "Így látják Önt a kollégái az ügyekben, a megjegyzésekben és a tevékenységeknél.",
       "displayNameRequired": "Adjon meg egy megjelenített nevet.",
       "displayNameSaved": "Megjelenített név frissítve",
-      "emailNotifications": "E-mail-értesítések",
-      "emailNotificationsDescription": "E-mailt kap, amikor valaki feladatot rendel önhöz.",
       "enterOtp": "Ellenőrző kód",
       "localePreferences": "Nyelv és régió",
       "otpSentSuccess": "Az ellenőrző kódot elküldtük az e-mail címére.",
@@ -869,6 +915,10 @@
       "memoryExtraction": {
         "description": "Ha be van kapcsolva, a stella a háttérben áttekinti az összefoglalt csevegéseket, és memóriabejegyzéseket javasol, amelyeket egy embernek meg kell erősítenie, mielőtt befolyásolnák az asszisztenst. Ez a csapata saját AI-szolgáltatói kulcsával fut, ezért hagyja kikapcsolva, hacsak nem szeretné, hogy ezt a háttérben zajló AI-használatot az Ön kulcsára számlázzák.",
         "title": "Memóriakinyerés"
+      },
+      "notificationDetails": {
+        "description": "Az értesítő e-mailek és a push értesítések csak azt mondják el, mi történt, azt nem, hogy melyik feladatról, ügyről vagy személyről van szó.",
+        "title": "Nincsenek részletek az e-mailekben"
       },
       "organizationIdHint": "Állandó azonosító, amely soha nem változik. Használja, ha az ügyfélszolgálathoz fordul, vagy integrációt állít be.",
       "pastInvitations": "Korábbi meghívók",

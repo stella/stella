@@ -1,0 +1,23 @@
+{
+  "duplicatesCommon": [],
+  "duplicateValues": [],
+  "identicalToSource": {
+    "notificationDetails.chat": [
+      "cs",
+      "de",
+      "es",
+      "it",
+      "pt-BR",
+      "sk"
+    ],
+    "notificationDetails.item": [
+      "pt-BR"
+    ],
+    "notificationDetails.report": [
+      "cs",
+      "it",
+      "sk"
+    ]
+  },
+  "unusedKeys": []
+}

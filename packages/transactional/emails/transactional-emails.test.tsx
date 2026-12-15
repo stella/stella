@@ -3,8 +3,16 @@ import type React from "react";
 import { panic } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
 import { UI_LOCALES } from "@stll/locales";
 
+import {
+  NOTIFICATION_DETAIL_FIELD,
+  notificationDetailLabel,
+  pushAlert,
+} from "../push/notification-details";
+import type { NotificationDetails } from "../push/notification-details";
+import { pushAlertBody } from "../push/push-alert";
 import { renderEmail } from "../render/render";
 import { ICON_URL } from "./_shared";
 import * as AccountSecurityAlert from "./account-security-alert";
@@ -15,11 +23,12 @@ import * as InvoiceLink from "./invoice-link";
 import { subject as invoiceLinkSubject } from "./invoice-link-subject";
 import * as NewDeviceLogin from "./new-device-login";
 import { subject as newDeviceLoginSubject } from "./new-device-login-subject";
+import * as NotificationEmail from "./notification";
+import { subject as notificationEmailSubject } from "./notification-subject";
 import * as OrganizationInvitation from "./organization-invitation";
 import { subject as invitationSubject } from "./organization-invitation-subject";
 import * as ProductFeedback from "./product-feedback";
-import * as TaskAssigned from "./task-assigned";
-import { subject as taskAssignedSubject } from "./task-assigned-subject";
+import * as ReportExportStatus from "./report-export-status";
 
 const renderHtml = (email: React.ReactElement) => renderEmail(email).html;
 
@@ -575,42 +584,189 @@ describe("invoice link email", () => {
   });
 });
 
-describe("task assigned email", () => {
+describe("notification email", () => {
   const APP_URL = "https://app.stella.test/workspaces/w-1";
   const UNSUBSCRIBE_URL = "https://app.stella.test/unsubscribe#eu1.payload.sig";
+  const EMAILED_KINDS = NOTIFICATION_KINDS.filter(
+    NotificationEmail.isNotificationEmailKind,
+  );
 
-  test("every locale names the colleague and links the matter and the unsubscribe page", () => {
+  test("report exports keep their own status email; every other kind has a headline and a line", () => {
+    expect(
+      NOTIFICATION_KINDS.filter(
+        (kind) => !NotificationEmail.isNotificationEmailKind(kind),
+      ),
+    ).toEqual(["report_export_succeeded", "report_export_failed"]);
+  });
+
+  test("every kind in every locale has its headline as the subject, a line, and links the item and the unsubscribe page", () => {
+    for (const lang of LOCALES) {
+      for (const kind of EMAILED_KINDS) {
+        const { html, text } = renderEmail(
+          <NotificationEmail.Email
+            appUrl={APP_URL}
+            kind={kind}
+            lang={lang}
+            unsubscribeUrl={UNSUBSCRIBE_URL}
+            details={null}
+          />,
+        );
+        const subject = notificationEmailSubject(lang, kind);
+        expect(subject.length, `${lang} ${kind}`).toBeGreaterThan(0);
+        expect(html, `${lang} ${kind}`).toContain(`href="${APP_URL}"`);
+        expect(html, `${lang} ${kind}`).toContain(`href="${UNSUBSCRIBE_URL}"`);
+        // The plain-text part sets the headline in capitals.
+        expect(text.toLocaleLowerCase(lang), `${lang} ${kind}`).toContain(
+          subject.toLocaleLowerCase(lang),
+        );
+        expect(text, `${lang} ${kind}`).toContain(UNSUBSCRIBE_URL);
+        expectNoIntlErrors();
+      }
+    }
+  });
+
+  test("each kind's line is its own", () => {
+    const lines = EMAILED_KINDS.map(
+      (kind) =>
+        renderEmail(
+          <NotificationEmail.Email
+            appUrl={APP_URL}
+            kind={kind}
+            lang="en"
+            unsubscribeUrl={UNSUBSCRIBE_URL}
+            details={null}
+          />,
+        ).text,
+    );
+    expect(new Set(lines).size).toBe(EMAILED_KINDS.length);
+  });
+
+  const TASK_DETAILS = [
+    { field: NOTIFICATION_DETAIL_FIELD.TASK, value: "Draft the reply brief" },
+    { field: NOTIFICATION_DETAIL_FIELD.ASSIGNED_BY, value: "Petra Harbrook" },
+    { field: NOTIFICATION_DETAIL_FIELD.MATTER, value: "Harbrook v. Northgate" },
+  ] as const satisfies NotificationDetails;
+
+  test("with details, every locale names each detail under its label and says the organization can turn them off", () => {
     for (const lang of LOCALES) {
       const { html, text } = renderEmail(
-        <TaskAssigned.Email
-          actorName="Petra Harbrook"
-          lang={lang}
+        <NotificationEmail.Email
           appUrl={APP_URL}
+          kind="task_assigned"
+          lang={lang}
           unsubscribeUrl={UNSUBSCRIBE_URL}
+          details={TASK_DETAILS}
         />,
       );
+      for (const { field, value } of TASK_DETAILS) {
+        expect(text, `${lang} ${field}`).toContain(value);
+        expect(text, `${lang} ${field}`).toContain(
+          notificationDetailLabel(lang, field),
+        );
+      }
       expect(html, lang).toContain(`href="${APP_URL}"`);
-      expect(html, lang).toContain(`href="${UNSUBSCRIBE_URL}"`);
-      expect(html, lang).toContain("Petra Harbrook");
-      expect(text, lang).toContain(UNSUBSCRIBE_URL);
-      expect(
-        taskAssignedSubject(lang, { actorName: "Petra Harbrook" }),
-        lang,
-      ).toContain("Petra Harbrook");
+      const noDetails = renderEmail(
+        <NotificationEmail.Email
+          appUrl={APP_URL}
+          kind="task_assigned"
+          lang={lang}
+          unsubscribeUrl={UNSUBSCRIBE_URL}
+          details={null}
+        />,
+      ).text;
+      // The two footers differ: one says details are left out, one says
+      // they are in and can be turned off.
+      expect(noDetails, lang).not.toBe(text);
+      for (const { value } of TASK_DETAILS) {
+        expect(noDetails, lang).not.toContain(value);
+      }
       expectNoIntlErrors();
     }
   });
 
-  test("a name with markup stays text", () => {
-    const html = renderHtml(
-      <TaskAssigned.Email
-        actorName={'<img src=x onerror="alert(1)">'}
-        lang="en"
+  test("markup in a title is shown as text, never rendered", () => {
+    const hostile = `<img src=x onerror="alert(1)"><a href="https://evil.test">x</a> & "quotes"`;
+    const { html, text } = renderEmail(
+      <NotificationEmail.Email
         appUrl={APP_URL}
+        kind="task_assigned"
+        lang="en"
         unsubscribeUrl={UNSUBSCRIBE_URL}
+        details={[{ field: NOTIFICATION_DETAIL_FIELD.TASK, value: hostile }]}
       />,
     );
     expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain('href="https://evil.test"');
     expect(html).toContain("&lt;img src=x");
+    expect(html).toContain("&amp; ");
+    expect(text).toContain(hostile);
+  });
+
+  test("the report export email names the report and matter with details, and neither without", () => {
+    const details = [
+      { field: NOTIFICATION_DETAIL_FIELD.REPORT, value: "Quarterly status" },
+      {
+        field: NOTIFICATION_DETAIL_FIELD.MATTER,
+        value: "Harbrook v. Northgate",
+      },
+    ] as const satisfies NotificationDetails;
+    const withDetails = renderEmail(
+      <ReportExportStatus.Email
+        appUrl={APP_URL}
+        details={details}
+        lang="en"
+        status="completed"
+      />,
+    ).text;
+    const without = renderEmail(
+      <ReportExportStatus.Email
+        appUrl={APP_URL}
+        details={null}
+        lang="en"
+        status="completed"
+      />,
+    ).text;
+    expect(withDetails).toContain("Quarterly status");
+    expect(withDetails).toContain("Harbrook v. Northgate");
+    expect(without).not.toContain("Quarterly status");
+    expect(without).not.toContain("Harbrook v. Northgate");
+  });
+});
+
+describe("push alert", () => {
+  test("with details: the item as the title, the matter as the subtitle, who did it under the sentence", () => {
+    const alert = pushAlert("en", "task_assigned", [
+      { field: NOTIFICATION_DETAIL_FIELD.TASK, value: "Draft the reply brief" },
+      { field: NOTIFICATION_DETAIL_FIELD.ASSIGNED_BY, value: "Petra Harbrook" },
+      {
+        field: NOTIFICATION_DETAIL_FIELD.MATTER,
+        value: "Harbrook v. Northgate",
+      },
+    ]);
+    expect(alert.title).toBe("Draft the reply brief");
+    expect(alert.subtitle).toBe("Harbrook v. Northgate");
+    expect(alert.body).toBe(
+      `${pushAlertBody("en", "task_assigned")}\nAssigned by: Petra Harbrook`,
+    );
+  });
+
+  test("without details: only the kind's sentence", () => {
+    expect(pushAlert("cs", "mention", null)).toEqual({
+      body: pushAlertBody("cs", "mention"),
+    });
+  });
+
+  test("a matter alone becomes the title", () => {
+    expect(
+      pushAlert("en", "flow_run_failed", [
+        {
+          field: NOTIFICATION_DETAIL_FIELD.MATTER,
+          value: "Harbrook v. Northgate",
+        },
+      ]),
+    ).toEqual({
+      title: "Harbrook v. Northgate",
+      body: pushAlertBody("en", "flow_run_failed"),
+    });
   });
 });

@@ -46,6 +46,33 @@
     "subject": "Nuovo accesso al tuo account stella",
     "time": "Ora"
   },
+  "notificationDetails": {
+    "announcement": "Annuncio",
+    "assignedBy": "Assegnata da",
+    "chat": "Chat",
+    "item": "Elemento",
+    "matter": "Pratica",
+    "mentionedBy": "Menzionato da",
+    "report": "Report",
+    "task": "Attività",
+    "workflow": "Flusso di lavoro"
+  },
+  "notificationEmail": {
+    "action": "Apri in stella",
+    "detailsNotice": "La tua organizzazione include i dettagli nelle email di notifica. Un amministratore può disattivarli nelle impostazioni dell’organizzazione.",
+    "line": {
+      "announcement": "Apri stella per leggerlo.",
+      "flowRunAwaitingApproval": "Apri stella per esaminare il passaggio e approvarlo.",
+      "flowRunCompleted": "Apri stella per vedere il risultato.",
+      "flowRunFailed": "Apri stella per vedere cosa non ha funzionato.",
+      "localRunLimitReset": "Apri stella per continuare la chat.",
+      "mention": "Apri stella per leggere il commento.",
+      "taskAssigned": "Apri stella per vedere l’attività."
+    },
+    "privacy": "Per tutelare la tua privacy, questa email non contiene dettagli. Accedi a stella per vederli.",
+    "reason": "Ricevi questa email perché nelle impostazioni di stella l’email è attiva per questo tipo di notifica.",
+    "unsubscribe": "Disattiva queste email"
+  },
   "otp": {
     "changeEmail": "Usa questo codice per verificare il tuo nuovo indirizzo email.",
     "deleteAccount": "Usa questo codice per confermare l’eliminazione del tuo account.",
@@ -118,12 +145,5 @@
       "preview": "L’autenticazione a due fattori è stata attivata sul tuo account stella",
       "subject": "Autenticazione a due fattori attivata sul tuo account stella"
     }
-  },
-  "taskAssignedEmail": {
-    "body": "{actorName} ti ha assegnato un’attività in stella. Apri stella per vederla.",
-    "privacy": "Questa email non contiene dettagli dell’attività.",
-    "reason": "Ricevi questa email perché le notifiche via email sono attive nelle impostazioni di stella.",
-    "subject": "{actorName} ti ha assegnato un’attività",
-    "unsubscribe": "Annulla iscrizione"
   }
 }

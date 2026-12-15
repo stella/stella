@@ -706,15 +706,19 @@ describe("push alerts for committed notifications", () => {
       mention("test:push-a"),
       mention("test:push-b"),
     ]);
-    const filed = pings.flatMap(({ notificationIds }) => notificationIds);
+    const filed = pings.flatMap(
+      ({ pushNotificationIds }) => pushNotificationIds,
+    );
     seeded.push(...filed);
 
     expect(pings).toEqual([
       {
         userId: ids.userA1,
         organizationId: ids.orgA,
-        notificationIds: filed,
-        emailNotificationIds: [],
+        inbox: true,
+        pushNotificationIds: filed,
+        // Mentions this person filed for themselves: by default, by email too.
+        emailNotificationIds: filed,
       },
     ]);
     const stored = await testDb
@@ -724,13 +728,17 @@ describe("push alerts for committed notifications", () => {
     expect(stored).toHaveLength(2);
 
     const queued: string[][] = [];
-    pingNotificationRecipients(pings, (notificationIds) => {
-      queued.push([...notificationIds]);
-    });
+    pingNotificationRecipients(
+      pings,
+      (notificationIds) => {
+        queued.push([...notificationIds]);
+      },
+      () => undefined,
+    );
     expect(queued).toEqual([filed]);
   });
 
-  test("a kind that asks nothing of the person is filed and pinged, never pushed", async () => {
+  test("by default, a kind that asks nothing of the person reaches the inbox only", async () => {
     const pings = await fileAsRecipient([exportReady("test:push-export")]);
     const written = await testDb
       .select({ id: notifications.id })
@@ -743,7 +751,8 @@ describe("push alerts for committed notifications", () => {
       {
         userId: ids.userA1,
         organizationId: ids.orgA,
-        notificationIds: [],
+        inbox: true,
+        pushNotificationIds: [],
         emailNotificationIds: [],
       },
     ]);
@@ -751,15 +760,21 @@ describe("push alerts for committed notifications", () => {
 
   test("a replayed write files nothing new, so nothing is queued twice", async () => {
     const first = await fileAsRecipient([mention("test:push-replay")]);
-    seeded.push(...first.flatMap(({ notificationIds }) => notificationIds));
+    seeded.push(
+      ...first.flatMap(({ pushNotificationIds }) => pushNotificationIds),
+    );
 
     const replay = await fileAsRecipient([mention("test:push-replay")]);
     expect(replay).toEqual([]);
 
     const queued: string[][] = [];
-    pingNotificationRecipients(replay, (notificationIds) => {
-      queued.push([...notificationIds]);
-    });
+    pingNotificationRecipients(
+      replay,
+      (notificationIds) => {
+        queued.push([...notificationIds]);
+      },
+      () => undefined,
+    );
     expect(queued).toEqual([[]]);
   });
 

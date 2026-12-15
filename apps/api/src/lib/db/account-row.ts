@@ -10,7 +10,10 @@ import { account, member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { withAggregateRowQuery } from "@/api/lib/db/aggregate-lock";
+import {
+  withAggregateRowQuery,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import {
   ACCOUNT_EMAIL_UNDELIVERABLE_REASONS,
@@ -21,6 +24,11 @@ import {
   type NormalizedEmail,
 } from "@/api/lib/email/normalized-email";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  parseNotificationOverrides,
+  serializeNotificationOverrides,
+} from "@/api/lib/notification-preferences";
+import type { NotificationOverrides } from "@/api/lib/notification-preferences";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 // Account-level access to the auth `user` row.
@@ -304,7 +312,7 @@ const ACCOUNT_ROW_ERASURE = {
   guideProgress: "written",
   detectedCountry: "written",
   twoFactorEnabled: "kept",
-  emailNotifications: "kept",
+  notificationOverrides: "kept",
   emailUndeliverableAddress: "written",
   emailUndeliverableReason: "written",
   emailUndeliverableAt: "written",
@@ -438,17 +446,20 @@ export const readReaderAnswerLocale = async (
   return isUiLocale(stored) ? stored : undefined;
 };
 
-/** Where one person's notification emails go, and whether they take them. */
+/** Where one person's notification emails go, and what they take. */
 export type NotificationEmailAccount = {
   email: string;
+  /** Whether they proved they own the address; an unproven one gets no email. */
+  emailVerified: boolean;
   /** Their UI language; undefined until they pick one. */
   locale: UiLocale | undefined;
-  emailNotifications: boolean;
+  notificationOverrides: NotificationOverrides;
 };
 
 /**
- * One person's notification-email settings, read live so a switch turned off
- * a moment ago holds for the next email. A deleted account takes none.
+ * One person's address, whether it is verified, their language and
+ * notification preferences, read live so a channel turned off a moment ago
+ * holds for the next email. A deleted account takes none.
  */
 export const readNotificationEmailAccount = async (
   database: Pick<Transaction, "select">,
@@ -457,8 +468,9 @@ export const readNotificationEmailAccount = async (
   const rows = await database
     .select({
       email: user.email,
+      emailVerified: user.emailVerified,
       locale: user.locale,
-      emailNotifications: user.emailNotifications,
+      notificationOverrides: user.notificationOverrides,
     })
     .from(user)
     .where(and(eq(user.id, userId), isNull(user.deletedAt)))
@@ -470,7 +482,90 @@ export const readNotificationEmailAccount = async (
   const locale: unknown = row.locale;
   return {
     email: row.email,
+    emailVerified: row.emailVerified,
     locale: isUiLocale(locale) ? locale : undefined,
-    emailNotifications: row.emailNotifications,
+    notificationOverrides: parseNotificationOverrides(
+      row.notificationOverrides,
+    ),
   };
 };
+
+/**
+ * The notification preferences of each of `userIds`, keyed by user id. Read
+ * in the transaction that files their notifications, so the row security
+ * that admits the write decides what can be read; an account it cannot see
+ * reads as the defaults.
+ */
+export const readNotificationOverrides = async (
+  database: Pick<Transaction, "select">,
+  userIds: readonly SafeId<"user">[],
+): Promise<ReadonlyMap<string, NotificationOverrides>> => {
+  if (userIds.length === 0) {
+    return new Map();
+  }
+  const rows = await database
+    .select({
+      id: user.id,
+      notificationOverrides: user.notificationOverrides,
+    })
+    .from(user)
+    .where(inArray(user.id, [...new Set(userIds)]));
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      parseNotificationOverrides(row.notificationOverrides),
+    ]),
+  );
+};
+
+/**
+ * Changes one person's notification preferences under their account row
+ * lock, so two changes at once both land. Returns the stored preferences, or
+ * null when the account does not exist or was deleted.
+ */
+export const writeNotificationOverrides = async (
+  database: Pick<typeof rootDb, "transaction">,
+  userId: SafeId<"user">,
+  change: (current: NotificationOverrides) => NotificationOverrides,
+): Promise<NotificationOverrides | null> =>
+  await withAggregateTransaction(database, async (tx) => {
+    const locked = await withAggregateRowQuery({
+      tx,
+      aggregate: "account",
+      id: userId,
+      mode: "no key update",
+      select: (lockedTx) =>
+        lockedTx
+          .select({
+            id: user.id,
+            deletedAt: user.deletedAt,
+            notificationOverrides: user.notificationOverrides,
+          })
+          .from(user),
+    });
+    const row = locked.rows.at(0);
+    if (row === undefined || row.deletedAt !== null) {
+      return null;
+    }
+    const next = change(parseNotificationOverrides(row.notificationOverrides));
+    // audit: skip - a person's own delivery preference: it changes how they
+    // hear about activity, never what anyone can see or do.
+    await tx
+      .update(user)
+      .set({ notificationOverrides: serializeNotificationOverrides(next) })
+      .where(eq(user.id, userId));
+    return parseNotificationOverrides(serializeNotificationOverrides(next));
+  });
+
+/**
+ * {@link writeNotificationOverrides} for one person's own change: their
+ * session or the signed link they followed names the account. The request
+ * carries no organization, so there is no scope to run it in, and the `user`
+ * row admits no update from a scoped role; it goes through the owner
+ * connection, bound to that account's id.
+ */
+export const changeOwnNotificationOverrides = async (
+  userId: SafeId<"user">,
+  change: (current: NotificationOverrides) => NotificationOverrides,
+): Promise<NotificationOverrides | null> =>
+  await writeNotificationOverrides(rootDb, userId, change);

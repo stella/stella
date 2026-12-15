@@ -12,6 +12,9 @@ import type { InvoiceLinkEmailProps } from "@stll/transactional/emails/invoice-l
 import { subject as invoiceLinkSubject } from "@stll/transactional/emails/invoice-link-subject";
 import * as NewDeviceLogin from "@stll/transactional/emails/new-device-login";
 import { subject as newDeviceLoginSubject } from "@stll/transactional/emails/new-device-login-subject";
+import * as NotificationEmail from "@stll/transactional/emails/notification";
+import type { NotificationEmailProps } from "@stll/transactional/emails/notification";
+import { subject as notificationEmailSubject } from "@stll/transactional/emails/notification-subject";
 import * as OrganizationInvitation from "@stll/transactional/emails/organization-invitation";
 import { subject as organizationInvitationSubject } from "@stll/transactional/emails/organization-invitation-subject";
 import * as ProductFeedback from "@stll/transactional/emails/product-feedback";
@@ -19,14 +22,12 @@ import { subject as productFeedbackSubject } from "@stll/transactional/emails/pr
 import * as ReportExportStatus from "@stll/transactional/emails/report-export-status";
 import type { ReportExportEmailStatus } from "@stll/transactional/emails/report-export-status";
 import { subject as reportExportStatusSubject } from "@stll/transactional/emails/report-export-status-subject";
-import * as TaskAssigned from "@stll/transactional/emails/task-assigned";
-import type { TaskAssignedEmailProps } from "@stll/transactional/emails/task-assigned";
-import { subject as taskAssignedSubject } from "@stll/transactional/emails/task-assigned-subject";
 import {
   LOCATION_MAP_CONTENT_TYPE,
   type MapPlace,
   renderLocationMap,
 } from "@stll/transactional/map/location-map";
+import type { NotificationDetails } from "@stll/transactional/push/notification-details";
 import { renderEmail } from "@stll/transactional/render";
 
 import { env } from "@/api/env";
@@ -436,15 +437,22 @@ type RenderReportExportStatusEmailOptions = {
   appUrl: string;
   lang: SupportedLang;
   status: ReportExportEmailStatus;
+  details: NotificationDetails;
 };
 
 export const renderReportExportStatusEmail = ({
   appUrl,
+  details,
   lang,
   status,
 }: RenderReportExportStatusEmailOptions) => {
   const node = (
-    <ReportExportStatus.Email appUrl={appUrl} lang={lang} status={status} />
+    <ReportExportStatus.Email
+      appUrl={appUrl}
+      details={details}
+      lang={lang}
+      status={status}
+    />
   );
   const { html, text } = renderEmail(node);
   return {
@@ -461,12 +469,14 @@ type SendReportExportStatusEmailOptions =
 
 export const sendReportExportStatusEmail = async ({
   appUrl,
+  details,
   email,
   lang,
   status,
 }: SendReportExportStatusEmailOptions) => {
   const rendered = renderReportExportStatusEmail({
     appUrl,
+    details,
     lang,
     status,
   });
@@ -504,31 +514,31 @@ export const sendInvoiceLinkEmail = async ({
   });
 };
 
-/** The task assigned email, rendered: what {@link sendTaskAssignedEmail} sends. */
-const renderTaskAssignedEmail = (props: TaskAssignedEmailProps) => {
-  const { html, text } = renderEmail(<TaskAssigned.Email {...props} />);
+/** A notification email, rendered: what {@link sendNotificationEmail} sends. */
+const renderNotificationEmail = (props: NotificationEmailProps) => {
+  const { html, text } = renderEmail(<NotificationEmail.Email {...props} />);
   return {
     html,
-    subject: taskAssignedSubject(props.lang, { actorName: props.actorName }),
+    subject: notificationEmailSubject(props.lang, props.kind),
     text,
   };
 };
 
-type SendTaskAssignedEmailOptions = TaskAssignedEmailProps & {
+type SendNotificationEmailOptions = NotificationEmailProps & {
   to: string;
   /** The API address one click on a mail client's unsubscribe button posts to. */
   oneClickUnsubscribeUrl: string;
 };
 
-/** "A colleague assigned you a task", with one-click unsubscribe headers. */
-export const sendTaskAssignedEmail = async ({
+/** One notification by email, with one-click unsubscribe headers. */
+export const sendNotificationEmail = async ({
   to,
   oneClickUnsubscribeUrl,
   ...props
-}: SendTaskAssignedEmailOptions) =>
+}: SendNotificationEmailOptions) =>
   await getTransport().send({
     from: getTransactionalEmailFrom(),
     to,
-    ...renderTaskAssignedEmail(props),
+    ...renderNotificationEmail(props),
     listUnsubscribeUrl: oneClickUnsubscribeUrl,
   });

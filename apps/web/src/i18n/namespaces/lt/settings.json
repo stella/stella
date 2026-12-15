@@ -67,11 +67,13 @@
   },
   "emailUnsubscribe": {
     "changeInSettings": "Prisijunkite prie programos stella, kad pakeistumėte el. pašto nustatymus.",
-    "confirmAction": "Išjungti el. laiškus",
-    "confirmBody": "Nebegausite el. laiško iš programos stella, kai kas nors Jums priskirs užduotį. El. laiškus galite vėl įjungti nustatymuose.",
-    "confirmTitle": "Išjungti el. pašto pranešimus?",
-    "doneBody": "Juos galite vėl įjungti programos stella nustatymuose.",
-    "doneTitle": "El. pašto pranešimai išjungti",
+    "confirmAction": "Išjungti šiuos laiškus",
+    "confirmAllAction": "Išjungti visus laiškus",
+    "confirmBody": "Išjunkite laiškus šios rūšies pranešimams arba visus stella pranešimų laiškus. Galite juos vėl įjungti nustatymuose.",
+    "confirmTitle": "Nebegauti šių laiškų?",
+    "doneAllBody": "Nebegausite stella pranešimų laiškų. Galite juos vėl įjungti nustatymuose.",
+    "doneKindBody": "Nebegausite laiškų apie: {kind}. Galite juos vėl įjungti stella nustatymuose.",
+    "doneTitle": "Laiškai išjungti",
     "expiredTitle": "Ši nuoroda nebegalioja",
     "invalidTitle": "Ši nuoroda negalioja"
   },
@@ -91,6 +93,52 @@
     },
     "loadOlder": "Įkelti senesnius",
     "markAllRead": "Žymėti visus kaip skaitytus",
+    "preferences": {
+      "channel": {
+        "inApp": "Programoje",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Kai jūsų organizacija paskelbia skelbimą.",
+          "title": "Skelbimai"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Kai darbo eiga laukia jūsų patvirtinimo.",
+          "title": "Patvirtinimai"
+        },
+        "flowRunCompleted": {
+          "description": "Kai jūsų paleista darbo eiga baigiasi.",
+          "title": "Baigtos darbo eigos"
+        },
+        "flowRunFailed": {
+          "description": "Kai jūsų paleista darbo eiga nepavyksta.",
+          "title": "Nepavykusios darbo eigos"
+        },
+        "localRunLimitReset": {
+          "description": "Kai programavimo agentas jūsų kompiuteryje gali tęsti pokalbį, apie kurį klausėte.",
+          "title": "Agentas gali tęsti"
+        },
+        "mention": {
+          "description": "Kai kas nors jus pamini komentare.",
+          "title": "Paminėjimai"
+        },
+        "reportExportFailed": {
+          "description": "Kai jūsų pradėtas ataskaitos eksportas nepavyksta.",
+          "title": "Nepavykę ataskaitų eksportai"
+        },
+        "reportExportSucceeded": {
+          "description": "Kai jūsų pradėtas ataskaitos eksportas paruoštas.",
+          "title": "Paruošti ataskaitų eksportai"
+        },
+        "taskAssigned": {
+          "description": "Kai kas nors jums priskiria užduotį.",
+          "title": "Priskirtos užduotys"
+        }
+      },
+      "pushUnavailable": "Kad gautumėte push pranešimus, prisijunkite prie stella programos telefone.",
+      "thisBrowser": "Ši naršyklė"
+    },
     "title": "Pranešimai",
     "unreadLabel": "{count, plural, one {# neskaitytas pranešimas} few {# neskaityti pranešimai} many {# neskaityto pranešimo} other {# neskaitytų pranešimų}}"
   },
@@ -405,8 +453,6 @@
       "displayNameDescription": "Taip jus mato kolegos bylose, komentaruose ir veiklos įrašuose.",
       "displayNameRequired": "Įveskite rodomą vardą.",
       "displayNameSaved": "Rodomas vardas atnaujintas",
-      "emailNotifications": "El. pašto pranešimai",
-      "emailNotificationsDescription": "Gaukite el. laišką, kai kas nors Jums priskiria užduotį.",
       "enterOtp": "Patvirtinimo kodas",
       "localePreferences": "Kalba ir regionas",
       "otpSentSuccess": "Patvirtinimo kodas išsiųstas į jūsų el. paštą.",
@@ -869,6 +915,10 @@
       "memoryExtraction": {
         "description": "Kai įjungta, stella fone peržiūri apibendrintus pokalbius ir siūlo atminties įrašus, kuriuos žmogus turi patvirtinti, kol jie nepaveikė asistento. Tai veikia naudojant jūsų komandos pačios DI teikėjo raktą, todėl palikite išjungtą, nebent norite, kad šis fone vykstantis DI naudojimas būtų apmokestinamas jūsų raktui.",
         "title": "Atminties išgavimas"
+      },
+      "notificationDetails": {
+        "description": "Pranešimų el. laiškai ir push pranešimai nurodo tik tai, kas įvyko, bet ne kokios užduoties, bylos ar asmens tai liečia.",
+        "title": "Be išsamios informacijos el. laiškuose"
       },
       "organizationIdHint": "Nuolatinis ID, kuris niekada nesikeičia. Naudokite jį kreipdamiesi į pagalbos tarnybą arba nustatydami integracijas.",
       "pastInvitations": "Ankstesni kvietimai",

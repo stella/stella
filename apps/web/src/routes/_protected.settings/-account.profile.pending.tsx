@@ -72,10 +72,8 @@ type ProfilePageShellProps = {
   wordEditIdentity: ReactNode;
   /** The locale preference rows (`PreferenceRow`s). */
   localePreferences: ReactNode;
-  /** The chat preference rows: notifications, technical details. */
+  /** The chat preference rows: technical details. */
   chatPreferences: ReactNode;
-  /** The account's notification rows: email notifications. */
-  notificationPreferences: ReactNode;
   /** The danger zone's action. */
   deleteAccount: ReactNode;
   /** What the page mounts beside its cards (the deletion dialog). */
@@ -89,7 +87,6 @@ export const ProfilePageShell = ({
   deleteAccount,
   displayName,
   localePreferences,
-  notificationPreferences,
   timeZone,
   wordEditIdentity,
 }: ProfilePageShellProps) => (
@@ -129,10 +126,6 @@ export const ProfilePageShell = ({
       {chatPreferences}
     </SettingsSectionPending>
 
-    <SettingsSectionPending title="notifications.title">
-      {notificationPreferences}
-    </SettingsSectionPending>
-
     <SettingsSectionPending
       description="settings.account.dangerZoneDescription"
       title="settings.account.dangerZone"
@@ -169,21 +162,9 @@ const ProfilePendingView = () => (
   <SettingsPagePending area="account">
     <ProfilePageShell
       chatPreferences={
-        <>
-          <SettingsSwitchRowPending
-            description="settings.account.chatNotificationsDescription"
-            title="settings.account.chatNotifications"
-          />
-          <SettingsSwitchRowPending
-            description="settings.account.chatTechnicalDetailsDescription"
-            title="settings.account.chatTechnicalDetails"
-          />
-        </>
-      }
-      notificationPreferences={
         <SettingsSwitchRowPending
-          description="settings.account.emailNotificationsDescription"
-          title="settings.account.emailNotifications"
+          description="settings.account.chatTechnicalDetailsDescription"
+          title="settings.account.chatTechnicalDetails"
         />
       }
       deleteAccount={

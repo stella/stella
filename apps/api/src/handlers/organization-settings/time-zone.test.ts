@@ -350,6 +350,7 @@ describe("reading the organization time zone", () => {
         matterNumberPattern: "{SEQ}",
         documentNamePattern: null,
         matterNumberingEnabled: false,
+        notificationDetailsHidden: false,
         practiceJurisdictions,
         promptCachingEnabled: true,
         aiInstructions: "",

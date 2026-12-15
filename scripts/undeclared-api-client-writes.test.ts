@@ -138,7 +138,7 @@ const emailUnsubscribeWrites = `
 import { INTERNAL_UI_TRANSPORT_ROUTES } from "@stll/api-contract/internal-ui-transport";
 export const emailUnsubscribe = {
   route: INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe,
-  open: async (token: string) => apiClient.public["email-unsubscribe"]({ token }).post({}, { fetch: { credentials: "omit" } }),
+  open: async (token: string, scope: "kind" | "all") => apiClient.public["email-unsubscribe"]({ token }).post({ scope }, { fetch: { credentials: "omit" } }),
 } as const;
 `;
 const emailUnsubscribeSource = `
@@ -163,8 +163,9 @@ test("only the manifest-bound email unsubscribe write in the canonical owner is 
       "route: INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe",
       "route: INTERNAL_UI_TRANSPORT_ROUTES.invoiceLinkView",
     ),
-    emailUnsubscribeSource.replace(".post({}", ".patch({}"),
-    emailUnsubscribeSource.replace(".post({}", ".post({ extra }"),
+    emailUnsubscribeSource.replace(".post({ scope }", ".patch({ scope }"),
+    emailUnsubscribeSource.replace(".post({ scope }", ".post({ scope, extra }"),
+    emailUnsubscribeSource.replace(".post({ scope }", ".post({}"),
     emailUnsubscribeSource.replace("({ token })", "({ token, extra })"),
     emailUnsubscribeSource.replace(
       '.public["email-unsubscribe"]',

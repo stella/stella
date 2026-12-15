@@ -103,6 +103,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/handlers/recording-transcriptions/**/*.ts",
   "apps/api/src/handlers/document-types/**/*.ts",
   "apps/api/src/handlers/documents/**/*.ts",
+  "apps/api/src/handlers/email-unsubscribe/**/*.ts",
   "apps/api/src/handlers/docx-suggestions/**/*.ts",
   "apps/api/src/handlers/entities/**/*.ts",
   "apps/api/src/handlers/entity-views/**/*.ts",

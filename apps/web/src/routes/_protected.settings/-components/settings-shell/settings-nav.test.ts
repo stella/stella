@@ -27,6 +27,7 @@ describe("settingsNavSections", () => {
         [
           "/settings/account/profile",
           "/settings/account/security",
+          "/settings/account/notifications",
           "/settings/account/connections",
           "/settings/account/memory",
           "/settings/account/beta",

@@ -1,27 +1,31 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
+import type { NotificationKind } from "@stll/api-contract/notifications";
 import { classifyFailure } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { RawRouteInput, TokenHandlerConfig } from "@/api/lib/api-handlers";
-import { getAuth } from "@/api/lib/auth";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
+import { changeOwnNotificationOverrides } from "@/api/lib/db/account-row";
 import {
   checkEmailUnsubscribeToken,
   emailUnsubscribeTokenParam,
 } from "@/api/lib/email/unsubscribe-token";
-import type {
-  EmailUnsubscribeSetting,
-  EmailUnsubscribeTokenCheck,
-} from "@/api/lib/email/unsubscribe-token";
+import type { EmailUnsubscribeTokenCheck } from "@/api/lib/email/unsubscribe-token";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  withEveryEmailOff,
+  withNotificationChannel,
+} from "@/api/lib/notification-preferences";
+import type { NotificationOverrides } from "@/api/lib/notification-preferences";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
- * What a token proved: a person and the setting their email turns off, or
+ * What a token proved: a person and the kind of email they turn off, or
  * that the link has expired (it was once valid, so it is answered, not
  * refused).
  */
@@ -56,38 +60,20 @@ const verifyUnsubscribeCaller = (
   return Result.ok(checked);
 };
 
-/** What the page shows: emails are off now, or the link has expired. */
-type UnsubscribeOutcome = { status: "unsubscribed" | "expired" };
+/** What turning email off covers: the link's kind, or every kind. */
+const UNSUBSCRIBE_SCOPES = ["kind", "all"] as const;
+type UnsubscribeScope = (typeof UNSUBSCRIBE_SCOPES)[number];
 
-const unsubscribeOutcome = (
-  status: UnsubscribeOutcome["status"],
-): UnsubscribeOutcome => ({ status });
+/** What the page shows: which emails are off now, or that the link expired. */
+type UnsubscribeOutcome =
+  | { status: "unsubscribed"; kind: NotificationKind; scope: UnsubscribeScope }
+  | { status: "expired" };
 
-/** The account field each setting a link can name turns off. */
-const SETTING_FIELD = {
-  email_notifications: "emailNotifications",
-} as const satisfies Record<EmailUnsubscribeSetting, string>;
-
-type SettingField = (typeof SETTING_FIELD)[EmailUnsubscribeSetting];
-
-/** Sets one account field to false; false when no such account exists. */
-type TurnOffAccountField = (
+/** Changes one person's notification preferences; null when no account. */
+type ChangeNotificationOverrides = (
   userId: SafeId<"user">,
-  field: SettingField,
-) => Promise<boolean>;
-
-/**
- * Through the same account update the profile switch makes, so its checks
- * run and every open session of the account hears the change.
- */
-const turnOffThroughAccountUpdate: TurnOffAccountField = async (
-  userId: SafeId<"user">,
-  field: SettingField,
-) => {
-  const { internalAdapter } = await getAuth().$context;
-  const updated = await internalAdapter.updateUser(userId, { [field]: false });
-  return updated !== null;
-};
+  change: (current: NotificationOverrides) => NotificationOverrides,
+) => Promise<NotificationOverrides | null>;
 
 const config = {
   effect: "write",
@@ -95,28 +81,32 @@ const config = {
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "session_token_exchange" },
   params: v.object({ token: emailUnsubscribeTokenParam }),
-  // A mail client's one-click unsubscribe posts this form field (RFC 8058);
-  // the page posts nothing. Either way the token alone decides.
+  // A mail client's one-click unsubscribe posts this form field (RFC 8058),
+  // which turns off the link's kind; the page names the scope it offers.
   body: v.optional(
-    v.object({ "List-Unsubscribe": v.optional(v.literal("One-Click")) }),
+    v.object({
+      "List-Unsubscribe": v.optional(v.literal("One-Click")),
+      scope: v.optional(v.picklist(UNSUBSCRIBE_SCOPES)),
+    }),
   ),
   aggregateMutation: {
     type: "independent",
     reason:
-      "Sets one switch on the account the signed link names; no other row shares an invariant with it, and repeating it is harmless.",
+      "Sets email off on the account the signed link names, under that account's row lock; no other row shares an invariant with it, and repeating it is harmless.",
   },
 } satisfies TokenHandlerConfig;
 
 /**
- * Turns notification emails off for the person a signed link names, without
- * a session: the email's own link and a mail client's unsubscribe button both
- * land here. Repeating it is harmless.
+ * Turns email off for the kind of notification a signed link came with, or
+ * for every kind, for the person it names, without a session: the email's own
+ * link and a mail client's unsubscribe button both land here. Repeating it is
+ * harmless.
  */
 export const createUnsubscribeFromEmail = ({
-  turnOff = turnOffThroughAccountUpdate,
+  changeOverrides = changeOwnNotificationOverrides,
 }: {
-  /** How the setting is written; the account update unless a test says. */
-  turnOff?: TurnOffAccountField;
+  /** How the preferences are written; the account owner unless a test says. */
+  changeOverrides?: ChangeNotificationOverrides;
 } = {}) =>
   createSafeTokenHandler(
     config,
@@ -125,14 +115,24 @@ export const createUnsubscribeFromEmail = ({
         key: deriveSigningKey("emailUnsubscribe"),
         now: Temporal.Now.instant().epochMilliseconds,
       }),
-    async function* ({ caller }) {
+    async function* ({ body, caller }) {
       if (caller.status === "expired") {
-        return Result.ok(unsubscribeOutcome("expired"));
+        return Result.ok<UnsubscribeOutcome>({ status: "expired" });
       }
+      const scope = body?.scope ?? "kind";
       yield* Result.await(
         Result.tryPromise({
           try: async () =>
-            await turnOff(caller.userId, SETTING_FIELD[caller.setting]),
+            await changeOverrides(caller.userId, (current) =>
+              scope === "all"
+                ? withEveryEmailOff(current)
+                : withNotificationChannel(
+                    current,
+                    caller.kind,
+                    NOTIFICATION_CHANNEL.EMAIL,
+                    false,
+                  ),
+            ),
           catch: (cause) =>
             classifyFailure(
               new HandlerError({
@@ -145,7 +145,11 @@ export const createUnsubscribeFromEmail = ({
             ),
         }),
       );
-      return Result.ok(unsubscribeOutcome("unsubscribed"));
+      return Result.ok<UnsubscribeOutcome>({
+        status: "unsubscribed",
+        kind: caller.kind,
+        scope,
+      });
     },
   );
 

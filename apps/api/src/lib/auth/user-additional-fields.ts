@@ -17,7 +17,6 @@ export const AUTH_USER_ADDITIONAL_FIELDS = {
   },
   readerAnswerLanguage: { type: "string", required: false },
   memoryInAnswers: { type: "boolean", required: false, defaultValue: true },
-  emailNotifications: { type: "boolean", required: false, defaultValue: true },
   wordEditShortcut: {
     type: "string",
     required: false,

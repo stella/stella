@@ -3,6 +3,8 @@ import fc from "fast-check";
 import { createHmac } from "node:crypto";
 import * as v from "valibot";
 
+import { NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
+import type { NotificationKind } from "@stll/api-contract/notifications";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -23,13 +25,8 @@ const userId = mintAuthProviderId<"user">();
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 
-const issue = (at = now) =>
-  createEmailUnsubscribeToken({
-    key,
-    now: at,
-    setting: "email_notifications",
-    userId,
-  });
+const issue = (at = now, kind: NotificationKind = "task_assigned") =>
+  createEmailUnsubscribeToken({ key, kind, now: at, userId });
 
 /** A token signed with `key` over a payload of our choosing. */
 const forge = (payload: unknown) => {
@@ -41,12 +38,12 @@ const forge = (payload: unknown) => {
 };
 
 describe("email unsubscribe tokens", () => {
-  test("name the person and the setting they turn off", () => {
-    expect(checkEmailUnsubscribeToken({ key, now, token: issue() })).toEqual({
-      status: "valid",
-      setting: "email_notifications",
-      userId,
-    });
+  test("name the person and the kind of email they turn off", () => {
+    for (const kind of NOTIFICATION_KINDS) {
+      expect(
+        checkEmailUnsubscribeToken({ key, now, token: issue(now, kind) }),
+      ).toEqual({ status: "valid", kind, userId });
+    }
   });
 
   test("keep working until they expire, then say so", () => {
@@ -83,17 +80,18 @@ describe("email unsubscribe tokens", () => {
   test("a signed payload outside the format is refused", () => {
     const valid = {
       expiresAt: now + 1000,
-      setting: "email_notifications",
+      kind: "mention",
       userId,
     };
     for (const payload of [
-      { ...valid, setting: "everything" },
+      { ...valid, kind: "everything" },
+      { ...valid, kind: undefined, setting: "email_notifications" },
       { ...valid, userId: "" },
       { ...valid, expiresAt: "soon" },
       { ...valid, organizationId: "org" },
       // Further out than any token this format issues, clock skew included.
       { ...valid, expiresAt: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS + HOUR },
-      "email_notifications",
+      "mention",
     ]) {
       expect(
         checkEmailUnsubscribeToken({ key, now, token: forge(payload) }),
@@ -122,16 +120,18 @@ describe("email unsubscribe tokens", () => {
     );
   });
 
-  test("a token for the longest user id fits its route parameter", () => {
-    const token = createEmailUnsubscribeToken({
-      key,
-      now,
-      setting: "email_notifications",
-      userId: brandPersistedUserId("u".repeat(128)),
-    });
-    expect(token.length).toBeLessThanOrEqual(
-      EMAIL_UNSUBSCRIBE_TOKEN_MAX_LENGTH,
-    );
-    expect(v.is(emailUnsubscribeTokenParam, token)).toBe(true);
+  test("a token for the longest user id fits its route parameter, whatever its kind", () => {
+    for (const kind of NOTIFICATION_KINDS) {
+      const token = createEmailUnsubscribeToken({
+        key,
+        kind,
+        now,
+        userId: brandPersistedUserId("u".repeat(128)),
+      });
+      expect(token.length).toBeLessThanOrEqual(
+        EMAIL_UNSUBSCRIBE_TOKEN_MAX_LENGTH,
+      );
+      expect(v.is(emailUnsubscribeTokenParam, token)).toBe(true);
+    }
   });
 });

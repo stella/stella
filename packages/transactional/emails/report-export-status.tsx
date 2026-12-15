@@ -10,6 +10,8 @@ import { Section } from "../components/section";
 import { Text } from "../components/text";
 import { getEmailDirection, getTranslator } from "../i18n/translate";
 import type { SupportedLang } from "../i18n/translate";
+import type { NotificationDetails } from "../push/notification-details";
+import { NotificationDetailsBlock } from "./_notification-details";
 import { brand, BRAND_FOOTER_TEXT, sharedStyles } from "./_shared";
 import { Wordmark } from "./_wordmark";
 
@@ -19,9 +21,11 @@ type Props = {
   appUrl: string;
   lang: SupportedLang;
   status: ReportExportEmailStatus;
+  /** The report and its matter; null when the organization keeps details out. */
+  details: NotificationDetails;
 };
 
-export const Email = ({ appUrl, lang, status }: Props) => {
+export const Email = ({ appUrl, details, lang, status }: Props) => {
   const t = getTranslator(lang);
   const keys = STATUS_KEYS[status];
 
@@ -34,6 +38,7 @@ export const Email = ({ appUrl, lang, status }: Props) => {
           <Wordmark />
           <Heading style={sharedStyles.heading}>{t(keys.heading)}</Heading>
           <Text style={sharedStyles.text}>{t(keys.body)}</Text>
+          <NotificationDetailsBlock details={details} lang={lang} />
           <Section style={styles.buttonSection}>
             <Button href={appUrl} style={styles.button}>
               {t("reportExportStatus.action")}
@@ -41,7 +46,9 @@ export const Email = ({ appUrl, lang, status }: Props) => {
           </Section>
           <Hr style={sharedStyles.hr} />
           <Text style={sharedStyles.footer}>
-            {t("reportExportStatus.privacy")}
+            {details === null
+              ? t("reportExportStatus.privacy")
+              : t("notificationEmail.detailsNotice")}
           </Text>
           <Text style={sharedStyles.brandFooter}>{BRAND_FOOTER_TEXT}</Text>
         </Container>

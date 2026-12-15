@@ -2,18 +2,12 @@ import { Result } from "better-result";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as v from "valibot";
 
+import { NOTIFICATION_KINDS } from "@stll/api-contract/notifications";
+import type { NotificationKind } from "@stll/api-contract/notifications";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
-
-/**
- * The settings an email may turn off without signing in. A token names one of
- * them and one person; it can change nothing else.
- */
-const EMAIL_UNSUBSCRIBE_SETTINGS = ["email_notifications"] as const;
-export type EmailUnsubscribeSetting =
-  (typeof EMAIL_UNSUBSCRIBE_SETTINGS)[number];
 
 /**
  * How far ahead of this host the host that signed a link may run: a link
@@ -32,9 +26,7 @@ const PAYLOAD_MAX_LENGTH = Math.ceil(
   (Buffer.byteLength(
     JSON.stringify({
       expiresAt: Number.MAX_SAFE_INTEGER,
-      setting: EMAIL_UNSUBSCRIBE_SETTINGS.toSorted(
-        (a, b) => b.length - a.length,
-      ).at(0),
+      kind: NOTIFICATION_KINDS.toSorted((a, b) => b.length - a.length).at(0),
       userId: "0".repeat(USER_ID_MAX_CHARS),
     }),
   ) *
@@ -59,7 +51,7 @@ export const emailUnsubscribeTokenParam = v.pipe(
 
 const payloadSchema = v.strictObject({
   expiresAt: v.pipe(v.number(), v.safeInteger()),
-  setting: v.picklist(EMAIL_UNSUBSCRIBE_SETTINGS),
+  kind: v.picklist(NOTIFICATION_KINDS),
   userId: v.pipe(v.string(), v.minLength(1), v.maxLength(USER_ID_MAX_CHARS)),
 });
 
@@ -69,24 +61,25 @@ const sign = (key: Uint8Array, payload: string): string =>
     .digest("base64url");
 
 /**
- * A link that turns `setting` off for `userId` only, until it expires. Signed
- * with the email-unsubscribe purpose key, so no other signature stella makes
- * can stand in for it.
+ * A link that turns email off for `userId` only, for the `kind` of
+ * notification it came with (or, on the page, for every kind), until it
+ * expires. Signed with the email-unsubscribe purpose key, so no other
+ * signature stella makes can stand in for it.
  */
 export const createEmailUnsubscribeToken = ({
   key,
+  kind,
   now,
-  setting,
   userId,
 }: {
   key: Uint8Array;
+  kind: NotificationKind;
   now: number;
-  setting: EmailUnsubscribeSetting;
   userId: SafeId<"user">;
 }): string => {
   const expiresAt = now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS;
   const payload = Buffer.from(
-    JSON.stringify({ expiresAt, setting, userId }),
+    JSON.stringify({ expiresAt, kind, userId }),
   ).toString("base64url");
   return `${TOKEN_VERSION}.${payload}.${sign(key, payload)}`;
 };
@@ -94,7 +87,7 @@ export const createEmailUnsubscribeToken = ({
 export type EmailUnsubscribeTokenCheck =
   | {
       status: "valid";
-      setting: EmailUnsubscribeSetting;
+      kind: NotificationKind;
       userId: SafeId<"user">;
     }
   | { status: "expired" }
@@ -146,13 +139,13 @@ export const checkEmailUnsubscribeToken = ({
   }
   return {
     status: "valid",
-    setting: parsed.output.setting,
+    kind: parsed.output.kind,
     userId: brandPersistedUserId(parsed.output.userId),
   };
 };
 
 /**
- * Where an email sends its reader to turn the setting off: the web page the
+ * Where an email sends its reader to turn it off: the web page the
  * email's own link opens, and the API address a mail client's one-click
  * button posts to. The page carries the token in its fragment, which the
  * browser never sends to a server or in a referrer.

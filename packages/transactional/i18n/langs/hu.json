@@ -46,6 +46,33 @@
     "subject": "Új bejelentkezés a stella fiókjába",
     "time": "Időpont"
   },
+  "notificationDetails": {
+    "announcement": "Közlemény",
+    "assignedBy": "Kiosztotta",
+    "chat": "Csevegés",
+    "item": "Elem",
+    "matter": "Ügy",
+    "mentionedBy": "Megemlítette",
+    "report": "Jelentés",
+    "task": "Feladat",
+    "workflow": "Munkafolyamat"
+  },
+  "notificationEmail": {
+    "action": "Megnyitás a stella alkalmazásban",
+    "detailsNotice": "Szervezete részleteket is feltüntet az értesítő e-mailekben. Egy adminisztrátor ezt a szervezet beállításaiban kikapcsolhatja.",
+    "line": {
+      "announcement": "Nyissa meg a stella alkalmazást az elolvasásához.",
+      "flowRunAwaitingApproval": "Nyissa meg a stella alkalmazást a lépés áttekintéséhez és jóváhagyásához.",
+      "flowRunCompleted": "Nyissa meg a stella alkalmazást az eredmény megtekintéséhez.",
+      "flowRunFailed": "Nyissa meg a stella alkalmazást, és nézze meg, mi történt.",
+      "localRunLimitReset": "Nyissa meg a stella alkalmazást a csevegés folytatásához.",
+      "mention": "Nyissa meg a stella alkalmazást a megjegyzés elolvasásához.",
+      "taskAssigned": "Nyissa meg a stella alkalmazást a feladat megtekintéséhez."
+    },
+    "privacy": "Adatai védelme érdekében ez az e-mail nem tartalmaz részleteket. A megtekintésükhöz jelentkezzen be a stella alkalmazásba.",
+    "reason": "Azért kapja ezt az e-mailt, mert a stella beállításaiban ennél az értesítéstípusnál be van kapcsolva az e-mail.",
+    "unsubscribe": "Ezen e-mailek kikapcsolása"
+  },
   "otp": {
     "changeEmail": "Használja ezt a kódot az új e-mail címe megerősítéséhez.",
     "deleteAccount": "Használja ezt a kódot a fiókja törlésének ellenőrzéséhez.",
@@ -118,12 +145,5 @@
       "preview": "A kétlépcsős hitelesítés be lett kapcsolva a stella fiókjában",
       "subject": "Kétlépcsős hitelesítés bekapcsolva a stella fiókjában"
     }
-  },
-  "taskAssignedEmail": {
-    "body": "{actorName} feladatot rendelt önhöz a stella alkalmazásban. A megtekintéséhez nyissa meg a stella alkalmazást.",
-    "privacy": "Ez az e-mail nem tartalmazza a feladat részleteit.",
-    "reason": "Azért kapja ezt az e-mailt, mert a stella alkalmazás beállításaiban be vannak kapcsolva az e-mail-értesítések.",
-    "subject": "{actorName} feladatot rendelt önhöz",
-    "unsubscribe": "Leiratkozás"
   }
 }

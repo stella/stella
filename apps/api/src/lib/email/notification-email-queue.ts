@@ -1,7 +1,5 @@
 import type { Queue } from "bullmq";
 
-import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
-import type { NotificationKind } from "@stll/api-contract/notifications";
 import { chunk } from "@stll/concurrency/chunk";
 
 import { detached } from "@/api/lib/analytics/capture";
@@ -13,20 +11,6 @@ import { withTimeout } from "@/api/lib/with-timeout";
 
 export const NOTIFICATION_EMAIL_QUEUE_NAME = "notification-emails";
 const NOTIFICATION_EMAIL_JOB_NAME = "send";
-
-/**
- * The notifications that also reach a person by email, while their email
- * notifications setting is on. Each needs its own template.
- */
-const EMAIL_NOTIFICATION_KINDS = [
-  NOTIFICATION_KIND.TASK_ASSIGNED,
-] as const satisfies readonly NotificationKind[];
-export type EmailNotificationKind = (typeof EMAIL_NOTIFICATION_KINDS)[number];
-
-export const isEmailNotificationKind = (
-  kind: NotificationKind,
-): kind is EmailNotificationKind =>
-  EMAIL_NOTIFICATION_KINDS.some((emailed) => emailed === kind);
 
 /** Jobs per `addBulk`. */
 const ENQUEUE_BATCH_SIZE = 100;

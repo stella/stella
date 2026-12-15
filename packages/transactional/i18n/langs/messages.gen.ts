@@ -49,6 +49,33 @@ type Messages = {
     "subject": "New sign-in to your stella account";
     "time": "Time";
   };
+  "notificationDetails": {
+    "announcement": "Announcement";
+    "assignedBy": "Assigned by";
+    "chat": "Chat";
+    "item": "Item";
+    "matter": "Matter";
+    "mentionedBy": "Mentioned by";
+    "report": "Report";
+    "task": "Task";
+    "workflow": "Workflow";
+  };
+  "notificationEmail": {
+    "action": "Open in stella";
+    "detailsNotice": "Your organization includes details in notification emails. An admin can turn them off in the organization settings.";
+    "line": {
+      "announcement": "Open stella to read it.";
+      "flowRunAwaitingApproval": "Open stella to review the step and approve it.";
+      "flowRunCompleted": "Open stella to see the result.";
+      "flowRunFailed": "Open stella to see what went wrong.";
+      "localRunLimitReset": "Open stella to continue the chat.";
+      "mention": "Open stella to read the comment.";
+      "taskAssigned": "Open stella to see the task.";
+    };
+    "privacy": "For your privacy, this email contains no details. Sign in to stella to see them.";
+    "reason": "You receive this email because email is on for this kind of notification in your stella settings.";
+    "unsubscribe": "Turn off these emails";
+  };
   "otp": {
     "changeEmail": "Use this code to verify your new email address.";
     "deleteAccount": "Use this code to verify deleting your account.";
@@ -121,13 +148,6 @@ type Messages = {
       "preview": "Two-factor authentication was enabled on your stella account";
       "subject": "Two-factor authentication enabled on your stella account";
     };
-  };
-  "taskAssignedEmail": {
-    "body": "{actorName} assigned you a task in stella. Open stella to see the task.";
-    "privacy": "This email contains no task details.";
-    "reason": "You receive this email because email notifications are on in your stella settings.";
-    "subject": "{actorName} assigned you a task";
-    "unsubscribe": "Unsubscribe";
   };
 };
 

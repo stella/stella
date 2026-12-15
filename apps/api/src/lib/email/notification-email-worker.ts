@@ -2,7 +2,12 @@ import { TaggedError } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { NOTIFICATION_CHANNEL } from "@stll/api-contract/notification-preferences";
+import type { NotificationKind } from "@stll/api-contract/notifications";
 import { Temporal } from "@stll/time";
+import { isNotificationEmailKind } from "@stll/transactional/emails/notification";
+import type { NotificationEmailKind } from "@stll/transactional/emails/notification";
+import type { NotificationDetails } from "@stll/transactional/push/notification-details";
 
 import { notifications } from "@/api/db/schema";
 import { env } from "@/api/env";
@@ -14,18 +19,19 @@ import { readNotificationEmailAccount } from "@/api/lib/db/account-row";
 import type { NotificationEmailAccount } from "@/api/lib/db/account-row";
 import {
   isTransactionalEmailConfigured,
-  sendTaskAssignedEmail,
+  sendNotificationEmail,
 } from "@/api/lib/email/email";
-import {
-  isEmailNotificationKind,
-  NOTIFICATION_EMAIL_QUEUE_NAME,
-} from "@/api/lib/email/notification-email-queue";
+import { notificationAppPath } from "@/api/lib/email/notification-app-path";
+import type { NotificationPointer } from "@/api/lib/email/notification-app-path";
+import { NOTIFICATION_EMAIL_QUEUE_NAME } from "@/api/lib/email/notification-email-queue";
 import type { NotificationEmailJobData } from "@/api/lib/email/notification-email-queue";
 import type { EmailSendOutcome } from "@/api/lib/email/transport";
 import {
   createEmailUnsubscribeToken,
   emailUnsubscribeLinks,
 } from "@/api/lib/email/unsubscribe-token";
+import { readNotificationDetails } from "@/api/lib/notification-details";
+import { notificationChannelEnabled } from "@/api/lib/notification-preferences";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -53,19 +59,20 @@ type NotificationEmailRecipient = {
 
 /** The notification as its recipient may still see it. */
 type VisibleEmailNotification = {
-  kind: (typeof notifications.$inferSelect)["kind"];
-  workspaceId: SafeId<"workspace"> | null;
-  metadata: unknown;
-};
+  kind: NotificationKind;
+  /** What it is about, as the recipient may see it now; null when kept out. */
+  details: NotificationDetails;
+} & NotificationPointer;
 
 /** One email to send, everything already decided. */
 export type NotificationEmail = {
   to: string;
   lang: NonNullable<NotificationEmailAccount["locale"]>;
-  actorName: string;
+  kind: NotificationEmailKind;
   appUrl: string;
   unsubscribeUrl: string;
   oneClickUnsubscribeUrl: string;
+  details: NotificationDetails;
 };
 
 /** What delivery reads and sends, injected so tests run without a mail provider. */
@@ -82,17 +89,20 @@ export type NotificationEmailDeps = {
     recipient: NotificationEmailRecipient,
     notificationId: SafeId<"notification">,
   ) => Promise<VisibleEmailNotification | null>;
-  /** Their address, language and email setting, read live. */
+  /** Their address, language and notification preferences, read live. */
   readAccount: (
     userId: SafeId<"user">,
   ) => Promise<NotificationEmailAccount | undefined>;
-  /** The page and one-click addresses that turn the setting off for them. */
-  unsubscribeLinks: (userId: SafeId<"user">) => {
+  /** The page and one-click addresses that turn this kind's email off. */
+  unsubscribeLinks: (
+    userId: SafeId<"user">,
+    kind: NotificationKind,
+  ) => {
     pageUrl: string;
     oneClickUrl: string;
   };
-  /** The matter a notification points into, in the app. */
-  appUrl: (workspaceId: SafeId<"workspace">) => string;
+  /** Where a notification points, in the app; null when it cannot point. */
+  appUrl: (pointer: NotificationPointer) => string | null;
   sendEmail: (email: NotificationEmail) => Promise<EmailSendOutcome>;
 };
 
@@ -105,23 +115,20 @@ export type NotificationEmailResult =
         | "not_unread"
         | "not_emailed"
         | "no_account"
+        | "unverified"
         | "turned_off"
         | "unreadable";
     }
   | { status: "sent"; outcome: EmailSendOutcome };
 
 const notificationIdSchema = v.pipe(v.string(), v.uuid());
-const taskAssignedMetadataSchema = v.object({
-  actorName: v.pipe(v.string(), v.minLength(1)),
-});
 
 /**
- * Email a notification's recipient, if its kind is one that emails and their
- * email notifications setting is on.
+ * Email a notification's recipient, if they take its kind by email.
  *
  * Replay-safe: an already-read or no-longer-visible notification sends
- * nothing, the setting is read at send time, so turning it off stops every
- * email not yet sent, and the job is one per notification.
+ * nothing, the preference is read again at send time, so turning it off stops
+ * every email not yet sent, and the job is one per notification.
  */
 export const deliverNotificationEmail = async (
   data: NotificationEmailJobData,
@@ -140,30 +147,42 @@ export const deliverNotificationEmail = async (
   if (visible === null) {
     return { status: "skipped", reason: "not_unread" };
   }
-  if (!isEmailNotificationKind(visible.kind)) {
+  if (!isNotificationEmailKind(visible.kind)) {
     return { status: "skipped", reason: "not_emailed" };
   }
   const account = await deps.readAccount(recipient.userId);
   if (account === undefined) {
     return { status: "skipped", reason: "no_account" };
   }
-  if (!account.emailNotifications) {
+  // An address nobody proved is theirs never receives what a notification
+  // is about.
+  if (!account.emailVerified) {
+    return { status: "skipped", reason: "unverified" };
+  }
+  if (
+    !notificationChannelEnabled(
+      account.notificationOverrides,
+      visible.kind,
+      NOTIFICATION_CHANNEL.EMAIL,
+    )
+  ) {
     return { status: "skipped", reason: "turned_off" };
   }
-  const metadata = v.safeParse(taskAssignedMetadataSchema, visible.metadata);
-  if (!metadata.success || visible.workspaceId === null) {
+  const appUrl = deps.appUrl(visible);
+  if (appUrl === null) {
     return { status: "skipped", reason: "unreadable" };
   }
-  const links = deps.unsubscribeLinks(recipient.userId);
+  const links = deps.unsubscribeLinks(recipient.userId, visible.kind);
   return {
     status: "sent",
     outcome: await deps.sendEmail({
       to: account.email,
       lang: account.locale ?? "en",
-      actorName: metadata.output.actorName,
-      appUrl: deps.appUrl(visible.workspaceId),
+      kind: visible.kind,
+      appUrl,
       unsubscribeUrl: links.pageUrl,
       oneClickUnsubscribeUrl: links.oneClickUrl,
+      details: visible.details,
     }),
   };
 };
@@ -221,8 +240,10 @@ export const createNotificationEmailDeps = (
       const [row] = await tx
         .select({
           kind: notifications.kind,
-          workspaceId: notifications.workspaceId,
           metadata: notifications.metadata,
+          workspaceId: notifications.workspaceId,
+          entityType: notifications.entityType,
+          entityId: notifications.entityId,
         })
         .from(notifications)
         .where(
@@ -234,26 +255,31 @@ export const createNotificationEmailDeps = (
           ),
         )
         .limit(1);
-      return row ?? null;
+      if (row === undefined) {
+        return null;
+      }
+      const { metadata, ...pointer } = row;
+      return {
+        ...pointer,
+        details: await readNotificationDetails(tx, {
+          ...pointer,
+          metadata,
+          organizationId: recipient.organizationId,
+        }),
+      };
     }),
   readAccount: async (userId: SafeId<"user">) =>
     await readNotificationEmailAccount(db, userId),
-  unsubscribeLinks: (userId: SafeId<"user">) =>
+  unsubscribeLinks: (userId: SafeId<"user">, kind: NotificationKind) =>
     emailUnsubscribeLinks({
       apiBaseUrl,
       frontendUrl,
-      token: createEmailUnsubscribeToken({
-        key,
-        now: now(),
-        setting: "email_notifications",
-        userId,
-      }),
+      token: createEmailUnsubscribeToken({ key, kind, now: now(), userId }),
     }),
-  appUrl: (workspaceId: SafeId<"workspace">) =>
-    new URL(
-      `/workspaces/${encodeURIComponent(workspaceId)}`,
-      frontendUrl,
-    ).toString(),
+  appUrl: (pointer: NotificationPointer) => {
+    const path = notificationAppPath(pointer);
+    return path === null ? null : new URL(path, frontendUrl).toString();
+  },
   sendEmail,
 });
 
@@ -269,7 +295,7 @@ export const initNotificationEmailWorker = ({ db }: BullMqWorkerContext) => {
         frontendUrl: env.FRONTEND_URL,
         key: deriveSigningKey("emailUnsubscribe"),
         now: () => Temporal.Now.instant().epochMilliseconds,
-        sendEmail: async (email) => await sendTaskAssignedEmail(email),
+        sendEmail: async (email) => await sendNotificationEmail(email),
       })
     : null;
 
@@ -283,7 +309,7 @@ export const initNotificationEmailWorker = ({ db }: BullMqWorkerContext) => {
       if (result.status === "skipped" && result.reason === "unreadable") {
         observeFailure(
           new NotificationEmailUnreadableError({
-            message: "A notification to email lacks its matter or its sender",
+            message: "A notification to email points at nothing it can open",
           }),
           {
             sink: FAILED_SINK,

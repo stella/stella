@@ -133,7 +133,7 @@ const VERIFIERS = {
         createEmailUnsubscribeToken({
           key,
           now: NOW,
-          setting: "email_notifications",
+          kind: "task_assigned",
           userId: toSafeId<"user">("user-a"),
         }),
       ),

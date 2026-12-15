@@ -5,10 +5,11 @@ import { getTranslator } from "../i18n/translate";
 import type { SupportedLang } from "../i18n/translate";
 
 /**
- * One fixed sentence per notification kind. A push alert is shown on a lock
- * screen and passes through Apple, so its text takes no parameters at all: no
- * matter, client, document, workflow or person is ever named in it. A report
- * export reuses its parameter-free email subject.
+ * One fixed sentence per notification kind, with no parameters. What the
+ * alert is about travels beside it as separate, capped details
+ * (`./notification-details.ts`), and only when the organization allows
+ * them; with details off, this sentence is the whole alert. A report export
+ * reuses its parameter-free email subject.
  */
 const PUSH_ALERT_KEYS = {
   [NOTIFICATION_KIND.MENTION]: "pushAlert.mention",

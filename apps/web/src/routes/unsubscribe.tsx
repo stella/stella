@@ -14,12 +14,13 @@ import { UnsubscribePending } from "./-unsubscribe.pending";
 export const Route = createFileRoute("/unsubscribe")({
   ssr: false,
   staticData: {
-    appFrame: APP_FRAME_SCOPE.none,
+    // The sign-in frame: stella's wordmark and the signed-out pages' layout.
+    appFrame: APP_FRAME_SCOPE.auth,
     pendingText: "request-locale",
   },
   head: () => ({
     meta: [
-      { title: pageTitle("settings.account.emailNotifications") },
+      { title: pageTitle("notifications.title") },
       { name: "referrer", content: "no-referrer" },
       { name: "robots", content: "noindex,nofollow" },
     ],

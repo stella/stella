@@ -2,7 +2,11 @@ import { panic } from "better-result";
 import { and, eq, inArray, ne } from "drizzle-orm";
 
 import { newNotificationRealtimeEvent } from "@stll/api-contract";
-import { isMobilePushKind } from "@stll/api-contract/mobile-push";
+import {
+  NOTIFICATION_CHANNEL,
+  NOTIFICATION_CHANNELS,
+} from "@stll/api-contract/notification-preferences";
+import type { NotificationChannel } from "@stll/api-contract/notification-preferences";
 import type {
   NOTIFICATION_KIND,
   NotificationEntityType,
@@ -10,6 +14,7 @@ import type {
   NotificationMetadataByKind,
 } from "@stll/api-contract/notifications";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { isNotificationEmailKind } from "@stll/transactional/emails/notification";
 
 import { member as organizationMember, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
@@ -17,13 +22,13 @@ import type { Transaction } from "@/api/db/root";
 import { notifications, workspaceMembers } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readNotificationOverrides } from "@/api/lib/db/account-row";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
-import {
-  isEmailNotificationKind,
-  scheduleNotificationEmails,
-} from "@/api/lib/email/notification-email-queue";
+import { scheduleNotificationEmails } from "@/api/lib/email/notification-email-queue";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
+import { notificationChannelEnabled } from "@/api/lib/notification-preferences";
+import type { NotificationOverrides } from "@/api/lib/notification-preferences";
 import { schedulePushDeliveries } from "@/api/lib/push/push-delivery-queue";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { broadcastToUser } from "@/api/lib/sse";
@@ -139,27 +144,27 @@ export type NotificationFanOutDb = {
 };
 
 /**
- * One recipient stream owed a content-free "your notifications changed" ping,
- * with the notifications this write filed for it.
+ * One recipient stream owed what this write filed for it: a content-free
+ * "your notifications changed" ping when a row reached their inbox, and the
+ * rows owed a push alert or an email.
  *
  * Handed back rather than sent from inside the write so the ping cannot
  * outrun the row it announces: a client answers each event with exactly one
  * re-read, so a ping delivered before its transaction commits buys the reader
  * a stale badge until something unrelated refetches. The ids are what the
- * recipient's devices are alerted about, once the same commit has happened.
+ * recipient's devices and mailbox are sent, once the same commit has happened.
  */
 export type NotificationPing = {
   userId: SafeId<"user">;
   organizationId: SafeId<"organization">;
+  /** Whether a row this write inserted shows in their inbox. */
+  inbox: boolean;
   /**
-   * Rows this write inserted that a phone takes (`MOBILE_PUSH_KINDS`); a
+   * Rows this write inserted whose kind the recipient takes by push; a
    * replayed idempotency key adds none.
    */
-  notificationIds: SafeId<"notification">[];
-  /**
-   * Rows this write inserted that also go out by email
-   * (`EMAIL_NOTIFICATION_KINDS`); the recipient's setting is read at send time.
-   */
+  pushNotificationIds: SafeId<"notification">[];
+  /** Rows this write inserted whose kind the recipient takes by email. */
   emailNotificationIds: SafeId<"notification">[];
 };
 
@@ -168,8 +173,31 @@ type NotificationInsertRow = {
   kind: NotificationKind;
   userId: string;
   organizationId: SafeId<"organization">;
+  inInbox: boolean;
 };
 
+/**
+ * The channels a notification row is delivered on: those its recipient takes
+ * its kind on, less email for a report export, which sends its own status
+ * email from the export's claim rather than from the row.
+ */
+const deliveredChannels = (
+  overrides: NotificationOverrides,
+  kind: NotificationKind,
+): NotificationChannel[] =>
+  NOTIFICATION_CHANNELS.filter(
+    (channel) =>
+      notificationChannelEnabled(overrides, kind, channel) &&
+      (channel !== NOTIFICATION_CHANNEL.EMAIL || isNotificationEmailKind(kind)),
+  );
+
+/**
+ * Files `rows`, each on the channels its recipient takes its kind on
+ * (`notificationChannelEnabled`). A row goes to the inbox only when they take
+ * the kind in the app; it is still written when they take it only by push or
+ * email, since those deliveries read it, and not at all when they take it on
+ * no channel.
+ */
 const insertNotifications = async (
   rows: readonly NewNotification[],
   writeBatch: (
@@ -180,33 +208,57 @@ const insertNotifications = async (
     return [];
   }
 
-  const values = rows.map((row) => ({
-    id: createSafeId<"notification">(),
-    userId: row.userId,
-    organizationId: row.organizationId,
-    kind: row.kind,
-    metadata: row.metadata,
-    entityType: row.entityType,
-    entityId: row.entityId,
-    workspaceId: row.workspaceId,
-    idempotencyKey: row.idempotencyKey,
-  }));
-
+  const preferences = new Map<string, NotificationOverrides>();
   const inserted: NotificationInsertRow[] = [];
-  for (const batch of chunkItems(values, NOTIFICATION_INSERT_BATCH_SIZE)) {
-    const batchRows = await writeBatch(
-      async (tx) =>
-        await tx
-          .insert(notifications)
-          .values(batch)
-          .onConflictDoNothing()
-          .returning({
-            id: notifications.id,
-            kind: notifications.kind,
-            userId: notifications.userId,
-            organizationId: notifications.organizationId,
-          }),
-    );
+  for (const batch of chunkItems(rows, NOTIFICATION_INSERT_BATCH_SIZE)) {
+    const batchRows = await writeBatch(async (tx) => {
+      // Read in the filing transaction, so a preference changed after it
+      // committed applies to the next notification, never half of this one.
+      const overrides = await readNotificationOverrides(
+        tx,
+        batch.map((row) => row.userId),
+      );
+      for (const [userId, userOverrides] of overrides) {
+        preferences.set(userId, userOverrides);
+      }
+      const values = batch.flatMap((row) => {
+        const channels = deliveredChannels(
+          overrides.get(row.userId) ?? {},
+          row.kind,
+        );
+        if (channels.length === 0) {
+          return [];
+        }
+        return [
+          {
+            id: createSafeId<"notification">(),
+            userId: row.userId,
+            organizationId: row.organizationId,
+            kind: row.kind,
+            metadata: row.metadata,
+            entityType: row.entityType,
+            entityId: row.entityId,
+            workspaceId: row.workspaceId,
+            idempotencyKey: row.idempotencyKey,
+            inInbox: channels.includes(NOTIFICATION_CHANNEL.IN_APP),
+          },
+        ];
+      });
+      if (values.length === 0) {
+        return [];
+      }
+      return await tx
+        .insert(notifications)
+        .values(values)
+        .onConflictDoNothing()
+        .returning({
+          id: notifications.id,
+          kind: notifications.kind,
+          userId: notifications.userId,
+          organizationId: notifications.organizationId,
+          inInbox: notifications.inInbox,
+        });
+    });
     inserted.push(...batchRows);
   }
 
@@ -214,7 +266,6 @@ const insertNotifications = async (
   // announcement does not emit a burst to the same tab; each stream keeps the
   // ids it was filed.
   const pings = new Map<string, NotificationPing>();
-  // Only the kinds a phone takes carry their ids on to push.
   for (const row of inserted) {
     const key = `${row.userId}:${row.organizationId}`;
     const ping =
@@ -222,14 +273,20 @@ const insertNotifications = async (
       ({
         userId: brandPersistedUserId(row.userId),
         organizationId: row.organizationId,
-        notificationIds: [],
+        inbox: false,
+        pushNotificationIds: [],
         emailNotificationIds: [],
       } satisfies NotificationPing);
     pings.set(key, ping);
-    if (isMobilePushKind(row.kind)) {
-      ping.notificationIds.push(row.id);
+    const channels = deliveredChannels(
+      preferences.get(row.userId) ?? {},
+      row.kind,
+    );
+    ping.inbox ||= row.inInbox;
+    if (channels.includes(NOTIFICATION_CHANNEL.PUSH)) {
+      ping.pushNotificationIds.push(row.id);
     }
-    if (isEmailNotificationKind(row.kind)) {
+    if (channels.includes(NOTIFICATION_CHANNEL.EMAIL)) {
       ping.emailNotificationIds.push(row.id);
     }
   }
@@ -312,10 +369,14 @@ export const pingNotificationRecipients = (
 ): void => {
   // Called inside the filing transaction, the pings still wait for it.
   afterCommit(() => {
-    for (const { organizationId, userId } of pings) {
-      broadcastToUser(userId, organizationId, newNotificationRealtimeEvent());
+    for (const { inbox, organizationId, userId } of pings) {
+      if (inbox) {
+        broadcastToUser(userId, organizationId, newNotificationRealtimeEvent());
+      }
     }
-    schedulePush(pings.flatMap(({ notificationIds }) => notificationIds));
+    schedulePush(
+      pings.flatMap(({ pushNotificationIds }) => pushNotificationIds),
+    );
     scheduleEmail(
       pings.flatMap(({ emailNotificationIds }) => emailNotificationIds),
     );

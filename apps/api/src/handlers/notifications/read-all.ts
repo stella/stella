@@ -40,6 +40,8 @@ const markAllNotificationsRead = createSafeRootHandler(
             and(
               eq(notifications.userId, user.id),
               eq(notifications.organizationId, session.activeOrganizationId),
+              // Rows kept out of the inbox wait for their push or email.
+              eq(notifications.inInbox, true),
               isNull(notifications.readAt),
             ),
           )

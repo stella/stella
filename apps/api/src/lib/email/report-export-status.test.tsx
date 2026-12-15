@@ -7,6 +7,7 @@ describe("report export status email", () => {
     const rendered = (["completed", "failed"] as const).map((status) =>
       renderReportExportStatusEmail({
         appUrl: "https://stella.example/workspaces",
+        details: null,
         lang: "en",
         status,
       }),

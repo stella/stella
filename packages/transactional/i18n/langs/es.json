@@ -46,6 +46,33 @@
     "subject": "Nuevo inicio de sesión en tu cuenta de stella",
     "time": "Hora"
   },
+  "notificationDetails": {
+    "announcement": "Anuncio",
+    "assignedBy": "Asignada por",
+    "chat": "Chat",
+    "item": "Elemento",
+    "matter": "Asunto",
+    "mentionedBy": "Mencionado por",
+    "report": "Informe",
+    "task": "Tarea",
+    "workflow": "Flujo de trabajo"
+  },
+  "notificationEmail": {
+    "action": "Abrir en stella",
+    "detailsNotice": "Tu organización incluye detalles en los correos de notificación. Un administrador puede desactivarlos en la configuración de la organización.",
+    "line": {
+      "announcement": "Abra stella para leerlo.",
+      "flowRunAwaitingApproval": "Abra stella para revisar el paso y aprobarlo.",
+      "flowRunCompleted": "Abra stella para ver el resultado.",
+      "flowRunFailed": "Abra stella para ver qué salió mal.",
+      "localRunLimitReset": "Abra stella para continuar el chat.",
+      "mention": "Abra stella para leer el comentario.",
+      "taskAssigned": "Abra stella para ver la tarea."
+    },
+    "privacy": "Para proteger su privacidad, este correo no contiene detalles. Inicie sesión en stella para verlos.",
+    "reason": "Recibe este correo porque el correo electrónico está activado para este tipo de notificación en su configuración de stella.",
+    "unsubscribe": "Desactivar estos correos"
+  },
   "otp": {
     "changeEmail": "Usa este código para verificar tu nueva dirección de correo electrónico.",
     "deleteAccount": "Usa este código para confirmar la eliminación de tu cuenta.",
@@ -118,12 +145,5 @@
       "preview": "Se activó la autenticación en dos pasos en tu cuenta de stella",
       "subject": "Autenticación en dos pasos activada en tu cuenta de stella"
     }
-  },
-  "taskAssignedEmail": {
-    "body": "{actorName} te ha asignado una tarea en stella. Abre stella para verla.",
-    "privacy": "Este correo no contiene detalles de la tarea.",
-    "reason": "Recibes este correo porque tienes activadas las notificaciones por correo en la configuración de stella.",
-    "subject": "{actorName} te ha asignado una tarea",
-    "unsubscribe": "Cancelar suscripción"
   }
 }

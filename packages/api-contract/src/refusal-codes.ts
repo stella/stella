@@ -460,6 +460,7 @@ export type StructuralApiRefusalCode =
   | "no_digital_copy"
   | "no_filings"
   | "not_found"
+  | "notification_preferences_account_missing"
   | "organization_access_state_required"
   | "organization_audit_export_forbidden"
   | "organization_member_capacity_below_members"

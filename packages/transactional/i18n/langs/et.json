@@ -46,6 +46,33 @@
     "subject": "Uus sisselogimine teie stella kontole",
     "time": "Aeg"
   },
+  "notificationDetails": {
+    "announcement": "Teadaanne",
+    "assignedBy": "Määraja",
+    "chat": "Vestlus",
+    "item": "Üksus",
+    "matter": "Toimik",
+    "mentionedBy": "Mainija",
+    "report": "Aruanne",
+    "task": "Ülesanne",
+    "workflow": "Töövoog"
+  },
+  "notificationEmail": {
+    "action": "Ava rakenduses stella",
+    "detailsNotice": "Teie organisatsioon lisab teavitusmeilidesse üksikasjad. Administraator saab need organisatsiooni seadetes välja lülitada.",
+    "line": {
+      "announcement": "Ava stella, et seda lugeda.",
+      "flowRunAwaitingApproval": "Ava stella, et samm üle vaadata ja kinnitada.",
+      "flowRunCompleted": "Ava stella, et tulemust näha.",
+      "flowRunFailed": "Ava stella, et näha, mis valesti läks.",
+      "localRunLimitReset": "Ava stella, et vestlust jätkata.",
+      "mention": "Ava stella, et kommentaari lugeda.",
+      "taskAssigned": "Ava stella, et ülesannet näha."
+    },
+    "privacy": "Teie privaatsuse kaitseks ei sisalda see e-kiri üksikasju. Nende nägemiseks logige sisse rakendusse stella.",
+    "reason": "Saate selle e-kirja, sest teie stella seadetes on seda tüüpi teavituste jaoks e-post sisse lülitatud.",
+    "unsubscribe": "Lülita need e-kirjad välja"
+  },
   "otp": {
     "changeEmail": "Kasutage seda koodi oma uue e-posti aadressi kinnitamiseks.",
     "deleteAccount": "Kasutage seda koodi oma konto kustutamise kinnitamiseks.",
@@ -118,12 +145,5 @@
       "preview": "Kaheastmeline autentimine lubati teie stella kontol",
       "subject": "Kaheastmeline autentimine lubatud teie stella kontol"
     }
-  },
-  "taskAssignedEmail": {
-    "body": "{actorName} määras teile rakenduses stella ülesande. Selle vaatamiseks avage rakendus stella.",
-    "privacy": "See e-kiri ei sisalda ülesande üksikasju.",
-    "reason": "Saate selle e-kirja, sest rakenduse stella seadetes on e-posti teavitused sisse lülitatud.",
-    "subject": "{actorName} määras teile ülesande",
-    "unsubscribe": "Loobu tellimusest"
   }
 }

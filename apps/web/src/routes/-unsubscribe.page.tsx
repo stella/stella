@@ -2,19 +2,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import type { NotificationKind } from "@stll/api-contract/notifications";
 import { Button, buttonVariants } from "@stll/ui/button";
-import {
-  Frame,
-  FrameDescription,
-  FrameHeader,
-  FramePanel,
-  FrameTitle,
-} from "@stll/ui/frame";
 import { OutcomeScreen } from "@stll/ui/outcome-screen";
 import { cn } from "@stll/ui/utils";
 
 import { emailUnsubscribe } from "@/lib/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { NOTIFICATION_KIND_LABELS } from "@/lib/notifications/notification-kind-labels.logic";
+import { notificationPreferencesKeys } from "@/lib/notifications/notification-preferences-keys";
 import { pageTitleLiteral } from "@/lib/page-title";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
@@ -22,13 +18,18 @@ import {
   unsubscribeFailure,
   unsubscribeTokenFromHash,
 } from "./-unsubscribe.logic";
-import { UnsubscribeShell } from "./-unsubscribe.pending";
+import { UnsubscribeQuestion } from "./-unsubscribe.pending";
 
-type UnsubscribeOutcome = "unsubscribed" | "expired" | "invalid";
+type UnsubscribeScope = "kind" | "all";
+
+type UnsubscribeOutcome =
+  | { status: "unsubscribed"; kind: NotificationKind; scope: UnsubscribeScope }
+  | { status: "expired" }
+  | { status: "invalid" };
 
 /**
  * The page an email's unsubscribe link opens. The token rides in the URL
- * fragment; nothing changes until the reader confirms, so a mail scanner
+ * fragment; nothing changes until the reader chooses, so a mail scanner
  * that opens the link turns nothing off.
  */
 export function UnsubscribePage() {
@@ -43,9 +44,20 @@ export function UnsubscribePage() {
       mutation: "unsubscribeFromEmail",
       queryClient,
       scope: { type: "public-token" },
-      mutationFn: async (linkToken: string) =>
-        await emailUnsubscribe.open(linkToken),
+      mutationFn: async ({
+        linkToken,
+        scope,
+      }: {
+        linkToken: string;
+        scope: UnsubscribeScope;
+      }) => await emailUnsubscribe.open(linkToken, scope),
     }),
+    onSuccess: async () => {
+      // A signed-in tab shows the change on the settings page at once.
+      await queryClient.invalidateQueries({
+        queryKey: notificationPreferencesKeys.all(),
+      });
+    },
     onError: (error) => {
       if (unsubscribeFailure(error) === "retry") {
         notifyUserError(error, rootT("errors.actionFailed"));
@@ -56,41 +68,55 @@ export function UnsubscribePage() {
   const outcome: UnsubscribeOutcome | null =
     token === null ||
     (unsubscribe.isError && unsubscribeFailure(unsubscribe.error) === "invalid")
-      ? "invalid"
-      : (unsubscribe.data?.status ?? null);
+      ? { status: "invalid" }
+      : (unsubscribe.data ?? null);
 
+  if (outcome !== null) {
+    return <UnsubscribeOutcomeScreen outcome={outcome} />;
+  }
+  const turnOff = (scope: UnsubscribeScope) => {
+    if (token !== null) {
+      unsubscribe.mutate({ linkToken: token, scope });
+    }
+  };
   return (
-    <UnsubscribeShell>
-      {outcome === null ? (
-        <Frame>
-          <FrameHeader>
-            <FrameTitle>{t("confirmTitle")}</FrameTitle>
-            <FrameDescription>{t("confirmBody")}</FrameDescription>
-          </FrameHeader>
-          <FramePanel className="flex flex-wrap gap-2">
-            <Button
-              disabled={unsubscribe.isPending}
-              disabledReason={rootT("common.saving")}
-              onClick={() => {
-                if (token !== null) {
-                  unsubscribe.mutate(token);
-                }
-              }}
-            >
-              {t("confirmAction")}
-            </Button>
-            <Link
-              className={cn(buttonVariants({ variant: "outline" }))}
-              to="/settings/account/profile"
-            >
-              {rootT("capabilityActions.openSettings")}
-            </Link>
-          </FramePanel>
-        </Frame>
-      ) : (
-        <UnsubscribeOutcomeScreen outcome={outcome} />
-      )}
-    </UnsubscribeShell>
+    <UnsubscribeQuestion
+      title={t("confirmTitle")}
+      description={t("confirmBody")}
+      primaryAction={
+        <Button
+          className="w-full"
+          disabled={unsubscribe.isPending}
+          disabledReason={rootT("common.saving")}
+          onClick={() => {
+            turnOff("kind");
+          }}
+        >
+          {t("confirmAction")}
+        </Button>
+      }
+      secondaryAction={
+        <Button
+          className="w-full"
+          disabled={unsubscribe.isPending}
+          disabledReason={rootT("common.saving")}
+          onClick={() => {
+            turnOff("all");
+          }}
+          variant="outline"
+        >
+          {t("confirmAllAction")}
+        </Button>
+      }
+      settingsLink={
+        <Link
+          className={cn(buttonVariants({ variant: "ghost" }), "w-full")}
+          to="/settings/account/notifications"
+        >
+          {rootT("capabilityActions.openSettings")}
+        </Link>
+      }
+    />
   );
 }
 
@@ -104,26 +130,32 @@ const UnsubscribeOutcomeScreen = ({
     unsubscribed: t("emailUnsubscribe.doneTitle"),
     expired: t("emailUnsubscribe.expiredTitle"),
     invalid: t("emailUnsubscribe.invalidTitle"),
-  }[outcome];
+  }[outcome.status];
+  const description = (() => {
+    if (outcome.status !== "unsubscribed") {
+      return t("emailUnsubscribe.changeInSettings");
+    }
+    return outcome.scope === "all"
+      ? t("emailUnsubscribe.doneAllBody")
+      : t("emailUnsubscribe.doneKindBody", {
+          kind: t(NOTIFICATION_KIND_LABELS[outcome.kind].title),
+        });
+  })();
   return (
     <OutcomeScreen
       actions={
         <Link
           className={cn(buttonVariants({ variant: "outline" }))}
-          to="/settings/account/profile"
+          to="/settings/account/notifications"
         >
           {t("capabilityActions.openSettings")}
         </Link>
       }
-      description={
-        outcome === "unsubscribed"
-          ? t("emailUnsubscribe.doneBody")
-          : t("emailUnsubscribe.changeInSettings")
-      }
+      description={description}
       documentTitle={pageTitleLiteral(title)}
       surface="embedded"
       title={title}
-      tone={outcome === "unsubscribed" ? "success" : "error"}
+      tone={outcome.status === "unsubscribed" ? "success" : "error"}
     />
   );
 };

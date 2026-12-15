@@ -299,6 +299,16 @@ export const organizationSettings = p.pgTable(
       .boolean("matter_numbering_enabled")
       .notNull()
       .default(false),
+    /**
+     * When true, notification emails and push alerts say only what kind of
+     * thing happened, never which task, matter, person or workflow it was
+     * about. Read at send time, so turning it on covers everything not yet
+     * sent.
+     */
+    notificationDetailsHidden: p
+      .boolean("notification_details_hidden")
+      .notNull()
+      .default(false),
     timeMinimumUnitMinutes: p
       .integer("time_minimum_unit_minutes")
       .notNull()

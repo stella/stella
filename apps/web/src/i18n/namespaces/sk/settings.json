@@ -67,11 +67,13 @@
   },
   "emailUnsubscribe": {
     "changeInSettings": "Prihláste sa do aplikácie stella a zmeňte nastavenia e-mailov.",
-    "confirmAction": "Vypnúť e-maily",
-    "confirmBody": "Keď vám niekto pridelí úlohu, stella vám už nepošle e-mail. E-maily môžete znova zapnúť v nastaveniach.",
-    "confirmTitle": "Vypnúť e-mailové upozornenia?",
-    "doneBody": "Znova ich môžete zapnúť v nastaveniach aplikácie stella.",
-    "doneTitle": "E-mailové upozornenia sú vypnuté",
+    "confirmAction": "Vypnúť tieto e-maily",
+    "confirmAllAction": "Vypnúť všetky e-maily",
+    "confirmBody": "Vypnite e-maily pre tento druh oznámení alebo všetky e-maily s oznámeniami od aplikácie stella. Znova ich môžete zapnúť v nastaveniach.",
+    "confirmTitle": "Prestať posielať tieto e-maily?",
+    "doneAllBody": "Už vám nebudú chodiť e-maily s oznámeniami od aplikácie stella. Znova ich môžete zapnúť v nastaveniach.",
+    "doneKindBody": "Už vám nebudú chodiť e-maily pre: {kind}. Znova ich môžete zapnúť v nastaveniach aplikácie stella.",
+    "doneTitle": "E-maily sú vypnuté",
     "expiredTitle": "Platnosť odkazu vypršala",
     "invalidTitle": "Tento odkaz nie je platný"
   },
@@ -91,6 +93,52 @@
     },
     "loadOlder": "Načítať staršie",
     "markAllRead": "Označiť všetko ako prečítané",
+    "preferences": {
+      "channel": {
+        "inApp": "V aplikácii",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "Keď vaša organizácia zverejní oznámenie.",
+          "title": "Oznámenia organizácie"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "Keď workflow čaká na vaše schválenie.",
+          "title": "Schvaľovanie"
+        },
+        "flowRunCompleted": {
+          "description": "Keď workflow, ktoré ste spustili, skončí.",
+          "title": "Dokončené workflow"
+        },
+        "flowRunFailed": {
+          "description": "Keď workflow, ktoré ste spustili, zlyhá.",
+          "title": "Neúspešné workflow"
+        },
+        "localRunLimitReset": {
+          "description": "Keď agent na programovanie vo vašom počítači môže pokračovať v chate, na ktorý ste sa pýtali.",
+          "title": "Agent môže pokračovať"
+        },
+        "mention": {
+          "description": "Keď vás niekto spomenie v komentári.",
+          "title": "Zmienky"
+        },
+        "reportExportFailed": {
+          "description": "Keď export reportu, ktorý ste spustili, zlyhá.",
+          "title": "Neúspešné exporty reportov"
+        },
+        "reportExportSucceeded": {
+          "description": "Keď je export reportu, ktorý ste spustili, pripravený.",
+          "title": "Hotové exporty reportov"
+        },
+        "taskAssigned": {
+          "description": "Keď vám niekto pridelí úlohu.",
+          "title": "Pridelené úlohy"
+        }
+      },
+      "pushUnavailable": "Na push oznámenia sa prihláste do aplikácie stella v telefóne.",
+      "thisBrowser": "Tento prehliadač"
+    },
     "title": "Oznámenia",
     "unreadLabel": "{count, plural, one {# neprečítané oznámenie} few {# neprečítané oznámenia} other {# neprečítaných oznámení} many {# neprečítaného oznámenia}}"
   },
@@ -405,8 +453,6 @@
       "displayNameDescription": "Takto vás vidia kolegovia v spisoch, komentároch a aktivite.",
       "displayNameRequired": "Zadajte zobrazované meno.",
       "displayNameSaved": "Zobrazované meno aktualizované",
-      "emailNotifications": "E-mailové upozornenia",
-      "emailNotificationsDescription": "Dostanete e-mail, keď vám niekto pridelí úlohu.",
       "enterOtp": "Overovací kód",
       "localePreferences": "Jazyk a región",
       "otpSentSuccess": "Overovací kód bol odoslaný na váš e-mail.",
@@ -869,6 +915,10 @@
       "memoryExtraction": {
         "description": "Keď je zapnuté, stella na pozadí prechádza zhrnuté vlákna chatov a navrhuje záznamy do pamäte, ktoré musí človek potvrdiť, než ovplyvnia asistenta. Beží to na vlastnom kľúči poskytovateľa AI vášho tímu, takže to nechajte vypnuté, pokiaľ nechcete, aby sa toto využitie AI na pozadí účtovalo na váš kľúč.",
         "title": "Extrakcia pamäte"
+      },
+      "notificationDetails": {
+        "description": "E-maily a push oznámenia uvedú len, čo sa stalo, nie akej úlohy, spisu alebo osoby sa to týka.",
+        "title": "Bez podrobností v e-mailoch"
       },
       "organizationIdHint": "Trvalé ID, ktoré sa nikdy nemení. Použite ho pri kontakte s podporou alebo pri nastavovaní integrácií.",
       "pastInvitations": "Predchádzajúce pozvánky",

@@ -5,6 +5,7 @@ import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import {
   AnonymizationIcon,
   BanknoteIcon,
+  BellIcon,
   BrainIcon,
   BuildingIcon,
   ChevronDownIcon,
@@ -63,6 +64,11 @@ export const ACCOUNT_SECTION = {
       to: "/settings/account/security",
       labelKey: "settings.account.security.title",
       icon: SecurityIcon,
+    },
+    {
+      to: "/settings/account/notifications",
+      labelKey: "notifications.title",
+      icon: BellIcon,
     },
     {
       to: "/settings/account/connections",

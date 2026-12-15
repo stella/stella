@@ -1,0 +1,75 @@
+import { Result } from "better-result";
+
+import { notificationPreferenceUpdateSchema } from "@stll/api-contract/notification-preferences";
+import type { NotificationPreferenceMatrix } from "@stll/api-contract/notification-preferences";
+
+import {
+  ACCOUNT_ACCESS,
+  createSafeSessionHandler,
+} from "@/api/lib/api-handlers";
+import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
+import { changeOwnNotificationOverrides } from "@/api/lib/db/account-row";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import {
+  resolveNotificationPreferences,
+  withNotificationChannel,
+} from "@/api/lib/notification-preferences";
+
+const config = {
+  effect: "write",
+  contract: "patch",
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  mcp: { type: "internal", reason: "auth_plumbing" },
+  body: notificationPreferenceUpdateSchema,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Sets one cell of the caller's own notification preferences under their account row lock; no other row shares an invariant with it.",
+  },
+} satisfies SessionHandlerConfig;
+
+/**
+ * `PATCH /v1/me/notification-preferences`: turn one kind of notification on
+ * or off on one channel for the caller, everywhere they are signed in.
+ */
+export const createUpdateNotificationPreferences = (
+  changeOverrides: typeof changeOwnNotificationOverrides = changeOwnNotificationOverrides,
+) =>
+  createSafeSessionHandler(config, async function* ({ body, user }) {
+    const stored = yield* Result.await(
+      Result.tryPromise({
+        try: async () =>
+          await changeOverrides(user.id, (current) =>
+            withNotificationChannel(
+              current,
+              body.kind,
+              body.channel,
+              body.enabled,
+            ),
+          ),
+        catch: (cause) =>
+          new HandlerError({
+            status: 500,
+            message: "Internal server error",
+            cause,
+          }),
+      }),
+    );
+    if (stored === null) {
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "notification_preferences_account_missing",
+          message: "User not found",
+        }),
+      );
+    }
+    return Result.ok({
+      preferences: resolveNotificationPreferences(
+        stored,
+      ) satisfies NotificationPreferenceMatrix,
+    });
+  });
+
+const updateNotificationPreferences = createUpdateNotificationPreferences();
+export default updateNotificationPreferences;

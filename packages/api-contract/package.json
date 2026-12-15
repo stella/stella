@@ -271,6 +271,7 @@
     "./legislation-status": "./src/legislation-status.ts",
     "./legislation-publication": "./src/legislation-publication.ts",
     "./matter-activity": "./src/matter-activity.ts",
+    "./notification-preferences": "./src/notification-preferences.ts",
     "./notifications": "./src/notifications.ts",
     "./provision-key": "./src/provision-key.ts",
     "./provision-applied-version": "./src/provision-applied-version.ts",

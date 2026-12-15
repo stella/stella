@@ -67,11 +67,13 @@
   },
   "emailUnsubscribe": {
     "changeInSettings": "Sign in to stella to change your email settings.",
-    "confirmAction": "Turn off emails",
-    "confirmBody": "You will no longer get an email from stella when someone assigns you a task. You can turn emails on again in your settings.",
-    "confirmTitle": "Turn off email notifications?",
-    "doneBody": "You can turn them on again in your stella settings.",
-    "doneTitle": "Email notifications are off",
+    "confirmAction": "Turn off these emails",
+    "confirmAllAction": "Turn off all emails",
+    "confirmBody": "Turn off emails for this kind of notification, or turn off all notification emails from stella. You can turn them on again in your settings.",
+    "confirmTitle": "Stop these emails?",
+    "doneAllBody": "You will no longer get notification emails from stella. You can turn them on again in your settings.",
+    "doneKindBody": "You will no longer get emails for: {kind}. You can turn them on again in your stella settings.",
+    "doneTitle": "Emails are off",
     "expiredTitle": "This link has expired",
     "invalidTitle": "This link is not valid"
   },
@@ -91,6 +93,52 @@
     },
     "loadOlder": "Load older",
     "markAllRead": "Mark all as read",
+    "preferences": {
+      "channel": {
+        "inApp": "In-app",
+        "push": "Push"
+      },
+      "kinds": {
+        "announcement": {
+          "description": "When your organization posts an announcement.",
+          "title": "Announcements"
+        },
+        "flowRunAwaitingApproval": {
+          "description": "When a workflow is waiting for your approval.",
+          "title": "Approvals"
+        },
+        "flowRunCompleted": {
+          "description": "When a workflow you started finishes.",
+          "title": "Finished workflows"
+        },
+        "flowRunFailed": {
+          "description": "When a workflow you started fails.",
+          "title": "Failed workflows"
+        },
+        "localRunLimitReset": {
+          "description": "When the coding agent on your computer can continue a chat you asked about.",
+          "title": "Agent can continue"
+        },
+        "mention": {
+          "description": "When someone mentions you in a comment.",
+          "title": "Mentions"
+        },
+        "reportExportFailed": {
+          "description": "When a report export you started fails.",
+          "title": "Failed report exports"
+        },
+        "reportExportSucceeded": {
+          "description": "When a report export you started is ready.",
+          "title": "Report exports ready"
+        },
+        "taskAssigned": {
+          "description": "When someone assigns a task to you.",
+          "title": "Assigned tasks"
+        }
+      },
+      "pushUnavailable": "Push needs the stella app signed in on your phone.",
+      "thisBrowser": "This browser"
+    },
     "title": "Notifications",
     "unreadLabel": "{count, plural, one {# unread notification} other {# unread notifications}}"
   },
@@ -405,8 +453,6 @@
       "displayNameDescription": "How your colleagues see you across matters, comments, and activity.",
       "displayNameRequired": "Enter a display name.",
       "displayNameSaved": "Display name updated",
-      "emailNotifications": "Email notifications",
-      "emailNotificationsDescription": "Get an email when someone assigns you a task.",
       "enterOtp": "Verification code",
       "localePreferences": "Language and region",
       "otpSentSuccess": "Verification code sent to your email.",
@@ -869,6 +915,10 @@
       "memoryExtraction": {
         "description": "When on, stella reviews summarized chat threads in the background and proposes memories for a human to confirm before they influence the assistant. This runs on your organization's own AI provider key, so leave it off unless you want that background AI usage billed to your key.",
         "title": "Memory extraction"
+      },
+      "notificationDetails": {
+        "description": "Notification emails and push alerts say only what happened, not which task, matter or person it concerns.",
+        "title": "No details in emails"
       },
       "organizationIdHint": "Permanent ID that never changes. Use it when contacting support or setting up integrations.",
       "pastInvitations": "Past invitations",

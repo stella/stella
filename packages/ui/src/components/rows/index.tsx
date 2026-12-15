@@ -8,7 +8,7 @@
  * `style`: callers choose content, this module owns layout.
  */
 
-import { useId, useState } from "react";
+import { createContext, use, useId, useMemo, useState } from "react";
 import type * as React from "react";
 
 import { panic } from "better-result";
@@ -37,12 +37,15 @@ import { Switch } from "../switch";
 import { ToggleGroup, ToggleGroupItem } from "../toggle-group";
 import type {
   ActionRowProps,
+  GridRowProps,
   ItemRowProps,
   LinkRowProps,
   RowAction,
   RowBaseProps,
   RowMedia,
   RowsEmptyProps,
+  RowsGridColumn,
+  RowsGridProps,
   RowsPageProps,
   RowsPanelProps,
   RowsSectionProps,
@@ -873,6 +876,144 @@ const ShortcutRow = ({
   );
 };
 
+/* ── Grid ────────────────────────────────────────────────────────────────── */
+
+type GridColumns = {
+  columns: readonly RowsGridColumn[];
+  /** The id of each column's label, in column order. */
+  labelIds: readonly string[];
+  /** The id of the line that says why a column cannot change. */
+  reasonId: string;
+};
+
+const GridColumnsContext = createContext<GridColumns | null>(null);
+
+// The text takes what the boxes leave, so a phone keeps the boxes beside it.
+const GRID_LINE_CLASS =
+  "grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-(--rows-inset-x)";
+
+const GridCells = ({ children }: { children: React.ReactNode }) => (
+  <span className="grid auto-cols-(--rows-grid-cell) grid-flow-col justify-items-center">
+    {children}
+  </span>
+);
+
+/** A section of rows that each turn on two or three things side by side. The
+ *  column labels head the surface once; a disabled column says why there. */
+const RowsGrid = ({
+  children,
+  columns,
+  description,
+  footnote,
+  title,
+}: RowsGridProps) => {
+  const id = useId();
+  const grid = useMemo(
+    () => ({
+      columns,
+      labelIds: columns.map((_column, index) => `${id}-column-${index}`),
+      reasonId: `${id}-disabled-reason`,
+    }),
+    [columns, id],
+  );
+  const { labelIds } = grid;
+  const reasons = columns.flatMap((column) =>
+    column.disabledReason === undefined ? [] : [column.disabledReason],
+  );
+  return (
+    <RowsSection description={description} footnote={footnote} title={title}>
+      <li className={cn(GRID_LINE_CLASS, "py-2")} data-slot="rows-grid-header">
+        <span aria-hidden="true" />
+        <GridCells>
+          {columns.map((column, index) => (
+            <span
+              className={cn(
+                "text-muted-foreground text-center text-xs leading-tight font-medium text-balance wrap-break-word",
+                column.disabledReason !== undefined && "opacity-64",
+              )}
+              id={labelIds[index]}
+              key={column.label}
+            >
+              {column.label}
+            </span>
+          ))}
+        </GridCells>
+        {reasons.length > 0 && (
+          <span
+            className="text-muted-foreground text-desc col-span-2 pt-1 text-pretty"
+            id={grid.reasonId}
+          >
+            {reasons.join(" ")}
+          </span>
+        )}
+      </li>
+      <GridColumnsContext value={grid}>{children}</GridColumnsContext>
+    </RowsSection>
+  );
+};
+
+const describedBy = (ids: readonly (string | null)[]) => {
+  const present = ids.filter((id) => id !== null);
+  return present.length === 0 ? undefined : present.join(" ");
+};
+
+/** One row of a grid section: its text, then one box per column. */
+const GridRow = ({
+  checked,
+  description,
+  onChange,
+  state = READY,
+  title,
+}: GridRowProps) => {
+  const ids = useRowIds();
+  const grid = use(GridColumnsContext);
+  if (grid === null) {
+    return panic("A grid row belongs in a RowsGrid");
+  }
+  if (checked.length !== grid.columns.length) {
+    return panic("A grid row has one value per column");
+  }
+  const rowInactive = state.type === "disabled" || state.type === "pending";
+  return (
+    <RowItem slot="grid-row" state={state}>
+      <div
+        className={cn(
+          GRID_LINE_CLASS,
+          "min-h-(--rows-min-height) gap-y-2 py-(--rows-inset-y)",
+        )}
+      >
+        <RowText
+          description={description}
+          descriptionId={ids.description}
+          state={state}
+          title={title}
+          titleId={ids.title}
+        />
+        <GridCells>
+          {grid.columns.map((column, index) => (
+            <Checkbox
+              aria-describedby={describedBy([
+                description === undefined ? null : ids.description,
+                // A column that cannot change says why, once, under the
+                // headers; each of its boxes points there.
+                column.disabledReason === undefined ? null : grid.reasonId,
+              ])}
+              aria-labelledby={`${ids.title} ${grid.labelIds[index] ?? ""}`}
+              checked={checked[index] ?? false}
+              disabled={rowInactive || column.disabledReason !== undefined}
+              key={column.label}
+              onCheckedChange={(next) => onChange(index, next)}
+            />
+          ))}
+        </GridCells>
+        <span className="col-span-2 empty:hidden">
+          <StateLine state={state} />
+        </span>
+      </div>
+    </RowItem>
+  );
+};
+
 /** A form, or other content that is not a row, on a section's surface. */
 const RowsPanel = ({ children }: RowsPanelProps) => (
   <li className="block min-w-0 p-(--rows-inset-x)" data-slot="rows-panel">
@@ -895,9 +1036,11 @@ const RowsEmpty = ({ action, message }: RowsEmptyProps) => (
 
 export {
   ActionRow,
+  GridRow,
   ItemRow,
   LinkRow,
   RowsEmpty,
+  RowsGrid,
   RowsPage,
   RowsPanel,
   RowsSection,
@@ -908,11 +1051,14 @@ export {
 };
 export type {
   ActionRowProps,
+  GridRowProps,
   ItemRowProps,
   LinkRowProps,
   RowAction,
   RowMedia,
   RowsEmptyProps,
+  RowsGridColumn,
+  RowsGridProps,
   RowsPageProps,
   RowsPanelProps,
   RowsSectionProps,

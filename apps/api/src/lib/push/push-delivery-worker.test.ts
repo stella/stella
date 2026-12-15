@@ -23,9 +23,10 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const NOTIFICATION_ID = "0198f7c4-0000-7000-8000-000000000001";
 
-const recipient: PushRecipient = {
+const recipient: PushRecipient & { pushEnabled: boolean } = {
   userId: brandPersistedUserId("user-1"),
   organizationId: brandPersistedOrganizationId("org-1"),
+  pushEnabled: true,
 };
 
 const notification: PushNotificationPointer = {
@@ -35,6 +36,7 @@ const notification: PushNotificationPointer = {
   workspaceId: "ws-1",
   entityType: "flow_run",
   entityId: "run-1",
+  details: null,
 };
 
 const device = (
@@ -64,7 +66,7 @@ const harness = ({
 }: {
   devices?: readonly DeliverableDevice[] | "overflow";
   answers?: Map<string, ApnsOutcome>;
-  owner?: PushRecipient | null;
+  owner?: (PushRecipient & { pushEnabled: boolean }) | null;
   visible?: boolean;
   pointer?: PushNotificationPointer;
 } = {}) => {
@@ -97,20 +99,6 @@ const harness = ({
 };
 
 describe("push delivery", () => {
-  test("a kind that asks nothing of the person reaches no phone", async () => {
-    const { deps, sent } = harness({
-      pointer: {
-        ...notification,
-        kind: "report_export_succeeded",
-        entityType: "report_export",
-      },
-    });
-    expect(
-      await deliverPushNotification({ notificationId: NOTIFICATION_ID }, deps),
-    ).toEqual({ status: "skipped", reason: "not_pushed" });
-    expect(sent).toEqual([]);
-  });
-
   test("alerts every device with the kind's sentence, the badge and the collapse id", async () => {
     const devices = [device(1), device(2, { locale: "cs-CZ" })];
     const { deps, sent } = harness({ devices });
@@ -152,6 +140,26 @@ describe("push delivery", () => {
       entityType: "flow_run",
       entityId: "run-1",
     });
+  });
+
+  test("the details read for the recipient become the alert's title, subtitle and last line", async () => {
+    const { deps, sent } = harness({
+      pointer: {
+        ...notification,
+        details: [
+          { field: "workflow", value: "Engagement letter intake" },
+          { field: "matter", value: "Harbrook v. Northgate" },
+        ],
+      },
+    });
+    await deliverPushNotification({ notificationId: NOTIFICATION_ID }, deps);
+    expect(sent.map(({ payload }) => payload.aps.alert)).toEqual([
+      {
+        title: "Engagement letter intake",
+        subtitle: "Harbrook v. Northgate",
+        body: "A workflow is waiting for your approval",
+      },
+    ]);
   });
 
   test("a token APNs calls dead is removed, and the rest still delivered", async () => {
@@ -244,9 +252,10 @@ describe("push delivery", () => {
     expect(removed).toEqual([[]]);
   });
 
-  test("nothing is sent for a notification that is gone, read, out of reach, or past the device cap", async () => {
+  test("nothing is sent for a notification that is gone, turned off, read, out of reach, or past the device cap", async () => {
     for (const [setup, reason] of [
       [{ owner: null }, "not_found"],
+      [{ owner: { ...recipient, pushEnabled: false } }, "turned_off"],
       [{ visible: false }, "not_unread"],
       [{ devices: [] }, "no_devices"],
       [{ devices: "overflow" }, "too_many_devices"],
