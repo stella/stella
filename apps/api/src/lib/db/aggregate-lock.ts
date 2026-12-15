@@ -3671,8 +3671,9 @@ export const lockFreeCaseLawDecisionRows = async ({
  * Lock decisions about to be removed together with every decision their
  * removal goes on to lock: their other versions, which their citations may
  * move to, the decisions that cite any of these, and every version of the
- * ones they cite, whose authority is counted again. Taken in one statement,
- * in id order, under the citation graph, which keeps the set as read.
+ * ones any of these cite, whose authority is counted again. Taken in one
+ * statement, in id order, under the citation graph, which keeps the set as
+ * read.
  *
  * A write that changes what the citation statistics count a decision by (its
  * publication, country, date or source) takes the same rows first: the
@@ -3709,9 +3710,9 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
     ),
     cited AS MATERIALIZED (
       SELECT DISTINCT outgoing.cited_decision_id AS id
-        FROM removed
+        FROM versions
         JOIN case_law_citations outgoing
-          ON outgoing.citing_decision_id = removed.id
+          ON outgoing.citing_decision_id = versions.id
        WHERE outgoing.cited_decision_id IS NOT NULL
     ),
     touched AS MATERIALIZED (

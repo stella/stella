@@ -13,7 +13,9 @@ import {
   decisionSourceRedistributionFor,
   redistributableCaseLawSourceFor,
 } from "@/api/lib/case-law/redistribution-sql";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
   logSchedulerBackfillStatus,
   SCHEDULER_BACKFILL_IDS,
@@ -203,47 +205,52 @@ const walkBatch = async (
   // A policy change during the walk needs no restart: the trigger derives
   // each rewritten row from the policy current at that moment, and the walk
   // settles only the epoch it began at, so a newer one is walked again.
+  const policy = sql`(
+    SELECT ${decisionSourceRedistributionFor(sql.raw("source.descriptor"))}
+    FROM case_law_sources AS source
+    WHERE source.id = ${walk.sourceId}::uuid
+  )`;
   const page = v.parse(
-    v.object({
-      walked: v.number(),
-      last: v.nullable(v.string()),
-      rewritten: v.number(),
-    }),
+    v.array(v.object({ id: v.string(), differs: v.boolean() })),
     executedRows(
       await tx.execute(sql`
-        WITH page AS (
-          SELECT id
-          FROM case_law_decisions
-          WHERE source_id = ${walk.sourceId}::uuid
-            AND id > ${walk.after ?? NIL_UUID}::uuid
-          ORDER BY id
-          LIMIT ${size}
-        ),
-        policy AS (
-          SELECT ${decisionSourceRedistributionFor(sql.raw("source.descriptor"))} AS value
-          FROM case_law_sources AS source
-          WHERE source.id = ${walk.sourceId}::uuid
-        ),
-        rewritten AS (
-          UPDATE case_law_decisions AS decision
-          SET source_redistribution = policy.value
-          FROM page, policy
-          WHERE decision.id = page.id
-            AND decision.source_redistribution IS DISTINCT FROM policy.value
-          RETURNING 1
-        )
-        SELECT
-          (SELECT count(*) FROM page)::integer AS walked,
-          (SELECT id::text FROM page ORDER BY id DESC LIMIT 1) AS last,
-          (SELECT count(*) FROM rewritten)::integer AS rewritten
+        SELECT decision.id::text AS id,
+               decision.source_redistribution IS DISTINCT FROM ${policy} AS differs
+        FROM case_law_decisions AS decision
+        WHERE decision.source_id = ${walk.sourceId}::uuid
+          AND decision.id > ${walk.after ?? NIL_UUID}::uuid
+        ORDER BY decision.id
+        LIMIT ${size}
       `),
-    ).at(0),
+    ),
   );
-  if (page.walked === size && page.last !== null) {
+  const differing = page
+    .filter(({ differs }) => differs)
+    .map(({ id }) => brandPersistedCaseLawDecisionId(id));
+  await lockCaseLawDecisionRows({
+    tx,
+    decisionIds: differing,
+    strength: "no key update",
+  });
+  const rewritten =
+    differing.length === 0
+      ? 0
+      : executedRows(
+          await tx.execute(sql`
+            UPDATE case_law_decisions AS decision
+            SET source_redistribution = policy.value
+            FROM (SELECT ${policy} AS value) AS policy
+            WHERE decision.id = ANY(string_to_array(${differing.join(",")}, ',')::uuid[])
+              AND decision.source_redistribution IS DISTINCT FROM policy.value
+            RETURNING decision.id
+          `),
+        ).length;
+  const last = page.at(-1);
+  if (page.length === size && last !== undefined) {
     return {
-      walk: { ...walk, after: page.last },
+      walk: { ...walk, after: last.id },
       phase: "walked",
-      rewrittenDecisions: page.rewritten,
+      rewrittenDecisions: rewritten,
       withdrawnDeclarations: 0,
       withdrawnIdentifiers: 0,
       reopenedCitations: 0,
@@ -253,7 +260,7 @@ const walkBatch = async (
   return {
     walk: { ...walk, after: null, stage: "declarations" },
     phase: "walked",
-    rewrittenDecisions: page.rewritten,
+    rewrittenDecisions: rewritten,
     withdrawnDeclarations: 0,
     withdrawnIdentifiers: 0,
     reopenedCitations: 0,

@@ -25,7 +25,10 @@ import { relinkUnmatchedDecisionJudgesPage } from "@/api/handlers/case-law/judge
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { deriveCaseLawParsedInputStateBatch } from "@/api/lib/db/transitions";
 import {
   cancelCaseLawCorpusUploadIntents,
   completeCaseLawCorpusUploadIntentCleanups,
@@ -85,6 +88,8 @@ if (!databaseUrl || !enabled) {
     reservations: "active" | "cleanup" | "none";
     /** Whether the other writer holds its row before this one starts. */
     heldFrom: "start" | "reclaim";
+    /** Whether a row may still reference a decision the writer holds. */
+    citable?: false;
     write: (scope: WriterScope) => Promise<unknown>;
   };
 
@@ -177,6 +182,38 @@ if (!databaseUrl || !enabled) {
             }),
         ),
     },
+    {
+      writer: "deriving a page's parsed input states",
+      locks: "decisions",
+      reservations: "none",
+      heldFrom: "start",
+      write: async ({ decisionIds, scopedDb }) =>
+        await scopedDb(
+          async (tx) =>
+            await deriveCaseLawParsedInputStateBatch({
+              tx,
+              ids: decisionIds.toReversed(),
+              recordTransitionAuditEvent: async () => {},
+            }),
+        ),
+    },
+    {
+      writer: "a removal of several decisions",
+      locks: "decisions",
+      reservations: "none",
+      heldFrom: "start",
+      // It may delete the rows, so a new reference to one waits for it.
+      citable: false,
+      write: async ({ decisionIds, scopedDb }) =>
+        await runExclusiveCitationGraphTransaction(
+          scopedDb,
+          async (tx) =>
+            await lockCaseLawDecisionRowsForRemoval({
+              tx,
+              decisionIds: decisionIds.toReversed(),
+            }),
+        ),
+    },
   ];
 
   const sortedIds = <T extends string>(mint: () => T): T[] =>
@@ -206,6 +243,8 @@ if (!databaseUrl || !enabled) {
           sourceId,
           caseNumber: `No. 77-${n}`,
           language: "en",
+          // No citation backs it, so a recompute rewrites every row.
+          citationCount: 1,
         })),
       );
       await tx.insert(caseLawDecisionJudges).values(
@@ -320,7 +359,14 @@ if (!databaseUrl || !enabled) {
   };
 
   describe("case-law row lock order (postgres)", () => {
-    for (const { heldFrom, locks, reservations, write, writer } of CASES) {
+    for (const {
+      citable = true,
+      heldFrom,
+      locks,
+      reservations,
+      write,
+      writer,
+    } of CASES) {
       test(`${writer} takes its rows in key order`, async () => {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
           const admin = openClient({ max: 1 });
@@ -406,7 +452,11 @@ if (!databaseUrl || !enabled) {
             if (locks === "decisions") {
               expect(
                 await observe(async (tx) => await citableRows(tx, rows)),
-              ).toEqual(rows.decisionIds.map((_, n) => n).toSpliced(HELD, 1));
+              ).toEqual(
+                citable
+                  ? rows.decisionIds.map((_, n) => n).toSpliced(HELD, 1)
+                  : [ROWS - 1],
+              );
             }
 
             released.resolve(undefined);
