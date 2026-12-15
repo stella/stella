@@ -238,12 +238,15 @@ describe("the member's active chat runs", () => {
   });
 
   test("identifies a replacement interaction within the same turn and timestamp", async () => {
-    const [threadId] = await seed([
-      mine("awaiting-user", { interactionType: "approval", updatedAt: at(1) }),
-    ]);
-    if (threadId === undefined) {
-      return panic("No thread was seeded");
-    }
+    const threadId =
+      (
+        await seed([
+          mine("awaiting-user", {
+            interactionType: "approval",
+            updatedAt: at(1),
+          }),
+        ])
+      ).at(0) ?? panic("No thread was seeded");
     const readWaitingRun = async () => {
       const run = (await listAll()).find((item) => item.threadId === threadId);
       return run?.state === CHAT_ACTIVE_RUN_STATE.needsYou

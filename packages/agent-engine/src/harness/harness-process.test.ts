@@ -66,13 +66,17 @@ describe.skipIf(process.platform === "win32")("a harness process", () => {
         `printf '%s\n%s' '{"kind":"complete"}' '{"kind":"trailing"}'`,
         {
           channel: expected.channel,
-          message: (value) => messages.push(value),
-          violation: (message) => violations.push(message),
+          message: (value) => {
+            messages.push(value);
+          },
+          violation: (message) => {
+            violations.push(message);
+          },
         },
       );
       expect(await harness.exited).toEqual({ exitCode: 0, signal: null });
-      expect(messages).toEqual(expected.messages);
-      expect(violations).toEqual(expected.violations);
+      expect(messages).toEqual([...expected.messages]);
+      expect(violations).toEqual([...expected.violations]);
     },
   );
 
