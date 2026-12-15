@@ -19,10 +19,7 @@ import { LOCAL_RUN_MCP_MODE } from "@/api/handlers/chat/local-run-plan";
 import { loadLocalRunSkillTools } from "@/api/handlers/chat/local-run-skills";
 import { createMcpRoute } from "@/api/handlers/mcp/routes-core";
 import { getAuth } from "@/api/lib/auth";
-import {
-  getAuthEndpointUrl,
-  getAuthIssuerUrl,
-} from "@/api/lib/auth/auth-paths";
+import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -32,14 +29,12 @@ import {
 import { mintAgentRunToken } from "@/api/mcp/agent-run-token";
 import { getMcpResourceUrl } from "@/api/mcp/constants";
 import { handleMcpHttpRequest } from "@/api/mcp/server";
-import { sendAuthRequest } from "@/api/tests/helpers/auth-request";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 // timeout: each test signs a member in, creates an organization and signs
 // tokens against the in-process auth database, which takes longer than the
@@ -50,32 +45,12 @@ setDefaultTimeout(120_000);
 // (a budget store this suite does not run).
 const server = serveRoutesForTest(createMcpRoute({ handleMcpHttpRequest }));
 
-// The verifier loads the signing keys over HTTP; serve that one address from
-// the real auth handler so the token path runs unchanged.
-const testFetchState = createTestFetch();
-const passThroughFetch = globalThis.fetch;
-testFetchState.set(
-  Object.assign(
-    async (input: string | URL | Request, init?: RequestInit) => {
-      const request =
-        input instanceof Request
-          ? new Request(input, init)
-          : new Request(String(input), init);
-      return request.url === getAuthEndpointUrl("jwks")
-        ? await sendAuthRequest(getAuth(), request)
-        : await passThroughFetch(input, init);
-    },
-    { preconnect: passThroughFetch.preconnect },
-  ),
-);
-
 beforeAll(async () => {
   await initAgentAuthTestDb();
 });
 
 afterAll(async () => {
   await server.stop();
-  testFetchState.restore();
   await releaseAgentAuthTestDb();
 });
 

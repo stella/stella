@@ -89,10 +89,11 @@ export const verifyOAuthToken = async (
 ): Promise<
   Result<VerifiedOAuthToken, McpAuthenticationError | McpTokenVerificationError>
 > => {
-  const verify = verifyToken ?? getVerifyBearerToken(authServer());
   const verified = await Result.tryPromise({
+    // Inside the try: an auth server that cannot be built is a verification
+    // outage, typed like any other, not an untyped throw.
     try: async () =>
-      await verify(token, {
+      await (verifyToken ?? getVerifyBearerToken(authServer()))(token, {
         verifyOptions: {
           ...verifyOptions,
           algorithms: [AUTH_JWT_KEY_PAIR.alg],
