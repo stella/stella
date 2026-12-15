@@ -107,7 +107,7 @@ describe("email unsubscribe tokens", () => {
     const alphabet =
       "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.";
     await assertProperty(
-      "a tampered unsubscribe token is refused",
+      "changing any character of a token makes it invalid",
       fc.asyncProperty(
         fc.nat({ max: token.length - 1 }),
         fc.constantFrom(...alphabet),
