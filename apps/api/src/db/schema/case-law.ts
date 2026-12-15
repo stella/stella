@@ -108,6 +108,7 @@ import {
   CENSUS_OUTCOMES,
   CENSUS_SCOPE_STATUSES,
 } from "@/api/lib/case-law/completeness-census-values";
+import { decisionAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
 import {
   CASE_LAW_DECISION_COURT_ID_CONSTRAINT,
   DECISION_COURT_ID_MAX_LENGTH,
@@ -1541,6 +1542,12 @@ export const caseLawDecisions = p.pgTable(
       .index("case_law_decisions_republished_ruling_idx")
       .on(t.country, t.court, t.docketFamilyKey, t.id)
       .where(isNotNull(t.docketFamilyKey)),
+    // The rows absorbed into a decision, so a read of what users saved on
+    // them (links, annotations, answers) finds them from the decision.
+    p
+      .index("case_law_decisions_absorbed_into_idx")
+      .on(decisionAbsorbedIntoSql(t.metadata), t.id)
+      .where(sql`${decisionAbsorbedIntoSql(t.metadata)} IS NOT NULL`),
     p
       .index("case_law_decisions_lang_group_idx")
       .on(t.languageGroupKey)

@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {Wyróżniono # dopasowanie w tym dokumencie.} few {Wyróżniono # dopasowania w tym dokumencie.} many {Wyróżniono # dopasowań w tym dokumencie.} other {Wyróżniono # dopasowania w tym dokumencie.}}",
       "matchedWorkspaceTermsHeading": "Pasujące terminy obszaru roboczego ({count})",
       "noMatchesInDocument": "Żaden z Twoich terminów obszaru roboczego nie występuje w tym dokumencie.",
+      "noText": "W tym dokumencie nie ma tekstu do anonimizacji. Jeśli to skan, najpierw uruchom rozpoznawanie tekstu.",
       "openFullViewHint": "Otwórz plik w widoku pełnoekranowym, aby zobaczyć podświetlenia anonimizacji i liczbę dopasowań w dokumencie.",
       "restoreAction": "Przywróć w tym dokumencie",
       "scanFailed": "Skanowanie nie powiodło się. Spróbuj ponownie, aby wykryć dopasowania.",

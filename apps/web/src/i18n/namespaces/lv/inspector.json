@@ -540,6 +540,7 @@
       "matchCount": "Šajā dokumentā {count, plural, zero {izceltas # atbilstības} one {izcelta # atbilstība} other {izceltas # atbilstības}}.",
       "matchedWorkspaceTermsHeading": "Atbilstošie darba telpas termini ({count})",
       "noMatchesInDocument": "Neviens darba telpas termins šajā dokumentā neparādās.",
+      "noText": "Šajā dokumentā nav teksta, ko anonimizēt. Ja tas ir skenēts, vispirms palaidiet teksta atpazīšanu.",
       "openFullViewHint": "Atveriet failu pilnskata režīmā, lai redzētu anonimizācijas izceltos un katra dokumenta atbilstību skaitu.",
       "restoreAction": "Atjaunot šajā dokumentā",
       "scanFailed": "Skenēšana neizdevās. Mēģiniet vēlreiz, lai noteiktu atbilstības.",

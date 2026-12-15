@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { PgliteDatabase } from "drizzle-orm/pglite";
 
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import { corpusMorphologyLanguage } from "@stll/legal-morphology/corpus-language";
@@ -36,11 +37,13 @@ import {
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
+import { metadataWithDecisionAbsorption } from "@/api/lib/case-law/decision-absorption";
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 
 import { PLAN_GUARD_TABLES } from "../../db/plan-guard-tables";
@@ -54,6 +57,21 @@ export const QUERY_PLAN_PROVISION_SUBTREE_ROWS = 2000;
 const DECISION_ID_PREFIX = "00000000-0000-7000-8000-";
 const LEGISLATION_DOCUMENT_ID_PREFIX = "00000000-0000-7000-9000-";
 const SAMPLE_DECISION_NUMBER = 12;
+/**
+ * One decision row in this many is absorbed into another decision, as
+ * supplement absorption writes it: absorbed rows are a sparse share of the
+ * table, and the absorbed-row index covers that share rather than nothing.
+ */
+const ABSORBED_ROW_SHARE = 500;
+/**
+ * Absorbed row `n` goes into decision `n - 88`. The first is row 100, which
+ * the seeded citations name, absorbed into the sample decision.
+ */
+const ABSORBED_ROW_NUMBERS = Array.from(
+  { length: Math.floor(QUERY_PLAN_ROW_COUNT / ABSORBED_ROW_SHARE) },
+  (_, index) => 100 + index * ABSORBED_ROW_SHARE,
+);
+const ABSORBED_HOLDER_OFFSET = 88;
 const CASE_LAW_GENERATION = "case_law_v5";
 const emptyContentHash =
   EMPTY_CORPUS_CONTENT_HASHES.at(0) ??
@@ -331,6 +349,24 @@ export const seedQueryPlanData = async (
       (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad('27', 12, '0'))::uuid AND
       (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad('32', 12, '0'))::uuid
   `);
+  await Promise.all(
+    ABSORBED_ROW_NUMBERS.map((n) =>
+      db.execute(sql`
+        UPDATE ${caseLawDecisions}
+        SET metadata = ${metadataWithDecisionAbsorption(
+          metadataMarkedListingOnly(caseLawDecisions.metadata),
+          {
+            decisionId: toSafeId<"caseLawDecision">(
+              makeUuid(DECISION_ID_PREFIX, n - ABSORBED_HOLDER_OFFSET),
+            ),
+            kind: DECISION_SUPPLEMENT_KIND.REASONS,
+            sourceDocumentId: `qpg-reasons-${String(n)}`,
+          },
+        )}
+        WHERE id = ${makeUuid(DECISION_ID_PREFIX, n)}::uuid
+      `),
+    ),
+  );
 
   await db.execute(sql`VACUUM (ANALYZE) ${caseLawDecisions}`);
   await db.execute(sql`ANALYZE ${caseLawDecisionIdentifiers}`);

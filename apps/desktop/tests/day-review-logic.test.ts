@@ -186,8 +186,76 @@ describe("local matter day review", () => {
     ).toBe(330_000);
   });
 
+  test("creating an entry from work no matter claimed changes no other row's minutes", () => {
+    const day = [
+      segment(0, 160, "B-202"),
+      segment(180, 220, "Inbox"),
+      segment(240, 400, "A-101"),
+      segment(420, 530, "Inbox"),
+    ];
+    const minutesBy = (
+      draftedEntries: { start: string; end: string; entryId: string }[],
+    ) =>
+      new Map(
+        matchDay({
+          segments: timedSegments(day),
+          candidates,
+          resolved: [],
+          learning: EMPTY_MATTER_LEARNING,
+          nowMs: NOW_MS,
+          captureDetails: true,
+          manualAssignments: [],
+          draftedEntries,
+        }).groups.map(({ id, workedMinutes }) => [id, workedMinutes]),
+      );
+    const before = minutesBy([]);
+    const after = minutesBy([
+      { start: at(180), end: at(220), entryId: "inbox" },
+      { start: at(420), end: at(530), entryId: "inbox" },
+    ]);
+    expect(after.get("a")).toBe(before.get("a"));
+    expect(after.get("b")).toBe(before.get("b"));
+    expect(
+      [...before.values()].reduce((sum, minutes) => sum + minutes, 0),
+    ).toBe(Math.floor(470 / 60));
+  });
+
+  test("creating an entry from a later stretch of one piece of work keeps the earlier stretch's minutes", () => {
+    const day = [
+      segment(0, 150, "Inbox"),
+      segment(330, 340, "Inbox"),
+      segment(520, 730, "Inbox"),
+    ];
+    const held = { start: at(330), end: at(340), entryId: "held" };
+    const rows = (draftedEntries: (typeof held)[]) =>
+      matchDay({
+        segments: timedSegments(day),
+        candidates,
+        resolved: [],
+        learning: EMPTY_MATTER_LEARNING,
+        nowMs: NOW_MS,
+        captureDetails: true,
+        manualAssignments: [],
+        draftedEntries,
+      }).groups.map(({ durationMs, workedMinutes }) => [
+        durationMs,
+        workedMinutes,
+      ]);
+    const before = rows([held]);
+    const later = before.find(([durationMs]) => durationMs === 210_000);
+    const earlier =
+      before.find(([durationMs]) => durationMs === 150_000) ??
+      panic("The earlier stretch is a row");
+    expect(
+      rows([held, { start: at(520), end: at(730), entryId: "later" }]),
+    ).toEqual([earlier]);
+    expect((later?.[1] ?? 0) + (earlier[1] ?? 0)).toBeLessThanOrEqual(
+      Math.floor(370 / 60),
+    );
+  });
+
   test("a matter recorded under two minutes is a brief touch, not a suggestion", () => {
-    const result = review([segment(0, 5, "A-101"), segment(5, 300, "B-202")]);
+    const result = review([segment(0, 70, "A-101"), segment(70, 300, "B-202")]);
     expect(
       result.groups.map(({ id, workedMinutes }) => [id, workedMinutes]),
     ).toEqual([["b", 4]]);
@@ -197,7 +265,7 @@ describe("local matter day review", () => {
         durationMs,
         workedMinutes,
       ]),
-    ).toEqual([["a", 5000, 1]]);
+    ).toEqual([["a", 70_000, 1]]);
   });
 
   test("unclaimed time between two stretches of one matter is offered, never counted", () => {
@@ -880,7 +948,7 @@ describe("work no matter claimed, as pieces of work", () => {
     ]);
   });
 
-  test("short work under a minute still claims a minute, so an entry can be made of it", () => {
+  test("short work claims the whole minutes it adds to the day: a glance's seconds count toward the next piece", () => {
     const result = reviewPieces([
       piece(0, 30, { call: true, windowTitle: "Weekly sync" }),
       piece(30, 30.5, { windowTitle: "Inbox" }),
@@ -892,9 +960,57 @@ describe("work no matter claimed, as pieces of work", () => {
         workedMinutes,
       ]),
     ).toEqual([
-      ["Calendar", 1],
-      ["Inbox", 1],
+      ["Calendar", 2],
+      ["Inbox", 0],
     ]);
+  });
+
+  test("short pieces of work claim the day's whole minutes together, not each rounded down", () => {
+    // Ten pieces of 2 min 59 s, each its own window: 29 min 50 s in all.
+    const pieces = Array.from({ length: 10 }, (_, index) =>
+      piece(index * 10, index * 10 + 179 / 60, {
+        windowTitle: `Window ${String(index)}`,
+      }),
+    );
+    const result = reviewPieces(pieces);
+    expect(
+      result.groups.reduce((sum, { workedMinutes }) => sum + workedMinutes, 0),
+    ).toBe(29);
+  });
+
+  test("the day's rows claim its recorded minutes once: matched or not, brief or not", () => {
+    const stretch = fc.record({
+      gap: fc.integer({ min: 0, max: 400 }),
+      seconds: fc.integer({ min: 1, max: 900 }),
+      kind: fc.constantFrom("window", "matter", "app"),
+      which: fc.integer({ min: 0, max: 2 }),
+    });
+    assertProperty(
+      "the day's rows claim its recorded minutes once: matched or not, brief or not",
+      fc.property(fc.array(stretch, { maxLength: 30 }), (stretches) => {
+        let second = 0;
+        const pieces = stretches.map(({ gap, seconds, kind, which }) => {
+          const start = second + gap;
+          second = start + seconds;
+          return piece(start / 60, second / 60, {
+            windowTitle: kind === "window" ? `Window ${which}` : null,
+            matterId:
+              kind === "matter" ? (["a", "b"][which % 2] ?? null) : null,
+          });
+        });
+        const result = reviewPieces(pieces);
+        const claimed = [
+          ...result.groups,
+          ...result.briefSessions,
+          ...result.briefTouches,
+        ].reduce((sum, { workedMinutes }) => sum + workedMinutes, 0);
+        const recordedSeconds = stretches.reduce(
+          (sum, { seconds }) => sum + seconds,
+          0,
+        );
+        expect(claimed).toBe(Math.floor(recordedSeconds / 60));
+      }),
+    );
   });
 
   test("no recorded work is ever dropped: each stretch is in exactly one row", () => {

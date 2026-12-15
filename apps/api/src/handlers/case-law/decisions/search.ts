@@ -115,6 +115,7 @@ import {
   scopedDecisionInstanceSql,
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
+import { rowsAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
 import {
   DECISION_DATE_DIRECTIONS,
   type DecisionDatePosition,
@@ -844,6 +845,25 @@ type CaseLawSearchPlanOptions = {
   queryUsed: string;
   sort: SearchSort;
 };
+
+/**
+ * The citations that still name a row absorbed into the decision
+ * `decisionId` names, counted as the citation lateral counts a decision's
+ * own: from a published citing decision whose source may be redistributed.
+ * They count for the decision the row went into. A page adds them to its
+ * hits only, so a search whose matches hold no absorbed row pays one probe
+ * of the absorbed-row index per hit and nothing per match.
+ */
+export const absorbedCitationCountSql = (decisionId: SQL): SQL => sql`
+  SELECT count(*)::int
+    FROM case_law_citations c
+    JOIN case_law_published_decisions citing_d
+      ON citing_d.id = c.citing_decision_id
+    JOIN case_law_sources citing_src
+      ON citing_src.id = citing_d.source_id
+     AND ${sql.raw(redistributableCaseLawSourceSqlFor("citing_src"))}
+   WHERE c.cited_decision_id IN (${rowsAbsorbedIntoSql(decisionId)})
+`;
 
 /** The statements one Postgres search runs: a page, its total, each facet. */
 type CaseLawSearchPlan = {

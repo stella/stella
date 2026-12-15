@@ -874,6 +874,39 @@ type MovedEdgeOptions = {
 };
 
 /**
+ * Where a range added by hand starts: on the reviewed day, the half hour
+ * that ends at the current minute; on a past day, 09:30 to 10:00. It stays
+ * within the day, and on the day itself never ends after now, so shortly
+ * after midnight it is shorter than half an hour, and a window left open
+ * past midnight ends it at the day's end.
+ */
+export const manualDefaultRange = ({
+  date,
+  nowMs,
+  timeZone,
+  today,
+}: {
+  date: string;
+  nowMs: number;
+  timeZone: string;
+  today: string;
+}): { endMs: number; startMs: number } => {
+  const day = Temporal.PlainDate.from(date);
+  const dayStartMs = day.toZonedDateTime({ timeZone }).epochMilliseconds;
+  const dayEndMs = day
+    .add({ days: 1 })
+    .toZonedDateTime({ timeZone }).epochMilliseconds;
+  const endMs =
+    date === today
+      ? Math.min(dayEndMs, Math.max(dayStartMs, nowMs - (nowMs % MINUTE_MS)))
+      : day.toZonedDateTime({
+          plainTime: Temporal.PlainTime.from("10:00"),
+          timeZone,
+        }).epochMilliseconds;
+  return { endMs, startMs: Math.max(dayStartMs, endMs - 30 * MINUTE_MS) };
+};
+
+/**
  * The range with one edge set to a wall-clock time on `date`. A new start
  * moves the range and keeps its length, as far as the day allows; a new end
  * resizes it and may land at or before the start, which the card reports
