@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { RESOURCE_OPTIONS_HELPER } from "../require-panel-query-activation.ts";
 import { lintRuleAcrossFiles, lintSingleRule } from "./lint-single-rule.ts";
 
 const RULE = "require-panel-query-activation";
@@ -11,6 +12,16 @@ const lint = async (lines: string[]) =>
   });
 
 describe(RULE, () => {
+  test("names the module that exports the resource options helper", async () => {
+    const source = await Bun.file(
+      new URL(
+        `../../apps/web/src/${RESOURCE_OPTIONS_HELPER.module.slice("@/".length)}.ts`,
+        import.meta.url,
+      ),
+    ).text();
+    expect(source).toContain(`export const ${RESOURCE_OPTIONS_HELPER.name} =`);
+  });
+
   test.concurrent(
     "requires activation in all closed overlay roots",
     async () => {
@@ -91,7 +102,7 @@ describe(RULE, () => {
     async () => {
       expect(
         await lint([
-          "import {resourceQueryOptions as resource} from '@/lib/workspace-realtime';",
+          "import {resourceQueryOptions as resource} from '@/lib/workspaces/resource-query-options';",
           "import {queryOptions} from '@tanstack/react-query';",
           "function Picker(){const [open]=useState(false);",
           "useQuery(resource({...opts, enabled: open}, reads));",

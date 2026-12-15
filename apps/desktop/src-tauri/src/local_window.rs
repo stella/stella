@@ -12,11 +12,17 @@ use tauri::{
   ipc::{CommandArg, CommandItem, InvokeError},
 };
 
+/// The feature is off or its account is being replaced. Unlike a
+/// [`LocalWindowFeature::REFUSAL`], which names a window that never may call,
+/// this passes: a change event follows, and the window reads again.
+pub(crate) const FEATURE_UNAVAILABLE: &str = "local feature is not available now";
+
 /// A local-only feature whose data is served to its windows only. Adding a
 /// feature means one implementation here plus one entry in
 /// `tests/local-only-features.ts`.
 pub trait LocalWindowFeature {
   const WINDOW_LABELS: &'static [&'static str];
+  /// The answer to a window or origin that may never call the feature.
   const REFUSAL: &'static str;
 
   /// Whether the feature exists right now; a feature that can be switched off
@@ -74,16 +80,13 @@ impl<F: LocalWindowFeature> LocalCaller<F> {
 impl<'de, R: Runtime, F: LocalWindowFeature> CommandArg<'de, R> for LocalCaller<F> {
   fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
     let webview = command.message.webview();
-    if !F::is_available(webview.app_handle()) {
-      return Err(InvokeError::from(F::REFUSAL));
-    }
     let url = webview.url().ok();
     let dev_origin = crate::app_window::dev_origin(&webview);
     let mut caller = Self::verify(webview.label(), url.as_ref(), dev_origin.as_ref())
       .ok_or_else(|| InvokeError::from(F::REFUSAL))?;
     caller.account_binding = F::account_binding(webview.app_handle());
     if !F::is_available(webview.app_handle()) {
-      return Err(InvokeError::from(F::REFUSAL));
+      return Err(InvokeError::from(FEATURE_UNAVAILABLE));
     }
     Ok(caller)
   }
@@ -200,7 +203,7 @@ impl<F: ActivityAccountFeature> LocalCaller<F> {
     {
       return Ok(());
     }
-    Err(F::REFUSAL.into())
+    Err(FEATURE_UNAVAILABLE.into())
   }
 
   /// Refuses a change while Activity cannot record for the caller's
@@ -267,6 +270,29 @@ mod tests {
     {
       assert!(LocalCaller::<F>::verify(label, Some(&page), None).is_none());
     }
+  }
+
+  #[test]
+  fn every_refusal_has_a_reason_in_the_windows() {
+    let reasons: std::collections::HashMap<String, String> =
+      serde_json::from_str(include_str!("../../fixtures/native-refusals.json"))
+        .unwrap();
+    for refusal in [
+      ClipboardWindows::REFUSAL,
+      ClipboardSettingsWindows::REFUSAL,
+      ActivityWindows::REFUSAL,
+      ActivitySettingsWindows::REFUSAL,
+      ActivitySetupWindows::REFUSAL,
+    ] {
+      assert_eq!(
+        reasons.get(refusal).map(String::as_str),
+        Some("windowRefused")
+      );
+    }
+    assert_eq!(
+      reasons.get(FEATURE_UNAVAILABLE).map(String::as_str),
+      Some("featureUnavailable")
+    );
   }
 
   #[test]

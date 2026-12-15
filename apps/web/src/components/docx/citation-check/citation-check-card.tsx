@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { XIcon } from "@stll/ui/icons";
@@ -244,11 +245,10 @@ const DecisionChoices = ({
   return (
     <ul className="flex flex-col gap-1.5">
       {decisions.map((decision) => {
+        const kind = namedDecisionTypeKind(decision.decisionTypeKind);
         const details = [
           decision.court,
-          decision.decisionTypeKind === null
-            ? null
-            : decisionTypeKindLabel(decision.decisionTypeKind, tApp),
+          kind === null ? null : decisionTypeKindLabel(kind, tApp),
           formatDecisionDate(decision.decisionDate, format),
         ].filter((detail): detail is string => detail !== null);
         return (

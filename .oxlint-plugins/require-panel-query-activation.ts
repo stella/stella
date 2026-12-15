@@ -14,6 +14,11 @@ const hasTypeScriptFlag = (flags: number, flag: number): boolean =>
 
 const RULE_NAME = "require-panel-query-activation";
 const QUERY_MODULE = "@tanstack/react-query";
+// The rule's test checks that this module still exports the helper.
+export const RESOURCE_OPTIONS_HELPER = {
+  module: "@/lib/workspaces/resource-query-options",
+  name: "resourceQueryOptions",
+} as const;
 const HOOKS = new Set(["useQuery", "useSuspenseQuery", "useQueries"]);
 const OVERLAYS = new Set([
   "Dialog",
@@ -438,8 +443,8 @@ const eagerQueries = (mod: Module, fn: Component, gate: Gate) => {
       const first = options.arguments.at(0);
       if (
         first &&
-        ((helper?.source === "@/lib/workspace-realtime" &&
-          helper.name === "resourceQueryOptions") ||
+        ((helper?.source === RESOURCE_OPTIONS_HELPER.module &&
+          helper.name === RESOURCE_OPTIONS_HELPER.name) ||
           (helper?.source === QUERY_MODULE && helper.name === "queryOptions"))
       ) {
         options = mod.resolve(first);

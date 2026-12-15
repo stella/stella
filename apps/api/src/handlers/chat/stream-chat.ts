@@ -80,7 +80,7 @@ import { Temporal } from "@stll/time";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
 import { userFiles } from "@/api/db/schema";
 import type { UsageEventLane } from "@/api/db/schema";
-import type { AnonymizationRefusal } from "@/api/handlers/chat/anonymization-refusal";
+import type { AnonymizationRefusalError } from "@/api/handlers/chat/anonymization-refusal";
 import {
   anonymizationRefusalPayload,
   refuseAnonymizedCrossing,
@@ -612,7 +612,9 @@ export const prepareResumeForThirdParty = async ({
 }: {
   boundary: ChatThirdPartyBoundary;
   resume: RunAgentResumeItem[] | undefined;
-}): Promise<Result<RunAgentResumeItem[] | undefined, AnonymizationRefusal>> => {
+}): Promise<
+  Result<RunAgentResumeItem[] | undefined, AnonymizationRefusalError>
+> => {
   if (resume === undefined || boundary.type === "raw") {
     return Result.ok(resume);
   }
@@ -1760,7 +1762,7 @@ export const produceChatTurn = ({
 };
 
 const thirdPartyBoundaryRefusalResponse = (
-  error: AnonymizationRefusal,
+  error: AnonymizationRefusalError,
 ): ChatTurnFailureResponse =>
   new ChatTurnFailureResponse({
     cause: error,
@@ -1780,7 +1782,7 @@ export const resolveAgentRunBoundaryError = ({
   boundary,
   runMode,
   runsOn,
-}: ResolveAgentRunBoundaryErrorInput): AnonymizationRefusal<422> | null => {
+}: ResolveAgentRunBoundaryErrorInput): AnonymizationRefusalError<422> | null => {
   if (
     runMode !== CHAT_RUN_MODE.agent ||
     boundary.type !== CHAT_SEND_MODE.anonymized
@@ -1792,8 +1794,7 @@ export const resolveAgentRunBoundaryError = ({
     return refuseAnonymizedCrossing({
       message:
         "A turn on your computer cannot be sent anonymized: the agent there reads your matters as they are. Send it without anonymization, or run it on stella.",
-      offerRawRetry: true,
-      rawRetryCode: CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal,
+      code: CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal,
       reason: "mode_policy",
       site: "local_run",
       status: 422,
@@ -1802,7 +1803,7 @@ export const resolveAgentRunBoundaryError = ({
   return refuseAnonymizedCrossing({
     message:
       "Agent sandbox access is not available in anonymized mode because its MCP tools can return raw workspace data.",
-    offerRawRetry: true,
+    code: CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal,
     reason: "mode_policy",
     site: "agent_run",
     status: 422,
@@ -2221,7 +2222,7 @@ const prepareBrowseTurn = async ({
 }): Promise<
   Result<
     { history: SuspendedBrowseHistory; turn: BrowseWebTurn | undefined },
-    AnonymizationRefusal
+    AnonymizationRefusalError
   >
 > => {
   if (browserTool === undefined) {
@@ -6631,7 +6632,7 @@ export const hydrateMessages = async ({
           return Result.err(
             refuseAnonymizedCrossing({
               message: THIRD_PARTY_BOUNDARY_REFUSAL_MESSAGE,
-              offerRawRetry: true,
+              code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
               reason: "unsupported_content",
               site: "file_hydration",
               status: 422,

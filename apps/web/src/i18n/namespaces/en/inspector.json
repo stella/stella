@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {# match} other {# matches}} highlighted in this document.",
       "matchedWorkspaceTermsHeading": "Matching workspace terms ({count})",
       "noMatchesInDocument": "None of your workspace terms appear in this document.",
+      "noText": "This document has no text to anonymize. If it is a scan, run text recognition on it first.",
       "openFullViewHint": "Open the file in full view to see anonymization highlights and per-document match counts.",
       "restoreAction": "Restore in this document",
       "scanFailed": "The scan failed. Retry to detect matches.",

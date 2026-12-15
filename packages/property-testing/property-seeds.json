@@ -156,12 +156,28 @@
       "date": "2026-10-05"
     }
   ],
+  "packages/api-contract/src/court-citation-aliases.property.test.ts::court-citation.alias-spelling-variants": [
+    {
+      "seed": 2032382591,
+      "path": "71:1:1",
+      "note": "Upper case court names",
+      "date": "2026-12-15"
+    }
+  ],
   "packages/api-contract/src/decision-docket-reference.test.ts::Czech zero senate is absent": [
     {
       "seed": 20260901,
       "path": "0:0:0:0:0",
       "note": "Regression coverage",
       "date": "2026-11-20"
+    }
+  ],
+  "packages/business-registries/src/recherche-entreprises/parse.property.test.ts::legal entities retain nested establishment identities and named directors": [
+    {
+      "seed": 2032382591,
+      "path": "831:0:0:0:0:0:0:0:3:2:2:2:2:2:2:2:2:2:2:2:1:1",
+      "note": "Long identifiers",
+      "date": "2026-12-15"
     }
   ],
   "packages/case-law-parsers/src/courtlistener/usability.property.test.ts::CourtListener readable sentences make every nonusable short body usable": [
@@ -188,6 +204,14 @@
       "date": "2026-10-03"
     }
   ],
+  "packages/case-law-parsers/src/cz-regional-retention.property.test.ts::Czech regional section markers retain their source order": [
+    {
+      "seed": 2032382591,
+      "path": "3:0:0:0:0:0:0:0:0:0:0:0:0:0:1:1:1:1:1:1:1:1:1",
+      "note": "Section marker placement",
+      "date": "2026-12-15"
+    }
+  ],
   "packages/case-law-parsers/src/cz-us-retention.property.test.ts::Czech constitutional HTML body markers retain their source order": [
     {
       "seed": 20260901,
@@ -204,12 +228,36 @@
       "date": "2026-10-03"
     }
   ],
+  "packages/legal-atlas/src/eu-provision-citations.test.ts::eu-secondary-law-year-never-follows-citing-date": [
+    {
+      "seed": 2032382591,
+      "path": "356:5:9:6:6",
+      "note": "Act years beside a citing date",
+      "date": "2026-12-15"
+    }
+  ],
   "packages/legal-atlas/src/provision-citation-resolve.property.test.ts::names a listed short title's act in every head form and enclosure": [
     {
       "seed": 20260901,
       "path": "17:0:0:0:0",
       "note": "Regression coverage",
       "date": "2026-10-27"
+    }
+  ],
+  "packages/legal-atlas/src/provision-profile-position.test.ts::prints every path it can spell as a citation that reads back to the same path": [
+    {
+      "seed": 2032382591,
+      "path": "4784:0:1:1:3:2:2:2:3",
+      "note": "Printed citation paths",
+      "date": "2026-12-15"
+    }
+  ],
+  "packages/ui/src/calendar/day-calendar.logic.test.ts::day calendar snapping is idempotent and stays inside the day": [
+    {
+      "seed": -710056336,
+      "path": "23:13:0:2:2:1:0:0:0:0:1:1:2:1:0:5:1:0:2:4:1:0:2:1",
+      "note": "Day bounds off the grid",
+      "date": "2026-12-15"
     }
   ],
   "scripts/ci-checks-partition.test.ts::continued guard conditions preserve every previously runnable plan outcome": [

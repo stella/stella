@@ -21,11 +21,15 @@
 import { panic } from "better-result";
 
 import { normalizeDateValue, normalizeNumber } from "@stll/agent-input";
-import type { DecisionUndecidedReason } from "@stll/api-contract/ai-decision-provider";
 
 import type { AiExtractablePropertyContent } from "@/api/db/schema-validators";
 import type { Answer } from "@/api/lib/workflow/ai-answer-schema";
-import type { Decisions } from "@/api/lib/workflow/decisions/decide";
+import { graverUndecided } from "@/api/lib/workflow/decisions/decide";
+import type {
+  Decisions,
+  GenerativeUndecidedReason,
+  Undecided,
+} from "@/api/lib/workflow/decisions/decide";
 import {
   choice,
   DEFAULT_SYSTEM_ONE_MODEL,
@@ -113,11 +117,8 @@ type DecodedAnswerOutcome =
       confidence: number;
       rationale: string;
     }
-  | {
-      /** The shared generative fallback still could not settle the answer. */
-      state: "undecided";
-      reason: DecisionUndecidedReason;
-    };
+  /** The shared generative fallback still could not settle the answer. */
+  | Undecided<GenerativeUndecidedReason>;
 
 export type AnswerOutcome = DecodedAnswerOutcome & {
   source: "decision-model" | "generative";
@@ -151,7 +152,10 @@ export type SystemOneAnswerPlan = {
 };
 
 /** What `decideMany` returns for a plan's questions, keyed the same way. */
-type PlanDecisions = Decisions<Record<string, SystemOneQuestion>>;
+type PlanDecisions = Decisions<
+  Record<string, SystemOneQuestion>,
+  GenerativeUndecidedReason
+>;
 
 type SelectContent = Extract<
   SystemOneAnswerableContent,
@@ -732,14 +736,11 @@ type DecodeSystemOneAnswersOptions = {
   decisions: PlanDecisions;
 };
 
-const undecided = (
-  decision: Extract<PlanDecisions[string], { state: "undecided" }>,
-): AnswerOutcome => ({
-  state: "undecided",
-  reason: decision.reason,
-  source: decision.source,
-  model: decision.model,
-});
+const undecided = ({
+  confidence: _confidence,
+  ...outcome
+}: Extract<PlanDecisions[string], { state: "undecided" }>): AnswerOutcome =>
+  outcome;
 
 type WithDecisionSourceOptions = {
   outcome: DecodedAnswerOutcome;
@@ -830,7 +831,7 @@ export const decodeSystemOneAnswers = ({
             panic("Planned option is missing its decision or column value");
           }
           if (decision.state === "undecided") {
-            unsure ??= decision;
+            unsure = graverUndecided(unsure, decision);
             continue;
           }
           if (

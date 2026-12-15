@@ -532,14 +532,21 @@ const EMPTY_COUNTS: CitationResolutionCounts = {
  * stale.
  */
 const policyCte = (): SQL =>
-  sql`policy(citing_country, resolves_to) AS (
-    SELECT p.citing_country, p.resolves_to
+  sql`policy(citing_country, resolves_to, resolves_to_by_ecli) AS (
+    SELECT p.citing_country, p.resolves_to, p.resolves_to_by_ecli
       FROM jsonb_to_recordset(${JSON.stringify(
-        citationResolutionPolicyRows().map(({ jurisdiction, resolvesTo }) => ({
-          citing_country: jurisdiction,
-          resolves_to: resolvesTo,
-        })),
-      )}::text::jsonb) AS p(citing_country varchar, resolves_to varchar[])
+        citationResolutionPolicyRows().map(
+          ({ jurisdiction, resolvesTo, resolvesToByEcli }) => ({
+            citing_country: jurisdiction,
+            resolves_to: resolvesTo,
+            resolves_to_by_ecli: resolvesToByEcli,
+          }),
+        ),
+      )}::text::jsonb) AS p(
+        citing_country varchar,
+        resolves_to varchar[],
+        resolves_to_by_ecli varchar[]
+      )
   )`;
 
 /**
@@ -568,14 +575,21 @@ const courtCountryReachCte = (): SQL =>
 
 /**
  * Whether the batch row's citation may reach `holder`: an unmarked one
- * through the declared reach (`pol`), a marked one through its state's
- * holding (`cue`, null when the citing jurisdiction reads no such marker).
+ * through the declared reach (`pol`) of what it prints, a marked one through
+ * its state's holding (`cue`, null when the citing jurisdiction reads no such
+ * marker).
  * Never null, so its negation is the blocked set exactly.
  */
 const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
     CASE
       WHEN b.cited_court_country IS NULL
-        THEN ${holder}.country = ANY (pol.resolves_to)
+        THEN ${holder}.country = ANY (
+          CASE
+            WHEN b.identifier_type = ${DECISION_IDENTIFIER_TYPES.ECLI}
+              THEN pol.resolves_to_by_ecli
+            ELSE pol.resolves_to
+          END
+        )
       ELSE ${holder}.country = cue.jurisdiction
        AND (
              cue.decided_before IS NULL
@@ -1959,20 +1973,27 @@ export const arrivingRowsOf = (
   arrivals: readonly CitationArrival[],
 ): ArrivingRow[] =>
   arrivals.flatMap((arrival) => {
-    const reach = graphCitationReachFor(arrival);
-    return reach === null
-      ? []
-      : retypeLinkedTypesHeldIn(arrival.type, arrival.jurisdiction).map(
-          (linkedType) => ({
-            decision_id: arrival.decisionId,
-            type: arrival.type,
-            linked_type: linkedType,
-            match_key: arrival.matchKey,
-            decision_date: arrival.decisionDate,
-            citing_countries: reach.citingCountries,
-            court_country_cues: reach.courtCountryCues,
-          }),
-        );
+    const { type, jurisdiction, decisionDate } = arrival;
+    return retypeLinkedTypesHeldIn(type, jurisdiction).flatMap((linkedType) => {
+      const reach = graphCitationReachFor({
+        jurisdiction,
+        decisionDate,
+        identifierType: linkedType,
+      });
+      return reach === null
+        ? []
+        : [
+            {
+              decision_id: arrival.decisionId,
+              type,
+              linked_type: linkedType,
+              match_key: arrival.matchKey,
+              decision_date: decisionDate,
+              citing_countries: reach.citingCountries,
+              court_country_cues: reach.courtCountryCues,
+            },
+          ];
+    });
   });
 
 /**

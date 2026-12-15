@@ -540,6 +540,7 @@
       "matchCount": "Selles dokumendis on esile tõstetud {count, plural, one {# vaste} other {# vastet}}.",
       "matchedWorkspaceTermsHeading": "Sobivad tööruumi terminid ({count})",
       "noMatchesInDocument": "Ühtegi tööruumi terminit selles dokumendis ei esine.",
+      "noText": "Selles dokumendis pole anonüümitavat teksti. Kui see on skannitud, käivitage esmalt teksti tuvastamine.",
       "openFullViewHint": "Avage fail täisvaates, et näha anonüümimise esiletõstmisi ja iga dokumendi vastete arvu.",
       "restoreAction": "Taasta selles dokumendis",
       "scanFailed": "Skannimine ebaõnnestus. Proovi vastete tuvastamiseks uuesti.",

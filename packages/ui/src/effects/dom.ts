@@ -141,11 +141,59 @@ export const useObservedValue = <E extends Element, T extends Flat>(
   return slot.element === element && element !== null ? slot.value : fallback;
 };
 
+const isWithinPixel = (left: Scalar, right: Scalar): boolean =>
+  typeof left === "number" && typeof right === "number"
+    ? Math.abs(left - right) < 1
+    : Object.is(left, right);
+
+/** The same measurement to within a pixel: equal keys, every number closer than 1. */
+const isSubPixelChange = (left: Flat, right: Flat): boolean => {
+  if (!isRecord(left) || !isRecord(right)) {
+    return !isRecord(left) && !isRecord(right) && isWithinPixel(left, right);
+  }
+  const leftEntries = Object.entries(left);
+  return (
+    leftEntries.length === Object.keys(right).length &&
+    leftEntries.every(([key, value]) => {
+      const other = right[key];
+      return other !== undefined && isWithinPixel(value, other);
+    })
+  );
+};
+
+/**
+ * `useObservedValue` for CSS pixels read off rectangles, which flicker by a
+ * fraction under a scaled display. A value less than a pixel from the last
+ * one kept is dropped; rounding would instead flip by a whole pixel whenever
+ * the flicker straddles a boundary. For placement only: a width applied as
+ * is needs the exact value, or its text truncates.
+ */
+export const useObservedPixels = <E extends Element, T extends Flat>(
+  element: E | null,
+  observe: (element: E, emit: (value: T) => void) => () => void,
+  deps: DependencyList,
+  fallback: T,
+): T =>
+  useObservedValue(
+    element,
+    (observed, emit) => {
+      let kept: { readonly value: T } | null = null;
+      return observe(observed, (next) => {
+        if (kept !== null && isSubPixelChange(kept.value, next)) {
+          return;
+        }
+        kept = { value: next };
+        emit(next);
+      });
+    },
+    deps,
+    fallback,
+  );
+
 /**
  * `measure(element)` before the first paint and again whenever the element
- * resizes. `measure` must only read the DOM. Round fractional pixels when
- * sub-pixel jitter is not meaningful to the caller. Resizes are those of the
- * content box; `useElementSize` follows the border box.
+ * resizes. `measure` must only read the DOM. Resizes are those of the content
+ * box; `useElementSize` follows the border box.
  */
 export const useLayoutMeasurement = <E extends Element, T extends Flat>(
   element: E | null,
@@ -178,7 +226,7 @@ type ElementSize = { readonly width: number; readonly height: number };
 
 /** The element's rendered size in CSS pixels, or `null` without an element. */
 export const useElementSize = (element: Element | null): ElementSize | null =>
-  useObservedValue<Element, ElementSize | null>(
+  useObservedPixels<Element, ElementSize | null>(
     element,
     (observed, emit) => {
       const measure = () => {

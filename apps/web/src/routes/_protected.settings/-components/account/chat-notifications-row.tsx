@@ -60,6 +60,7 @@ export const ChatNotificationsRow = () => {
         id={ids.control}
         checked={enabled}
         disabled={!supported}
+        disabledReason={t("settings.account.chatNotificationsUnsupported")}
         onCheckedChange={(next) => {
           detached(handleChange(next), "chat-notifications-row.toggle");
         }}

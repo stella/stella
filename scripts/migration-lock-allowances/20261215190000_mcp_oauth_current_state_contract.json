@@ -1,0 +1,3 @@
+{
+  "lock-share-row-exclusive": "The lock holds writers of mcp_oauth_state from the duplicate cleanup to the unique index build, so the two statements cannot deadlock with a concurrent authorization. Reads continue, the table holds only short-lived pending authorizations, and lock_timeout bounds the wait at 1s."
+}

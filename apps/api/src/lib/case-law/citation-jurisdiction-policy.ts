@@ -29,6 +29,8 @@ import {
   CASE_LAW_JURISDICTIONS,
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { CITATION_COURT_COUNTRIES } from "@/api/lib/case-law/citation-court-country";
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
@@ -48,6 +50,14 @@ export type CitationResolutionJurisdictionPolicy = {
    * citation.
    */
   alsoResolvesTo: readonly CaseLawJurisdiction[];
+  /**
+   * Jurisdictions an unmarked citation from here may resolve to only where it
+   * prints an ECLI. For a court whose own numbers are shaped like national
+   * dockets: an application number of the European Court of Human Rights
+   * ("40160/12") read as a bare key would meet unrelated files, while its
+   * ECLI names the court itself.
+   */
+  alsoResolvesToByEcli: readonly CaseLawJurisdiction[];
   /**
    * Court countries outside its declared reach whose decisions a citation from
    * here may resolve to when its own text marks the cited court as that
@@ -96,7 +106,10 @@ export const CITATION_COURT_COUNTRY_HOLDINGS = {
  * Czechia, Hungary, Poland and Slovakia are all member states, so a citation
  * in any of their decisions can name a Court of Justice judgment; a CJEU
  * judgment citing a bare national docket is not a pattern this corpus can
- * honour, so `EU` reaches nothing but itself.
+ * honour, so by number `EU` reaches nothing but itself.
+ *
+ * Every European jurisdiction here, the Union's own courts included, cites
+ * the European Court of Human Rights; each reaches it by ECLI alone.
  *
  * Czech and Slovak courts cite each other's decisions, and their dockets
  * share one grammar ("29 Cdo 3317/2007" can exist at both supreme courts),
@@ -105,16 +118,56 @@ export const CITATION_COURT_COUNTRY_HOLDINGS = {
  * corpus holds; for a Czech citation those are home already.
  */
 export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
-  AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-  BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
-  COE: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
-  CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
-  EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
-  GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-  HUN: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-  POL: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-  SVK: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["CZE", "CSK"] },
-  USA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  AUT: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
+  BRA: {
+    alsoResolvesTo: [],
+    alsoResolvesToByEcli: [],
+    alsoResolvesToWhenNamed: [],
+  },
+  COE: {
+    alsoResolvesTo: [],
+    alsoResolvesToByEcli: [],
+    alsoResolvesToWhenNamed: [],
+  },
+  CZE: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: ["SVK"],
+  },
+  EU: {
+    alsoResolvesTo: [],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
+  GBR: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
+  HUN: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
+  POL: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  },
+  SVK: {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: ["CZE", "CSK"],
+  },
+  USA: {
+    alsoResolvesTo: [],
+    alsoResolvesToByEcli: [],
+    alsoResolvesToWhenNamed: [],
+  },
 } as const satisfies Record<
   CaseLawJurisdiction,
   CitationResolutionJurisdictionPolicy
@@ -132,6 +185,19 @@ export const resolvableJurisdictionsFrom = (
   ...CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction].alsoResolvesTo,
 ];
 
+/** The jurisdictions a citation of `identifierType` may resolve into. */
+const jurisdictionsReachedBy = (
+  jurisdiction: CaseLawJurisdiction,
+  identifierType: DecisionIdentifierType | null,
+): readonly CaseLawJurisdiction[] =>
+  identifierType === DECISION_IDENTIFIER_TYPES.ECLI
+    ? [
+        ...resolvableJurisdictionsFrom(jurisdiction),
+        ...CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction]
+          .alsoResolvesToByEcli,
+      ]
+    : resolvableJurisdictionsFrom(jurisdiction);
+
 /**
  * The policy as `(citing jurisdiction, allowed cited jurisdictions)` rows, for
  * the resolver's SQL to join against.
@@ -146,10 +212,16 @@ export const resolvableJurisdictionsFrom = (
 export const citationResolutionPolicyRows = (): readonly {
   jurisdiction: CaseLawJurisdiction;
   resolvesTo: readonly CaseLawJurisdiction[];
+  /** The whole reach of a citation that prints an ECLI. */
+  resolvesToByEcli: readonly CaseLawJurisdiction[];
 }[] =>
   CASE_LAW_JURISDICTIONS.map((jurisdiction) => ({
     jurisdiction,
     resolvesTo: resolvableJurisdictionsFrom(jurisdiction),
+    resolvesToByEcli: jurisdictionsReachedBy(
+      jurisdiction,
+      DECISION_IDENTIFIER_TYPES.ECLI,
+    ),
   }));
 
 /** One court country whose marker a citing jurisdiction reads, and where it reaches. */
@@ -183,16 +255,16 @@ export const citationCourtCountryReachRows =
 
 /**
  * The citing jurisdictions whose citations may resolve to a decision held in
- * `jurisdiction`: through the declared reach, or through a court country
- * marker whose holding lies there.
+ * `jurisdiction`: through the declared reach of `identifierType`, or through a
+ * court country marker whose holding lies there.
  */
 export const citingJurisdictionsReaching = (
   jurisdiction: CaseLawJurisdiction,
+  identifierType: DecisionIdentifierType | null,
 ): readonly CaseLawJurisdiction[] => [
   ...new Set([
-    ...citationResolutionPolicyRows().flatMap(
-      ({ jurisdiction: citing, resolvesTo }) =>
-        resolvesTo.includes(jurisdiction) ? [citing] : [],
+    ...CASE_LAW_JURISDICTIONS.filter((citing) =>
+      jurisdictionsReachedBy(citing, identifierType).includes(jurisdiction),
     ),
     ...citationCourtCountryReachRows().flatMap(({ citing, ...holding }) =>
       holding.jurisdiction === jurisdiction ? [citing] : [],
@@ -209,19 +281,23 @@ export const heldWithin = (
   (decisionDate !== null && decisionDate < decidedBefore);
 
 /** Only graph citers can have stored rows to reopen. Named reach stays separate
- * so it never admits an unmarked citation across the same border. */
+ * so it never admits an unmarked citation across the same border. The reach is
+ * that of citations printing `identifierType`; null reads as a case number. */
 export const graphCitationReachFor = ({
   jurisdiction,
   decisionDate,
+  identifierType,
 }: {
   jurisdiction: CaseLawJurisdiction;
   decisionDate: string | null;
+  identifierType: DecisionIdentifierType | null;
 }) => {
-  const citers = citingJurisdictionsReaching(jurisdiction).filter(
-    (citing) => citationModeOf(citing) === CITATION_MODE.GRAPH,
-  );
+  const citers = citingJurisdictionsReaching(
+    jurisdiction,
+    identifierType,
+  ).filter((citing) => citationModeOf(citing) === CITATION_MODE.GRAPH);
   const citingCountries = citers.filter((citing) =>
-    resolvableJurisdictionsFrom(citing).includes(jurisdiction),
+    jurisdictionsReachedBy(citing, identifierType).includes(jurisdiction),
   );
   const courtCountryCues = citationCourtCountryReachRows().flatMap((reach) =>
     reach.jurisdiction === jurisdiction &&
@@ -240,6 +316,7 @@ export const graphCitationReachFor = ({
  * as bounds. A cue every holder answers shares their common date bound. A
  * historical cue is answered only by a holder known to be dated inside it, so
  * its bound is the earliest known date, which an undated holder never opens.
+ * The holders share a case number key, so the reach is a case number's.
  */
 export const coalescedGraphCitationReachFor = ({
   jurisdiction,
@@ -251,13 +328,17 @@ export const coalescedGraphCitationReachFor = ({
   const reach = graphCitationReachFor({
     jurisdiction,
     decisionDate: earliestKnownDate,
+    identifierType: null,
   });
   if (reach === null) {
     return null;
   }
   const undated = new Set(
-    graphCitationReachFor({ jurisdiction, decisionDate: null })
-      ?.courtCountryCues,
+    graphCitationReachFor({
+      jurisdiction,
+      decisionDate: null,
+      identifierType: null,
+    })?.courtCountryCues,
   );
   return {
     citingCountries: reach.citingCountries,
@@ -272,6 +353,8 @@ type CitationReachesOptions = {
   citing: CaseLawJurisdiction;
   /** The state the citation's text marked the cited court as belonging to. */
   courtCountry: CitationCourtCountry | null;
+  /** What the citation prints; null reads as a case number. */
+  identifierType: DecisionIdentifierType | null;
   holder: { jurisdiction: string; decisionDate: string | null };
 };
 
@@ -284,10 +367,11 @@ type CitationReachesOptions = {
 export const citationReaches = ({
   citing,
   courtCountry,
+  identifierType,
   holder,
 }: CitationReachesOptions): boolean =>
   courtCountry === null
-    ? resolvableJurisdictionsFrom(citing).some(
+    ? jurisdictionsReachedBy(citing, identifierType).some(
         (jurisdiction) => jurisdiction === holder.jurisdiction,
       )
     : citationCourtCountryReachRows().some(

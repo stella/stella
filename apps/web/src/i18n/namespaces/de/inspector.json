@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {# Treffer} other {# Treffer}} in diesem Dokument hervorgehoben.",
       "matchedWorkspaceTermsHeading": "Übereinstimmende Kanzleibegriffe ({count})",
       "noMatchesInDocument": "Keiner Ihrer Kanzleibegriffe kommt in diesem Dokument vor.",
+      "noText": "Dieses Dokument enthält keinen Text zum Anonymisieren. Wenn es ein Scan ist, führen Sie zuerst die Texterkennung aus.",
       "openFullViewHint": "Öffnen Sie die Datei in der Vollansicht, um die Anonymisierungs-Markierungen und die Trefferzahlen pro Dokument zu sehen.",
       "restoreAction": "In diesem Dokument wiederherstellen",
       "scanFailed": "Die Prüfung ist fehlgeschlagen. Starten Sie sie erneut, um Treffer zu erkennen.",

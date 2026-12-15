@@ -656,7 +656,7 @@ rm -f "$response"
       expect(stderr).toBe("");
       const lines = stdout.trim().split("\n");
       const failures = lines.filter((line) =>
-        /^journey (cli_|mcp_)\S+ failed /u.test(line),
+        /^journey (cli_|mcp_|web_)\S+ failed /u.test(line),
       );
       for (const failure of failures) {
         const name = failure.split(" ").at(1);
@@ -815,6 +815,12 @@ describe("scheduled read journeys", () => {
       ).toBeLessThanOrEqual(12);
     });
   }
+  test("names the status a web page answered", async () => {
+    const result = await run({ scenario: { status: 503 } });
+    expect(result.stdout).toContain(
+      "journey-detail web_search HTTP status check: received 503 (curl exit 0)",
+    );
+  });
   test("negotiates a session and initializes it before tools", async () => {
     const result = await run({ scenario: { session: "required" } });
     expect(result.exit).toBe(0);

@@ -125,6 +125,7 @@ describe("decision model request policy", () => {
         eligible: {
           state: "undecided",
           reason: "failed",
+          failureReason: "tagged_failure",
           confidence: null,
           source: "generative",
           model: null,
@@ -265,6 +266,7 @@ describe("OpenAI decision credentials", () => {
           eligible: {
             state: "undecided",
             reason: "failed",
+            failureReason: "tagged_failure",
             confidence: null,
             source: "generative",
             model: null,

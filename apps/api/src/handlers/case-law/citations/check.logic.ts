@@ -15,6 +15,7 @@
 import { panic } from "better-result";
 
 import { normalizeCountry } from "@stll/agent-input";
+import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
@@ -389,7 +390,8 @@ export const answerCitedReads = (
     (read.answer.type === "candidates" &&
       read.answer.reason === "candidate_limit") ||
     offeredDecisions(read.answer).some(
-      ({ decisionTypeKind }) => decisionTypeKind === null,
+      ({ decisionTypeKind }) =>
+        namedDecisionTypeKind(decisionTypeKind) === null,
     );
   const kept = answered.some(ofStatedKind)
     ? answered.filter(mayBeOfStatedKind)
@@ -517,7 +519,7 @@ export const readCitationRelation = ({
     case "failed":
       return { type: "failed", reason: "failed" };
     default:
-      relation.reason satisfies never;
+      relation satisfies never;
       return panic("Unhandled undecided citation reading");
   }
 };

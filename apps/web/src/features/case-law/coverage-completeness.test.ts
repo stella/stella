@@ -1,4 +1,3 @@
-/* oxlint-disable require-contract-domains/require-contract-domains -- Generator bounds size the property's counts, not an API limit. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 

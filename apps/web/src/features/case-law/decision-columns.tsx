@@ -3,6 +3,8 @@ import type { JSX } from "react";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
+
 import { HighlightedText } from "@/components/workspaces/table/find-highlight";
 import {
   CaseNumberCell,
@@ -79,9 +81,12 @@ const DecisionTypeCell = ({ decision }: { decision: Decision }) => {
   const source = decision.decisionType ?? EMPTY_DECISION_VALUE;
   if (decision.decisionTypeKind === null) {
     reportUnclassifiedDecisionType();
+  }
+  const kind = namedDecisionTypeKind(decision.decisionTypeKind);
+  if (kind === null) {
     return <HighlightedText columnId="type" text={source} />;
   }
-  const label = decisionTypeKindLabel(decision.decisionTypeKind, t);
+  const label = decisionTypeKindLabel(kind, t);
   return (
     <span>
       <HighlightedText columnId="type" text={label} />

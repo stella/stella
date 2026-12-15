@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {# correspondance mise en évidence} many {# correspondances mises en évidence} other {# correspondances mises en évidence}} dans ce document.",
       "matchedWorkspaceTermsHeading": "Termes correspondants de l’espace de travail ({count})",
       "noMatchesInDocument": "Aucun terme de votre espace de travail n’apparaît dans ce document.",
+      "noText": "Ce document ne contient aucun texte à anonymiser. S’il s’agit d’un scan, lancez d’abord la reconnaissance de texte.",
       "openFullViewHint": "Ouvrez le fichier en plein écran pour voir les surlignages d’anonymisation et les compteurs par document.",
       "restoreAction": "Restaurer dans ce document",
       "scanFailed": "L’analyse a échoué. Réessayez pour détecter les correspondances.",

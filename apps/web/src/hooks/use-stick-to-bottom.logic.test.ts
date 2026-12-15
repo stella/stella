@@ -1,4 +1,3 @@
-/* oxlint-disable require-contract-domains/require-contract-domains -- Generator bounds and input kinds size simulated scroll sessions, not an API domain or limit. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -292,7 +291,7 @@ describe("re-arming", () => {
     expect(viewport.buttonVisible).toBe(false);
   });
 
-  test.each(["drag", "wheel"] as const)(
+  test.each(["drag", "wheel"] satisfies (keyof TranscriptViewport)[])(
     "a reader who interrupts the button's smooth scroll by %s sees the button again",
     (input) => {
       const viewport = followingTranscript();

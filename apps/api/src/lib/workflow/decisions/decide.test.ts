@@ -225,17 +225,22 @@ describe.each(answerCases)(
     );
 
     test.each([
-      { label: "failure", output: null, reason: "failed", model: null },
+      {
+        label: "failure",
+        output: null,
+        outcome: { reason: "failed", failureReason: "tagged_failure" },
+        model: null,
+      },
       {
         label: "malformed output",
         output: { unexpected: true },
-        reason: "failed",
+        outcome: { reason: "failed", failureReason: "model_output_invalid" },
         model: "generative-test",
       },
       {
         label: "invalid output",
         output: { answers: [] },
-        reason: "failed",
+        outcome: { reason: "failed", failureReason: "model_output_invalid" },
         model: "generative-test",
       },
       {
@@ -245,7 +250,7 @@ describe.each(answerCases)(
             { id: "answer", answer: { type: "refusal" }, evidence: null },
           ],
         },
-        reason: "refusal",
+        outcome: { reason: "refusal" },
         model: "generative-test",
       },
     ])("generative $label stays a typed undecided result", async (failure) => {
@@ -268,12 +273,33 @@ describe.each(answerCases)(
         state: "undecided",
         source: "generative",
         model: failure.model,
-        reason: failure.reason,
+        ...failure.outcome,
         confidence: null,
       });
     });
   },
 );
+
+test("a provider's transient failure keeps its grade on the decision", async () => {
+  const result = await decide({
+    id: "test.transient-failure",
+    dataClass: "customer",
+    orgAIConfig: null,
+    state,
+    question: signedQuestion,
+    client: null,
+    generator: async () =>
+      await Promise.reject(
+        Object.assign(new Error("The provider did not answer"), {
+          code: "ETIMEDOUT",
+        }),
+      ),
+  });
+  expect(result).toMatchObject({
+    reason: "failed",
+    failureReason: "network_timeout",
+  });
+});
 
 test("the real generation runtime receives sanitized state and the canonical decision schema", async () => {
   const organizationId = toSafeId<"organization">("org-decision-runtime");
@@ -621,6 +647,7 @@ test("the generation deadline bounds a stalled resolver without aborting the cal
     source: "generative",
     model: null,
     reason: "failed",
+    failureReason: expect.any(String),
     confidence: null,
   });
 });
@@ -822,6 +849,7 @@ describe("decideMany without a decision model", () => {
     expect(decisions.kind).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -829,6 +857,7 @@ describe("decideMany without a decision model", () => {
     expect(decisions.signed).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -857,6 +886,7 @@ describe("decideMany without a decision model", () => {
     expect(decisions.signed).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -929,6 +959,7 @@ describe("the confidence floor, per answer type", () => {
     expect(unsure.decisions.kind).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -987,6 +1018,7 @@ describe("the confidence floor, per answer type", () => {
     expect(decisions.kind).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -1062,6 +1094,7 @@ describe("a failed call", () => {
     expect(decisions.kind).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -1069,6 +1102,7 @@ describe("a failed call", () => {
     expect(decisions.signed).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -1141,6 +1175,7 @@ describe("a failed call", () => {
     expect(decisions.signed).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
@@ -1232,10 +1267,45 @@ describe("decide", () => {
     expect(decision).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: expect.any(String),
       confidence: null,
       source: "generative",
       model: null,
     });
+  });
+});
+
+test("a generated choice that contradicts itself is the model's failure, not a defect", async () => {
+  const decision = await decide({
+    id: "test.contradicting-output",
+    dataClass: "customer",
+    orgAIConfig: null,
+    state,
+    question: choice("Is it signed?", { yes: "Signed", no: "Not signed" }),
+    client: null,
+    generator: async () =>
+      await Promise.resolve({
+        model: "generative-test",
+        output: {
+          answers: [
+            {
+              id: "answer",
+              answer: {
+                type: "choice",
+                choice: "yes",
+                probabilities: { yes: 0.6, no: 0.6 },
+                confidence: 0.6,
+              },
+              evidence: null,
+            },
+          ],
+        },
+      }),
+  });
+  expect(decision).toMatchObject({
+    state: "undecided",
+    reason: "failed",
+    failureReason: "model_output_invalid",
   });
 });
 
@@ -1286,6 +1356,7 @@ test("a question that cannot fit the provider budget fails without dispatching",
     source: "generative",
     model: "claude-sonnet-5",
     reason: "failed",
+    failureReason: "tagged_failure",
     confidence: null,
   });
 });

@@ -48,6 +48,7 @@
   ],
   "reasons": [
     "accountUnavailable",
+    "featureUnavailable",
     "windowRefused",
     "billingRequestFailed",
     "typeError",

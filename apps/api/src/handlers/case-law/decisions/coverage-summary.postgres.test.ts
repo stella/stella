@@ -83,7 +83,7 @@ const withSummaryRole = async ({
 describe.skipIf(!runPostgresTests)(
   "coverage summary on migrated PostgreSQL",
   () => {
-    test("the public reader receives exactly the stored summary through both functions", async () => {
+    test("the public reader receives exactly the stored summary", async () => {
       await withSummaryRole({
         role: stellaPublicLawReader.name,
         read: async (tx) => {
@@ -96,14 +96,6 @@ describe.skipIf(!runPostgresTests)(
             answer: CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
             policyCurrent: true,
           });
-          // The reader of releases before the versioned function, unchanged.
-          const previous = await tx.execute(
-            sql`SELECT public.stella_case_law_coverage_summary() AS answer`,
-            "objects",
-          );
-          expect(previous.at(0)?.["answer"]).toEqual(
-            CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
-          );
         },
       });
     });
@@ -163,7 +155,7 @@ describe.skipIf(!runPostgresTests)(
 
     // A definer function that does not name pg_temp searches the caller's
     // temporary schema first for relations; the reader may create one.
-    test("relations the public reader creates in its temporary schema do not change either answer", async () => {
+    test("relations the public reader creates in its temporary schema do not change the answer", async () => {
       const forgedSourceId = createSafeId<"caseLawSource">();
       await withSummaryRole({
         role: stellaPublicLawReader.name,
@@ -195,28 +187,16 @@ describe.skipIf(!runPostgresTests)(
             answer: CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
             policyCurrent: true,
           });
-          const previous = await tx.execute(
-            sql`SELECT public.stella_case_law_coverage_summary() AS answer`,
+          // The body qualifies its relations, so the answer above holds under
+          // the pinned path; the role privilege census rejects any definer
+          // body that names a public relation without its schema.
+          const rows = await tx.execute(
+            sql`SELECT proconfig AS config FROM pg_proc WHERE oid = 'public.stella_case_law_coverage_summary_v2()'::regprocedure`,
             "objects",
           );
-          expect(previous.at(0)?.["answer"]).toEqual(
-            CASE_LAW_COVERAGE_SNAPSHOT_FIXTURE,
-          );
-          // Both bodies qualify their relations, so the answers above hold
-          // under the pinned path; the role privilege census rejects any
-          // definer body that names a public relation without its schema.
-          for (const reader of [
-            "public.stella_case_law_coverage_summary()",
-            "public.stella_case_law_coverage_summary_v2()",
-          ]) {
-            const rows = await tx.execute(
-              sql`SELECT proconfig AS config FROM pg_proc WHERE oid = ${reader}::regprocedure`,
-              "objects",
-            );
-            expect(rows.at(0)?.["config"]).toEqual([
-              "search_path=pg_catalog, pg_temp",
-            ]);
-          }
+          expect(rows.at(0)?.["config"]).toEqual([
+            "search_path=pg_catalog, pg_temp",
+          ]);
         },
       });
     });

@@ -21,6 +21,12 @@ export const AnonymizationMatchStatus = ({
           {t("inspector.anonymization.scanFailed")}
         </div>
       );
+    case "no-text":
+      return (
+        <div className="text-muted-foreground bg-muted/40 rounded-md px-3 py-2 text-xs">
+          {t("inspector.anonymization.noText")}
+        </div>
+      );
     case "ready":
       return (
         <div className="bg-muted/40 text-foreground rounded-md px-3 py-2 text-xs">

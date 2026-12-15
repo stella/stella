@@ -4,7 +4,7 @@ import { panic } from "better-result";
 import type { FolioAnonymizationTerm } from "@stll/folio-react";
 
 import { useInspectorAnonymizationStore } from "@/components/inspector/inspector-anonymization-store";
-import type { AnonymizationPipelineStatus } from "@/components/inspector/inspector-store-types";
+import type { AnonymizationDetectionStatus } from "@/components/inspector/inspector-store-types";
 import { getAnalytics } from "@/lib/analytics/provider";
 
 import {
@@ -127,7 +127,7 @@ export const startAnonymizationDetection = ({
 }: StartAnonymizationDetectionOptions): AnonymizationDetection => {
   let cancelled = false;
   let failedKey: string | null = null;
-  let status: AnonymizationPipelineStatus = "running";
+  let status: AnonymizationDetectionStatus = "running";
   // Track the text+exclusions we received *results* for (not
   // just dispatched).
   //

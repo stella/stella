@@ -44,5 +44,15 @@ export type DecisionTypeKind = (typeof DECISION_TYPE_KINDS)[number];
 
 export const DECISION_TYPE_KIND_OTHER = "other" satisfies DecisionTypeKind;
 
+/**
+ * The kind a decision's stated type names. `other` (a known type outside the
+ * kinds, or one naming several) and null (a type no kind is mapped for, or
+ * none stated) both leave the decision's kind open.
+ */
+export const namedDecisionTypeKind = (
+  kind: DecisionTypeKind | null | undefined,
+): Exclude<DecisionTypeKind, typeof DECISION_TYPE_KIND_OTHER> | null =>
+  kind === undefined || kind === DECISION_TYPE_KIND_OTHER ? null : kind;
+
 export const isDecisionTypeKind = (value: string): value is DecisionTypeKind =>
   DECISION_TYPE_KINDS.some((kind) => kind === value);

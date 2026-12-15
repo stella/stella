@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import {
+  CHAT_SEND_MODE,
+  CHAT_TRANSPORT_ERROR_CODE,
+} from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
@@ -464,7 +467,7 @@ export const canHydrateFilePartAsPlainText = (mimeType: string): boolean => {
 const createBlockedHydratedFilePart = (): HydratedFilePart => ({
   error: refuseAnonymizedCrossing({
     message: THIRD_PARTY_BOUNDARY_REFUSAL_MESSAGE,
-    offerRawRetry: true,
+    code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
     reason: "unsupported_content",
     site: "file_hydration",
     status: 422,

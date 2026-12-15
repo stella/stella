@@ -1,4 +1,3 @@
-/* oxlint-disable require-contract-domains/require-contract-domains -- Generator sizes bound the test workload; they are not an API limit. */
 import { EventType } from "@tanstack/ai";
 import { Result } from "better-result";
 import type { UnhandledException } from "better-result";

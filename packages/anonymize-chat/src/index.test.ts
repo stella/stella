@@ -18,8 +18,6 @@ import {
   FORCED_SENSITIVE_VALUE_MAX_LENGTH,
   FORCED_SENSITIVE_VALUES_MAX,
   getPreferredChatSendMode,
-  isThirdPartyBoundaryRefusalError,
-  isThirdPartyBoundaryRefusalPayload,
   normalizeChatAnonLocaleLanguage,
   parseChatTransportErrorMessage,
   parseChatTransportErrorPayload,
@@ -78,11 +76,6 @@ describe("chat anonymization pipeline contract", () => {
       expect(parseChatTransportErrorMessage(JSON.stringify(payload))).toEqual(
         payload,
       );
-      // Every refusal the transport names offers to send without anonymization.
-      expect(isThirdPartyBoundaryRefusalPayload(payload)).toBe(true);
-      expect(
-        isThirdPartyBoundaryRefusalError(new Error(JSON.stringify(payload))),
-      ).toBe(true);
     }
     expect(
       parseChatTransportErrorPayload({ code: "other", message: "x" }),

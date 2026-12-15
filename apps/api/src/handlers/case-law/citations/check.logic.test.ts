@@ -19,6 +19,7 @@ import {
   DECISION_IDENTITY_READ,
   exactDecisionMatches,
 } from "@stll/api-contract/decision-query-intent";
+import type { FailureReason } from "@stll/errors";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
@@ -426,17 +427,19 @@ describe("what a citation answers to", () => {
         chosenId: String(otherKind.id),
       }),
     ).toEqual({ type: "none" });
-    // A decision of unrecorded kind may be the judgment named.
-    const unrecorded = stored("21", "30 Cdo 3130/2021", {
-      country: second.country,
-      decisionTypeKind: null,
-    });
-    expect(
-      answerCitedReads(reads, [named, unrecorded], {
-        statedKind: judgmentStated,
-        chosenId: null,
-      }),
-    ).toMatchObject({ type: "candidates", candidates: [named, unrecorded] });
+    // A decision whose type names no one kind may be the judgment named.
+    for (const decisionTypeKind of [null, "other"] as const) {
+      const unnamed = stored("21", "30 Cdo 3130/2021", {
+        country: second.country,
+        decisionTypeKind,
+      });
+      expect(
+        answerCitedReads(reads, [named, unnamed], {
+          statedKind: judgmentStated,
+          chosenId: null,
+        }),
+      ).toMatchObject({ type: "candidates", candidates: [named, unnamed] });
+    }
     // A cut read may hold the judgment past where it stopped.
     const cut = stored("22", "30 Cdo 3130/2021", {
       country: second.country,
@@ -706,11 +709,15 @@ describe("shaping what the decision model answered", () => {
   });
 
   test("no model and a failed call are not readings", () => {
-    const undecided = (reason: "no-backend" | "failed") =>
+    const undecided = (
+      open:
+        | { reason: "no-backend" }
+        | { reason: "failed"; failureReason: FailureReason },
+    ) =>
       readCitationRelation({
         relation: {
           state: "undecided",
-          reason,
+          ...open,
           confidence: null,
           source: "decision-model",
           model: null,
@@ -718,11 +725,13 @@ describe("shaping what the decision model answered", () => {
         where: null,
         sources,
       });
-    expect(undecided("no-backend")).toEqual({
+    expect(undecided({ reason: "no-backend" })).toEqual({
       type: "failed",
       reason: "no_model",
     });
-    expect(undecided("failed")).toEqual({ type: "failed", reason: "failed" });
+    expect(
+      undecided({ reason: "failed", failureReason: "network_timeout" }),
+    ).toEqual({ type: "failed", reason: "failed" });
   });
 
   test("a reading resting on no listed passage carries none", () => {

@@ -1185,6 +1185,7 @@
       "useIntersecting",
       "useLayoutMeasurement",
       "useObjectUrl",
+      "useObservedPixels",
       "useObservedValue"
     ],
     "./effects-refs": ["useComposedRefs"],

@@ -3,8 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as ts from "tsrs/ast";
 import type { Symbol as CompilerSymbol } from "tsrs/async";
-// The import graph is TypeScript's token scan; tsrs has no preProcessFile.
-import { preProcessFile } from "typescript6";
 
 import type { OnlineStepIntroduction } from "../apps/api/src/db/online-migration-connection";
 import { ONLINE_LIFECYCLE } from "../apps/api/src/db/online-migration-entry";
@@ -14,6 +12,7 @@ import {
   ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS,
   onlineIndexColumnTarget,
 } from "../apps/api/src/db/online-unique-indexes";
+import { parseSource } from "../packages/scripts/src/syntax-tree";
 import {
   bindSource,
   openIsolatedSources,
@@ -554,13 +553,55 @@ const repositoryFilesNaming = (
   return naming;
 };
 
+/**
+ * A literal module specifier without escapes or substitutions: a quoted
+ * string or a no-substitution template. Any other `import()` argument names
+ * no module statically.
+ */
+const LITERAL_SPECIFIER =
+  /^(?:"(?<double>[^"\\\n]*)"|'(?<single>[^'\\\n]*)'|`(?<template>(?:[^`\\$]|\$(?!\{))*)`)$/u;
+
+/**
+ * A module's import, re-export and literal `import()` specifiers in source
+ * order. oxc records one export entry per re-exported binding, so
+ * `export { a, b } from` repeats its specifier; one is kept per source
+ * position.
+ */
+const moduleSpecifiers = (file: string, source: string): string[] => {
+  const { module } = parseSource(file, source);
+  const specifiers = new Map<number, string>();
+  for (const { moduleRequest } of module.staticImports) {
+    specifiers.set(moduleRequest.start, moduleRequest.value);
+  }
+  for (const { entries } of module.staticExports) {
+    for (const { moduleRequest } of entries) {
+      if (moduleRequest !== null) {
+        specifiers.set(moduleRequest.start, moduleRequest.value);
+      }
+    }
+  }
+  for (const { moduleRequest } of module.dynamicImports) {
+    const groups = LITERAL_SPECIFIER.exec(
+      source.slice(moduleRequest.start, moduleRequest.end),
+    )?.groups;
+    const text =
+      groups?.["double"] ?? groups?.["single"] ?? groups?.["template"];
+    if (text !== undefined) {
+      specifiers.set(moduleRequest.start, text);
+    }
+  }
+  return [...specifiers]
+    .toSorted(([left], [right]) => left - right)
+    .map(([, specifier]) => specifier);
+};
+
 /** A module's relative and `@/api/` imports, resolved among `files`. */
 export const resolveModuleImports = (
   file: string,
   source: string,
   files: ReadonlySet<string>,
 ): string[] =>
-  preProcessFile(source, true, true).importedFiles.flatMap(({ fileName }) => {
+  moduleSpecifiers(file, source).flatMap((fileName) => {
     const alias = "@/api/";
     if (!fileName.startsWith(".") && !fileName.startsWith(alias)) {
       return [];

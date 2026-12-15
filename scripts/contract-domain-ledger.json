@@ -300,14 +300,6 @@
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
-    "id": "apps/web/src/components/ai-suggestions/review-bar.logic.test.ts::generatedSession::max:8::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/ai-suggestions/review-bar.logic.test.ts::generatedSession::maxLength:12::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/components/ai-suggestions/review-position-row.tsx::PositionQuickRow::maxLength:256::1",
     "reason": "Existing PositionQuickRow UI validation or presentation bound; contract migration pending."
   },
@@ -374,26 +366,6 @@
   {
     "id": "apps/web/src/components/chat/tool-approval-summary.ts::READER_ANNOTATION_EDIT_TOOL_NAMES::domain:[\"delete_reader_annotation\",\"update_reader_annotation\"]::1",
     "reason": "Existing READER_ANNOTATION_EDIT_TOOL_NAMES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/docx/docx-editor-host.logic.test.ts::slotOperations::maxLength:24::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/docx/docx-editor-host.logic.test.ts::slotOperations::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/docx/evidence-reference.test.ts::<module>::max:20::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/docx/evidence-reference.test.ts::<module>::maxLength:60::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/docx/evidence-reference.test.ts::<module>::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/components/docx/evidence-reference.ts::evidenceReferenceSchema::maxLength:512::1",
@@ -473,26 +445,6 @@
   },
   {
     "id": "apps/web/src/components/inspector/use-file-tab-rename.dom.test.tsx::<module>::domain:[\"original\",\"pdf\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.test.ts::<module>::max:3::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.test.ts::<module>::maxLength:4::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.test.ts::<module>::maxLength:8::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.test.ts::<module>::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.test.ts::<module>::minLength:1::2",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
@@ -608,36 +560,8 @@
     "reason": "Existing FACT_CONFIDENCES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/avt/verification-view.logic.test.ts::<module>::max:10::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/avt/verification-view.logic.test.ts::<module>::max:3::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/avt/verification-view.logic.test.ts::<module>::max:9::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/avt/verification-view.logic.test.ts::<module>::maxLength:25::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/avt/verification-view.logic.test.ts::<module>::maxLength:30::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/avt/verification-view.logic.test.ts::<module>::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/features/avt/verification-view.tsx::STAT_STATES::domain:[\"contradicted\",\"tension\",\"supported\",\"recordconflict\",\"nocover\",\"notverifiable\"]::1",
     "reason": "Existing STAT_STATES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/case-law/case-decision-inspector.logic.test.ts::<module>::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/features/case-law/citation-format.ts::INDIGOBOOK_MONTHS::domain:[\"Jan.\",\"Feb.\",\"Mar.\",\"Apr.\",\"May\",\"June\",\"July\",\"Aug.\",\"Sept.\",\"Oct.\",\"Nov.\",\"Dec.\"]::1",
@@ -704,18 +628,6 @@
     "reason": "Existing QUESTION_COLUMN_ACTIONS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/chat/chat-snapshot-history.test.ts::caseArb::max:2::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/chat/chat-snapshot-history.test.ts::caseArb::maxLength:8::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/chat/chat-snapshot-history.test.ts::caseArb::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/features/chat/lib/suggested-prompts-availability.test.ts::<module>::domain:[\"client-disconnected\",\"timeout\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
@@ -753,62 +665,6 @@
   },
   {
     "id": "apps/web/src/features/statutes/components/statute-search-results.test.tsx::<module>::domain:[\"strict\",\"relaxed\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::listInsertion::max:12::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::listInsertion::maxLength:4::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::listInsertion::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::neighbourBodies::max:16::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::neighbourBodies::maxLength:4::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::neighbourBodies::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::neighbours::maxLength:3::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::numberedWithDrops::max:99::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::numberedWithDrops::maxLength:10::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::numberedWithDrops::minLength:0::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::numberedWithDrops::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::sentences::max:99::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::sentences::maxLength:5::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/statutes/statute-compare.test.ts::sentences::minLength:2::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
@@ -892,14 +748,6 @@
     "reason": "Existing sanitizeStackFrame domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/lib/case-law-language-preference.test.ts::variants::maxLength:12::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/lib/case-law-language-preference.test.ts::variants::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/lib/consts.ts::MARKDOWN_EXTENSIONS::domain:[\".md\",\".markdown\"]::1",
     "reason": "Existing MARKDOWN_EXTENSIONS domain; contract ownership pending migration."
   },
@@ -970,18 +818,6 @@
   {
     "id": "apps/web/src/lib/usage-queries.ts::usageLaneKeys::domain:[\"usage\",\"lane\"]::1",
     "reason": "Existing usageLaneKeys domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/workspaces/calculations.test.ts::<module>::max:500::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/lib/workspaces/calculations.test.ts::<module>::maxLength:5::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/lib/workspaces/calculations.test.ts::<module>::maxLength:8::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/lib/workspaces/calculations.ts::COUNTING_KINDS::domain:[\"count\",\"count-filled\",\"count-empty\",\"count-unique\",\"percent-filled\",\"percent-empty\"]::1",
@@ -1348,27 +1184,11 @@
     "reason": "Existing TemplateGuidanceDialogBody UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::<module>::maxLength:8::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::<module>::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::CONDITIONS::domain:[\"signed\",\"country == \\\"PL\\\"\",\"not signed\",\"rent > 1000 and \\\"guarantor\\\" in parties\",\"deposit is defined\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::PATH_SEGMENTS::domain:[\"buyer\",\"name\",\"fee_2\",\"sub-total\",\"díl\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::path::maxLength:3::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::path::minLength:1::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
@@ -1386,26 +1206,6 @@
   {
     "id": "apps/web/src/routes/knowledge/-components/template-wizard.tsx::FIELD_TYPE_CHOICES::domain:[\"text\",\"number\",\"date\",\"select\",\"company\"]::1",
     "reason": "Existing FIELD_TYPE_CHOICES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/use-clause-body-save.dom.test.tsx::<module>::maxLength:40::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/use-clause-body-save.dom.test.tsx::<module>::maxLength:40::2",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/use-clause-body-save.dom.test.tsx::<module>::maxLength:4::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/use-clause-body-save.dom.test.tsx::<module>::maxLength:4::2",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/use-clause-body-save.dom.test.tsx::<module>::minLength:1::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/knowledge/tools.tsx::KIND_VALUES::domain:[\"all\",\"skill\",\"mcp\"]::1",

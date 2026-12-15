@@ -56,6 +56,23 @@ describe("a docket narrowed to the kind its citation names", () => {
     });
   });
 
+  test.each([null, "other"] as const)(
+    "a decision whose type reads as %p may be the kind stated",
+    (kind) => {
+      const unnamed = hit("unnamed", "C-131/12", kind);
+      expect(
+        resolveDecisionIdentity(bare, [judgment, unnamed], {
+          ...complete,
+          statedKind: "judgment",
+        }),
+      ).toEqual({
+        status: "ambiguous",
+        candidates: [judgment, unnamed],
+        reason: "several",
+      });
+    },
+  );
+
   test("a stated kind selects that kind", () => {
     expect(
       resolveDecisionIdentity(bare, [opinion, judgment], {

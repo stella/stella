@@ -287,8 +287,10 @@ type InspectorCommandState = {
   } | null;
 };
 
+/** `no-text` is an answer, not a failure: the document has no text to detect
+ *  terms in, and running again reads the same document. */
 export type AnonymizationPipelineStatus =
-  "idle" | "running" | "ready" | "error";
+  "idle" | "running" | "ready" | "no-text" | "error";
 
 /**
  * Asks one open editor's live DOCX detection whether its result covers the
@@ -296,9 +298,16 @@ export type AnonymizationPipelineStatus =
  */
 type AnonymizationDetectionConfirm = () => boolean;
 
+/** A live editor can gain text at any edit, so its detection never settles on
+ *  the document having none. */
+export type AnonymizationDetectionStatus = Exclude<
+  AnonymizationPipelineStatus,
+  "no-text"
+>;
+
 type AnonymizationDetectionRegistration = {
   confirm: AnonymizationDetectionConfirm;
-  readStatus: () => AnonymizationPipelineStatus;
+  readStatus: () => AnonymizationDetectionStatus;
   retry: () => void;
 };
 
@@ -535,6 +544,7 @@ type InspectorAnonymizationActions = {
   ) => void;
   markAnonymizationPipelineStarted: (fieldId: string) => void;
   markAnonymizationPipelineRan: (fieldId: string) => void;
+  markAnonymizationPipelineNoText: (fieldId: string) => void;
   markAnonymizationPipelineFailed: (fieldId: string) => void;
   retryAnonymizationPipeline: (fieldId: string) => void;
   clearAnonymizationMatches: (fieldId: string) => void;

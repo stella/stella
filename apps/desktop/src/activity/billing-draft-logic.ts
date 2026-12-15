@@ -20,6 +20,7 @@ import type {
 } from "@stll/api-contract/desktop-time-entries";
 import { Temporal } from "@stll/time";
 
+import type { BillableState } from "./activity-calendar-logic";
 import { documentName } from "./activity-logic";
 import type { BillingDraftSettings } from "./billing-draft-settings";
 import type { DraftConsentStatus } from "./billing-draft-transport";
@@ -171,16 +172,16 @@ export const DRAFT_FAILURE_KINDS = Object.keys(DRAFT_FAILURE_RECOVERY).filter(
 type RevertibleFields = {
   narrative: string;
   classification: DesktopTimeEntryClassification | null;
-  billable: boolean;
+  billable: BillableState;
 };
 
 type RevertibleEdit = RevertibleFields & { undo: RevertibleFields | null };
 
 /** The card's fields after Use original: the template back, codes dropped. */
-export const restoredEdit = (
-  edit: RevertibleEdit,
+export const restoredEdit = <Billable>(
+  edit: { billable: Billable },
   template: string,
-): RevertibleFields => ({
+): Omit<RevertibleFields, "billable"> & { billable: Billable } => ({
   narrative: template,
   classification: null,
   billable: edit.billable,

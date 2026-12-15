@@ -190,6 +190,7 @@ describe("resolveSystemOneOutcomes", () => {
           {
             state: "undecided",
             reason: "failed",
+            failureReason: "model_output_invalid",
             source: "generative",
             model: null,
           },

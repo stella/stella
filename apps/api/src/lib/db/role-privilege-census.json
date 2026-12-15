@@ -10857,8 +10857,6 @@
         "function:public.read_case_law_population_freshness():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.read_case_law_provision_pending(requested_country text, requested_language text, empty_content_hashes text[]):EXECUTE:EFFECTIVE",
         "function:public.read_case_law_provision_pending(requested_country text, requested_language text, empty_content_hashes text[]):EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
-        "function:public.stella_case_law_coverage_summary():EXECUTE:EFFECTIVE",
-        "function:public.stella_case_law_coverage_summary():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "function:public.stella_case_law_coverage_summary_v2():EXECUTE:EFFECTIVE",
         "function:public.stella_case_law_coverage_summary_v2():EXECUTE:GRANTOR:census_admin:GRANTABLE:false",
         "schema:public:USAGE:GRANTOR:pg_database_owner:GRANTABLE:false",

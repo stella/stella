@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {# coincidencia resaltada} many {# coincidencias resaltadas} other {# coincidencias resaltadas}} en este documento.",
       "matchedWorkspaceTermsHeading": "Términos del espacio de trabajo coincidentes ({count})",
       "noMatchesInDocument": "Ninguno de los términos del espacio de trabajo aparece en este documento.",
+      "noText": "Este documento no tiene texto que anonimizar. Si es un escaneo, ejecuta primero el reconocimiento de texto.",
       "openFullViewHint": "Abra el archivo en vista completa para ver los resaltados de anonimización y los recuentos por documento.",
       "restoreAction": "Restaurar en este documento",
       "scanFailed": "El análisis ha fallado. Vuelve a intentarlo para detectar coincidencias.",

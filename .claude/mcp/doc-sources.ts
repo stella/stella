@@ -308,429 +308,699 @@ export const DOC_SOURCES = {
     dependencies: ["@silurus/ooxml"],
     url: "https://ooxml.silurus.dev/llms.txt",
   },
+  "driver.js": {
+    dependencies: ["driver.js"],
+    url: "https://driverjs.com/llms.txt",
+  },
 } as const satisfies Record<string, DocSource>;
 
-const NO_LLMS_TXT_CHECKED_AT = "2026-10-25T00:00:00.000Z";
-const NO_LLMS_TXT_EXPIRES_AT = "2026-11-24T00:00:00.000Z";
-
-// Probed on the check date. The waiver recheck reads the first URL, so it is
-// the documentation's own llms.txt location where the project has a site.
-const PROBED_WITHOUT_LLMS_TXT = [
-  [
-    "@astrojs/check",
-    ["https://raw.githubusercontent.com/withastro/astro/HEAD/llms.txt"],
-  ],
-  [
-    "@astrojs/react",
-    [
-      "https://docs.astro.build/llms.txt",
-      "https://docs.astro.build/en/guides/integrations-guide/react/llms.txt",
-    ],
-  ],
-  [
-    "@astrojs/sitemap",
-    [
-      "https://docs.astro.build/llms.txt",
-      "https://docs.astro.build/en/guides/integrations-guide/sitemap/llms.txt",
-    ],
-  ],
-  [
-    "@astrojs/starlight",
-    [
-      "https://starlight.astro.build/llms.txt",
-      "https://starlight.astro.build/docs/llms.txt",
-    ],
-  ],
+// The waiver recheck reads the first URL an explanation names, so that is the
+// documentation's own llms.txt location where the project has a site. Each
+// entry writes its own dates: the recheck then renews it whatever the others
+// answer.
+export const DOC_SOURCE_EXCLUSIONS = [
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@astrojs/check",
+    explanation:
+      "https://raw.githubusercontent.com/withastro/astro/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@astrojs/react",
+    explanation:
+      "https://docs.astro.build/llms.txt and https://docs.astro.build/en/guides/integrations-guide/react/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@astrojs/sitemap",
+    explanation:
+      "https://docs.astro.build/llms.txt and https://docs.astro.build/en/guides/integrations-guide/sitemap/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@astrojs/starlight",
+    explanation:
+      "https://starlight.astro.build/llms.txt and https://starlight.astro.build/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
   // https://atlassian.design/llms.txt covers the design system components, not
   // Pragmatic drag and drop.
-  [
-    "@atlaskit/pragmatic-drag-and-drop",
-    ["https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt"],
-  ],
-  [
-    "@atlaskit/pragmatic-drag-and-drop-auto-scroll",
-    ["https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt"],
-  ],
-  [
-    "@atlaskit/pragmatic-drag-and-drop-hitbox",
-    ["https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt"],
-  ],
-  [
-    "@atlaskit/pragmatic-drag-and-drop-live-region",
-    ["https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt"],
-  ],
-  [
-    "@babel/core",
-    [
-      "https://babel.dev/llms.txt",
-      "https://babel.dev/docs/en/next/babel-core/llms.txt",
-    ],
-  ],
-  [
-    "@changesets/changelog-github",
-    ["https://raw.githubusercontent.com/changesets/changesets/HEAD/llms.txt"],
-  ],
-  [
-    "@changesets/cli",
-    ["https://changesets.dev/llms.txt", "https://changesets.dev/docs/llms.txt"],
-  ],
-  [
-    "@electric-sql/pglite",
-    ["https://pglite.dev/llms.txt", "https://pglite.dev/docs/llms.txt"],
-  ],
-  [
-    "@emnapi/core",
-    [
-      "https://emnapi.netlify.app/llms.txt",
-      "https://raw.githubusercontent.com/toyobayashi/emnapi/main/llms.txt",
-    ],
-  ],
-  [
-    "@emnapi/runtime",
-    [
-      "https://emnapi.netlify.app/llms.txt",
-      "https://raw.githubusercontent.com/toyobayashi/emnapi/main/llms.txt",
-    ],
-  ],
-  [
-    "@firecrawl/anydoc",
-    ["https://raw.githubusercontent.com/firecrawl/anydoc/HEAD/llms.txt"],
-  ],
-  [
-    "@formatjs/icu-messageformat-parser",
-    ["https://raw.githubusercontent.com/formatjs/formatjs/HEAD/llms.txt"],
-  ],
-  [
-    "@formatjs/intl-pluralrules",
-    [
-      "https://formatjs.github.io/llms.txt",
-      "https://raw.githubusercontent.com/formatjs/formatjs/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@happy-dom/global-registrator",
-    ["https://raw.githubusercontent.com/capricorn86/happy-dom/HEAD/llms.txt"],
-  ],
-  [
-    "@jitl/quickjs-wasmfile-release-asyncify",
-    [
-      "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@libpdf/core",
-    ["https://libpdf.dev/llms.txt", "https://libpdf.dev/docs/llms.txt"],
-  ],
-  [
-    "@litko/yara-x",
-    ["https://raw.githubusercontent.com/cawalch/node-yara-x/HEAD/llms.txt"],
-  ],
-  [
-    "@mcp-ui/client",
-    [
-      "https://mcpui.dev/llms.txt",
-      "https://raw.githubusercontent.com/MCP-UI-Org/mcp-ui/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@neftaly/editcontext-polyfill",
-    [
-      "https://neftaly.github.io/llms.txt",
-      "https://neftaly.github.io/editcontext-polyfill/llms.txt",
-    ],
-  ],
-  [
-    "@playwright/test",
-    ["https://playwright.dev/llms.txt", "https://playwright.dev/docs/llms.txt"],
-  ],
-  [
-    "@resvg/resvg-js",
-    ["https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt"],
-  ],
-  [
-    "@shadcn/lint",
-    ["https://raw.githubusercontent.com/shadcn-ui/lint/HEAD/llms.txt"],
-  ],
-
-  [
-    "@stricli/core",
-    ["https://raw.githubusercontent.com/bloomberg/stricli/HEAD/llms.txt"],
-  ],
-  [
-    "@t3-oss/env-core",
-    ["https://raw.githubusercontent.com/t3-oss/t3-env/HEAD/llms.txt"],
-  ],
-  [
-    "@tailwindcss/vite",
-    [
-      "https://tailwindcss.com/llms.txt",
-      "https://tailwindcss.com/docs/llms.txt",
-    ],
-  ],
-  [
-    "@testing-library/dom",
-    [
-      "https://raw.githubusercontent.com/testing-library/dom-testing-library/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@testing-library/react",
-    [
-      "https://raw.githubusercontent.com/testing-library/react-testing-library/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@types/chrome",
-    [
-      "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@types/hast",
-    [
-      "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@types/node",
-    [
-      "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@vscode/markdown-editor",
-    [
-      "https://raw.githubusercontent.com/microsoft/vscode-packages/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "@vscode/observables",
-    [
-      "https://raw.githubusercontent.com/microsoft/vscode-packages/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "astro",
-    ["https://astro.build/llms.txt", "https://astro.build/docs/llms.txt"],
-  ],
-  [
-    "cheerio",
-    ["https://cheerio.js.org/llms.txt", "https://cheerio.js.org/docs/llms.txt"],
-  ],
-  ["clsx", ["https://raw.githubusercontent.com/lukeed/clsx/HEAD/llms.txt"]],
-  ["cobe", ["https://raw.githubusercontent.com/shuding/cobe/HEAD/llms.txt"]],
-  ["diff", ["https://raw.githubusercontent.com/kpdecker/jsdiff/HEAD/llms.txt"]],
-  [
-    "disposable-email-domains-js",
-    [
-      "https://raw.githubusercontent.com/mziyut/disposable-email-domains-js/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "domhandler",
-    ["https://raw.githubusercontent.com/fb55/domhandler/HEAD/llms.txt"],
-  ],
-  [
-    "driver.js",
-    ["https://driverjs.com/llms.txt", "https://driverjs.com/docs/llms.txt"],
-  ],
-  [
-    "entities",
-    ["https://raw.githubusercontent.com/fb55/entities/HEAD/llms.txt"],
-  ],
-  [
-    "eslint",
-    ["https://eslint.org/llms.txt", "https://eslint.org/docs/llms.txt"],
-  ],
-  ["franc", ["https://raw.githubusercontent.com/wooorm/franc/HEAD/llms.txt"]],
-  [
-    "happy-dom",
-    ["https://raw.githubusercontent.com/capricorn86/happy-dom/HEAD/llms.txt"],
-  ],
-  ["immer", ["https://raw.githubusercontent.com/immerjs/immer/HEAD/llms.txt"]],
-  [
-    "input-otp",
-    [
-      "https://input-otp.rodz.dev/llms.txt",
-      "https://input-otp.rodz.dev/docs/llms.txt",
-    ],
-  ],
-  [
-    "ioredis",
-    ["https://raw.githubusercontent.com/redis/ioredis/HEAD/llms.txt"],
-  ],
-  ["jose", ["https://raw.githubusercontent.com/panva/jose/HEAD/llms.txt"]],
-  ["katex", ["https://katex.org/llms.txt", "https://katex.org/docs/llms.txt"]],
-  ["knip", ["https://knip.dev/llms.txt", "https://knip.dev/docs/llms.txt"]],
-  [
-    "lightningcss",
-    [
-      "https://lightningcss.dev/llms.txt",
-      "https://raw.githubusercontent.com/parcel-bundler/lightningcss/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "nodemailer",
-    ["https://nodemailer.com/llms.txt", "https://nodemailer.com/docs/llms.txt"],
-  ],
-  [
-    "onnxruntime-node",
-    ["https://raw.githubusercontent.com/Microsoft/onnxruntime/HEAD/llms.txt"],
-  ],
-  [
-    "parse5",
-    ["https://parse5.js.org/llms.txt", "https://parse5.js.org/docs/llms.txt"],
-  ],
-  [
-    "parse5-htmlparser2-tree-adapter",
-    ["https://parse5.js.org/llms.txt", "https://parse5.js.org/docs/llms.txt"],
-  ],
-  [
-    "pdfjs-dist",
-    [
-      "https://mozilla.github.io/llms.txt",
-      "https://mozilla.github.io/pdf.js/llms.txt",
-    ],
-  ],
-  [
-    "postal-mime",
-    [
-      "https://postal-mime.postalsys.com/llms.txt",
-      "https://postal-mime.postalsys.com/docs/llms.txt",
-    ],
-  ],
-  [
-    "prism-react-renderer",
-    [
-      "https://raw.githubusercontent.com/FormidableLabs/prism-react-renderer/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "quickjs-emscripten-core",
-    [
-      "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "re2-wasm",
-    ["https://raw.githubusercontent.com/google/re2-wasm/HEAD/llms.txt"],
-  ],
-  [
-    "react-native-web",
-    [
-      "https://raw.githubusercontent.com/necolas/react-native-web/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "rollup-plugin-visualizer",
-    [
-      "https://raw.githubusercontent.com/btd/rollup-plugin-visualizer/HEAD/llms.txt",
-    ],
-  ],
-  ["saxes", ["https://raw.githubusercontent.com/lddubeau/saxes/HEAD/llms.txt"]],
-  [
-    "scslre",
-    ["https://raw.githubusercontent.com/RunDevelopment/scslre/HEAD/llms.txt"],
-  ],
-  [
-    "sharp",
-    [
-      "https://sharp.pixelplumbing.com/llms.txt",
-      "https://raw.githubusercontent.com/lovell/sharp/HEAD/llms.txt",
-    ],
-  ],
-  ["sherif", ["https://raw.githubusercontent.com/QuiiBz/sherif/HEAD/llms.txt"]],
-  [
-    "slimdom",
-    ["https://raw.githubusercontent.com/bwrrp/slimdom/HEAD/llms.txt"],
-  ],
-  [
-    "squawk-cli",
-    ["https://raw.githubusercontent.com/sbdchd/squawk/HEAD/llms.txt"],
-  ],
-  [
-    "ssf",
-    ["https://docs.sheetjs.com/llms.txt", "https://sheetjs.com/llms.txt"],
-  ],
-  [
-    "tailwind-merge",
-    ["https://raw.githubusercontent.com/dcastil/tailwind-merge/HEAD/llms.txt"],
-  ],
-  [
-    "tailwindcss",
-    [
-      "https://tailwindcss.com/llms.txt",
-      "https://tailwindcss.com/docs/llms.txt",
-    ],
-  ],
-  [
-    "tw-animate-css",
-    [
-      "https://raw.githubusercontent.com/Wombosvideo/tw-animate-css/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "tsrs",
-    ["https://raw.githubusercontent.com/oxc-project/tsrs/HEAD/llms.txt"],
-  ],
-  [
-    "typescript",
-    [
-      "https://www.typescriptlang.org/llms.txt",
-      "https://www.typescriptlang.org/docs/llms.txt",
-    ],
-  ],
-  [
-    "typescript6",
-    [
-      "https://www.typescriptlang.org/llms.txt",
-      "https://raw.githubusercontent.com/microsoft/TypeScript/HEAD/llms.txt",
-    ],
-  ],
-  [
-    "unified",
-    ["https://unifiedjs.com/llms.txt", "https://unifiedjs.com/docs/llms.txt"],
-  ],
-  ["uqr", ["https://raw.githubusercontent.com/unjs/uqr/HEAD/llms.txt"]],
-  [
-    "use-debounce",
-    ["https://raw.githubusercontent.com/xnimorz/use-debounce/HEAD/llms.txt"],
-  ],
-  [
-    "icu-minify",
-    [
-      "https://raw.githubusercontent.com/amannn/next-intl/HEAD/llms.txt",
-      "https://raw.githubusercontent.com/amannn/next-intl/HEAD/packages/icu-minify/llms.txt",
-    ],
-  ],
-  [
-    "use-intl",
-    ["https://next-intl.dev/llms.txt", "https://next-intl.dev/docs/llms.txt"],
-  ],
-  ["uuid", ["https://raw.githubusercontent.com/uuidjs/uuid/HEAD/llms.txt"]],
-  [
-    "xmllint-wasm",
-    ["https://raw.githubusercontent.com/noppa/xmllint-wasm/HEAD/llms.txt"],
-  ],
-] as const satisfies readonly (readonly [
-  string,
-  readonly [string, ...string[]],
-])[];
-
-const noLlmsTxt = ([dependency, urls]: readonly [
-  string,
-  readonly string[],
-]): NoLlmsTxtExclusion => ({
-  checkedAt: NO_LLMS_TXT_CHECKED_AT,
-  dependency,
-  explanation: `${urls.join(" and ")} ${urls.length === 1 ? "returns" : "return"} no llms.txt. Use the project's own documentation directly.`,
-  expiresAt: NO_LLMS_TXT_EXPIRES_AT,
-  reason: "no-llms-txt",
-});
-
-export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
-  noLlmsTxt,
-).concat(
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@atlaskit/pragmatic-drag-and-drop",
+    explanation:
+      "https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@atlaskit/pragmatic-drag-and-drop-auto-scroll",
+    explanation:
+      "https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@atlaskit/pragmatic-drag-and-drop-hitbox",
+    explanation:
+      "https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@atlaskit/pragmatic-drag-and-drop-live-region",
+    explanation:
+      "https://atlassian.design/components/pragmatic-drag-and-drop/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@babel/core",
+    explanation:
+      "https://babel.dev/llms.txt and https://babel.dev/docs/en/next/babel-core/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@changesets/changelog-github",
+    explanation:
+      "https://raw.githubusercontent.com/changesets/changesets/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@changesets/cli",
+    explanation:
+      "https://changesets.dev/llms.txt and https://changesets.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@electric-sql/pglite",
+    explanation:
+      "https://pglite.dev/llms.txt and https://pglite.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@emnapi/core",
+    explanation:
+      "https://emnapi.netlify.app/llms.txt and https://raw.githubusercontent.com/toyobayashi/emnapi/main/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@emnapi/runtime",
+    explanation:
+      "https://emnapi.netlify.app/llms.txt and https://raw.githubusercontent.com/toyobayashi/emnapi/main/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@firecrawl/anydoc",
+    explanation:
+      "https://raw.githubusercontent.com/firecrawl/anydoc/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@formatjs/icu-messageformat-parser",
+    explanation:
+      "https://raw.githubusercontent.com/formatjs/formatjs/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@formatjs/intl-pluralrules",
+    explanation:
+      "https://formatjs.github.io/llms.txt and https://raw.githubusercontent.com/formatjs/formatjs/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@happy-dom/global-registrator",
+    explanation:
+      "https://raw.githubusercontent.com/capricorn86/happy-dom/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@jitl/quickjs-wasmfile-release-asyncify",
+    explanation:
+      "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@libpdf/core",
+    explanation:
+      "https://libpdf.documenso.com/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@litko/yara-x",
+    explanation:
+      "https://raw.githubusercontent.com/cawalch/node-yara-x/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@mcp-ui/client",
+    explanation:
+      "https://mcpui.dev/llms.txt and https://raw.githubusercontent.com/MCP-UI-Org/mcp-ui/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@neftaly/editcontext-polyfill",
+    explanation:
+      "https://neftaly.com/editcontext-polyfill/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@playwright/test",
+    explanation:
+      "https://playwright.dev/llms.txt and https://playwright.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@resvg/resvg-js",
+    explanation:
+      "https://raw.githubusercontent.com/yisibl/resvg-js/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@shadcn/lint",
+    explanation:
+      "https://raw.githubusercontent.com/shadcn-ui/lint/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@stricli/core",
+    explanation:
+      "https://raw.githubusercontent.com/bloomberg/stricli/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@t3-oss/env-core",
+    explanation:
+      "https://raw.githubusercontent.com/t3-oss/t3-env/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@tailwindcss/vite",
+    explanation:
+      "https://tailwindcss.com/llms.txt and https://tailwindcss.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@testing-library/dom",
+    explanation:
+      "https://raw.githubusercontent.com/testing-library/dom-testing-library/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@testing-library/react",
+    explanation:
+      "https://raw.githubusercontent.com/testing-library/react-testing-library/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@types/chrome",
+    explanation:
+      "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@types/hast",
+    explanation:
+      "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@types/node",
+    explanation:
+      "https://raw.githubusercontent.com/DefinitelyTyped/DefinitelyTyped/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@vscode/markdown-editor",
+    explanation:
+      "https://raw.githubusercontent.com/microsoft/vscode-packages/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@vscode/observables",
+    explanation:
+      "https://raw.githubusercontent.com/microsoft/vscode-packages/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "astro",
+    explanation:
+      "https://docs.astro.build/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "cheerio",
+    explanation:
+      "https://cheerio.js.org/llms.txt and https://cheerio.js.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "clsx",
+    explanation:
+      "https://raw.githubusercontent.com/lukeed/clsx/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "cobe",
+    explanation:
+      "https://raw.githubusercontent.com/shuding/cobe/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "diff",
+    explanation:
+      "https://raw.githubusercontent.com/kpdecker/jsdiff/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "disposable-email-domains-js",
+    explanation:
+      "https://raw.githubusercontent.com/mziyut/disposable-email-domains-js/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "domhandler",
+    explanation:
+      "https://raw.githubusercontent.com/fb55/domhandler/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "entities",
+    explanation:
+      "https://raw.githubusercontent.com/fb55/entities/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "eslint",
+    explanation:
+      "https://eslint.org/llms.txt and https://eslint.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "franc",
+    explanation:
+      "https://raw.githubusercontent.com/wooorm/franc/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "happy-dom",
+    explanation:
+      "https://raw.githubusercontent.com/capricorn86/happy-dom/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "immer",
+    explanation:
+      "https://raw.githubusercontent.com/immerjs/immer/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "input-otp",
+    explanation:
+      "https://input-otp.rodz.dev/llms.txt and https://input-otp.rodz.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "ioredis",
+    explanation:
+      "https://raw.githubusercontent.com/redis/ioredis/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "jose",
+    explanation:
+      "https://raw.githubusercontent.com/panva/jose/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "katex",
+    explanation:
+      "https://katex.org/llms.txt and https://katex.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "knip",
+    explanation:
+      "https://knip.dev/llms.txt and https://knip.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "lightningcss",
+    explanation:
+      "https://lightningcss.dev/llms.txt and https://raw.githubusercontent.com/parcel-bundler/lightningcss/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "nodemailer",
+    explanation:
+      "https://nodemailer.com/llms.txt and https://nodemailer.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "onnxruntime-node",
+    explanation:
+      "https://raw.githubusercontent.com/Microsoft/onnxruntime/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "parse5",
+    explanation:
+      "https://parse5.js.org/llms.txt and https://parse5.js.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "parse5-htmlparser2-tree-adapter",
+    explanation:
+      "https://parse5.js.org/llms.txt and https://parse5.js.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "pdfjs-dist",
+    explanation:
+      "https://mozilla.github.io/llms.txt and https://mozilla.github.io/pdf.js/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "postal-mime",
+    explanation:
+      "https://postal-mime.postalsys.com/llms.txt and https://postal-mime.postalsys.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prism-react-renderer",
+    explanation:
+      "https://raw.githubusercontent.com/FormidableLabs/prism-react-renderer/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "quickjs-emscripten-core",
+    explanation:
+      "https://raw.githubusercontent.com/justjake/quickjs-emscripten/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "re2-wasm",
+    explanation:
+      "https://raw.githubusercontent.com/google/re2-wasm/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "react-native-web",
+    explanation:
+      "https://raw.githubusercontent.com/necolas/react-native-web/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "rollup-plugin-visualizer",
+    explanation:
+      "https://raw.githubusercontent.com/btd/rollup-plugin-visualizer/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "saxes",
+    explanation:
+      "https://raw.githubusercontent.com/lddubeau/saxes/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "scslre",
+    explanation:
+      "https://raw.githubusercontent.com/RunDevelopment/scslre/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "sharp",
+    explanation:
+      "https://sharp.pixelplumbing.com/llms.txt and https://raw.githubusercontent.com/lovell/sharp/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "sherif",
+    explanation:
+      "https://raw.githubusercontent.com/QuiiBz/sherif/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "slimdom",
+    explanation:
+      "https://raw.githubusercontent.com/bwrrp/slimdom/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "squawk-cli",
+    explanation:
+      "https://raw.githubusercontent.com/sbdchd/squawk/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "ssf",
+    explanation:
+      "https://docs.sheetjs.com/llms.txt and https://sheetjs.com/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "tailwind-merge",
+    explanation:
+      "https://raw.githubusercontent.com/dcastil/tailwind-merge/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "tailwindcss",
+    explanation:
+      "https://tailwindcss.com/llms.txt and https://tailwindcss.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "tw-animate-css",
+    explanation:
+      "https://raw.githubusercontent.com/Wombosvideo/tw-animate-css/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "tsrs",
+    explanation:
+      "https://raw.githubusercontent.com/oxc-project/tsrs/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "typescript",
+    explanation:
+      "https://www.typescriptlang.org/llms.txt and https://www.typescriptlang.org/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "typescript6",
+    explanation:
+      "https://www.typescriptlang.org/llms.txt and https://raw.githubusercontent.com/microsoft/TypeScript/HEAD/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "unified",
+    explanation:
+      "https://unifiedjs.com/llms.txt and https://unifiedjs.com/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "uqr",
+    explanation:
+      "https://raw.githubusercontent.com/unjs/uqr/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "use-debounce",
+    explanation:
+      "https://raw.githubusercontent.com/xnimorz/use-debounce/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "icu-minify",
+    explanation:
+      "https://raw.githubusercontent.com/amannn/next-intl/HEAD/llms.txt and https://raw.githubusercontent.com/amannn/next-intl/HEAD/packages/icu-minify/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "use-intl",
+    explanation:
+      "https://next-intl.dev/llms.txt and https://next-intl.dev/docs/llms.txt return no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "uuid",
+    explanation:
+      "https://raw.githubusercontent.com/uuidjs/uuid/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "xmllint-wasm",
+    explanation:
+      "https://raw.githubusercontent.com/noppa/xmllint-wasm/HEAD/llms.txt returns no llms.txt. Use the project's own documentation directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
   {
     checkedAt: "2026-12-11T00:00:00.000Z",
     dependency: "@anomaly/tear",
@@ -771,39 +1041,102 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     expiresAt: "2026-12-22T00:00:00.000Z",
     reason: "no-llms-txt",
   },
-  ...["@dnd-kit/core", "@dnd-kit/sortable"].map(
-    (dependency) =>
-      ({
-        checkedAt: "2026-12-15T00:00:00.000Z",
-        dependency,
-        explanation:
-          "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
-        expiresAt: "2027-01-14T00:00:00.000Z",
-        reason: "no-llms-txt",
-      }) satisfies NoLlmsTxtExclusion,
-  ),
-  ...[
-    "prosemirror-commands",
-    "prosemirror-dropcursor",
-    "prosemirror-gapcursor",
-    "prosemirror-history",
-    "prosemirror-keymap",
-    "prosemirror-model",
-    "prosemirror-state",
-    "prosemirror-tables",
-    "prosemirror-transform",
-    "prosemirror-view",
-  ].map(
-    (dependency) =>
-      ({
-        checkedAt: "2026-12-15T00:00:00.000Z",
-        dependency,
-        explanation:
-          "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
-        expiresAt: "2027-01-14T00:00:00.000Z",
-        reason: "no-llms-txt",
-      }) satisfies NoLlmsTxtExclusion,
-  ),
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@dnd-kit/core",
+    explanation:
+      "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "@dnd-kit/sortable",
+    explanation:
+      "https://raw.githubusercontent.com/clauderic/dnd-kit/master/llms.txt returns 404; https://dndkit.com/llms.txt and https://docs.dndkit.com/llms.txt reject retrieval with 403. No retrievable index was found. Use the official legacy API reference at https://dndkit.com/legacy/ directly for the retained Kanban consumer contract.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-commands",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-dropcursor",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-gapcursor",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-history",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-keymap",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-model",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-state",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-tables",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-transform",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
+    checkedAt: "2026-12-15T00:00:00.000Z",
+    dependency: "prosemirror-view",
+    explanation:
+      "https://prosemirror.net/llms.txt and https://prosemirror.net/docs/llms.txt return 404. Use the official guide and package API reference at https://prosemirror.net/docs/ directly.",
+    expiresAt: "2027-01-14T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
   {
     checkedAt: "2026-12-08T00:00:00.000Z",
     dependency: "@mdn/browser-compat-data",
@@ -860,7 +1193,6 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
-
   {
     checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "@types/emscripten",
@@ -1117,4 +1449,4 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
-);
+] satisfies NoLlmsTxtExclusion[];
