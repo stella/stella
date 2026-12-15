@@ -180,6 +180,7 @@ import {
   retypeLinkedTypesHeldIn,
   retypeLinkedTypesSql,
 } from "@/api/lib/case-law/identifier-retypes";
+import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -608,6 +609,18 @@ const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
 export const resolvableHolderSql = (holder: SQL): SQL =>
   sql`${holder}.redacted_at IS NULL`;
 
+/**
+ * Whether `holder` is published, by the rule every public read applies: one
+ * held from a listing alone has no text to open. It ranks the language
+ * versions of one judgment and excludes none, so a judgment held from
+ * listings alone still answers.
+ */
+export const publishedHolderSql = (holder: SQL): SQL =>
+  publishedCaseLawDecisionFor({
+    metadata: sql`${holder}.metadata`,
+    redactedAt: sql`${holder}.redacted_at`,
+  });
+
 /** The identifier types a citation names one issued document by. */
 const DOCUMENT_NUMBER_TYPES_SQL = sql`ARRAY[${sql.join(
   DECISION_DOCUMENT_NUMBER_TYPES.map((type) => sql`${type}`),
@@ -713,6 +726,7 @@ const legacyCaseNumberHoldersSql = ({
            ${holder}.ecli,
            ${holder}.decision_date,
            ${holder}.language,
+           ${publishedHolderSql(holder)} AS published,
            ${holderSheetColumnsSql(holder)},
            ${languageGroupWorkKeySql({
              id: sql`${holder}.id`,
@@ -778,6 +792,7 @@ const citationMatchingHoldersSql = ({
            ${holder}.ecli,
            ${holder}.decision_date,
            ${holder}.language,
+           ${publishedHolderSql(holder)} AS published,
            ${holderSheetColumnsSql(holder)},
            ${languageGroupWorkKeySql({
              id: sql`${holder}.id`,
@@ -827,9 +842,11 @@ const citationMatchingHoldersSql = ({
     }
   ) candidate
   -- Language manifestations are one judgment, not competing decisions.
-  -- Keep one representative per group and prefer the language of the citing
-  -- judgment so an inline link opens the wording its reader can use directly.
+  -- Keep one representative per group: a published version before one held
+  -- from a listing alone, then the language of the citing judgment, so an
+  -- inline link opens wording, and where it can the wording its reader uses.
   ORDER BY candidate.work_key,
+           candidate.published DESC,
            (candidate.language = ${citingLanguage}) DESC,
            candidate.language,
            candidate.id

@@ -70,6 +70,10 @@ import {
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
+import {
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
+} from "@/api/lib/legal-search/partial-observation-sql";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -114,6 +118,16 @@ true satisfies
   ? true
   : never;
 
+// The input list imports nothing, so the one flag it names is held here to
+// the marker the publication rule reads.
+({
+  field: PARTIAL_OBSERVATION_KEY,
+  flag: PARTIAL_OBSERVATION_FIELD.IS_LISTING_ONLY,
+}) satisfies Omit<
+  Extract<CaseLawDecisionInput["read"], { kind: "json-flag" }>,
+  "kind"
+>;
+
 const HOLDER_INPUTS = caseLawDecisionInputsFor("resolution-holder");
 const CITING_INPUTS = caseLawDecisionInputsFor("resolution-citing");
 
@@ -127,6 +141,8 @@ const inputSql = (decision: SQL, input: CaseLawDecisionInput): SQL => {
       return sql`${column}::text`;
     case "json-field":
       return sql`${column} ->> ${read.field}`;
+    case "json-flag":
+      return sql`(${column} -> ${read.field}::text ->> ${read.flag}::text IS NOT DISTINCT FROM 'true')::text`;
     case "presence":
       return sql`(${column} IS NOT NULL)::text`;
     default: {

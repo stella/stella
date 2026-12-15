@@ -32,6 +32,7 @@ import { courtNameKeySql } from "@/api/lib/case-law/citation-court-hint";
 import {
   decisionTypeKeySql,
   holderAnswersSheetSql,
+  publishedHolderSql,
   resolvableHolderSql,
 } from "@/api/lib/case-law/citation-resolution";
 import { identifierTypeReadSql } from "@/api/lib/case-law/identifier-retypes";
@@ -69,6 +70,7 @@ export const readReferenceHolders = async (
            ${decisionTypeKeySql(sql.raw("d"))} AS decision_type_key,
            d.language,
            d.language_group_key,
+           ${publishedHolderSql(sql.raw("d"))} AS is_published,
            coalesce(
              ${holderAnswersSheetSql({ holder: sql.raw("d"), sheetNumber: sheet, familyKey: key })},
              false
@@ -120,6 +122,7 @@ export const readReferenceHolders = async (
       decisionTypeKey: textOrNull(row["decision_type_key"]),
       language: String(row["language"]),
       languageGroupKey: textOrNull(row["language_group_key"]),
+      isPublished: row["is_published"] === true,
       answersPrintedSheet: row["answers_sheet"] === true,
       sitsAtPrintedCourt: row["sits_at_court"] === true,
       // From the manifests, not the resolver's fragment, so the parity test

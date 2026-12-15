@@ -9,7 +9,8 @@
  * reads the table, holds every one to it, so renaming or dropping a column
  * fails to compile there. This module imports nothing, so the lint loads the
  * list without the schema. `read` says which part of the value matters: the
- * value, one JSON field of it, or only whether it is set.
+ * value, one JSON field of it, whether a nested JSON flag is true, or only
+ * whether it is set.
  */
 const CASE_LAW_DECISION_INPUT_PURPOSES = [
   /** Resolution reads it on the decision a citation may resolve to. */
@@ -31,6 +32,7 @@ type ResolutionPurpose = Extract<
 type CaseLawDecisionInputRead =
   | { kind: "value" }
   | { kind: "json-field"; field: string }
+  | { kind: "json-flag"; field: string; flag: string }
   | { kind: "presence" };
 
 type CaseLawDecisionInputEntry = {
@@ -59,6 +61,18 @@ export const CASE_LAW_DECISION_INPUTS = [
   {
     column: "metadata",
     read: { kind: "json-field", field: "sheetNumber" },
+    purposes: HOLDER,
+  },
+  // The listing-only marker: a version held with its text takes a judgment's
+  // citations before one without (`publishedHolderSql`), so gaining or losing
+  // the text is a change.
+  {
+    column: "metadata",
+    read: {
+      kind: "json-flag",
+      field: "_stellaPartialObservation",
+      flag: "isListingOnly",
+    },
     purposes: HOLDER,
   },
   { column: "country", read: VALUE, purposes: HOLDER_AND_CITING },

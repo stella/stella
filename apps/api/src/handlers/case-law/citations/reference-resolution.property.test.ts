@@ -97,6 +97,7 @@ const holderArbitrary = fc.record({
   decisionTypeKey: fc.constantFrom(null, "rozsudek", "nález", "usnesení"),
   language: fc.constantFrom("cs", "sk"),
   group: fc.constantFrom(null, "one-judgment"),
+  isPublished: fc.boolean(),
   answersPrintedSheet: fc.boolean(),
   sitsAtPrintedCourt: fc.boolean(),
   numbersAcrossKinds: fc.boolean(),
@@ -198,6 +199,31 @@ const targetOf = (
   resolution?.status === CITATION_RESOLUTION_STATUS.RESOLVED
     ? holders.find(({ decisionId }) => decisionId === resolution.decisionId)
     : undefined;
+
+describe("language versions of one judgment", () => {
+  test("a listing-only version takes no link a published version could", () => {
+    assertProperty(
+      "a listing-only version takes no link a published version could",
+      fc.property(caseArbitrary, (generated) => {
+        const holders = holdersOf(generated);
+        const target = targetOf(resolve(generated, null, holders), holders);
+        if (target === undefined || target.isPublished) {
+          return;
+        }
+        expect(
+          holders.filter(
+            (holder) =>
+              holder.isPublished &&
+              holder.languageGroupKey !== null &&
+              holder.languageGroupKey === target.languageGroupKey &&
+              holder.jurisdiction === target.jurisdiction &&
+              citableBy(generated, holder),
+          ),
+        ).toEqual([]);
+      }),
+    );
+  });
+});
 
 describe("court-country markers", () => {
   test("an unmarked citation resolves as before markers were read", () => {

@@ -158,7 +158,6 @@ const KEY_SCOPED_METADATA_MODULE =
 const KEY_SCOPED_METADATA: ReadonlySet<string> = new Set([
   "readOutcomeMetadataSql",
   "clearedReadOutcomeMetadataSql",
-  "listingOnlyMarkedMetadataSql",
   "keptOrSetMetadataKeySql",
 ]);
 const METADATA = "metadata";

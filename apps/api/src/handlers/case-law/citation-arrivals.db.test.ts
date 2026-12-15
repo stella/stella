@@ -76,6 +76,7 @@ import {
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
@@ -1832,6 +1833,62 @@ test("a holder write keeps the links its settle cap leaves to the host queue", a
       .select({ host: caseLawCitationHostReopens.hostDecisionId })
       .from(caseLawCitationHostReopens),
   ).toEqual([{ host: holder.id }]);
+});
+
+test("a judgment's links follow the version held with its text", async () => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: SHARED_KEY.citationKey,
+        identifier: SHARED_KEY.identifiers[0] ?? null,
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: 1,
+      },
+    ],
+  );
+  // One judgment in the citing decision's language and in another.
+  const holder = decisions[1] ?? fail("no holder");
+  const other = decisions[2] ?? fail("no other version");
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: "one-judgment" })
+    .where(inArray(caseLawDecisions.id, [holder.id, other.id]));
+  await db
+    .update(caseLawDecisions)
+    .set({ language: "fr" })
+    .where(eq(caseLawDecisions.id, other.id));
+  const holdText = async (held: boolean) => {
+    await resolutionWrite([holder.id], async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({
+          metadata: held
+            ? {}
+            : metadataMarkedListingOnly(caseLawDecisions.metadata),
+        })
+        .where(eq(caseLawDecisions.id, holder.id));
+    });
+    await drainCitationArrivals(db.transaction.bind(db));
+    return await linksOf(citationIds);
+  };
+  const linkedTo = (decision: StoredDecision) => [
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: decision.id },
+  ];
+  expect(await holdText(false)).toEqual(linkedTo(other));
+  expect(await holdText(true)).toEqual(linkedTo(holder));
+  expect(await holdText(false)).toEqual(linkedTo(other));
 });
 
 /** `count` resolved citations of one citing decision, each to `cited`. */

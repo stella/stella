@@ -60,6 +60,8 @@ export type ReferenceHolder = {
   language: string;
   /** Language manifestations of one judgment share this key. */
   languageGroupKey: string | null;
+  /** Held with its text, not from a listing alone. */
+  isPublished: boolean;
   /** The holder answers to the sheet the reference printed. */
   answersPrintedSheet: boolean;
   /** The holder sits at the court the reference printed. */
@@ -126,13 +128,14 @@ const byCodeUnit = (a: string, b: string): number => {
 const workKey = (holder: ReferenceHolder): string =>
   languageGroupWorkKey(holder);
 
-/** Ascending, with the citing language first. */
+/** Ascending, with published versions first, then the citing language. */
 const compareManifestations =
   (citingLanguage: string) =>
   (a: ReferenceHolder, b: ReferenceHolder): number => {
     const preferred =
+      Number(b.isPublished) - Number(a.isPublished) ||
       Number(b.language === citingLanguage) -
-      Number(a.language === citingLanguage);
+        Number(a.language === citingLanguage);
     if (preferred !== 0) {
       return preferred;
     }
@@ -143,9 +146,10 @@ const compareManifestations =
   };
 
 /**
- * One holder per judgment, the manifestation in the citing language where
- * there is one, and at most the scan cap of them. Which judgments the cap
- * keeps never changes an outcome: at the cap every rule is withheld.
+ * One holder per judgment, a published manifestation before one held from a
+ * listing alone, then the one in the citing language where there is one, and
+ * at most the scan cap of them. Which judgments the cap keeps never changes
+ * an outcome: at the cap every rule is withheld.
  */
 const candidatesOf = (
   holders: readonly ReferenceHolder[],
