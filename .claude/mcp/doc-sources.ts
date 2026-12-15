@@ -300,6 +300,10 @@ export const DOC_SOURCES = {
     dependencies: ["uniwind"],
     url: "https://docs.uniwind.dev/llms.txt",
   },
+  "@embedpdf/pdfium": {
+    dependencies: ["@embedpdf/pdfium"],
+    url: "https://www.embedpdf.com/llms.txt",
+  },
 } as const satisfies Record<string, DocSource>;
 
 const NO_LLMS_TXT_CHECKED_AT = "2026-10-25T00:00:00.000Z";
@@ -858,14 +862,7 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     expiresAt: "2026-11-23T00:00:00.000Z",
     reason: "no-llms-txt",
   },
-  {
-    checkedAt: "2026-10-25T00:00:00.000Z",
-    dependency: "@embedpdf/pdfium",
-    explanation:
-      "https://www.embedpdf.com/llms.txt returns no llms.txt. The package ships no llms.txt and its README links none. The functions it wraps are PDFium's public C API; read the headers at https://pdfium.googlesource.com/pdfium/+/refs/heads/main/public/ directly.",
-    expiresAt: "2026-11-16T00:00:00.000Z",
-    reason: "no-llms-txt",
-  },
+
   {
     checkedAt: "2026-10-25T00:00:00.000Z",
     dependency: "@types/emscripten",
