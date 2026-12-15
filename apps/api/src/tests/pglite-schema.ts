@@ -2872,8 +2872,8 @@ export const installPgliteCaseLawRetiredSlugs = async (
       source.startsWith("CREATE TRIGGER")
     );
   });
-  if (statements.length !== 3) {
-    panic("Expected the retired-slug function and its two triggers");
+  if (statements.length !== 4) {
+    panic("Expected the two retired-slug functions and their triggers");
   }
   for (const statement of statements) {
     await db.execute(sql.raw(statement));

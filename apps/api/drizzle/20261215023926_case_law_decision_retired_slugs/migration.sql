@@ -39,17 +39,45 @@ GRANT SELECT (slug, decision_id)
 GRANT SELECT, INSERT, DELETE
   ON TABLE "case_law_decision_retired_slugs" TO stella_ingestion;--> statement-breakpoint
 
--- Records the slug a decision gives up and refuses a slug another decision
--- gave up, under the retired table's key name so a writer can tell that race
--- from a taken slug. A decision taking back its own retired slug makes it
--- current again. The check runs after the row is in: a writer taking a slug
--- another transaction is giving up waits on the slug index for that
--- transaction, so under read committed the check's fresh snapshot sees its
--- retired row.
+-- Both slug checks refuse a slug another decision gave up under the retired
+-- table's key name, so a writer can tell that race from a taken slug. Each
+-- runs after its rows are in: a writer taking a slug another transaction is
+-- giving up waits on the slug index for that transaction, so under read
+-- committed the check's fresh snapshot sees its retired row.
+
+-- A new row's slug: one set-based check per insert statement, so a bulk
+-- chunk pays one join instead of one probe per row. A new decision has no
+-- retired slug of its own to take back.
+CREATE FUNCTION public.case_law_decision_refuse_retired_slugs() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM inserted_decisions WHERE slug IS NOT NULL) THEN
+    RETURN NULL;
+  END IF;
+  IF current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'Assign case-law decision slugs in a read committed transaction'
+      USING ERRCODE = '25001';
+  END IF;
+  IF EXISTS (
+    SELECT 1
+    FROM inserted_decisions AS inserted
+    JOIN public.case_law_decision_retired_slugs AS retired
+      ON retired.slug = inserted.slug
+  ) THEN
+    RAISE EXCEPTION 'Case-law decision slug is retired by another decision'
+      USING ERRCODE = '23505', CONSTRAINT = 'case_law_decision_retired_slugs_pkey';
+  END IF;
+  RETURN NULL;
+END;
+$$;--> statement-breakpoint
+-- A moved slug, per row: a column-list trigger cannot take a transition
+-- table, and without the list it would run for every payload update. Records
+-- the slug the decision gives up; taking back its own retired slug makes it
+-- current again.
 CREATE FUNCTION public.case_law_decision_retire_slug() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
-  IF TG_OP = 'UPDATE' AND OLD.slug IS NOT NULL THEN
+  IF OLD.slug IS NOT NULL THEN
     INSERT INTO public.case_law_decision_retired_slugs (slug, decision_id)
       VALUES (OLD.slug, NEW.id);
   END IF;
@@ -60,10 +88,8 @@ BEGIN
     RAISE EXCEPTION 'Assign case-law decision slugs in a read committed transaction'
       USING ERRCODE = '25001';
   END IF;
-  IF TG_OP = 'UPDATE' THEN
-    DELETE FROM public.case_law_decision_retired_slugs
-      WHERE slug = NEW.slug AND decision_id = NEW.id;
-  END IF;
+  DELETE FROM public.case_law_decision_retired_slugs
+    WHERE slug = NEW.slug AND decision_id = NEW.id;
   IF EXISTS (
     SELECT 1 FROM public.case_law_decision_retired_slugs WHERE slug = NEW.slug
   ) THEN
@@ -75,8 +101,9 @@ END;
 $$;--> statement-breakpoint
 CREATE TRIGGER case_law_decision_retire_slug_insert
   AFTER INSERT ON "case_law_decisions"
-  FOR EACH ROW WHEN (NEW.slug IS NOT NULL)
-  EXECUTE FUNCTION public.case_law_decision_retire_slug();--> statement-breakpoint
+  REFERENCING NEW TABLE AS inserted_decisions
+  FOR EACH STATEMENT
+  EXECUTE FUNCTION public.case_law_decision_refuse_retired_slugs();--> statement-breakpoint
 CREATE TRIGGER case_law_decision_retire_slug_update
   AFTER UPDATE OF slug ON "case_law_decisions"
   FOR EACH ROW WHEN (OLD.slug IS DISTINCT FROM NEW.slug)
