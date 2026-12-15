@@ -216,13 +216,13 @@ jobs:
           cd ../web
           cp .env.example .env
 
-      # Each entry of apps/api/scripts/chat-mutation-matrix.json removes one
-      # behaviour of the chat pipeline from the tree and requires its scenario
+      # Each entry in the chat and SharePoint matrices removes one
+      # behaviour from the tree and requires its scenario
       # to fail at the oracle the entry names. A survivor, a failure at any
       # other point, or an entry whose mutation no longer applies fails the
       # job. Too slow for PR CI: every entry runs its scenario twice. The
       # --self-test run first proves a stopped runner leaves no mutation behind.
-      - name: Chat mutation matrix
+      - name: Chat and SharePoint mutation checks
         run: |
           bun apps/api/scripts/chat-mutation-matrix.ts --self-test
           bun apps/api/scripts/chat-mutation-matrix.ts

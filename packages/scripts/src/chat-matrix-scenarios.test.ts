@@ -11,12 +11,12 @@ import path from "node:path";
 
 import {
   activeMatrixScenarios,
-  type ChatMatrixEntry,
-  type ChatMatrixScenario,
   matrixScenariosToCheck,
   missingMatrixScenarios,
+  type MutationEntry,
+  type MutationScenario,
   narrowsTestSelection,
-  readChatMatrix,
+  readMutationMatrix,
   scenarioTestPattern,
   verifyMatrixScenarios,
 } from "./chat-matrix-scenarios";
@@ -79,7 +79,7 @@ afterAll(() => {
   rmSync(directory, { force: true, recursive: true });
 });
 
-const scenario = (id: string, testName: string): ChatMatrixScenario => ({
+const scenario = (id: string, testName: string): MutationScenario => ({
   file: SCENARIO_FILE,
   id,
   test: testName,
@@ -194,7 +194,7 @@ describe("verifyMatrixScenarios", () => {
 
     expect(message).toBe(
       [
-        "1 active apps/api/scripts/chat-mutation-matrix.json entry names a scenario test that did not run:",
+        "1 active mutation matrix entry names a scenario test that did not run:",
         `  renamed-entry: ${SCENARIO_FILE}: "keeps the call" matches no test`,
         "Point the entry's scenario.test at the test that now covers its behaviour, or set its status to retired with a reason.",
       ].join("\n"),
@@ -235,8 +235,8 @@ describe("matrixScenariosToCheck", () => {
   const entry = (
     id: string,
     file: string,
-    status: ChatMatrixEntry["status"],
-  ): ChatMatrixEntry => ({
+    status: MutationEntry["status"],
+  ): MutationEntry => ({
     behaviour: "fixture behaviour",
     file: "src/target.ts",
     fix: "fixture",
@@ -302,7 +302,7 @@ describe("matrixScenariosToCheck", () => {
   });
 
   test("the committed matrix reads, and each active entry belongs to one runner", () => {
-    const entries = readChatMatrix();
+    const entries = readMutationMatrix();
     const active = entries.filter(({ status }) => status === "active");
 
     expect(active.length).toBeGreaterThan(0);

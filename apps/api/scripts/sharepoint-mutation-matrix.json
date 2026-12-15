@@ -1,0 +1,18 @@
+{
+  "entries": [
+    {
+      "id": "sharepoint-refusal-owns-claim",
+      "fix": "#11230",
+      "behaviour": "A delayed refusal leaves the replacement upload committed.",
+      "status": "active",
+      "file": "src/handlers/sharepoint/sync/push-link.ts",
+      "search": "      guard: timestampMatchesCasToken(sharepointPushAttempts.updatedAt, start),",
+      "replace": "",
+      "scenario": {
+        "file": "src/handlers/sharepoint/links/push.integration.test.ts",
+        "test": "a delayed upload refusal leaves a restarted push free to commit"
+      },
+      "oracle": "sharepoint.push.claim-owner"
+    }
+  ]
+}
