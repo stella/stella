@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import type { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
 import { TEXT_FIELD_TYPE } from "@stll/api-contract/case-law-text-field";
@@ -443,7 +444,13 @@ const provisionRefusal = (
     code: "validation_error",
     message,
     hint,
-    issues: [{ path: "provision", message }],
+    issues: [
+      {
+        path: "provision",
+        message,
+        reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+      },
+    ],
   }),
 });
 
@@ -596,6 +603,7 @@ export const validateSearchQueryPage = (limit: number, queryCount: number) => {
         {
           path: "queries",
           message: "Each query needs at least one result slot.",
+          reason: AGENT_INPUT_REFUSAL_REASON.outOfRange,
         },
       ],
       hint: `Send at most ${String(limit)} queries per search_case_law call, keeping the same queries when continuing a cursor.`,
@@ -615,6 +623,7 @@ export const mismatchedSearchCursorResult = (
       {
         path: "cursor",
         message: `This cursor continues ${String(encoded)} queries; the call carries ${String(queryCount)}.`,
+        reason: AGENT_INPUT_REFUSAL_REASON.foreignCursor,
       },
     ],
     hint: `Send the same ${String(encoded)} queries this cursor was issued for, in the same order, or omit 'cursor' to start a new search.`,
@@ -1058,7 +1067,13 @@ const listCaseLawProvisionPage = async ({
       code: "validation_error",
       message,
       hint: 'Add queries with the question, or provision with the cited statute provision, for example "§ 316 odst. 2 ZP".',
-      issues: [{ path: "queries", message }],
+      issues: [
+        {
+          path: "queries",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.missing,
+        },
+      ],
     });
   }
   const {

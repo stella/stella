@@ -1,7 +1,10 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import {
+  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import {
   AUDIT_CHANGES_STATUS,
@@ -680,7 +683,13 @@ const handleListAuditLogTool: McpToolHandler<
     return structuredErrorResult({
       code: "validation_error",
       message: read.reason,
-      issues: [{ path: "", message: read.reason }],
+      issues: [
+        {
+          path: "",
+          message: read.reason,
+          reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+        },
+      ],
     });
   }
   const filter = read.filter;

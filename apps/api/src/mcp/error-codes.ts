@@ -1,3 +1,8 @@
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  isAgentInputRefusalReason,
+} from "@stll/agent-input";
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import {
   LEGAL_HOLD_ACTIVE,
@@ -154,12 +159,15 @@ export const classifyHandlerRefusal = (
 /**
  * One structured validation issue in the error envelope. `path` is the dot-path
  * to the offending field (empty string for a whole-object / root issue);
- * `message` explains the refusal; `code` identifies a handler domain failure
+ * `message` explains the refusal; `reason` is the closed word an operator
+ * counts it by, shared with the agent-input readers so every tool names the
+ * same refusal the same way; `code` identifies a handler domain failure
  * without extending the transport envelope's closed classification set.
  */
 export type McpValidationIssue = {
   path: string;
   message: string;
+  reason: AgentInputRefusalReason;
   code?: string | undefined;
 };
 
@@ -235,10 +243,17 @@ export const projectMcpRefusal = ({
         ) {
           return [];
         }
+        // A handler's issue carries no reason of its own unless it was
+        // built from one. Handlers run after the boundary read the value,
+        // so a refusal there is the domain not admitting a readable value.
+        const reason = issue["reason"];
         return [
           {
             path: issue["path"],
             message: issue["message"],
+            reason: isAgentInputRefusalReason(reason)
+              ? reason
+              : AGENT_INPUT_REFUSAL_REASON.notAdmitted,
             ...(typeof issue["code"] === "string"
               ? { code: issue["code"] }
               : {}),
@@ -252,7 +267,15 @@ export const projectMcpRefusal = ({
     message,
     issues:
       code !== undefined && !isMcpErrorCode(code)
-        ? [{ path: "", code, message }, ...detailedIssues]
+        ? [
+            {
+              path: "",
+              code,
+              message,
+              reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+            },
+            ...detailedIssues,
+          ]
         : detailedIssues,
     ...(choices === undefined ? {} : { attachments: choices }),
     ...(resolvedHint === undefined ? {} : { hint: resolvedHint }),

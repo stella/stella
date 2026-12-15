@@ -13,6 +13,7 @@ import { panic, Result } from "better-result";
 import { and, arrayContains, desc, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -406,6 +407,7 @@ const loadSourceDocument = async ({
             path: versionId === undefined ? "document_id" : "version_id",
             message:
               "Reformat a document version that holds exactly one unencrypted .docx file",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
           },
         ],
       }),
@@ -525,6 +527,7 @@ const templateChoiceResult = (
         issues: selection.candidates.map(({ id, name }) => ({
           path: "template_id",
           message: `${id} is the "${name}" template`,
+          reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
         })),
       });
     default: {
@@ -761,7 +764,12 @@ const renderReformat = async ({
       message,
       hint: refusalHint(code, details),
       issues: [
-        { path: "", code, message },
+        {
+          path: "",
+          code,
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
         ...details.map(({ blockId, text, reason }) => ({
           path: "",
           code: reason,
@@ -769,6 +777,7 @@ const renderReformat = async ({
             [blockId, text === undefined ? undefined : `"${text}"`]
               .filter((part) => part !== undefined)
               .join(" ") || reason,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         })),
       ],
     });

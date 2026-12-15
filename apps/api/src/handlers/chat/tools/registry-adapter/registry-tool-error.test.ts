@@ -97,7 +97,7 @@ describe("registry tool error projection", () => {
       expect(projected.kind).toBe("invalid-input");
       expect(details.code).toBe("validation_error");
       expect(details.issues).toEqual([
-        { path: "", code, message: details.message },
+        { path: "", code, message: details.message, reason: "not_admitted" },
       ]);
       expect(JSON.parse(projected.message)).toEqual({ error: details });
     }
@@ -129,7 +129,13 @@ describe("registry tool error projection", () => {
       code: "validation_error",
       message: "The cursor is invalid.",
       hint: "Pass the cursor verbatim or omit it to restart pagination.",
-      issues: [{ path: "cursor", message: "Invalid cursor" }],
+      issues: [
+        {
+          path: "cursor",
+          message: "Invalid cursor",
+          reason: "malformed_cursor",
+        },
+      ],
       retryable: false,
       requestId: "request_123",
     } as const satisfies InternalToolError;
@@ -142,7 +148,13 @@ describe("registry tool error projection", () => {
         code: "validation_error",
         message: "The cursor is invalid.",
         hint: "Pass the cursor verbatim or omit it to restart pagination.",
-        issues: [{ path: "cursor", message: "Invalid cursor" }],
+        issues: [
+          {
+            path: "cursor",
+            message: "Invalid cursor",
+            reason: "malformed_cursor",
+          },
+        ],
         retryable: false,
         requestId: "request_123",
       },

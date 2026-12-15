@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import { deepEquals } from "bun";
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import {
+  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { displayNameSchema } from "@stll/api-contract/display-name";
 import {
   clauseLanguageTagSchema,
@@ -338,7 +341,11 @@ const unrecognizedClauseBody = () =>
     code: "validation_error",
     message: "Clause body has an unrecognized format",
     issues: [
-      { path: "body", message: "Clause body has an unrecognized format" },
+      {
+        path: "body",
+        message: "Clause body has an unrecognized format",
+        reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+      },
     ],
   });
 
@@ -365,7 +372,13 @@ const handleListClausesTool: TypedMcpToolHandler<
     return structuredErrorResult({
       code: "validation_error",
       message,
-      issues: [{ path: "version_id", message }],
+      issues: [
+        {
+          path: "version_id",
+          message,
+          reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+        },
+      ],
       hint: 'Pass ids with the one clause id and detail "full", or drop version_id to list.',
     });
   }
@@ -771,7 +784,11 @@ const handleSaveClauseTool: TypedMcpToolHandler<
         code: "validation_error",
         message: "title is required to create a clause",
         issues: [
-          { path: "title", message: "title is required to create a clause" },
+          {
+            path: "title",
+            message: "title is required to create a clause",
+            reason: AGENT_INPUT_REFUSAL_REASON.missing,
+          },
         ],
         hint: "Provide 'title' when clause_id is omitted (create mode).",
       });
@@ -781,7 +798,11 @@ const handleSaveClauseTool: TypedMcpToolHandler<
         code: "validation_error",
         message: "body is required to create a clause",
         issues: [
-          { path: "body", message: "body is required to create a clause" },
+          {
+            path: "body",
+            message: "body is required to create a clause",
+            reason: AGENT_INPUT_REFUSAL_REASON.missing,
+          },
         ],
         hint: "Provide 'body' when clause_id is omitted (create mode).",
       });
@@ -1317,7 +1338,11 @@ const savePlaybookRefusedResult = (issues: readonly PlaybookMergeIssue[]) =>
   structuredErrorResult({
     code: "validation_error",
     message: "No position in this call could be saved",
-    issues: issues.map(({ path, message }) => ({ path, message })),
+    issues: issues.map(({ path, message }) => ({
+      path,
+      message,
+      reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+    })),
     hint: [
       ...new Set(issues.map(({ code }) => PLAYBOOK_MERGE_ISSUE_HINTS[code])),
     ].join(" "),
@@ -1359,7 +1384,13 @@ const savePlaybookFailureResult = (error: unknown) => {
     return structuredErrorResult({
       code: "validation_error",
       message: error.message,
-      issues: [{ path: "scope.document_type_key", message: error.message }],
+      issues: [
+        {
+          path: "scope.document_type_key",
+          message: error.message,
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
+        },
+      ],
       hint:
         "Leave scope.document_type_key out and save again. Valid keys come " +
         "from the document-types.list capability.",
@@ -1453,6 +1484,20 @@ const playbookDerivationAdmitter = (context: AuthorizedMcpRequestContext) =>
     actionKind: "playbooks.derive-ask",
   });
 
+const missingPlaybookName = () =>
+  structuredErrorResult({
+    code: "validation_error",
+    message: "name is required to create a playbook",
+    issues: [
+      {
+        path: "name",
+        message: "name is required to create a playbook",
+        reason: AGENT_INPUT_REFUSAL_REASON.missing,
+      },
+    ],
+    hint: "Provide 'name' when playbook_id is omitted (create mode).",
+  });
+
 const handleSavePlaybookTool: TypedMcpToolHandler<
   v.InferInput<typeof SAVE_PLAYBOOK_PROJECTION>
 > = async ({ args, context }) => {
@@ -1472,14 +1517,7 @@ const handleSavePlaybookTool: TypedMcpToolHandler<
     // The schema guarantees a name on create; bind it in the narrowed scope.
     const { name } = input;
     if (name === undefined) {
-      return structuredErrorResult({
-        code: "validation_error",
-        message: "name is required to create a playbook",
-        issues: [
-          { path: "name", message: "name is required to create a playbook" },
-        ],
-        hint: "Provide 'name' when playbook_id is omitted (create mode).",
-      });
+      return missingPlaybookName();
     }
     const readableSources = await readSavePlaybookSources({
       context,

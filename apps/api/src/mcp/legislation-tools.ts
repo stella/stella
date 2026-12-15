@@ -1,7 +1,11 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import {
+  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import {
   boundedApiDateSchema,
@@ -906,16 +910,24 @@ const statuteMetadataFields = (
       }),
 });
 
+type ReadStatuteArgumentErrorOptions = {
+  path: string;
+  message: string;
+  hint: string;
+  reason: AgentInputRefusalReason;
+};
+
 /** A typed refusal of one input, naming the field to change. */
-const readStatuteArgumentError = (
-  path: string,
-  message: string,
-  hint: string,
-) =>
+const readStatuteArgumentError = ({
+  path,
+  message,
+  hint,
+  reason,
+}: ReadStatuteArgumentErrorOptions) =>
   structuredErrorResult({
     code: "validation_error",
     message,
-    issues: [{ path, message }],
+    issues: [{ path, message, reason }],
     hint,
   });
 
@@ -950,11 +962,13 @@ const readStatuteQuery = ({
   const after =
     cursor === undefined ? 0 : decodeStatuteQueryCursor({ ...scope, cursor });
   if (after === null) {
-    return readStatuteArgumentError(
-      "cursor",
-      "With query, cursor continues that query's matches; this one belongs to another query, consolidation or text window.",
-      "Send the nextCursor of this query unchanged with the same eli, as_of and query, or drop cursor to start over.",
-    );
+    return readStatuteArgumentError({
+      path: "cursor",
+      message:
+        "With query, cursor continues that query's matches; this one belongs to another query, consolidation or text window.",
+      hint: "Send the nextCursor of this query unchanged with the same eli, as_of and query, or drop cursor to start over.",
+      reason: AGENT_INPUT_REFUSAL_REASON.foreignCursor,
+    });
   }
   const found = searchStatuteProvisions({
     after,
@@ -996,11 +1010,12 @@ const handleReadStatuteTool: TypedMcpToolHandler<
   }
   const { as_of: asOf, cursor, eli, language, query } = parsed.output;
   if (query !== undefined && corpusTokens(query).length === 0) {
-    return readStatuteArgumentError(
-      "query",
-      "query holds no word to match.",
-      "Send the words a matching provision must contain.",
-    );
+    return readStatuteArgumentError({
+      path: "query",
+      message: "query holds no word to match.",
+      hint: "Send the words a matching provision must contain.",
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
 
   const resolved = await (
@@ -1431,6 +1446,7 @@ const parseProvisionEntries = (
               {
                 message: "Pass consolidation_id or as_of, not both",
                 path: "items[].consolidation_id",
+                reason: AGENT_INPUT_REFUSAL_REASON.conflict,
               },
             ],
             message: "Pass consolidation_id or as_of, not both",
@@ -1450,7 +1466,13 @@ const parseProvisionEntries = (
         type: "invalid",
         result: {
           index,
-          issues: [{ message, path: `items[].${conflict.old}` }],
+          issues: [
+            {
+              message,
+              path: `items[].${conflict.old}`,
+              reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+            },
+          ],
           message,
           status: PROVISION_STATUS.invalid,
           basis: requestBasis(index),
@@ -1616,7 +1638,13 @@ const handleReadStatuteProvisionsTool: TypedMcpToolHandler<
               "Invalid text_cursor. Retry this entry without text_cursor to read its current wording.";
             return {
               index,
-              issues: [{ message, path: "items[].text_cursor" }],
+              issues: [
+                {
+                  message,
+                  path: "items[].text_cursor",
+                  reason: AGENT_INPUT_REFUSAL_REASON.foreignCursor,
+                },
+              ],
               message,
               status: PROVISION_STATUS.invalid,
               basis: requestBasis(index),

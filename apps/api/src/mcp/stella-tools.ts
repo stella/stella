@@ -2,7 +2,11 @@ import { panic, Result } from "better-result";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
+import type { AgentInputRefusalReason } from "@stll/agent-input";
+import {
+  AGENT_INPUT_NORMALIZATION_KIND,
+  AGENT_INPUT_REFUSAL_REASON,
+} from "@stll/agent-input";
 import {
   CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
   RESOURCE_TYPE,
@@ -164,7 +168,10 @@ import {
   textPageSpan,
   textPageStarts,
 } from "@/api/mcp/case-law-decision-read";
-import type { DecisionQuerySection } from "@/api/mcp/case-law-decision-read";
+import type {
+  DecisionQueryCursorRead,
+  DecisionQuerySection,
+} from "@/api/mcp/case-law-decision-read";
 import { caseLawAgentSearchTotal } from "@/api/mcp/case-law-search-guidance";
 import {
   ADMITTED_CASE_LAW_COUNTRIES,
@@ -2737,40 +2744,45 @@ const decisionBodyLookup = <T extends string>(
     bodies.get(id) ?? panic("Missing a projected decision body");
 };
 
+type DecisionReadArgumentErrorOptions = {
+  path: string;
+  message: string;
+  hint: string;
+  reason: AgentInputRefusalReason;
+};
+
 /** A typed refusal of one input combination, naming the field to change. */
-const decisionReadArgumentError = (
-  path: string,
-  message: string,
-  hint: string,
-) =>
+const decisionReadArgumentError = ({
+  path,
+  message,
+  hint,
+  reason,
+}: DecisionReadArgumentErrorOptions) =>
   structuredErrorResult({
     code: "validation_error",
     message,
-    issues: [{ path, message }],
+    issues: [{ path, message, reason }],
     hint,
   });
 
 type DecisionReadArgs = v.InferOutput<typeof readCaseLawDecisionArgsSchema>;
 
-/** A `matches_cursor` read back, or null when absent or issued for something else. */
-const decodedResumeAfter = ({
-  decision_ids: decisionIds,
-  query,
-  matches_cursor: resumeAfter,
-  section,
-}: Pick<
-  DecisionReadArgs,
-  "decision_ids" | "query" | "matches_cursor" | "section"
->) =>
-  query === undefined || resumeAfter === undefined
+/**
+ * A `matches_cursor` read back, or null when the call carries none. The
+ * cursor was bound to the id the decision was read as, which is another
+ * language's version when `preferred_language` chose one, so it is read
+ * against every id this call names the decision by.
+ */
+const readMatchesCursor = ({
+  args: { query, matches_cursor: cursor, section },
+  decisionIds,
+}: {
+  args: DecisionReadArgs;
+  decisionIds: readonly string[];
+}): DecisionQueryCursorRead | null =>
+  query === undefined || cursor === undefined
     ? null
-    : decodeDecisionQueryCursor({
-        cursor: resumeAfter,
-        decisionId:
-          decisionIds.at(0) ?? panic("A decision read names at least one id"),
-        query,
-        section,
-      });
+    : decodeDecisionQueryCursor({ cursor, decisionIds, query, section });
 
 /** The input combinations the schema admits and the read refuses, if any. */
 const decisionReadArgumentRefusal = ({
@@ -2784,84 +2796,112 @@ const decisionReadArgumentRefusal = ({
   text_version: seenTextVersion,
 }: DecisionReadArgs) => {
   if (full === true && maxChars !== undefined) {
-    return decisionReadArgumentError(
-      "max_chars",
-      "full reads the whole text, so it takes no max_chars.",
-      "Drop max_chars to read the whole decision, or drop full to read a window.",
-    );
+    return decisionReadArgumentError({
+      path: "max_chars",
+      message: "full reads the whole text, so it takes no max_chars.",
+      hint: "Drop max_chars to read the whole decision, or drop full to read a window.",
+      reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+    });
   }
   // A version names one decision's text, and a batch holds several.
   if (seenTextVersion !== undefined && decisionIds.length > 1) {
-    return decisionReadArgumentError(
-      "text_version",
-      `A text version names one decision's text; the call carries ${String(decisionIds.length)} decision ids.`,
-      "Pass text_version with the one decision id it came from.",
-    );
+    return decisionReadArgumentError({
+      path: "text_version",
+      message: `A text version names one decision's text; the call carries ${String(decisionIds.length)} decision ids.`,
+      hint: "Pass text_version with the one decision id it came from.",
+      reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+    });
   }
   if (query === undefined) {
     if (resumeAfter !== undefined || section !== undefined) {
-      return decisionReadArgumentError(
-        resumeAfter === undefined ? "section" : "matches_cursor",
-        "matches_cursor and section apply to a query.",
-        "Pass query, or drop matches_cursor and section to read pages.",
-      );
+      return decisionReadArgumentError({
+        path: resumeAfter === undefined ? "section" : "matches_cursor",
+        message: "matches_cursor and section apply to a query.",
+        hint: "Pass the query they came with, or drop matches_cursor and section to read pages.",
+        reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+      });
     }
     return null;
   }
-  if (resumeAfter !== undefined) {
-    if (decisionIds.length > 1) {
-      return decisionReadArgumentError(
-        "matches_cursor",
-        `matches_cursor continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
-        "Pass matches_cursor with the one decision id it came from.",
-      );
-    }
-    if (
-      decodedResumeAfter({
-        decision_ids: decisionIds,
-        query,
-        matches_cursor: resumeAfter,
-        section,
-      }) === null
-    ) {
-      return decisionReadArgumentError(
-        "matches_cursor",
-        "This matches_cursor is unreadable or belongs to another query.",
-        "Pass matches.nextMatchesCursor of this query unchanged, with the same section, or drop it to start over.",
-      );
-    }
+  if (resumeAfter !== undefined && decisionIds.length > 1) {
+    return decisionReadArgumentError({
+      path: "matches_cursor",
+      message: `matches_cursor continues one decision; the call carries ${String(decisionIds.length)} decision ids.`,
+      hint: "Pass matches_cursor with the one decision id it came from.",
+      reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+    });
   }
   if (page !== undefined || full === true) {
-    return decisionReadArgumentError(
-      "query",
-      "query returns matching paragraphs instead of a text window, so it takes no page or full.",
-      "Drop query to read pages, or drop page and full to find paragraphs.",
-    );
+    return decisionReadArgumentError({
+      path: "query",
+      message:
+        "query returns matching paragraphs instead of a text window, so it takes no page or full.",
+      hint: "Drop query to read pages, or drop page and full to find paragraphs.",
+      reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+    });
   }
   if (corpusTokens(query).length === 0) {
-    return decisionReadArgumentError(
-      "query",
-      "query holds no word to match.",
-      "Pass the words a matching paragraph must contain.",
-    );
+    return decisionReadArgumentError({
+      path: "query",
+      message: "query holds no word to match.",
+      hint: "Pass the words a matching paragraph must contain.",
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   }
   return null;
 };
 
+const sectionPhrase = (section: DecisionQuerySection | undefined): string =>
+  section === undefined ? "without section" : `with section ${section}`;
+
+/** The answer to a cursor that does not continue this call, with its fix. */
+const matchesCursorRefusal = (read: DecisionQueryCursorRead | null) => {
+  if (read === null) {
+    return null;
+  }
+  switch (read.type) {
+    case "continues":
+      return null;
+    case "malformed":
+      return decisionReadArgumentError({
+        path: "matches_cursor",
+        message:
+          "This matches_cursor does not decode: it was cut short, or this tool did not issue it.",
+        hint: "Pass matches.nextMatchesCursor exactly as the previous answer returned it, or drop matches_cursor to read this query's matches from the first.",
+        reason: AGENT_INPUT_REFUSAL_REASON.malformedCursor,
+      });
+    case "foreign":
+      return decisionReadArgumentError({
+        path: "matches_cursor",
+        message:
+          "This matches_cursor continues another decision or another query.",
+        hint: "Pass it with the decision id and query it came with, or drop matches_cursor to read this query's matches from the first.",
+        reason: AGENT_INPUT_REFUSAL_REASON.foreignCursor,
+      });
+    case "section_conflict":
+      return decisionReadArgumentError({
+        path: "section",
+        message: `This matches_cursor continues the query ${sectionPhrase(read.issuedFor)}.`,
+        hint: `Call again ${sectionPhrase(read.issuedFor)}, or drop matches_cursor to start this query over.`,
+        reason: AGENT_INPUT_REFUSAL_REASON.conflict,
+      });
+    default:
+      read satisfies never;
+      return panic("Unhandled matches_cursor read");
+  }
+};
+
 /** Where each entry's text starts: a query replaces the page. */
 const decisionTextPositionOf = (
-  args: DecisionReadArgs,
+  { page, query, section }: DecisionReadArgs,
+  cursor: DecisionQueryCursorRead | null,
 ): DecisionTextPosition => {
-  const { page, query, section } = args;
   if (query === undefined) {
     return { type: "page", page: page ?? LIMITS.caseLawDecisionFirstPage };
   }
-  return {
-    type: "query",
-    query,
-    section,
-    after: decodedResumeAfter(args)?.after ?? 0,
-  };
+  return cursor?.type === "continues"
+    ? { type: "query", query, section: cursor.section, after: cursor.after }
+    : { type: "query", query, section, after: 0 };
 };
 
 /** Each requested decision's version in the preferred language, where one exists. */
@@ -2929,12 +2969,20 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     context,
   );
   const decisionIds = requestedIds.map((id) => preferredVersions.get(id) ?? id);
-  const position = decisionTextPositionOf(parsed.output);
+  const cursor = readMatchesCursor({
+    args: parsed.output,
+    decisionIds: [...new Set([...requestedIds, ...decisionIds])],
+  });
+  const cursorRefusal = matchesCursorRefusal(cursor);
+  if (cursorRefusal !== null) {
+    return cursorRefusal;
+  }
+  const position = decisionTextPositionOf(parsed.output, cursor);
   const includedFields = decisionIncludedFields({ include, position });
   // A cursor carries the version it was issued against, so a text that
   // changed between its pages is marked without the caller passing it.
   const seenVersion =
-    decodedResumeAfter(parsed.output)?.textVersion ?? seenTextVersion;
+    cursor?.type === "continues" ? cursor.textVersion : seenTextVersion;
 
   // The same gate the public route applies, in the same shape: a
   // restricted decision does not exist for any caller, and the read that
@@ -3135,6 +3183,7 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
         {
           path: "passage_query",
           message: "Pass at least one word, or omit passage_query.",
+          reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
         },
       ],
       hint: "Call read_case_law_citations again with words in passage_query, or without it.",
@@ -3181,6 +3230,7 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
         {
           path: "doctrine",
           message: "Doctrine is unavailable on this case-law surface.",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         },
       ],
       hint: "Call read_case_law_citations again without doctrine; the response's doctrineAvailability will report whether doctrine can be read.",

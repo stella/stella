@@ -8,6 +8,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { TRACKED_CHANGE_DISPOSITIONS } from "@stll/api-contract/document-review";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -486,6 +487,7 @@ const resolveFilePropertyId = async ({
       issues: candidates.map(({ name, propertyId }) => ({
         path: "source.file_property_id",
         message: `${propertyId} is the "${name}" file property`,
+        reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
       })),
     }),
   };
@@ -729,6 +731,7 @@ const runComparison = async (
           {
             path: "output_mode",
             message: "This source accepts preview or download.",
+            reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
           },
         ],
       });

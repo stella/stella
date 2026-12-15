@@ -2,6 +2,8 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { isAgentInputRefusalReason } from "@stll/agent-input";
+
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import {
   type McpInternalErrorClass,
@@ -18,6 +20,7 @@ import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import { reportEmitFailure } from "@/api/lib/observability/failure-shadow";
 import { logger } from "@/api/lib/observability/logger";
 import { runWithPublicReadSlotWaitSink } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { isRecord } from "@/api/lib/type-guards";
 import type { McpMode } from "@/api/mcp/constants";
 import type { McpRequestContext } from "@/api/mcp/context";
 import { isMcpErrorCode } from "@/api/mcp/error-codes";
@@ -126,11 +129,68 @@ const captureMcpToolCalled = ({
   }
 };
 
+/** Every property name a tool's input schema declares, at any depth. */
+const declaredPropertyNames = (
+  schema: unknown,
+  names = new Set<string>(),
+): Set<string> => {
+  if (!isRecord(schema)) {
+    return names;
+  }
+  const properties = schema["properties"];
+  if (isRecord(properties)) {
+    for (const [name, property] of Object.entries(properties)) {
+      names.add(name);
+      declaredPropertyNames(property, names);
+    }
+  }
+  declaredPropertyNames(schema["items"], names);
+  for (const keyword of ["anyOf", "oneOf", "allOf"] as const) {
+    const branches = schema[keyword];
+    if (Array.isArray(branches)) {
+      for (const branch of branches) {
+        declaredPropertyNames(branch, names);
+      }
+    }
+  }
+  return names;
+};
+
+const ROOT_FIELD = "(root)";
+const UNDECLARED_FIELD = "(undeclared)";
+const UNCLASSIFIED_REASON = "unclassified";
+
 /**
- * What a refused call refused: the envelope's code and the declared arguments
- * its issues name. Only argument names the tool declares are logged, never an
- * issue's message, a nested key or an undeclared key a caller sent, so the
- * line carries no input value.
+ * The field a refused issue names, as a token the server owns: a declared
+ * argument, a property the tool declares deeper (a flat `eli` sent beside the
+ * `items[]` that holds it), the root, or `(undeclared)`. A key the caller made
+ * up is caller text, so it is never logged as itself.
+ */
+const refusedFieldToken = ({
+  path,
+  topLevel,
+  nested,
+}: {
+  path: string;
+  topLevel: readonly string[];
+  nested: ReadonlySet<string>;
+}): string => {
+  if (path.length === 0) {
+    return ROOT_FIELD;
+  }
+  const root = (path.split(".").at(0) ?? "").replace(/\[\]$/u, "");
+  return topLevel.includes(root) || nested.has(root) ? root : UNDECLARED_FIELD;
+};
+
+/**
+ * What a refused call refused: the envelope's code, the declared arguments
+ * its issues name, and on a validation_error per refused field the closed
+ * reason. Only server-owned
+ * tokens are logged (argument names the tool declares, the closed reasons),
+ * never an issue's message, an undeclared key a caller sent or a reason the
+ * set does not hold, so the line carries no input value. This is the one
+ * place every tool's refusals are described, so every tool reports the same
+ * way.
  */
 const describeRefusal = ({
   result,
@@ -147,20 +207,27 @@ const describeRefusal = ({
     // reads as a logging gap, not as a tool answering in plain text.
     return result.isError === true ? { "error.code": "unknown" } : undefined;
   }
-  const declared = Object.keys(
-    getStaticMcpToolDefinition(toolName, mode)?.inputSchema.properties ?? {},
-  );
+  const inputSchema = getStaticMcpToolDefinition(toolName, mode)?.inputSchema;
+  const topLevel = Object.keys(inputSchema?.properties ?? {});
+  const nested = declaredPropertyNames(inputSchema);
+  const refused = envelope.issues.map(({ path, reason }) => ({
+    field: refusedFieldToken({ path, topLevel, nested }),
+    reason: isAgentInputRefusalReason(reason) ? reason : UNCLASSIFIED_REASON,
+  }));
   const fields = [
     ...new Set(
-      envelope.issuePaths.flatMap((path) => {
-        const root = path.split(".").at(0) ?? "";
-        return declared.includes(root) ? [root] : [];
-      }),
+      refused.flatMap(({ field }) => (topLevel.includes(field) ? [field] : [])),
     ),
+  ];
+  const reasons = [
+    ...new Set(refused.map(({ field, reason }) => `${field}:${reason}`)),
   ];
   return {
     "error.code": isMcpErrorCode(envelope.code) ? envelope.code : "unknown",
     ...(fields.length === 0 ? {} : { refused_fields: fields.join(",") }),
+    ...(reasons.length === 0 || envelope.code !== "validation_error"
+      ? {}
+      : { refused_reasons: reasons.join(",") }),
   };
 };
 

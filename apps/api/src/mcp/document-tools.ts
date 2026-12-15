@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { AGENT_INPUT_REFUSAL_REASON } from "@stll/agent-input";
 import { DOCUMENT_VERSION_UPLOAD_TRANSPORT } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
@@ -2459,6 +2460,7 @@ const handleSetFieldValueTool: TypedMcpToolHandler<
         {
           path: "content.type",
           message: "Arbitrary file-property cells are not writable",
+          reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
         },
       ],
       hint: "To replace the document's primary file, call open_document_version_upload or upload_document_version. These tools do not target an arbitrary property_id.",

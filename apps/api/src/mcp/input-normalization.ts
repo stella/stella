@@ -1,8 +1,12 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic } from "better-result";
 
-import type { AgentInputPlaceholderPolicy } from "@stll/agent-input";
+import type {
+  AgentInputNormalizationIssue,
+  AgentInputPlaceholderPolicy,
+} from "@stll/agent-input";
 import {
+  AGENT_INPUT_REFUSAL_REASON,
   normalizeAgentInput,
   withNullOptionalsOmitted,
 } from "@stll/agent-input";
@@ -26,18 +30,16 @@ export type BoundaryNormalizationFailure = Extract<
 >;
 
 const toBoundaryNormalizationFailure = (
-  issues: readonly {
-    path: string;
-    received: string;
-    expected: string;
-    hint: string;
-  }[],
+  issues: readonly AgentInputNormalizationIssue[],
 ): BoundaryNormalizationFailure => ({
   ok: false,
-  issues: issues.map(({ path, received, expected }): McpValidationIssue => ({
-    path,
-    message: `${received} is not ${expected}.`,
-  })),
+  issues: issues.map(
+    ({ path, reason, received, expected }): McpValidationIssue => ({
+      path,
+      message: `${received} is not ${expected}.`,
+      reason,
+    }),
+  ),
   hint: issues
     .map(({ path, hint }) => (path.length === 0 ? hint : `${path}: ${hint}`))
     .join(" "),
@@ -94,7 +96,11 @@ export const findRemovedInputIssues = ({
       if (allowedRemovedPaths.includes(fieldPath)) {
         continue;
       }
-      issues.push({ path: fieldPath, message: `Unknown parameter: ${key}` });
+      issues.push({
+        path: fieldPath,
+        message: `Unknown parameter: ${key}`,
+        reason: AGENT_INPUT_REFUSAL_REASON.unknownParameter,
+      });
       continue;
     }
     issues.push(

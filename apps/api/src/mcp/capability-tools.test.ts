@@ -1276,7 +1276,11 @@ describe("capability handler refusal metadata", () => {
         "handler_specific_code",
       ]) {
         const message = "Correct the request";
-        const issue = { path: "input.name", message: "Choose a valid name" };
+        const issue = {
+          path: "input.name",
+          message: "Choose a valid name",
+          reason: "unrecognized",
+        } as const;
         const projected = projectMcpRefusal({
           status,
           code,
@@ -1293,7 +1297,12 @@ describe("capability handler refusal metadata", () => {
           code !== undefined &&
           !MCP_ERROR_CODES.some((candidate) => candidate === code)
         ) {
-          expect(projected.issues).toContainEqual({ path: "", code, message });
+          expect(projected.issues).toContainEqual({
+            path: "",
+            code,
+            message,
+            reason: "not_admitted",
+          });
         }
       }
     }
@@ -1355,6 +1364,7 @@ describe("capability handler refusal metadata", () => {
         path: "",
         code: FILE_PROPERTY_TYPE_IMMUTABLE_CODE,
         message: error.message,
+        reason: "not_admitted",
       },
     ]);
     expect(writes).toBe(0);
@@ -2465,14 +2475,16 @@ describe("capability executor names the container matterId", () => {
 
   const invokeIssues = async (
     args: Record<string, unknown>,
-  ): Promise<{ path: string; message: string }[]> => {
+  ): Promise<{ path: string; message: string; reason: string }[]> => {
     const result = await handleCapabilityCall({
       args,
       context: createContext(),
     });
     const error = errorEnvelope(result);
     expect(error.code).toBe("validation_error");
-    return asTestRaw<{ path: string; message: string }[]>(error.issues ?? []);
+    return asTestRaw<{ path: string; message: string; reason: string }[]>(
+      error.issues ?? [],
+    );
   };
 
   test("the internal spelling alone is refused, not silently accepted", async () => {
@@ -2484,6 +2496,7 @@ describe("capability executor names the container matterId", () => {
       {
         path: "params.matterId",
         message: "workspaceId is the internal name for matterId; send matterId",
+        reason: "unknown_parameter",
       },
     ]);
     // Refused before anything ran: no handler, no workspace resolution.

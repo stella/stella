@@ -2,6 +2,7 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import type { AgentInputRefusalReason } from "@stll/agent-input";
 import {
   AGENT_INPUT_REFUSAL_REASON,
   askForFix,
@@ -478,11 +479,92 @@ export const structuredErrorResult = ({
   };
 };
 
+/** Valibot validations whose failure is a value past a length bound. */
+const TOO_LONG_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "max_bytes",
+  "max_entries",
+  "max_graphemes",
+  "max_length",
+  "max_size",
+  "max_words",
+]);
+
+/** Valibot validations whose failure is a value outside the allowed range. */
+const OUT_OF_RANGE_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "finite",
+  "gt_value",
+  "integer",
+  "lt_value",
+  "max_value",
+  "min_bytes",
+  "min_entries",
+  "min_graphemes",
+  "min_length",
+  "min_size",
+  "min_value",
+  "min_words",
+  "multiple_of",
+  "not_value",
+  "safe_integer",
+  "value",
+]);
+
+/** Valibot schemas that refuse a value of another JSON type. */
+const TYPE_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "array",
+  "boolean",
+  "loose_object",
+  "loose_tuple",
+  "null",
+  "number",
+  "object",
+  "record",
+  "strict_object",
+  "strict_tuple",
+  "string",
+  "tuple",
+]);
+
+const OBJECT_ISSUE_TYPES: ReadonlySet<string> = new Set([
+  "loose_object",
+  "object",
+  "strict_object",
+]);
+
 /**
- * Map Valibot issues to the envelope's `{ path, message }` shape. `path` is the
- * issue's dot-path (`v.getDotPath`), falling back to "" for a root/whole-object
- * issue with no path (e.g. a `strictObject` unknown-key or cross-field
- * `partialCheck` forwarded to the root).
+ * The closed reason for one Valibot issue, from its kind and type alone, so
+ * no part of the value decides it. A format the value fails (a regex, a uuid,
+ * a picklist, a custom check) is `unrecognized`: that is what those schemas
+ * refuse.
+ */
+const valibotIssueReason = (
+  issue: v.BaseIssue<unknown>,
+): AgentInputRefusalReason => {
+  if (issue.kind === "schema" && issue.received === "undefined") {
+    return AGENT_INPUT_REFUSAL_REASON.missing;
+  }
+  if (OBJECT_ISSUE_TYPES.has(issue.type) && issue.expected === "never") {
+    return AGENT_INPUT_REFUSAL_REASON.unknownParameter;
+  }
+  if (issue.type === "partial_check") {
+    return AGENT_INPUT_REFUSAL_REASON.conflict;
+  }
+  if (TOO_LONG_ISSUE_TYPES.has(issue.type)) {
+    return AGENT_INPUT_REFUSAL_REASON.tooLong;
+  }
+  if (OUT_OF_RANGE_ISSUE_TYPES.has(issue.type)) {
+    return AGENT_INPUT_REFUSAL_REASON.outOfRange;
+  }
+  return TYPE_ISSUE_TYPES.has(issue.type)
+    ? AGENT_INPUT_REFUSAL_REASON.wrongType
+    : AGENT_INPUT_REFUSAL_REASON.unrecognized;
+};
+
+/**
+ * Map Valibot issues to the envelope's `{ path, message, reason }` shape.
+ * `path` is the issue's dot-path (`v.getDotPath`), falling back to "" for a
+ * root/whole-object issue with no path (e.g. a `strictObject` unknown-key or
+ * cross-field `partialCheck` forwarded to the root).
  */
 export const mapValibotIssues = (
   issues: readonly v.BaseIssue<unknown>[],
@@ -495,6 +577,7 @@ export const mapValibotIssues = (
     return {
       path: [aliasedRoot, ...rest].filter(Boolean).join("."),
       message: issue.message,
+      reason: valibotIssueReason(issue),
     };
   });
 
@@ -871,7 +954,7 @@ export const invalidCursorResult = ({
   return structuredErrorResult({
     code: "validation_error",
     message: "Invalid cursor",
-    issues: [{ path: "cursor", message: askSentence(ask) }],
+    issues: [{ path: "cursor", message: askSentence(ask), reason: ask.reason }],
     hint: ask.hint,
   });
 };

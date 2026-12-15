@@ -2268,6 +2268,7 @@ describe("OpenAI-compatible MCP tools", () => {
           issues: [
             {
               path: "",
+              reason: "not_admitted",
               code: "registry_configuration_required",
               message:
                 "Configure credentials for the 'companies-house' registry before using it",
@@ -2914,6 +2915,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "id",
+        reason: "unrecognized",
         message: "Expected an id returned by search",
       },
     ]);
@@ -5772,6 +5774,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "cursor",
+        reason: "foreign_cursor",
         message: "This cursor continues 2 queries; the call carries 3.",
       },
     ]);
@@ -6223,6 +6226,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "doctrine",
+        reason: "not_admitted",
         message: "Doctrine is unavailable on this case-law surface.",
       },
     ]);
@@ -6337,6 +6341,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(validationEnvelope(result)["issues"]).toEqual([
       {
         path: "passage_query",
+        reason: "unrecognized",
         message: "Pass at least one word, or omit passage_query.",
       },
     ]);
@@ -6364,6 +6369,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "cursor",
+        reason: "malformed_cursor",
         message:
           '"bm90LWEtY3Vyc29y" is not a cursor read_case_law_citations issued.',
       },
@@ -7701,6 +7707,39 @@ describe("OpenAI-compatible MCP tools", () => {
     );
   });
 
+  test("read_statute_provisions reads one entry sent at the top level as a batch of that entry", async () => {
+    resolveStatuteExpressionMock.mockResolvedValue({
+      type: "expression",
+      id: STATUTE_ID,
+    });
+    readLegislationProvisionVersionsMock.mockResolvedValue([
+      createProvisionVersionRow(),
+    ]);
+    readVersionBlocksMock.mockResolvedValue(createStatuteBlocks());
+
+    const result = await handleMcpToolCall({
+      args: { anchor: PROVISION_ANCHOR, eli: STATUTE_ELI },
+      context: createContext(),
+      toolName: uncheckedMcpToolName(
+        "read_statute_provisions",
+        "sends one entry's fields beside items[] instead of inside it",
+      ),
+    });
+
+    expect(result.isError).not.toBe(true);
+    expect(parseToolPayload(result)).toMatchObject({
+      items: [{ anchor: PROVISION_ANCHOR, eli: STATUTE_ELI, status: "found" }],
+    });
+    expect(
+      result.content.some(
+        (item) =>
+          item.type === "text" &&
+          item.text.startsWith("Input read:") &&
+          item.text.includes("one items[] entry"),
+      ),
+    ).toBe(true);
+  });
+
   test("read_statute_provisions narrows to a sub-anchor in each publisher's grammar", async () => {
     const slovakEli = "https://www.slov-lex.sk/pravne-predpisy/SK/ZZ/2015/160";
     const slovakId = "00000000-0000-4000-8000-000000021003";
@@ -8289,13 +8328,17 @@ describe("OpenAI-compatible MCP tools", () => {
           index: 1,
           status: "invalid",
           message,
-          issues: [{ path: "items[].text_cursor", message }],
+          issues: [
+            { path: "items[].text_cursor", message, reason: "foreign_cursor" },
+          ],
         },
         {
           index: 2,
           status: "invalid",
           message,
-          issues: [{ path: "items[].text_cursor", message }],
+          issues: [
+            { path: "items[].text_cursor", message, reason: "foreign_cursor" },
+          ],
         },
       ],
     });
@@ -8778,6 +8821,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "date_from",
+        reason: "unrecognized",
         message: '"2024-02-30" is not a calendar date.',
       },
     ]);
@@ -8831,6 +8875,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "source_id",
+        reason: "unrecognized",
         message: '"not-a-uuid" is not an id.',
       },
     ]);
@@ -10273,6 +10318,7 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(validationEnvelope(result)["issues"]).toEqual([
         {
           path: "country",
+          reason: "unrecognized",
           message: `"XAA" is not a country code, one of ${CASE_LAW_JURISDICTIONS.join(", ")}.`,
         },
       ]);
@@ -10324,6 +10370,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "country",
+        reason: "unrecognized",
         message: `"XAA" is not a country code, one of ${PUBLIC_CASE_LAW_COUNTRIES.join(", ")}.`,
       },
     ]);
@@ -13980,7 +14027,11 @@ describe("OpenAI-compatible MCP tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "matter_id", message: expect.any(String) },
+      {
+        path: "matter_id",
+        message: expect.any(String),
+        reason: "unrecognized",
+      },
     ]);
   });
 
@@ -14950,6 +15001,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "content.type",
+        reason: "not_admitted",
         message: "Arbitrary file-property cells are not writable",
       },
     ]);
@@ -15036,6 +15088,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(error["issues"]).toEqual([
       {
         path: "cursor",
+        reason: "conflict",
         message: 'cursor continues a listing; detail "full" reads one record',
       },
     ]);
@@ -15400,7 +15453,11 @@ describe("OpenAI-compatible MCP tools", () => {
     const error = validationEnvelope(result);
     expect(error["code"]).toBe("validation_error");
     expect(error["issues"]).toEqual([
-      { path: "registry", message: expect.any(String) },
+      {
+        path: "registry",
+        message: expect.any(String),
+        reason: "unknown_parameter",
+      },
     ]);
   });
 
@@ -16385,6 +16442,7 @@ describe("undeclared-argument backstop", () => {
     expect(error["issues"]).toEqual([
       {
         path: "matterId",
+        reason: "unknown_parameter",
         message: "Unknown parameter: matterId (did you mean matter_id?)",
       },
     ]);
