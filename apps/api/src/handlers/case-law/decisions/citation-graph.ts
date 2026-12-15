@@ -359,7 +359,10 @@ type ScannedRow = {
   evidenceQuote: string | null;
   printedBy: SafeId<"caseLawDecision">;
   visible: boolean;
-  /** Whether the reader may follow the far end; false while it is queued. */
+  /**
+   * Whether the reader may follow the far end; false while it is queued, and
+   * while its country is not public.
+   */
   linked: boolean;
   /** Not a duplicate of another language version's row. */
   canonical: boolean;
@@ -452,9 +455,22 @@ const DIRECTION_SPECS = {
 } as const satisfies Record<CitationDirection, DirectionSpec>;
 
 /**
+ * Whether a far end's country is on the subject's own list: the far end is
+ * handed to the reader only then. Null (no far end) reads as false.
+ */
+const inReadableCountry = (
+  country: SQLWrapper,
+  countries: readonly string[],
+): SQL<boolean> => sql<boolean>`(${inArray(country, [...countries])}) IS TRUE`;
+
+/**
  * A row the reader may see: its far end is a held decision from a source that
  * allows redistribution, published rather than listing-only, in a public
  * country; or (outgoing only) there is no far end to protect.
+ *
+ * An outgoing row whose far end is in a country not public yet is seen too,
+ * as its text alone: the subject prints it, and it read the same before the
+ * far end was held. `linked` keeps that far end from the reader.
  *
  * The one gate for every related-decision read in this module: the list, the
  * summary and the leading rows all filter through it, so a new disposition
@@ -479,14 +495,13 @@ const visibleFor = ({
   /** The far-end id as the enclosing query can see it. */
   related: SQLWrapper;
 }): SQL<boolean> => {
-  const resolvedAndOpen = sql`(
+  const fromOpenSource = sql`(
     ${relatedSource.id} IS NOT NULL
     AND ${redistributableCaseLawSourceFor(relatedSource.descriptor)}
-    AND ${inArray(country, [...countries])}
   )`;
   return keepsUnresolved
-    ? sql<boolean>`(${related} IS NULL OR ${resolvedAndOpen})`
-    : sql<boolean>`${resolvedAndOpen}`;
+    ? sql<boolean>`(${related} IS NULL OR ${fromOpenSource})`
+    : sql<boolean>`(${fromOpenSource} AND ${inReadableCountry(country, countries)})`;
 };
 
 /**
@@ -680,7 +695,7 @@ export const decisionCitationPageQuery = ({
       printedBy: candidates.printedBy,
       ordinal: candidates.ordinal,
       canonical: candidates.canonical,
-      linked: sql<boolean>`${candidates.relatedId} IS NOT NULL`,
+      linked: sql<boolean>`(${candidates.relatedId} IS NOT NULL AND ${inReadableCountry(relatedDecision.country, countries)})`,
       visible: visibleFor({
         countries,
         keepsUnresolved: spec.keepsUnresolved,

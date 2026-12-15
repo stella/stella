@@ -496,11 +496,18 @@ test("outgoing keeps unresolved text, drops restricted and procedural rows", asy
   expect(outgoing.items.map((item) => item.citationText)).toEqual([
     "outgoing-resolved",
     "outgoing-unresolved",
+    "unavailable-outgoing",
   ]);
   expect(outgoing.items.at(0)?.decision?.id).toBe(openRelatedId);
   expect(outgoing.items.at(0)?.treatment).toBe(POLARITY.POSITIVE);
   expect(outgoing.items.at(1)?.decision).toBeNull();
   expect(outgoing.items.at(1)?.treatment).toBe("unclassified");
+  // A far end in a country not public yet: the printed text and nothing of
+  // the decision.
+  expect(outgoing.items.at(2)?.decision).toBeNull();
+  const answered = JSON.stringify(outgoing.items);
+  expect(answered).not.toContain(unavailableRelatedId);
+  expect(answered).not.toContain("unavailable-related");
 
   const summary = await withSubject(
     subjectId,
@@ -512,7 +519,7 @@ test("outgoing keeps unresolved text, drops restricted and procedural rows", asy
     positive: 1,
     supportive: 0,
     mixed: 0,
-    unclassified: 1,
+    unclassified: 2,
   });
 });
 
@@ -546,6 +553,7 @@ test("a queued host reads no incoming citations, and a citation of it keeps its 
   expect(settledOutgoing).toEqual([
     ["outgoing-resolved", openRelatedId],
     ["outgoing-unresolved", null],
+    ["unavailable-outgoing", null],
   ]);
   try {
     // The subject's own citations are being decided again: none of its
@@ -563,6 +571,7 @@ test("a queued host reads no incoming citations, and a citation of it keeps its 
     expect(links((await collect("outgoing")).items)).toEqual([
       ["outgoing-resolved", null],
       ["outgoing-unresolved", null],
+      ["unavailable-outgoing", null],
     ]);
     expect((await collect("incoming")).items).toHaveLength(
       settledIncoming.length,
