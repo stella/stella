@@ -587,6 +587,7 @@ type DecisionPage = SearchHandlerPage<
   typeof searchDecisionsHandler<LegalSearchDefaultProjection>
 >;
 type DecisionHit = DecisionPage["hits"][number];
+type DecisionYearBuckets = NonNullable<DecisionPage["facets"]>["year"];
 const missingBasis = {
   read: "wordings",
   scope: "CZ/2012/89",
@@ -3978,27 +3979,27 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
-    searchDecisionsHandlerMock.mockResolvedValue(
-      // The handler answers off its own contract here on purpose.
-      asTestRaw<DecisionPage>({
-        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-        pageReach: SEARCH_PAGE_REACH.REACHED,
-        facets: {
-          courtYear: null,
-          court: [],
-          // A bucket field the output contract does not declare.
-          year: [{ count: 1, label: null, value: "2024", undeclared: true }],
-          decisionType: [],
-          source: [],
-          language: [],
-        },
-        hits: [],
-        nextCursor: null,
-        total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
-        queryUsed: "contract",
-        warnings: [],
-      }),
-    );
+    searchDecisionsHandlerMock.mockResolvedValue({
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
+      facets: {
+        courtYear: null,
+        court: [],
+        // The handler answers off its own contract here on purpose:
+        // a bucket field the output contract does not declare.
+        year: asTestRaw<DecisionYearBuckets>([
+          { count: 1, label: null, value: "2024", undeclared: true },
+        ]),
+        decisionType: [],
+        source: [],
+        language: [],
+      },
+      hits: [],
+      nextCursor: null,
+      total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+      queryUsed: "contract",
+      warnings: [],
+    });
     const logs = installRecordingLogger();
     try {
       const result = await handleMcpToolCall({
@@ -4035,27 +4036,27 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("an output that violates a declared field of the tool's contract is logged as a defect", async () => {
-    searchDecisionsHandlerMock.mockResolvedValue(
-      // The handler answers off its own contract here on purpose.
-      asTestRaw<DecisionPage>({
-        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-        pageReach: SEARCH_PAGE_REACH.REACHED,
-        facets: {
-          courtYear: null,
-          court: [],
-          // A declared bucket field with the wrong type.
-          year: [{ count: "one", label: null, value: "2024" }],
-          decisionType: [],
-          source: [],
-          language: [],
-        },
-        hits: [],
-        nextCursor: null,
-        total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
-        queryUsed: "contract",
-        warnings: [],
-      }),
-    );
+    searchDecisionsHandlerMock.mockResolvedValue({
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
+      facets: {
+        courtYear: null,
+        court: [],
+        // The handler answers off its own contract here on purpose:
+        // a declared bucket field with the wrong type.
+        year: asTestRaw<DecisionYearBuckets>([
+          { count: "one", label: null, value: "2024" },
+        ]),
+        decisionType: [],
+        source: [],
+        language: [],
+      },
+      hits: [],
+      nextCursor: null,
+      total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+      queryUsed: "contract",
+      warnings: [],
+    });
     const logs = installRecordingLogger();
     try {
       const result = await handleMcpToolCall({
