@@ -476,14 +476,14 @@ test("the setup preload must precede the test entrypoint", async () => {
 
 const fixture = "__fixtures__/sk-us-raw-resume-worker.ts";
 const caller = "apps/api/src/scripts/example.test.ts";
-test("Tear needs a literal Bun host command", () => {
+test("Tear needs a literal Bun host command", async () => {
   const source = (host: string) =>
     `Bun.spawn([process.execPath, "--bun", "tear", "test", "--host", ${host}])`;
-  expect(discover(caller, source('"bun ./model.ts"')).workers).toEqual([
+  expect((await discover(caller, source('"bun ./model.ts"'))).workers).toEqual([
     `${api}scripts/model.ts`,
   ]);
   for (const host of ["getHost()", '"bun ./model.ts && other"']) {
-    expect(discover(caller, source(host)).unresolved).toHaveLength(1);
+    expect((await discover(caller, source(host))).unresolved).toHaveLength(1);
   }
 });
 test.each([
