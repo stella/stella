@@ -1038,6 +1038,11 @@ type BlockBuilder = {
   courtTitleLines: ReadonlySet<AnyNode>;
   /** `pointN` anchors already given to a block of the Court's own HTML. */
   courtPointAnchors: Set<string>;
+  /**
+   * The headings the older layout's own table of contents lists, compared
+   * without whitespace. Empty where the document prints none.
+   */
+  contentsTitles: ReadonlySet<string>;
 };
 
 /**
@@ -1228,6 +1233,7 @@ const buildBlocks = (
     $document.find(LEGACY_DOCUMENT_CONTAINER).length > 0 ? "legacy" : "classed";
   const pointsAreNumbering = new Set(pointIds).size === pointIds.length;
   const courtTitleLines = courtTitleLinesOf($, children);
+  const contentsTitles = contentsTitlesOf($, $document);
 
   // The operative part is everything between the last numbered
   // paragraph and the signature/footnote tail. Locating its start needs
@@ -1254,6 +1260,7 @@ const buildBlocks = (
       pendingPage: undefined,
       courtTitleLines,
       courtPointAnchors: new Set(),
+      contentsTitles,
     };
     for (const [index, child] of children.entries()) {
       visitChild({ $, builder, $el: $(child), index, lastPointIndex });
@@ -1318,8 +1325,67 @@ const joinTitleLine = (builder: BlockBuilder, inlines: Inline[]): boolean => {
   return true;
 };
 
-/** A table-of-contents entry, `coj-NTOC2`, `coj-NTOC3`, …, at any depth. */
-const CONTENTS_ENTRY_CLASS = /^NTOC\d+$/u;
+/**
+ * A table-of-contents entry at any depth: `coj-NTOC2`, `coj-NTOC3`, … in the
+ * converter's current layout, `CTOC1`, `CTOC2`, … in the Court's older one.
+ */
+const CONTENTS_ENTRY_CLASS = /^[CN]TOC\d+$/u;
+
+/** The container the Court's older layout sets its table of contents in. */
+const CONTENTS_CONTAINER_CLASS = "toc";
+
+/**
+ * Whether an element sits in the older layout's table of contents: a
+ * `div.toc` holding contents entries. The walk unwraps the container, so
+ * each of its lines, the contents' own title among them, is asked here.
+ */
+const inContentsContainer = (
+  $: cheerio.CheerioAPI,
+  $el: cheerio.Cheerio<AnyNode>,
+): boolean =>
+  $el
+    .parents("div")
+    .toArray()
+    .some(
+      (container) =>
+        classListOf($(container)).includes(CONTENTS_CONTAINER_CLASS) &&
+        $(container)
+          .find("p")
+          .toArray()
+          .some((paragraph) =>
+            classListOf($(paragraph)).some((name) =>
+              CONTENTS_ENTRY_CLASS.test(name),
+            ),
+          ),
+    );
+
+/** Text compared without whitespace, so a line break or a no-break space never decides. */
+const comparableTitle = (text: string): string => text.replaceAll(/\s+/gu, "");
+
+/** The page number a contents entry closes on. */
+const CONTENTS_PAGE_NUMBER = / ?\d{1,4}$/u;
+
+/**
+ * The headings the older layout's table of contents lists: each `CTOCn`
+ * entry of a `div.toc`, without the page number it closes on.
+ */
+const contentsTitlesOf = (
+  $: cheerio.CheerioAPI,
+  $document: cheerio.Cheerio<AnyNode>,
+): ReadonlySet<string> =>
+  new Set(
+    $document
+      .find(`div.${CONTENTS_CONTAINER_CLASS} p`)
+      .toArray()
+      .filter((paragraph) =>
+        classListOf($(paragraph)).some((name) =>
+          CONTENTS_ENTRY_CLASS.test(name),
+        ),
+      )
+      .map((paragraph) =>
+        comparableTitle(textOf($(paragraph)).replace(CONTENTS_PAGE_NUMBER, "")),
+      ),
+  );
 
 /** A table whose every paragraph is a contents entry. */
 const isContentsTable = (
@@ -1536,6 +1602,17 @@ const visitChild = ({
     const resumed = builder.zone;
     builder.zone = "contents";
     visitTable($, builder, $el);
+    builder.zone = resumed;
+    builder.inTitleRun = false;
+    return;
+  }
+
+  if (builder.zone !== "contents" && inContentsContainer($, $el)) {
+    // The older layout's table of contents, after the signatures too: each
+    // line is read in the contents zone and the zone it interrupts resumes.
+    const resumed = builder.zone;
+    builder.zone = "contents";
+    visitChild({ $, builder, $el, index, lastPointIndex });
     builder.zone = resumed;
     builder.inTitleRun = false;
     return;
@@ -1996,10 +2073,12 @@ const HEADING_START = /^(?:\(\p{L}{1,3}\)\s*)?\p{L}/u;
 const legacyHeadingLevel = (text: string): HeadingLevel =>
   /^(?:\(\p{L}{1,3}\)|\p{Ll}{1,3}\))\s/u.test(text) ? 3 : 2;
 
+/** A bare phrase: opens on a word and ends as no sentence or clause does. */
+const isBarePhrase = (text: string): boolean =>
+  HEADING_START.test(text) && !SENTENCE_END.test(text);
+
 const isLegacyHeading = (text: string): boolean =>
-  text.length <= LEGACY_HEADING_MAX_LENGTH &&
-  HEADING_START.test(text) &&
-  !SENTENCE_END.test(text);
+  text.length <= LEGACY_HEADING_MAX_LENGTH && isBarePhrase(text);
 
 /**
  * One bare paragraph of the oldest layout.
@@ -2107,6 +2186,63 @@ const opensWithUnmarkedRow = (
     textOf($(marker)) === "" &&
     $(content).find("table").length === 0
   );
+};
+
+/**
+ * An outline marker of the Court's older layout, set in the marker cell of
+ * a heading row: `I.`, `A.`, `1.`, `1)`, `a)`, `ii)`. A paragraph number is
+ * bare digits and a quoted item's dash or bracket is no outline marker.
+ */
+const OUTLINE_MARKER =
+  /^(?:[IVXLC]{1,6}\.|[A-Z]\.|\d{1,2}[.)]|[a-z]\)|[ivx]{1,5}\))$/u;
+
+/**
+ * Whether a marker cell is the older layout's: its class is a bare `count`.
+ * The converter's `coj-count` rows number quoted list items the same way
+ * (the questions referred, a quoted provision), so its rows stay as read.
+ */
+const isOlderLayoutMarker = ($marker: cheerio.Cheerio<AnyNode>): boolean =>
+  ($marker.attr("class") ?? "").split(/\s+/u).includes(CLASS.count);
+
+/** The dash the older layout also sets before its lowest sub-headings. */
+const DASH_MARKER = "–";
+
+/**
+ * Whether a marker row is a sub-heading. An outline marker numbers a
+ * heading, so any bare phrase beside it is one, however long. A dash also
+ * opens a quoted list item, so beside a dash only a phrase as short as an
+ * unmarked heading is taken.
+ */
+const isHeadingRow = (marker: string, text: string): boolean =>
+  OUTLINE_MARKER.test(marker)
+    ? isBarePhrase(text)
+    : marker === DASH_MARKER && isLegacyHeading(text);
+
+/**
+ * The older layout sets its sub-headings in the numbered-paragraph table, an
+ * outline marker beside a bare phrase. A quoted statute sets its own
+ * headings the same way, so the caller takes only a row the document's own
+ * table of contents lists. A row that built one paragraph is that heading,
+ * at the depth its marker gives.
+ */
+const promoteOutlineHeading = (builder: BlockBuilder, before: number): void => {
+  const block = builder.blocks[before];
+  if (
+    builder.blocks.length !== before + 1 ||
+    block?.type !== "paragraph" ||
+    block.number !== undefined
+  ) {
+    return;
+  }
+  builder.blocks[before] = {
+    id: block.id,
+    anchorId: block.anchorId,
+    type: "heading",
+    level: legacyHeadingLevel(block.plainText),
+    role: "section-heading",
+    inlines: block.inlines,
+    plainText: block.plainText,
+  };
 };
 
 /**
@@ -2371,9 +2507,19 @@ const visitTable = (
       } else {
         // Unanchored markers ("–", "(22)", "1.") belong to the text: they
         // number a quoted recital or an operative-part item.
-        visitCell($, builder, $(contentCell), {
-          marker: textOf($(markerCell)),
-        });
+        const marker = textOf($(markerCell));
+        const before = builder.blocks.length;
+        visitCell($, builder, $(contentCell), { marker });
+        if (
+          builder.zone === "body" &&
+          isOlderLayoutMarker($marker) &&
+          isHeadingRow(marker, textOf($(contentCell))) &&
+          builder.contentsTitles.has(
+            comparableTitle(`${marker}${textOf($(contentCell))}`),
+          )
+        ) {
+          promoteOutlineHeading(builder, before);
+        }
       }
     } else {
       builder.zone = builder.zone === "header" ? "body" : builder.zone;
