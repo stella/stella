@@ -57,6 +57,7 @@ import {
   subCursorArgument,
 } from "@/api/lib/legal-search/case-law-multi-country";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
@@ -272,6 +273,9 @@ const searchDecisions = async ({
     });
   const outcome = await searchCaseLawCountries({
     query,
+    // A result is an id, a heading, a reference and the links: no excerpt and
+    // no words.
+    projection: LEGAL_SEARCH_PROJECTION.citation,
     countries,
     cursors,
     cap: LIMITS.mcpCompatDecisionPageSizeDefault,
@@ -383,6 +387,8 @@ const searchStatutes = async ({
               query,
               limit,
               jurisdiction,
+              // A result is an id, a title and the links: no excerpt.
+              projection: LEGAL_SEARCH_PROJECTION.citation,
               ...(position.cursor === undefined
                 ? {}
                 : { cursor: position.cursor }),

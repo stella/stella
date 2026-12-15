@@ -112,6 +112,10 @@ export const runAsCorpusEngineRequest = <T>(
   fn: () => T,
 ): T => requestKind.run(kind, fn);
 
+/** The kind the current code's engine requests count as. */
+export const corpusEngineRequestKindInContext = (): CorpusEngineRequestKind =>
+  requestKind.getStore() ?? CORPUS_ENGINE_REQUEST_KIND.other;
+
 /** Run `fn` with the engine's answers to its requests added to `tally`. */
 export const runWithCorpusEngineTally = <T>(
   tally: CorpusEngineTally,
@@ -128,8 +132,7 @@ export const reportCorpusEngineAnswer = (answer: CorpusEngineAnswer): void => {
   if (tally === undefined) {
     return;
   }
-  const kind =
-    tally[requestKind.getStore() ?? CORPUS_ENGINE_REQUEST_KIND.other];
+  const kind = tally[corpusEngineRequestKindInContext()];
   kind.requests += 1;
   if (answer.engineMs !== null) {
     kind.engineMs += answer.engineMs;

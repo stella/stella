@@ -21,7 +21,7 @@ import {
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 
-import type { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
 import {
   searchDecisionsBodySchema,
   searchDecisionsSuccessResponseSchema,
@@ -36,8 +36,9 @@ import {
   type SearchSort,
 } from "@/api/lib/legal-search/corpus-search-order";
 
+// The public search's answer: it names no projection, so every field.
 type SearchDecisionsSuccess = Extract<
-  Awaited<ReturnType<typeof searchDecisionsHandler>>,
+  CaseLawSearchHandlerAnswer,
   { hits: readonly unknown[] }
 >;
 

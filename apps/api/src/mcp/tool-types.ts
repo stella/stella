@@ -27,7 +27,10 @@ import type {
   McpErrorCode,
   McpValidationIssue,
 } from "@/api/mcp/error-codes";
-import type { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import type {
+  MCP_INTERNAL_TOOL_FAILURE,
+  MCP_TOOL_CALL_STILL_RUNNING,
+} from "@/api/mcp/tool-call-outcome";
 import type { TextWindowResult } from "@/api/mcp/tool-utils";
 import type {
   AuthorizedMcpRequestContext,
@@ -519,6 +522,8 @@ type McpStructuredWindow = {
 export type InternalToolSuccess<TData = unknown> = {
   status: "success";
   data: TData;
+  /** Set only by `markMcpToolCallStillRunning`: the work is not done yet. */
+  readonly [MCP_TOOL_CALL_STILL_RUNNING]?: true;
 };
 
 export type InternalToolStructuredError = {

@@ -106,6 +106,10 @@ import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { externalRefFromColumns } from "@/api/lib/imports/external-ref";
 import { storedCorpusValidationFailure } from "@/api/lib/legal-search/corpus-storage";
+import type {
+  LegalSearchDefaultProjection,
+  LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { failureSink } from "@/api/lib/observability/failure";
@@ -1793,8 +1797,11 @@ const caseLawSearchHandlerFor = (context: AuthorizedMcpRequestContext) => {
   const { caseLawVisibilityRevision } = context;
   return caseLawVisibilityRevision === undefined
     ? search
-    : async (options: Parameters<typeof search>[0]) =>
-        await search({ ...options, caseLawVisibilityRevision });
+    : async <
+        Projection extends LegalSearchProjection = LegalSearchDefaultProjection,
+      >(
+        options: Parameters<typeof search<Projection>>[0],
+      ) => await search<Projection>({ ...options, caseLawVisibilityRevision });
 };
 
 /**

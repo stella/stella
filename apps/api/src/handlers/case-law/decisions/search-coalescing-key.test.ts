@@ -4,6 +4,7 @@ import { caseLawSearchCoalescingKey } from "@/api/handlers/case-law/decisions/se
 import { legislationSearchCoalescingKey } from "@/api/handlers/legislation/search";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { ServingCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-store";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { withTenantActionSizePolicy } from "@/api/lib/rate-limit/action-size-limits";
 
 const serving = (generation: string): ServingCorpusIndexGeneration => ({
@@ -42,6 +43,39 @@ describe("case-law search coalescing key", () => {
   test("the generation enters the key", () => {
     expect(caseLawSearchCoalescingKey(body(), serving("case_law_v9"))).not.toBe(
       caseLawSearchCoalescingKey(body(), generation),
+    );
+  });
+
+  test("an answer read for one projection is never kept for another", () => {
+    const keys = Object.values(LEGAL_SEARCH_PROJECTION).map((projection) =>
+      caseLawSearchCoalescingKey(body({ projection }), generation),
+    );
+    expect(new Set(keys).size).toBe(keys.length);
+    // Naming the public search's own projection is not naming another.
+    expect(
+      caseLawSearchCoalescingKey(
+        body({ projection: LEGAL_SEARCH_PROJECTION.reading }),
+        generation,
+      ),
+    ).toBe(caseLawSearchCoalescingKey(body(), generation));
+    expect(
+      legislationSearchCoalescingKey(
+        {
+          query: "zákoník práce",
+          projection: LEGAL_SEARCH_PROJECTION.citation,
+        },
+        generation,
+      ),
+    ).not.toBe(
+      legislationSearchCoalescingKey({ query: "zákoník práce" }, generation),
+    );
+    expect(
+      legislationSearchCoalescingKey(
+        { query: "zákoník práce", projection: LEGAL_SEARCH_PROJECTION.reading },
+        generation,
+      ),
+    ).toBe(
+      legislationSearchCoalescingKey({ query: "zákoník práce" }, generation),
     );
   });
 
