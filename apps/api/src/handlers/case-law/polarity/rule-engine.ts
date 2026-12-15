@@ -11,6 +11,7 @@
  */
 
 // parser-output-unchanged: [case-law-citations] precompile global regex without changing matching behavior
+// parser-output-unchanged: [case-law-citations] the standing-verdict condition is read by the classifier's write only; loading and matching rules are unchanged
 
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
