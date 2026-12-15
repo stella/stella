@@ -1553,10 +1553,8 @@ export const createPlNsaCrawler = ({
     const turn = queue.then(
       async () => await readWindowAt(target, row, signal),
     );
-    queue = turn.then(
-      () => undefined,
-      () => undefined,
-    );
+    // parser-output-unchanged: the request queue settles each turn as before; no parsed value changes.
+    queue = Promise.allSettled([turn]).then(() => undefined);
     return await turn;
   };
 
