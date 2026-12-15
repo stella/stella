@@ -13,7 +13,7 @@ import {
 } from "./country";
 import { normalizeEnumValue } from "./enum-value";
 import { isAgentInputRefusalReason } from "./normalized";
-import { normalizeAgentInput } from "./schema";
+import { AGENT_INPUT_ABSENCE_KEY, normalizeAgentInput } from "./schema";
 
 const wordArb = fc.stringMatching(/^[a-z][a-z0-9]{1,7}$/u);
 const identifierArb = fc
@@ -90,27 +90,13 @@ describe("closed values read across word separators", () => {
 
 const regionArb = fc.constantFrom(...COUNTRY_CODES);
 
-/** Languages and the region each is most at home in, as CLDR's likely
- *  subtags have it. */
-const HOME_LANGUAGES = [
-  ["cs", "CZ"],
-  ["sk", "SK"],
-  ["de", "DE"],
-  ["pl", "PL"],
-  ["hu", "HU"],
-  ["fr", "FR"],
-  ["it", "IT"],
-  ["es", "ES"],
-  ["nl", "NL"],
-  ["sv", "SE"],
-  ["da", "DK"],
-  ["fi", "FI"],
-  ["ro", "RO"],
-  ["hr", "HR"],
-  ["sl", "SI"],
-  ["en", "US"],
-  ["ja", "JP"],
-] as const;
+/** Every two-letter subtag, real, retired or unassigned, beside a few
+ *  three-letter ones that are or look like country codes. */
+const languageSubtagArb = fc.oneof(
+  fc.stringMatching(/^[a-z]{2}$/u),
+  fc.constantFrom("cs", "sk", "de", "en", "fr", "nl", "nb", "no", "sv", "pt"),
+  fc.constantFrom("in", "iw", "ji", "mo", "und", "alb", "bih", "geo", "cze"),
+);
 
 describe("one country, however a model spells it", () => {
   test("a region's code and a one-item list read as the same country", () => {
@@ -135,35 +121,46 @@ describe("one country, however a model spells it", () => {
     );
   });
 
-  test("a language tag reads its region only where the region is the language's home", () => {
+  test("a language tag reads as its region only where CLDR has the two agree", () => {
     assertProperty(
-      "a language tag reads its region only where the region is the language's home",
+      "a language tag reads as its region only where CLDR has the two agree",
       fc.property(
-        fc.constantFrom(...HOME_LANGUAGES),
-        fc.constantFrom(...HOME_LANGUAGES),
+        languageSubtagArb,
+        regionArb,
         fc.constantFrom("-", "_"),
-        fc.constantFrom("lower-upper", "lower", "upper"),
-        ([language, home], [, region], separator, casing) => {
+        fc.constantFrom("canonical", "lower", "upper"),
+        (language, region, separator, casing) => {
           const tag = {
+            canonical: `${language}${separator}${region}`,
             lower: `${language}${separator}${region.toLowerCase()}`,
             upper: `${language.toUpperCase()}${separator}${region}`,
-            "lower-upper": `${language}${separator}${region}`,
           }[casing];
           const read = normalizeCountry(tag);
-          if (home === region) {
+          const home = new Intl.Locale(language).maximize();
+          const main = new Intl.Locale(`und-${region}`).maximize();
+          const livesIn = home.language === language && home.region === region;
+          const agrees = livesIn || main.language === language;
+          const canonical = Intl.getCanonicalLocales(language)[0] === language;
+          const expected = COUNTRY_ALPHA3_BY_CODE[region];
+          const named = normalizeCountry(language);
+          const isHomeTag =
+            casing === "canonical" &&
+            named.ok &&
+            home.language === language &&
+            named.value.alpha2 === home.region;
+          const namesAnother =
+            named.ok && named.value.alpha3 !== expected && !isHomeTag;
+          if (canonical && agrees && !namesAnother) {
             expect(read).toMatchObject({
               ok: true,
-              value: { alpha3: COUNTRY_ALPHA3_BY_CODE[region] },
+              value: { alpha3: expected },
             });
           } else {
-            expect(read).toMatchObject({ ok: false, reason: "ambiguous" });
-            expect(!read.ok && read.hint).toContain(
-              COUNTRY_ALPHA3_BY_CODE[region],
-            );
+            expect(read.ok).toBe(false);
           }
         },
       ),
-      { numRuns: 300 },
+      { numRuns: 2000 },
     );
   });
 
@@ -237,10 +234,18 @@ describe("one country, however a model spells it", () => {
 
 /** Optional properties of every closed kind a schema infers. */
 const OPTIONAL_KINDS = {
-  section: { type: "string", enum: ["court_reasoning", "whole_text"] },
-  page: { type: "integer", minimum: 1 },
-  full: { type: "boolean" },
-  since: { type: "string", format: "date" },
+  section: {
+    type: "string",
+    enum: ["court_reasoning", "whole_text"],
+    [AGENT_INPUT_ABSENCE_KEY]: "no_filter",
+  },
+  page: { type: "integer", minimum: 1, [AGENT_INPUT_ABSENCE_KEY]: "no_filter" },
+  full: { type: "boolean", [AGENT_INPUT_ABSENCE_KEY]: "no_filter" },
+  since: {
+    type: "string",
+    format: "date",
+    [AGENT_INPUT_ABSENCE_KEY]: "no_filter",
+  },
 } as const;
 
 const placeholderArb = fc
@@ -254,59 +259,139 @@ const placeholderArb = fc
   );
 
 describe("a placeholder in a closed property", () => {
-  test("a placeholder reads as left out only where leaving the property out means no filter", () => {
+  test("a placeholder reads as left out only where the property declares that absence means no filter", () => {
     const CURSOR_KEYWORD = "x-test-cursor";
     assertProperty(
-      "a placeholder reads as left out only where leaving the property out means no filter",
+      "a placeholder reads as left out only where the property declares that absence means no filter",
       fc.property(
-        fc.uniqueArray(identifierArb, { minLength: 1, maxLength: 4 }),
-        fc.option(fc.constantFrom("all", "any", "none"), { nil: undefined }),
-        fc.boolean(),
-        fc.boolean(),
-        fc.constantFrom(...ABSENT_PLACEHOLDERS, ""),
-        (values, placeholderValue, hasDefault, withCursor, placeholder) => {
-          const allowed =
-            placeholderValue === undefined
-              ? values
-              : [...values, placeholderValue];
-          // The exact allowed word is that value, not a placeholder.
+        fc.record({
+          kind: fc.constantFrom("enum", "integer", "boolean", "date", "uuid"),
+          absence: fc.constantFrom(undefined, "no_filter", "derived"),
+          allowsPlaceholder: fc.boolean(),
+          hasDefault: fc.boolean(),
+          withCursor: fc.boolean(),
+          nesting: fc.constantFrom(
+            "root",
+            "object",
+            "items",
+            "ref",
+            "nullable",
+          ),
+          placeholder: fc.constantFrom(...ABSENT_PLACEHOLDERS, " "),
+        }),
+        ({
+          kind,
+          absence,
+          allowsPlaceholder,
+          hasDefault,
+          withCursor,
+          nesting,
+          placeholder,
+        }) => {
+          const allowed = allowsPlaceholder ? ["one", "any"] : ["one", "two"];
           fc.pre(!allowed.includes(placeholder));
+          const type = {
+            enum: { type: "string", enum: allowed },
+            integer: { type: "integer" },
+            boolean: { type: "boolean" },
+            date: { type: "string", format: "date" },
+            uuid: { type: "string", format: "uuid" },
+          }[kind];
+          const declared = {
+            ...(hasDefault ? { default: "one" } : {}),
+            ...(absence === undefined
+              ? {}
+              : { [AGENT_INPUT_ABSENCE_KEY]: absence }),
+          };
+          const field = {
+            root: { ...type, ...declared },
+            object: { ...type, ...declared },
+            items: { ...type, ...declared },
+            ref: { $ref: "#/$defs/field" },
+            nullable: { anyOf: [type, { type: "null" }], ...declared },
+          }[nesting];
+          const object = {
+            type: "object",
+            properties: {
+              field,
+              cursor: { type: "string", [CURSOR_KEYWORD]: true },
+            },
+          };
+          const value = {
+            field: placeholder,
+            ...(withCursor ? { cursor: "issued" } : {}),
+          };
+          const { schema, sent, path } = {
+            root: { schema: object, sent: value, path: "field" },
+            ref: { schema: object, sent: value, path: "field" },
+            nullable: { schema: object, sent: value, path: "field" },
+            object: {
+              schema: { type: "object", properties: { outer: object } },
+              sent: { outer: value },
+              path: "outer.field",
+            },
+            items: {
+              schema: {
+                type: "object",
+                properties: { list: { type: "array", items: object } },
+              },
+              sent: { list: [value] },
+              path: "list.0.field",
+            },
+          }[nesting];
           const read = normalizeAgentInput({
             cursorKeyword: CURSOR_KEYWORD,
             schema: {
-              type: "object",
-              properties: {
-                field: {
-                  type: "string",
-                  enum: allowed,
-                  ...(hasDefault ? { default: allowed[0] } : {}),
-                },
-                cursor: { type: "string", [CURSOR_KEYWORD]: true },
-              },
+              ...schema,
+              $defs: { field: { ...type, ...declared } },
             },
-            value: {
-              field: placeholder,
-              ...(withCursor ? { cursor: "issued" } : {}),
-            },
+            value: sent,
           });
-          if (!hasDefault && placeholderValue === undefined && !withCursor) {
+          const isNoFilter =
+            absence === "no_filter" &&
+            !hasDefault &&
+            !withCursor &&
+            !(kind === "enum" && allowsPlaceholder);
+          if (isNoFilter) {
             expect(read).toMatchObject({ ok: true });
-            expect(read.ok && read.value).not.toHaveProperty("field");
+            expect(JSON.stringify(read.ok && read.value)).not.toContain(
+              "field",
+            );
           } else {
             expect(read).toMatchObject({
               ok: false,
-              issues: [{ path: "field", reason: "ambiguous" }],
+              issues: [{ path, reason: "ambiguous" }],
             });
           }
         },
       ),
-      { numRuns: 300 },
+      { numRuns: 1000 },
     );
   });
 
-  test("a placeholder in an optional closed property of a read is left out, and asked about where required", () => {
+  test("an empty string in an optional property is an omission, as null is", () => {
+    for (const declared of [
+      {},
+      { default: "one" },
+      { [AGENT_INPUT_ABSENCE_KEY]: "derived" },
+    ]) {
+      expect(
+        normalizeAgentInput({
+          schema: {
+            type: "object",
+            properties: {
+              field: { type: "string", enum: ["one", "any"], ...declared },
+            },
+          },
+          value: { field: "" },
+        }),
+      ).toMatchObject({ ok: true, value: {} });
+    }
+  });
+
+  test("a placeholder in a no-filter property of a read is left out, and asked about where required", () => {
     assertProperty(
-      "a placeholder in an optional closed property of a read is left out, and asked about where required",
+      "a placeholder in a no-filter property of a read is left out, and asked about where required",
       fc.property(
         fc.constantFrom(...Object.keys(OPTIONAL_KINDS)),
         placeholderArb,

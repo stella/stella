@@ -396,47 +396,33 @@ const readSpelling = (
 };
 
 /**
- * A language tag with a region (`cs-CZ`, `de_AT`), whose region is the
- * country. Only a real tag counts: a language subtag Intl knows and a region
- * subtag that is a country, so `cz-SK` (no language `cz`) is not a tag. A
- * region away from the language's home (`sk-CZ`, `de-AT`) asks whatever the
- * casing: the caller may mean either country.
+ * A language tag with a region (`cs-CZ`, `de-AT`), whose region is the
+ * country. It reads only where the language and the region agree by CLDR: the
+ * region is the language's home, or the language is the region's main one. A
+ * pair that disagrees (`sk-CZ`, `fr-CH`) asks, because the caller may mean
+ * either country, and so does one whose language subtag is another country's
+ * code (`EU-ES`).
  */
 const LOCALE_TAG_RE = /^([a-z]{2,3})[-_]([a-z]{2})$/iu;
 
-/** Language subtags Intl names that stand for no language. */
-const NON_LANGUAGE_SUBTAGS: ReadonlySet<string> = new Set([
-  "und",
-  "mul",
-  "mis",
-  "zxx",
-]);
+/** The likely full locale of a tag (`cs` is `cs-Latn-CZ`), by CLDR. */
+const likelyLocale = (tag: string): Intl.Locale | undefined =>
+  Result.try(() => new Intl.Locale(tag).maximize()).unwrapOr(undefined);
 
-let languageNames: Intl.DisplayNames | undefined;
-const getLanguageNames = (): Intl.DisplayNames => {
-  languageNames ??= new Intl.DisplayNames(["en"], {
-    type: "language",
-    fallback: "none",
-  });
-  return languageNames;
-};
+/** Whether Intl keeps the subtag as written: a retired code (`in`, `iw`)
+ *  canonicalizes to its successor. */
+const isCanonicalLanguage = (language: string): boolean =>
+  Result.try(() => Intl.getCanonicalLocales(language).at(0)).unwrapOr(
+    undefined,
+  ) === language;
 
-type LanguageSubtag =
-  { type: "language"; home: string | undefined } | { type: "not-a-language" };
-
-/** Whether Intl knows the subtag as a language, and the region it is most
- *  at home in (none for a language of no one country, such as `eo`). */
-const readLanguageSubtag = (language: string): LanguageSubtag => {
-  const known = NON_LANGUAGE_SUBTAGS.has(language)
-    ? undefined
-    : Result.try(() => getLanguageNames().of(language)).unwrapOr(undefined);
-  if (known === undefined) {
-    return { type: "not-a-language" };
-  }
-  const home = Result.try(
-    () => new Intl.Locale(language).maximize().region,
-  ).unwrapOr(undefined);
-  return { type: "language", home };
+/** The country a language is most at home in, if it has one. */
+const homeCountryOf = (language: string): CountryValue | null => {
+  const locale = likelyLocale(language);
+  // `und` maximizes to another language's home, which is not its own.
+  return locale?.language === language && locale.region !== undefined
+    ? valueOfRegion(locale.region)
+    : null;
 };
 
 const readLocaleTag = (collapsed: string): SpellingReading => {
@@ -444,21 +430,37 @@ const readLocaleTag = (collapsed: string): SpellingReading => {
   if (match === null) {
     return NO_READING;
   }
-  const [, language, regionCode] = match;
-  if (language === undefined || regionCode === undefined) {
+  const [, languageSubtag, regionSubtag] = match;
+  if (languageSubtag === undefined || regionSubtag === undefined) {
     return NO_READING;
   }
-  const region = valueOfRegion(regionCode.toUpperCase());
-  const subtag = readLanguageSubtag(language.toLowerCase());
-  if (region === null || subtag.type === "not-a-language") {
+  const language = languageSubtag.toLowerCase();
+  const regionCode = regionSubtag.toUpperCase();
+  const region = valueOfRegion(regionCode);
+  if (region === null) {
     return NO_READING;
   }
-  const homeValue =
-    subtag.home === undefined ? null : valueOfRegion(subtag.home);
-  if (homeValue === null || homeValue.alpha3 === region.alpha3) {
+  const home = homeCountryOf(language);
+  // `EU-ES` may be two countries. A tag in canonical casing whose language
+  // code is its own home's (`de-AT`) is not: nobody writes Germany `de`
+  // beside Austria `AT`.
+  const named = valueOfCode(language.toUpperCase(), undefined);
+  const isTagOfHome =
+    languageSubtag === language &&
+    regionSubtag === regionCode &&
+    named?.alpha3 === home?.alpha3;
+  if (named !== null && named.alpha3 !== region.alpha3 && !isTagOfHome) {
+    return { type: "several", alpha3: [named.alpha3, region.alpha3] };
+  }
+  const agrees =
+    home?.alpha3 === region.alpha3 ||
+    likelyLocale(`und-${regionCode}`)?.language === language;
+  if (isCanonicalLanguage(language) && agrees) {
     return { type: "country", value: region };
   }
-  return { type: "several", alpha3: [homeValue.alpha3, region.alpha3] };
+  return home === null || home.alpha3 === region.alpha3
+    ? NO_READING
+    : { type: "several", alpha3: [home.alpha3, region.alpha3] };
 };
 
 /**

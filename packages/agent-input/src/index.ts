@@ -59,6 +59,8 @@ export type { UuidOptions } from "./uuid";
 export { normalizeVocabularyValue } from "./vocabulary";
 export type { VocabularyEntry, VocabularyOptions } from "./vocabulary";
 export {
+  AGENT_INPUT_ABSENCE,
+  AGENT_INPUT_ABSENCE_KEY,
   AGENT_INPUT_NORMALIZATION_KEY,
   AGENT_INPUT_NORMALIZATION_KIND,
   agentInputNormalization,
@@ -67,6 +69,7 @@ export {
   normalizeAgentInput,
 } from "./schema";
 export type {
+  AgentInputAbsence,
   AgentInputPlaceholderPolicy,
   AgentInputReaders,
   AgentInputCountryAnnotation,

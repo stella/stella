@@ -519,23 +519,43 @@ describe("countries", () => {
     expect(!read.ok && read.hint).toContain(readings.join(" or "));
   });
 
-  // A tag only counts when Intl knows its language; a region away from the
-  // language's home asks whatever the casing, since either country may be
-  // meant. `CS` is no current code, so a tag on it asks too.
+  // A tag reads where CLDR has its language and region agree; a pair that
+  // disagrees asks, and so does one whose language subtag is another
+  // country's code, since either country may be meant.
   test.each([
     ["sk-CZ", ["SVK", "CZE"]],
     ["SK-CZ", ["SVK", "CZE"]],
     ["cs-SK", ["CZE", "SVK"]],
     ["CS-SK", ["CZE", "SVK"]],
-    ["de-AT", ["DEU", "AUT"]],
-    ["en-GB", ["USA", "GBR"]],
+    ["fr-CH", ["FRA", "CHE"]],
+    ["EU-ES", ["EU", "ESP"]],
+    ["TW-CN", ["TWN", "CHN"]],
+    ["BH-CZ", ["BHR", "CZE"]],
+    ["ALB-CZ", ["ALB", "CZE"]],
+    ["IN-ID", ["IND", "IDN"]],
+    ["DE-AT", ["DEU", "AUT"]],
+    ["CZ-SK", ["CZE", "SVK"]],
+    ["at-DE", ["AUT", "DEU"]],
   ])("asks which country %j means", (input, readings) => {
     const read = normalizeCountry(input);
     expect(read).toMatchObject({ ok: false, reason: "ambiguous" });
     expect(!read.ok && read.hint).toContain(readings.join(" or "));
   });
 
-  test.each(["cz-SK", "cz-CZ", "CZ-SK", "at-DE", "und-CZ", "xx-CZ"])(
+  test.each([
+    ["cs-CZ", "CZE"],
+    ["de-AT", "AUT"],
+    ["de-CH", "CHE"],
+    ["en-GB", "GBR"],
+    ["sk_SK", "SVK"],
+  ])("reads the region of the language tag %j", (input, alpha3) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: true,
+      value: { alpha3 },
+    });
+  });
+
+  test.each(["cz-CZ", "iw-IL", "und-CZ", "und-US", "xx-CZ"])(
     "%j is no language tag and asks",
     (input) => {
       expect(normalizeCountry(input)).toMatchObject({

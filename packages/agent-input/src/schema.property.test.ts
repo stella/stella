@@ -113,3 +113,58 @@ describe("schema normalization", () => {
     );
   });
 });
+
+describe("the declared list of strings", () => {
+  const read = (value: unknown, annotation: Record<string, unknown>) =>
+    normalizeAgentInput({
+      schema: {
+        type: "object",
+        properties: {
+          words: {
+            type: "array",
+            items: { type: "string", minLength: 1, maxLength: 20 },
+            maxItems: 5,
+            ...annotation,
+          },
+        },
+      },
+      value: { words: value },
+    });
+  const declared = {
+    [AGENT_INPUT_NORMALIZATION_KEY]: { kind: "string-list" },
+  };
+  const stringsArb = fc.array(fc.string(), { maxLength: 8 });
+
+  test("a string or a list reads the same declared and undeclared", () => {
+    assertProperty(
+      "a string or a list reads the same declared and undeclared",
+      fc.property(
+        fc.oneof(
+          fc.string(),
+          stringsArb,
+          stringsArb.map((items) => items.join(", ")),
+          stringsArb.map((items) => JSON.stringify(items)),
+          fc.array(fc.jsonValue(), { maxLength: 8 }),
+        ),
+        (value) => {
+          expect(read(value, declared)).toEqual(read(value, {}));
+        },
+      ),
+      { numRuns: 500 },
+    );
+  });
+
+  test("a declared list refuses what is neither a string nor a list", () => {
+    assertProperty(
+      "a declared list refuses what is neither a string nor a list",
+      fc.property(fc.jsonValue(), (value) => {
+        fc.pre(typeof value !== "string" && !Array.isArray(value));
+        expect(read(value, declared)).toMatchObject({
+          ok: false,
+          issues: [{ path: "words", reason: "wrong_type" }],
+        });
+      }),
+      { numRuns: 200 },
+    );
+  });
+});

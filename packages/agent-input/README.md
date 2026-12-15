@@ -25,26 +25,33 @@ surface counts the same refusal the same way.
 
 Closed enum values read across case, diacritics and word separators
 (`court reasoning`, `court-reasoning` and `courtReasoning` name
-`court_reasoning`) while one allowed value is left. In a schema walk, a
-placeholder (`""`, `"-"`, `"all"`) that a closed kind does not read stands for
-a value left out only where leaving the property out means no filter: an
-optional property of a read drops it with a note, and a required one asks with
-reason `missing`. It asks (`ambiguous`) where leaving it out means something
-narrower: the property declares a JSON Schema `default`, its annotation says
-`absence: "derived"` (the handler picks the value from other arguments), a
-placeholder word is itself an allowed value, or a sibling carries a cursor
+`court_reasoning`) while one allowed value is left.
+
+In a schema walk, a placeholder (`"-"`, `"all"`, `"none"`) reads as a value
+left out only where the optional property declares that leaving it out filters
+nothing: the `filter` kind, or `"x-stella-absence": "no_filter"`
+(`AGENT_INPUT_ABSENCE_KEY`). It asks (`ambiguous`) everywhere else, and names
+why where it can: the property has a JSON Schema `default`; it declares
+`"derived"`, so the server picks the value from the rest of the call; the word
+is itself an allowed value; or a sibling carries a cursor
 (`normalizeAgentInput`'s `cursorKeyword` names the schema keyword that marks
-one), where leaving it out continues the cursor's value.
+one), beside which leaving it out continues the cursor's value. A required
+property asks with reason `missing`. An empty string in an optional property
+is an omission, as `null` is: clients that must send every declared property
+send it for one they are not setting.
 
 `normalizeCountry` reads ISO 3166-1 alpha-3 and alpha-2 codes and the country's
 name in each language the corpus serves, and returns both canonical spellings so
 a caller keeps the one its column holds. It also reads the adjective a model
 lifts from "Czech law" for the jurisdictions the corpus serves, a
-language-region tag whose language `Intl` knows and whose region is that
-language's home (`cs-CZ`), and a one-item list. Two countries in one input
-(`CZ,SK`, `CZ-SK`) ask which one, with both named, and so does a tag whose
-language and region disagree (`sk-CZ`, `de-AT`); a tag with an unknown or
-retired language subtag (`cz-CZ`) is not read. An input with a negation word
+language-region tag where CLDR has the two agree, and a one-item list. They
+agree when the region is the language's home (`cs-CZ`) or the language is the
+region's main one (`en-GB`, `de-AT`). Two countries in one input (`CZ,SK`,
+`CZ-SK`) ask which one, with both named, and so does a tag whose language and
+region disagree (`sk-CZ`) or whose first part is a country's own code
+(`EU-ES`), except one in tag casing whose language has that country as its
+home (`de-AT`). A tag with an unknown or retired language subtag (`cz-CZ`,
+`iw-IL`) is not read. An input with a negation word
 (`non-EU`, `not CZ`, `bez CZ`) is never a country and asks for the country
 to read. The names come from CLDR through
 `Intl.DisplayNames` rather than from a table maintained here; only the official
@@ -56,8 +63,8 @@ A third outcome exists only on optional inputs: `ok: "absent"`, the input read
 as no value (`readAsAbsent`, `NormalizedOptional<T>`). A model fills every slot
 it is shown, so a filter it is not setting still arrives as `"any"`, `"-"`, the
 nil uuid, or `9999-12-31`. `isAbsentPlaceholder` holds the closed set of
-placeholder words; it is never applied to free text, and the caller decides
-which inputs it covers.
+placeholder words, and the caller or the schema decides which inputs it
+covers: free text is never one of them.
 
 `normalizeUuid` reads an id in any spelling that names the same 128 bits
 (uppercase, `{...}`, `urn:uuid:`, no dashes) as the lowercase dashed form, and

@@ -1,37 +1,9 @@
 import { AGENT_INPUT_REFUSAL_REASON } from "./normalized";
 import type { AgentInputNormalizationIssue } from "./schema";
-import { resolveLocalReference } from "./schema";
+import { branchesOf } from "./schema";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-
-const MAX_REFERENCE_DEPTH = 8;
-
-/**
- * The plain schemas a schema may stand for: `$ref` followed within the root,
- * `anyOf` and `oneOf` opened into their branches.
- */
-const branchesOf = (
-  schema: unknown,
-  root: unknown,
-  depth = MAX_REFERENCE_DEPTH,
-): Record<string, unknown>[] => {
-  if (!isRecord(schema) || depth === 0) {
-    return [];
-  }
-  const reference = schema["$ref"];
-  if (typeof reference === "string") {
-    const resolved = resolveLocalReference(reference, root);
-    return resolved === schema ? [] : branchesOf(resolved, root, depth - 1);
-  }
-  const union = schema["anyOf"] ?? schema["oneOf"];
-  if (Array.isArray(union)) {
-    return union.flatMap((branch: unknown) =>
-      branchesOf(branch, root, depth - 1),
-    );
-  }
-  return [schema];
-};
 
 /** The fields of every object an array in `schema` may hold. */
 const entryShapesOf = (

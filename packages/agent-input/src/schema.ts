@@ -26,6 +26,24 @@ import { normalizeUuid } from "./uuid";
 
 export const AGENT_INPUT_NORMALIZATION_KEY = "x-stella-agent-input";
 
+/**
+ * The JSON Schema keyword that says what leaving an optional property out
+ * means, where a plain `default` cannot. Without it (and without a `default`)
+ * nothing is known about the omission, so a placeholder in the property is
+ * asked about.
+ */
+export const AGENT_INPUT_ABSENCE_KEY = "x-stella-absence";
+
+export const AGENT_INPUT_ABSENCE = {
+  /** The call runs without this filter, so a placeholder reads as left out. */
+  noFilter: "no_filter",
+  /** The server picks the value (today, or from the other arguments). */
+  derived: "derived",
+} as const;
+
+export type AgentInputAbsence =
+  (typeof AGENT_INPUT_ABSENCE)[keyof typeof AGENT_INPUT_ABSENCE];
+
 export const AGENT_INPUT_NORMALIZATION_KIND = {
   boolean: "boolean",
   country: "country",
@@ -75,13 +93,6 @@ type AgentInputAnnotationCommon = {
    * refused.
    */
   range?: "clamp";
-  /**
-   * What leaving the field out means, where a JSON Schema `default` cannot
-   * say it: `derived` when the handler picks the value from other arguments
-   * (`children` beside a parent, `flat` without). Leaving it out then means
-   * no one filter-free value, so a placeholder in it is asked about.
-   */
-  absence?: "derived";
 };
 
 /**
@@ -227,7 +238,6 @@ const annotationOf = (
     ...(typeof locale === "string" ? { locale } : {}),
     ...(bound === "start" || bound === "end" ? { bound } : {}),
     ...(annotation["range"] === "clamp" ? { range: "clamp" } : {}),
-    ...(annotation["absence"] === "derived" ? { absence: "derived" } : {}),
   };
   if (normalizedKind === AGENT_INPUT_NORMALIZATION_KIND.country) {
     const country = countryAnnotationOf(annotation["country"]);
@@ -516,34 +526,22 @@ const placeholderIssue = (
 };
 
 /**
- * Why leaving an optional property out does not mean "no filter" here, so a
- * placeholder in it cannot be read as left out: its schema declares a
- * default the call would narrow to, a placeholder word is itself one of its
- * values (`all` beside `active`), or a cursor beside it carries the value an
- * omission continues.
+ * What leaving an optional property out means, so whether a placeholder in it
+ * can be read as left out. Only `no_filter` can, and only where the property
+ * declares it; everything else asks, an undeclared property included.
  */
 type PlaceholderMeaning =
   | { type: "no_filter" }
   | { type: "default"; value: unknown }
   | { type: "derived" }
   | { type: "allowed"; values: readonly string[] }
-  | { type: "cursor" };
+  | { type: "cursor" }
+  | { type: "undeclared" };
 
-/** The plain schemas a property schema stands for, `$ref` followed once. */
-const ownSchemasOf = (
-  schema: unknown,
-  context: WalkContext,
-): Record<string, unknown>[] => {
-  if (!isRecord(schema)) {
-    return [];
-  }
-  const reference = schema["$ref"];
-  const resolved =
-    typeof reference === "string"
-      ? resolveLocalReference(reference, context.rootSchema)
-      : schema;
-  return isRecord(resolved) ? [resolved] : [];
-};
+/** A `filter` field's guidance already tells the caller it may be left out. */
+const declaresNoFilter = (schema: Record<string, unknown>): boolean =>
+  schema[AGENT_INPUT_ABSENCE_KEY] === AGENT_INPUT_ABSENCE.noFilter ||
+  annotationOf(schema)?.kind === AGENT_INPUT_NORMALIZATION_KIND.filter;
 
 const placeholderMeaning = ({
   schema,
@@ -554,19 +552,31 @@ const placeholderMeaning = ({
   continuing: boolean;
   context: WalkContext;
 }): PlaceholderMeaning => {
-  for (const own of ownSchemasOf(schema, context)) {
-    if (Object.hasOwn(own, "default")) {
-      return { type: "default", value: own["default"] };
-    }
-    if (annotationOf(own)?.absence === "derived") {
-      return { type: "derived" };
-    }
-    const placeholderValues = stringEnumOf(own)?.filter((value) =>
-      isAbsentPlaceholder(value),
-    );
-    if (placeholderValues !== undefined && placeholderValues.length > 0) {
-      return { type: "allowed", values: placeholderValues };
-    }
+  const nodes = [schema, ...branchesOf(schema, context.rootSchema)].filter(
+    isRecord,
+  );
+  const defaulted = nodes.find((node) => Object.hasOwn(node, "default"));
+  if (defaulted !== undefined) {
+    return { type: "default", value: defaulted["default"] };
+  }
+  const placeholderValues = nodes.flatMap((node) => {
+    const values = stringEnumOf(node);
+    return values === undefined
+      ? []
+      : values.filter((value) => isAbsentPlaceholder(value));
+  });
+  if (placeholderValues.length > 0) {
+    return { type: "allowed", values: [...new Set(placeholderValues)] };
+  }
+  if (
+    nodes.some(
+      (node) => node[AGENT_INPUT_ABSENCE_KEY] === AGENT_INPUT_ABSENCE.derived,
+    )
+  ) {
+    return { type: "derived" };
+  }
+  if (!nodes.some(declaresNoFilter)) {
+    return { type: "undeclared" };
   }
   return continuing ? { type: "cursor" } : { type: "no_filter" };
 };
@@ -588,7 +598,9 @@ const carriesCursor = (
       entry.trim().length > 0 &&
       !isAbsentPlaceholder(entry) &&
       childSchemasOf(schema, key).some((child) =>
-        ownSchemasOf(child, context).some((own) => own[keyword] === true),
+        branchesOf(child, context.rootSchema).some(
+          (node) => node[keyword] === true,
+        ),
       ),
   );
 };
@@ -602,13 +614,15 @@ const unreadPlaceholderIssue = (
   const hint = (() => {
     switch (meaning.type) {
       case "default":
-        return `${subject} holds "${absent.received}", which may mean no filter, but leaving it out reads as ${JSON.stringify(meaning.value)}. Send the value you mean.`;
+        return `${subject} holds ${absent.received}, which may mean no filter, but leaving it out reads as ${JSON.stringify(meaning.value)}. Send the value you mean.`;
       case "derived":
-        return `${subject} holds "${absent.received}", but leaving it out picks its value from the other arguments. Send the value you mean.`;
+        return `${subject} holds ${absent.received}, but leaving it out lets the server pick its value. Send the value you mean, or omit it.`;
       case "allowed":
-        return `${subject} holds "${absent.received}"; send ${meaning.values.map((value) => `"${value}"`).join(" or ")} if that is what you mean, or omit it.`;
+        return `${subject} holds ${absent.received}; send ${meaning.values.map((value) => `"${value}"`).join(" or ")} if that is what you mean, or omit it.`;
       case "cursor":
-        return `${subject} holds "${absent.received}" beside a cursor, where leaving it out continues the cursor's value. Send the value you mean, or omit it to continue.`;
+        return `${subject} holds ${absent.received} beside a cursor, where leaving it out continues the cursor's value. Send the value you mean, or omit it to continue.`;
+      case "undeclared":
+        return `${subject} holds ${absent.received}, which names no value. Send the value you mean, or omit it.`;
       default:
         meaning satisfies never;
         return panic("Unhandled placeholder meaning");
@@ -713,7 +727,7 @@ const walkUnion = ({
   return canonical.values().next().value ?? { status: "not-applicable" };
 };
 
-export const resolveLocalReference = (
+const resolveLocalReference = (
   reference: string,
   rootSchema: unknown,
 ): unknown => {
@@ -732,6 +746,32 @@ export const resolveLocalReference = (
     resolved = resolved[segment];
   }
   return resolved;
+};
+
+const MAX_BRANCH_DEPTH = 8;
+
+/**
+ * The plain schemas a schema may stand for: `$ref` followed within the root,
+ * `anyOf` and `oneOf` opened into their branches.
+ */
+export const branchesOf = (
+  schema: unknown,
+  root: unknown,
+  depth = MAX_BRANCH_DEPTH,
+): Record<string, unknown>[] => {
+  if (!isRecord(schema) || depth === 0) {
+    return [];
+  }
+  const reference = schema["$ref"];
+  if (typeof reference === "string") {
+    const resolved = resolveLocalReference(reference, root);
+    return resolved === schema ? [] : branchesOf(resolved, root, depth - 1);
+  }
+  const union = schema["anyOf"] ?? schema["oneOf"];
+  if (isUnknownArray(union)) {
+    return union.flatMap((branch) => branchesOf(branch, root, depth - 1));
+  }
+  return [schema];
 };
 
 const walkIntersection = ({
@@ -796,6 +836,19 @@ const walkIntersection = ({
     : { status: "not-applicable" };
 };
 
+/**
+ * A list is read one way whether or not it declares its kind: the items say
+ * how a joined string splits, and each item is then read by its own schema.
+ */
+const readsItemsOfDeclaredList = (
+  annotation: AgentInputNormalizationAnnotation | undefined,
+  schema: Record<string, unknown>,
+  value: unknown,
+): boolean =>
+  annotation?.kind === AGENT_INPUT_NORMALIZATION_KIND.stringList &&
+  schema["items"] !== undefined &&
+  (typeof value === "string" || isUnknownArray(value));
+
 const walkSchema = ({
   schema,
   value,
@@ -849,6 +902,10 @@ const walkSchema = ({
         return walkUnion({ branches, value, path, context });
       }
     }
+  }
+
+  if (readsItemsOfDeclaredList(explicitAnnotation, schema, value)) {
+    return walkList({ items: schema["items"], value, path, context });
   }
 
   const annotation = explicitAnnotation ?? inferredAnnotationOf(schema);
@@ -975,6 +1032,20 @@ const walkObject = ({
       if (reading.status === "absent") {
         break;
       }
+      // A filter whose values no reader knows (a status the tenant named, a
+      // list) still says what leaving it out means, so a placeholder is read
+      // here rather than sent on as a value that matches nothing.
+      if (
+        context.placeholders === "absent" &&
+        !required.has(key) &&
+        isAbsentPlaceholder(entry) &&
+        placeholderMeaning({ schema: childSchema, continuing, context })
+          .type === "no_filter"
+      ) {
+        reading = { status: "absent" };
+        notes.push(readAsAbsent(entry, "no filter").note);
+        break;
+      }
       const child = walkSchema({
         schema: childSchema,
         value: reading.value,
@@ -995,7 +1066,9 @@ const walkObject = ({
             continuing,
             context,
           });
-          if (meaning.type === "no_filter") {
+          // An empty string says nothing, as null does: a client that must
+          // send every declared property sends it for one it is not setting.
+          if (entry === "" || meaning.type === "no_filter") {
             reading = { status: "absent" };
             notes.push(child.note);
           } else {
