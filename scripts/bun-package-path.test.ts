@@ -14,6 +14,7 @@ describe("Bun package paths", () => {
     { path: "mail/@scope/alpha", names: ["mail", "@scope/alpha"] },
     { path: "mail//alpha/", names: ["mail", "alpha"] },
     { path: "mail/@scope", names: ["mail"] },
+    { path: "@vendor//example", names: ["@vendor/example"] },
   ] as const;
 
   for (const { path, names } of cases) {
@@ -36,6 +37,15 @@ describe("Bun package path suffixes", () => {
     expect(bunPackagePathEndsWith(["@vendor/mail"], ["mail"])).toBe(false);
     expect(bunPackagePathEndsWith(["mailer"], ["mail"])).toBe(false);
     expect(bunPackagePathEndsWith(["mail", "host"], ["mail"])).toBe(false);
+  });
+
+  it("matches a suffix of several packages in order", () => {
+    expect(
+      bunPackagePathEndsWith(["host", "outer", "inner"], ["outer", "inner"]),
+    ).toBe(true);
+    expect(
+      bunPackagePathEndsWith(["host", "inner", "outer"], ["outer", "inner"]),
+    ).toBe(false);
   });
 
   it("needs a non-empty suffix no longer than the path", () => {

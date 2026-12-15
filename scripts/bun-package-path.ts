@@ -10,15 +10,16 @@
 /** The package names in a Bun package path, outermost first. */
 export const bunPackagePath = (path: string): string[] => {
   const names: string[] = [];
-  const parts = path.split("/");
+  // Empty parts first, so a doubled slash cannot split a scope from its name.
+  const parts = path.split("/").filter((part) => part !== "");
   for (let index = 0; index < parts.length; index += 1) {
     const part = parts[index];
-    if (part === undefined || part === "") {
+    if (part === undefined) {
       continue;
     }
     if (part.startsWith("@")) {
       const name = parts[index + 1];
-      if (name !== undefined && name !== "") {
+      if (name !== undefined) {
         names.push(`${part}/${name}`);
       }
       index += 1;

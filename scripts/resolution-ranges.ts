@@ -85,14 +85,22 @@ export const rangeFloor = (range: string): string | null => {
 };
 
 /** A place in the graph that declares dependency ranges. */
+/**
+ * Where a range is declared: a workspace manifest, or a resolved package in
+ * bun.lock. Only a package can be the dependent a nested override names.
+ */
+export type RangeOrigin = "workspace" | "package";
+
 export type RangeSource = {
   readonly declaredBy: string;
   readonly manifest: Manifest;
+  readonly origin: RangeOrigin;
 };
 
 /** A single declared range for one package. */
 export type RangeDeclaration = {
   readonly declaredBy: string;
+  readonly origin: RangeOrigin;
   readonly range: string;
 };
 
@@ -102,7 +110,7 @@ export const collectDeclaredRanges = (
   sources: readonly RangeSource[],
 ): DeclaredRanges => {
   const ranges = new Map<string, RangeDeclaration[]>();
-  for (const { declaredBy, manifest } of sources) {
+  for (const { declaredBy, manifest, origin } of sources) {
     for (const field of DEPENDENCY_FIELDS) {
       const dependencies = manifest[field];
       if (!isRecord(dependencies)) {
@@ -114,9 +122,9 @@ export const collectDeclaredRanges = (
         }
         const existing = ranges.get(name);
         if (existing) {
-          existing.push({ declaredBy, range });
+          existing.push({ declaredBy, origin, range });
         } else {
-          ranges.set(name, [{ declaredBy, range }]);
+          ranges.set(name, [{ declaredBy, origin, range }]);
         }
       }
     }
@@ -142,6 +150,7 @@ export const lockRangeSources = (parsedLock: unknown): RangeSource[] => {
         sources.push({
           declaredBy: `workspace ${directory === "" ? "<root>" : directory}`,
           manifest: entry,
+          origin: "workspace",
         });
       }
     }
@@ -150,7 +159,11 @@ export const lockRangeSources = (parsedLock: unknown): RangeSource[] => {
   if (isRecord(packages)) {
     for (const [key, entry] of Object.entries(packages)) {
       if (Array.isArray(entry) && isRecord(entry[2])) {
-        sources.push({ declaredBy: key, manifest: entry[2] });
+        sources.push({
+          declaredBy: key,
+          manifest: entry[2],
+          origin: "package",
+        });
       }
     }
   }
@@ -195,7 +208,10 @@ export const loadResolutionGraph = async (
  * The ranges an override must satisfy. A plain key overrides the package
  * everywhere, so every declared range counts. A nested key overrides it only
  * under its dependent, so only the ranges that dependent declares count: those
- * from a lock entry keyed by the dependent's name, at the top level or nested.
+ * from a resolved package (never a workspace) whose lock key ends with the
+ * dependent's name, at the top level or nested. For a deeper key
+ * (`outer/inner/target`) the dependent is the immediate parent, `inner`:
+ * Bun hoists it, so its lock key need not carry `outer`.
  */
 const overrideRanges = (
   declared: DeclaredRanges,
@@ -207,9 +223,11 @@ const overrideRanges = (
   if (names.length <= 1) {
     return ranges;
   }
-  const dependent = names.slice(0, -1);
-  return ranges.filter(({ declaredBy }) =>
-    bunPackagePathEndsWith(bunPackagePath(declaredBy), dependent),
+  const dependent = names.slice(-2, -1);
+  return ranges.filter(
+    ({ declaredBy, origin }) =>
+      origin === "package" &&
+      bunPackagePathEndsWith(bunPackagePath(declaredBy), dependent),
   );
 };
 

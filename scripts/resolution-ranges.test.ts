@@ -26,6 +26,7 @@ const declaredRanges = (
     Object.entries(entries).map(([declaredBy, dependencies]) => ({
       declaredBy,
       manifest: { dependencies },
+      origin: declaredBy.startsWith("workspace ") ? "workspace" : "package",
     })),
   );
 
@@ -201,6 +202,45 @@ describe("resolution range analysis", () => {
     ]);
   });
 
+  it("never reads a workspace as a nested pin's dependent", () => {
+    expect(
+      analyze(
+        { "web/alpha": "3.0.0" },
+        { "workspace apps/web": { alpha: "^3.1.0" } },
+      ),
+    ).toEqual([]);
+  });
+
+  it("reads a deeper nested pin's floor from its immediate parent, hoisted or not", () => {
+    const violations = analyze(
+      { "outer/inner/alpha": "3.0.0" },
+      {
+        inner: { alpha: "^3.1.0" },
+        "outer/inner": { alpha: "^3.2.0" },
+        outer: { alpha: "^9.0.0" },
+      },
+    );
+
+    expect(violations.at(0)?.requiredBy).toEqual([
+      { declaredBy: "outer/inner", floor: "3.2.0", range: "^3.2.0" },
+      { declaredBy: "inner", floor: "3.1.0", range: "^3.1.0" },
+    ]);
+  });
+
+  it("reads every dependent for a plain scoped pin", () => {
+    const violations = analyze(
+      { "@scope/alpha": "1.0.0" },
+      {
+        "workspace apps/web": { "@scope/alpha": "^1.1.0" },
+        host: { "@scope/alpha": "^1.2.0" },
+      },
+    );
+
+    expect(
+      violations.at(0)?.requiredBy.map(({ declaredBy }) => declaredBy),
+    ).toEqual(["host", "workspace apps/web"]);
+  });
+
   it("checks overrides alongside resolutions", () => {
     const violations = analyzeResolutionRanges({
       declared: declaredRanges({ "workspace apps/web": { alpha: "^3.1.0" } }),
@@ -229,9 +269,13 @@ describe("resolution range analysis", () => {
     );
 
     expect(declared.get("alpha")).toEqual([
-      { declaredBy: "workspace <root>", range: "^3.1.0" },
-      { declaredBy: "workspace apps/web", range: "^3.2.0" },
-      { declaredBy: "beta@1.0.0", range: "^3.3.0" },
+      { declaredBy: "workspace <root>", origin: "workspace", range: "^3.1.0" },
+      {
+        declaredBy: "workspace apps/web",
+        origin: "workspace",
+        range: "^3.2.0",
+      },
+      { declaredBy: "beta@1.0.0", origin: "package", range: "^3.3.0" },
     ]);
   });
 });
@@ -282,7 +326,9 @@ describe("resolution repair planning", () => {
   it("raises a nested pin without weighing other dependents' ranges", () => {
     const [repair] = plan(
       { "mail/alpha": "3.0.0" },
-      { mail: { alpha: "3.0.1" }, "workspace apps/web": { alpha: "~2.0.0" } },
+      // The workspace's exact 3.0.0 would block a raise of a plain pin; it
+      // does not constrain a pin nested under mail.
+      { mail: { alpha: "3.0.1" }, "workspace apps/web": { alpha: "3.0.0" } },
     );
 
     expect(repair).toMatchObject({
@@ -303,7 +349,13 @@ describe("resolution repair planning", () => {
 
     expect(repair?.status).toBe("conflict");
     expect(repair).toMatchObject({
-      blockedBy: [{ declaredBy: "workspace packages/ui", range: "3.1.0" }],
+      blockedBy: [
+        {
+          declaredBy: "workspace packages/ui",
+          origin: "workspace",
+          range: "3.1.0",
+        },
+      ],
       packageName: "alpha",
       target: "3.4.0",
     });
