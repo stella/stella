@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
@@ -15,12 +15,14 @@ import {
   noticeTitleLabel,
   parseEcjNotice,
 } from "@stll/case-law-parsers/eu-ecj-notice";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisionReviews,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
+import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
@@ -38,6 +40,7 @@ import {
   withLastReadNotice,
 } from "@/api/lib/case-law/notice-modified-at";
 import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
@@ -1678,3 +1681,238 @@ test("a review is shown on the act the deciding notice names, not on another act
     [reviewer]: [null, null],
   });
 });
+
+/** A recorded Cellar notice, as the adapter stores its facts. */
+const recordedNoticeMetadata = async (celex: string) => {
+  const facts = parseEcjNotice(
+    new TextDecoder().decode(
+      Bun.gunzipSync(
+        await Bun.file(
+          new URL(
+            `../../handlers/case-law/ingestion/adapters/__fixtures__/eu-ecj-${celex}.en.notice.xml.gz`,
+            import.meta.url,
+          ),
+        ).bytes(),
+      ),
+    ),
+  );
+  return {
+    celex,
+    reviewRelations: facts.reviewRelations,
+    procedureType: facts.procedureType,
+    title: facts.title,
+    noticeTitle: facts.noticeTitle,
+    caseIdentifier: facts.caseIdentifier,
+    [NOTICE_MODIFIED_AT_METADATA_KEY]: noticeDateOf({
+      celex,
+      work: facts.reviewRelations.work,
+      modifiedAt: facts.modifiedAt,
+    }),
+  };
+};
+
+test("a rectified or revised ruling says so by kind, stays final, and a docket with two principal rulings settles on neither", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-remedies" }));
+  const insertAct = async ({
+    celex,
+    caseNumber,
+    languages = ["en"],
+    metadata = {
+      celex,
+      [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "unread", reason: "absent" },
+    },
+  }: {
+    celex: string;
+    caseNumber: string;
+    languages?: readonly string[];
+    metadata?: Record<string, unknown>;
+  }) => {
+    const ids = languages.map(() => createSafeId<"caseLawDecision">());
+    await db.insert(caseLawDecisions).values(
+      ids.map((id, index) => ({
+        id,
+        country: "EU",
+        sourceId,
+        court: "Court of Justice",
+        caseNumber,
+        citationKey: decisionCitationKeyOf({
+          caseNumber,
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          country: "EU",
+        }),
+        docketFamilyKey: docketFamilyKeyOf(caseNumber, "EU"),
+        language: languages[index] ?? panic("No language for a version"),
+        ecli: null,
+        languageGroupKey: `${sourceId}:${celex}`,
+        metadata,
+      })),
+    );
+    for (const id of ids) {
+      const reviews = planDecisionReviews({
+        country: "EU",
+        sections: [],
+        metadata,
+      });
+      await runCitationGraphTransaction(
+        async (run) => await db.transaction(run),
+        async (tx) =>
+          await writeDecisionReviews(
+            asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
+            { decisionId: id, country: "EU", previousIdentity: null, reviews },
+          ),
+      );
+    }
+    return ids;
+  };
+  // C-180/16 P: the judgment, the Advocate General's opinion beside it, and
+  // the order rectifying the judgment, in two languages.
+  const [judgment] = await insertAct({
+    celex: "62016CJ0180",
+    caseNumber: "C-180/16 P",
+  });
+  await insertAct({ celex: "62016CC0180", caseNumber: "C-180/16 P" });
+  const rectifying = await insertAct({
+    celex: "62016CO0180",
+    caseNumber: "C-180/16 P-REC",
+    languages: ["en", "fr"],
+    metadata: await recordedNoticeMetadata("62016CO0180"),
+  });
+  // C-577/18 P: the order disposing of the appeal, another order numbered
+  // beside it, and the inadmissible revision.
+  const [order] = await insertAct({
+    celex: "62018CO0577",
+    caseNumber: "C-577/18 P",
+  });
+  await insertAct({ celex: "62018CO0577(02)", caseNumber: "C-577/18 P" });
+  const [revising] = await insertAct({
+    celex: "62018CO0577(01)",
+    caseNumber: "C-577/18 P-REV",
+    metadata: await recordedNoticeMetadata("62018CO0577(01)"),
+  });
+  // C-9/20 P: a judgment and an order both principal on one docket, and an
+  // application to supplement that names neither.
+  const [first] = await insertAct({
+    celex: "62020CJ0009",
+    caseNumber: "C-9/20 P",
+  });
+  await insertAct({ celex: "62020CO0009", caseNumber: "C-9/20 P" });
+  const [supplementing] = await insertAct({
+    celex: "62020CO0009(01)",
+    caseNumber: "C-9/20 P",
+    metadata: {
+      celex: "62020CO0009(01)",
+      reviewRelations: {
+        work: ["62020CO0009(01)"],
+        confirms: [],
+        declaresVoid: [],
+        amends: [],
+      },
+      procedureType: [{ code: "PVOI" }, { code: "OMST=RF" }],
+      [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "undated" },
+    },
+  });
+  if (
+    judgment === undefined ||
+    order === undefined ||
+    revising === undefined ||
+    first === undefined ||
+    supplementing === undefined
+  ) {
+    return panic("A seeded act has no version");
+  }
+  const warn = spyOn(logger, "warn").mockImplementation(() => {});
+  try {
+    assertRemedyReads({
+      read: await withPublicLawReaderRole(
+        db,
+        async (tx) =>
+          await readDecisionReviewsWithin({
+            decisionIds: [
+              judgment,
+              order,
+              first,
+              ...rectifying,
+              revising,
+              supplementing,
+            ],
+            countries: ["EU"],
+            tx,
+          }),
+      ),
+      unclassifiedCounts: warn.mock.calls.filter(
+        ([message]) =>
+          message === "case_law.decision_reviews.unclassified_links",
+      ),
+      ids: { judgment, order, first, rectifying, supplementing },
+    });
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+/** What the reader answers for the seeded remedies. */
+const assertRemedyReads = ({
+  read,
+  unclassifiedCounts,
+  ids: { judgment, order, first, rectifying, supplementing },
+}: {
+  read: ReadonlyMap<SafeId<"caseLawDecision">, DecisionReviews>;
+  unclassifiedCounts: readonly unknown[];
+  ids: Record<
+    "judgment" | "order" | "first" | "supplementing",
+    SafeId<"caseLawDecision">
+  > & { rectifying: readonly SafeId<"caseLawDecision">[] };
+}) => {
+  const shown = (link: DecisionReviewLink, docket: string) =>
+    `${link.kind}:${docket}:${link.outcome}`;
+  const incoming = (id: SafeId<"caseLawDecision">) => {
+    const reviews = requireDecisionReviews(read, id);
+    return {
+      status: reviews.status,
+      reviewedBy: reviews.reviewedBy.map((link) => ({
+        link: shown(link, link.reviewingCaseNumber),
+        resolved: link.reviewedDecisionId === id,
+      })),
+    };
+  };
+  // A remedy is listed by kind; the final ruling's status stays silent on
+  // appeals.
+  expect(incoming(judgment)).toEqual({
+    status: "not_applicable",
+    reviewedBy: [
+      { link: "rectification:C-180/16 P-REC:unknown", resolved: true },
+    ],
+  });
+  expect(incoming(order)).toEqual({
+    status: "not_applicable",
+    reviewedBy: [{ link: "revision:C-577/18 P-REV:upheld", resolved: true }],
+  });
+  // Two principal rulings on one docket: the link is kept, unresolved.
+  expect(incoming(first)).toEqual({ status: "not_applicable", reviewedBy: [] });
+  for (const id of rectifying) {
+    expect(
+      requireDecisionReviews(read, id).reviews.map((link) => ({
+        link: shown(link, link.reviewedCaseNumber),
+        resolved: link.reviewedDecisionId !== null,
+      })),
+    ).toEqual([{ link: "rectification:C-180/16:unknown", resolved: true }]);
+  }
+  expect(
+    requireDecisionReviews(read, supplementing).reviews.map((link) => ({
+      link: shown(link, link.reviewedCaseNumber),
+      resolved: link.reviewedDecisionId !== null,
+    })),
+  ).toEqual([{ link: "unclassified:C-9/20:unknown", resolved: false }]);
+  // The unclassified remedy is counted once per read.
+  expect(unclassifiedCounts).toEqual([
+    ["case_law.decision_reviews.unclassified_links", { count: 1 }],
+  ]);
+  for (const reviews of read.values()) {
+    expect(v.is(decisionReviewsSchema, reviews)).toBe(true);
+  }
+};

@@ -1,31 +1,26 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { EU_ECLI_COURT_REGISTRY } from "@stll/api-contract/case-law-courts";
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
 import type { EcjNoticeFacts } from "@stll/case-law-parsers/eu-ecj-notice";
-import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { isNoticeOfWork } from "@/api/lib/case-law/notice-modified-at";
+import { logger } from "@/api/lib/observability/logger";
 
-import { decisionCitationKeyOf } from "./citation-extractor";
 import { celexToCaseNumber } from "./eu-case-number";
+import {
+  DASH,
+  euReviewerFacts,
+  isReviewByForm,
+  marksOwnDocket,
+  procedureFamilyOf,
+  procedureRoles,
+  remedyKindOf,
+  storedDocketKeyOf,
+} from "./review-kind";
 import { REVIEW_EXTRACTION_VERSIONS } from "./review-outcomes";
-
-/**
- * An EU docket's key, from the one owner every `citation_key` writer uses,
- * or null for a text that names no docket.
- */
-const docketKeyOf = (docket: string) =>
-  decisionCitationKeyOf({
-    caseNumber: docket,
-    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    country: "EU",
-  });
-
-/** The key a review row stores for a docket read from the Court's data. */
-const storedDocketKeyOf = (docket: string) =>
-  docketKeyOf(docket) ?? panic("An EU docket read from a notice has no key");
 
 /**
  * Court of Justice appeals and reviews of General Court rulings, read only
@@ -128,33 +123,108 @@ const noticeOutcome = ({
   return unknown;
 };
 
+/**
+ * What a revision decided of the ruling it seeks to revise: refused, as
+ * unfounded or inadmissible, leaves the ruling standing; granted sets it
+ * aside, the record not telling how far. Rectification records no result.
+ */
+const remedyOutcome = (
+  kind: ReturnType<typeof remedyKindOf>,
+  codes: readonly string[],
+): Outcome => {
+  switch (kind) {
+    case "rectification":
+    case "unclassified":
+      return "unknown";
+    case "revision": {
+      const results = new Set(
+        codes.flatMap((code) => {
+          const result = /^REVI=(?<result>.*)$/u.exec(code)?.groups?.["result"];
+          return result === undefined ? [] : [result];
+        }),
+      );
+      if (results.size !== 1) {
+        return "unknown";
+      }
+      if (results.has("OB")) {
+        return "set_aside_in_whole_or_part";
+      }
+      return results.has("RF") || results.has("RI") ? "upheld" : "unknown";
+    }
+    default:
+      kind satisfies never;
+      return panic("Unhandled remedy kind");
+  }
+};
+
+/**
+ * The remedy a Court of Justice act brings against a ruling on its own
+ * docket, or undefined when it brings none. The Court records no relation
+ * to the ruling, so the act's docket names it; the writer settles on the
+ * docket's one principal ruling or leaves the link unresolved. A remedy
+ * whose codes name no kind is kept, logged with its codes, and read as
+ * unclassified.
+ */
+const remedyLink = ({
+  celex,
+  own,
+  codes,
+  labels,
+}: {
+  celex: string;
+  own: string;
+  codes: readonly string[];
+  labels: readonly string[];
+}) => {
+  const kind = remedyKindOf(codes);
+  if (kind === "unclassified") {
+    const { roles, unknown } = procedureRoles(codes);
+    // The labels are read only for an act with a code no role is known for.
+    if (
+      !roles.has("remedy") &&
+      (unknown.length === 0 ||
+        !labels.some((text) => marksOwnDocket(text, own, REMEDY_FORM)))
+    ) {
+      return undefined;
+    }
+    logger.warn("case_law.eu_review.unclassified_remedy", {
+      celex,
+      codes: codes.map(procedureFamilyOf).join(","),
+    });
+  }
+  return {
+    reviewedCaseNumber: own,
+    reviewedCourt: EU_ECLI_COURT_REGISTRY.C.name,
+    reviewedCitationKey: storedDocketKeyOf(own),
+    reviewedDocketFamilyKey:
+      docketFamilyKeyOf(own, "EU") ?? panic("Invalid Court of Justice docket"),
+    reviewedDecisionDate: null,
+    reviewedSheetNumber: null,
+    outcome: remedyOutcome(kind, codes),
+    source: "metadata" as const,
+    evidenceStatus: "metadata_only" as const,
+    openingEvidence: [],
+    parserVersion: REVIEW_EXTRACTION_VERSIONS.EU,
+  };
+};
+
 const relations = v.array(v.string());
+// `noticeTitle` is the Office's whole title record: the label line, parties,
+// subject chain and case designation. `title` holds only the label line,
+// which names neither a reviewed ruling nor the act's own form.
 const notice = v.object({
-  celex: v.string(),
+  ...euReviewerFacts.entries,
   reviewRelations: v.object({
     work: relations,
     confirms: relations,
     declaresVoid: relations,
     amends: relations,
   }),
-  procedureType: v.optional(v.array(v.object({ code: v.string() })), []),
-  // The Office's whole title record: the label line, parties, subject chain
-  // and case designation. `title` holds only the label line, which names
-  // neither a reviewed ruling nor the act's own form.
-  noticeTitle: v.optional(v.array(v.string()), []),
-  caseIdentifier: v.optional(v.array(v.string()), []),
 });
 type Notice = v.InferOutput<typeof notice>;
 
 const GENERAL_COURT_CELEX = /^6\d{4}T[JO]\d{4}(?:\(\d+\))?$/u;
-
-/**
- * The dashes a docket is printed with (hyphen-minus, non-breaking hyphen,
- * en dash, minus sign, hyphen), as the members of a character class. Every
- * docket pattern here takes them from this one place.
- */
-const DASHES = String.raw`\-‑–−‐`;
-const DASH = `[${DASHES}]`;
+const COURT_OF_JUSTICE_CELEX = /^6\d{4}C[JO]\d{4}(?:\(\d+\))?$/u;
 
 const GENERAL_COURT_DOCKET = new RegExp(
   String.raw`\bT\s*${DASH}\s*0*(?<number>\d{1,4})\s*\/\s*(?<year>\d{2})\b`,
@@ -208,22 +278,13 @@ const relationTargets = (reviewRelations: Notice["reviewRelations"]) => {
   return targets;
 };
 
-const marksOwnDocket = (text: string, own: string, form: RegExp) =>
-  [
-    ...text.matchAll(
-      new RegExp(
-        String.raw`\bC\s*${DASH}\s*\d+\/\d{2}(?=${form.source})`,
-        "gu",
-      ),
-    ),
-  ].some((match) => {
-    const key = docketKeyOf(match[0]);
-    return key !== null && key === docketKeyOf(own);
-  });
-
-/** The own docket marked as a review: `C-108/26 RX`, `C-579/12 RX-II`. */
-const REVIEW_FORM = new RegExp(
-  String.raw`\s+RX(?:${DASH}II)?(?![\w(${DASHES}])`,
+/**
+ * The own docket marked as a remedy against a ruling of the Court of
+ * Justice: rectification (`P-REC`, `REC`), revision (`P-REV`),
+ * interpretation (`P-INT`), third-party proceedings (`P TO`).
+ */
+const REMEDY_FORM = new RegExp(
+  String.raw`(?:\s*(?:P|RX(?:${DASH}II)?))?(?:\s*${DASH}\s*|\s+)(?:REC|REV|INT|TO)\b`,
   "u",
 );
 
@@ -333,21 +394,24 @@ export const planEuReviews = ({
   if (!isNoticeOfWork(reviewRelations.work, celex)) {
     return null;
   }
-  if (!/^6\d{4}C[JO]\d{4}(?:\(\d+\))?$/u.test(celex)) {
+  if (!COURT_OF_JUSTICE_CELEX.test(celex)) {
     return [];
   }
   const own = celexToCaseNumber(celex);
   const labels = ownDesignations({ caseIdentifier, noticeTitle });
+  const codes = procedureType.map(({ code }) => code);
+  const remedy = remedyLink({ celex, own, codes, labels });
+  if (remedy !== undefined) {
+    return [remedy];
+  }
   if (labels.some((text) => marksOwnDocket(text, own, ANCILLARY_FORM))) {
     return [];
   }
-  const codes = procedureType.map(({ code }) => code);
   const targets = relationTargets(reviewRelations);
   if (targets.size === 0) {
-    const reviewByForm =
-      codes.some((code) => /^REEX(?:=.*)?$/u.test(code)) ||
-      labels.some((text) => marksOwnDocket(text, own, REVIEW_FORM));
-    const named = reviewByForm ? titleTarget(noticeTitle) : undefined;
+    const named = isReviewByForm(parsed.output)
+      ? titleTarget(noticeTitle)
+      : undefined;
     if (named === undefined) {
       return [];
     }

@@ -6,6 +6,7 @@ import type {
 import { DecisionAppealReviews } from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
 
 const link = {
+  kind: "appeal",
   reviewingDecisionId: "00000000-0000-4000-8000-000000000701",
   reviewingCaseNumber: "SYN 2/2026",
   reviewingCourt: "Synthetic reviewing court",

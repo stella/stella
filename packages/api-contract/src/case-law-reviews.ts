@@ -30,9 +30,28 @@ export const DECISION_REVIEW_EVIDENCE_STATUSES = [
   "conflict",
 ] as const;
 
+/**
+ * What a review link is, derived when it is read from the reviewing act's
+ * own record, never stored:
+ * - `appeal`: an appeal, and every link outside the EU.
+ * - `review`: a Court of Justice review (`RX`) of a General Court ruling.
+ * - `revision`, `rectification`: a remedy against a Court of Justice ruling.
+ *   Neither sets the ruling's appeal status.
+ * - `unclassified`: a remedy whose kind the Court's codes do not name. It is
+ *   shown without appeal wording.
+ */
+export const DECISION_REVIEW_KINDS = [
+  "appeal",
+  "review",
+  "revision",
+  "rectification",
+  "unclassified",
+] as const;
+
 const boundedText = (max: number) => v.pipe(v.string(), v.maxLength(max));
 
 export const decisionReviewLinkSchema = v.strictObject({
+  kind: v.picklist(DECISION_REVIEW_KINDS),
   reviewingDecisionId: boundedText(36),
   reviewingCaseNumber: boundedText(1024),
   reviewingCourt: boundedText(2048),
@@ -116,6 +135,7 @@ export const decisionReviewsSchema = keyedVariant(
 );
 
 export type DecisionReviewLink = v.InferOutput<typeof decisionReviewLinkSchema>;
+export type DecisionReviewKind = DecisionReviewLink["kind"];
 export type DecisionReviews = v.InferOutput<typeof decisionReviewsSchema>;
 
 /** Empty corpus evidence never asserts that no remedy was filed. */

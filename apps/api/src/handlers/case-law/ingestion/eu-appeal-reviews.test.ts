@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
@@ -12,6 +12,8 @@ import {
   type DecisionSectionType,
 } from "@stll/legal-ast/document-types";
 import { assertProperty } from "@stll/property-testing";
+
+import { logger } from "@/api/lib/observability/logger";
 
 import { bareCitationKey } from "./citation-extractor";
 import { celexToCaseNumber } from "./eu-case-number";
@@ -719,4 +721,266 @@ test("each extractor stamps its own version under the stream version the guard r
       ({ parserVersion }) => parserVersion,
     ),
   ).toEqual([REVIEW_EXTRACTION_VERSIONS.EU]);
+});
+
+/** A recorded Cellar notice, as the adapter stores its facts. */
+const recordedMetadata = async (celex: string) => {
+  const xml = new TextDecoder().decode(
+    Bun.gunzipSync(
+      await Bun.file(
+        new URL(
+          `adapters/__fixtures__/eu-ecj-${celex}.en.notice.xml.gz`,
+          import.meta.url,
+        ),
+      ).bytes(),
+    ),
+  );
+  const facts = parseEcjNotice(xml);
+  expect(facts.celex).toEqual([celex]);
+  return {
+    celex,
+    reviewRelations: facts.reviewRelations,
+    procedureType: facts.procedureType,
+    title: facts.title,
+    noticeTitle: facts.noticeTitle,
+    caseIdentifier: facts.caseIdentifier,
+  };
+};
+const planRecorded = async (celex: string) =>
+  planDecisionReviews({
+    country: "EU",
+    sections: [],
+    metadata: await recordedMetadata(celex),
+  })?.map(
+    ({
+      reviewedCaseNumber,
+      reviewedCourt,
+      reviewedCitationKey,
+      outcome,
+      evidenceStatus,
+    }) => ({
+      reviewedCaseNumber,
+      reviewedCourt,
+      reviewedCitationKey,
+      outcome,
+      evidenceStatus,
+    }),
+  );
+const remedyOn = (docket: string, outcome: DecisionReviewLink["outcome"]) => ({
+  reviewedCaseNumber: docket,
+  reviewedCourt: "Court of Justice",
+  reviewedCitationKey: bareCitationKey(docket),
+  outcome,
+  evidenceStatus: "metadata_only",
+});
+
+test("recorded: a rectification or revision links the ruling on its own docket, the Court recording no relation to it", async () => {
+  // C-180/16 P-REC: RECT, no result, and the rectified judgment named only
+  // as another work of the case file.
+  expect(await planRecorded("62016CO0180")).toEqual([
+    remedyOn("C-180/16", "unknown"),
+  ]);
+  // C-422/16 REC, on a preliminary ruling.
+  expect(await planRecorded("62016CO0422")).toEqual([
+    remedyOn("C-422/16", "unknown"),
+  ]);
+  // C-577/18 P-REV: REVI=RI, inadmissible, so the order stands.
+  expect(await planRecorded("62018CO0577(01)")).toEqual([
+    remedyOn("C-577/18", "upheld"),
+  ]);
+  // The rectified judgment itself keeps the appeal it decided, and links no
+  // ruling of its own court.
+  expect(await planRecorded("62016CJ0180")).toEqual([
+    {
+      reviewedCaseNumber: "T-404/12",
+      reviewedCourt: "General Court",
+      reviewedCitationKey: "62012TJ0404",
+      outcome: "upheld",
+      evidenceStatus: "metadata_only",
+    },
+  ]);
+  // A preliminary ruling whose label reads REC with no rectification code.
+  expect(await planRecorded("62020CJ0100")).toEqual([]);
+});
+
+test("a revision's result decides what the link says of the ruling", () => {
+  const revision = (codes: readonly string[]) =>
+    plan({
+      celex: "62018CO0577(01)",
+      codes: ["PVOI", ...codes],
+      caseIdentifier: ["C-577/18 P-REV"],
+    })?.map(({ outcome }) => outcome);
+  expect(revision(["REVI=RF"])).toEqual(["upheld"]);
+  expect(revision(["REVI=RI"])).toEqual(["upheld"]);
+  expect(revision(["REVI=OB"])).toEqual(["set_aside_in_whole_or_part"]);
+  expect(revision(["REVI"])).toEqual(["unknown"]);
+  expect(revision(["REVI=NL"])).toEqual(["unknown"]);
+  expect(revision(["REVI=RF", "REVI=OB"])).toEqual(["unknown"]);
+  // A rectification on the same docket outranks it and records no result.
+  expect(revision(["REVI=RF", "RECT"])).toEqual(["unknown"]);
+});
+
+test("a remedy whose code names no kind is kept and logged with its codes, never its text", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => {});
+  try {
+    // A docket marked third-party proceedings, with a code no role is
+    // known for.
+    expect(
+      plan({
+        celex: "62020CO0100(02)",
+        codes: ["PVOI", "TIER=RI"],
+        caseIdentifier: ["C-100/20 P TO"],
+        title: [
+          "Order of the Court.#Some party v Commission.#Case C-100/20 P TO.",
+        ],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        reviewedCaseNumber: "C-100/20",
+        reviewedCourt: "Court of Justice",
+        outcome: "unknown",
+      }),
+    ]);
+    // An application to supplement a ruling, a known remedy without a kind.
+    expect(plan({ celex: "62020CO0100(03)", codes: ["OMST=RF"] })).toEqual([
+      expect.objectContaining({ reviewedCaseNumber: "C-100/20" }),
+    ]);
+    expect(warn.mock.calls).toEqual([
+      [
+        "case_law.eu_review.unclassified_remedy",
+        { celex: "62020CO0100(02)", codes: "PVOI,TIER" },
+      ],
+      [
+        "case_law.eu_review.unclassified_remedy",
+        { celex: "62020CO0100(03)", codes: "OMST" },
+      ],
+    ]);
+    warn.mockClear();
+    // An unknown code on an act that is no remedy, and a remedy label with
+    // only known codes, link and log nothing.
+    expect(plan({ celex: APPEAL, codes: ["TIER"] })).toEqual([]);
+    expect(
+      plan({
+        celex: "62020CJ0100",
+        codes: ["PREJ"],
+        caseIdentifier: ["C-100/20 REC"],
+      }),
+    ).toEqual([]);
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+const REMEDY_CODES = [
+  "RECT",
+  "REVI",
+  "REVI=OB",
+  "REVI=RF",
+  "REVI=RI",
+  "OMST",
+  "OMST=RF",
+  "TIER",
+  "PVOI",
+  "PVOI=RF",
+  "PREJ",
+  "ANNU",
+];
+const REMEDY_LABELS = [
+  "C-362/19 P-REC",
+  "C-362/19 P-REV",
+  "C-362/19 P-INT",
+  "C-362/19 REC",
+  "C-362/19 P TO",
+  "C-362/19 P-DEP",
+  "C-362/19 P",
+  "C-363/19 P-REC",
+];
+
+/**
+ * The remedy rule as the lead stated it, written apart from the planner: a
+ * rectification or revision code links the own docket; a kindless remedy
+ * code, or a remedy-marked docket with a code no role is known for, links
+ * it too, outcome unknown; anything else links no Court of Justice ruling.
+ */
+const expectedRemedy = (
+  codes: readonly string[],
+  labels: readonly string[],
+) => {
+  const families = codes.map((code) => code.split("=")[0]);
+  const known = ["RECT", "REVI", "OMST", "PVOI", "PREJ", "ANNU"];
+  const remedyMarked = labels.some((label) =>
+    /^C-362\/19 (?:P-REC|P-REV|P-INT|REC|P TO)$/u.test(label),
+  );
+  if (families.includes("RECT")) {
+    return "unknown";
+  }
+  if (families.includes("REVI")) {
+    const results = new Set(
+      codes
+        .filter((code) => code.startsWith("REVI="))
+        .map((code) => code.slice(5)),
+    );
+    if (results.size !== 1) {
+      return "unknown";
+    }
+    if (results.has("OB")) {
+      return "set_aside_in_whole_or_part";
+    }
+    return "upheld";
+  }
+  if (
+    families.includes("OMST") ||
+    (remedyMarked && families.some((family) => !known.includes(family ?? "")))
+  ) {
+    return "unknown";
+  }
+  return null;
+};
+
+test("generated: a Court of Justice act links its own docket exactly when its codes or marked docket make it a remedy", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => {});
+  try {
+    assertProperty(
+      "generated: a Court of Justice act links its own docket exactly when its codes or marked docket make it a remedy",
+      fc.property(
+        fc.uniqueArray(fc.constantFrom(...REMEDY_CODES), { maxLength: 4 }),
+        fc.array(fc.constantFrom(...REMEDY_LABELS), { maxLength: 2 }),
+        fc.boolean(),
+        (codes, caseIdentifier, related) => {
+          const rows =
+            plan({
+              celex: "62019CO0362",
+              codes,
+              caseIdentifier,
+              relations: related ? [["confirms", "62019TJ0001"]] : [],
+            }) ?? panic("A whole notice read as unread");
+          const remedies = rows.filter(
+            ({ reviewedCourt }) => reviewedCourt === "Court of Justice",
+          );
+          const expected = expectedRemedy(codes, caseIdentifier);
+          expect({ codes, caseIdentifier, remedies }).toEqual({
+            codes,
+            caseIdentifier,
+            remedies:
+              expected === null
+                ? []
+                : [
+                    expect.objectContaining({
+                      reviewedCaseNumber: "C-362/19",
+                      outcome: expected,
+                    }),
+                  ],
+          });
+          // A remedy reviews no General Court ruling beside it.
+          if (expected !== null) {
+            expect(rows).toHaveLength(1);
+          }
+        },
+      ),
+      { numRuns: 2000 },
+    );
+  } finally {
+    warn.mockRestore();
+  }
 });

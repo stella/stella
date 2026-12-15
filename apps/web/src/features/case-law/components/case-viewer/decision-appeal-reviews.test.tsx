@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
-import type { DecisionReviews } from "@stll/api-contract/case-law-reviews";
+import type {
+  DecisionReviewLink,
+  DecisionReviews,
+} from "@stll/api-contract/case-law-reviews";
 
 import { FormattingProvider } from "@/i18n/formatting-context";
 import en from "@/i18n/langs/en.json";
@@ -21,6 +24,7 @@ const reviews = {
   reviewsTruncated: false,
   reviews: [
     {
+      kind: "appeal",
       reviewingDecisionId: "00000000-0000-4000-8000-000000000701",
       reviewingCaseNumber: "SYN 2/2026",
       reviewingCourt: "Synthetic reviewing court",
@@ -233,4 +237,91 @@ test("unread reviewers add neither a row nor a status chip", () => {
   } satisfies DecisionReviews;
   expect(renderReviews("CZE", unread)).toBe("");
   expect(renderHeaderButton("CZE", unread)).toBe("");
+});
+
+test("a rectified or revised ruling says which remedy, in both directions, never in appeal wording", () => {
+  const final = {
+    status: "not_applicable",
+    reason: "last_instance_court",
+    basis: "available_corpus",
+    reviewedByTruncated: false,
+    reviewsTruncated: false,
+  } as const;
+  const remedy = (
+    kind: DecisionReviewLink["kind"],
+    outcome: DecisionReviewLink["outcome"],
+    reviewingCaseNumber: string,
+  ) =>
+    ({
+      ...reviews.reviews[0],
+      kind,
+      outcome,
+      reviewingCaseNumber,
+      reviewedDecisionId: "00000000-0000-4000-8000-000000000702",
+      reviewedCaseNumber: "C-1/20",
+      reviewedCourt: "Court of Justice",
+      source: "metadata",
+      evidenceStatus: "metadata_only",
+    }) satisfies DecisionReviewLink;
+  const remedies = [
+    remedy("rectification", "unknown", "C-1/20 P-REC"),
+    remedy("revision", "set_aside_in_whole_or_part", "C-1/20 P-REV"),
+    remedy("revision", "upheld", "C-1/20 P-REV"),
+    remedy("revision", "unknown", "C-1/20 P-REV"),
+    remedy("unclassified", "unknown", "C-1/20 P TO"),
+  ];
+  const ruling = renderReviews("EU", {
+    ...final,
+    reviewedBy: remedies,
+    reviews: [],
+  });
+  for (const wording of [
+    "Rectified by",
+    "Revised by",
+    "Revision refused, the ruling stands:",
+    "Revision sought, outcome unknown:",
+    "Later proceeding of a kind not stated:",
+    "Related proceedings",
+  ]) {
+    expect({ wording, shown: ruling.includes(wording) }).toEqual({
+      wording,
+      shown: true,
+    });
+  }
+  const remedyPage = renderReviews("EU", {
+    ...final,
+    reviewedBy: [],
+    reviews: remedies,
+  });
+  for (const wording of [
+    "Rectifies",
+    "Revises",
+    "Refuses to revise",
+    "Seeks revision of",
+    "Concerns",
+  ]) {
+    expect({ wording, shown: remedyPage.includes(wording) }).toEqual({
+      wording,
+      shown: true,
+    });
+  }
+  for (const html of [
+    ruling,
+    remedyPage,
+    renderHeaderButton("EU", { ...final, reviewedBy: remedies, reviews: [] }),
+  ]) {
+    for (const appealWording of [
+      "Appeal review",
+      "Left standing",
+      "Set aside in whole or in part",
+      "Outcome unknown",
+    ]) {
+      expect({ appealWording, shown: html.includes(appealWording) }).toEqual({
+        appealWording,
+        shown: false,
+      });
+    }
+  }
+  // An appeal beside nothing else keeps its appeal title and outcome.
+  expect(renderReviews("EU")).toContain("Appeal review");
 });

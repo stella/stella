@@ -18,6 +18,7 @@ test.each([
   "$outcome review evidence preserves public handles and qualifies missing links",
   ({ outcome, status }) => {
     const link = {
+      kind: "appeal" as const,
       reviewingDecisionId: "019dd78d-2e0c-7000-955a-63d713b246ba",
       reviewingCaseNumber: "7 As 32/2025-30",
       reviewingCourt: "Nejvyšší správní soud",
@@ -52,6 +53,7 @@ test.each([
 
 test("every status the contract knows passes through the chat projection unchanged", () => {
   const link = {
+    kind: "appeal" as const,
     reviewingDecisionId: "019dd78d-2e0c-7000-955a-63d713b246ba",
     reviewingCaseNumber: "C-611/22 P",
     reviewingCourt: "Court of Justice",

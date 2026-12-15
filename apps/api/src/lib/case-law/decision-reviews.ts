@@ -23,6 +23,10 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import {
+  appealReviewLinks,
+  reviewKindOf,
+} from "@/api/handlers/case-law/ingestion/review-kind";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -36,6 +40,7 @@ import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistributi
 import { emptyReviewAnswerOf } from "@/api/lib/case-law/review-coverage";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
+import { logger } from "@/api/lib/observability/logger";
 
 const variant = alias(publishedCaseLawDecisions, "review_variant");
 const edgeReviewer = alias(publishedCaseLawDecisions, "edge_reviewer");
@@ -47,13 +52,18 @@ const higherSource = alias(caseLawSources, "reviewing_source");
 const lower = alias(publishedCaseLawDecisions, "reviewed_decision");
 const lowerSource = alias(caseLawSources, "reviewed_source");
 
-/** Conflicting proceedings do not establish a partial disposition of one appeal. */
+/**
+ * Conflicting proceedings do not establish a partial disposition of one
+ * appeal. Only appeals and reviews set the status; a remedy against a final
+ * ruling is listed and settles nothing.
+ */
 export const decisionReviewStatus = (
-  links: readonly DecisionReviewLink[],
+  incoming: readonly DecisionReviewLink[],
 ): Exclude<
   DecisionReviews["status"],
   "not_read" | "none_recorded" | "not_applicable"
 > => {
+  const links = appealReviewLinks(incoming);
   if (links.some(({ evidenceStatus }) => evidenceStatus === "conflict")) {
     return "unknown";
   }
@@ -391,6 +401,14 @@ const readReviewRows = async (
             reviewingCaseNumber: higher.caseNumber,
             reviewingCourt: higher.court,
           },
+          reviewerCountry: higher.country,
+          // The reviewing act's own record, read once with its row: the kind
+          // owner derives the link's kind from it.
+          reviewerFacts: sql<unknown>`CASE WHEN ${higher.country} = 'EU' THEN jsonb_strip_nulls(jsonb_build_object(
+            'celex', ${higher.metadata}->'celex',
+            'procedureType', ${higher.metadata}->'procedureType',
+            'noticeTitle', ${higher.metadata}->'noticeTitle',
+            'caseIdentifier', ${higher.metadata}->'caseIdentifier')) END`,
           visible: sql<boolean>`${higherSource.id} IS NOT NULL`,
           pendingReplay: edges.pendingReplay,
           link: {
@@ -489,6 +507,7 @@ export const readDecisionReviewsWithin = async (
       reviews: [],
     });
   }
+  let unclassified = 0;
   for (const [direction, rows] of [
     ["reviewedBy", incoming.rows],
     ["reviews", outgoing.rows],
@@ -497,6 +516,8 @@ export const readDecisionReviewsWithin = async (
       subjectId,
       link,
       reviewer,
+      reviewerCountry,
+      reviewerFacts,
       reviewerWork,
       visible,
       pendingReplay,
@@ -506,14 +527,30 @@ export const readDecisionReviewsWithin = async (
       const evidence =
         bySubject.get(subjectId) ?? panic("Unrequested review subject");
       evidence.empty ??= emptyReviewAnswerOf({ country, court });
-      if (!visible || reviewer === null || link === null) {
+      if (
+        !visible ||
+        reviewer === null ||
+        reviewerCountry === null ||
+        link === null
+      ) {
         continue;
       }
       if (pendingReplay) {
         evidence.pendingReplay ||= direction === "reviewedBy";
         continue;
       }
-      const edge = { ...link, ...reviewer };
+      const edge = {
+        ...link,
+        ...reviewer,
+        kind: reviewKindOf({
+          country: reviewerCountry,
+          reviewerMetadata: reviewerFacts,
+          reviewedCourt: link.reviewedCourt,
+        }),
+      };
+      if (edge.kind === "unclassified") {
+        unclassified += 1;
+      }
       // The query merged the proceeding's translations; the subject stands
       // for its own work in the language it was read in.
       if (reviewerWork !== null) {
@@ -525,6 +562,13 @@ export const readDecisionReviewsWithin = async (
       }
       evidence[direction].push(edge);
     }
+  }
+  if (unclassified > 0) {
+    // A remedy whose kind the Court's codes do not name; the planner logged
+    // its codes when it stored the link.
+    logger.warn("case_law.decision_reviews.unclassified_links", {
+      count: unclassified,
+    });
   }
   for (const [id, evidence] of bySubject) {
     const reviewedByTruncated = incoming.overflowed.has(id);

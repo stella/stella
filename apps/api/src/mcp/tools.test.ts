@@ -5966,6 +5966,7 @@ describe("OpenAI-compatible MCP tools", () => {
       basis: "available_corpus" as const,
       reviewedBy: [
         {
+          kind: "appeal" as const,
           reviewingDecisionId: "019dd78d-2e0c-7000-955a-63d713b246ba",
           reviewingCaseNumber: "7 As 32/2025-30",
           reviewingCourt: "Nejvyšší správní soud",
