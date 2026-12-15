@@ -172,12 +172,7 @@ const fail = (reason: InboundMessageErrorReason) =>
 /** The one mailbox a text reads as, or null for none, several or a group. */
 const readMailbox = (value: string): string | null => {
   const [address, ...rest] = addressParser(value);
-  if (
-    rest.length > 0 ||
-    address === undefined ||
-    address.group ||
-    !address.address
-  ) {
+  if (rest.length > 0 || !address?.address || address.group) {
     return null;
   }
   return normalizeEmail(address.address);

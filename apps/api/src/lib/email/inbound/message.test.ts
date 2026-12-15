@@ -66,7 +66,7 @@ const addressHeader = fc.oneof(
 );
 
 describe("single mailbox headers", () => {
-  test("a mailbox read from any header reads back as itself", () => {
+  test("inbound-mailbox.reads-back-as-itself", () => {
     assertProperty(
       "inbound-mailbox.reads-back-as-itself",
       fc.property(addressHeader, (header) => {
