@@ -3,7 +3,10 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { normalizeEuLegalIdentifier } from "./eu-legal-identity";
+import {
+  normalizeEuLegalIdentifier,
+  readEuCelexKind,
+} from "./eu-legal-identity";
 import {
   euProvisionSourceUrl,
   parseEuWorkIdentifier,
@@ -77,6 +80,32 @@ test("publisher identity does not collapse corrigenda, versions or legacy number
   expect(new Set(identifiers.map(normalizeEuLegalIdentifier)).size).toBe(
     identifiers.length,
   );
+});
+
+test("a CELEX number states the kind of text it names, and nothing else does", () => {
+  for (const [identifier, kind] of [
+    ["32011L0083", "act"],
+    // A number qualifier names another act of that number, not a correction.
+    ["31962R0031(01)", "act"],
+    ["12016E/TXT", "act"],
+    ["32011L0083R(01)", "corrigendum"],
+    ["31962R0031(01)R(02)", "corrigendum"],
+    [" celex:32011l0083r(01) ", "corrigendum"],
+    ["02011L0083-20220528", "consolidation"],
+    ["01962R0031(01)-20140501", "consolidation"],
+    // Unread, so without a kind, however it ends.
+    ["22012A0314R(01)", null],
+    ["02011L0083-20220528R(01)", null],
+    ["32011L0083R()", null],
+    ["R(01)", null],
+    ["", null],
+    ["http://data.europa.eu/eli/dir/2011/83/oj", null],
+  ] as const) {
+    expect([identifier, readEuCelexKind(identifier)]).toEqual([
+      identifier,
+      kind,
+    ]);
+  }
 });
 
 test("provision work parsing consumes normalized publisher CELEX identifiers", () => {

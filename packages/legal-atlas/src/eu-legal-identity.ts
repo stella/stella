@@ -1,12 +1,37 @@
 import { Result } from "better-result";
 
 const CELEX_SECONDARY =
-  /^(?:3\d{4}[RLDS]\d{4,}(?:\(\d+\))?(?:R\(\d+\))?|0\d{4}[RLDS]\d{4,}(?:\(\d+\))?-\d{8})$/u;
+  /^(?:3\d{4}[RLDS]\d{4,}(?:\(\d+\))?(?<corrigendum>R\(\d+\))?|0\d{4}[RLDS]\d{4,}(?:\(\d+\))?(?<consolidation>-\d{8}))$/u;
 const CELEX_PRIMARY = /^1\d{4}[MEP]\/TXT$/u;
 const ELI_SECONDARY =
   /^\/eli\/(?:reg|dir|dec)(?:_del|_impl)?\/\d{4}\/[1-9]\d*(?:\(\d+\))?(?:\/[a-zA-Z0-9_.()-]+)*$/u;
 const ELI_PRIMARY =
   /^\/eli\/treaty\/(?:teu|tfeu|char)_\d{4}(?:\/[a-zA-Z0-9_.()-]+)*$/u;
+
+/** What a CELEX number itself says the text it names is. */
+export type EuCelexKind = "act" | "corrigendum" | "consolidation";
+
+/**
+ * The kind a bare or prefixed CELEX number states, or null for anything this
+ * grammar does not read: never a kind guessed from part of a number.
+ */
+export const readEuCelexKind = (raw: string): EuCelexKind | null => {
+  const identifier = normalizeEuLegalIdentifier(raw);
+  if (identifier === null) {
+    return null;
+  }
+  if (CELEX_PRIMARY.test(identifier)) {
+    return "act";
+  }
+  const suffixes = CELEX_SECONDARY.exec(identifier)?.groups;
+  if (suffixes === undefined) {
+    return null;
+  }
+  if (suffixes["corrigendum"] !== undefined) {
+    return "corrigendum";
+  }
+  return suffixes["consolidation"] === undefined ? "act" : "consolidation";
+};
 
 /**
  * Canonical publisher identifiers, without asserting that two identifiers name
