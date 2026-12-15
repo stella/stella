@@ -17,6 +17,7 @@ const {
   useLayoutMeasurement,
   useElementSize,
   useObjectUrl,
+  useObservedPixels,
   useObservedValue,
 } = await import("./dom");
 
@@ -202,6 +203,72 @@ describe("useObservedValue", () => {
     } finally {
       globalThis.reportError = originalReportError;
     }
+  });
+});
+
+describe("useObservedPixels", () => {
+  const observeTops = (tops: readonly number[]) => {
+    const errors: unknown[] = [];
+    const originalReportError = globalThis.reportError;
+    globalThis.reportError = (error: unknown) => {
+      errors.push(error);
+    };
+    const probe: {
+      emit: ((value: Readonly<Record<string, number>>) => void) | null;
+    } = { emit: null };
+    try {
+      const Observed = () => {
+        const [element, setElement] = useState<HTMLDivElement | null>(null);
+        const value = useObservedPixels<
+          HTMLDivElement,
+          Readonly<Record<string, number>>
+        >(
+          element,
+          (_observed, emit) => {
+            probe.emit = emit;
+            return () => undefined;
+          },
+          [],
+          {},
+        );
+        return <div data-top={value["top"]} ref={setElement} />;
+      };
+      const { container } = render(<Observed />);
+      const shown = tops.map((top) => {
+        act(() => {
+          probe.emit?.({ top, width: 320 });
+        });
+        return Number(container.querySelector("div")?.dataset["top"]);
+      });
+      return { errors, shown };
+    } finally {
+      globalThis.reportError = originalReportError;
+    }
+  };
+
+  test("keeps one value through flicker across a rounding boundary", () => {
+    const { errors, shown } = observeTops(
+      Array.from({ length: 24 }, (_, index) =>
+        index % 2 === 0 ? 100.33 : 100.66,
+      ),
+    );
+    expect(new Set(shown)).toEqual(new Set([100.33]));
+    expect(errors).toEqual([]);
+  });
+
+  test("follows a slow drift to within a pixel", () => {
+    const tops = Array.from({ length: 40 }, (_, index) => index * 0.3);
+    const { shown } = observeTops(tops);
+    for (const [index, top] of tops.entries()) {
+      expect(Math.abs((shown[index] ?? Number.NaN) - top)).toBeLessThan(1);
+    }
+  });
+
+  test("still reports a whole-pixel alternation", () => {
+    const { errors } = observeTops(
+      Array.from({ length: 24 }, (_, index) => (index % 2 === 0 ? 100 : 117)),
+    );
+    expect(errors).toHaveLength(1);
   });
 });
 
