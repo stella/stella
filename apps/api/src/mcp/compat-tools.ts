@@ -63,6 +63,7 @@ import {
   combinedSearchSlotWait,
   underFleetCallerSlot,
 } from "@/api/mcp/public-read-continuation";
+import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
 import {
   MCP_TOOL_CALL_PHASE,
   timeMcpToolCallPhase,
@@ -513,8 +514,10 @@ const handleCompatSearchTool: McpToolHandler<
     return corpus.result;
   }
   if (corpus.type === "deadline") {
-    // The cursor retries the same corpus page after the deadline.
-    return {
+    // The cursor retries the same corpus page after the deadline. The matter
+    // hits already read still go out, but the call's corpus work is not done:
+    // still running, never a finished result.
+    return markMcpToolCallStillRunning({
       egress: "compatSearch",
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
       nextCursor: encodeCompatSearchCursor({
@@ -523,7 +526,7 @@ const handleCompatSearchTool: McpToolHandler<
         retryNonce: corpus.retryNonce,
       }),
       results: matter.results,
-    };
+    });
   }
 
   // Matter hits first, then decisions, then statutes: a caller asking this
