@@ -77,6 +77,8 @@ export const verifyDecisionQuotation = ({
         switch (hold) {
           case DECISION_TEXT_HOLD.keptBack:
             return "withheld" as const;
+          case DECISION_TEXT_HOLD.leftCorpus:
+            return "unavailable" as const;
           case DECISION_TEXT_HOLD.changed:
           case DECISION_TEXT_HOLD.checkFailed:
             return "failed" as const;

@@ -60,7 +60,8 @@ export type DecisionTextWithheldReason =
 export const DECISION_TEXT_INCOMPLETE_REASONS = [
   "gate_failed",
   "text_changed",
-  "missing_text",
+  "not_published",
+  "redistribution_withheld",
 ] as const;
 export type DecisionTextIncompleteReason =
   (typeof DECISION_TEXT_INCOMPLETE_REASONS)[number];

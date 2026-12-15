@@ -1604,7 +1604,8 @@
                       "absent_ast",
                       "gate_failed",
                       "text_changed",
-                      "missing_text"
+                      "not_published",
+                      "redistribution_withheld"
                     ],
                     "type": "string"
                   },

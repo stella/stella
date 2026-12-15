@@ -10958,7 +10958,12 @@ describe("OpenAI-compatible MCP tools", () => {
     // Total over the reasons: a new one fails to compile until it has an
     // answer.
     const HELD_TEXT_ANSWERS = {
-      missing_text: {
+      not_published: {
+        textUnavailableReason: expect.stringContaining(
+          "not available from this corpus",
+        ),
+      },
+      redistribution_withheld: {
         textWithheldReason:
           "The source licence does not permit AI use of the full text.",
       },

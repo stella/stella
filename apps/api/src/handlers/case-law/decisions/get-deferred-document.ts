@@ -18,6 +18,7 @@ import {
   DECISION_BODY_UNAVAILABLE_REASON,
   decisionBodyAvailability,
 } from "@stll/api-contract/case-law-text-field";
+import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import {
   absentDecisionTextFields,
@@ -230,6 +231,25 @@ type WithheldDecisionCompletion = Exclude<
   { type: "eligible" }
 >;
 
+const incompleteTextAbsenceReason = (
+  reason: DecisionTextIncompleteReason,
+): TextAbsenceReason => {
+  switch (reason) {
+    case "text_changed":
+      return TEXT_ABSENCE_REASON.TEXT_CHANGED;
+    case "not_published":
+      return TEXT_ABSENCE_REASON.NOT_PUBLISHED;
+    case "redistribution_withheld":
+      return TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD;
+    // The check could not run, so nothing is known beyond the text's absence.
+    case "gate_failed":
+      return TEXT_ABSENCE_REASON.MISSING_TEXT;
+    default:
+      reason satisfies never;
+      return panic("Unhandled decision text incomplete reason");
+  }
+};
+
 const withheldTextAbsenceReason = (
   completion: WithheldDecisionCompletion,
 ): TextAbsenceReason => {
@@ -237,9 +257,7 @@ const withheldTextAbsenceReason = (
     case "withheld":
       return TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD;
     case "incomplete":
-      return completion.reason === "text_changed"
-        ? TEXT_ABSENCE_REASON.TEXT_CHANGED
-        : TEXT_ABSENCE_REASON.MISSING_TEXT;
+      return incompleteTextAbsenceReason(completion.reason);
     default:
       completion satisfies never;
       return panic("Unhandled withheld decision completion");
@@ -494,6 +512,11 @@ export const DECISION_TEXT_HOLD = {
   none: "none",
   /** The text was there and its terms took it back. */
   keptBack: "kept-back",
+  /**
+   * The decision left the corpus this read admits during the read: it was
+   * unpublished, deleted, or moved outside the admitted countries.
+   */
+  leftCorpus: "left-corpus",
   /** The text changed during the read; reading again answers it. */
   changed: "changed",
   /** The check itself failed; retrying answers it. */
@@ -506,8 +529,9 @@ export type DecisionTextHold =
 /**
  * Why the completion check kept a read's text back, if it did. A read it kept
  * back reports its body as unavailable, so its document state alone would
- * answer a text its terms took back (`missing_text`: the row left
- * publication or redistribution) as one that is not there.
+ * answer a text its terms took back (`redistribution_withheld`) as one that
+ * is not there, and could not tell it from a decision that left the corpus
+ * meanwhile (`not_published`).
  */
 export const decisionTextHold = (
   read: Pick<ReadableDecision, "textIncompleteReason" | "textWithheldReason">,
@@ -519,8 +543,10 @@ export const decisionTextHold = (
   switch (reason) {
     case null:
       return DECISION_TEXT_HOLD.none;
-    case "missing_text":
+    case "redistribution_withheld":
       return DECISION_TEXT_HOLD.keptBack;
+    case "not_published":
+      return DECISION_TEXT_HOLD.leftCorpus;
     case "text_changed":
       return DECISION_TEXT_HOLD.changed;
     case "gate_failed":
@@ -546,6 +572,8 @@ export const decisionTextRead = (
   switch (hold) {
     case DECISION_TEXT_HOLD.keptBack:
       return { type: "not-read" };
+    case DECISION_TEXT_HOLD.leftCorpus:
+      return { type: "unavailable" };
     case DECISION_TEXT_HOLD.changed:
     case DECISION_TEXT_HOLD.checkFailed:
       return { type: "retry" };

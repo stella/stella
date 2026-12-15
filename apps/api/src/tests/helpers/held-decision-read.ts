@@ -7,7 +7,8 @@ import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-t
  * snapshot, a failed check has none, and `missing_text` names one.
  */
 const HELD_READ_ALLOWS_DERIVED_AI = {
-  missing_text: false,
+  not_published: false,
+  redistribution_withheld: false,
   text_changed: true,
   gate_failed: false,
 } as const satisfies Record<DecisionTextIncompleteReason, boolean>;

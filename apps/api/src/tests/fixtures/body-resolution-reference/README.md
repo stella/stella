@@ -160,4 +160,4 @@ The MCP `bodySource` of the two section-collection cases records its publisher
 link as `source_url`, the MCP surface's one snake_case payload key; the rest of
 the capture keeps the BASE outputs.
 
-Review snapshot SHA-256: `9a557fa5dd026b0a4db0c828624411be63cd8a6a317033611cbec96fe008f2e9`.
+Review snapshot SHA-256: `9eb963d391b6331cbd67ca40917f9af44d34f48c0878926286f0648373243f1f`.

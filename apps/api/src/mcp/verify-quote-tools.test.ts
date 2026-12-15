@@ -223,7 +223,8 @@ test("unreadable text never becomes a negative quote verdict", async () => {
 
 // Total over the reasons: a new one fails to compile until it has an answer.
 const HELD_TEXT_STATES = {
-  missing_text: "withheld",
+  not_published: "unavailable",
+  redistribution_withheld: "withheld",
   text_changed: "failed",
   gate_failed: "failed",
 } as const satisfies Record<DecisionTextIncompleteReason, string>;
