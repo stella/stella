@@ -1,5 +1,4 @@
 import { CancelledError, QueryClient } from "@tanstack/react-query";
-import type { QueryKey } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { deferred } from "@stll/test-kit";
@@ -278,18 +277,24 @@ describe("session-owned auth queries", () => {
   });
 
   test.each([
-    { name: "role", options: roleOptions },
-    { name: "membership", options: activeMemberOptions },
+    {
+      name: "role",
+      read: async (queryClient: QueryClient) =>
+        await queryClient.query(roleOptions),
+    },
+    {
+      name: "membership",
+      read: async (queryClient: QueryClient) =>
+        await queryClient.query(activeMemberOptions),
+    },
   ])(
     "a $name read ends as cancelled once the server's session has no organization",
-    async ({ options }) => {
+    async ({ read }) => {
       const queryClient = createClient();
       queryClient.setQueryData(sessionOptions.queryKey, serverSession);
       serverSession = sessionFor({ organizationId: null });
       memberRefusal = "NO_ACTIVE_ORGANIZATION";
-      const outcome = await queryClient
-        .query<unknown, Error, unknown, unknown, QueryKey>(options)
-        .catch((error: unknown) => error);
+      const outcome = await read(queryClient).catch((error: unknown) => error);
       expect(outcome).toBeInstanceOf(CancelledError);
       expect(
         queryClient.getQueryData(sessionOptions.queryKey)?.session
