@@ -209,7 +209,9 @@ describe("organization provider settings", () => {
     ).toBe(plaintext);
     for (const cipher of [reader, writer]) {
       expect(
-        await cipher.decrypt(organizationId, saved.ciphertext, saved.iv),
+        (
+          await cipher.decrypt(organizationId, saved.ciphertext, saved.iv)
+        ).unwrap(),
       ).toBe(plaintext);
     }
   });
@@ -217,12 +219,11 @@ describe("organization provider settings", () => {
   test("new settings require both the provider key and organization", async () => {
     const { ciphertext, iv } = await writer.encrypt(organizationId, plaintext);
     expect(iv.length).toBe(13);
-    expect(await reader.decrypt(organizationId, ciphertext, iv)).toBe(
-      plaintext,
-    );
     expect(
-      await rejectionOf(legacy.decrypt(organizationId, ciphertext, iv)),
-    ).toBeInstanceOf(Error);
+      (await reader.decrypt(organizationId, ciphertext, iv)).unwrap(),
+    ).toBe(plaintext);
+    const unavailable = await legacy.decrypt(organizationId, ciphertext, iv);
+    expect(unavailable.isErr() && unavailable.error).toBe("missing-key");
     const other = providerSettingsCipher({
       AI_CONFIG_WRITE_KEY: "content",
       AI_CONFIG_ENCRYPTION_KEY: "29".repeat(32),
@@ -233,11 +234,14 @@ describe("organization provider settings", () => {
     expect(
       await rejectionOf(reader.decrypt(otherOrganizationId, ciphertext, iv)),
     ).toBeInstanceOf(DOMException);
-    expect(
-      await rejectionOf(
-        reader.decrypt(organizationId, ciphertext, flipByteAt(iv, 0)),
-      ),
-    ).toBeInstanceOf(DOMException);
+    const unknownVersion = await reader.decrypt(
+      organizationId,
+      ciphertext,
+      flipByteAt(iv, 0),
+    );
+    expect(unknownVersion.isErr() && unknownVersion.error).toBe(
+      "decryption-failed",
+    );
   });
 
   test("the two keys must be distinct regardless of hex casing", () => {
@@ -253,8 +257,8 @@ describe("organization provider settings", () => {
   });
 
   test("provider writes require a configured key", () => {
-    expect(() =>
-      providerSettingsCipher({ AI_CONFIG_WRITE_KEY: "provider" }),
-    ).toThrow("Provider writes require AI_CONFIG_ENCRYPTION_KEY");
+    expect(
+      providerKeyViolation({ AI_CONFIG_WRITE_KEY: "provider" }, undefined),
+    ).toContain("require AI_CONFIG_ENCRYPTION_KEY");
   });
 });

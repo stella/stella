@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -50,7 +51,7 @@ describe("unreadable configuration boundary", () => {
       reason: "incomplete-envelope",
       ciphertext: null,
       iv: null,
-      decrypt: async () => marker,
+      decrypt: async () => Result.ok(marker),
     },
     {
       reason: "missing-key",
@@ -72,13 +73,13 @@ describe("unreadable configuration boundary", () => {
       reason: "invalid-json",
       ciphertext: Buffer.from(marker),
       iv: Buffer.alloc(12, 1),
-      decrypt: async () => `{${marker}`,
+      decrypt: async () => Result.ok(`{${marker}`),
     },
     {
       reason: "invalid-schema",
       ciphertext: Buffer.from(marker),
       iv: Buffer.alloc(12, 1),
-      decrypt: async () => JSON.stringify({ [marker]: marker }),
+      decrypt: async () => Result.ok(JSON.stringify({ [marker]: marker })),
     },
   ] as const)("returns only the classified $reason error", async (fixture) => {
     const analytics = installRecordingAnalytics();

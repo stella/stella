@@ -16,10 +16,6 @@ import { hkdf } from "node:crypto";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { getContentEncryptionMasterKey as getMasterKey } from "@/api/env-content-encryption";
-import {
-  type ProviderKeySettings,
-  providerKeyViolation,
-} from "@/api/env-provider-key";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { recordReadWork } from "@/api/lib/observability/request-work";
@@ -168,28 +164,28 @@ export const decryptContent = async (
 const PROVIDER_VERSION = 1;
 const PROVIDER_SCOPE = "stella:provider-settings:v1:";
 
-export const providerSettingsCipher = (settings: ProviderKeySettings) => {
+type ProviderSettingsKeys =
+  | {
+      AI_CONFIG_WRITE_KEY: "content";
+      AI_CONFIG_ENCRYPTION_KEY?: string | undefined;
+    }
+  | { AI_CONFIG_WRITE_KEY: "provider"; AI_CONFIG_ENCRYPTION_KEY: string };
+
+export const providerSettingsCipher = (settings: ProviderSettingsKeys) => {
   const hex = settings.AI_CONFIG_ENCRYPTION_KEY;
-  const violation = providerKeyViolation(
-    settings,
-    hex ? getMasterKey()?.toString("hex") : undefined,
-  );
-  if (violation !== null) {
-    throw new ConfigurationError({ message: violation });
-  }
-  const key = hex ? Buffer.from(hex, "hex") : null;
+  const key = hex === undefined ? null : Buffer.from(hex, "hex");
   return {
     encrypt: async (
       organizationId: SafeId<"organization">,
       plaintext: string,
     ) => {
-      if (!key || settings.AI_CONFIG_WRITE_KEY === "content") {
+      if (settings.AI_CONFIG_WRITE_KEY === "content") {
         return await encryptContent(organizationId, plaintext);
       }
       const { ciphertext, iv } = await encryptScopedContent(
         PROVIDER_SCOPE + organizationId,
         plaintext,
-        key,
+        Buffer.from(settings.AI_CONFIG_ENCRYPTION_KEY, "hex"),
       );
       return {
         ciphertext,
@@ -200,23 +196,23 @@ export const providerSettingsCipher = (settings: ProviderKeySettings) => {
       organizationId: SafeId<"organization">,
       ciphertext: Buffer,
       iv: Buffer,
-    ) => {
+    ): Promise<Result<string, "missing-key" | "decryption-failed">> => {
       if (iv.length === IV_BYTES) {
-        return await decryptContent(organizationId, ciphertext, iv);
+        return Result.ok(await decryptContent(organizationId, ciphertext, iv));
       }
       if (iv.length !== IV_BYTES + 1 || iv[0] !== PROVIDER_VERSION) {
-        throw new DOMException("Unknown provider settings format", "DataError");
+        return Result.err("decryption-failed");
       }
       if (!key) {
-        throw new ConfigurationError({
-          message: "Provider settings require AI_CONFIG_ENCRYPTION_KEY",
-        });
+        return Result.err("missing-key");
       }
-      return await decryptScopedContent(
-        PROVIDER_SCOPE + organizationId,
-        ciphertext,
-        iv.subarray(1),
-        key,
+      return Result.ok(
+        await decryptScopedContent(
+          PROVIDER_SCOPE + organizationId,
+          ciphertext,
+          iv.subarray(1),
+          key,
+        ),
       );
     },
   };

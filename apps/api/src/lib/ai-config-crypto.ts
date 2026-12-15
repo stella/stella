@@ -35,8 +35,7 @@ const decryptSettings = async (
   organizationId: SafeId<"organization">,
   ciphertext: Buffer,
   iv: Buffer,
-): Promise<string> =>
-  await getSettingsCipher().decrypt(organizationId, ciphertext, iv);
+) => await getSettingsCipher().decrypt(organizationId, ciphertext, iv);
 
 export type OrgAIConfigReadFailure =
   | "missing-key"
@@ -225,7 +224,12 @@ export const decryptAIConfig = async (
   if (decrypted.isErr()) {
     return Result.err(decrypted.error);
   }
-  const json = decrypted.value;
+  if (decrypted.value.isErr()) {
+    return Result.err(
+      unreadableOrgAIConfig(organizationId, decrypted.value.error),
+    );
+  }
+  const json = decrypted.value.value;
   const decoded = Result.try({
     try: (): unknown => JSON.parse(json),
     catch: () => unreadableOrgAIConfig(organizationId, "invalid-json"),

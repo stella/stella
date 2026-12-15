@@ -7,6 +7,7 @@ import {
 } from "@/api/env-document-processing-worker-schema";
 import {
   providerKeySchema,
+  providerKeyViolation,
   providerSettingsSchema,
 } from "@/api/env-provider-key";
 import { resolveConfigurationPlaceholders } from "@/api/lib/configuration-placeholders";
@@ -72,5 +73,23 @@ export const readProviderKeySettings = () => {
       message: "Invalid provider settings key configuration",
     });
   }
-  return parsed.output;
+  const settings = parsed.output;
+  const hex = settings.AI_CONFIG_ENCRYPTION_KEY;
+  const violation = providerKeyViolation(
+    settings,
+    hex ? getContentEncryptionMasterKey()?.toString("hex") : undefined,
+  );
+  if (violation !== null) {
+    throw new ConfigurationError({ message: violation });
+  }
+  if (hex && settings.AI_CONFIG_WRITE_KEY === "provider") {
+    return {
+      AI_CONFIG_WRITE_KEY: "provider",
+      AI_CONFIG_ENCRYPTION_KEY: hex,
+    } as const;
+  }
+  return {
+    AI_CONFIG_WRITE_KEY: "content",
+    AI_CONFIG_ENCRYPTION_KEY: hex,
+  } as const;
 };
