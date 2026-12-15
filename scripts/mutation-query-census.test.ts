@@ -8,7 +8,6 @@ import {
   type MethodDefinition,
   type Node,
   parseSource,
-  type TSAbstractMethodDefinition,
 } from "../packages/scripts/src/syntax-tree.ts";
 import {
   inspectMutationQuerySources,
@@ -159,15 +158,12 @@ test("installed QueryClient read methods retain readers and exclude resolved key
   }
   // Methods and their overload signatures, as TypeScript's MethodDeclaration.
   const methodMembers = client.body.body.filter(
-    (member): member is MethodDefinition | TSAbstractMethodDefinition =>
+    (member): member is MethodDefinition =>
       (member.type === "MethodDefinition" ||
         member.type === "TSAbstractMethodDefinition") &&
       member.kind === "method",
   );
-  const methodName = ({
-    computed,
-    key,
-  }: MethodDefinition | TSAbstractMethodDefinition) =>
+  const methodName = ({ computed, key }: MethodDefinition) =>
     computed ? `[${textOf(key)}]` : textOf(key);
   const methods = methodMembers
     .map(methodName)
