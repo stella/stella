@@ -464,6 +464,92 @@ if (!databaseUrl || !runPostgres) {
       });
     }, 10_000);
 
+    test("a schedule slower than its window passes while every step makes progress", async () => {
+      const clock = createTestClock();
+      const slow = (name: string) => ({
+        name,
+        run: async (tx: Transaction) => {
+          await tx.execute(sql`SELECT 1`);
+          await clock.advance(400);
+        },
+      });
+      const results = await withInterleaving({
+        clock,
+        databaseUrl,
+        timeoutMs: 500, // window under test: each step uses most of it
+        a: { steps: [slow("first"), slow("second")] },
+        b: { steps: [slow("first"), slow("second")] },
+        schedules: [
+          [
+            "a.first",
+            "b.first",
+            "a.second",
+            "b.second",
+            "a.commit",
+            "b.commit",
+          ],
+        ],
+        reset: async () => {},
+        readState: async () => null,
+        invariant: ({ outcomes }) => {
+          expect(outcomes).toEqual({
+            a: { status: "committed" },
+            b: { status: "committed" },
+          });
+        },
+      });
+      expect(results).toHaveLength(1);
+      expect(clock.monotonic()).toBe(1600);
+      expect(clock.pendingSleepers()).toBe(0);
+    });
+
+    test("a commit that ends only because of the stall does not finish the schedule", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const clock = createTestClock();
+        const committed = deferred();
+        const aborted = deferred();
+        const stalled = rejectionOf(
+          withInterleaving({
+            clock,
+            databaseUrl,
+            timeoutMs: 500, // window under test
+            a: {
+              // Commits, then answers only once the schedule is aborted.
+              transaction: async (run) => {
+                const result = await db.transaction(run);
+                committed.resolve();
+                await aborted.promise;
+                return result;
+              },
+              steps: [
+                {
+                  name: "arm",
+                  run: async (_tx, signal) => {
+                    signal.addEventListener("abort", () => aborted.resolve(), {
+                      once: true,
+                    });
+                    await Promise.resolve();
+                  },
+                },
+              ],
+            },
+            b: { steps: [] },
+            schedules: [["b.commit", "a.arm", "a.commit"]],
+            reset: async () => {},
+            readState: async () => null,
+            invariant: () => panic("A stalled schedule must not complete"),
+          }),
+        );
+        await committed.promise;
+        await clock.advance(500);
+        const error = await stalled;
+        expect(error).toBeInstanceOf(InterleavingTimeout);
+        expect(error).toMatchObject({ stuck: ["a.commit"] });
+        expect(clock.pendingSleepers()).toBe(0);
+      });
+    });
+
     test("a timed-out server query is cancelled before releasing its caller-owned client", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
         const connection = openClient();
@@ -570,7 +656,12 @@ if (!databaseUrl || !runPostgres) {
         } finally {
           releaseCancellation.resolve();
         }
-        expect(await timedOut).toBeInstanceOf(InterleavingTimeout);
+        const error = await timedOut;
+        expect(error).toBeInstanceOf(InterleavingTimeout);
+        expect(error).toMatchObject({
+          message: expect.stringContaining("waiting for a.stall to finish"),
+          stuck: ["a.stall"],
+        });
         expect(cancelledStepSettled).toBe(true);
         expect(activeCallbacks).toBe(0);
         expect(clock.pendingSleepers()).toBe(0);

@@ -37,9 +37,94 @@ export type InterleavingResult<State> = {
 };
 export class InterleavingTimeout extends TaggedError("InterleavingTimeout")<{
   message: string;
+  /** Released steps that had not finished, in release order. */
+  stuck: readonly InterleavingToken[];
 }> {}
 
 const CANCELLATION_TIMEOUT_MS = 2000;
+
+/** A schedule's token, taken apart once; nothing reads an actor off its text again. */
+type ScheduledStep = {
+  readonly actor: Actor;
+  readonly step: string;
+  readonly token: InterleavingToken;
+};
+
+/** One actor and one non-empty step name on a single line. */
+const SCHEDULE_TOKEN = /^(?<actor>[ab])\.(?<step>.+)$/u;
+
+const parseToken = (token: InterleavingToken): ScheduledStep => {
+  const parts = SCHEDULE_TOKEN.exec(token)?.groups;
+  const actor = parts?.["actor"];
+  const step = parts?.["step"];
+  if ((actor !== "a" && actor !== "b") || step === undefined) {
+    return panic(
+      'Every schedule token must be "a.<step>" or "b.<step>" on one line',
+    );
+  }
+  return { actor, step, token };
+};
+
+type ProgressWatchdogOptions = {
+  /** How long the watched work may go without progress. */
+  windowMs: number;
+  clock: Clock;
+  /** Called once, when a window passes without progress: the failure to raise. */
+  onStall: () => Error;
+};
+
+/**
+ * Fails work that has stopped, never work that is merely slow: each call to
+ * `progress` opens a new window, so a loaded machine may take any number of
+ * them, and only a whole window without progress is a stall.
+ */
+export const createProgressWatchdog = ({
+  windowMs,
+  clock,
+  onStall,
+}: ProgressWatchdogOptions) => {
+  const stall = Promise.withResolvers<never>();
+  // swallow-ok: a stall may come while nobody waits; the next `bounded` raises it.
+  stall.promise.catch(() => undefined);
+  const stopping = new AbortController();
+  const state = { lastProgressMs: clock.monotonic() };
+  const watch = async () => {
+    while (!stopping.signal.aborted) {
+      const quietMs = clock.monotonic() - state.lastProgressMs;
+      if (quietMs >= windowMs) {
+        stall.reject(onStall());
+        return;
+      }
+      // Sleeps to the end of the window the latest progress opened; progress
+      // made meanwhile is seen on waking.
+      await clock.sleep(windowMs - quietMs, { signal: stopping.signal });
+    }
+  };
+  const watching = Result.tryPromise(watch).then((watched) => {
+    if (watched.isErr() && !stopping.signal.aborted) {
+      stall.reject(watched.error.cause);
+    }
+    return undefined;
+  });
+  return {
+    progress: () => {
+      state.lastProgressMs = clock.monotonic();
+    },
+    /**
+     * `work`, or the stall if that comes first. After a stall it always
+     * raises: work that settled because of the stall is no result.
+     */
+    bounded: async <T>(work: PromiseLike<T>): Promise<T> =>
+      await Promise.race([stall.promise, work]),
+    /** Ends the watch; no stall comes after this is called. */
+    stop: async () => {
+      stopping.abort();
+      await watching;
+    },
+  };
+};
+
+type ProgressWatchdog = ReturnType<typeof createProgressWatchdog>;
 
 type InterleavingOptions<State> = {
   databaseUrl: string;
@@ -49,6 +134,11 @@ type InterleavingOptions<State> = {
   reset: () => Promise<void>;
   readState: () => Promise<State>;
   invariant: (result: InterleavingResult<State>) => void | Promise<void>;
+  /**
+   * How long a schedule may go without progress: a transaction opening, a
+   * step or transaction finishing, or a step first seen waiting on a lock.
+   * Never a budget for the whole schedule.
+   */
   timeoutMs?: number;
   clock?: Clock;
 };
@@ -80,11 +170,13 @@ export const enumerateInterleavings = (
 const stepNames = ({ steps }: Participant) => {
   const names = steps.map(({ name }) => name);
   if (
-    names.some((name) => name.length === 0) ||
+    names.some((name) => !SCHEDULE_TOKEN.test(`a.${name}`)) ||
     names.includes("commit") ||
     new Set(names).size !== names.length
   ) {
-    panic("Interleaving steps need unique names; commit is reserved");
+    panic(
+      "Interleaving steps need unique names on one line; commit is reserved",
+    );
   }
   return [...names, "commit"];
 };
@@ -102,31 +194,34 @@ export const withInterleaving = async <State>({
   clock = systemClock,
 }: InterleavingOptions<State>): Promise<InterleavingResult<State>[]> => {
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    panic("Interleaving requires a positive finite deadline");
+    panic("Interleaving requires a positive finite progress window");
   }
   const names = { a: stepNames(a), b: stepNames(b) };
   const selected = schedules ?? enumerateInterleavings(names.a, names.b);
   if (selected.length === 0) {
     panic("Interleaving requires at least one schedule");
   }
-  for (const schedule of selected) {
+  const parsed = selected.map((schedule) => {
     if (schedule.length !== names.a.length + names.b.length) {
       panic("Schedule contains unexpected steps");
     }
+    const steps = schedule.map(parseToken);
     for (const actor of ["a", "b"] as const) {
-      const actual = schedule.filter((token) => token.startsWith(`${actor}.`));
+      const actual = steps.filter((step) => step.actor === actor);
+      const expected = names[actor];
       if (
-        actual.join("\n") !==
-        names[actor].map((name) => `${actor}.${name}`).join("\n")
+        actual.length !== expected.length ||
+        actual.some(({ step }, index) => step !== expected.at(index))
       ) {
         panic(
           "Schedule must contain every step and commit in participant order",
         );
       }
     }
-  }
+    return { schedule, steps };
+  });
   const results: InterleavingResult<State>[] = [];
-  for (const schedule of selected) {
+  for (const { schedule, steps } of parsed) {
     await reset();
     const result = await withGatedTestClients(
       databaseUrl,
@@ -141,43 +236,58 @@ export const withInterleaving = async <State>({
           InterleavingToken,
           ReturnType<typeof Promise.withResolvers<undefined>>
         >();
+        const opened = new Set<Actor>();
         const completed = new Set<InterleavingToken>();
-        // Settles whenever a step or a transaction finishes; the scheduler
-        // awaits it instead of polling `completed`.
-        let progress = Promise.withResolvers<undefined>();
-        const complete = (token: InterleavingToken) => {
-          completed.add(token);
-          progress.resolve(undefined);
-          progress = Promise.withResolvers<undefined>();
-        };
-        const executed: InterleavingToken[] = [];
+        const executed: ScheduledStep[] = [];
         const blocked: InterleavingToken[] = [];
         const outcomes = new Map<Actor, TransactionOutcome>();
         const controller = new AbortController();
+        const unfinished = () =>
+          executed
+            .filter(
+              ({ actor, token }) =>
+                !completed.has(token) && !outcomes.has(actor),
+            )
+            .map(({ token }) => token);
+        /** What the schedule waits for right now, for the failure to name. */
+        const waitingFor = (): string => {
+          const opening = (["a", "b"] as const).filter(
+            (actor) => !opened.has(actor),
+          );
+          if (opening.length > 0) {
+            return `the transaction of ${opening.join(" and ")} to open`;
+          }
+          const tokens = unfinished();
+          return tokens.length === 0
+            ? "the final state to be read"
+            : tokens
+                .map((token) =>
+                  blocked.includes(token)
+                    ? `${token}, which waits on a lock`
+                    : `${token} to finish`,
+                )
+                .join(" and ");
+        };
+        // Started inside the `try` below, whose `finally` stops it first.
+        let watchdog: ProgressWatchdog | undefined;
+        const stoppedEarly = () =>
+          new InterleavingTimeout({
+            message: "Interleaving stopped before its schedule finished",
+            stuck: unfinished(),
+          });
+        // Settles whenever a step or a transaction finishes; the scheduler
+        // awaits it instead of polling `completed`.
+        let finished = Promise.withResolvers<undefined>();
+        const complete = (token: InterleavingToken) => {
+          completed.add(token);
+          watchdog?.progress();
+          finished.resolve(undefined);
+          finished = Promise.withResolvers<undefined>();
+        };
         // Backends running a caller step: the only statements cancellation targets.
         const stepPids = new Set<number>();
         const stepTasks: Promise<unknown>[] = [];
-        const timeout = Promise.withResolvers<never>();
-        const stopDeadline = new AbortController();
-        const timer = clock
-          .sleep(timeoutMs, { signal: stopDeadline.signal })
-          .then(() => {
-            const error = new InterleavingTimeout({
-              message: "Interleaving exceeded its deadline",
-            });
-            controller.abort(error);
-            timeout.reject(error);
-            return undefined;
-          })
-          .catch((error: unknown) => {
-            if (error !== stopDeadline.signal.reason) {
-              timeout.reject(error);
-            }
-            return undefined;
-          });
-        const bounded = async <T>(work: PromiseLike<T>) =>
-          Promise.race([work, timeout.promise]);
-        let stopped = false;
+        const run = { over: false };
         // A cancel that reaches a backend while it runs COMMIT or ROLLBACK
         // aborts that statement and leaves the caller's connection in a failed
         // transaction block. Cancels therefore target only running steps, and
@@ -192,7 +302,8 @@ export const withInterleaving = async <State>({
         for (const token of schedule) {
           gates.set(token, Promise.withResolvers<undefined>());
         }
-        const tasks = (["a", "b"] as const).map(async (actor) => {
+        const tasks: Promise<void>[] = [];
+        const runActor = async (actor: Actor) => {
           const participant = actor === "a" ? a : b;
           const transaction =
             participant.transaction ??
@@ -200,7 +311,14 @@ export const withInterleaving = async <State>({
           const outcome = await Result.tryPromise(
             async () =>
               await transaction(async (tx) => {
-                await setSharedStatementTimeout(tx, timeoutMs);
+                // A statement may wait on a lock while the other transaction
+                // goes on, for one window per progress a schedule can make:
+                // a lock wait and a finish for each of its tokens. Only a
+                // backstop; the watchdog cancels a stuck statement first.
+                await setSharedStatementTimeout(
+                  tx,
+                  timeoutMs * 2 * schedule.length,
+                );
                 const identity = await tx
                   .select({
                     pid: sql<number>`pg_backend_pid()`,
@@ -209,16 +327,16 @@ export const withInterleaving = async <State>({
                   .from(sql`(SELECT 1) AS identity`);
                 const session =
                   identity.at(0) ?? panic("Transaction identity missing");
+                opened.add(actor);
+                watchdog?.progress();
                 ready[actor].resolve(session);
                 for (const step of participant.steps) {
                   const token: InterleavingToken = `${actor}.${step.name}`;
                   await (gates.get(token) ?? panic("Step gate missing"))
                     .promise;
                   await afterCancellation();
-                  if (stopped) {
-                    throw new InterleavingTimeout({
-                      message: "Interleaving exceeded its deadline",
-                    });
+                  if (run.over) {
+                    throw stoppedEarly();
                   }
                   stepPids.add(session.pid);
                   try {
@@ -235,10 +353,8 @@ export const withInterleaving = async <State>({
                   gates.get(`${actor}.commit`) ?? panic("Commit gate missing")
                 ).promise;
                 await afterCancellation();
-                if (stopped) {
-                  throw new InterleavingTimeout({
-                    message: "Interleaving exceeded its deadline",
-                  });
+                if (run.over) {
+                  throw stoppedEarly();
                 }
               }),
           );
@@ -262,25 +378,31 @@ export const withInterleaving = async <State>({
             ready[actor].reject(outcome.error);
           }
           complete(`${actor}.commit`);
-        });
-        const deadline = clock.monotonic() + timeoutMs;
-        const checkDeadline = () => {
-          if (clock.monotonic() >= deadline) {
-            throw new InterleavingTimeout({
-              message: "Interleaving exceeded its deadline",
-            });
-          }
         };
         try {
+          const watching = createProgressWatchdog({
+            windowMs: timeoutMs,
+            clock,
+            onStall: () => {
+              const error = new InterleavingTimeout({
+                message: `Interleaving made no progress for ${String(timeoutMs)} ms, waiting for ${waitingFor()}; schedule ${schedule.join(", ")}`,
+                stuck: unfinished(),
+              });
+              controller.abort(error);
+              return error;
+            },
+          });
+          watchdog = watching;
+          const { bounded } = watching;
+          tasks.push(runActor("a"), runActor("b"));
           // Both identities are read inside BEGIN before any caller step is released.
           const identities = await bounded(
             Promise.all([ready.a.promise, ready.b.promise]),
           );
           const sessions = { a: identities[0], b: identities[1] };
-          const remaining = [...schedule];
+          const remaining = [...steps];
           const pending = new Map<Actor, InterleavingToken>();
           while (remaining.length > 0 || pending.size > 0) {
-            checkDeadline();
             for (const [actor, token] of pending) {
               if (completed.has(token) || outcomes.get(actor)) {
                 pending.delete(actor);
@@ -290,48 +412,49 @@ export const withInterleaving = async <State>({
               break;
             }
             const next = remaining.findIndex(
-              (token) => !pending.has(token.startsWith("a.") ? "a" : "b"),
+              ({ actor }) => !pending.has(actor),
             );
             if (next === -1) {
               // Both actors run a step: wait for one to finish.
-              await bounded(progress.promise);
+              await bounded(finished.promise);
               continue;
             }
-            const token =
+            const released =
               remaining.splice(next, 1).at(0) ??
               panic("Schedule token missing");
-            const actor = token.startsWith("a.") ? "a" : "b";
+            const { actor, token } = released;
             if (outcomes.get(actor)) {
               continue;
             }
-            executed.push(token);
+            executed.push(released);
             (gates.get(token) ?? panic("Step gate missing")).resolve(undefined);
             pending.set(actor, token);
             // The step either finishes here or waits on the other session's
             // lock, which only the server's lock graph shows.
-            const reached = await waitForExternalState({
-              description: `step ${token} finishes or waits on a lock`,
-              intervalMs: 5,
-              timeoutMs: Math.max(0, deadline - performance.now()),
-              read: async () => {
-                if (completed.has(token) || outcomes.get(actor)) {
-                  return "finished" as const;
-                }
-                const rows = await bounded(
-                  observer.sql<
+            const reached = await bounded(
+              waitForExternalState({
+                description: `step ${token} finishes or waits on a lock`,
+                intervalMs: 5,
+                // No budget of its own: the watchdog bounds the whole wait,
+                // its pauses included, so a step that ends because of a stall
+                // never reads as finished.
+                timeoutMs: Number.POSITIVE_INFINITY,
+                read: async () => {
+                  // Once the schedule is over nobody reads this wait's answer.
+                  if (run.over || completed.has(token) || outcomes.get(actor)) {
+                    return "finished" as const;
+                  }
+                  const rows = await observer.sql<
                     { blocked: boolean }[]
-                  >`SELECT cardinality(pg_blocking_pids(${sessions[actor].pid})) > 0 AS blocked`,
-                );
-                return rows.at(0)?.blocked === true && ("blocked" as const);
-              },
-              onTimeout: () => {
-                throw new InterleavingTimeout({
-                  message: "Interleaving exceeded its deadline",
-                });
-              },
-            });
+                  >`SELECT cardinality(pg_blocking_pids(${sessions[actor].pid})) > 0 AS blocked`;
+                  return rows.at(0)?.blocked === true && ("blocked" as const);
+                },
+              }),
+            );
             if (reached === "blocked") {
+              // Once per step: a wait that goes on is not progress.
               blocked.push(token);
+              watching.progress();
             }
           }
           await bounded(Promise.all(tasks));
@@ -341,46 +464,39 @@ export const withInterleaving = async <State>({
             outcomes.get("b") ?? panic("Second transaction outcome missing");
           return {
             schedule,
-            executed,
+            executed: executed.map(({ token }) => token),
             blocked,
             sessions,
             outcomes: { a: first, b: second },
             state: await bounded(readState()),
           };
         } finally {
-          stopped = true;
+          run.over = true;
+          // First: the cleanup below is not the schedule's progress to watch.
+          await watchdog?.stop();
           if (!outcomes.get("a") || !outcomes.get("b")) {
-            controller.abort(
-              new InterleavingTimeout({
-                message: "Interleaving exceeded its deadline",
-              }),
-            );
+            controller.abort(stoppedEarly());
           }
           for (const gate of gates.values()) {
             gate.resolve(undefined);
           }
-          try {
-            await withTimeout(
-              async () => {
-                try {
-                  for (const pid of stepPids) {
-                    await observer.sql`SELECT pg_cancel_backend(${pid})`;
-                  }
-                } finally {
-                  cancellationSent.resolve(undefined);
+          await withTimeout(
+            async () => {
+              try {
+                for (const pid of stepPids) {
+                  await observer.sql`SELECT pg_cancel_backend(${pid})`;
                 }
-                // The schedule deadline has expired; cleanup has its own budget.
-                await Promise.allSettled([...stepTasks, ...tasks]);
-              },
-              {
-                label: "Interleaving cancellation",
-                timeoutMs: CANCELLATION_TIMEOUT_MS,
-              },
-            );
-          } finally {
-            stopDeadline.abort();
-            await timer;
-          }
+              } finally {
+                cancellationSent.resolve(undefined);
+              }
+              // The schedule is over; cleanup has its own budget.
+              await Promise.allSettled([...stepTasks, ...tasks]);
+            },
+            {
+              label: "Interleaving cancellation",
+              timeoutMs: CANCELLATION_TIMEOUT_MS,
+            },
+          );
         }
       },
       { closeMode: "force" },
