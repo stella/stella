@@ -14,7 +14,6 @@ import type {
   AdmitOwedBatch,
   ListingAdmission,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
-import type { SafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 
@@ -31,9 +30,8 @@ export type ReconciliationLoadGovernor = {
  * answered from memory, so a held source costs the database nothing. Its
  * state lives with the process, like every other governed loop.
  *
- * It also remembers which sources a hold stopped, listing or owed batch,
- * until a turn of their own reaches their walk: no hold expires a walk
- * (`reconciliationWalkExpired`). One entry per source at most.
+ * It also says when the hold in force began (`holdStartedAt`): a walk alive
+ * then is not the hold's to expire (`reconciliationWalkExpired`).
  */
 export const createReconciliationLoadGovernor = ({
   readVerdict,
@@ -45,9 +43,10 @@ export const createReconciliationLoadGovernor = ({
   clock: () => number;
 }): ReconciliationLoadGovernor => {
   let state = initialBatchState(config);
-  const heldSources = new Set<SafeId<"caseLawSource">>();
   const holding = (nowMs: number) =>
     state.holdUntil !== null && nowMs < state.holdUntil;
+  const holdStartedAt = (nowMs: number) =>
+    holding(nowMs) ? state.heldSince : null;
   const decide = async (lastDurationMs: number | null) => {
     const decision = nextBatch({
       state,
@@ -59,48 +58,32 @@ export const createReconciliationLoadGovernor = ({
     state = decision.state;
     return decision;
   };
-  const admitted = async (
-    sourceId: SafeId<"caseLawSource">,
-    lastDurationMs: number | null,
-  ) => {
-    const decision = holding(clock())
-      ? undefined
-      : await decide(lastDurationMs);
-    if (decision?.action === "run") {
-      return decision;
+  const admitted = async (lastDurationMs: number | null) => {
+    if (holding(clock())) {
+      return undefined;
     }
-    heldSources.add(sourceId);
-    return undefined;
+    const decision = await decide(lastDurationMs);
+    return decision.action === "run" ? decision : undefined;
   };
   return {
-    admitOwedBatch: async ({ lastBatchMs, sourceId }) => {
-      const decision = await admitted(sourceId, lastBatchMs);
+    admitOwedBatch: async ({ lastBatchMs }) => {
+      const decision = await admitted(lastBatchMs);
       return decision === undefined
         ? { type: "hold" }
         : { type: "run", gapMs: decision.sleepMs };
     },
     listingAdmission: {
       holding,
-      holdsTurn: (sourceId, nowMs) => {
-        if (!holding(nowMs)) {
-          return false;
-        }
-        heldSources.add(sourceId);
-        return true;
-      },
-      admit: async (sourceId) =>
-        (await admitted(sourceId, null)) === undefined ? "hold" : "run",
-      heldSource: (sourceId) => heldSources.has(sourceId),
-      releaseSource: (sourceId) => {
-        heldSources.delete(sourceId);
-      },
+      holdStartedAt,
+      admit: async () =>
+        (await admitted(null)) === undefined ? "hold" : "run",
       expiryHolds: async () => {
         if (!holding(clock())) {
           await decide(null);
         }
+        const startedAt = holdStartedAt(clock());
         return {
-          holding: holding(clock()),
-          heldSourceIds: [...heldSources],
+          holdStartedAt: startedAt === null ? null : new Date(startedAt),
         };
       },
     },
