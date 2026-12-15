@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@stll/concurrency": "workspace:*",
-    "@stll/time": "0.5.0",
+    "@stll/time": "0.5.1",
     "better-result": "catalog:"
   },
   "devDependencies": {
