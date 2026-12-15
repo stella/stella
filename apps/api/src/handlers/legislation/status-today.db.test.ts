@@ -28,6 +28,7 @@ import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { legalDayFromToday } from "@/api/tests/helpers/legal-day";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -46,12 +47,7 @@ const INDEX_ID = corpusIndexId(GENERATION, "CZE");
 const FINGERPRINT = "a".repeat(64);
 const TERM = "stavovyfixture";
 
-/** A calendar date `days` from today (UTC), as the date columns store it. */
-const daysFromToday = (days: number): string => {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
+const daysFromToday = (days: number): string => legalDayFromToday("CZE", days);
 const today = daysFromToday(0);
 
 type Seed = {

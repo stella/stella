@@ -4490,6 +4490,14 @@ const config = defineConfig({
       },
     },
     {
+      // Statute reads take today in the country's legal-day zone, so their
+      // tests date fixtures through `legalDayFromToday`.
+      files: ["apps/api/src/handlers/legislation/**/*.test.ts"],
+      rules: {
+        "calendar-day/no-utc-user-day": "error",
+      },
+    },
+    {
       // A client refusal names a stable `code`: clients localize refusals by
       // code and drop the English message and hint of a codeless one.
       // Existing sites are budgeted in scripts/refusal-code-ledger.json,
