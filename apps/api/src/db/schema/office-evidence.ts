@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   OFFICE_EVIDENCE_FORMATS,
@@ -16,7 +17,6 @@ import {
 import {
   bytea,
   organization,
-  p,
   safeOrganizationId,
   safeUuid,
   safeWorkspaceId,

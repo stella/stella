@@ -1,6 +1,7 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   sql,

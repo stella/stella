@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { STORED_RAW_REPARSE_REJECTION } from "@stll/case-law-ingestion-core/stored-raw-reparse-rejection";
 import type { Verdict } from "@stll/db-load-gate/health";
 
@@ -11,7 +13,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/replay-failure";
 
 import { caseLawSources } from "./case-law";
-import { jsonb, p, safeUuid, sql, timestamptz } from "./common";
+import { jsonb, safeUuid, sql, timestamptz } from "./common";
 
 const REPLAY_ATTEMPT_STATES = ["idle", "picked-up"] as const;
 

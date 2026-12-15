@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { CHAT_LIMIT_RESET_ACTIONS } from "@stll/api-contract/chat-limit-reminder";
 
@@ -6,7 +7,6 @@ import { chatThreads, chatTurns } from "./chat";
 import {
   chatLimitReminderPolicies,
   organization,
-  p,
   safeOrganizationId,
   safeUuid,
   timestamptz,

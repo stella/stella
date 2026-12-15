@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   MATTER_DEADLINE_HOLIDAY_COVERAGES,
   MATTER_DEADLINE_JURISDICTIONS,
@@ -9,7 +11,6 @@ import type { MatterDeadlineShift } from "@stll/api-contract/matter-deadlines";
 
 import {
   jsonb,
-  p,
   pUuid,
   safeUuid,
   safeWorkspaceId,

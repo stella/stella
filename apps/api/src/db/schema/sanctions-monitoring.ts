@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   SANCTIONS_MATCH_STATES,
   SANCTIONS_MONITORING_EVENT_TYPES,
@@ -9,9 +11,9 @@ import type { SanctionsPossibleMatch } from "@/api/lib/lists/sanctions/screening
 import { reviewResetOwnerCheck } from "../review-reset-policies";
 import {
   globalCaseLawPolicies,
+  jsonb,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,
@@ -280,7 +282,7 @@ export const sanctionsContactMatches = p.pgTable(
     reviewedEntryHash: p.text("reviewed_entry_hash"),
     contactFingerprint: p.text("contact_fingerprint").notNull(),
     entryHash: p.text("entry_hash").notNull(),
-    match: p.jsonb().$type<SanctionsPossibleMatch>().notNull(),
+    match: jsonb().$type<SanctionsPossibleMatch>().notNull(),
     updatedAt: timestamptz("updated_at").notNull(),
   },
   (table) => [
@@ -349,8 +351,8 @@ export const sanctionsScreeningEvents = p.pgTable(
     reviewerId: p.text("reviewer_id"),
     contactFingerprint: p.text("contact_fingerprint"),
     entryHash: p.text("entry_hash"),
-    oldMatch: p.jsonb("old_match").$type<SanctionsPossibleMatch>(),
-    newMatch: p.jsonb("new_match").$type<SanctionsPossibleMatch>(),
+    oldMatch: jsonb("old_match").$type<SanctionsPossibleMatch>(),
+    newMatch: jsonb("new_match").$type<SanctionsPossibleMatch>(),
     createdAt: timestamptz("created_at").notNull(),
   },
   (table) => [

@@ -1,9 +1,10 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
 
 import {
   organization,
   organizationCheck,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

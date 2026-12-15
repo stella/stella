@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   WORK_OBLIGATION_STATUS,
   WORK_OBLIGATION_STATUSES,
@@ -13,7 +15,6 @@ import {
 import {
   isNotNull,
   jsonb,
-  p,
   pUuid,
   safeUuid,
   safeWorkspaceId,

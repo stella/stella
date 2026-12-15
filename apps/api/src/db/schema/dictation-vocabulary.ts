@@ -1,9 +1,10 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { MAX_DICTATION_TERM_LENGTH } from "@stll/api-contract/dictation-vocabulary";
 
 import {
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   sql,

@@ -1,9 +1,10 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { accountErasureUserOwnerPolicies } from "@/api/db/account-erasure-policies";
 import { billingGuidelinePolicies } from "@/api/db/rls";
 
 import {
   organization,
-  p,
   safeOrganizationId,
   safeUuid,
   sql,

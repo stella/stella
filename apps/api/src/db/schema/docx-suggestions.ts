@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import type { ReadsExactly } from "@stll/api-contract/review-decision";
 import type {
@@ -16,7 +17,6 @@ import { chatThreads } from "./chat";
 import {
   type AnyPgColumn,
   jsonb,
-  p,
   pUuid,
   safeUuid,
   safeWorkspaceId,

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { timestamptz } from "@/api/db/columns";
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
@@ -11,7 +12,6 @@ import {
 } from "../entity-feature-gate-columns";
 import {
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,
@@ -250,9 +250,7 @@ export const documentProcessingRuns = p.pgTable(
       .integer("deadline_scout_attempt_count")
       .notNull()
       .default(0),
-    deadlineScoutClaimedAt: p.timestamp("deadline_scout_claimed_at", {
-      withTimezone: true,
-    }),
+    deadlineScoutClaimedAt: timestamptz("deadline_scout_claimed_at"),
     deadlineScoutErrorCode: p.varchar("deadline_scout_error_code", {
       length: 128,
     }),
@@ -260,29 +258,23 @@ export const documentProcessingRuns = p.pgTable(
      * A pending scan refused for an exhausted action period waits for the
      * period's end; dispatch and claim skip it until then.
      */
-    deadlineScoutSkippedUntil: p.timestamp("deadline_scout_skipped_until", {
-      withTimezone: true,
-    }),
+    deadlineScoutSkippedUntil: timestamptz("deadline_scout_skipped_until"),
     attemptCount: p.integer("attempt_count").notNull().default(0),
     progressCompleted: p.integer("progress_completed").notNull().default(0),
     progressTotal: p.integer("progress_total"),
     errorCode: p.varchar("error_code", { length: 128 }),
     /** Sanitized last failure retained on a terminal run. */
     errorMessage: p.text("error_message"),
-    errorAt: p.timestamp("error_at", { withTimezone: true }),
-    claimedAt: p.timestamp("claimed_at", { withTimezone: true }),
+    errorAt: timestamptz("error_at"),
+    claimedAt: timestamptz("claimed_at"),
     claimedBy: p.varchar("claimed_by", { length: 128 }),
-    nextAttemptAt: p.timestamp("next_attempt_at", { withTimezone: true }),
+    nextAttemptAt: timestamptz("next_attempt_at"),
     /** Queue visibility deadline, independent of the processing retry fence. */
     nextDeliveryAt: timestamptz("next_delivery_at"),
-    startedAt: p.timestamp("started_at", { withTimezone: true }),
-    finishedAt: p.timestamp("finished_at", { withTimezone: true }),
-    createdAt: p
-      .timestamp("created_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
-    updatedAt: p
-      .timestamp("updated_at", { withTimezone: true })
+    startedAt: timestamptz("started_at"),
+    finishedAt: timestamptz("finished_at"),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+    updatedAt: timestamptz("updated_at")
       .notNull()
       .defaultNow()
       .$onUpdate(() => new Date()),

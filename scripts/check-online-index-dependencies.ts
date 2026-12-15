@@ -86,16 +86,7 @@ const indexDeclarationResolver = (ast: ts.SourceFile) => {
     ) {
       continue;
     }
-    const specifier = statement.moduleSpecifier.text;
-    const pgCore = specifier === "drizzle-orm/pg-core";
-    const resolved = specifier.startsWith(".")
-      ? path.resolve(path.dirname(ast.fileName), specifier)
-      : specifier;
-    const common =
-      specifier === "@/api/db/schema/common" ||
-      resolved.replace(/\.ts$/u, "") ===
-        path.resolve(ROOT, "apps/api/src/db/schema/common");
-    if (!pgCore && !common) {
+    if (statement.moduleSpecifier.text !== "drizzle-orm/pg-core") {
       continue;
     }
     const bindings = statement.importClause.namedBindings;
@@ -104,7 +95,7 @@ const indexDeclarationResolver = (ast: ts.SourceFile) => {
     }
     if (ts.isNamespaceImport(bindings)) {
       const symbol = symbolAt(bindings.name);
-      if (pgCore && symbol !== undefined) {
+      if (symbol !== undefined) {
         namespaces.add(symbol);
       }
       continue;
@@ -115,11 +106,8 @@ const indexDeclarationResolver = (ast: ts.SourceFile) => {
       if (binding.isTypeOnly || symbol === undefined) {
         continue;
       }
-      if (pgCore && isBuilder(name)) {
+      if (isBuilder(name)) {
         builders.add(symbol);
-      }
-      if (common && name === "p") {
-        namespaces.add(symbol);
       }
     }
   }

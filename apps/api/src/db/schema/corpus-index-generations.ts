@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { CORPUS_INDEX_ENROLLMENT_CONTRACTS } from "@/api/lib/legal-search/case-law-index-groups";
 import {
   CORPUS_CHANGE_LOG_OPS,
@@ -19,7 +21,6 @@ import {
   caseLawIngestionOnlyPolicies,
   globalCaseLawPolicies,
   jsonb,
-  p,
   publicLawReaderPolicies,
   pUuid,
   sql,
@@ -552,7 +553,7 @@ export const corpusIndexRouteProofs = p.pgTable(
      * and `pass_inspected` above are the single-cursor walk this replaced:
      * still reset with every new pass, never advanced by a split pass.
      */
-    passRanges: p.jsonb("pass_ranges"),
+    passRanges: jsonb("pass_ranges"),
     /** The number of the last clean pass; null until one completes. */
     provenPassNumber: p.bigint("proven_pass_number", { mode: "number" }),
     /** When the last clean pass started: its oldest observation. */
@@ -671,7 +672,7 @@ export const corpusIndexGenerationFlips = p.pgTable(
       .notNull(),
     actor: p.varchar({ length: 128 }).notNull(),
     reason: p.varchar({ length: 2048 }).notNull(),
-    evidence: p.jsonb().notNull(),
+    evidence: jsonb().notNull(),
     /**
      * SHA-256 (hex) of the row's canonical record: pair, actor, reason, flip
      * instant and evidence (`corpusIndexGenerationFlipReceiptDigest`).

@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   SEARCH_HISTORY_COUNTRIES,
   type SearchHistoryCountry,
@@ -6,7 +8,6 @@ import {
 import {
   bytea,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   sql,
