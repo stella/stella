@@ -29,9 +29,9 @@ describe("clampMemorySearch", () => {
     expect(clampMemorySearch("  oscola citations ")).toBe("oscola citations");
   });
 
-  test("cuts long accented text at the byte bound", () => {
-    expect(clampMemorySearch("ž".repeat(MEMORY_SEARCH_MAX_CHARS))).toBe(
-      "ž".repeat(SEARCH_QUERY_PARAM_MAX_BYTES / 2),
+  test("cuts long three-byte text at the byte bound", () => {
+    expect(clampMemorySearch("€".repeat(MEMORY_SEARCH_MAX_CHARS))).toBe(
+      "€".repeat(Math.floor(SEARCH_QUERY_PARAM_MAX_BYTES / 3)),
     );
   });
 
