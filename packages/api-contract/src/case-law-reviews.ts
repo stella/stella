@@ -85,7 +85,7 @@ export const DECISION_REVIEW_BRANCHES = {
   // absence of one never means that no appeal was brought.
   none_recorded: v.strictObject({
     status: v.literal("none_recorded"),
-    reason: v.literal("no_appeal_recorded_in_court_data_held"),
+    reason: v.literal("none_in_court_data_held"),
     ...reviewEvidence,
   }),
   not_read: v.strictObject({
@@ -97,7 +97,7 @@ export const DECISION_REVIEW_BRANCHES = {
   // `reviews` still names the rulings it reviewed.
   not_applicable: v.strictObject({
     status: v.literal("not_applicable"),
-    reason: v.literal("no_appeal_lies_against_this_court"),
+    reason: v.literal("last_instance_court"),
     ...reviewEvidence,
   }),
   upheld: reviewedStatus,

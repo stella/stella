@@ -293,7 +293,7 @@ test("one EU edge serves each translation in both directions and repeated eviden
     for (const { id } of higher) {
       expect(requireDecisionReviews(map, id)).toMatchObject({
         status: "not_applicable",
-        reason: "no_appeal_lies_against_this_court",
+        reason: "last_instance_court",
       });
       expect(requireDecisionReviews(map, id).reviews).toEqual([
         expect.objectContaining({

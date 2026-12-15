@@ -338,14 +338,14 @@ export const readDecisionReviewsWithin = async (
       case "none_recorded":
         result.set(id, {
           status: "none_recorded",
-          reason: "no_appeal_recorded_in_court_data_held",
+          reason: "none_in_court_data_held",
           ...fields,
         });
         break;
       case "not_applicable":
         result.set(id, {
           status: "not_applicable",
-          reason: "no_appeal_lies_against_this_court",
+          reason: "last_instance_court",
           ...fields,
         });
         break;
