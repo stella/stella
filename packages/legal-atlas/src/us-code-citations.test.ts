@@ -198,12 +198,10 @@ const FORMS: readonly Case[] = [
     ],
   ],
   [
-    // One section without a sign announces no list: see `sections announced`.
+    // A number without a sign before a list it does not announce is open:
+    // see `a key the print could continue`.
     "12 U.S.C. 2601, 2603-2605, 2607, 3353, 5511; 15 U.S.C. 1601 et seq.",
-    [
-      ["12 U.S.C. 2601", "12 U.S.C. 2601"],
-      ["15 U.S.C. 1601 et seq.", "15 U.S.C. 1601 et seq."],
-    ],
+    [["15 U.S.C. 1601 et seq.", "15 U.S.C. 1601 et seq."]],
   ],
   [
     "12 U.S.C. §§ 2601, 2603-2605, 2607, 3353, 5511; 15 U.S.C. 1601 et seq.",
@@ -484,6 +482,40 @@ const keysOf = (text: string) => {
   ];
 };
 
+describe("a key the print could continue", () => {
+  test("is kept only as the whole continued form the list has, else counted", () => {
+    for (const [text, sections, unproven] of [
+      // A dash of any kind, spaced or not, before digits or a scanned letter.
+      ["26 C.F.R. § 1.1502—20 provides", "", 1],
+      ["26 C.F.R. § 1.401(k)—1 provides", "", 1],
+      ["20 C.F.R. § 404.1525 - 2 provides", "", 2],
+      ["29 C.F.R. § 2520.102 - 30X3)", "", 2],
+      ["42 U.S.C. § 2000d–l", "", 1],
+      ["42 U.S.C. § 2000d - l", "", 1],
+      ["42 U.S.C. § 2000d-ll", "", 1],
+      ["26 C.F.R. § 1.401(k)-l", "", 1],
+      ["42 U.S.C. § 2000e ― 2(a)", "2000e-2(a)", 0],
+      // A number without a sign that a connector, a word or an amount goes on from.
+      ["18 U.S.C. 120 to 150 kilograms", "", 2],
+      ["18 U.S.C. 120 through 150 months", "", 2],
+      ["18 U.S.C. 500 or more", "", 1],
+      ["42 U.S.C. 2018.", "2018", 0],
+      // List items: an amount ends them, the list decides a bare number.
+      ["18 U.S.C. §§ 241, 250,000.", "241", 1],
+      ["18 U.S.C. §§ 241, 500 €", "241", 1],
+      ["18 U.S.C. §§ 241, 500 kilograms", "241", 1],
+      ["42 U.S.C. §§ 1983, 2018.", "1983 2018", 0],
+      // `et seq.` ends what the plural announced.
+      ["29 U.S.C. §§ 1001 et seq., and 1132(a), 15.", "1001 1132(a)", 1],
+      // A neighbour's tail, with a path too.
+      ["42 U.S.C. §§ 2000e-2, 3(a)", "2000e-2", 1],
+      ["42 U.S.C. §§ 2000e-2, § 3(a)", "2000e-2 3(a)", 0],
+    ] as const) {
+      expect([text, ...keysOf(text)]).toEqual([text, sections, 0, unproven, 0]);
+    }
+  });
+});
+
 describe("sections announced", () => {
   test("a number after one section is a section only where the print shows it", () => {
     for (const [text, sections, unproven] of [
@@ -554,16 +586,16 @@ describe("sections announced", () => {
       ["42 U.S.C. §§ 300aa-10 to 34", "300aa-10 300aa-34", 0],
       // A sign inside a list speaks for what follows it.
       ["43 U.S.C. §§ 942-3, § 270-3", "942-3 270-3", 0],
-      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332 2201", 1],
+      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332", 1],
       ["15 U.S.C. §§ 1 and 2, § 3 of the Clayton Act", "1 2", 1],
       ["28 U.S.C. § 1331, §§ 101-02 of the Clayton Act", "1331", 1],
-      // The end is unclear and the section before it stands.
-      ["42 U.S.C. § 2000e — 99(f)(1)", "2000e", 1],
-      ["28 U.S.C. § 1331-2", "1331", 1],
-      ["28 U.S.C. §§ 1331-32-33", "1331", 1],
-      ["28 U.S.C. §§ 1331—32—33", "1331", 1],
-      ["6 U.S.C. §§ 242a-32-33", "242a-32", 1],
-      ["1 U.S.C. 1−1", "1", 1],
+      // An unclear end leaves the number before it open: neither is keyed.
+      ["42 U.S.C. § 2000e — 99(f)(1)", "", 2],
+      ["28 U.S.C. § 1331-2", "", 1],
+      ["28 U.S.C. §§ 1331-32-33", "", 1],
+      ["28 U.S.C. §§ 1331—32—33", "", 1],
+      ["6 U.S.C. §§ 242a-32-33", "", 1],
+      ["1 U.S.C. 1−1", "", 1],
       // One printed number that is no section, and may be another's misprint.
       ["42 U.S.C. § 2000(e)-2", "", 1],
       ["42 U.S.C. § 2000-5(e)", "", 1],
@@ -579,7 +611,7 @@ describe("sections announced", () => {
       ["48 C.F.R. § 52.212—5.", "52.212-5", 0],
       ["Treas. Reg. § 1.117-\n\n        3(c).", "1.117-3(c)", 0],
       ["42 U.S.C. § 2000e-\n   5(f)", "2000e-5(f)", 0],
-      ["12 C.F.R. § 1026.18—12 claims", "1026.18", 1],
+      ["12 C.F.R. § 1026.18—12 claims", "", 1],
       // A regulation's dash that may be a range, whatever the sign.
       ["20 C.F.R. 404.1545-46", "", 1],
       ["20 C.F.R. §§ 404.1545-46", "", 1],
@@ -628,23 +660,23 @@ describe("sections announced", () => {
       ["48 C.F.R. §§ 31.205-41", "31.205-41", 0],
       ["48 C.F.R. §§ 31.201-3", "", 1],
       ["48 C.F.R. §§ 31.205-41, 52.216-7", "31.205-41 52.216-7", 0],
-      ["12 C.F.R. § 1026.18 – 12 claims", "1026.18", 1],
+      ["12 C.F.R. § 1026.18 – 12 claims", "", 2],
       ["42 U.S.C. §§ 2000e-5-2000e-9", "2000e-5 2000e-9", 0],
-      // The near end is certain, what follows it is not.
-      ["42 U.S.C. § 1983 – 2 years later", "1983", 1],
-      ["42 U.S.C. §§ 1981, 1983 – 12 claims", "1981 1983", 1],
-      ["42 U.S.C. §§ 401-34.1", "401", 1],
+      // What a dash goes on with leaves the number before it open.
+      ["42 U.S.C. § 1983 – 2 years later", "", 2],
+      ["42 U.S.C. §§ 1981, 1983 – 12 claims", "1981", 2],
+      ["42 U.S.C. §§ 401-34.1", "", 1],
       ["28 U.S.C. §§ 1331-42 U.S.C. § 1983", "1331", 0],
-      ["31 U.S.C. §§ 3829–3732 (False Claims Act)", "3829", 1],
+      ["31 U.S.C. §§ 3829–3732 (False Claims Act)", "", 1],
       // A capital after a comma is a reporter's only with its page.
       ["28 U.S.C. §§ 1602-1611, Panama and others", "1602 1611", 0],
       ["28 U.S.C. §§ 1331, 1343, A court", "1331 1343", 0],
       ["28 U.S.C. §§ 1291, 1 F.3d 2", "1291", 0],
       ["42 U.S.C. § 1983-28 U.S.C. § 1343", "1983", 0],
-      ["42 U.S.C. § 1983-85", "1983", 1],
-      ["28 U.S.C. § 2201-02", "2201", 1],
-      ["41 U.S.C. §§ 601-13", "601", 1],
-      ["15 U.S.C. §§ 1691-169U", "1691", 1],
+      ["42 U.S.C. § 1983-85", "", 1],
+      ["28 U.S.C. § 2201-02", "", 1],
+      ["41 U.S.C. §§ 601-13", "", 1],
+      ["15 U.S.C. §§ 1691-169U", "", 1],
       // Several announced and both ends listed.
       ["28 U.S.C. §§ 1331-2", "1331 1332", 0],
       ["28 U.S.C. §§ 2201-02", "2201 2202", 0],
@@ -661,8 +693,9 @@ describe("sections announced", () => {
       // A list goes on past `et seq.`, and past a number that is left out.
       ["29 U.S.C. §§ 1001 et seq., and 1132(a)", "1001 1132(a)", 0],
       ["29 U.S.C. §§ 1001 et seq., and 1132", "1001", 1],
-      // A plain number after a dashed section may be its neighbour's tail.
-      ["42 U.S.C. §§ 300gg-91,111-12.", "300gg-91", 1],
+      // A plain number after a dashed section may be its neighbour's tail;
+      // `,111` may also group digits.
+      ["42 U.S.C. §§ 300gg-91,111-12.", "", 1],
       ["42 U.S.C. §§ 2000e-2, 3.", "2000e-2", 1],
       // A dash and one letter: another code's section, or a scanned `1`.
       ["29 U.S.C. § 1001 et seq., and § 198-c of the Labor Law", "1001", 1],
@@ -676,7 +709,7 @@ describe("sections announced", () => {
       ["18 U.S.C. §§ 241 and 120 calendar days", "241", 1],
       ["18 U.S.C. §§ 241 and 120 (one hundred twenty) months", "241", 1],
       ["18 U.S.C. §§ 2 and 111(a) to 120 months in prison", "2 111(a)", 1],
-      ["18 U.S.C. §§ 1343-44 months", "1343", 1],
+      ["18 U.S.C. §§ 1343-44 months", "", 1],
       ["18 U.S.C. § 924(c) to 60 consecutive months", "924(c)", 1],
       ["18 U.S.C. §§ 1343, 1344 to 46 months", "1343 1344", 1],
       ["21 U.S.C. §§ 841(a)(1), 846, and 120 months", "841(a)(1) 846", 1],

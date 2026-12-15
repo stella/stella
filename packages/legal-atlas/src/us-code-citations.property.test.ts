@@ -44,24 +44,16 @@ const LABELS = ["a", "b", "1", "2", "10", "A", "B", "i", "ii", "iv", "I", "aa"];
 const path = fc.array(fc.constantFrom(...LABELS), { maxLength: 4 });
 
 /**
- * A Code section number: a base, the letters of an inserted section, and the
- * short hyphenated tail of a section inserted after it (`2000e-2`). A number
- * without letters takes no tail here: which of those are sections, only the
- * list says (`LISTED`).
+ * A Code section number: a base and the letters of an inserted section. One
+ * with a dash (`2000e-2`) is a section only where the list has it, so those
+ * come from the list (`DASHED_SECTIONS`).
  */
 const uscSection = fc
   .record({
     number: fc.integer({ min: 1, max: 99_999 }),
     letters: fc.constantFrom("", "a", "b", "e", "j", "aa", "gg", "bbb"),
-    tail: fc.option(fc.integer({ min: 1, max: 99 }), { nil: undefined }),
   })
-  .map(({ number, letters, tail }) =>
-    tail === undefined ||
-    String(tail).length >= String(number).length ||
-    letters === ""
-      ? `${String(number)}${letters}`
-      : `${String(number)}${letters}-${String(tail)}`,
-  );
+  .map(({ number, letters }) => `${String(number)}${letters}`);
 
 /** Every way to part the two ends of a range. */
 const SEPARATORS = ["-", "\u2010", "\u2011", "\u2013", "\u2014", "\u2212"]
@@ -143,6 +135,154 @@ const firstSection = fc.oneof(
     .map(({ title, section }) => ({ code: "C.F.R.", title, section })),
 );
 
+/** Every dash and hyphen, and nothing else. */
+const DASH_ONLY = /^[\p{Pd}\u2212]$/u;
+/** The digits and letters printed tight from the start, with points and dashes. */
+const TIGHT_RUN = /^[\p{L}\p{N}]+(?:[.\p{Pd}\u2212][\p{L}\p{N}]+)*/u;
+
+/** Every dash and hyphen Unicode has, and the minus sign. */
+const EVERY_DASH = Array.from({ length: 65_536 }, (_, code) =>
+  String.fromCodePoint(code),
+)
+  .filter((char) => /\p{Pd}/u.test(char))
+  .concat("\u2212");
+
+/**
+ * What a print may go on with after a section, and what that makes of it:
+ * `dash` a dash spaced or not and a tail; `amount` a group of digits, a
+ * percent or a currency; `unit` what an amount is counted in; `joined` a
+ * connector and a number and a unit; `worded` a word; `ended` nothing that
+ * goes on.
+ */
+const continuation = fc.oneof(
+  fc
+    .tuple(
+      fc.constantFrom(...EVERY_DASH),
+      fc.constantFrom("tight", "spaced", "before", "after"),
+      fc.oneof(
+        fc.integer({ min: 1, max: 99 }).map(String),
+        fc.constantFrom("l", "I", "ll", "lI", "S", "U", "c", "a", "of", "if"),
+      ),
+      fc.constantFrom(" provides.", ".", " (2018).", " months."),
+    )
+    .map(([dash, spacing, tail, after]) => {
+      const printedDash = {
+        tight: dash,
+        spaced: ` ${dash} `,
+        before: ` ${dash}`,
+        after: `${dash} `,
+      }[spacing];
+      return {
+        type: "dash" as const,
+        tail,
+        parted: spacing !== "tight",
+        print: `${printedDash}${tail}${after}`,
+      };
+    }),
+  fc
+    .constantFrom(",000 dollars.", ",500,000.", "%.", " \u20ac.", " $.")
+    .map((print) => ({ type: "amount" as const, print })),
+  fc
+    .constantFrom(
+      " kilograms.",
+      " percent.",
+      " months in prison.",
+      "-year term.",
+      " dollars.",
+    )
+    .map((print) => ({ type: "unit" as const, print })),
+  fc
+    .tuple(
+      fc.constantFrom(" to ", " through ", " or ", " and ", ", "),
+      fc.integer({ min: 1, max: 999 }),
+      fc.constantFrom(" kilograms.", " months.", " grams of cocaine."),
+    )
+    .map(([connector, number, unit]) => ({
+      type: "joined" as const,
+      print: `${connector}${String(number)}${unit}`,
+    })),
+  fc
+    .constantFrom(" or more.", " provides that", " (one hundred) months.")
+    .map((print) => ({ type: "worded" as const, print })),
+  fc
+    .constantFrom(".", " (2018).", " et seq.", "; see also id.", ")")
+    .map((print) => ({ type: "ended" as const, print })),
+);
+
+type Continuation =
+  typeof continuation extends fc.Arbitrary<infer Next> ? Next : never;
+
+type TruthOptions = {
+  code: string;
+  title: number;
+  section: string;
+  marker: string;
+  next: Continuation;
+};
+
+/**
+ * The keys a print holds and the numbers it leaves, by the rule alone: a
+ * section stands where nothing that follows could continue it; a dash and a
+ * tail continue it into the section the list has, or leave it open; an amount
+ * leaves it open; without a sign, so do a unit, a connector and a word. A
+ * print whose continued form the list has is left out (`null`): what it reads
+ * as is the dash properties' to say, and so is a range: a dash before a far
+ * end as long as the section, or a connector and a number after a sign.
+ */
+const truthOf = ({
+  code,
+  title,
+  section,
+  marker,
+  next,
+}: TruthOptions): { keys: string[]; counted: number } | null => {
+  const bare = marker === " ";
+  switch (next.type) {
+    case "dash": {
+      // Letters a scan prints for digits continue the number, and against
+      // the dash any one letter; a word after a dash is prose.
+      if (
+        !/^(?:\d+|[lIOS]{1,2})$/u.test(next.tail) &&
+        (next.parted || next.tail.length > 1)
+      ) {
+        return bare
+          ? { keys: [], counted: 1 }
+          : { keys: [section], counted: 0 };
+      }
+      const whole = `${section}-${next.tail}`;
+      const listed =
+        code === "U.S.C."
+          ? isListed(title, whole)
+          : DASHED_IN_FORCE.has(`${String(title)}|${whole}`);
+      if (
+        listed ||
+        (/^\d+[a-z]*$/u.test(section) &&
+          /^\d+$/u.test(next.tail) &&
+          next.tail.length >= (/^\d+/u.exec(section)?.[0].length ?? 0))
+      ) {
+        return null;
+      }
+      // A space beside the dash parts two printed numbers, a letter is none.
+      return {
+        keys: [],
+        counted: next.parted && /^\d/u.test(next.tail) ? 2 : 1,
+      };
+    }
+    case "amount":
+      return { keys: [], counted: 1 };
+    case "unit":
+    case "worded":
+      return bare ? { keys: [], counted: 1 } : { keys: [section], counted: 0 };
+    case "joined":
+      return bare ? { keys: [], counted: 2 } : null;
+    case "ended":
+      return { keys: [section], counted: 0 };
+    default:
+      next satisfies never;
+      return null;
+  }
+};
+
 /** What can stand after the number a dash leads to. */
 const FOLLOWING = [
   ".",
@@ -156,25 +296,6 @@ const FOLLOWING = [
   ")",
   ".2 The court",
 ] as const;
-
-/**
- * Whether the title lists a section with letters that `printed` and `tail`
- * spell without them, or with them as a path: `2000-5`, `2000(e)-5`.
- */
-const misprints = (title: number, printed: string, tail: string): boolean => {
-  const [, number = "", label] =
-    /^([^(]+)(?:\(([a-z])\))?$/u.exec(printed) ?? [];
-  return LISTED.some(
-    (listed) =>
-      listed.title === title &&
-      listed.sections.some((section) =>
-        label === undefined
-          ? section.replace(/^(\d+)[a-z]+-/u, "$1-") ===
-              `${number}-${tail.replace(/\(.*$/u, "")}` && section !== number
-          : section.startsWith(`${number}${label}-`),
-      ),
-  );
-};
 
 const NUMBERED = /^(?<head>.*-)?(?<digits>\d+)(?<letters>[a-z]*)$/u;
 
@@ -255,6 +376,19 @@ const generated = fc.oneof(
       path,
     })
     .map((parts) => ({ ...parts, code: "U.S.C." })),
+  fc
+    .record({
+      listed: fc.constantFrom(...DASHED_SECTIONS),
+      spelling: fc.constantFrom(...USC_SPELLINGS),
+      marker: fc.constantFrom(...MARKERS),
+      path,
+    })
+    .map(({ listed: [title, section], ...parts }) => ({
+      ...parts,
+      title,
+      section,
+      code: "U.S.C.",
+    })),
   fc
     .record({
       cited: cfrSection,
@@ -908,32 +1042,46 @@ describe("US code citation properties", () => {
               readUsCodeCitations(text);
             const read = citations.map(({ work }) => work.section);
             const [opening] = read;
+            const dashed = DASH_ONLY.test(separator.trim());
+            // What the print could make one section of: the whole tight tail.
+            const [whole = ""] = TIGHT_RUN.exec(`${tail}${following}`) ?? [];
+            const listedWhole =
+              labels === "" &&
+              (code === "U.S.C."
+                ? isListed(title, `${section}-${whole}`)
+                : DASHED_IN_FORCE.has(`${String(title)}|${section}-${whole}`));
             if (opening === undefined) {
-              // One printed number that is no section, or may be another's.
-              const [digits = ""] = /^\d+[a-z]*/u.exec(tail) ?? [];
+              // Two printed numbers where a space parts the dash, else one.
+              const printed =
+                separator.trim() === separator || /^\p{L}/u.test(tail) ? 1 : 2;
               expect([
                 text,
-                unproven > 0,
+                unproven,
                 code === "C.F.R." ||
-                  // `1 U.S.C. 1-1 years later` reads on.
-                  marker === " " ||
-                  // `198-c` is a section of another code.
-                  (/^[-\u2010\u2011]$/u.test(separator) && tail === "U") ||
-                  (separator.trim().length === 1 &&
-                    ((marker !== " §§ " &&
-                      /^-\d/u.test(
-                        `${tail}${following}`.slice(digits.length),
-                      )) ||
-                      /^\.\d/u.test(
-                        `${tail}${following}`.slice(digits.length),
-                      ) ||
-                      misprints(title, `${section}${labels}`, tail))),
-              ]).toEqual([text, true, true]);
+                  // A number without a sign that a connector and a number
+                  // go on from where no range is read (`1 U.S.C. 1 through
+                  // 00`), or a word (`1 U.S.C. 1 to 5 years later`).
+                  (marker === " " && (!dashed || /^ \p{L}/u.test(following))) ||
+                  (dashed && !listedWhole) ||
+                  // `§ 1 through 32-33`: the far end is as open.
+                  (/^\d+[\p{Pd}\u2212]\d/u.test(whole) &&
+                    !isListed(title, whole)),
+              ]).toEqual([text, printed, true]);
               return;
             }
             expect([
               text,
               opening === section || opening.startsWith(`${section}-`),
+            ]).toEqual([text, true]);
+            // A dash and a tail leave the number before them open: it stands
+            // alone only as a regulation's range to a whole number.
+            expect([
+              text,
+              !dashed ||
+                !/^\d/u.test(tail) ||
+                read.length > 1 ||
+                opening !== section ||
+                (code === "C.F.R." && /^\d+\.\d/u.test(whole)),
             ]).toEqual([text, true]);
             // An end that is no section of its own is counted.
             expect([
@@ -1100,59 +1248,28 @@ describe("US code citation properties", () => {
   );
 
   test(
-    "every number a citation lists is in a key or counted",
+    "a key the print could continue is read only as the whole listed form, and every other number is counted",
     () => {
       assertProperty(
-        "every number a citation lists is in a key or counted",
+        "a key the print could continue is read only as the whole listed form, and every other number is counted",
         fc.property(
           firstSection,
-          fc.constantFrom(" § ", " §§ ", " sec. ", " "),
-          fc.array(
-            fc.tuple(
-              fc.constantFrom(
-                ...[", ", "; ", " and ", ", and ", " & ", " or ", ", § "],
-                ...[" to ", " through ", "-", " \u2013 ", "\u2014", " to -"],
-                ...["-.", " et seq., ", " et seq., and ", " et seq. to "],
-              ),
-              fc.oneof(
-                firstSection.map(({ section }) => section),
-                fc.integer({ min: 1, max: 99_999 }).map(String),
-                fc.constantFrom("28", "05", "1132(a)", "5a", "12.5", "250,000"),
-              ),
-            ),
-            { minLength: 1, maxLength: 5 },
-          ),
-          fc.constantFrom(".", " (2018).", ", as amended", " claims", ""),
-          ({ code, title, section }, marker, items, following) => {
-            let text = `${String(title)} ${code}${marker}`;
-            const numbers = [{ at: text.length, joined: false }];
-            text += section;
-            for (const [joiner, item] of items) {
-              text += joiner;
-              // A dash against two numbers prints them as one.
-              numbers.push({
-                at: text.length,
-                joined: /^[-\u2014]/u.test(joiner),
-              });
-              text += item;
-            }
-            text += following;
+          fc.constantFrom(" § ", " "),
+          continuation,
+          ({ code, title, section }, marker, next) => {
+            const truth = truthOf({ code, title, section, marker, next });
+            fc.pre(truth !== null);
+            const text = `See ${String(title)} ${code}${marker}${section}${next.print}`;
             const { citations, unproven, refused, undecided } =
               readUsCodeCitations(text);
-            const left = numbers.filter(
-              ({ at }) =>
-                !citations.some(({ start, end }) => start <= at && at < end),
-            );
-            const dropped = left.filter(
-              (number) =>
-                !number.joined ||
-                !left.includes(numbers[numbers.indexOf(number) - 1] ?? number),
-            );
             expect([
               text,
-              citations.length,
-              unproven + refused + undecided >= dropped.length,
-            ]).toEqual([text, citations.length, true]);
+              citations.map(
+                ({ work, path: labels }) =>
+                  `${work.section}${labels.map((label) => `(${label})`).join("")}`,
+              ),
+              unproven + refused + undecided,
+            ]).toEqual([text, truth.keys, truth.counted]);
           },
         ),
         { numRuns: 5000, seed: propertySeed() },
@@ -1307,7 +1424,10 @@ describe("US code citation properties", () => {
               ]).toEqual([
                 text,
                 ...(marker.match(/\d/gu) ?? []),
-                `${section}${labels}`,
+                // A dash and a number leave the section before them open.
+                ...(DASH_ONLY.test(separator.trim())
+                  ? []
+                  : [`${section}${labels}`]),
               ]);
             }
           },

@@ -48,7 +48,6 @@ import {
   type Announced,
   farEndOfRange,
   hasSectionForm,
-  isDashedSection,
   isPrintedSection,
 } from "./us-code-section-range";
 import { dashedSectionInForce, isRegulationPart } from "./us-regulation-dashes";
@@ -89,7 +88,7 @@ export type LocatedUsCodeCitation = {
 };
 
 /** Hyphens and dashes a section number is typeset with. */
-const DASHES = /[\u2010\u2011\u2012\u2013\u2014\u2212]/gu;
+const DASHES = /[\p{Pd}\u2212]/gu;
 
 /** A section designator with every dash a plain hyphen. */
 const canonicalSection = (code: UsCode, raw: string): string => {
@@ -311,8 +310,11 @@ const blankMargins = (text: string): string => {
   }
   return lines.join("\n");
 };
-/** Every dash print sets: a scan has an em dash, or a minus sign, for any. */
-const DASH = String.raw`[\-\u2010-\u2014\u2212]`;
+/**
+ * Every dash print sets, by the Unicode class: a scan has an em dash, or a
+ * minus sign, for any.
+ */
+const DASH = String.raw`[\p{Pd}\u2212]`;
 
 /** A word that goes on with a list or a range, and is no letters of a section. */
 const CONNECTOR = String.raw`(?:through|thru|to|and|or|et)(?![\p{L}])`;
@@ -355,8 +357,8 @@ const INTERPOSED = String.raw`(?:${GAP}{0,2}\*\d{1,5}|${GAP}{0,2}\(${TREASURY_TO
 /** `§`, `§§` (spaced, or bracketed by an alteration), the section sign after the word. */
 const SECTION_SIGN = String.raw`(?:§${GAP}?§|§|\[§§?\])`;
 
-/** What an amount or a term is counted in. */
-const UNIT = String.raw`(?:(?:hour|day|week|month|year|dollar|cent|count)s?|per${GAP}?cent|million|billion)(?![\p{L}])`;
+/** What an amount, a term or a measure is counted in. */
+const UNIT = String.raw`(?:(?:hour|day|week|month|year|dollar|cent|count|gram|kilogram|kilo|pound|ounce|ton|mile|meter|metre|liter|litre|gallon|acre|unit|dose|tablet|plant)s?|feet|foot|per${GAP}?cent|million|billion|thousand|hundred)(?![\p{L}])`;
 /**
  * The rest of an amount after its first digits: ` months`, `,000 dollars`,
  * `-year`, `%`, ` calendar days`, ` (one hundred twenty) months`.
@@ -402,17 +404,9 @@ const USC_CONTINUATION = sticky(
 const CFR_CONTINUATION = sticky(
   String.raw`(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)(?<before>${GAP}{0,2})(?<dash>${DASH})(?<after>${AFTER_DASH})(?<tail>\d{1,4}[a-zA-Z]?)(?![\p{L}\p{N}])`,
 );
-/** `-30X3`: a dash and digits that close no section's number. */
-const CFR_DASH_OPEN = sticky(
-  String.raw`(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*${DASH}\d`,
-);
 /** A designator does not stop inside a longer number. */
 const DESIGNATOR_END = sticky(String.raw`(?![\p{N}]|${DECIMALS})`);
 const DECIMALS_AFTER = sticky(DECIMALS);
-/** `198-c`, `2000d-l`: another code's section, or a scanned `1`. */
-const DASHED_LETTER_AFTER = sticky(
-  String.raw`[\-\u2010\u2011]\p{L}(?![\p{L}])`,
-);
 /** A note's mark between a sentence's point and the next sentence. */
 const NOTE_MARK = sticky(String.raw`\.\d\s{1,8}[\p{Lu}\u201c"]`);
 
@@ -437,8 +431,13 @@ const ET_SEQ = sticky(String.raw`,?${GAP}{0,2}et\.?${GAP}{1,2}seq\.?`);
  * 28 U.S.C. § 1331` lists two titles, and `§ 1291, 1 F.3d 2` ends at the
  * reporter, whose page tells it from a word (`1343, A court`).
  */
-const NEXT_CITATION = sticky(
-  String.raw`${GAP}{0,3},?${GAP}{0,3}(?:(?:[Tt]itle${GAP}{1,2})?${USC_TOKEN}|${CFR_TOKEN}|(?:${US_REPORTER_SPELLING_SOURCE}),?${GAP}{1,3}(?:at${GAP}{1,3})?[\d_])`,
+const NEXT_CITATION_SOURCE = String.raw`${GAP}{0,3},?${GAP}{0,3}(?:(?:[Tt]itle${GAP}{1,2})?${USC_TOKEN}|${CFR_TOKEN}|(?:${US_REPORTER_SPELLING_SOURCE}),?${GAP}{1,3}(?:at${GAP}{1,3})?[\d_])`;
+const NEXT_CITATION = sticky(NEXT_CITATION_SOURCE);
+/** Digits that open the next citation (`42 U.S.C.`, `1 F.3d 2`) continue nothing. */
+const CITED_AHEAD = String.raw`(?!\d{1,4}${NEXT_CITATION_SOURCE})`;
+/** `and 42 U.S.C. § 1983`: what goes on is the next citation. */
+const NEXT_CITATION_JOINED = sticky(
+  String.raw`${GAP}{0,3}[,;&]?${GAP}{0,3}(?:(?:and|or)${GAP}{1,3})?\d{1,4}${NEXT_CITATION_SOURCE}`,
 );
 /** `9th`, `1331provides`: a number run into letters no section has. */
 const NUMBER_IN_WORD = sticky(String.raw`\d+\p{L}`);
@@ -477,17 +476,25 @@ const ORDINAL = /^\d?[23]d$/u;
 const ORDINAL_NOUN = sticky(
   String.raw`${GAP}{1,3}(?!(?:and|or|et|through|thru|to)(?![\p{L}]))\p{L}`,
 );
-const QUANTITY_AFTER = sticky(QUANTITY);
-/** A word that leads on to no further section of a list or a range. */
-const WORD_AFTER = String.raw`(?:${GAP}{1,3}\(\p{L}[\p{L}\s\-]{1,60}\))?${GAP}{1,3}(?!${CONNECTOR})\p{L}`;
 /**
- * What shows that a number without a sign is no section, or not for certain:
- * it runs on as a longer number (`250,000`, `1983.5`, `10/12`) or a compound
- * (`500-dollar`), stands before a percent or a currency sign, or reads on as a
- * sentence does (`120 months`, `500 dollars`, `5 counts`).
+ * What may go on from a number's end and make it part of something longer.
+ * One pattern of alternatives, read by `runOnAt`:
+ *
+ * - `dash`: a dash of any kind, spaced or not, and what a section's tail may
+ *   be: digits, or one or two letters a scan prints for digits (`2000d - l`,
+ *   `10b—S`); against the dash, any one letter (`198-c`). A word after a dash
+ *   (`§ 1225 — if`, `§ 686(b)(1)—of`) is prose;
+ * - `decimal`: a point, a slash or a colon and a digit (`1983.5`, `10/12`,
+ *   `102/103`): a longer number's, or after a sign a note's mark or a pair;
+ * - `amount`: a group of digits, a percent or a currency sign (`250,000`,
+ *   `500 €`);
+ * - `unit`: what an amount or a term is counted in (`120 months`, `500-dollar`);
+ * - `joined`: a connector, a comma or a semicolon, and a number;
+ * - `worded`: any word, a connector too, or a word after a dash: no section's
+ *   tail is one.
  */
-const BARE_RUNS_ON = sticky(
-  String.raw`(?:,\d{3}(?!\d)|[./:]\d|${DASH}\p{L}|${GAP}?[%\p{Sc}]|${WORD_AFTER}|${GAP}{0,3}(?:${DASH}|to|or)${GAP}{0,3}\d{1,4}${QUANTITY})`,
+const RUN_ON = sticky(
+  String.raw`(?<dash>${DASH}(?<letter>\p{L})(?![\p{L}])|${GAP}{0,2}${DASH}${AFTER_DASH}${CITED_AHEAD}(?<tail>\p{N}[\p{L}\p{N}]*|[lIOS]{1,2}(?![\p{L}])))|(?<decimal>[./:]\d)|(?<amount>,\d{3}(?!\d)|${GAP}?[%\p{Sc}])|(?<unit>${QUANTITY})|(?<joined>${GAP}{0,3}(?:[,;&]|(?:and|or|to|through|thru)(?![\p{L}]))${GAP}{0,3}${CITED_AHEAD}\d)|(?<worded>(?:${GAP}{1,3}\(\p{L}[\p{L}\s\-]{1,60}\))?(?:${GAP}{1,3}|${GAP}{0,2}${DASH}${AFTER_DASH})\p{L})`,
 );
 const YEAR = /^(?:18|19|20)\d{2}$/u;
 const COMMA_ONLY = /^\s*,\s*$/u;
@@ -525,6 +532,55 @@ const matchAt = (
 };
 
 const endOf = (match: RegExpExecArray): number => match.index + match[0].length;
+
+/** What goes on from a number's end; see `RUN_ON`. */
+type RunOn =
+  | { type: "dash"; tail: string; end: number }
+  | { type: "decimal" }
+  | { type: "amount" }
+  | { type: "unit" }
+  | { type: "joined" }
+  | { type: "worded" }
+  | { type: "none" };
+
+/** Whether a number ending at `index` is an amount's or a term's. */
+const readsAsAmount = (text: string, index: number): boolean => {
+  const { type } = runOnAt(text, index);
+  return type === "amount" || type === "unit";
+};
+
+/** The one reading of what could continue a number ending at `index`. */
+const runOnAt = (text: string, index: number): RunOn => {
+  if (matchAt(NEXT_CITATION_JOINED, text, index) !== null) {
+    return { type: "none" };
+  }
+  const found = matchAt(RUN_ON, text, index);
+  const { dash, letter, tail, decimal, amount, unit, joined, worded } =
+    found?.groups ?? {};
+  if (found === null) {
+    return { type: "none" };
+  }
+  const dashTail = letter ?? tail;
+  if (dash !== undefined && dashTail !== undefined) {
+    return { type: "dash", tail: dashTail, end: endOf(found) };
+  }
+  if (decimal !== undefined) {
+    return { type: "decimal" };
+  }
+  if (amount !== undefined) {
+    return { type: "amount" };
+  }
+  if (unit !== undefined) {
+    return { type: "unit" };
+  }
+  if (joined !== undefined) {
+    return { type: "joined" };
+  }
+  if (worded !== undefined) {
+    return { type: "worded" };
+  }
+  return panic("A run-on matched none of its alternatives");
+};
 
 const leadDigits = (section: string): number =>
   /^\d+/u.exec(section)?.[0].length ?? 0;
@@ -582,12 +638,12 @@ const endsAtNoteMark = (
   !isRegulationPart(title, section);
 
 /**
- * A section of the Code. A dash and digits after it belong to it where
- * `isDashedSection` says so; a dash set off from the number never does where
- * the digits go on as a sentence.
+ * A section of the Code. A dash and digits after it belong to it where the
+ * title lists the whole; a dash set off from the number never does where the
+ * digits go on as a sentence.
  */
 const readUscDesignator = (
-  { title, announced, closesRange }: SectionPlace,
+  { title, closesRange }: SectionPlace,
   text: string,
   index: number,
 ): PrintedNumber => {
@@ -610,7 +666,7 @@ const readUscDesignator = (
     if (
       matchAt(TITLE_AFTER, text, endOf(dash)) !== null ||
       (setOff && readsOn(text, { end: endOf(dash) })) ||
-      !isDashedSection({ title, announced, near: value, printed, setOff })
+      !US_CODE_SECTION_LIST.names(title, `${value}-${printed}`)
     ) {
       break;
     }
@@ -621,9 +677,6 @@ const readUscDesignator = (
     return endsAtNoteMark(title, value, text, end)
       ? { type: "section", value, end }
       : UNDECIDED;
-  }
-  if (matchAt(DASHED_LETTER_AFTER, text, end) !== null) {
-    return UNDECIDED;
   }
   return matchAt(DESIGNATOR_END, text, end) === null
     ? NO_NUMBER
@@ -682,12 +735,7 @@ const readCfrDash = (
     return opensNumber ? "after" : "undecided";
   }
   if (listed === "none") {
-    // An em dash is as often one between words, and so is a dash set off.
-    return (isSetOff(dash) || dash.groups?.["dash"] === "\u2014") &&
-      matchAt(PATH, text, end) === null &&
-      (!endsItem(text, end) || readsOn(text, { end }))
-      ? "after"
-      : "undecided";
+    return "undecided";
   }
   return (!isSetOff(dash) || matchAt(PATH, text, end) !== null) &&
     (announced === "one" || listed === "alone")
@@ -705,10 +753,7 @@ const readCfrDesignator = (
     return NO_NUMBER;
   }
   const end = endOf(base);
-  if (
-    matchAt(DECIMALS_AFTER, text, end) !== null ||
-    matchAt(DASHED_LETTER_AFTER, text, end) !== null
-  ) {
+  if (matchAt(DECIMALS_AFTER, text, end) !== null) {
     return UNDECIDED;
   }
   if (matchAt(DESIGNATOR_END, text, end) === null) {
@@ -717,9 +762,7 @@ const readCfrDesignator = (
   const section = canonicalSection("cfr", base[0]);
   const dash = matchAt(CFR_CONTINUATION, text, end);
   if (dash === null) {
-    return matchAt(CFR_DASH_OPEN, text, end) === null
-      ? { type: "section", value: section, end }
-      : UNDECIDED;
+    return { type: "section", value: section, end };
   }
   const read = readCfrDash(place, section, text, dash);
   switch (read) {
@@ -928,7 +971,7 @@ const standsAsItem = (
     matchAt(DOCKET_TAIL, text, next.start) === null &&
     matchAt(DOCKET_KIND_AFTER, text, end) === null &&
     !opensGroup(text, item) &&
-    matchAt(QUANTITY_AFTER, text, end) === null &&
+    !readsAsAmount(text, end) &&
     !(
       ORDINAL.test(next.section) && matchAt(ORDINAL_NOUN, text, end) !== null
     ) &&
@@ -1098,7 +1141,7 @@ const readFarSection = (
   }
   const { word, sign } = range.groups ?? {};
   if (
-    matchAt(QUANTITY_AFTER, text, tail.end) !== null ||
+    readsAsAmount(text, tail.end) ||
     (word === "to" &&
       sign === undefined &&
       !endsInPath(text, tail) &&
@@ -1212,13 +1255,14 @@ const readListed = (
     element: next,
     end: range.type === "element" ? range.element.end : next.end,
   };
+  // A neighbour's tail is left open unless the item carries its own sign.
   const proven =
-    carriesSection(text, item) ||
-    (!tailsDashed(place, last.section, next.section) &&
-      (here.announced === "several" ||
+    (SIGN.test(joiner) || !tailsDashed(place, last.section, next.section)) &&
+    (carriesSection(text, item) ||
+      ((here.announced === "several" ||
         sharesNumber(place.code, last.section, next.section) ||
         REGULATION_NUMBER.test(next.section)) &&
-      standsAsItem(here, text, last, item));
+        standsAsItem(here, text, last, item)));
   return proven ? { type: "element", element: next } : UNPROVEN;
 };
 
@@ -1245,7 +1289,7 @@ type UsCodeReadingCounts = {
  * A number as it is printed, whole: with its letters, points, dashes and
  * paths. `.115` and `-28` after a joiner are ends of a shortened range.
  */
-const PRINTED_NUMBER = String.raw`\.?\d[\p{L}\p{N}]*(?:,\d{3}(?!\d))*(?:(?:\([^()\s]{1,5}\)){0,8}(?:\.|${DASH})[\p{L}\p{N}]+)*(?:\([^()\s]{1,5}\)){0,8}`;
+const PRINTED_NUMBER = String.raw`\.?\d[\p{L}\p{N}]*(?:,\d{3}(?!\d))*(?:(?:\([^()\s]{1,5}\)){0,8}(?:\.|${DASH})[\p{L}\p{N}]+(?:,\d{3}(?!\d))*)*(?:\([^()\s]{1,5}\)){0,8}`;
 const FIRST_NUMBER = sticky(PRINTED_NUMBER);
 /** A number joined to what is before it by what joins a list or a range. */
 const JOINED_NUMBER = sticky(
@@ -1312,10 +1356,7 @@ const opensCitation = (
   if (endsInPath(text, first)) {
     return true;
   }
-  if (
-    !endsItem(text, first.end) ||
-    matchAt(BARE_RUNS_ON, text, first.end) !== null
-  ) {
+  if (!endsItem(text, first.end)) {
     return false;
   }
   if (/^\d+(?:\.\d+)?(?:[a-zA-Z]|-)/u.test(first.section)) {
@@ -1398,6 +1439,175 @@ const readNext = (
   return { next: readListed(place, text, last), closesRange: false };
 };
 
+/**
+ * What shows a number to be a section: a sign of its own, the plural sign of
+ * the list it stands in, or its own path (`signed`); or nothing but the print
+ * around it (`bare`).
+ */
+type Stands = "signed" | "bare";
+
+/** How an element was read: what shows it a section, and its place in a range. */
+type ElementReading = { stands: Stands; role: "item" | "range-end" };
+
+const standsBy = (
+  text: string,
+  joiner: string,
+  announced: Announced,
+  element: Element,
+): Stands =>
+  SIGN.test(joiner) || announced === "several" || endsInPath(text, element)
+    ? "signed"
+    : "bare";
+
+/** Whether the publisher's list has a section with a dash. */
+const listsDashed = (
+  { code, title }: SectionPlace,
+  section: string,
+): boolean => {
+  switch (code) {
+    case "usc":
+      return US_CODE_SECTION_LIST.names(title, section);
+    case "cfr":
+      return dashedSectionInForce(title, section) !== "none";
+    default:
+      code satisfies never;
+      return panic(`Unhandled code: ${String(code)}`);
+  }
+};
+
+type RunEnd =
+  | { type: "kept" }
+  /** The last number goes on as the whole section the list has. */
+  | { type: "continued"; end: number }
+  /** From `from` on the numbers are no sections for certain. */
+  | { type: "dropped"; from: number };
+
+type ReadRun = {
+  elements: Element[];
+  readings: readonly ElementReading[];
+};
+
+/**
+ * The one rule for what could continue the last number read. A dash of any
+ * kind before a section's tail (`2000d–l`, `1.1502 — 20`) leaves the number
+ * open: it stands only as the whole continued form the list has, and is
+ * counted otherwise; an amount (`250,000`, `500 €`) leaves it open for good.
+ * A number with no sign of its own goes as well before a connector, a list's
+ * number, a unit or a word the reader did not take on (`120 to 150
+ * kilograms`, `500 or more`), with every bare number before it. A range's
+ * end goes with the range.
+ */
+const settleRunEnd = (
+  place: SectionPlace,
+  text: string,
+  { elements, readings }: ReadRun,
+): RunEnd => {
+  const lastAt = elements.length - 1;
+  const last = elements[lastAt];
+  if (last === undefined) {
+    return { type: "kept" };
+  }
+  let bareFrom = elements.length;
+  while (bareFrom > 0 && readings[bareFrom - 1]?.stands === "bare") {
+    bareFrom -= 1;
+  }
+  let goes = bareFrom;
+  if (bareFrom === elements.length) {
+    goes = readings[lastAt]?.role === "range-end" ? lastAt - 1 : lastAt;
+  }
+  const runOn: RunOn = last.openEnded
+    ? { type: "none" }
+    : runOnAt(text, last.end);
+  switch (runOn.type) {
+    case "dash": {
+      const continued = `${last.section}-${canonicalSection(place.code, runOn.tail)}`;
+      if (last.list.printed.length > 0 || !listsDashed(place, continued)) {
+        return { type: "dropped", from: goes };
+      }
+      const path = matchAt(PATH, text, runOn.end);
+      last.section = continued;
+      last.list = startPathList(
+        place.code,
+        path === null ? [] : pathLabels(path[0]),
+      );
+      last.end = path === null ? runOn.end : endOf(path);
+      // What follows the whole form is read by the same rule.
+      const after = settleRunEnd(place, text, { elements, readings });
+      return after.type === "kept"
+        ? { type: "continued", end: last.end }
+        : after;
+    }
+    case "amount":
+      return { type: "dropped", from: goes };
+    case "decimal":
+    case "unit":
+    case "joined":
+    case "worded":
+      if (bareFrom < elements.length) {
+        return { type: "dropped", from: bareFrom };
+      }
+      break;
+    case "none":
+      break;
+    default:
+      runOn satisfies never;
+      return panic(`Unhandled run-on: ${String(runOn)}`);
+  }
+  return { type: "kept" };
+};
+
+type NextReadingOptions = {
+  text: string;
+  joiner: string;
+  announced: Announced;
+  element: Element;
+  closesRange: boolean;
+};
+
+/** A range's far end and a listed path stand as what they follow does. */
+const nextReading = (
+  previous: ElementReading,
+  { text, joiner, announced, element, closesRange }: NextReadingOptions,
+): ElementReading => {
+  if (closesRange) {
+    return { stands: previous.stands, role: "range-end" };
+  }
+  return {
+    stands:
+      element.entry > 0
+        ? previous.stands
+        : standsBy(text, joiner, announced, element),
+    role: "item",
+  };
+};
+
+/**
+ * Drops what the run's end leaves open and returns how many numbers are left
+ * unproven from there on.
+ */
+const closeRun = (
+  place: SectionPlace,
+  text: string,
+  run: ReadRun & { left: number },
+): number => {
+  const end = settleRunEnd(place, text, run);
+  switch (end.type) {
+    case "kept":
+      return run.left;
+    case "continued":
+      return numbersLeft(text, end.end, "joiner");
+    case "dropped": {
+      const opening =
+        run.elements[end.from] ?? panic("A dropped run has no element");
+      run.elements.splice(end.from);
+      return numbersLeft(text, opening.start, "number");
+    }
+    default:
+      end satisfies never;
+      return panic(`Unhandled run end: ${String(end)}`);
+  }
+};
+
 /** The sections a code token is followed by, read from `index`. */
 const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
   const { code, end: index } = hit;
@@ -1436,9 +1646,14 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
     return noSection({ unproven: skipped + Math.max(1, numbers()) });
   }
   const elements: Element[] = [first];
+  let reading: ElementReading = {
+    stands: sign === null ? standsBy(text, "", "one", first) : "signed",
+    role: "item",
+  };
+  const readings = [reading];
   let last = first;
   let ranges = 0;
-  let unproven = skipped;
+  let left = 0;
   let unfollowed = 0;
   for (;;) {
     const seq = matchAt(ET_SEQ, text, last.end);
@@ -1447,12 +1662,19 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
       last.end = endOf(seq);
     }
     const { next, closesRange } = readNext(standing, text, last);
+    // A range from a range's end (`1-32-33`) is none: what the second dash
+    // leaves open is the run end's to settle.
+    if (closesRange && reading.role === "range-end") {
+      left = numbersLeft(text, last.end, "joiner");
+      break;
+    }
     ranges += closesRange ? 1 : 0;
     if (next.type !== "element") {
       if (next.type === "undecided") {
         elements.pop();
+        readings.pop();
       }
-      unproven += Math.max(
+      left = Math.max(
         next.type === "none" ? 0 : 1,
         next.type === "undecided"
           ? numbersLeft(text, last.start, "number")
@@ -1460,10 +1682,19 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
       );
       break;
     }
+    const joiner = text.slice(last.end, next.element.start);
+    // `et seq.` ends what the plural announced.
     standing.announced = announcedIn(
-      text.slice(last.end, next.element.start),
-      standing.announced,
+      joiner,
+      last.openEnded ? "one" : standing.announced,
     );
+    reading = nextReading(reading, {
+      text,
+      joiner,
+      announced: standing.announced,
+      element: next.element,
+      closesRange,
+    });
     last = next.element;
     if (last.entry > 0) {
       source.listedPaths += 1;
@@ -1476,8 +1707,11 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
       unfollowed += 1;
     } else {
       elements.push(last);
+      readings.push(reading);
     }
   }
+  const unproven =
+    skipped + closeRun(standing, text, { elements, readings, left });
   const sections = elements.filter((element) =>
     SECTION_PATTERNS[code].test(element.section),
   );
@@ -1793,7 +2027,7 @@ export const normalizeUsCodeReference = (
 };
 
 const REFERENCE = new RegExp(
-  String.raw`^(?<sign>§§?)?${GAP}*(?<section>(?:0(?=\.)|[1-9])[\p{L}\p{N}.()\-\u2010\u2011\u2013]*?)(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)$`,
+  String.raw`^(?<sign>§§?)?${GAP}*(?<section>(?:0(?=\.)|[1-9])[\p{L}\p{N}.()\p{Pd}\u2212]*?)(?<path>(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*)$`,
   "u",
 );
 

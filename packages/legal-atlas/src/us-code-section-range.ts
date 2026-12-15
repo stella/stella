@@ -18,7 +18,6 @@ export type Announced = "one" | "several";
 
 const LAST_PART = /^(?<head>.*-)?(?<digits>\d+)(?<letters>[a-z]*)$/u;
 const PART = /^(?<digits>\d+)(?<letters>[a-z]*)$/u;
-const NUMBER_ALONE = /^\d+(?:-|$)/u;
 /** One letter, or one repeated, as the Code letters its inserted sections. */
 const LETTERED = /^\d+(?:(?<letter>[a-z])\k<letter>{0,3})?$/u;
 
@@ -148,45 +147,10 @@ const dashesOf = (section: string): { near: string; tail: string }[] => {
 export const hasSectionForm = (section: string): boolean =>
   dashesOf(section).every(({ near, tail }) => hasInsertedForm(near, tail));
 
-type PrintedDash = PrintedPair & {
-  /** Whether the dash is set off as one between words is. */
-  setOff: boolean;
-};
-
-/** Whether only an insertion after a number with letters is printed so. */
-const isInsertedAfterLetters = (near: string, printed: string): boolean => {
-  if (NUMBER_ALONE.test(near) || !hasInsertedForm(near, printed)) {
-    return false;
-  }
-  const far = completedEnd(near, printed);
-  return far === null || !staysOnNumber(near, far);
-};
-
 /**
- * Whether the dash joins `near` and `printed` into one section's number: one
- * the title lists, or an insertion after a number with letters, which the
- * Code prints no other way. A number alone with digits after a dash that the
- * list does not name (`1331-2`, `2201-02`) is taken for no section.
+ * Whether a section printed whole, after a single sign or none, is one: with
+ * a dash, only one the title lists (`2000e-2`, not `1331-2` or `2000e-99`).
  */
-export const isDashedSection = (dash: PrintedDash): boolean => {
-  const { title, near, printed, setOff } = dash;
-  if (US_CODE_SECTION_LIST.names(title, `${near}-${printed}`)) {
-    return true;
-  }
-  return (
-    !setOff && isInsertedAfterLetters(near, printed) && listedEnd(dash) === null
-  );
-};
-
-/** Whether a section printed whole, after a single sign or none, is one. */
 export const isPrintedSection = (title: number, section: string): boolean =>
   section.split("-").every((part) => LETTERED.test(part)) &&
-  dashesOf(section).every(({ near, tail }) =>
-    isDashedSection({
-      title,
-      announced: "one",
-      near,
-      printed: tail,
-      setOff: false,
-    }),
-  );
+  (!section.includes("-") || US_CODE_SECTION_LIST.names(title, section));
