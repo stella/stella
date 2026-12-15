@@ -18,6 +18,8 @@ test("a publication names its day and its act", () => {
       act: "a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS),
     }),
   ).toBe(true);
+  // The name is judged as it is stored, without the stripped character.
+  expect(admits({ ...published, act: "32011\u0000L0083" })).toBe(true);
 
   for (const refused of [
     { type: "published", on: "2024-02-09" },
@@ -27,6 +29,9 @@ test("a publication names its day and its act", () => {
     { ...published, on: "2024-02-30" },
     { ...published, on: "0000-01-01" },
     { ...published, act: "" },
+    { ...published, act: "\u0000" },
+    { ...published, act: "​﻿" },
+    { ...published, act: "32011L0083\uD800" },
     {
       ...published,
       act: "a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS + 1),

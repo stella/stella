@@ -10,10 +10,26 @@
  */
 import * as v from "valibot";
 
+import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
+
 import { apiDateSchema } from "./api-date";
 
 /** Characters an act's published name may hold. */
 export const WORDING_PUBLICATION_ACT_MAX_CHARS = 256;
+
+/**
+ * A name is judged as it is stored, after the characters no stored text may
+ * hold are stripped: one that only held those names no act. A lone surrogate
+ * has no stored form at all.
+ */
+const isStorableActName = (act: string): boolean => {
+  const { length } = stripDangerousChars(act);
+  return (
+    length >= 1 &&
+    length <= WORDING_PUBLICATION_ACT_MAX_CHARS &&
+    act.isWellFormed()
+  );
+};
 
 /**
  * The evidence for one version. Null where the source makes no such
@@ -28,8 +44,7 @@ export const legislationWordingPublicationSchema = v.variant("type", [
     /** The act or corrigendum published that day, as its publisher names it. */
     act: v.pipe(
       v.string(),
-      v.minLength(1),
-      v.maxLength(WORDING_PUBLICATION_ACT_MAX_CHARS),
+      v.check(isStorableActName, "Act name is empty, too long or not text"),
     ),
   }),
   /** At least one incorporated act has no stated publication date. */

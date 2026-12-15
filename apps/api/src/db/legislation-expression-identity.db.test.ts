@@ -20,6 +20,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
+import { stripDangerousChars } from "@/api/lib/legal-search/corpus-sanitize";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { LEGISLATION_WORDING_PUBLICATION_CONSTRAINTS } from "./legislation-wording-publication-constraint-validation";
@@ -350,7 +351,19 @@ describe("legislation wording publication", () => {
       fc.constant("a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS)),
       fc.constant("a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS + 1)),
       fc.constantFrom(null, 7, true),
+      // Names that hold characters no stored text may, alone and in a name.
+      fc.string({
+        unit: fc.constantFrom("a", "\u0000", "\u0007", "​", "﻿"),
+        maxLength: 3,
+      }),
+      fc.constant(`${"a".repeat(WORDING_PUBLICATION_ACT_MAX_CHARS)}\u0000`),
+      fc.constant("32011L0083\uD800"),
     );
+    // The writer strips those characters from the act before it stores it.
+    const asStored = (value: { act?: unknown }) =>
+      typeof value.act === "string"
+        ? { ...value, act: stripDangerousChars(value.act) }
+        : value;
     // Every day of the calendar's shape, including the ones that do not exist:
     // year zero, 30 February, and 29 February outside a leap year.
     const padded = (value: number, length: number) =>
@@ -390,7 +403,7 @@ describe("legislation wording publication", () => {
       fc.asyncProperty(evidence, async (value) => {
         const admitted = v.is(legislationWordingPublicationSchema, value);
         reached.add(admitted);
-        expect(await stores(value)).toBe(admitted);
+        expect(await stores(asStored(value))).toBe(admitted);
       }),
       { numRuns: 400 },
     );
