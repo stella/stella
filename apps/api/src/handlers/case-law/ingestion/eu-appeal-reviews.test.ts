@@ -879,6 +879,52 @@ test("a remedy whose code names no kind is kept and logged with its codes, never
   }
 });
 
+test("third-party proceedings by their own number are a remedy whatever their codes and labels say", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => {});
+  try {
+    const thirdPartyActs: readonly Notice[] = [
+      { celex: "62019CT0012" },
+      { celex: "62019CT0012(01)", codes: ["PVOI=RF"] },
+      { celex: "62019CT0012", codes: ["TIER=RI", "ANNU"] },
+      // A label that would exclude an order beside the appeal.
+      { celex: "62019CT0012", caseIdentifier: ["C-12/19 P-DEP"] },
+      {
+        celex: "62019CT0012",
+        relations: [["confirms", "62017TJ0001"]],
+      },
+    ];
+    for (const act of thirdPartyActs) {
+      warn.mockClear();
+      expect(plan(act)).toEqual([
+        expect.objectContaining({
+          reviewedCaseNumber: "C-12/19",
+          reviewedCourt: "Court of Justice",
+          outcome: "unknown",
+        }),
+      ]);
+      expect(warn.mock.calls).toEqual([
+        [
+          "case_law.eu_review.unclassified_remedy",
+          {
+            celex: act.celex,
+            codes: (act.codes ?? [])
+              .map((code) => code.split("=")[0])
+              .join(","),
+          },
+        ],
+      ]);
+    }
+    warn.mockClear();
+    // Other documents of the Court, and other courts' numbers, link nothing.
+    for (const celex of ["62019CC0012", "62019CV0012", "62019TT0012"]) {
+      expect(plan({ celex, codes: ["TIER=RI"] })).toEqual([]);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
 const REMEDY_CODES = [
   "RECT",
   "REVI",

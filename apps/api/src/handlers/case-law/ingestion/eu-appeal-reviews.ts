@@ -179,7 +179,7 @@ const remedyLink = ({
   const kind = remedyKindOf(codes);
   if (kind === "unclassified") {
     const { roles, unknown } = procedureRoles(codes);
-    if (!roles.has("remedy")) {
+    if (!roles.has("remedy") && !THIRD_PARTY_CELEX.test(celex)) {
       if (unknown.length === 0) {
         return undefined;
       }
@@ -231,7 +231,7 @@ const notice = v.object({
 type Notice = v.InferOutput<typeof notice>;
 
 const GENERAL_COURT_CELEX = /^6\d{4}T[JO]\d{4}(?:\(\d+\))?$/u;
-const COURT_OF_JUSTICE_CELEX = /^6\d{4}C[JO]\d{4}(?:\(\d+\))?$/u;
+const COURT_OF_JUSTICE_CELEX = /^6\d{4}C[JOT]\d{4}(?:\(\d+\))?$/u;
 
 const GENERAL_COURT_DOCKET = new RegExp(
   String.raw`\bT\s*${DASH}\s*0*(?<number>\d{1,4})\s*\/\s*(?<year>\d{2})\b`,
@@ -294,6 +294,12 @@ const REMEDY_FORM = new RegExp(
   String.raw`(?:\s*(?:P|RX(?:${DASH}II)?))?(?:\s*${DASH}\s*|\s+)(?:REC|REV|INT|TO)\b`,
   "u",
 );
+
+/**
+ * Third-party proceedings by the act's own number, `62019CT0012`: a remedy
+ * whatever its codes and labels say.
+ */
+const THIRD_PARTY_CELEX = /^6\d{4}CT/u;
 
 /**
  * An order beside the appeal on its docket: costs (`-DEP`), rectification
