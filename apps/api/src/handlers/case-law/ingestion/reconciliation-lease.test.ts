@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, mock, spyOn, test } from "bun:test";
 import { getTableColumns } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pg-proxy";
@@ -34,6 +35,32 @@ const ANNUAL_RETRY = { slice: "2018", tip: "2026" } as const;
 const ADAPTER_KEY = "engine-fixture";
 const MINUTE_MS = 60_000;
 
+/** The one row an insert binds, by column name; a defaulted column is null. */
+const insertedRow = (query: string, params: readonly unknown[]) => {
+  const match =
+    /^insert into "\w+" \((?<columns>[^)]*)\) values \((?<values>[^)]*)\)(?<rest>.)/u.exec(
+      query,
+    );
+  const { columns, values, rest } = match?.groups ?? {};
+  if (columns === undefined || values === undefined || rest === ",") {
+    return panic(`Expected a one-row insert: ${query}`);
+  }
+  const bound = values.split(", ");
+  return new Map(
+    columns.split(", ").map((column, index) => {
+      const value = bound[index] ?? "";
+      const position = /^\$(\d+)(?:::\w+)*$/u.exec(value)?.at(1);
+      if (position === undefined && value !== "default") {
+        return panic(`Expected a bound value for ${column}: ${value}`);
+      }
+      return [
+        column.replaceAll('"', ""),
+        position === undefined ? null : params.at(Number(position) - 1),
+      ];
+    }),
+  );
+};
+
 const leaseFixture = (
   pilot = false,
   startedAt = new Date(`${SLICE}T00:00:00Z`),
@@ -55,7 +82,14 @@ const leaseFixture = (
   };
   let leaseToken: string | undefined;
   let expectedClaimExpiresAtMs: number | undefined;
-  let continuation: unknown[] | undefined;
+  type Row = ReturnType<typeof insertedRow>;
+  let continuation: Row | undefined;
+  const walkRow = (row: Row) =>
+    Object.values(getTableColumns(caseLawReconciliationWalks)).map(
+      ({ name }) => row.get(name) ?? null,
+    );
+  /** The item a proven listing owes, due until an attempt parks it. */
+  let owedItem: Row | undefined;
   const cachedPages = new Map<string, unknown>();
   const ledgerWrites: string[] = [];
   const censusWrites: string[] = [];
@@ -78,14 +112,12 @@ const leaseFixture = (
     }
     if (query.startsWith('insert into "case_law_reconciliation_walks"')) {
       expect(fence).toBe(true);
-      continuation = Object.keys(
-        getTableColumns(caseLawReconciliationWalks),
-      ).map((key, index) =>
-        key === "totalPages"
-          ? null
-          : params.at(key === "appliedThrough" ? index - 1 : index),
-      );
-      return { rows: [continuation] };
+      const row = insertedRow(query, params);
+      for (const column of ["observed_at", "expires_at"]) {
+        row.set(column, new Date(String(row.get(column))));
+      }
+      continuation = row;
+      return { rows: [walkRow(row)] };
     }
     if (query.startsWith('insert into "case_law_reconciliation_walk_pages"')) {
       expect(fence).toBe(true);
@@ -118,11 +150,59 @@ const leaseFixture = (
         rows:
           removed === undefined || !query.includes("returning")
             ? []
-            : [[sourceId, removed.at(2), removed.at(7)]],
+            : [[sourceId, removed.get("slice"), removed.get("phase")]],
       };
     }
     if (query.includes('from "case_law_reconciliation_walks"')) {
-      return { rows: continuation === undefined ? [] : [continuation] };
+      return {
+        rows: continuation === undefined ? [] : [walkRow(continuation)],
+      };
+    }
+    return undefined;
+  };
+  const itemReply = async (
+    query: string,
+    params: unknown[],
+    fence: boolean,
+  ) => {
+    if (query.startsWith('insert into "case_law_reconciliation_items"')) {
+      expect(fence).toBe(true);
+      if (query.includes("do nothing")) {
+        owedItem = insertedRow(query, params);
+        return { rows: [[owedItem.get("id")]] };
+      }
+      await state.beforeItemMark();
+      owedItem = undefined;
+      return { rows: [[sourceId]] };
+    }
+    if (query.includes("AS missing")) {
+      expect(fence).toBe(true);
+      return {
+        rows: [{ missing: !params.includes(owedItem?.get("identity_key")) }],
+      };
+    }
+    if (
+      query.startsWith(
+        'select "id", "slice", "identity_key", "payload", "payload_hash", "attempts", "last_error" from "case_law_reconciliation_items"',
+      )
+    ) {
+      const item = owedItem;
+      return {
+        rows:
+          item === undefined
+            ? []
+            : [
+                [
+                  "id",
+                  "slice",
+                  "identity_key",
+                  "payload",
+                  "payload_hash",
+                  "attempts",
+                  "last_error",
+                ].map((column) => item.get(column) ?? null),
+              ],
+      };
     }
     return undefined;
   };
@@ -141,6 +221,15 @@ const leaseFixture = (
       ) {
         expect(fence).toBe(true);
         withdrawalReads.push(query);
+        return { rows: [] };
+      }
+      // The attempt stamp names the lease token like a release does.
+      if (
+        query.startsWith('update "case_law_sources"') &&
+        query.includes('"reconciliation_attempts" = ')
+      ) {
+        expect(fence).toBe(true);
+        expect(params).toContain(leaseToken);
         return { rows: [] };
       }
       if (query.startsWith('update "case_law_sources"')) {
@@ -244,10 +333,18 @@ const leaseFixture = (
         expect(fence).toBe(true);
         return { rows: [{ count: 0 }] };
       }
-      if (query.startsWith('insert into "case_law_reconciliation_items"')) {
+      const itemRows = await itemReply(query, params, fence);
+      if (itemRows !== undefined) {
+        return itemRows;
+      }
+      if (
+        query.startsWith('insert into "case_law_coverage_slices"') &&
+        query.includes("do nothing")
+      ) {
+        // An unread slice named before its walk: no result of a listing.
         expect(fence).toBe(true);
-        await state.beforeItemMark();
-        return { rows: [[sourceId]] };
+        expect(params).toContain("listing unfinished");
+        return { rows: [] };
       }
       if (query.startsWith('insert into "case_law_coverage_slices"')) {
         expect(fence).toBe(true);
@@ -574,7 +671,7 @@ test("a slow build and a held schema lane keep their separate work budgets", asy
       fixture.state.beforeItemMark = async () => await fixture.advance(0.75);
       return { type: "detail-unavailable" } as const;
     });
-    expect(
+    const run = async () =>
       await fixture.run(
         async () => ({
           totalPages: 1,
@@ -588,10 +685,16 @@ test("a slow build and a held schema lane keep their separate work budgets", asy
         }),
         undefined,
         fixture.waitForLeaseTimer,
-      ),
-    ).toMatchObject({
+      );
+    // The walk owes the item; the next turn builds it.
+    expect(await run()).toMatchObject({
       type: "worked",
-      summary: { parked: 1 },
+      summary: { slice: SLICE, scheduled: 1 },
+    });
+    expect(fixture.buildDecision).not.toHaveBeenCalled();
+    expect(await run()).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1 },
     });
     expect(fixture.buildDecision).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls.map(([event]) => event)).not.toContain(
@@ -1132,19 +1235,28 @@ test("a publication month ingests an older decision published on its last day", 
     { id: "outside", decidedOn: "2025-12-01", publishedOn: "2026-01-01" },
   ];
   try {
-    const result = await fixture.run(async ({ slice }) => {
-      const { from, to } = publicationRange(slice);
-      const items = cases
-        .filter(({ publishedOn }) => publishedOn >= from && publishedOn <= to)
-        .map((payload) => ({
-          identity: { type: "document" as const, sourceDocumentId: payload.id },
-          payload,
-        }));
-      return { items, publisherCount: items.length, totalPages: 1 };
-    });
-    expect(result).toMatchObject({
+    const run = async () =>
+      await fixture.run(async ({ slice }) => {
+        const { from, to } = publicationRange(slice);
+        const items = cases
+          .filter(({ publishedOn }) => publishedOn >= from && publishedOn <= to)
+          .map((payload) => ({
+            identity: {
+              type: "document" as const,
+              sourceDocumentId: payload.id,
+            },
+            payload,
+          }));
+        return { items, publisherCount: items.length, totalPages: 1 };
+      });
+    expect(await run()).toMatchObject({
       type: "worked",
-      summary: { listed: 1, parked: 1 },
+      summary: { listed: 1, scheduled: 1 },
+    });
+    // The walk owes the decision; the next turn builds it.
+    expect(await run()).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 1 },
     });
     expect(fixture.buildDecision).toHaveBeenCalledTimes(1);
     expect(fixture.buildDecision).toHaveBeenCalledWith(

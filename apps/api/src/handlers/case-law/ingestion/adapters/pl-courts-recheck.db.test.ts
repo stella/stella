@@ -189,11 +189,18 @@ const seedSource = async (): Promise<SafeId<"caseLawSource">> => {
   return id;
 };
 
-/** A fresh tip, and the judgment's date as a stale slice owing one record. */
+/** The walk's days after the judgment's date; a day with no row is owed. */
+const LATER_DAYS = [0, -1, -2, -3, -4].map(day);
+
+/** Every later day settled, the judgment's date a stale slice owing a record. */
 const seedLedger = async (sourceId: SafeId<"caseLawSource">): Promise<void> => {
   const rows = [
-    { slice: day(0), reported: 0, collected: 0, checkedAt: NOW },
-    { slice: day(-1), reported: 0, collected: 0, checkedAt: NOW },
+    ...LATER_DAYS.map((slice) => ({
+      slice,
+      reported: 0,
+      collected: 0,
+      checkedAt: NOW,
+    })),
     { slice: SLICE, reported: 1, collected: 0, checkedAt: addUtcDays(NOW, -2) },
   ];
   for (const row of rows) {
@@ -279,7 +286,7 @@ const seedTextlessListing = async (
 const seedSettledLedger = async (
   sourceId: SafeId<"caseLawSource">,
 ): Promise<void> => {
-  for (const slice of [day(0), day(-1), SLICE]) {
+  for (const slice of [...LATER_DAYS, SLICE]) {
     await db.insert(caseLawCoverageSlices).values({
       id: createSafeId<"caseLawCoverageSlice">(),
       sourceId,
@@ -386,24 +393,21 @@ test("a judgment whose detail read failed is read again by the reconciliation an
       data: { ...JUDGMENT, judges: [{ name: RAPPORTEUR }] },
     }),
   );
-  const outcome = await runReconciliationWorkUnit({
-    adapterKey: "pl-courts",
-    sourceId,
-    reconciliation,
-    reparseStoredRaw: undefined,
-    scopedDb,
-    now: () => NOW,
-    fetchDelayMs: 0,
-    sleep: async () => {
-      await Promise.resolve();
-    },
-    sliceRetries: new Map(),
-  });
-
-  // The held row was selected, built from its detail and written.
-  expect(outcome).toMatchObject({
+  // The walk selects the held row and owes it; the next turn builds it from
+  // its detail and writes it.
+  expect(await runUnit({ sourceId })).toMatchObject({
     type: "worked",
-    summary: { slice: SLICE, keyable: 1, heldBefore: 0, written: 1 },
+    summary: {
+      slice: SLICE,
+      keyable: 1,
+      heldBefore: 0,
+      scheduled: 1,
+      written: 0,
+    },
+  });
+  expect(await runUnit({ sourceId })).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 1, written: 1 },
   });
   const after = await storedRow(sourceId);
   expect(after.metadata["detailReadState"]).toBe("read");

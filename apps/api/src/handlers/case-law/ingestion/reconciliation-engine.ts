@@ -4735,8 +4735,8 @@ const executeLeasedReconciliationUnit = async ({
   if (options.candidate !== undefined) {
     // Units of one source never overlap under its lease, so the start of an
     // attempt orders candidates exactly as its end would, and it also counts
-    // an attempt that a crash or a lost lease cuts short.
-    await lease.beforeDatabaseMark();
+    // an attempt that a crash or a lost lease cuts short. The lease was just
+    // claimed, and each fenced write checks it, so nothing renews it here.
     await recordSlicesOwed(lease.fencedDb, {
       sourceId,
       slices: options.unrecordedSlices,
