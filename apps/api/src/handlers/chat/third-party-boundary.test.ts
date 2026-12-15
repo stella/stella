@@ -1323,7 +1323,7 @@ describe("chat third-party anonymization boundary", () => {
             mcp__test__read: {
               ...toolDefinition({
                 name: "mcp__test__read",
-                description: "Read notes about Jan Novák.",
+                description: "Read the Secret notes.",
               }).server(async () => undefined),
               lazy: true,
             },
@@ -1335,7 +1335,7 @@ describe("chat third-party anonymization boundary", () => {
     const tools = await source.tools(listing);
     expect(tools).toHaveLength(1);
     expect(tools.at(0)?.lazy).toBe(lazy);
-    expect(tools.at(0)?.description).toBe("Read notes about [PERSON_1].");
+    expect(tools.at(0)?.description).toBe("Read the [CUSTOM_1] notes.");
   });
 
   test("reserves static tool metadata in the initial source prepass", async () => {
