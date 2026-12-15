@@ -8,7 +8,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { user } from "@/api/db/auth-schema";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import { chatThreads } from "@/api/db/schema";
+import { chatThreads, organizationSettings } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { buildAnswerLanguageSection } from "@/api/handlers/chat/chat-prompt";
 import type { ChatSendRequest } from "@/api/handlers/chat/chat-schema";
@@ -18,6 +18,8 @@ import {
   rollbackUnpersistedChatSideEffects,
   uploadMessageFilesWithRollback,
 } from "@/api/handlers/chat/send-message-side-effects";
+import { readChatSendSettings } from "@/api/handlers/chat/send-settings";
+import type { ChatSendSettings } from "@/api/handlers/chat/send-settings";
 import * as externalMcpToolsModule from "@/api/handlers/chat/tools/external-mcp-tools";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
@@ -228,6 +230,56 @@ describe("the saved chat answer language", () => {
     // Back to the question's language: the prompt is as it was.
     await saveAnswerLanguage(ANSWER_LANGUAGE_OF_QUESTION);
     expect(await send("What is the limitation period?")).toBe(sameAsQuestion);
+  });
+
+  test("the sender's settings arrive before the organization saves any of its own", async () => {
+    await saveAnswerLanguage("de");
+    const [account] = await testDb
+      .select({ memoryInAnswers: user.memoryInAnswers })
+      .from(user)
+      .where(eq(user.id, ids.userA1));
+    if (account === undefined) {
+      throw new Error("The fixture member has no account row");
+    }
+    let read: ChatSendSettings | undefined;
+    // An organization without a settings row yet, rolled back afterwards.
+    await rejectionOf(
+      testDb.transaction(async (tx) => {
+        await tx
+          .delete(organizationSettings)
+          .where(eq(organizationSettings.organizationId, ids.orgA));
+        read = await readChatSendSettings(testTransaction(tx), {
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+        });
+        tx.rollback();
+      }),
+    );
+    expect(read).toEqual({
+      aiInstructions: "",
+      practiceJurisdictions: undefined,
+      memoryInAnswers: account.memoryInAnswers,
+      chatAnswerLanguage: "de",
+    });
+    await saveAnswerLanguage(ANSWER_LANGUAGE_OF_QUESTION);
+  });
+
+  test("an organization the member cannot see reads as no memory and the question's language", async () => {
+    await saveAnswerLanguage("de");
+    const foreign = await scopedDb(
+      async (tx) =>
+        await readChatSendSettings(tx, {
+          organizationId: ids.orgB,
+          userId: ids.userA1,
+        }),
+    );
+    expect(foreign).toEqual({
+      aiInstructions: "",
+      practiceJurisdictions: undefined,
+      memoryInAnswers: false,
+      chatAnswerLanguage: ANSWER_LANGUAGE_OF_QUESTION,
+    });
+    await saveAnswerLanguage(ANSWER_LANGUAGE_OF_QUESTION);
   });
 
   test.each(["document", "zh", "", null, 1])(

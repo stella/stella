@@ -224,6 +224,8 @@ import {
   readThreadValidationState,
 } from "@/api/handlers/chat/send-message-thread";
 import type { ChatThreadState } from "@/api/handlers/chat/send-message-thread";
+import { readChatSendSettings } from "@/api/handlers/chat/send-settings";
+import type { ChatSendSettings } from "@/api/handlers/chat/send-settings";
 import {
   CHAT_SEND_CONTEXT_IGNORED_EVENT,
   ignoredSendThreadFields,
@@ -386,10 +388,6 @@ import {
 } from "@/api/lib/chat/thread-names";
 import { createChatToolDefectMemo } from "@/api/lib/chat/tool-defect-memo";
 import { rewriteWorkspaceUrlsToMentions } from "@/api/lib/chat/workspace-url-mentions";
-import {
-  readChatAnswerLanguage,
-  readMemoryInAnswers,
-} from "@/api/lib/db/account-row";
 import type { UserDispatchSource } from "@/api/lib/db/audit-recording";
 import { requireCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
@@ -3246,21 +3244,25 @@ export const createSendMessage = (
             userId: user.id,
           }),
         );
-        // Read live, not from the cached session: turning memory off holds
-        // from the next message on every device. Only asked where memory is
-        // on at all; without it there is nothing to take away.
-        const memoryInAnswers = isFeatureEnabled(
-          featureAccessSnapshot,
-          AI_MEMORY_FEATURE_ID,
-          {
+        // One live read of the organization's and the sender's settings:
+        // turning memory off or choosing an answer language holds from the
+        // next message on every device.
+        const sendSettings = yield* Result.await(
+          safeDb(
+            async (tx) =>
+              await readChatSendSettings(tx, {
+                organizationId: session.activeOrganizationId,
+                userId: user.id,
+              }),
+          ),
+        );
+        // Without memory at all there is nothing to take away.
+        const memoryInAnswers =
+          sendSettings.memoryInAnswers &&
+          isFeatureEnabled(featureAccessSnapshot, AI_MEMORY_FEATURE_ID, {
             organizationId: session.activeOrganizationId,
             userId: user.id,
-          },
-        )
-          ? yield* Result.await(
-              safeDb(async (tx) => await readMemoryInAnswers(tx, user.id)),
-            )
-          : false;
+          });
         const preparedIncomingMessage = yield* Result.await(
           prepareValidatedIncomingMessage({
             dependencies: {
@@ -3794,6 +3796,7 @@ export const createSendMessage = (
           return Result.err(promptTarget.error);
         }
         const chatContextResult = await prepareChatContext({
+          sendSettings,
           caseLawDb: dependencies.caseLawDb,
           legislationDb: dependencies.legislationDb,
           copiesFilesToComputer: turnCopiesFiles(localRun, body.sendMode),
@@ -4438,6 +4441,8 @@ const turnRunModeOf = (
   body.runTarget?.kind === "local" ? CHAT_RUN_MODE.agent : body.runMode;
 
 type PrepareChatContextProps = {
+  /** The send's live settings, read once before the turn's tools. */
+  sendSettings: ChatSendSettings;
   /** What the turn may draw on that is one person's own. */
   contextMode: ChatThreadContextMode;
   caseLawDb?: SendMessageDependencies["caseLawDb"];
@@ -4551,6 +4556,7 @@ const auditedLocalRunAttachments = async ({
   });
 
 const prepareChatContext = async ({
+  sendSettings,
   caseLawDb,
   legislationDb,
   copiesFilesToComputer,
@@ -4584,22 +4590,13 @@ const prepareChatContext = async ({
   workspaceId,
 }: PrepareChatContextProps): Promise<PrepareChatContextResult> =>
   await Result.gen(async function* () {
-    // The person's answer language rides the same transaction: the account
-    // row, not the browser, says which language they chose.
-    const { orgSettingsRow, answerLanguage } = yield* Result.await(
-      safeDb(async (tx) => ({
-        orgSettingsRow: await tx.query.organizationSettings.findFirst({
-          where: { organizationId: { eq: organizationId } },
-          columns: { aiInstructions: true, practiceJurisdictions: true },
-        }),
-        answerLanguage: await readChatAnswerLanguage(tx, userId),
-      })),
-    );
-    const organizationAIInstructions = orgSettingsRow?.aiInstructions ?? "";
+    // The account row, not the browser, says which language they chose.
+    const answerLanguage = sendSettings.chatAnswerLanguage;
+    const organizationAIInstructions = sendSettings.aiInstructions;
     const practiceJurisdictions = normalizeOptionalArray(
-      orgSettingsRow?.practiceJurisdictions,
+      sendSettings.practiceJurisdictions,
     );
-    // Read from the row above: an archive among the files costs no read.
+    // Read with the send's settings: an archive among the files costs no read.
     const zipNameCodePage = zipNameCodePageFor(
       practiceJurisdictions.map((jurisdiction) => jurisdiction.countryCode),
     );

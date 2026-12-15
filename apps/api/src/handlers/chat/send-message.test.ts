@@ -17,7 +17,7 @@ import {
 import { roles } from "@stll/permissions";
 import { createTestState } from "@stll/test-state";
 
-import { member } from "@/api/db/auth-schema";
+import { member, organization } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
@@ -249,6 +249,11 @@ const fromSharedReads = (table: unknown, otherwise: () => unknown) => {
   }
   // The turn loads the user's stored approval grants; these users have none.
   if (table === chatToolGrants) {
+    return { leftJoin: () => ({ where: () => ({ limit: async () => [] }) }) };
+  }
+  // The send's settings read: no row reads as no memory and the question's
+  // language, with no organization instructions.
+  if (table === organization) {
     return { leftJoin: () => ({ where: () => ({ limit: async () => [] }) }) };
   }
   return otherwise();
@@ -1179,14 +1184,6 @@ describe("send message disconnect handling", () => {
     let safeDbTransaction = 0;
     let acceptanceTransaction: number | null = null;
     let claimTransaction: number | null = null;
-    let organizationSettingsReads = 0;
-    const findOrganizationSettings = mock(async () => {
-      organizationSettingsReads += 1;
-      if (organizationSettingsReads === 2) {
-        abortController.abort();
-      }
-      return null;
-    });
     const turnUpdates: unknown[] = [];
     const selectWithThreadLock = () => ({
       from: () => ({
@@ -1242,6 +1239,14 @@ describe("send message disconnect handling", () => {
         contextMatterIds: [],
         onSafeDbTransaction: () => {
           safeDbTransaction += 1;
+          // The client leaves once the turn is claimed, while its context is
+          // prepared: the first database read after the claim.
+          if (
+            claimTransaction !== null &&
+            safeDbTransaction > claimTransaction
+          ) {
+            abortController.abort();
+          }
         },
         request: new Request("http://localhost/v1/chat", {
           signal: abortController.signal,
@@ -1269,7 +1274,7 @@ describe("send message disconnect handling", () => {
               findFirst: async ({ where }: { where?: { status?: unknown } }) =>
                 asksForLiveTurn(where?.status) ? undefined : { id: turnId },
             },
-            organizationSettings: { findFirst: findOrganizationSettings },
+            organizationSettings: { findFirst: async () => null },
           },
           select: withThreadNameReads(selectWithThreadLock),
           update: withRunLogUpdate(update),
@@ -1281,7 +1286,7 @@ describe("send message disconnect handling", () => {
       code: 500,
       response: { message: "Failed to discover chat connectors" },
     });
-    expect(findOrganizationSettings).toHaveBeenCalledTimes(2);
+    expect(abortController.signal.aborted).toBe(true);
     expect(acceptanceTransaction).not.toBeNull();
     expect(claimTransaction).toBe(acceptanceTransaction);
     expect(turnUpdates).toContainEqual(

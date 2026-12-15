@@ -515,7 +515,7 @@ export type GetChatToolsProps = {
   /** Deployment gate; injectable so both disabled and enabled toolsets test. */
   memoryEnabled?: boolean | undefined;
   /**
-   * The sender's "Use memory in answers" (`readMemoryInAnswers`): off takes
+   * The sender's "Use memory in answers" (`readChatSendSettings`): off takes
    * the remember tools away. A turn passes it; omitted means on, the
    * account's default.
    */

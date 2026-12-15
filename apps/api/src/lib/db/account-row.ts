@@ -3,12 +3,8 @@ import type { SQL } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
-import {
-  ANSWER_LANGUAGE_OF_QUESTION,
-  isChatAnswerLanguage,
-  isUiLocale,
-} from "@stll/locales";
-import type { ChatAnswerLanguage, UiLocale } from "@stll/locales";
+import { isUiLocale } from "@stll/locales";
+import type { UiLocale } from "@stll/locales";
 
 import { account, member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
@@ -77,22 +73,15 @@ export const readMemoryInAnswers = async (
 
 /**
  * The language this person's chat answers are written in
- * (`user.chat_answer_language`). An account the caller cannot see, or a
- * stored value outside the list, answers in the language of the question, the
- * default: only a listed value ever reaches the prompt.
+ * (`user.chat_answer_language`), for a caller's own statement; null for an
+ * account the caller cannot see. Callers keep only a listed value.
  */
-export const readChatAnswerLanguage = async (
-  database: Pick<Transaction, "select">,
+export const chatAnswerLanguageSql = (
   userId: SafeId<"user">,
-): Promise<ChatAnswerLanguage> => {
-  const rows = await database
-    .select({ chatAnswerLanguage: user.chatAnswerLanguage })
-    .from(user)
-    .where(eq(user.id, userId))
-    .limit(1);
-  const stored: unknown = rows.at(0)?.chatAnswerLanguage;
-  return isChatAnswerLanguage(stored) ? stored : ANSWER_LANGUAGE_OF_QUESTION;
-};
+): SQL<string | null> =>
+  sql<
+    string | null
+  >`(select ${user.chatAnswerLanguage} from ${user} where ${user.id} = ${userId})`;
 
 /** Reads only one account's profile through the account-row owner. */
 export const readAccountProfileForExport = async (
