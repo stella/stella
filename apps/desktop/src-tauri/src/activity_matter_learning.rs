@@ -439,11 +439,13 @@ mod tests {
       MatterRuleField::App,
       MatterRuleField::BrowserHost,
     ] {
-      assert!(validate_rules(&[MatterRule {
-        field,
-        ..rule.clone()
-      }])
-      .is_err());
+      assert!(
+        validate_rules(&[MatterRule {
+          field,
+          ..rule.clone()
+        }])
+        .is_err()
+      );
     }
     let json = serde_json::to_value(&rule).unwrap();
     assert_eq!(json["op"], "equals");
