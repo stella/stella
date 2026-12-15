@@ -1187,7 +1187,7 @@ describe("chat third-party anonymization boundary", () => {
                   type: "image",
                   source: {
                     type: "url",
-                    value: "https://example.test/Jan Novák.png",
+                    value: `https://example.test/${STORED_PART_VALUE}.png`,
                     mimeType: "image/png",
                   },
                 },
