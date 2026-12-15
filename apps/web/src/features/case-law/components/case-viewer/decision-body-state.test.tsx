@@ -3,7 +3,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
-import { MISSING_BODY_REASON } from "@stll/decision-reader/decision-body-state.logic";
+import {
+  decisionHasNoDocument,
+  decisionShowsNoText,
+  MISSING_BODY_REASON,
+} from "@stll/decision-reader/decision-body-state.logic";
 import type { MissingBodyReason } from "@stll/decision-reader/decision-body-state.logic";
 
 import { WebReaderPresentationProvider } from "@/components/legal-reader/web-reader-presentation";
@@ -83,9 +87,106 @@ describe("MissingDecisionBody", () => {
       ).toBe(
         reason === MISSING_BODY_REASON.absent ||
           reason === MISSING_BODY_REASON.unavailable ||
-          reason === MISSING_BODY_REASON.emptyPayload ||
-          reason === MISSING_BODY_REASON.leftCorpus,
+          reason === MISSING_BODY_REASON.emptyPayload,
       );
     }
   });
 });
+
+const PAGE_BODY = {
+  /** The public page's notice that the court has published no text. */
+  noTextNotice: "no-text-notice",
+  /** The reader's own pane, naming the reason. */
+  pane: "pane",
+} as const;
+
+const viewer = messages.caseLaw.viewer;
+
+// What the public page and the reader show for every reason a body is
+// missing. Only a publisher that offers no text gets the public notice and
+// the "no decision text" mark; a held text and one still on its way name
+// their own reason. Total over the reasons, so a new one fails to compile
+// until it is placed here.
+const MISSING_BODY_ANSWERS = {
+  absent: {
+    page: PAGE_BODY.noTextNotice,
+    message: viewer.textUnavailable,
+    marksNoText: true,
+    retry: false,
+    indexed: false,
+  },
+  unavailable: {
+    page: PAGE_BODY.noTextNotice,
+    message: viewer.textUnavailable,
+    marksNoText: true,
+    retry: false,
+    indexed: false,
+  },
+  emptyPayload: {
+    page: PAGE_BODY.noTextNotice,
+    message: viewer.textUnavailable,
+    marksNoText: true,
+    retry: false,
+    indexed: false,
+  },
+  pending: {
+    page: PAGE_BODY.pane,
+    message: viewer.textPending,
+    marksNoText: false,
+    retry: true,
+    indexed: true,
+  },
+  readFailed: {
+    page: PAGE_BODY.pane,
+    message: viewer.textReadFailed,
+    marksNoText: false,
+    retry: true,
+    indexed: true,
+  },
+  withheld: {
+    page: PAGE_BODY.pane,
+    message: viewer.textWithheld,
+    marksNoText: false,
+    retry: false,
+    indexed: false,
+  },
+  leftCorpus: {
+    page: PAGE_BODY.pane,
+    message: viewer.textLeftCorpus,
+    marksNoText: false,
+    retry: false,
+    indexed: false,
+  },
+} as const satisfies Record<
+  MissingBodyReason,
+  {
+    page: (typeof PAGE_BODY)[keyof typeof PAGE_BODY];
+    message: string;
+    marksNoText: boolean;
+    retry: boolean;
+    indexed: boolean;
+  }
+>;
+
+test.each(Object.values(MISSING_BODY_REASON))(
+  "a body missing for %s shows its own answer on the public page and in the reader",
+  (reason) => {
+    const answer = MISSING_BODY_ANSWERS[reason];
+    const decision = {
+      hasDocument: false,
+      documentPending: false,
+      documentReadFailed: false,
+      bodyUnavailableReason: reason,
+    };
+    expect(decisionHasNoDocument(decision)).toBe(
+      answer.page === PAGE_BODY.noTextNotice,
+    );
+    expect(decisionShowsNoText(decision)).toBe(!answer.indexed);
+    const markup = renderPane(reason);
+    expect(markup).toContain(answer.message);
+    expect(
+      markup.includes(messages.caseLaw.research.answers.failureReasons.noText),
+    ).toBe(answer.marksNoText);
+    expect(markup.includes(messages.common.retry)).toBe(answer.retry);
+  },
+);
