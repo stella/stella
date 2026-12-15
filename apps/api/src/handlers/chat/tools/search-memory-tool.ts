@@ -8,6 +8,7 @@ import type { ChatThreadContextMode } from "@stll/api-contract/chat-thread-share
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { AI_MEMORY_KINDS, AI_MEMORY_SCOPES, aiMemories } from "@/api/db/schema";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import { raiseChatToolError } from "@/api/handlers/chat/tools/tool-failure";
 import { resolveFeatureAccess } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
@@ -259,7 +260,7 @@ export const createSearchMemoryTool = ({
       })();
 
       if (Result.isError(outcome)) {
-        throw outcome.error;
+        raiseChatToolError(outcome.error);
       }
       return outcome.value;
     },

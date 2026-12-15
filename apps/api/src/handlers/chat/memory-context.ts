@@ -20,6 +20,7 @@ import { aiMemories } from "@/api/db/schema";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
+import { boundedReadLimit } from "@/api/lib/db/read-bounded";
 import { isFeatureEnabled } from "@/api/lib/feature-access/policy";
 import type { FeatureAccessSnapshot } from "@/api/lib/feature-access/policy";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
@@ -140,7 +141,7 @@ export const buildMemoryPromptParts = async ({
             desc(aiMemories.createdAt),
             desc(aiMemories.id),
           )
-          .limit(FIRM_ROW_LIMIT);
+          .limit(boundedReadLimit(FIRM_ROW_LIMIT));
 
         const branches = [firmQuery];
 
@@ -161,7 +162,7 @@ export const buildMemoryPromptParts = async ({
                 desc(aiMemories.createdAt),
                 desc(aiMemories.id),
               )
-              .limit(USER_ROW_LIMIT),
+              .limit(boundedReadLimit(USER_ROW_LIMIT)),
           );
         }
 
@@ -182,7 +183,7 @@ export const buildMemoryPromptParts = async ({
                 desc(aiMemories.createdAt),
                 desc(aiMemories.id),
               )
-              .limit(MATTER_ROW_LIMIT),
+              .limit(boundedReadLimit(MATTER_ROW_LIMIT)),
           );
         }
 

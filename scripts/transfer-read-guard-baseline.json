@@ -161,13 +161,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/handlers/chat/memory-context.ts",
-    "function": "module/buildMemoryPromptParts",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/handlers/chat/skill-availability/list.ts",
     "function": "module/createListUnavailableChatSkills",
     "kind": "constant-limit",
