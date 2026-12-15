@@ -5,20 +5,18 @@ import {
   memoryStream,
   toServerSentEventsResponse,
 } from "@tanstack/ai";
+import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
-import {
-  MOCK_AI_CANCELLATION_MARKER,
-  MOCK_AI_CANCELLATION_REPLY_TAIL,
-  MOCK_AI_CONTINUOUS_MARKER,
-} from "@/api/dev/mock-ai-cancellation";
+import { MOCK_AI_CANCELLATION_REPLY_TAIL } from "@/api/dev/mock-ai-cancellation";
 import {
   createMockTextAdapter,
   mockStructuredData,
@@ -405,6 +403,57 @@ describe("mockStructuredData", () => {
   });
 });
 
+test("the matter fixture asks two distinct questions and then stops", async () => {
+  const adapter = createMockTextAdapter("mock-questions");
+  const prompt = {
+    role: "user",
+    content: MOCK_CHAT_PROMPT.twoQuestions,
+  } as const;
+  const run = async (answered?: string) => {
+    const chunks = [];
+    for await (const chunk of adapter.chatStream({
+      threadId: "test-thread",
+      logger: resolveDebugOption(false),
+      messages:
+        answered === undefined
+          ? [prompt]
+          : [prompt, { role: "tool", toolCallId: answered, content: "answer" }],
+      model: adapter.model,
+    })) {
+      chunks.push(chunk);
+    }
+    return chunks;
+  };
+  const first = await run();
+  expect(first).toContainEqual(
+    expect.objectContaining({
+      type: EventType.TEXT_MESSAGE_CONTENT,
+      delta: expect.stringContaining("#stella-workspace-ref=mat_1"),
+    }),
+  );
+  const firstCall = first.find(
+    (chunk) => chunk.type === EventType.TOOL_CALL_START,
+  );
+  const firstId = firstCall?.toolCallId ?? panic("Missing first question");
+  const second = await run(firstId);
+  const secondCall = second.find(
+    (chunk) => chunk.type === EventType.TOOL_CALL_START,
+  );
+  const secondId =
+    secondCall?.toolCallId ?? panic("Missing follow-up question");
+  expect(secondId).not.toBe(firstId);
+  expect(second).toContainEqual(
+    expect.objectContaining({
+      type: EventType.TOOL_CALL_ARGS,
+      delta: expect.stringContaining("Which law?"),
+    }),
+  );
+  expect((await run(secondId)).at(-1)).toMatchObject({
+    type: EventType.RUN_FINISHED,
+    finishReason: "stop",
+  });
+});
+
 test("the real SDK stops the cancellation fixture through its adapter signal", async () => {
   const run = new AbortController();
   const firstDelta = Promise.withResolvers<undefined>();
@@ -412,7 +461,7 @@ test("the real SDK stops the cancellation fixture through its adapter signal", a
   const stream = chat({
     threadId: "test-thread",
     adapter: createMockTextAdapter("mock-cancellation"),
-    messages: [{ role: "user", content: "Stream until stopped please" }],
+    messages: [{ role: "user", content: MOCK_CHAT_PROMPT.cancel }],
     abortController: run,
   });
   const consume = async () => {
@@ -434,7 +483,7 @@ test("the real SDK stops the cancellation fixture through its adapter signal", a
 // TEXT_MESSAGE_START and 31 text deltas fill the SDK's default batch of 32.
 const FIRST_BATCH_TEXT_DELTAS = 31;
 
-for (const marker of [MOCK_AI_CANCELLATION_MARKER, MOCK_AI_CONTINUOUS_MARKER]) {
+for (const marker of [MOCK_CHAT_PROMPT.cancel, MOCK_CHAT_PROMPT.continuous]) {
   test(`the registered ${marker} fixture delivers durable batches and survives repeated rejoins`, async () => {
     testState.setConfig("USE_MOCK_AI", "force");
     registerMockAI();
@@ -506,7 +555,7 @@ for (const marker of [MOCK_AI_CANCELLATION_MARKER, MOCK_AI_CONTINUOUS_MARKER]) {
             chunk.type === EventType.RUN_ERROR,
         ),
       ).toBe(false);
-      if (marker === MOCK_AI_CANCELLATION_MARKER) {
+      if (marker === MOCK_CHAT_PROMPT.cancel) {
         expect(
           persisted
             .flatMap(({ chunk }) =>
@@ -534,7 +583,7 @@ for (const marker of [MOCK_AI_CANCELLATION_MARKER, MOCK_AI_CONTINUOUS_MARKER]) {
         expect(await readBatch()).toBe(received);
         expect(run.signal.aborted).toBe(false);
       }
-      if (marker === MOCK_AI_CONTINUOUS_MARKER) {
+      if (marker === MOCK_CHAT_PROMPT.continuous) {
         // Drain beyond one whole reply: a finite paced fixture must fail here,
         // even if both rejoins happened before its terminal event.
         await readBatch();
