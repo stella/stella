@@ -2005,12 +2005,20 @@ impl ActivityManager {
     dates.extend(self.skipped.keys().copied());
     dates.sort_unstable();
     dates.dedup();
-    let open = self.open.as_ref().map(|open| open.segment.clone());
+    let open = self
+      .open
+      .as_ref()
+      .map(|open| (open.partition.date, open.segment.clone()));
     for date in dates {
       let ids = self.skipped_for_day(date)?;
       let mut segments = self.days.get(&date).cloned().unwrap_or_default();
-      // The stretch being recorded is not in the day yet.
-      segments.extend(open.clone());
+      // The stretch being recorded is not in its day yet.
+      segments.extend(
+        open
+          .iter()
+          .filter(|(open_date, _)| *open_date == date)
+          .map(|(_, segment)| segment.clone()),
+      );
       let kept: Vec<String> = ids
         .iter()
         .filter(|id| skipped_row_still_recorded(id, &segments))
