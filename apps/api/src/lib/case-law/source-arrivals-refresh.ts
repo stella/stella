@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { eq, type SQL, sql, type SQLWrapper } from "drizzle-orm";
+import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { caseLawSourceArrivals, caseLawSources } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
@@ -232,13 +232,15 @@ export const invalidateCaseLawSourceArrivalsTx = async (
   tx: Transaction,
   sourceId: SafeId<"caseLawSource">,
 ): Promise<void> => {
+  // One statement: the stored count and the fence go together or not at all.
   // audit: skip — arrivals invalidation belongs to the canonical removal audit.
-  await tx
-    .delete(caseLawSourceArrivals)
-    .where(eq(caseLawSourceArrivals.sourceId, sourceId));
-  // audit: skip — the removal fence belongs to the canonical removal audit.
-  await tx
-    .update(caseLawSources)
-    .set({ arrivalsRemovedIn: sql`pg_current_xact_id()` })
-    .where(eq(caseLawSources.id, sourceId));
+  await tx.execute(sql`
+    WITH discarded AS (
+      DELETE FROM ${caseLawSourceArrivals}
+      WHERE ${caseLawSourceArrivals.sourceId} = ${sourceId}
+    )
+    UPDATE ${caseLawSources}
+    SET arrivals_removed_in = pg_current_xact_id()
+    WHERE ${caseLawSources.id} = ${sourceId}
+  `);
 };
