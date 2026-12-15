@@ -17,7 +17,7 @@ import { scrollReaderToBlock } from "@stll/decision-reader/reader-landing";
 import type { CitedProvisionTarget } from "@stll/decision-reader/reader-types";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { useObservedValue } from "@stll/ui/effects-dom";
+import { useObservedPixels } from "@stll/ui/effects-dom";
 import { Form } from "@stll/ui/form";
 import {
   PenIcon,
@@ -245,7 +245,7 @@ const GutterNotes = ({
   // The notes' region width and where each item's text anchor sits in it
   // (`top:<id>`), read again as the reader scrolls or the window resizes, and
   // for every new set of items.
-  const anchors = useObservedValue<HTMLDivElement, MeasuredRecord | null>(
+  const anchors = useObservedPixels<HTMLDivElement, MeasuredRecord | null>(
     container,
     (wrapper, emit) => {
       const sc = scrollContainerRef.current;
@@ -298,7 +298,7 @@ const GutterNotes = ({
   // change (an activated answer's reveal frame reads the placement), and
   // again when a note resizes or swaps its element (a comment opened for
   // editing).
-  const heights = useObservedValue<HTMLDivElement, MeasuredRecord>(
+  const heights = useObservedPixels<HTMLDivElement, MeasuredRecord>(
     container,
     (wrapper, emit) => {
       const observed = new Set<Element>();
