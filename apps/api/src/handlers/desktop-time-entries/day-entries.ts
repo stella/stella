@@ -1,10 +1,12 @@
 import { panic, Result } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import {
+  dayEntryNarrativePreview,
   DESKTOP_DAY_ENTRIES_LIMIT,
   DESKTOP_DAY_ENTRIES_TOO_MANY_CODE,
+  DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH,
   desktopDayEntriesQuerySchema,
   desktopDayEntriesResponseSchema,
 } from "@stll/api-contract/desktop-time-entries";
@@ -28,8 +30,9 @@ import { authorizeDesktopTimeEntries } from "./authorize";
 
 /**
  * The member's own client time on one work date, so a review on one computer
- * can say what is already recorded on a matter from another computer or the
- * web. It reads entries as they stand and returns no time of day.
+ * can reconcile its day with the timesheet and say what is already recorded
+ * on a matter from another computer or the web. It reads entries as they
+ * stand and returns no time of day.
  */
 export const createDesktopDayEntriesEndpoint = (
   authorizeAccount: typeof authorizeDesktopAccount = authorizeDesktopAccount,
@@ -65,7 +68,15 @@ export const createDesktopDayEntriesEndpoint = (
               .select({
                 id: timeEntries.id,
                 matterId: workspaces.id,
+                matterName: workspaces.name,
+                matterReference: workspaces.reference,
+                // A preview never needs more than its own length, plus one
+                // character to know it was cut.
+                narrative: sql<string>`left(${timeEntries.narrative}, ${DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH + 1})`,
                 durationMinutes: timeEntries.durationMinutes,
+                billedMinutes: timeEntries.billedMinutes,
+                billable: timeEntries.billable,
+                noCharge: timeEntries.noCharge,
                 splitFrom: timeEntries.splitGroupId,
               })
               .from(timeEntries)
@@ -100,14 +111,17 @@ export const createDesktopDayEntriesEndpoint = (
           );
         case "complete":
           return Result.ok({
-            entries: read.rows.map(
-              ({ id, matterId, durationMinutes, splitFrom }) => ({
-                id: String(id),
-                matterId: String(matterId),
-                durationMinutes,
-                splitFrom: splitFrom === null ? null : String(splitFrom),
-              }),
-            ),
+            entries: read.rows.map((row) => ({
+              id: String(row.id),
+              matterId: String(row.matterId),
+              matterName: row.matterName,
+              matterReference: row.matterReference,
+              narrative: dayEntryNarrativePreview(row.narrative),
+              durationMinutes: row.durationMinutes,
+              billedMinutes:
+                row.billable && !row.noCharge ? row.billedMinutes : 0,
+              splitFrom: row.splitFrom === null ? null : String(row.splitFrom),
+            })),
           });
         default:
           read satisfies never;

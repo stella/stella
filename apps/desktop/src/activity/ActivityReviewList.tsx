@@ -1,6 +1,7 @@
 import { useState } from "react";
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
+import { panic } from "better-result";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/desktop-time-entries";
@@ -41,8 +42,8 @@ import {
   withMovedEdge,
 } from "./activity-calendar-logic";
 import type { ActivitySuggestion, RangeEdge } from "./activity-calendar-logic";
-import { calendarDate, shiftDate } from "./activity-logic";
-import { STOP_REASON_KEYS } from "./activity-outages";
+import { calendarDate, MINUTE_MS, shiftDate } from "./activity-logic";
+import { outageRanges, STOP_REASON_KEYS } from "./activity-outages";
 import { useActivityTime } from "./activity-time";
 import type { ActivityDaySnapshot } from "./activity-types";
 import type { ActivityWindowView } from "./activity-view";
@@ -59,7 +60,13 @@ import {
   RecordedElsewhereNote,
   refusesMatter,
 } from "./ActivitySuggestionCard";
-import type { WorkSessionKind } from "./day-review-logic";
+import { dayLine } from "./day-review-logic";
+import type {
+  DayEntriesRead,
+  DayLine,
+  DayLineTimesheet,
+  WorkSessionKind,
+} from "./day-review-logic";
 import { MatterPicker } from "./MatterPicker";
 import {
   useBilledLabel,
@@ -67,58 +74,122 @@ import {
   useMinutesLabel,
 } from "./use-duration-label";
 
-/** The day's recorded time, the part of it no entry holds yet and the
- * member has not skipped, and the part skipped. */
-export type ReviewTotals = {
-  recordedMs: number;
-  toReviewMs: number;
-  skippedMs: number;
-};
-
 /** Rows past this many offer a search over them. */
 const SEARCH_FROM_ROWS = 7;
 
-/** The day's totals: all recorded time, the time in rows left to review
- * and the time in rows the member skipped. The review's empty state reads
- * the same rows, so the two always agree. */
-export const reviewTotals = (session: ActivityDaySession): ReviewTotals => {
-  const { day, reviewItems, shortItems, skippedItems } = session.review;
-  const total = (items: readonly { durationMs: number }[]) =>
-    items.reduce((sum, { durationMs }) => sum + durationMs, 0);
-  return {
-    recordedMs: total(
-      day.segments.map(({ endMs, startMs }) => ({
-        durationMs: endMs - startMs,
-      })),
+/** The day's line from its review: one reading for the header and the
+ * review's empty state, so the two always agree. */
+export const reviewDayLine = (
+  session: ActivityDaySession,
+  snapshot: ActivityDaySnapshot,
+): DayLine =>
+  dayLine({
+    segments: session.review.day.segments,
+    skippedMs: session.review.skippedItems.reduce(
+      (total, { durationMs }) => total + durationMs,
+      0,
     ),
-    // What the lists below hold, so the header and the empty state never
-    // disagree: time in no row (a matter's seconds that claim no whole
-    // minute) is neither left to review nor skipped.
-    toReviewMs: total(reviewItems) + total(shortItems),
-    skippedMs: total(skippedItems),
-  };
-};
+    outages:
+      snapshot.outages.status === "read"
+        ? outageRanges(snapshot.outages)
+        : null,
+    dayEntries: session.elsewhere.dayEntries,
+  });
 
-/** The header's line under the job: what was recorded, and what is left. */
-const totalsLine = (
-  totals: ReviewTotals,
-  t: ReturnType<typeof useTranslations<"activity">>,
-  duration: (durationMs: number) => string,
-) => {
-  const recorded = duration(totals.recordedMs);
-  if (totals.skippedMs === 0) {
-    return totals.toReviewMs === 0
-      ? t("review.totalsReviewed", { recorded })
-      : t("review.totals", { recorded, toReview: duration(totals.toReviewMs) });
-  }
-  const skipped = duration(totals.skippedMs);
-  return totals.toReviewMs === 0
-    ? t("review.totalsSkipped", { recorded, skipped })
-    : t("review.totalsWithSkipped", {
-        recorded,
-        skipped,
-        toReview: duration(totals.toReviewMs),
-      });
+/** The day reconciled with the timesheet, on one line under the job. */
+const DayLineSummary = ({
+  line,
+  onRetry,
+}: {
+  line: DayLine;
+  onRetry: () => void;
+}) => {
+  const t = useTranslations("activity");
+  const duration = useDurationLabel();
+  // A part with no time says so in minutes, never "under a minute".
+  const amount = (durationMs: number) =>
+    durationMs === 0
+      ? t("durationMinutes", { minutes: 0 })
+      : duration(durationMs);
+  const { timesheet } = line;
+  const fromTimesheet = (
+    minutes: (read: Extract<DayLineTimesheet, { type: "ready" }>) => number,
+  ) => {
+    switch (timesheet.type) {
+      case "loading":
+        return "…";
+      case "failed":
+        return t("dayLine.unknown");
+      case "ready":
+        return amount(minutes(timesheet) * MINUTE_MS);
+      default:
+        timesheet satisfies never;
+        return panic("Unknown day line timesheet");
+    }
+  };
+  const unassigned = amount(line.unassignedMs);
+  const parts = [
+    {
+      key: "recorded",
+      text: t("dayLine.recorded", { duration: amount(line.recordedMs) }),
+    },
+    {
+      key: "entered",
+      text: t("dayLine.entered", {
+        duration: fromTimesheet(({ enteredMinutes }) => enteredMinutes),
+      }),
+    },
+    {
+      key: "unassigned",
+      text:
+        line.skippedMs === 0
+          ? t("dayLine.unassigned", { duration: unassigned })
+          : t("dayLine.unassignedWithSkipped", {
+              duration: unassigned,
+              skipped: amount(line.skippedMs),
+            }),
+    },
+    {
+      key: "missing",
+      text: t("dayLine.missing", {
+        duration:
+          line.missingMs === null
+            ? t("dayLine.unknown")
+            : amount(line.missingMs),
+      }),
+    },
+    {
+      key: "billed",
+      text: t("dayLine.billed", {
+        duration: fromTimesheet(({ billedMinutes }) => billedMinutes),
+      }),
+    },
+  ] as const;
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <ul
+        aria-busy={timesheet.type === "loading"}
+        aria-label={t("dayLine.label")}
+        className="text-muted-foreground flex flex-wrap gap-x-1.5 gap-y-0.5 text-xs tabular-nums"
+        data-activity-day-line=""
+      >
+        {parts.map(({ key, text }) => (
+          <li
+            className="not-first:before:me-1.5 not-first:before:content-['·'_/_'']"
+            data-part={key}
+            key={key}
+          >
+            {text}
+          </li>
+        ))}
+      </ul>
+      {timesheet.type === "failed" ? (
+        <Button onClick={onRetry} size="xs" variant="link">
+          {t("retry")}
+        </Button>
+      ) : null}
+    </div>
+  );
 };
 
 const RecordingState = ({ snapshot }: { snapshot: ActivityDaySnapshot }) => {
@@ -181,8 +252,9 @@ type ActivityReviewHeaderProps = {
   onRecordingChange: (choice: RecordingChoice) => void;
   onOpenSettings: () => void;
   navigationDisabled: boolean;
-  /** The day's totals, once its review is known. */
-  totals: ReviewTotals | null;
+  /** The day reconciled with the timesheet, once its review is known, and
+   * how to read the timesheet again. */
+  line: { line: DayLine; onRetry: () => void } | null;
 };
 
 /**
@@ -198,11 +270,10 @@ export const ActivityReviewHeader = ({
   onRecordingChange,
   onOpenSettings,
   navigationDisabled,
-  totals,
+  line,
 }: ActivityReviewHeaderProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const duration = useDurationLabel();
   const today = snapshot.date === snapshot.today;
   const dayLabel = format.dateTime(calendarDate(snapshot.date), {
     day: "numeric",
@@ -305,10 +376,8 @@ export const ActivityReviewHeader = ({
       </div>
       <div className="flex flex-col gap-0.5">
         <p className="text-sm">{t("review.job")}</p>
-        {totals === null || totals.recordedMs === 0 ? null : (
-          <p className="text-muted-foreground text-xs tabular-nums">
-            {totalsLine(totals, t, duration)}
-          </p>
+        {line === null ? null : (
+          <DayLineSummary line={line.line} onRetry={line.onRetry} />
         )}
       </div>
     </header>
@@ -820,11 +889,8 @@ export const ActivityReview = ({
   const face = useRowFace(snapshot.sourceAppVisuals);
   const { review } = session;
   const items = review.reviewItems;
-  const totals = reviewTotals(session);
+  const line = reviewDayLine(session, snapshot);
   const today = snapshot.date === snapshot.today;
-  const createdCount = new Set(
-    review.draftedEntries.map(({ entryId }) => entryId),
-  ).size;
 
   // The search is offered only on a long list; a query left behind when the
   // list shrinks filters nothing.
@@ -888,7 +954,7 @@ export const ActivityReview = ({
     );
   }
 
-  const nothingRecorded = totals.recordedMs === 0;
+  const nothingRecorded = line.recordedMs === 0;
   // Rows wait for the day's matching, as the calendar's blocks do.
   if (session.matching && !nothingRecorded) {
     return (
@@ -1026,25 +1092,90 @@ export const ActivityReview = ({
           </Button>
         </div>
       )}
-      <RowsSection
-        action={{
-          icon: ExternalLinkIcon,
-          kind: "button",
-          label: t("review.openTimesheet"),
-          onPress: onOpenTimesheet,
-        }}
-        count={format.number(createdCount)}
-        title={t("timeEntries")}
-      >
-        <RowsEmpty
-          message={
-            createdCount === 0
-              ? t("review.timeEntriesEmpty")
-              : t("review.timeEntriesCreated", { count: createdCount })
-          }
-        />
-      </RowsSection>
+      <DayEntriesSection
+        dayEntries={session.elsewhere.dayEntries}
+        onOpenTimesheet={onOpenTimesheet}
+        onRetry={session.elsewhere.onRetry}
+      />
     </div>
+  );
+};
+
+type DayEntriesSectionProps = {
+  dayEntries: DayEntriesRead;
+  onOpenTimesheet: () => void;
+  onRetry: () => void;
+};
+
+/** The day's time entries as the timesheet holds them now, from this
+ * computer, another one or the web: what the day line counts as entered. */
+const DayEntriesSection = ({
+  dayEntries,
+  onOpenTimesheet,
+  onRetry,
+}: DayEntriesSectionProps) => {
+  const t = useTranslations("activity");
+  const format = useFormatter();
+  const minutesLabel = useMinutesLabel();
+  const entryTime = (worked: number, billed: number) =>
+    billed === 0
+      ? t("review.entryNotBilled", { worked: minutesLabel(worked) })
+      : t("review.entryBilled", {
+          worked: minutesLabel(worked),
+          billed: minutesLabel(billed),
+        });
+  let content: ReactNode;
+  let count: string | undefined;
+  switch (dayEntries.type) {
+    case "loading":
+      content = <MatchingRows />;
+      break;
+    case "failed":
+      content = (
+        <RowsEmpty
+          action={{ kind: "button", label: t("retry"), onPress: onRetry }}
+          message={t("review.timeEntriesUnread")}
+        />
+      );
+      break;
+    case "ready":
+      count = format.number(dayEntries.entries.length);
+      content =
+        dayEntries.entries.length === 0 ? (
+          <RowsEmpty message={t("review.timeEntriesEmpty")} />
+        ) : (
+          dayEntries.entries
+            .toSorted((left, right) =>
+              left.matterName.localeCompare(right.matterName),
+            )
+            .map((entry) => (
+              <ItemRow
+                badge={entry.matterReference}
+                description={entry.narrative}
+                key={entry.id}
+                title={entry.matterName}
+                value={entryTime(entry.durationMinutes, entry.billedMinutes)}
+              />
+            ))
+        );
+      break;
+    default:
+      dayEntries satisfies never;
+      return panic("Unknown day entries read");
+  }
+  return (
+    <RowsSection
+      action={{
+        icon: ExternalLinkIcon,
+        kind: "button",
+        label: t("review.openTimesheet"),
+        onPress: onOpenTimesheet,
+      }}
+      count={count}
+      title={t("timeEntries")}
+    >
+      {content}
+    </RowsSection>
   );
 };
 
