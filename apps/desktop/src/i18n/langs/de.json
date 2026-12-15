@@ -222,6 +222,7 @@
     "matchReasonReference": "Nennt das Aktenzeichen {reference}",
     "matchReasonRule": "Ihre Regel: {rule}",
     "matchReasonSession": "Aus dieser Akte in stella geöffnet",
+    "matterBillingFailed": "Die Abrechnung dieser Akte konnte nicht geprüft werden. Wählen Sie die Akte erneut aus, um es noch einmal zu versuchen.",
     "matterLearningFailed": "Ihre Aktenregeln konnten nicht geladen werden.",
     "matterLearningSaveFailed": "Ihre Aktenregeln konnten nicht gespeichert werden.",
     "matterNamesFailed": "Aktennamen konnten nicht geladen werden.",

@@ -222,6 +222,7 @@
     "matchReasonReference": "Megnevezi a(z) {reference} ügyszámot",
     "matchReasonRule": "Az Ön szabálya: {rule}",
     "matchReasonSession": "Ebből az ügyből nyitva a stella alkalmazásban",
+    "matterBillingFailed": "Az ügy számlázását nem sikerült ellenőrizni. Válassza ki újra az ügyet, és próbálja meg még egyszer.",
     "matterLearningFailed": "Az ügyszabályokat nem sikerült betölteni.",
     "matterLearningSaveFailed": "Az ügyszabályokat nem sikerült menteni.",
     "matterNamesFailed": "Az ügyek nevét nem sikerült betölteni.",

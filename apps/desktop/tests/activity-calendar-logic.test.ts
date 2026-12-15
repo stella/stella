@@ -32,6 +32,7 @@ import {
   wallClockTime,
   withMovedEdge,
 } from "../src/activity/activity-calendar-logic";
+import type { BillableState } from "../src/activity/activity-calendar-logic";
 import { timedSegments } from "../src/activity/activity-logic";
 import type { ActivitySegment } from "../src/activity/activity-types";
 import { BRIEF_MS, matchDay } from "../src/activity/day-review-logic";
@@ -1638,7 +1639,10 @@ describe("an entry's billing", () => {
       matterId: fc.constantFrom("a", "b"),
     }),
   );
-  const defaults = fc.dictionary(fc.constantFrom("a", "b"), fc.boolean());
+  const defaults = fc.dictionary(
+    fc.constantFrom("a", "b"),
+    fc.constantFrom<BillableState[]>(true, false, "unavailable", "failed"),
+  );
 
   test("the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise", () => {
     assertProperty(
@@ -1648,14 +1652,18 @@ describe("an entry's billing", () => {
         fc.constantFrom("a", "b"),
         defaults,
         (choice, matterId, known) => {
-          const billable = entryBillable(choice, matterId, (id) => known[id]);
+          const billable = entryBillable(
+            choice,
+            matterId,
+            (id) => known[id] ?? "reading",
+          );
           if (choice.by === "member") {
             expect(billable).toBe(choice.billable);
           } else if (choice.by === "draft" && choice.matterId === matterId) {
             expect(billable).toBe(choice.billable);
           } else {
             // Unread, the default is not guessed.
-            expect(billable).toBe(known[matterId] ?? null);
+            expect(billable).toBe(known[matterId] ?? "reading");
           }
         },
       ),

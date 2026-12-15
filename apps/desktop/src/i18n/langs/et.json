@@ -222,6 +222,7 @@
     "matchReasonReference": "Nimetab toimiku numbrit {reference}",
     "matchReasonRule": "Teie reegel: {rule}",
     "matchReasonSession": "Avatud sellest toimikust rakenduses stella",
+    "matterBillingFailed": "Toimiku arveldamist ei õnnestunud kontrollida. Valige toimik uuesti, et veel kord proovida.",
     "matterLearningFailed": "Teie toimikureegleid ei õnnestunud laadida.",
     "matterLearningSaveFailed": "Teie toimikureegleid ei õnnestunud salvestada.",
     "matterNamesFailed": "Toimikute nimesid ei õnnestunud laadida.",

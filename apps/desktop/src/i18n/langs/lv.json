@@ -222,6 +222,7 @@
     "matchReasonReference": "Norāda lietas numuru {reference}",
     "matchReasonRule": "Jūsu noteikums: {rule}",
     "matchReasonSession": "Atvērts no šīs lietas lietotnē stella",
+    "matterBillingFailed": "Neizdevās pārbaudīt šīs lietas norēķinu kārtību. Izvēlieties lietu vēlreiz, lai mēģinātu vēlreiz.",
     "matterLearningFailed": "Neizdevās ielādēt jūsu lietu noteikumus.",
     "matterLearningSaveFailed": "Neizdevās saglabāt jūsu lietu noteikumus.",
     "matterNamesFailed": "Neizdevās ielādēt lietu nosaukumus.",

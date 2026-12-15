@@ -222,6 +222,7 @@
     "matchReasonReference": "Cita il numero di pratica {reference}",
     "matchReasonRule": "La tua regola: {rule}",
     "matchReasonSession": "Aperto da questa pratica in stella",
+    "matterBillingFailed": "Non è stato possibile verificare la fatturazione di questa pratica. Scegli di nuovo la pratica per riprovare.",
     "matterLearningFailed": "Non è stato possibile caricare le tue regole per le pratiche.",
     "matterLearningSaveFailed": "Non è stato possibile salvare le tue regole per le pratiche.",
     "matterNamesFailed": "Non è stato possibile caricare i nomi delle pratiche.",

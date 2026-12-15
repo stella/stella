@@ -222,6 +222,7 @@
     "matchReasonReference": "Menciona la referencia del asunto {reference}",
     "matchReasonRule": "Su regla: {rule}",
     "matchReasonSession": "Abierto desde este asunto en stella",
+    "matterBillingFailed": "No se pudo comprobar cómo se factura este asunto. Vuelva a elegir el asunto para intentarlo de nuevo.",
     "matterLearningFailed": "No se pudieron cargar sus reglas de asuntos.",
     "matterLearningSaveFailed": "No se pudieron guardar sus reglas de asuntos.",
     "matterNamesFailed": "No se pudieron cargar los nombres de los asuntos.",

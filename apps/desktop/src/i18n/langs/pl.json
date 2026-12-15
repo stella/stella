@@ -222,6 +222,7 @@
     "matchReasonReference": "Zawiera sygnaturę sprawy {reference}",
     "matchReasonRule": "Twoja reguła: {rule}",
     "matchReasonSession": "Otwarte z tej sprawy w aplikacji stella",
+    "matterBillingFailed": "Nie udało się sprawdzić rozliczania tej sprawy. Wybierz sprawę ponownie, aby spróbować jeszcze raz.",
     "matterLearningFailed": "Nie udało się wczytać Twoich reguł spraw.",
     "matterLearningSaveFailed": "Nie udało się zapisać Twoich reguł spraw.",
     "matterNamesFailed": "Nie udało się wczytać nazw spraw.",

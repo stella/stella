@@ -54,6 +54,7 @@ import type { ActivityDaySession } from "./ActivityDayCalendar";
 import { ActivitySentFacts, useStoredFact } from "./ActivityDisclosure";
 import { ActivityRecordingControl } from "./ActivityRecordingControl";
 import {
+  billingBlockedReason,
   DraftAssistStrip,
   RecordedElsewhereNote,
   refusesMatter,
@@ -382,8 +383,9 @@ const EntryEditor = ({
     if (edit.matter === null) {
       return t("chooseMatterForEntry");
     }
-    if (edit.billable === null) {
-      return t("readingMatterBilling");
+    const billing = billingBlockedReason(edit.billable, t);
+    if (billing !== undefined) {
+      return billing;
     }
     if (refusesMatter(assist)) {
       return t("aiDraftRefused");
@@ -487,7 +489,8 @@ const EntryEditor = ({
             aria-label={t("entryBillable")}
             checked={edit.billable === true}
             disabled={
-              editingDisabledReason !== undefined || edit.billable === null
+              editingDisabledReason !== undefined ||
+              typeof edit.billable !== "boolean"
             }
             onCheckedChange={(checked) =>
               narratives.update(suggestion, { billable: checked })

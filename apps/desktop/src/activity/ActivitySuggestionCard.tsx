@@ -51,6 +51,7 @@ import {
 import type {
   ActivitySuggestion,
   BillableChoice,
+  BillableState,
   EvidenceRow,
   RangeBreakdown,
   RangeEdge,
@@ -90,9 +91,8 @@ type RevertibleFields = Pick<
   StoredSuggestionEdit,
   "narrative" | "classification"
 > & {
-  /** Whether the entry bills on its matter; `null` while that matter's
-   * default is still being read. */
-  billable: boolean | null;
+  /** Whether the entry bills on its matter (`entryBillable`). */
+  billable: BillableState;
 };
 
 /** The editable fields of one suggestion as a card shows them, billing
@@ -104,6 +104,28 @@ export type SuggestionEdit = Omit<StoredSuggestionEdit, "billable" | "undo"> &
 export type SuggestionEditChange = Partial<
   Pick<StoredSuggestionEdit, "matter" | "narrative" | "classification">
 > & { billable?: boolean };
+
+/** Why an entry cannot be created yet for its billing, or `undefined` once
+ * its billing is known. */
+export const billingBlockedReason = (
+  billable: BillableState,
+  t: ReturnType<typeof useTranslations<"activity">>,
+) => {
+  switch (billable) {
+    case true:
+    case false:
+      return undefined;
+    case "reading":
+      return t("readingMatterBilling");
+    case "unavailable":
+      return t("aiDraftRefused");
+    case "failed":
+      return t("matterBillingFailed");
+    default:
+      billable satisfies never;
+      return panic("Unknown billing state");
+  }
+};
 
 /** What the stella AI strip under the narrative shows. `hidden` when the
  * drafting settings cannot be read; a firm that switched drafting off is the
@@ -317,8 +339,9 @@ export const ActivitySuggestionCard = ({
     if (edit.matter === null) {
       return t("chooseMatterForEntry");
     }
-    if (edit.billable === null) {
-      return t("readingMatterBilling");
+    const billing = billingBlockedReason(edit.billable, t);
+    if (billing !== undefined) {
+      return billing;
     }
     if (refusesMatter(assist)) {
       return t("aiDraftRefused");
@@ -495,12 +518,18 @@ export const ActivitySuggestionCard = ({
           <GuidelineFlags
             flags={flags}
             onSplit={
-              editable && structure?.type === "split" ? onAcceptStructure : null
+              editable &&
+              typeof edit.billable === "boolean" &&
+              structure?.type === "split"
+                ? onAcceptStructure
+                : null
             }
           />
           {structure === null ? null : (
             <StructureProposal
-              editingDisabledReason={editingDisabledReason}
+              editingDisabledReason={
+                editingDisabledReason ?? billingBlockedReason(edit.billable, t)
+              }
               onAccept={onAcceptStructure}
               structure={structure}
             />
@@ -521,7 +550,7 @@ export const ActivitySuggestionCard = ({
           <Label className="gap-2 text-xs">
             <Switch
               checked={edit.billable === true}
-              disabled={!editable || edit.billable === null}
+              disabled={!editable || typeof edit.billable !== "boolean"}
               onCheckedChange={(billable) => onEdit({ billable })}
             />
             {t("entryBillable")}

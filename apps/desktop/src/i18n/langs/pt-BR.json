@@ -222,6 +222,7 @@
     "matchReasonReference": "Cita o número do caso {reference}",
     "matchReasonRule": "Sua regra: {rule}",
     "matchReasonSession": "Aberto a partir deste caso no stella",
+    "matterBillingFailed": "Não foi possível verificar como este caso é faturado. Escolha o caso novamente para tentar outra vez.",
     "matterLearningFailed": "Não foi possível carregar suas regras de casos.",
     "matterLearningSaveFailed": "Não foi possível salvar suas regras de casos.",
     "matterNamesFailed": "Não foi possível carregar os nomes dos casos.",

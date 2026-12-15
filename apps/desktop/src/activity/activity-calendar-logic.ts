@@ -1067,17 +1067,23 @@ export type BillableChoice =
   | { billable: boolean; by: "draft"; matterId: string };
 
 /**
+ * Whether an entry bills: `true` or `false` once known; `reading` while its
+ * matter's default is still being read for the day; `unavailable` when the
+ * member cannot record time on the matter; `failed` when the read failed.
+ */
+export type BillableState = boolean | "reading" | "unavailable" | "failed";
+
+/**
  * Whether the entry bills on `matterId`: the member's choice, a draft's for
- * that matter, else the matter's default on the reviewed day, as the
- * firm's rule gives it. `null` while that default is still being read. With
- * no matter yet, the entry shows as billable; it cannot be created before
- * one is chosen.
+ * that matter, else the matter's default on the reviewed day, as the firm's
+ * rule gives it. With no matter yet, the entry shows as billable; it cannot
+ * be created before one is chosen.
  */
 export const entryBillable = (
   choice: BillableChoice,
   matterId: string | null,
-  defaultOf: (matterId: string) => boolean | undefined,
-): boolean | null => {
+  defaultOf: (matterId: string) => BillableState,
+): BillableState => {
   switch (choice.by) {
     case "member":
       return choice.billable;
@@ -1092,7 +1098,7 @@ export const entryBillable = (
       choice satisfies never;
       return panic("Unknown billable choice");
   }
-  return matterId === null ? true : (defaultOf(matterId) ?? null);
+  return matterId === null ? true : defaultOf(matterId);
 };
 
 /** A draft's billable proposal for `matterId` over `choice`: a member's own
@@ -1105,3 +1111,10 @@ export const draftedBillable = (
   choice.by === "member" || proposed === null
     ? choice
     : { billable: proposed, by: "draft", matterId };
+
+/** The billing Undo leaves when it takes back a draft: the member's own
+ * choice, made after the draft, stays; otherwise the choice before it. */
+export const undoneBillable = (
+  current: BillableChoice,
+  before: BillableChoice,
+): BillableChoice => (current.by === "member" ? current : before);

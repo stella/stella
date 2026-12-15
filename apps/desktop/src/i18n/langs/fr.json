@@ -222,6 +222,7 @@
     "matchReasonReference": "Mentionne la référence du dossier {reference}",
     "matchReasonRule": "Votre règle : {rule}",
     "matchReasonSession": "Ouvert depuis ce dossier dans stella",
+    "matterBillingFailed": "La facturation de ce dossier n'a pas pu être vérifiée. Choisissez à nouveau le dossier pour réessayer.",
     "matterLearningFailed": "Impossible de charger vos règles de dossiers.",
     "matterLearningSaveFailed": "Impossible d’enregistrer vos règles de dossiers.",
     "matterNamesFailed": "Impossible de charger les noms des dossiers.",

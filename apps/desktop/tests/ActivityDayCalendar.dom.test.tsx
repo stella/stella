@@ -330,6 +330,15 @@ const SUBMITTED_BATCH = v.object({
   }),
 });
 
+/** A matter search offered that the member can no longer record on. */
+const UNREACHABLE = {
+  ...MATTER,
+  id: "44444444-4444-4444-8444-444444444444",
+  name: "Closed estate",
+  reference: "CE-3",
+  billableByDefault: true,
+} satisfies DesktopTimeEntryMatterCandidate;
+
 /** Ten minutes on the shortlisted matter, then ten no matter claimed. */
 const BILLING_SNAPSHOT = {
   ...SNAPSHOT,
@@ -350,20 +359,26 @@ const BILLING_SNAPSHOT = {
   ],
 } satisfies ActivityDaySnapshot;
 
+/** Answers a resolve read of `SEARCHED`: accessible, as the day's read
+ * gives it. */
+const resolveSearched = (ids: unknown) =>
+  Array.isArray(ids) && ids.includes(SEARCHED.id)
+    ? [{ type: "accessible", matter: SEARCHED }]
+    : [];
+
 /** The day's session over a native boundary that answers the shortlist,
- * resolves `SEARCHED` and records each entry the session submits. */
-const billingSession = async () => {
+ * resolves matters by `resolve` and records each entry the session
+ * submits. */
+const billingSession = async (
+  resolve: (ids: unknown) => unknown = resolveSearched,
+) => {
   const submitted: { billable: boolean; matterId: string }[] = [];
   mockIPC((command, args) => {
     switch (command) {
       case "time_entry_candidates":
         return { ...CANDIDATES, matters: [MATTER, UNBILLED] };
-      case "time_entry_resolve_matters": {
-        const ids: unknown = Reflect.get(args ?? {}, "ids");
-        return Array.isArray(ids) && ids.includes(SEARCHED.id)
-          ? [{ type: "accessible", matter: SEARCHED }]
-          : [];
-      }
+      case "time_entry_resolve_matters":
+        return resolve(Reflect.get(args ?? {}, "ids"));
       case "activity_get_matter_learning":
         return { type: "unavailable" };
       case "time_entry_day_entries":
@@ -473,4 +488,74 @@ test("the member's own billing choice stays when the matter changes", async () =
   expect(await accept(work)).toStrictEqual([
     { billable: false, matterId: MATTER.id },
   ]);
+});
+
+test("a matter found by search is read for billing without holding the day's matching", async () => {
+  const held = Promise.withResolvers<unknown>();
+  const { hook, item, accept } = await billingSession(async (ids) =>
+    Array.isArray(ids) && ids.includes(SEARCHED.id) ? await held.promise : [],
+  );
+  const work = item(null);
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, SEARCHED);
+  });
+  await testing.act(nextMacrotask);
+  // The review stays as it is, and the entry waits for its billing.
+  expect(hook.result.current.matching).toBe(false);
+  expect(hook.result.current.narratives.editFor(work).billable).toBe("reading");
+  expect(hook.result.current.review.day.openMatters.has(SEARCHED.id)).toBe(
+    false,
+  );
+  expect(await accept(work)).toStrictEqual([]);
+  await testing.act(async () => {
+    held.resolve([{ type: "accessible", matter: SEARCHED }]);
+    await nextMacrotask();
+  });
+  expect(hook.result.current.narratives.editFor(work).billable).toBe(false);
+  // Choosing it never makes it a match for the rest of the day.
+  expect(hook.result.current.review.day.openMatters.has(SEARCHED.id)).toBe(
+    false,
+  );
+});
+
+test("a matter the member cannot record on, or whose read failed, says so instead of waiting", async () => {
+  let fails = true;
+  const { hook, item } = await billingSession((ids) => {
+    if (!Array.isArray(ids)) {
+      return [];
+    }
+    if (ids.includes(SEARCHED.id) && fails) {
+      fails = false;
+      throw new Error("resolve failed");
+    }
+    return ids.includes(SEARCHED.id)
+      ? [{ type: "accessible", matter: SEARCHED }]
+      : [{ type: "inaccessible", id: UNREACHABLE.id }];
+  });
+  const work = item(null);
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, SEARCHED);
+  });
+  await testing.waitFor(() => {
+    expect(hook.result.current.narratives.editFor(work).billable).toBe(
+      "failed",
+    );
+  });
+  // The day's review stands.
+  expect(hook.result.current.review.reviewItems).toHaveLength(2);
+  // Choosing the matter again asks again.
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, SEARCHED);
+  });
+  await testing.waitFor(() => {
+    expect(hook.result.current.narratives.editFor(work).billable).toBe(false);
+  });
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, UNREACHABLE);
+  });
+  await testing.waitFor(() => {
+    expect(hook.result.current.narratives.editFor(work).billable).toBe(
+      "unavailable",
+    );
+  });
 });

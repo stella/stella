@@ -222,6 +222,7 @@
     "matchReasonReference": "يذكر رقم الملف القانوني {reference}",
     "matchReasonRule": "قاعدتك: {rule}",
     "matchReasonSession": "فُتح من هذا الملف القانوني في stella",
+    "matterBillingFailed": "تعذّر التحقق من طريقة فوترة هذا الملف القانوني. اختر الملف مرة أخرى لإعادة المحاولة.",
     "matterLearningFailed": "تعذّر تحميل قواعد الملفات القانونية الخاصة بك.",
     "matterLearningSaveFailed": "تعذّر حفظ قواعد الملفات القانونية الخاصة بك.",
     "matterNamesFailed": "تعذّر تحميل أسماء الملفات القانونية.",

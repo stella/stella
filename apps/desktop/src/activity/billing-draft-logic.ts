@@ -20,6 +20,7 @@ import type {
 } from "@stll/api-contract/desktop-time-entries";
 import { Temporal } from "@stll/time";
 
+import type { BillableState } from "./activity-calendar-logic";
 import { documentName } from "./activity-logic";
 import type { BillingDraftSettings } from "./billing-draft-settings";
 import type { DraftConsentStatus } from "./billing-draft-transport";
@@ -171,8 +172,7 @@ export const DRAFT_FAILURE_KINDS = Object.keys(DRAFT_FAILURE_RECOVERY).filter(
 type RevertibleFields = {
   narrative: string;
   classification: DesktopTimeEntryClassification | null;
-  /** `null` while the matter's billing default is still being read. */
-  billable: boolean | null;
+  billable: BillableState;
 };
 
 type RevertibleEdit = RevertibleFields & { undo: RevertibleFields | null };

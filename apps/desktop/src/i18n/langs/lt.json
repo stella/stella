@@ -222,6 +222,7 @@
     "matchReasonReference": "Nurodo bylos numerį {reference}",
     "matchReasonRule": "Jūsų taisyklė: {rule}",
     "matchReasonSession": "Atidaryta iš šios bylos programoje stella",
+    "matterBillingFailed": "Nepavyko patikrinti, kaip ši byla apmokestinama. Pasirinkite bylą dar kartą ir bandykite iš naujo.",
     "matterLearningFailed": "Nepavyko įkelti jūsų bylų taisyklių.",
     "matterLearningSaveFailed": "Nepavyko išsaugoti jūsų bylų taisyklių.",
     "matterNamesFailed": "Nepavyko įkelti bylų pavadinimų.",

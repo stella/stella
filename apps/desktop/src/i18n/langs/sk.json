@@ -222,6 +222,7 @@
     "matchReasonReference": "Uvádza spisovú značku {reference}",
     "matchReasonRule": "Vaše pravidlo: {rule}",
     "matchReasonSession": "Otvorené z tohto spisu v aplikácii stella",
+    "matterBillingFailed": "Nepodarilo sa overiť, ako sa tento spis účtuje. Vyberte spis znova a skúste to ešte raz.",
     "matterLearningFailed": "Vaše pravidlá pre spisy sa nepodarilo načítať.",
     "matterLearningSaveFailed": "Vaše pravidlá pre spisy sa nepodarilo uložiť.",
     "matterNamesFailed": "Názvy spisov sa nepodarilo načítať.",

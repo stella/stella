@@ -222,6 +222,7 @@
     "matchReasonReference": "Names the matter number {reference}",
     "matchReasonRule": "Your rule: {rule}",
     "matchReasonSession": "Opened from this matter in stella",
+    "matterBillingFailed": "This matter's billing could not be checked. Choose the matter again to try once more.",
     "matterLearningFailed": "Your matter rules could not be loaded.",
     "matterLearningSaveFailed": "Your matter rules could not be saved.",
     "matterNamesFailed": "Matter names could not be loaded.",
