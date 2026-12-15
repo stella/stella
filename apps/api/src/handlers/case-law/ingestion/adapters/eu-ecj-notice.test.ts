@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 /**
  * What the row keeps from the Cellar branch notice, and the two query shapes
  * that reach it.
@@ -87,6 +87,10 @@ import {
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { isRecord } from "@/api/lib/type-guards";
+import {
+  CASE_LAW_FINGERPRINT_VARIANTS,
+  euEcjFixture,
+} from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -1364,6 +1368,24 @@ describe("notice date", () => {
         { type: "unread", reason: "absent" },
       );
     }
+  });
+
+  test("the parser fingerprint covers a dated, an undated and each kind of unread notice", async () => {
+    const variants =
+      CASE_LAW_FINGERPRINT_VARIANTS[ADAPTER_KEYS.EU_ECJ] ??
+      panic("No fingerprint variants");
+    const stored: unknown[] = [];
+    for (const fixture of [euEcjFixture, ...variants]) {
+      const { metadata } = await fixture().buildDecision();
+      stored.push(metadata[NOTICE_MODIFIED_AT_METADATA_KEY]);
+    }
+    expect(stored).toEqual([
+      { type: "dated", at: "2026-06-11T11:44:43.869Z" },
+      { type: "undated" },
+      // The crawl takes no damaged notice; it asks for it again.
+      { type: "unread", reason: "pending" },
+      { type: "unread", reason: "foreign" },
+    ]);
   });
 
   test("a row keeps the date of its own whole notice, and records any other notice as unread", async () => {

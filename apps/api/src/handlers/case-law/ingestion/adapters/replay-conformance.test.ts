@@ -176,7 +176,7 @@ describe("every case-law adapter is replay safe", () => {
 
       expect(parserSnapshot).toEqual({
         version: PARSER_VERSIONS[adapter.key],
-        fingerprint: fingerprint(first),
+        fingerprint: await fingerprint(adapter.key, first),
       });
 
       for (const [field, value] of Object.entries(first.textFields)) {
