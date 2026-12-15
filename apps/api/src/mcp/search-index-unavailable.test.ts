@@ -675,7 +675,11 @@ describe("a search the tool's latency budget ends is a timeout", () => {
           paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
           nextCursor: expect.any(String),
         });
-        expect(outcomes).toEqual(["ok"]);
+        // The laws-only page has no hits yet: an answer to ask again. The
+        // default page also carries the matter hits it read.
+        expect(outcomes).toEqual(
+          tool.mode === "law" ? ["still_running"] : ["ok"],
+        );
         return;
       }
       if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
