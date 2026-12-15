@@ -57,7 +57,7 @@ const attachOriginal = (raw: Uint8Array) =>
       'Content-Disposition: attachment; filename="original.eml"',
       "Content-Transfer-Encoding: base64",
       "",
-      Buffer.from(raw).toBase64(),
+      raw.toBase64(),
       "--outer--",
       "",
     ].join("\r\n"),

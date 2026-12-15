@@ -1603,9 +1603,7 @@ describe("collaboration server", () => {
         generation: 0,
         loadOutcome: "loaded",
         seedDocxBase64: TEST_SEED_DOCX_BASE64,
-        snapshotBase64: Buffer.from(
-          encodeStateAsUpdate(replacement),
-        ).toBase64(),
+        snapshotBase64: encodeStateAsUpdate(replacement).toBase64(),
         snapshotRevision: 1,
       });
       fakeApi.releaseFirstStore();

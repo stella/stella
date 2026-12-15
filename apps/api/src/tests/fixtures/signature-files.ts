@@ -127,9 +127,7 @@ export const detachedCms = async (
 };
 
 export const pemArmored = (der: Uint8Array, label = "PKCS7") => {
-  const body = Buffer.from(der)
-    .toString("base64")
-    .replace(/(.{64})/gu, "$1\n");
+  const body = der.toBase64().replace(/(.{64})/gu, "$1\n");
   return new TextEncoder().encode(
     `-----BEGIN ${label}-----\n${body}\n-----END ${label}-----\n`,
   );
@@ -201,7 +199,7 @@ export const envelopingXades = async (
       id: "signature-1",
       signer,
       references: await digestReference("#document", content),
-      objects: `<ds:Object Id="document" MimeType="${mimeType}" Encoding="http://www.w3.org/2000/09/xmldsig#base64">${Buffer.from(content).toString("base64").replace(/(.{76})/gu, "$1\n")}</ds:Object>`,
+      objects: `<ds:Object Id="document" MimeType="${mimeType}" Encoding="http://www.w3.org/2000/09/xmldsig#base64">${content.toBase64().replace(/(.{76})/gu, "$1\n")}</ds:Object>`,
     }),
   );
 
