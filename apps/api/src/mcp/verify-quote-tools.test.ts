@@ -7,6 +7,7 @@ import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-t
 import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
+import type { CANNOT_VERIFY_TEXT_STATES } from "@/api/handlers/case-law/decisions/quotes/verification";
 import { status } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
@@ -178,6 +179,24 @@ test("only an exact tool outcome verifies a quote; fuzzy exposes alterations", a
   ).toBe(1);
 });
 
+const LICENCE_HINT =
+  "The source's terms keep this text from quote checks. Open the publisher document through read_case_law_decision.";
+const RETRY_HINT =
+  "The text could not be read or checked right now. Retry verify_quote with the same decision_id.";
+
+// What a caller is told to do next for each text state. A decision that left
+// the corpus has its own hint, pinned with the held reasons below.
+const CANNOT_VERIFY_HINTS = {
+  pending:
+    "The text is not stored yet. Retry verify_quote later, or open the publisher document through read_case_law_decision.",
+  unavailable:
+    "This corpus holds no text for this decision. Open the publisher document through read_case_law_decision.",
+  withheld: LICENCE_HINT,
+  failed: RETRY_HINT,
+  empty:
+    "Use read_case_law_decision to inspect metadata and the publisher URL; no stored text can verify this quote.",
+} as const satisfies Record<(typeof CANNOT_VERIFY_TEXT_STATES)[number], string>;
+
 test("unreadable text never becomes a negative quote verdict", async () => {
   const base = readOf();
   for (const [read, textState] of [
@@ -216,15 +235,15 @@ test("unreadable text never becomes a negative quote verdict", async () => {
   ] as const) {
     expect(await call(read)).toMatchObject({
       status: "success",
-      data: { status: "cannot_verify", verified: false, textState },
+      data: {
+        status: "cannot_verify",
+        verified: false,
+        textState,
+        hint: CANNOT_VERIFY_HINTS[textState],
+      },
     });
   }
 });
-
-const LICENCE_HINT =
-  "The source's terms keep this text from quote checks. Open the publisher document through read_case_law_decision.";
-const RETRY_HINT =
-  "The text could not be read or checked right now. Retry verify_quote with the same decision_id.";
 
 // Total over the reasons: a new one fails to compile until it has an answer.
 // A decision that left the corpus is not pointed back to a read that would
