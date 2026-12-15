@@ -359,7 +359,7 @@ for (const file of [
   }
 }
 launch(
-  "lib/subprocess.ts:403",
+  "lib/subprocess.ts:415",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );

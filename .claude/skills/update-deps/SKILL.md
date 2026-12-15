@@ -64,7 +64,8 @@ included and whether alone or in a sweep, follows these rules:
    the real-anonymizer suites against the new version:
 
    ```bash
-   bun run test src/mcp/name-matching-corpus.test.ts \
+   bun run generate:runtime
+   bun scripts/run-tests.ts src/mcp/name-matching-corpus.test.ts \
      src/mcp/anonymization.test.ts \
      src/handlers/chat/stored-parts-send-mode.integration.test.ts \
      src/handlers/chat/provider-request-schemas- \

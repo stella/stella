@@ -434,12 +434,19 @@ RUN cd apps/api && bun src/scripts/fetch-ocr-models.ts /ocr-models
 FROM scratch AS ocr-models
 COPY --from=ocr-models-fetch /ocr-models/ /
 
+FROM base AS document-worker-build
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev libseccomp-dev
+COPY apps/api/docker/document-worker.c /tmp/document-worker.c
+RUN gcc -O2 -Wall -Werror -o /document-worker /tmp/document-worker.c -Wl,-Bstatic -lseccomp -Wl,-Bdynamic
+
 # Run the API as non-root. Built from the bare base image: every entrypoint is
 # a `bun build --target bun` bundle (the scripts share /app/chunk-*.js) run by
 # the image's Bun, so the runtime image ships one runtime plus those outputs
 # and the asset trees they read at runtime; the workspace install (node_modules, manifest tree)
 # stays in the build stages.
 FROM base AS runner
+COPY --from=document-worker-build --chown=10002:10002 /document-worker /usr/local/bin/document-worker
+RUN chmod 6555 /usr/local/bin/document-worker
 # Stamp the running container with the release version so the API can
 # return it from /health and tag PostHog events with build metadata.
 # Defaults to "dev" for local `docker build` outside the release flow.
@@ -505,6 +512,8 @@ FROM builder AS runtime-asset-fixtures
 RUN cd apps/api && bun src/tests/fixtures/write-image-smoke-zfo.ts /tmp/image-smoke.zfo
 
 FROM runner AS runtime-asset-smoke
+RUN /usr/local/bin/document-worker --no-env-file -e 'if (process.geteuid() !== 10002 || process.getegid() !== 10002) process.exit(1)'
+RUN setpriv --no-new-privs /usr/local/bin/document-worker --no-env-file -e 'if (process.geteuid() !== 1001 || process.getegid() !== 1001) process.exit(1)'
 COPY --from=runtime-asset-fixtures /tmp/image-smoke.zfo /tmp/image-smoke.zfo
 COPY --from=builder /app/apps/api/src/lib/search/__fixtures__/schedule.xlsx /tmp/image-smoke.xlsx
 RUN bun --no-env-file /app/image-smoke.js && touch /tmp/image-smoke-ok

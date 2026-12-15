@@ -96,10 +96,7 @@ export const SUITE_EVALS = {
   },
   "agent-orientation": {
     file: "agent-orientation.ts",
-    before: [
-      ["bun", "--cwd=../../packages/cli", "run", "codegen:runtime"],
-      ["bun", "run", "generate:capability-runtime"],
-    ],
+    before: [["bun", "run", "generate:runtime"]],
     type: SUITE_EVAL_TYPE.tested,
   },
 } as const satisfies Record<string, SuiteEval>;
