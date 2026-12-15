@@ -3697,12 +3697,18 @@ test("Undo takes back a draft but keeps the billing choice made after it", async
   const billable = card.getByRole("switch", {
     name: enMessages.activity.entryBillable,
   });
+  // The member writes their own words and asks for a draft over them.
+  await narrative.fill("My own words");
+  await card
+    .getByRole("button", { name: enMessages.activity.aiDraftAgain })
+    .click();
+  await expect(narrative).toHaveValue(GENERATED_NARRATIVE);
   // After the draft, the member unticks Billable, then undoes the draft.
   await expect(billable).toBeChecked();
   await billable.click();
   await expect(billable).not.toBeChecked();
   await card.getByRole("button", { name: enMessages.activity.aiUndo }).click();
-  await expect(narrative).not.toHaveValue(GENERATED_NARRATIVE);
+  await expect(narrative).toHaveValue("My own words");
   await expect(billable).not.toBeChecked();
 });
 

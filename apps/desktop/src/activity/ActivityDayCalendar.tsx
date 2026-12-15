@@ -617,17 +617,14 @@ export function useActivityDaySession({
     suggestion: ActivitySuggestion,
     matter: DesktopMatter,
   ) => {
-    switch (review.billingDefault(matter.id)) {
-      case "failed":
-        review.retryRead(matter.id);
-        break;
-      case "reading":
-        setChosenMatterIds((current) =>
-          current.includes(matter.id) ? current : [...current, matter.id],
-        );
-        break;
-      default:
-        break;
+    const billing = review.billingDefault(matter.id);
+    if (billing === "reading" || billing === "failed") {
+      setChosenMatterIds((current) =>
+        current.includes(matter.id) ? current : [...current, matter.id],
+      );
+    }
+    if (billing === "failed") {
+      review.retryRead(matter.id);
     }
     narratives.update(suggestion, { matter, classification: null });
   };
@@ -1815,6 +1812,7 @@ const shownEdit = (
   billingDefault: (matterId: string) => BillableState,
 ): SuggestionEdit => {
   const matterId = edit.matter?.id ?? null;
+  // Undo shows what taking the change back leaves (`undoneEdit`).
   return {
     ...edit,
     billable: entryBillable(edit.billable, matterId, billingDefault),
@@ -1824,7 +1822,7 @@ const shownEdit = (
         : {
             ...edit.undo,
             billable: entryBillable(
-              edit.undo.billable,
+              undoneBillable(edit.billable, edit.undo.billable),
               matterId,
               billingDefault,
             ),
@@ -2452,7 +2450,8 @@ function useDayMatters({
         return known;
       }
       if (candidates.type !== "ready") {
-        return "reading";
+        // A failed read is asked again when the matter is chosen again.
+        return candidates.type === "failed" ? "failed" : "reading";
       }
       if (candidates.unread.includes(matterId)) {
         return "failed";
@@ -2733,8 +2732,13 @@ function useMatterCandidates(
       live = false;
     };
   }, [date, dayUnresolved, generation, unresolved]);
-  /** Asks again for a chosen matter whose read failed. */
-  const retryRead = (id: string) =>
+  /** Asks again for a chosen matter whose read failed: the matter alone,
+   * or the whole day when its own read failed. */
+  const retryRead = (id: string) => {
+    if (candidates.type === "failed") {
+      refreshCandidates();
+      return;
+    }
     setCandidates((current) =>
       current.type === "ready"
         ? {
@@ -2744,6 +2748,7 @@ function useMatterCandidates(
           }
         : current,
     );
+  };
   // A chosen matter's default is read without holding the day's matching.
   return {
     candidates,

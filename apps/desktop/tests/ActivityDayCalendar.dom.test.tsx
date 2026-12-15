@@ -371,11 +371,18 @@ const resolveSearched = (ids: unknown) =>
  * submits. */
 const billingSession = async (
   resolve: (ids: unknown) => unknown = resolveSearched,
+  /** How many shortlist reads fail before one succeeds. */
+  shortlistFailures = 0,
 ) => {
+  let failures = shortlistFailures;
   const submitted: { billable: boolean; matterId: string }[] = [];
   mockIPC((command, args) => {
     switch (command) {
       case "time_entry_candidates":
+        if (failures > 0) {
+          failures -= 1;
+          throw new Error("candidates failed");
+        }
         return { ...CANDIDATES, matters: [MATTER, UNBILLED] };
       case "time_entry_resolve_matters":
         return resolve(Reflect.get(args ?? {}, "ids"));
@@ -557,5 +564,20 @@ test("a matter the member cannot record on, or whose read failed, says so instea
     expect(hook.result.current.narratives.editFor(work).billable).toBe(
       "unavailable",
     );
+  });
+});
+
+test("when the day's matters could not be read, choosing a matter again reads them again", async () => {
+  const { hook, item } = await billingSession(resolveSearched, 1);
+  const work = item(null);
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, SEARCHED);
+  });
+  expect(hook.result.current.narratives.editFor(work).billable).toBe("failed");
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, SEARCHED);
+  });
+  await testing.waitFor(() => {
+    expect(hook.result.current.narratives.editFor(work).billable).toBe(false);
   });
 });
