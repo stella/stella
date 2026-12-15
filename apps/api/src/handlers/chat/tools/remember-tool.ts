@@ -10,6 +10,7 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { resolveFeatureAccess } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatDurableRefText } from "@/api/lib/chat/ref-registry";
+import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -49,6 +50,14 @@ const rememberToolInputSchema = v.strictObject({
       v.picklist(["user", "workspace"]),
       v.description(
         "`user` for cross-matter preferences/instructions; `workspace` scopes the memory to the chat's matter (only available in a matter chat).",
+      ),
+    ),
+  ),
+  replaces: v.optional(
+    v.pipe(
+      resourceIdSchema("aiMemory"),
+      v.description(
+        "Optional memoryId of an existing active or stale memory in the same scope that this memory replaces. When valid, the superseded memory is archived and linked to this replacement.",
       ),
     ),
   ),
@@ -138,7 +147,7 @@ export const createRememberTool = ({
       'Persist a durable memory about the user or this matter so future chats can apply it. Use sparingly for genuinely reusable facts (a stated drafting preference, a recurring instruction, a settled decision about this matter), not for one-off task details. Defaults to a `user` memory; pass `scope: "workspace"` (the stored value for the matter scope) only when the chat is connected to a matter and the memory is matter-specific.',
     inputSchema: toTanStackToolSchema(rememberToolInputSchema),
     outputSchema: toTanStackToolSchema(rememberToolOutputSchema),
-  }).server(async ({ content, kind, scope }) => {
+  }).server(async ({ content, kind, replaces, scope }) => {
     // A plain async function rather than `Result.gen`: the generator would
     // re-raise a rejected await as a `Panic` instead of its own error.
     const saved = await (async (): Promise<
@@ -233,6 +242,7 @@ export const createRememberTool = ({
           await persistMemory({
             tx,
             recordAuditEvent,
+            ...(replaces !== undefined ? { replacesMemoryId: replaces } : {}),
             scope: authorizedScope.value,
             memory: {
               content: sanitizedContentResult.value,
