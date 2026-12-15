@@ -31,6 +31,35 @@ describe("MCP SDK logger", () => {
     expect(lines).toEqual(["stella: [mcp-sdk] value [object Object] 1\n"]);
   });
 
+  test("still writes a value whose every reading throws", () => {
+    const lines: string[] = [];
+    const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
+    // Thrown values with no string form of their own, so nothing that
+    // describes a failure can name them either.
+    const hostile = {
+      toJSON: () => {
+        throw Object.create(null);
+      },
+      toString: () => {
+        throw Object.create(null);
+      },
+      get [Symbol.toStringTag]() {
+        throw Object.create(null);
+      },
+    };
+    const printable = {
+      toJSON: () => undefined,
+      toString: () => "printable",
+      get [Symbol.toStringTag]() {
+        throw new Error("never read");
+      },
+    };
+
+    logger.warn?.("[mcp-sdk] values", hostile, printable);
+
+    expect(lines).toEqual(["stella: [mcp-sdk] values [object] printable\n"]);
+  });
+
   test("still writes a value that does not serialize", () => {
     const lines: string[] = [];
     const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });

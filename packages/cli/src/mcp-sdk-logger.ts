@@ -10,23 +10,21 @@ import { Result } from "better-result";
 /** The minimal process surface the logger writes to. */
 export type McpSdkLogSink = { write: (text: string) => void };
 
-const describe = (value: unknown): string => {
-  if (typeof value === "string") {
-    return value;
-  }
-  if (value instanceof Error) {
-    return value.message;
-  }
-  // A value with no JSON form (a cycle, a BigInt) or no string form (a null
-  // prototype, a throwing toString) is still named rather than dropped.
-  const json = Result.try(() => JSON.stringify(value));
-  if (Result.isOk(json) && json.value !== undefined) {
-    return json.value;
-  }
-  return Result.try(() => String(value)).unwrapOr(
-    Object.prototype.toString.call(value),
-  );
-};
+/** A reading that may throw (a getter, toJSON, toString), as text or none. */
+const attempt = (read: () => string | undefined): string | undefined =>
+  Result.try({ try: read, catch: () => undefined }).unwrapOr(undefined);
+
+// A value with no JSON form (a cycle, a BigInt), no string form (a null
+// prototype, a throwing toString) or hostile getters is still named rather
+// than dropped: every reading falls through to the next, then to its type.
+const describe = (value: unknown): string =>
+  typeof value === "string"
+    ? value
+    : (attempt(() => (value instanceof Error ? value.message : undefined)) ??
+      attempt(() => JSON.stringify(value)) ??
+      attempt(() => String(value)) ??
+      attempt(() => Object.prototype.toString.call(value)) ??
+      `[${typeof value}]`);
 
 export const createMcpSdkLogger = (sink: McpSdkLogSink): SdkLogger => ({
   warn: (...args: unknown[]) => {
