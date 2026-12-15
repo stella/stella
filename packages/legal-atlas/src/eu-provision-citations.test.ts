@@ -40,6 +40,38 @@ const fixtures = [
   "Article 6 paragraphe 1 lettre a) du règlement (UE) 2016/679",
 ] as const;
 
+/**
+ * Text before an article that names no unit of it: any text closed by a clause
+ * boundary (a unit word such as `odst.` cannot reach past it), or running words
+ * and initials straight before the article.
+ */
+const prefixBeforeArticle = fc.oneof(
+  fc.string({ maxLength: 40 }).map((text) => `${text};`),
+  fc
+    .array(
+      fc.constantFrom(
+        "soud",
+        "podle",
+        "strona",
+        "court",
+        "Herr",
+        "pan",
+        "and",
+        "N.",
+        "J.",
+        "Š.",
+        "(dále",
+        "jen)",
+        "(žalobce)",
+        "v",
+        "w",
+        "dle",
+      ),
+      { maxLength: 8 },
+    )
+    .map((words) => words.join(" ")),
+);
+
 describe("EU provision citations", () => {
   test.each([
     "článek 6 GDPR",
@@ -121,9 +153,11 @@ describe("EU provision citations", () => {
       "eu-citation-spans-resolve-one-celex",
       fc.property(
         fc.constantFrom(...fixtures),
-        fc.string({ maxLength: 40 }),
+        prefixBeforeArticle,
         fc.string({ maxLength: 40 }),
         (fixture, prefix, suffix) => {
+          // `2016/679 Sb.` is an act of a national collection.
+          fc.pre(!/^\s*\(?\s*(?:sb|zb|z\.?\s*z|dz|coll)/iu.test(suffix));
           const text = `${prefix} ${fixture} ${suffix}`;
           const citations = locateEuProvisionCitations(text);
           expect(citations).toHaveLength(1);
@@ -287,6 +321,14 @@ describe("EU act numbering with a citing date", () => {
         fc.integer({ min: 1950, max: 2020 }),
         fc.integer({ min: 1950, max: 2020 }),
         (number, year, citingYear) => {
+          // With a legacy marker `2015/1950` and `2015/10` state number 2015 of
+          // 1950 and of 2010, whatever identity was generated.
+          const swappedYears =
+            year < 2015 || number < 10
+              ? []
+              : [number, 1900 + number, 2000 + number].filter(
+                  (candidate) => candidate >= 1950 && candidate <= citingYear,
+                );
           for (const spelling of Object.values(legacyRegulationSpellings)) {
             const printed = spelling
               .replace("{number}", () => String(year < 2015 ? number : year))
@@ -298,9 +340,16 @@ describe("EU act numbering with a citing date", () => {
               expect(Number(act.celex.slice(1, 5))).toBeLessThanOrEqual(
                 citingYear,
               );
-              expect(act).toMatchObject({ year, number });
+              if (swappedYears.length === 0) {
+                expect(act).toMatchObject({ year, number });
+              } else {
+                expect(act.number).toBe(year);
+                expect(
+                  swappedYears.some((swapped) => swapped === act.year),
+                ).toBe(true);
+              }
             }
-            if (year > citingYear) {
+            if (year > citingYear && swappedYears.length === 0) {
               expect(citations).toEqual([]);
             }
             if (year <= citingYear && citations.length === 0) {
@@ -566,12 +615,35 @@ describe("shared numbered EU instrument grammar", () => {
     ).toEqual([]);
   });
 
+  test("an initial before a citation is never a unit of its article", () => {
+    for (const initial of "ABCDEFGHIJKLMNOPQRSTUVWXYZÁČĎÉÍŁŇÓŘŚŠŤÚÝŽ") {
+      for (const prefix of [`${initial}. `, `${initial}. ${initial}. `]) {
+        for (const [printed, celex] of numberedForms) {
+          expect(
+            locateEuProvisionCitations(`${prefix}${printed}`, {
+              citedOn: "2025-01-08",
+            }).map(({ act }) => act.celex),
+            `${prefix}${printed}`,
+          ).toEqual([celex]);
+        }
+      }
+    }
+    for (const value of ["3", "(a)", "a)", "i)", "ii", "(iv)", "[3]", "I"]) {
+      expect(
+        locateEuProvisionCitations(
+          `n. ${value} of Article 5 of Regulation (EC) 44/2001`,
+        ),
+        value,
+      ).toEqual([]);
+    }
+  });
+
   test("eu-instrument-and-provision-spans-are-prefix-invariant", () => {
     assertProperty(
       "eu-instrument-and-provision-spans-are-prefix-invariant",
       fc.property(
         fc.constantFrom(...numberedForms),
-        fc.string({ maxLength: 30 }),
+        prefixBeforeArticle,
         ([printed, celex, provision, instrument], prefix) => {
           const text = `${prefix} ${printed}`;
           const citations = locateEuProvisionCitations(text, {

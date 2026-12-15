@@ -286,6 +286,8 @@ export const EU_PROVISION_ARTICLE_LABELS = [
   { example: "Artikel", pattern: "Artikel(?:s)?" },
 ] as const satisfies readonly EuProvisionLabel[];
 
+const NUMBER_ABBREVIATION = "n.";
+
 export const EU_PROVISION_PARAGRAPH_LABELS = [
   { example: "odst.", pattern: String.raw`odst\.?` },
   { example: "ods.", pattern: String.raw`ods\.?` },
@@ -295,7 +297,7 @@ export const EU_PROVISION_PARAGRAPH_LABELS = [
   { example: "paragraph", pattern: "paragraph" },
   { example: "para", pattern: String.raw`para\.?` },
   { example: "Abs.", pattern: String.raw`Abs\.?` },
-  { example: "n.", pattern: String.raw`n\.` },
+  { example: NUMBER_ABBREVIATION, pattern: String.raw`n\.` },
 ] as const satisfies readonly EuProvisionLabel[];
 
 export const EU_PROVISION_POINT_LABELS = [
@@ -870,7 +872,14 @@ const HUNGARIAN_PATH_END = new RegExp(
   "iu",
 );
 const PRE_ARTICLE_SUBUNIT_LABELS: readonly EuProvisionLabel[] = [
-  ...EU_PROVISION_PARAGRAPH_LABELS,
+  ...EU_PROVISION_PARAGRAPH_LABELS.filter(
+    ({ example }) => example !== NUMBER_ABBREVIATION,
+  ),
+  // `n. 3 dell'articolo 5`; without its value `N.` is a person's initial.
+  {
+    example: NUMBER_ABBREVIATION,
+    pattern: String.raw`n\.(?=${WS}(?:[(\[{/]{0,2}(?:\d|(?:[a-z]|[ivx]{2,6})[)\]}/])|[ivx]{2,6}(?!\p{L})|[a-z]${SPACE}of(?!\p{L})))`,
+  },
   ...EU_PROVISION_POINT_LABELS,
   { example: "numeric point", pattern: NUMERIC_LABEL },
   { example: "paragraphs", pattern: "paragraphs?|paragraphes?|alinéas?" },
