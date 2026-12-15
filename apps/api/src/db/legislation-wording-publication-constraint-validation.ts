@@ -3,10 +3,10 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-const INTRODUCED_BY = "20261215080900_legislation_wording_publication";
+const INTRODUCED_BY = "20261215203132_legislation_wording_publication";
 
 /**
- * The checks migration 20261215080900_legislation_wording_publication adds NOT
+ * The checks migration 20261215203132_legislation_wording_publication adds NOT
  * VALID. The kind list admits every value it admitted before, and the shape
  * check reads a column the migration adds as NULL, so validation has no data
  * work.
