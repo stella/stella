@@ -762,6 +762,8 @@
         "signReason": "Pasirašymas naudoja jūsų kompiuteryje esantį sertifikatą, todėl vyksta stella desktop.",
         "update": "Atnaujinti stella desktop"
       },
+      "docxInspection": "Prieš bendrindami patikrinkite šią kopiją. Paslėpto formatavimo atvejai: {hidden}. Komentarai: {comments}. Metaduomenų laukai: {metadata}.",
+      "docxInspectionUnavailable": "Nepavyko išanalizuoti šios kopijos. Prieš bendrindami ją patikrinkite.",
       "downloadAs": "Atsisiųsti kaip…",
       "downloadAsZip": "Atsisiųsti .zip failą",
       "downloadExtractedText": "Išgautas tekstas (.txt)",

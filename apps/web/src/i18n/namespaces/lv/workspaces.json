@@ -762,6 +762,8 @@
         "signReason": "Parakstīšana izmanto sertifikātu jūsu datorā, tāpēc tā notiek stella desktop.",
         "update": "Atjaunināt stella desktop"
       },
+      "docxInspection": "Pirms kopīgošanas pārbaudiet šo kopiju. Slēptā formatējuma gadījumi: {hidden}. Komentāri: {comments}. Metadatu lauki: {metadata}.",
+      "docxInspectionUnavailable": "Neizdevās analizēt šo kopiju. Pārbaudiet to pirms kopīgošanas.",
       "downloadAs": "Lejupielādēt kā…",
       "downloadAsZip": "Lejupielādēt .zip failu",
       "downloadExtractedText": "Izvilktais teksts (.txt)",
