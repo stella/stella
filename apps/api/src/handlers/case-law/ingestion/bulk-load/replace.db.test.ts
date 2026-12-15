@@ -4,10 +4,18 @@ import { eq, getColumns, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
+import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
+import {
+  RTF_RESIDUE_RULE_ID,
+  SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  sharedTextRuleEpoch,
+  sharedTextRuleVersion,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { defaultConfig } from "@stll/db-load-gate/health";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -26,6 +34,7 @@ import {
   caseLawDecisionJudges,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
+  caseLawJudges,
   caseLawSources,
   corpusIndexGenerationRouteModes,
   corpusIndexGenerations,
@@ -54,12 +63,14 @@ import {
   writeTestPart,
 } from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
 import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
+import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { setCorpusIndexRouteModeTx } from "@/api/lib/legal-search/corpus-index-projected-generations";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -118,6 +129,7 @@ const clear = async () => {
   await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
   await db.delete(caseLawDecisionSourceIdentities).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
+  await db.delete(caseLawJudges).where(sql`true`);
   await db.delete(caseLawSources).where(sql`true`);
   await db.insert(caseLawSources).values([
     {
@@ -127,6 +139,15 @@ const clear = async () => {
     },
     { id: OTHER_SOURCE_ID, adapterKey: "test-other", name: "Other" },
   ]);
+  await db.insert(caseLawJudges).values(
+    ROSTERS.map(({ court, name, id }) => ({
+      id,
+      country: courtListenerImport.country,
+      court: COURTS[court].full_name,
+      fullName: name,
+      nameKey: judgeNameKey(name),
+    })),
+  );
 };
 
 beforeEach(clear);
@@ -137,7 +158,13 @@ type Stated = {
   /** The same words under another document structure. */
   quoted: boolean;
   caseName: string;
+  docketNumber: string;
+  /** The page its reporter citation starts at. */
+  page: number;
+  /** Empty where the publisher names no author. */
   author: string;
+  /** Who wrote each dissent, in order. */
+  dissenters: readonly string[];
   court: "scotus" | "ca9";
   /** The bulk data snapshot the record was read from. */
   snapshot: string;
@@ -150,7 +177,10 @@ const stated = (n: number, overrides: Partial<Stated> = {}): Stated => ({
   ],
   quoted: false,
   caseName: `Petitioner ${n} v. Warden`,
+  docketNumber: `No. 91-${1000 + n}`,
+  page: 100 + n,
   author: "White",
+  dissenters: [],
   court: "scotus",
   snapshot: "2026-06-30",
   ...overrides,
@@ -168,9 +198,46 @@ const COURTS = {
   }),
 } as const satisfies Record<Stated["court"], ReturnType<typeof courtRow>>;
 
+/** One name sits on both courts as two people, the other on one court only. */
+const ROSTERS = [
+  {
+    court: "scotus",
+    name: "White",
+    id: toSafeId<"caseLawJudge">("0198e331-e578-7000-8000-000000000f01"),
+  },
+  {
+    court: "scotus",
+    name: "Souter",
+    id: toSafeId<"caseLawJudge">("0198e331-e578-7000-8000-000000000f02"),
+  },
+  {
+    court: "ca9",
+    name: "White",
+    id: toSafeId<"caseLawJudge">("0198e331-e578-7000-8000-000000000f03"),
+  },
+] as const satisfies readonly {
+  court: Stated["court"];
+  name: string;
+  id: string;
+}[];
+
+const rosterIdOf = (court: Stated["court"], name: string) =>
+  ROSTERS.find((judge) => judge.court === court && judge.name === name)?.id ??
+  null;
+
 const recordOf = (
   n: number,
-  { paragraphs, quoted, caseName, author, court, snapshot }: Stated,
+  {
+    paragraphs,
+    quoted,
+    caseName,
+    docketNumber,
+    page,
+    author,
+    dissenters,
+    court,
+    snapshot,
+  }: Stated,
 ) => {
   const record = courtListenerRecord({
     court: COURTS[court],
@@ -182,7 +249,7 @@ const recordOf = (
     docket: docketRow({
       id: String(7_200_000 + n),
       court_id: court,
-      docket_number: `No. 91-${1000 + n}`,
+      docket_number: docketNumber,
     }),
     opinions: [
       opinionRow({
@@ -197,12 +264,21 @@ const recordOf = (
           )
           .join("\n")}\n</opinion>`,
       }),
+      ...dissenters.map((dissenter, index) =>
+        opinionRow({
+          id: String(7_500_000 + 10 * n + index),
+          cluster_id: clusterId(n),
+          type: "040dissent",
+          author_str: dissenter,
+          xml_harvard: `<opinion type="dissent">\n<p id="d${index}">I would deny the petition in matter ${n}, as ${dissenter} explains.</p>\n</opinion>`,
+        }),
+      ),
     ],
     citations: [
       citationRow({
         id: String(7_400_000 + n),
         cluster_id: clusterId(n),
-        page: String(100 + n),
+        page: String(page),
       }),
     ],
   });
@@ -215,15 +291,25 @@ type Corpus = ReadonlyMap<number, Stated>;
 const corpusOf = (numbers: readonly number[]): Corpus =>
   new Map(numbers.map((n) => [n, stated(n)]));
 
+type PlannedDecision = Awaited<
+  ReturnType<typeof planCourtListenerBulkDecision>
+>;
+
 /** A transform run over a corpus, in shards of three. */
-const transform = async (corpus: Corpus, runId: string) => {
+const transform = async (
+  corpus: Corpus,
+  runId: string,
+  asTransformed: (planned: PlannedDecision) => PlannedDecision = (planned) =>
+    planned,
+) => {
   const planned = await Promise.all(
-    [...corpus].map(
-      async ([n, says]) =>
+    [...corpus].map(async ([n, says]) =>
+      asTransformed(
         await planCourtListenerBulkDecision({
           sourceId: SOURCE_ID,
           record: recordOf(n, says),
         }),
+      ),
     ),
   );
   expect(planned.map(({ type }) => type)).toEqual(
@@ -357,10 +443,28 @@ const activeReservations = async () =>
     ),
   );
 
+/** The payload an address holds in the store, decompressed, as a reader finds it. */
+const payloadAt = (address: string | null): string => {
+  const location = parseCorpusLocation(address ?? expect.unreachable());
+  if (location.type !== "packed") {
+    return expect.unreachable();
+  }
+  const { packKey, offset, length, sha256 } = location;
+  const [, pack] =
+    [...store.objects].find(([id]) => id.endsWith(`/${packKey}`)) ??
+    expect.unreachable();
+  const bytes = pack.bytes.slice(offset, offset + length);
+  expect(sha256Hex(bytes)).toBe(sha256);
+  return new TextDecoder().decode(Bun.zstdDecompressSync(bytes));
+};
+
+const byContent = (left: unknown, right: unknown) =>
+  JSON.stringify(left) < JSON.stringify(right) ? -1 : 1;
+
 /**
  * Everything a decision stores that an insert and a replacement of the same
- * record must agree on: not its identity, when it was written, nor the pack
- * addresses of one upload.
+ * record must agree on, its files read back from the store: not its identity,
+ * when it was written, nor the pack addresses of one upload.
  */
 const contentByDocument = async () => {
   const rows = [...(await rowsByDocument()).values()];
@@ -370,6 +474,8 @@ const contentByDocument = async () => {
       decisionId: caseLawDecisionIdentifiers.decisionId,
       type: caseLawDecisionIdentifiers.type,
       value: caseLawDecisionIdentifiers.value,
+      normalizedValue: caseLawDecisionIdentifiers.normalizedValue,
+      independentClaims: caseLawDecisionIdentifiers.independentClaims,
     })
     .from(caseLawDecisionIdentifiers)
     .where(inArray(caseLawDecisionIdentifiers.decisionId, ids));
@@ -377,7 +483,10 @@ const contentByDocument = async () => {
     .select({
       decisionId: caseLawDecisionJudges.decisionId,
       role: caseLawDecisionJudges.role,
+      position: caseLawDecisionJudges.position,
       name: caseLawDecisionJudges.nameAsPrinted,
+      nameKey: caseLawDecisionJudges.nameKey,
+      judgeId: caseLawDecisionJudges.judgeId,
     })
     .from(caseLawDecisionJudges)
     .where(inArray(caseLawDecisionJudges.decisionId, ids));
@@ -385,14 +494,18 @@ const contentByDocument = async () => {
     .select({
       decisionId: caseLawCorpusPackRefs.decisionId,
       kind: caseLawCorpusPackRefs.kind,
+      location: caseLawCorpusPackRefs.location,
     })
     .from(caseLawCorpusPackRefs)
     .where(inArray(caseLawCorpusPackRefs.decisionId, ids));
-  const of = (items: readonly { decisionId: string }[], id: string) =>
+  const of = <T extends { decisionId: string }>(
+    items: readonly T[],
+    id: string,
+  ) =>
     items
       .filter(({ decisionId }) => decisionId === id)
-      .map(({ decisionId: _decision, ...item }) => JSON.stringify(item))
-      .toSorted();
+      .map(({ decisionId: _decision, ...item }) => item)
+      .toSorted(byContent);
   return new Map(
     rows.map((row) => {
       const {
@@ -416,18 +529,95 @@ const contentByDocument = async () => {
         row.sourceDocumentId,
         {
           ...content,
-          stored: [textS3Key, normalizedS3Key, astS3Key].map(
-            (address) => address !== null,
-          ),
-          provesItsRaw:
-            sourceRawS3Key !== null && parsedSourceRawS3Key === sourceRawS3Key,
+          text: payloadAt(textS3Key),
+          storedSections: payloadAt(normalizedS3Key),
+          ast: payloadAt(astS3Key),
+          raw: payloadAt(sourceRawS3Key),
+          provesItsRaw: parsedSourceRawS3Key === sourceRawS3Key,
           identifiers: of(identifiers, id),
           judges: of(judges, id),
-          refs: of(refs, id),
+          // Each reference names the very address its row points at.
+          refs: of(refs, id).map(({ kind, location }) => ({
+            kind,
+            pointedAt: [
+              textS3Key,
+              normalizedS3Key,
+              astS3Key,
+              sourceRawS3Key,
+            ].indexOf(location),
+          })),
         },
       ];
     }),
   );
+};
+
+type StoredContent =
+  Awaited<ReturnType<typeof contentByDocument>> extends Map<unknown, infer T>
+    ? T
+    : never;
+
+const namesJudges = ({ author, dissenters }: Stated): boolean =>
+  author !== "" || dissenters.length > 0;
+
+/** The judges a decision names, each as the roster of its court knows them. */
+const judgesStated = (
+  { author, dissenters }: Stated,
+  court: Stated["court"],
+): StoredContent["judges"] =>
+  [
+    ...(author === ""
+      ? []
+      : [
+          { role: DECISION_JUDGE_ROLE.PANEL_MEMBER, position: 0, name: author },
+        ]),
+    ...dissenters.map((name, position) => ({
+      role: DECISION_JUDGE_ROLE.DISSENTING,
+      position,
+      name,
+    })),
+  ]
+    .map((judge) => ({
+      ...judge,
+      nameKey: judgeNameKey(judge.name),
+      judgeId: rosterIdOf(court, judge.name),
+    }))
+    .toSorted(byContent);
+
+/**
+ * What a replacement may do to a stored decision, from what the publisher
+ * said then and says now: never from how the loader compares the two.
+ */
+const expectedReplacement = ({
+  said,
+  says,
+  stored,
+  inserted,
+}: {
+  said: Stated;
+  says: Stated;
+  /** What an insert of each stores. */
+  stored: StoredContent;
+  inserted: StoredContent;
+}): {
+  outcome: "excepted" | "replaced" | "unchanged";
+  content: StoredContent;
+} => {
+  if (said.snapshot > says.snapshot) {
+    return { outcome: "excepted", content: stored };
+  }
+  if (Bun.deepEquals({ ...said, snapshot: says.snapshot }, says)) {
+    return { outcome: "unchanged", content: stored };
+  }
+  // A record that names no judge leaves the ones a decision has, each linked
+  // to the roster of the court it now names.
+  return {
+    outcome: "replaced",
+    content: {
+      ...inserted,
+      judges: judgesStated(namesJudges(says) ? says : said, says.court),
+    },
+  };
 };
 
 test("a replaced decision stores what an insert of its record would, and keeps its id, slug and incoming links", async () => {
@@ -783,6 +973,113 @@ test("a chunk whose packs do not land writes nothing and holds no reservation", 
   });
 });
 
+/**
+ * A load whose process dies once its packs have landed: from then on it
+ * reaches the database no more, not even to release what it reserved.
+ */
+const dyingAfterUpload = (): Pick<BulkLoadRunOptions, "putPacks" | "write"> => {
+  const loader = { alive: true };
+  const mortalDb: ScopedDb = async (work) => {
+    if (!loader.alive) {
+      throw new Error("The process is gone");
+    }
+    return await scopedDb(work);
+  };
+  return {
+    putPacks: async (options) => {
+      const landed = await putCorpusPacks(options);
+      loader.alive = false;
+      return landed;
+    },
+    write: async (work) =>
+      await opened(
+        async (_scopedDb, signal, lane) => await work(mortalDb, signal, lane),
+      ),
+  };
+};
+
+const reservations = async () =>
+  await db
+    .select({
+      id: caseLawCorpusUploadIntents.id,
+      status: caseLawCorpusUploadIntents.status,
+      packKey: caseLawCorpusUploadIntents.packKey,
+      leaseExpiresAt: caseLawCorpusUploadIntents.leaseExpiresAt,
+      nextCleanupAt: caseLawCorpusUploadIntents.nextCleanupAt,
+    })
+    .from(caseLawCorpusUploadIntents);
+
+/** Two stored decisions whose replacement died holding both reservations. */
+const replacementCutOff = async () => {
+  await insertAll(corpusOf([1, 2]));
+  const part = await transform(editedCorpus([1, 2]), "run-replace");
+  const rows = await rowsByDocument();
+  await Result.tryPromise({
+    try: async () => await load(part, "replace", dyingAfterUpload()),
+    catch: (cause) => cause,
+  });
+  expect(await rowsByDocument()).toEqual(rows);
+  const left = await reservations();
+  expect(left.map(({ status }) => status)).toEqual([
+    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+  ]);
+  return { part, left };
+};
+
+test("a replacement whose process died holding its uploads is resumed at once", async () => {
+  const { part } = await replacementCutOff();
+
+  // The first try takes them over: no attempt is left to wait on.
+  expect(
+    loadedSummary(
+      await load(part, "replace", {
+        chunking: { initial: 2, floor: 2, attempts: 1, leaseBudgetMs: 60_000 },
+      }),
+    ),
+  ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
+
+  expect(await reservations()).toEqual([]);
+});
+
+test("a resumed replacement cut into other chunks leaves the first upload to cleanup, due when its lease ends", async () => {
+  const { part, left } = await replacementCutOff();
+
+  expect(
+    loadedSummary(
+      await load(part, "replace", {
+        chunking: { initial: 1, floor: 1, attempts: 1, leaseBudgetMs: 60_000 },
+      }),
+    ),
+  ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
+
+  const byId = (rows: Awaited<ReturnType<typeof reservations>>) =>
+    rows.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+  expect(byId(await reservations())).toEqual(
+    byId(
+      left.map((reservation) => ({
+        ...reservation,
+        status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+        nextCleanupAt: reservation.leaseExpiresAt,
+      })),
+    ),
+  );
+});
+
+test("a replacement never takes over what another run reserved", async () => {
+  const { left } = await replacementCutOff();
+  const rows = await rowsByDocument();
+  const other = await transform(editedCorpus([1, 2]), "run-other");
+
+  expect(await load(other, "replace")).toMatchObject({
+    type: "stopped",
+    stop: { type: "attempts-exhausted", last: "payloads-unstaged" },
+  });
+
+  expect(await rowsByDocument()).toEqual(rows);
+  expect(await reservations()).toEqual(left);
+});
+
 const storedPuts = () =>
   store.requests.filter(({ method }) => method === "PUT").length;
 
@@ -857,6 +1154,192 @@ test("a later snapshot of the same decision changes nothing, and an earlier one 
     new Map([[clusterId(1), "newer-stored"]]),
   );
   expect(await rowsByDocument()).toEqual(rows);
+});
+
+const judgesOf = async (n: number) =>
+  await db
+    .select({
+      name: caseLawDecisionJudges.nameAsPrinted,
+      judgeId: caseLawDecisionJudges.judgeId,
+    })
+    .from(caseLawDecisionJudges)
+    .where(eq(caseLawDecisionJudges.decisionId, (await rowOf(n)).id));
+
+test("a decision moved to another court keeps no link to the old court's judges", async () => {
+  await insertAll(
+    new Map([
+      [1, stated(1, { author: "White" })],
+      [2, stated(2, { author: "Souter" })],
+      [3, stated(3, { author: "White" })],
+    ]),
+  );
+  expect(await judgesOf(1)).toEqual([
+    { name: "White", judgeId: rosterIdOf("scotus", "White") },
+  ]);
+  const part = await transform(
+    new Map([
+      // Neither of these records names a judge; the third names the same one.
+      [1, stated(1, { court: "ca9", author: "" })],
+      [2, stated(2, { court: "ca9", author: "" })],
+      [3, stated(3, { court: "ca9", author: "White" })],
+    ]),
+    "run-replace",
+  );
+  expect(loadedSummary(await load(part, "replace"))).toMatchObject({
+    replaced: 3,
+  });
+  const onNewCourt = rosterIdOf("ca9", "White");
+  expect(onNewCourt).not.toBeNull();
+  expect(await judgesOf(1)).toEqual([{ name: "White", judgeId: onNewCourt }]);
+  expect(await judgesOf(2)).toEqual([{ name: "Souter", judgeId: null }]);
+  expect(await judgesOf(3)).toEqual([{ name: "White", judgeId: onNewCourt }]);
+});
+
+/** A transform whose binary read under this version of the shared text rule. */
+const readUnderRule =
+  (version: number) =>
+  (planned: PlannedDecision): PlannedDecision =>
+    planned.type === "admitted"
+      ? {
+          ...planned,
+          record: {
+            ...planned.record,
+            parseProof: {
+              ...planned.record.parseProof,
+              sharedTextRuleVersions: { [RTF_RESIDUE_RULE_ID]: version },
+            },
+          },
+        }
+      : planned;
+
+test("a decision is stored under the text rules its transform read by, and an older transform never replaces it", async () => {
+  const current = sharedTextRuleVersion(
+    RTF_RESIDUE_RULE_ID,
+    SHARED_TEXT_RULE_CURRENT_VERSIONS,
+  );
+  const older = current - 1;
+  expect(older).toBeGreaterThan(
+    sharedTextRuleVersion(RTF_RESIDUE_RULE_ID, null),
+  );
+  const proofOf = ({
+    sharedTextRuleEpoch: epoch,
+    sharedTextRuleVersions: versions,
+  }: Awaited<ReturnType<typeof rowOf>>) => ({ epoch, versions });
+  const proofUnder = (version: number) => {
+    const versions = { [RTF_RESIDUE_RULE_ID]: version };
+    return { epoch: sharedTextRuleEpoch(versions), versions };
+  };
+
+  const inserted = await transform(
+    corpusOf([1]),
+    "run-insert",
+    readUnderRule(older),
+  );
+  expect(loadedSummary(await load(inserted, "insert"))).toMatchObject({
+    inserted: 1,
+  });
+  expect(proofOf(await rowOf(1))).toEqual(proofUnder(older));
+
+  // Read alike under a newer rule: only the proof is new.
+  const reread = await transform(corpusOf([1]), "run-reread");
+  expect(loadedSummary(await load(reread, "replace"))).toMatchObject({
+    replaced: 1,
+  });
+  expect(proofOf(await rowOf(1))).toEqual(proofUnder(current));
+
+  const rows = await rowsByDocument();
+  const stale = await transform(
+    editedCorpus([1]),
+    "run-stale",
+    readUnderRule(older),
+  );
+  expect(loadedSummary(await load(stale, "replace"))).toMatchObject({
+    replaced: 0,
+    excepted: 1,
+  });
+  expect(await exceptionKinds()).toEqual(
+    new Map([[clusterId(1), "newer-stored"]]),
+  );
+  expect(await rowsByDocument()).toEqual(rows);
+});
+
+/** Takes the citation graph: every statement after it runs under its lock. */
+const GRAPH_LOCK = "citation_resolution_walk";
+
+test("a chunk issues as many statements under the graph lock for three decisions as for two", async () => {
+  const statements: string[] = [];
+  const logged = transactionScopedDb(
+    drizzle({
+      client,
+      relations: { ...relations, ...authRelationsPart },
+      logger: {
+        logQuery: (query) => {
+          statements.push(query);
+        },
+      },
+    }),
+  );
+  const door: BulkLoadWriteDoor = async (work) => ({
+    type: "ran",
+    value: await work(logged, new AbortController().signal, {
+      foldPopulation: async () =>
+        await Promise.resolve({
+          outcome: "done",
+          deltas: 0,
+          calendarDeltas: 0,
+          steps: 1,
+        }),
+    }),
+  });
+  const statementsOf = async (numbers: readonly number[]) => {
+    await clear();
+    await insertAll(corpusOf(numbers));
+    const part = await transform(
+      new Map(
+        numbers.map((n) => [
+          n,
+          stated(n, {
+            paragraphs: [`Everything about matter ${n} changed.`],
+            caseName: `Corrected ${n} v. State`,
+            docketNumber: `No. 92-${1000 + n}`,
+            page: 200 + n,
+            author: n % 2 === 0 ? "" : "Souter",
+            court: "ca9",
+          }),
+        ]),
+      ),
+      "run-replace",
+    );
+    statements.length = 0;
+    expect(
+      loadedSummary(
+        await load(part, "replace", {
+          write: door,
+          chunking: {
+            initial: 3,
+            floor: 1,
+            attempts: 1,
+            leaseBudgetMs: 60_000,
+          },
+        }),
+      ),
+    ).toMatchObject({ replaced: numbers.length });
+    const locked = statements.findIndex((query) => query.includes(GRAPH_LOCK));
+    expect(locked).toBeGreaterThanOrEqual(0);
+    // Whatever their parameters, so that one issued per decision is named.
+    return statements.slice(locked).map((query) =>
+      query
+        .replaceAll(/\s+/gu, " ")
+        .replaceAll(/stella_scope_[0-9a-f]+/gu, "stella_scope")
+        .replaceAll(/\$\d+(?:::\w+)?|\bdefault\b/gu, "?")
+        .replaceAll(/\(\?(?:, \?)*\)/gu, "(?)")
+        .replaceAll(/\(\?\)(?:, \(\?\))+/gu, "(?)")
+        .replaceAll(/\[\?(?:, \?)*\]/gu, "[?]"),
+    );
+  };
+  // Two decisions: one names its judge, the other leaves it to be linked again.
+  const two = await statementsOf([1, 2]);
+  expect(await statementsOf([1, 2, 3])).toEqual(two);
 });
 
 /** Pack transfers that first let another writer act once. */
@@ -1036,11 +1519,12 @@ const statedArbitrary = (n: number): fc.Arbitrary<Stated> =>
     ),
     quoted: fc.boolean(),
     caseName: fc.constantFrom(`Petitioner ${n} v. Warden`, `In re Matter ${n}`),
-    // Never none: a record that names no judge leaves the stored ones, which
-    // an insert of it would not have.
-    author: fc.constantFrom("White", "Souter"),
+    docketNumber: fc.constantFrom(`No. 91-${1000 + n}`, `No. 92-${1000 + n}`),
+    page: fc.constantFrom(100 + n, 200 + n),
+    author: fc.constantFrom("White", "Souter", ""),
+    dissenters: fc.shuffledSubarray(["White", "Souter"]),
     court: fc.constantFrom("scotus", "ca9"),
-    snapshot: fc.constant("2026-06-30"),
+    snapshot: fc.constantFrom("2026-03-31", "2026-06-30", "2026-09-30"),
   });
 
 const PROPERTY_RUNS = 10;
@@ -1060,15 +1544,42 @@ test(
         const inserted = await contentByDocument();
         await clear();
         await insertAll(before);
+        const stored = await contentByDocument();
         const addressed = (rows: Awaited<ReturnType<typeof rowsByDocument>>) =>
           new Map([...rows.values()].map(({ id, slug }) => [id, slug]));
         const addresses = addressed(await rowsByDocument());
-
-        const first = loadedSummary(
-          await load(await transform(after, "run-first"), "replace"),
+        const expected = new Map(
+          [...after].map(([n, says]) => [
+            clusterId(n),
+            expectedReplacement({
+              said: before.get(n) ?? expect.unreachable(),
+              says,
+              stored: stored.get(clusterId(n)) ?? expect.unreachable(),
+              inserted: inserted.get(clusterId(n)) ?? expect.unreachable(),
+            }),
+          ]),
         );
-        expect(first).toMatchObject({ inserted: 0, excepted: 0 });
-        expect(await contentByDocument()).toEqual(inserted);
+        const counted = (
+          outcome: ReturnType<typeof expectedReplacement>["outcome"],
+        ) =>
+          [...expected.values()].filter((each) => each.outcome === outcome)
+            .length;
+
+        expect(
+          loadedSummary(
+            await load(await transform(after, "run-first"), "replace"),
+          ),
+        ).toEqual({
+          inserted: 0,
+          replaced: counted("replaced"),
+          unchanged: counted("unchanged"),
+          excepted: counted("excepted"),
+        });
+        expect(await contentByDocument()).toEqual(
+          new Map(
+            [...expected].map(([document, { content }]) => [document, content]),
+          ),
+        );
         const replaced = await rowsByDocument();
         expect(addressed(replaced)).toEqual(addresses);
 
@@ -1076,7 +1587,12 @@ test(
           loadedSummary(
             await load(await transform(after, "run-second"), "replace"),
           ),
-        ).toEqual({ inserted: 0, replaced: 0, unchanged: SIZE, excepted: 0 });
+        ).toEqual({
+          inserted: 0,
+          replaced: 0,
+          unchanged: counted("replaced") + counted("unchanged"),
+          excepted: counted("excepted"),
+        });
         expect(await rowsByDocument()).toEqual(replaced);
       }),
       { numRuns: PROPERTY_RUNS },

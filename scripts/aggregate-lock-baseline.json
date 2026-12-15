@@ -2249,13 +2249,6 @@
     "holder": "stella_ingestion"
   },
   {
-    "file": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts",
-    "fingerprint": "d6fca60483f9faf03d6f387fb86978840a6c96130705c988dae1e60fa5bebb49",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
     "file": "apps/api/src/lib/legal-search/case-law-raw-layout.ts",
     "fingerprint": "7cfb67bd73f88a32ddbd319f3604f4737f6ea12296075247133d4acb3a8c69e6",
     "count": 1,

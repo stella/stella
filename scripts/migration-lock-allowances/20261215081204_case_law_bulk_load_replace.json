@@ -1,4 +1,4 @@
 {
-  "add-column": "Adds three columns with constant defaults to case_law_bulk_load_shards. The ACCESS EXCLUSIVE lock covers a catalog-only update with no scan or rewrite, briefly queuing loader ledger activity. The 1s lock_timeout bounds the wait.",
+  "add-column": "Adds three columns with constant defaults to case_law_bulk_load_shards and one nullable column to case_law_corpus_upload_intents. Each ACCESS EXCLUSIVE lock covers a catalog-only update with no scan or rewrite, briefly queuing loader ledger activity and corpus upload reservations. The 1s lock_timeout bounds the wait.",
   "add-constraint": "Adds NOT VALID checks to case_law_bulk_load_shards and case_law_bulk_load_exceptions, which only the bulk loader writes. No row is scanned here: an online repair validates each check under a lock that admits writers. The 1s lock_timeout bounds the wait."
 }

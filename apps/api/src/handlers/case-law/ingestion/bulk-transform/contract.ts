@@ -2,6 +2,12 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { toPlainText } from "@stll/case-law-ingestion-core/plain-text";
+import {
+  SHARED_TEXT_RULE_IDS,
+  SHARED_TEXT_RULE_MAX_EPOCH,
+  sharedTextRuleVersion,
+  type SharedTextRuleVersionVector,
+} from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { COURTLISTENER_REJECTION_REASON } from "@stll/case-law-parsers/courtlistener/rejection";
 import { persistedDecisionSectionsSchema } from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
@@ -37,7 +43,7 @@ type PublisherIdentifiedRowColumns = Extract<
  * is written last, so a reader that lists shards by manifest never reads a
  * half-written one.
  */
-export const BULK_TRANSFORM_CONTRACT_VERSION = 2;
+export const BULK_TRANSFORM_CONTRACT_VERSION = 3;
 
 /** The files of one shard, by their names inside the shard. */
 export const BULK_SHARD_FILES = {
@@ -214,6 +220,22 @@ const ROW = v.pipe(
   ),
 ) satisfies v.GenericSchema<unknown, PublisherIdentifiedRowColumns>;
 
+/** Version of each shared text rule; one the transform did not know is at its baseline. */
+const SHARED_TEXT_RULE_VERSIONS = v.pipe(
+  v.record(
+    v.picklist(SHARED_TEXT_RULE_IDS),
+    v.pipe(v.number(), v.integer(), v.maxValue(SHARED_TEXT_RULE_MAX_EPOCH)),
+  ),
+  v.check(
+    (versions) =>
+      SHARED_TEXT_RULE_IDS.every((rule) => {
+        const baseline = sharedTextRuleVersion(rule, null);
+        return (versions[rule] ?? baseline) >= baseline;
+      }),
+    "A shared text rule is never below its baseline",
+  ),
+) satisfies v.GenericSchema<unknown, SharedTextRuleVersionVector>;
+
 /** One admitted decision, planned as the online write would plan it. */
 const BULK_DECISION_RECORD_FIELDS = v.strictObject({
   contractVersion: v.literal(BULK_TRANSFORM_CONTRACT_VERSION),
@@ -265,6 +287,8 @@ const BULK_DECISION_RECORD_FIELDS = v.strictObject({
   judges: v.optional(v.array(v.record(v.string(), v.unknown()))),
   /** The parse proof's own inputs; the loader records them with the raw key it writes. */
   parseProof: v.strictObject({
+    /** The shared text rules the transform read under, never the loader's. */
+    sharedTextRuleVersions: SHARED_TEXT_RULE_VERSIONS,
     sharedTextRuleEvidence: v.optional(v.unknown()),
   }),
 });

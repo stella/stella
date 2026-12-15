@@ -2618,6 +2618,13 @@ export const caseLawCorpusUploadIntents = p.pgTable(
      * {@link caseLawCorpusPackRefs}.
      */
     packKey: p.varchar("pack_key", { length: 512 }),
+    /**
+     * The bulk load shard this was reserved for, or null for every other
+     * writer. A load stopped without releasing its reservations resumes the
+     * shard under the same name and takes them over, where any other writer
+     * waits for their lease to end.
+     */
+    reservedBy: p.varchar("reserved_by", { length: 256 }),
     status: p
       .varchar({
         length: 16,

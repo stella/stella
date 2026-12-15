@@ -822,7 +822,7 @@ export const replayWriteSetColumns = ({
  * test calls each builder, so a column it gains is read here too.
  */
 export const COLUMN_BUILDERS = {
-  decisionDocketColumns: {
+  incomingDocketColumns: {
     source:
       "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns",
     columns: ["caseNumber", "caseNumberType", "citationKey", "docketFamilyKey"],

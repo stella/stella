@@ -3885,6 +3885,44 @@ export const lockActiveCaseLawCorpusUploadIntents = async ({
 };
 
 /**
+ * Lock the active upload reservations of these decisions, for the writer
+ * that decides which of them it may take over. It waits for a claim or a
+ * cleanup that holds one, in id order.
+ */
+export const lockCaseLawCorpusUploadReservationsOf = async ({
+  tx,
+  intents,
+  decisionIds,
+}: {
+  tx: Pick<Transaction, "select">;
+  intents: typeof caseLawCorpusUploadIntents;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}) =>
+  decisionIds.length === 0
+    ? []
+    : await tx
+        .select({
+          id: intents.id,
+          decisionId: intents.decisionId,
+          textKey: intents.textS3Key,
+          sectionsKey: intents.normalizedS3Key,
+          astKey: intents.astS3Key,
+          reservedBy: intents.reservedBy,
+          leaseExpiresAt: intents.leaseExpiresAt,
+        })
+        .from(intents)
+        .where(
+          and(
+            inArray(intents.decisionId, decisionIds),
+            eq(intents.status, CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE),
+          ),
+        )
+        .orderBy(asc(intents.id))
+        .for("update")
+        // SAFETY: a partial unique index admits one active reservation each.
+        .limit(decisionIds.length);
+
+/**
  * Read a source's redistribution policy under a share lock on its row, so a
  * policy change waits for the write that read it to commit.
  */

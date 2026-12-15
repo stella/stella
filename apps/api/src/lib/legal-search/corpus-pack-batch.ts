@@ -232,7 +232,7 @@ export const stageNewCorpusPayloads = async ({
   const { staged: landed } = await stagePlans({
     scopedDb,
     putPacks,
-    rows: "new",
+    rows: { type: "new" },
     planned,
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
@@ -267,9 +267,11 @@ export type FramedCorpusStageEntry = {
 
 /**
  * Whether a stage's decisions have rows yet: new ones are staged to be
- * inserted, stored ones to have their rows replaced.
+ * inserted, stored ones to have their rows replaced, reserved for the work
+ * that may take the reservations over when it is started again.
  */
-type StagedDecisionRows = "new" | "stored";
+type StagedDecisionRows =
+  { type: "new" } | { type: "stored"; reservedBy: string };
 
 type FramedCorpusStage = {
   staged: Map<SafeId<"caseLawDecision">, LandedStage>;
@@ -365,31 +367,34 @@ const reserveStagedRows = async (
   rows: StagedDecisionRows,
   options: Parameters<typeof reserveNewCaseLawCorpusUploadIntents>[0],
 ): Promise<Result<StagedCorpusReservations, unknown>> => {
-  switch (rows) {
+  switch (rows.type) {
     case "new":
       return Result.ok(await reserveNewCaseLawCorpusUploadIntents(options));
     case "stored":
-      return (await reserveCaseLawCorpusUploadIntents(options)).map(
-        (outcomes): StagedCorpusReservations => {
-          const reserved = [...outcomes].flatMap(([decisionId, outcome]) =>
-            outcome.type === "reserved" ? [{ decisionId, ...outcome }] : [],
-          );
-          const [first] = reserved;
-          return first === undefined
-            ? { type: "none" }
-            : {
-                type: "reserved",
-                intents: new Map(
-                  reserved.map(({ decisionId, intentId }) => [
-                    decisionId,
-                    intentId,
-                  ]),
-                ),
-                // One reservation call gives every decision the same lease.
-                leaseExpiresAt: first.leaseExpiresAt,
-              };
-        },
-      );
+      return (
+        await reserveCaseLawCorpusUploadIntents({
+          ...options,
+          reservedBy: rows.reservedBy,
+        })
+      ).map((outcomes): StagedCorpusReservations => {
+        const reserved = [...outcomes].flatMap(([decisionId, outcome]) =>
+          outcome.type === "reserved" ? [{ decisionId, ...outcome }] : [],
+        );
+        const [first] = reserved;
+        return first === undefined
+          ? { type: "none" }
+          : {
+              type: "reserved",
+              intents: new Map(
+                reserved.map(({ decisionId, intentId }) => [
+                  decisionId,
+                  intentId,
+                ]),
+              ),
+              // One reservation call gives every decision the same lease.
+              leaseExpiresAt: first.leaseExpiresAt,
+            };
+      });
     default:
       rows satisfies never;
       return panic("Unhandled staged decision rows");

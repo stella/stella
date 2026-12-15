@@ -1,4 +1,5 @@
 import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -15,7 +16,12 @@ export const observationStillOwns = (
   row !== undefined &&
   (row.sourceObservationOrder === null || row.sourceObservationOrder < order);
 
-export const storedObservationPrecedes = ({ order }: SourceObservation) =>
+/** `order` is one observation's, or the expression that names each row's. */
+export const storedObservationPrecedes = ({
+  order,
+}: {
+  order: SourceObservation["order"] | SQL;
+}) =>
   or(
     isNull(caseLawDecisions.sourceObservationOrder),
     lt(caseLawDecisions.sourceObservationOrder, order),

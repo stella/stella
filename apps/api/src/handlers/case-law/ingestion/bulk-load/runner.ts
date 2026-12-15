@@ -1265,6 +1265,13 @@ export const runBulkLoadPart = async (
       `Chunks of ${chunking.floor} to ${chunking.initial} decisions with ${chunking.attempts} attempts are no chunking`,
     );
   }
+  // One statement replaces a chunk's rows. Under any other mode it would carry
+  // every document of the chunk, held in the citation graph's exclusive lock.
+  if (options.writes === "replace" && options.mode !== "canonical") {
+    return panic(
+      `A bulk load replaces decisions under canonical corpus storage, not ${options.mode}`,
+    );
+  }
   const stopped = (stop: BulkLoadRunStop): BulkLoadRunOutcome => ({
     type: "stopped",
     stop,

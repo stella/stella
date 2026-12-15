@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,7 +10,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { decisionDocketColumns } from "../apps/api/src/handlers/case-law/ingestion/pipeline/decision-docket-columns";
+import { incomingDocketColumns } from "../apps/api/src/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { STATUS_TRANSITION_OWNERSHIP } from "./ownership";
 import {
   assessMeasurements,
@@ -350,31 +351,32 @@ describe("lifecycle ratchets", () => {
 });
 
 describe("column builders", () => {
-  const builder = COLUMN_BUILDERS.decisionDocketColumns;
-  const imports = `import { decisionDocketColumns } from "${builder.source}"; import { caseLawDecisions } from "@/api/db/schema";`;
+  const builder = COLUMN_BUILDERS.incomingDocketColumns;
+  const imports = `import { incomingDocketColumns } from "${builder.source}"; import { caseLawDecisions } from "@/api/db/schema";`;
   const count = (body: string) => measure(`${imports} ${body}`);
   test("the docket builder returns exactly the columns read for it", () => {
+    const read: string[] = [];
     expect(
       Object.keys(
-        decisionDocketColumns({
-          caseNumber: "21-1234",
-          caseNumberType: "case-number",
-          country: "USA",
+        incomingDocketColumns((column) => {
+          read.push(column);
+          return sql.raw(column);
         }),
       ).toSorted(),
     ).toEqual([...builder.columns].toSorted());
+    expect(read.toSorted()).toEqual([...builder.columns].toSorted());
   });
   test("a builder's spread is readable, and hides no lifecycle column beside it", () => {
     const set = (values: string) =>
-      `db.update(caseLawDecisions).set({ ...decisionDocketColumns(row), ${values} });`;
+      `db.update(caseLawDecisions).set({ ...incomingDocketColumns(column), ${values} });`;
     expect(count(set("court: row.court"))).toBe(0);
     expect(count(set('corpusMirrorStatus: "settled"'))).toBe(1);
     expect(count(set("...row"))).toBe(1);
   });
   test("a builder is known by its module, not its name", () => {
     const write =
-      "db.update(caseLawDecisions).set({ ...decisionDocketColumns(row) });";
-    expect(count(`function inner(decisionDocketColumns) { ${write} }`)).toBe(1);
+      "db.update(caseLawDecisions).set({ ...incomingDocketColumns(column) });";
+    expect(count(`function inner(incomingDocketColumns) { ${write} }`)).toBe(1);
     expect(
       measure(`${imports.replace(builder.source, "./elsewhere")} ${write}`),
     ).toBe(1);

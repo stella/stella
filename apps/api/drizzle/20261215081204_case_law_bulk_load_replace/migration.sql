@@ -17,6 +17,10 @@ ALTER TABLE "case_law_bulk_load_shards" ADD CONSTRAINT "case_law_bulk_load_shard
 ALTER TABLE "case_law_bulk_load_shards" ADD CONSTRAINT "case_law_bulk_load_shards_writes" CHECK (("writes" = 'insert' AND "replaced" = 0 AND "unchanged" = 0)
         OR ("writes" = 'replace' AND "inserted" = 0)) NOT VALID;--> statement-breakpoint
 
+-- The shard an upload was reserved for, so that its load takes the reservation
+-- over when it resumes. Null for every existing reservation.
+ALTER TABLE "case_law_corpus_upload_intents" ADD COLUMN "reserved_by" varchar(256);--> statement-breakpoint
+
 -- What a replace load leaves as it is gets exception kinds of its own. No
 -- existing exception has them, so the widened check holds for every row.
 -- stella-migration-safety: reviewed drop-constraint - replaced in this transaction by a check that admits every existing kind and adds five. A failed migration rolls back both statements.

@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, eq, inArray, not, or, sql } from "drizzle-orm";
+import { and, inArray, sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -8,6 +8,7 @@ import type {
   DecisionJudgeInput,
   PrintedDecisionJudge,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { chunk as chunkItems } from "@stll/concurrency/chunk";
 
 import {
   caseLawDecisionJudges,
@@ -21,6 +22,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
 import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 import { logger } from "@/api/lib/observability/logger";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
@@ -35,6 +37,9 @@ type DecisionJudgeWriter = Pick<Transaction, "delete" | "insert" | "select">;
 type StatementRunner = {
   execute: (query: SQLWrapper) => PromiseLike<unknown>;
 };
+
+/** Rows per insert: one statement binds at most 65,535 parameters. */
+const JUDGE_INSERT_BATCH = 2000;
 
 type ReplaceDecisionJudgesOptions = {
   decisionId: SafeId<"caseLawDecision">;
@@ -140,58 +145,109 @@ export const printedDecisionJudgesForStorage = <Name extends string>(
   );
 };
 
-const readDecisionCourt = async (
+/** The court each decision's row names, whose roster its judges are keyed to. */
+const readDecisionCourts = async (
   tx: DecisionJudgeWriter,
-  decisionId: SafeId<"caseLawDecision">,
-): Promise<DecisionCourt> => {
-  const [decision] = await tx
-    .select({
-      country: caseLawDecisions.country,
-      court: caseLawDecisions.court,
-    })
-    .from(caseLawDecisions)
-    .where(eq(caseLawDecisions.id, decisionId))
-    .limit(1);
-
-  return (
-    decision ??
-    panic(`Decision ${decisionId} has no row to take its judges' court from`)
-  );
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+) => {
+  const rows =
+    decisionIds.length === 0
+      ? []
+      : await tx
+          .select({
+            id: caseLawDecisions.id,
+            country: caseLawDecisions.country,
+            court: caseLawDecisions.court,
+          })
+          .from(caseLawDecisions)
+          .where(inArray(caseLawDecisions.id, [...decisionIds]));
+  const courts = new Map(rows.map(({ id, ...court }) => [id, court]));
+  return (decisionId: SafeId<"caseLawDecision">): DecisionCourt =>
+    courts.get(decisionId) ??
+    panic(`Decision ${decisionId} has no row to take its judges' court from`);
 };
 
-const rosterIdsByNameKey = async (
+const courtKey = ({ country, court }: DecisionCourt): string =>
+  JSON.stringify([country, court]);
+
+const rosterKey = ({
+  nameKey,
+  ...court
+}: DecisionCourt & { nameKey: string }): string =>
+  JSON.stringify([courtKey(court), nameKey]);
+
+/** The roster's judge for each name key, under the court it was asked for. */
+const rosterIdsByKey = async (
   tx: DecisionJudgeWriter,
-  { country, court }: DecisionCourt,
-  nameKeys: readonly string[],
+  names: readonly (DecisionCourt & { nameKey: string })[],
 ): Promise<Map<string, SafeId<"caseLawJudge">>> => {
+  if (names.length === 0) {
+    return new Map();
+  }
+  const wanted = [
+    ...new Map(names.map((name) => [rosterKey(name), name])).values(),
+  ];
   const roster = await tx
-    .select({ id: caseLawJudges.id, nameKey: caseLawJudges.nameKey })
-    .from(caseLawJudges)
-    .where(
-      and(
-        eq(caseLawJudges.country, country),
-        eq(caseLawJudges.court, court),
-        inArray(caseLawJudges.nameKey, [...nameKeys]),
-      ),
-    );
-
-  return new Map(roster.map(({ id, nameKey }) => [nameKey, id]));
-};
-
-const courtRoster = async (
-  tx: DecisionJudgeWriter,
-  { country, court }: DecisionCourt,
-) =>
-  await tx
     .select({
       id: caseLawJudges.id,
+      country: caseLawJudges.country,
+      court: caseLawJudges.court,
+      nameKey: caseLawJudges.nameKey,
+    })
+    .from(caseLawJudges)
+    .where(
+      sql`(${caseLawJudges.country}, ${caseLawJudges.court}, ${caseLawJudges.nameKey}) IN (
+        SELECT wanted.country, wanted.court, wanted."nameKey"
+          FROM jsonb_to_recordset(${jsonbParameter(wanted)})
+            AS wanted(country text, court text, "nameKey" text))`,
+    );
+
+  return new Map(roster.map(({ id, ...name }) => [rosterKey(name), id]));
+};
+
+type CourtRoster = Pick<
+  typeof caseLawJudges.$inferSelect,
+  "id" | "fullName" | "nameKey"
+>[];
+
+/** The whole roster of each court asked for, in one read; a court without one has an empty roster. */
+const courtRosters = async (
+  tx: DecisionJudgeWriter,
+  courts: readonly DecisionCourt[],
+): Promise<ReadonlyMap<string, CourtRoster>> => {
+  const wanted = new Map(courts.map((court) => [courtKey(court), court]));
+  const rosters = new Map<string, CourtRoster>(
+    [...wanted.keys()].map((key) => [key, []]),
+  );
+  if (wanted.size === 0) {
+    return rosters;
+  }
+  const judges = await tx
+    .select({
+      id: caseLawJudges.id,
+      country: caseLawJudges.country,
+      court: caseLawJudges.court,
       fullName: caseLawJudges.fullName,
       nameKey: caseLawJudges.nameKey,
     })
     .from(caseLawJudges)
     .where(
-      and(eq(caseLawJudges.country, country), eq(caseLawJudges.court, court)),
+      sql`(${caseLawJudges.country}, ${caseLawJudges.court}) IN (
+        SELECT wanted.country, wanted.court
+          FROM jsonb_to_recordset(${jsonbParameter([...wanted.values()])})
+            AS wanted(country text, court text))`,
     );
+  for (const { country, court, ...judge } of judges) {
+    const roster =
+      rosters.get(courtKey({ country, court })) ??
+      panic("A roster read answers only for the courts it was asked for");
+    roster.push(judge);
+  }
+  return rosters;
+};
+
+const hasDeclinedName = ({ judges }: ReplaceDecisionJudgesOptions): boolean =>
+  judges.some((judge) => judge.czechDeclinedName !== undefined);
 
 /**
  * Each judge keyed for storage, declined names resolved against the court's
@@ -199,16 +255,12 @@ const courtRoster = async (
  * never as the sentence declined it, so one the roster cannot place is left
  * out and reported rather than stored.
  */
-const keyedJudges = async (
-  tx: DecisionJudgeWriter,
-  decisionCourt: DecisionCourt,
+const keyedJudges = (
   { decisionId, judges }: ReplaceDecisionJudgesOptions,
-): Promise<KeyedDecisionJudge[]> => {
-  const roster = judges.some((judge) => judge.czechDeclinedName !== undefined)
-    ? await courtRoster(tx, decisionCourt)
-    : [];
-
-  return judges.flatMap((judge): KeyedDecisionJudge[] => {
+  decisionCourt: DecisionCourt,
+  roster: CourtRoster | undefined,
+): KeyedDecisionJudge[] =>
+  judges.flatMap((judge): KeyedDecisionJudge[] => {
     if (judge.czechDeclinedName === undefined) {
       const storage = judgeNameStorage(judge.nameAsPrinted);
       if (storage.type === "overlong") {
@@ -224,7 +276,10 @@ const keyedJudges = async (
       }
       return [{ ...judge, nameKey: storage.nameKey, judgeId: null }];
     }
-    const match = matchCzechDeclinedName(judge.czechDeclinedName, roster);
+    const match = matchCzechDeclinedName(
+      judge.czechDeclinedName,
+      roster ?? panic("A declined name is resolved against its court's roster"),
+    );
     switch (match.type) {
       case "matched":
         return [
@@ -250,10 +305,18 @@ const keyedJudges = async (
       }
     }
   });
+
+/** Replace the judges one decision names ({@link replaceJudgesOfDecisions}). */
+export const replaceDecisionJudges = async (
+  tx: DecisionJudgeWriter,
+  decision: ReplaceDecisionJudgesOptions,
+): Promise<void> => {
+  await replaceJudgesOfDecisions(tx, [decision]);
 };
 
 /**
- * Replace the judges a decision names, inside the caller's transaction.
+ * Replace the judges each decision names, inside the caller's transaction:
+ * the same few statements for one decision or a chunk of them.
  *
  * A printed name is stored whether or not the court's roster has been
  * imported: an unmatched one keeps `judge_id` null and is linked by
@@ -263,31 +326,48 @@ const keyedJudges = async (
  * miss is reported, never swallowed: a court whose names never match is a
  * parser or roster defect, and silence is what would hide it.
  */
-export const replaceDecisionJudges = async (
+export const replaceJudgesOfDecisions = async (
   tx: DecisionJudgeWriter,
-  { decisionId, judges }: ReplaceDecisionJudgesOptions,
+  decisions: readonly ReplaceDecisionJudgesOptions[],
 ): Promise<void> => {
   // audit: skip - public case-law judge attributions contain no workspace data
-  if (judges.length === 0) {
-    await tx
-      .delete(caseLawDecisionJudges)
-      .where(eq(caseLawDecisionJudges.decisionId, decisionId));
+  if (decisions.length === 0) {
     return;
   }
-  const decisionCourt = await readDecisionCourt(tx, decisionId);
-  const rows = decisionJudgeRows(
-    decisionId,
-    await keyedJudges(tx, decisionCourt, { decisionId, judges }),
-  );
-  const unlinked = rows.filter(({ judgeId }) => judgeId === null);
-  const rosterIds = await rosterIdsByNameKey(
+  const naming = decisions.filter(({ judges }) => judges.length > 0);
+  const courtOf = await readDecisionCourts(
     tx,
-    decisionCourt,
-    unlinked.map(({ nameKey }) => nameKey),
+    naming.map(({ decisionId }) => decisionId),
+  );
+  const rosters = await courtRosters(
+    tx,
+    naming.filter(hasDeclinedName).map(({ decisionId }) => courtOf(decisionId)),
+  );
+  const rows = naming.flatMap((decision) => {
+    const decisionCourt = courtOf(decision.decisionId);
+    return decisionJudgeRows(
+      decision.decisionId,
+      keyedJudges(
+        decision,
+        decisionCourt,
+        rosters.get(courtKey(decisionCourt)),
+      ),
+    );
+  });
+  const unlinked = rows.filter(({ judgeId }) => judgeId === null);
+  const rosterIds = await rosterIdsByKey(
+    tx,
+    unlinked.map(({ decisionId, nameKey }) => ({
+      ...courtOf(decisionId),
+      nameKey,
+    })),
   );
 
   for (const row of unlinked) {
-    const judgeId = rosterIds.get(row.nameKey);
+    const decisionCourt = courtOf(row.decisionId);
+    const judgeId = rosterIds.get(
+      rosterKey({ ...decisionCourt, nameKey: row.nameKey }),
+    );
     if (judgeId === undefined) {
       // `judgeKey`, not `nameKey`: the logger drops attribute keys that read
       // as free text (`name` among them) before they are shipped.
@@ -301,44 +381,79 @@ export const replaceDecisionJudges = async (
     row.judgeId = judgeId;
   }
 
+  const kept = rows.map(({ decisionId, role, nameKey }) => ({
+    decisionId,
+    role,
+    nameKey,
+  }));
   // Keep existing keys so unchanged attributions retain their row versions.
-  await tx
-    .delete(caseLawDecisionJudges)
-    .where(
-      and(
-        eq(caseLawDecisionJudges.decisionId, decisionId),
-        rows.length === 0
-          ? undefined
-          : not(
-              or(
-                ...rows.map(({ role, nameKey }) =>
-                  and(
-                    eq(caseLawDecisionJudges.role, role),
-                    eq(caseLawDecisionJudges.nameKey, nameKey),
-                  ),
-                ),
-              ) ?? panic("Retained judge keys require at least one row"),
-            ),
+  await tx.delete(caseLawDecisionJudges).where(
+    and(
+      inArray(
+        caseLawDecisionJudges.decisionId,
+        decisions.map(({ decisionId }) => decisionId),
       ),
-    );
-  if (rows.length === 0) {
+      kept.length === 0
+        ? undefined
+        : sql`NOT EXISTS (
+              SELECT 1 FROM jsonb_to_recordset(${jsonbParameter(kept)})
+                AS kept("decisionId" uuid, role text, "nameKey" text)
+               WHERE kept."decisionId" = ${caseLawDecisionJudges.decisionId}
+                 AND kept.role = ${caseLawDecisionJudges.role}
+                 AND kept."nameKey" = ${caseLawDecisionJudges.nameKey})`,
+    ),
+  );
+  for (const batch of chunkItems(rows, JUDGE_INSERT_BATCH)) {
+    await tx
+      .insert(caseLawDecisionJudges)
+      .values(batch)
+      .onConflictDoUpdate({
+        target: [
+          caseLawDecisionJudges.decisionId,
+          caseLawDecisionJudges.role,
+          caseLawDecisionJudges.nameKey,
+        ],
+        ...replayWrite(caseLawDecisionJudges, {
+          judgeId: sql`excluded.judge_id`,
+          nameAsPrinted: sql`excluded.name_as_printed`,
+          position: sql`excluded.position`,
+        }),
+      });
+  }
+};
+
+/**
+ * Link the judges these decisions already store to the roster of the court
+ * their rows name now, for a decision whose court changed while what was
+ * read of it names no judges. The printed names are the decision's own and
+ * stay; a judge the new court's roster does not hold is left unlinked, for
+ * its next import to match.
+ */
+export const relinkJudgesToDecisionCourtTx = async (
+  tx: Pick<Transaction, "update">,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<void> => {
+  if (decisionIds.length === 0) {
     return;
   }
+  const relinked = replayWrite(caseLawDecisionJudges, {
+    judgeId: sql`(
+      SELECT j.id
+        FROM ${caseLawDecisions} AS d
+        JOIN ${caseLawJudges} AS j ON j.country = d.country AND j.court = d.court
+       WHERE d.id = ${caseLawDecisionJudges.decisionId}
+         AND j.name_key = ${caseLawDecisionJudges.nameKey})`,
+  });
+  // audit: skip - relinks derived public case-law judge attributions
   await tx
-    .insert(caseLawDecisionJudges)
-    .values(rows)
-    .onConflictDoUpdate({
-      target: [
-        caseLawDecisionJudges.decisionId,
-        caseLawDecisionJudges.role,
-        caseLawDecisionJudges.nameKey,
-      ],
-      ...replayWrite(caseLawDecisionJudges, {
-        judgeId: sql`excluded.judge_id`,
-        nameAsPrinted: sql`excluded.name_as_printed`,
-        position: sql`excluded.position`,
-      }),
-    });
+    .update(caseLawDecisionJudges)
+    .set(relinked.set)
+    .where(
+      and(
+        relinked.setWhere,
+        inArray(caseLawDecisionJudges.decisionId, [...decisionIds]),
+      ),
+    );
 };
 
 type RelinkUnmatchedDecisionJudgesPageOptions = DecisionCourt & {

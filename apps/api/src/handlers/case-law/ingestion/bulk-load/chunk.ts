@@ -46,7 +46,7 @@ import {
   allocateSourceObservationOrder,
   BULK_LOAD_OBSERVATION,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
+import { replaceJudgesOfDecisions } from "@/api/handlers/case-law/judges/decision-judges";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
@@ -340,15 +340,14 @@ const writeDependentsTx = async (
   for (const batch of chunkItems(identifiers, IDENTIFIER_INSERT_BATCH)) {
     await tx.insert(caseLawDecisionIdentifiers).values(batch);
   }
-  for (const {
-    decisionId,
-    writes: { judges },
-  } of decisions) {
-    if (judges !== undefined && judges.length > 0) {
-      // db-await-in-loop: the judge owner keys each decision's judges against its court's roster.
-      await replaceDecisionJudges(tx, { decisionId, judges });
-    }
-  }
+  await replaceJudgesOfDecisions(
+    tx,
+    decisions.flatMap(({ decisionId, writes: { judges } }) =>
+      judges === undefined || judges.length === 0
+        ? []
+        : [{ decisionId, judges }],
+    ),
+  );
 };
 
 /** The observation a chunk writes its decisions under. */
@@ -400,6 +399,7 @@ export const settledRowOf = (
       sourceHash: record.row.sourceHash,
       sourceHashVersion: record.row.sourceHashVersion,
       sourceRawS3Key,
+      sharedTextRuleVersions: record.parseProof.sharedTextRuleVersions,
       sharedTextRuleEvidence: writes.parseProof.sharedTextRuleEvidence,
     }),
   };
@@ -549,7 +549,7 @@ export const loadBulkChunk = async ({
   const { staged, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks,
-    rows: "new",
+    rows: { type: "new" },
     entries,
     ...(signal === undefined ? {} : { signal }),
   });

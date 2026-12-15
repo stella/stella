@@ -3,7 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import {
   SHARED_TEXT_RULE_BASELINE_EPOCH,
-  SHARED_TEXT_RULE_CURRENT_EPOCH,
+  sharedTextRuleEpoch,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 
 import {
@@ -77,8 +77,10 @@ export type PlannedReplacement = {
   /** The stored text's size, or null where the row does not record it. */
   storedFulltextBytes: number | null;
   identifiersDiffer: boolean;
-  /** The bench differs, or the court whose roster its judges are keyed to. */
+  /** Never true of a record that names no judges. */
   judgesDiffer: boolean;
+  /** The court differs, whose roster the decision's judges are keyed to. */
+  courtDiffers: boolean;
 };
 
 type ReplacePrecheck = {
@@ -121,6 +123,9 @@ const readStoredRowsTx = async (
 
 type StoredRow = Awaited<ReturnType<typeof readStoredRowsTx>>[number];
 
+/** What a record says of the parser and the text rules that read it. */
+type ReadingRecord = Pick<BulkDecisionRecord, "row" | "parseProof">;
+
 /**
  * What holds a stored row off, the stricter reason first: its content was
  * taken down, it answers through another decision, a newer reading than this
@@ -128,7 +133,7 @@ type StoredRow = Awaited<ReturnType<typeof readStoredRowsTx>>[number];
  */
 const heldRowKindOf = (
   stored: StoredRow,
-  row: BulkDecisionRecord["row"],
+  { row, parseProof }: ReadingRecord,
 ): HeldStoredKind | null => {
   if (stored.redactedAt !== null) {
     return "redacted";
@@ -144,7 +149,7 @@ const heldRowKindOf = (
   if (
     (stored.parserVersion ?? 0) > row.parserVersion ||
     (stored.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH) >
-      SHARED_TEXT_RULE_CURRENT_EPOCH ||
+      sharedTextRuleEpoch(parseProof.sharedTextRuleVersions) ||
     // ISO days, which order as text.
     (storedSnapshot !== null &&
       (snapshot === null || storedSnapshot > snapshot))
@@ -158,12 +163,12 @@ const heldRowKindOf = (
 
 /** Whether an older parser, or older shared text rules, read the stored row. */
 const readByOlderParser = (
-  { parserVersion, sharedTextRuleEpoch }: StoredRow,
-  row: BulkDecisionRecord["row"],
+  stored: StoredRow,
+  { row, parseProof }: ReadingRecord,
 ): boolean =>
-  (parserVersion ?? 0) < row.parserVersion ||
-  (sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH) <
-    SHARED_TEXT_RULE_CURRENT_EPOCH;
+  (stored.parserVersion ?? 0) < row.parserVersion ||
+  (stored.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH) <
+    sharedTextRuleEpoch(parseProof.sharedTextRuleVersions);
 
 /** Why a record with no row under its own publisher id is left alone. */
 const unstoredKindOf = (
@@ -279,7 +284,7 @@ export const precheckReplaceChunkTx = async (
       exceptions.push({ line, sourceDocumentId, kind });
       continue;
     }
-    const held = heldRowKindOf(row, record.row);
+    const held = heldRowKindOf(row, record);
     if (held !== null) {
       exceptions.push({ line, sourceDocumentId, kind: held });
       continue;
@@ -303,7 +308,7 @@ export const precheckReplaceChunkTx = async (
       contentHash: payload.contentHash,
     });
     const contentDiffers = compared.storedHash !== compared.incomingHash;
-    if (!contentDiffers && !readByOlderParser(row, record.row)) {
+    if (!contentDiffers && !readByOlderParser(row, record)) {
       unchanged.push(line);
       continue;
     }
@@ -318,11 +323,9 @@ export const precheckReplaceChunkTx = async (
       documentDiffers: row.contentHash !== payload.contentHash,
       storedFulltextBytes: row.fulltextBytes,
       identifiersDiffer: compared.identifiersDiffer,
-      // A judge is keyed against the roster of the decision's court.
-      judgesDiffer:
-        compared.judgesDiffer ||
-        row.court !== record.row.court ||
-        row.country !== record.row.country,
+      judgesDiffer: compared.judgesDiffer,
+      courtDiffers:
+        row.court !== record.row.court || row.country !== record.row.country,
     });
   }
   return Result.ok({ replaceable, unchanged, exceptions });

@@ -209,6 +209,24 @@ const extensionPayload = ({
   };
 };
 
+/** Hand each written row over, as every writer of a decision's payload does. */
+export const extendWrittenDecisions = async (
+  tx: CitationGraphTransaction<Transaction, "exclusive">,
+  written: readonly {
+    decisionId: SafeId<"caseLawDecision">;
+    payload: ReturnType<typeof extensionPayload>;
+  }[],
+  signal: AbortSignal | undefined,
+): Promise<void> => {
+  for (const { decisionId, payload } of written) {
+    // db-await-in-loop: the write extension contract takes one decision per call, each under its own savepoint and deadline.
+    await runDecisionWriteExtension(tx, decisionId, {
+      payload,
+      ...(signal === undefined ? {} : { signal }),
+    });
+  }
+};
+
 /** The slug a row asks for at one attempt of its ladder. */
 const slugAt = (
   { row }: SettledDecisionRow,
@@ -553,16 +571,15 @@ export const writeSettledDecisions = async ({
     // Rows are only inserted: one already stored is declined.
     { countedInputs: "kept" },
   );
-  // Each new row, as every writer of a decision's payload hands it over.
-  for (const settled of writable) {
-    if (inserted.has(settled.row.id)) {
-      // db-await-in-loop: the write extension contract takes one decision per call, each under its own savepoint and deadline.
-      await runDecisionWriteExtension(tx, settled.row.id, {
-        payload: extensionPayload(settled),
-        ...(signal === undefined ? {} : { signal }),
-      });
-    }
-  }
+  await extendWrittenDecisions(
+    tx,
+    writable.flatMap((settled) =>
+      inserted.has(settled.row.id)
+        ? [{ decisionId: settled.row.id, payload: extensionPayload(settled) }]
+        : [],
+    ),
+    signal,
+  );
   // Every new row's desired state, as the one-row insert writes its own
   // (`reconcileStableProjection`), a bounded source batch at a time.
   if (projectionLock !== null) {

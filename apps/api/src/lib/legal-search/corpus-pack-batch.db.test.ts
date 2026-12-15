@@ -1837,7 +1837,7 @@ test("framed members land in one pack byte for byte, reserved before the transfe
   const { staged, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks: transfer.putPacks,
-    rows: "new",
+    rows: { type: "new" },
     entries,
   });
 
@@ -1873,7 +1873,7 @@ test("a framed reservation failure keeps its cause for bulk-load recovery", asyn
   const outcome = await stageFramedCorpusPayloads({
     scopedDb: unavailable,
     putPacks: transfer.putPacks,
-    rows: "new",
+    rows: { type: "new" },
     entries,
   });
   expect(outcome.staged.size).toBe(0);
@@ -1905,7 +1905,7 @@ test("a framed member that differs from its digest, or a missing frame, stops th
           stageFramedCorpusPayloads({
             scopedDb,
             putPacks: transfer.putPacks,
-            rows: "new",
+            rows: { type: "new" },
             entries: [bad, second ?? expect.unreachable()],
           }),
         ),

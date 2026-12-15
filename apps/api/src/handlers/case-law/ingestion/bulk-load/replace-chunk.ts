@@ -1,6 +1,10 @@
 import { panic, Result } from "better-result";
 
 import type { ReplacedBlockAnchor } from "@stll/legal-ast/anchor-redirects";
+import {
+  CitationDocument,
+  isDocumentAstInAnyBlockOrder,
+} from "@stll/legal-ast/document-ast";
 
 import {
   type LoadBulkChunkOptions,
@@ -24,6 +28,7 @@ import {
   type StoredDocuments,
 } from "@/api/handlers/case-law/ingestion/bulk-load/stored-document";
 import {
+  type ReplacementJudges,
   replaceSettledDecisions,
   type SettledDecisionReplacement,
 } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-replacer";
@@ -36,6 +41,10 @@ import {
   CITATION_MODE,
   citationModeOf,
 } from "@/api/lib/case-law/citation-mode";
+import {
+  type DecisionAnchorMove,
+  planDecisionAnchorMove,
+} from "@/api/lib/case-law/decision-anchor-redirects";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
 import { errorTag } from "@/api/lib/errors/error-tag";
 import {
@@ -72,21 +81,44 @@ const comparedRecords = ({
   })),
 });
 
+/** The chunk's decision each line of its shard holds. */
+const decisionsByLine = ({ chunk }: LoadBulkChunkOptions) => {
+  const decisions = new Map(
+    chunk.decisions.map((decision) => [decision.line, decision]),
+  );
+  return (line: number): PreparedBulkDecision =>
+    decisions.get(line) ?? panic(`Line ${line} is not the chunk's`);
+};
+
 /** What a chunk means to replace, decided before it stages anything. */
 type ReplacementPlan = {
   planned: ReadonlyMap<DecisionId, PlannedReplacement>;
   /**
-   * The anchors of each stored document a new one replaces, null where the
-   * stored one held none. A decision whose stored document cannot be read is
-   * left alone: the links into its blocks could not be carried over.
+   * Where the anchors of each stored document a new one replaces go, null
+   * where either holds none. A decision whose stored document cannot be read
+   * is left alone: the links into its blocks could not be carried over.
    */
-  anchors: StoredDocuments<readonly ReplacedBlockAnchor[] | null>;
+  anchorMoves: StoredDocuments<DecisionAnchorMove | null>;
 };
 
 const isUnreadable = (
-  { anchors }: ReplacementPlan,
+  { anchorMoves }: ReplacementPlan,
   decisionId: DecisionId,
-): boolean => anchors.get(decisionId)?.type === "unreadable";
+): boolean => anchorMoves.get(decisionId)?.type === "unreadable";
+
+/** Planned here, outside the graph: it reads both documents whole. */
+const anchorMoveOf = (
+  decisionId: DecisionId,
+  replaced: readonly ReplacedBlockAnchor[] | null,
+  { payload: { documentAst } }: PreparedBulkDecision,
+): DecisionAnchorMove | null =>
+  replaced !== null && isDocumentAstInAnyBlockOrder(documentAst)
+    ? planDecisionAnchorMove({
+        decisionId,
+        replaced,
+        current: new CitationDocument(documentAst),
+      })
+    : null;
 
 const planReplacement = async (
   options: LoadBulkChunkOptions,
@@ -113,10 +145,26 @@ const planReplacement = async (
   if (anchors.isErr()) {
     return Result.err(anchors.error);
   }
-  return Result.ok({
-    planned: new Map(replaceable.map((plan) => [plan.decisionId, plan])),
-    anchors: anchors.value,
-  });
+  const decisionAt = decisionsByLine(options);
+  const planned = new Map(replaceable.map((plan) => [plan.decisionId, plan]));
+  const anchorMoves = new Map<
+    DecisionId,
+    { type: "read"; value: DecisionAnchorMove | null } | { type: "unreadable" }
+  >();
+  for (const [decisionId, read] of anchors.value) {
+    if (read.type === "unreadable") {
+      anchorMoves.set(decisionId, read);
+      continue;
+    }
+    const { line } =
+      planned.get(decisionId) ??
+      panic("Only a planned replacement's document is read");
+    anchorMoves.set(decisionId, {
+      type: "read",
+      value: anchorMoveOf(decisionId, read.value, decisionAt(line)),
+    });
+  }
+  return Result.ok({ planned, anchorMoves });
 };
 
 /**
@@ -138,34 +186,48 @@ const filesOf = (
   return { corpus: { type: "stored", written, fulltextBytes }, sourceRawS3Key };
 };
 
-/** The anchors a new document replaces, or null when it is the stored one. */
-const replacedAnchorsOf = (
+/** Where the stored anchors go, or null when the new document is the stored one. */
+const plannedAnchorMove = (
   { decisionId, documentDiffers }: PlannedReplacement,
-  anchors: ReplacementPlan["anchors"],
+  anchorMoves: ReplacementPlan["anchorMoves"],
 ) => {
   if (!documentDiffers) {
     return null;
   }
-  const read = storedDocumentOf(anchors, decisionId);
+  const read = storedDocumentOf(anchorMoves, decisionId);
   return read.type === "read"
     ? read.value
     : panic("A decision whose document cannot be read is not replaced");
+};
+
+const replacementJudgesOf = (
+  { judgesDiffer, courtDiffers }: PlannedReplacement,
+  { judges }: PreparedBulkDecision["writes"],
+): ReplacementJudges => {
+  if (judges === undefined) {
+    return { type: courtDiffers ? "court-changed" : "kept" };
+  }
+  // Named again under another court, the same judges are other roster entries.
+  return judgesDiffer || courtDiffers
+    ? { type: "stated", judges }
+    : { type: "kept" };
 };
 
 const replacementOf = ({
   planned,
   decision,
   landed,
-  anchors,
+  anchorMoves,
   observation,
 }: {
   planned: PlannedReplacement;
   decision: PreparedBulkDecision;
   landed: LandedStage | undefined;
-  anchors: ReplacementPlan["anchors"];
+  anchorMoves: ReplacementPlan["anchorMoves"];
   observation: Parameters<typeof settledRowOf>[2];
 }): SettledDecisionReplacement => {
   const { writes } = decision;
+  const { extractionWarnings = [] } = writes;
   const { corpus, sourceRawS3Key } = filesOf(planned, landed);
   const { row, payload, proof } = settledRowOf(
     { ...decision, decisionId: planned.decisionId },
@@ -176,19 +238,18 @@ const replacementOf = ({
     row: {
       ...row,
       parserVersion: decision.record.row.parserVersion,
+      sourceHashVersion: decision.record.row.sourceHashVersion,
       sourceObservationOrder: observation.order,
+      extractionWarnings,
     },
     payload,
     corpus,
     proof: proof ?? panic("A bulk record states what it was parsed from"),
     storedContentHash: planned.storedContentHash,
     contentChanged: planned.change === "content",
-    replacedAnchors: replacedAnchorsOf(planned, anchors),
+    anchorMove: plannedAnchorMove(planned, anchorMoves),
     identifiers: planned.identifiersDiffer ? writes.identifierRows : null,
-    judges:
-      planned.judgesDiffer && writes.judges !== undefined
-        ? writes.judges
-        : null,
+    judges: replacementJudgesOf(planned, writes),
   };
 };
 
@@ -214,7 +275,7 @@ const replaceInGate =
     clock: () => number;
   }): Parameters<typeof commitBulkChunk>[0]["work"] =>
   async (tx, projectionLock, entered) => {
-    const { key, chunk, mode, log, signal } = options;
+    const { key, mode, log, signal } = options;
     const inside = await precheckReplaceChunkTx(tx, {
       ...comparedRecords(options),
       lock: true,
@@ -238,9 +299,7 @@ const replaceInGate =
     if (moved.length > 0) {
       return abortTransaction(storedMoved(moved.length));
     }
-    const decisions = new Map(
-      chunk.decisions.map((decision) => [decision.line, decision]),
-    );
+    const decisionAt = decisionsByLine(options);
     const writing = replaceable.filter(
       ({ decisionId }) => !isUnreadable(plan, decisionId),
     );
@@ -251,11 +310,9 @@ const replaceInGate =
       replacements: writing.map((planned) =>
         replacementOf({
           planned,
-          decision:
-            decisions.get(planned.line) ??
-            panic(`Line ${planned.line} is not the chunk's`),
+          decision: decisionAt(planned.line),
           landed: staged.get(planned.decisionId),
-          anchors: plan.anchors,
+          anchorMoves: plan.anchorMoves,
           observation,
         }),
       ),
@@ -383,6 +440,19 @@ const commitReplacement = async (
 };
 
 /**
+ * The shard a chunk's uploads are reserved for. Not the chunk: a shard resumed
+ * at its ledger's record may cut its chunks elsewhere. One load writes a
+ * source at a time (the maintenance lane), so the shard's reservations are
+ * this load's or a stopped one's.
+ */
+const stagedBy = ({
+  sourceId,
+  runId,
+  shardId,
+}: LoadBulkChunkOptions["key"]): string =>
+  `bulk-load/${sourceId}/${runId}/${shardId}`;
+
+/**
  * Replace the stored decisions of one prepared chunk whose content differs
  * from their records, or an older parser wrote. Never inserts: a line with
  * no stored decision is an exception, as is one whose stored decision is
@@ -401,6 +471,7 @@ export const replaceBulkChunk = async (
   const {
     scopedDb,
     putPacks,
+    key,
     jurisdiction,
     chunk,
     signal,
@@ -431,7 +502,7 @@ export const replaceBulkChunk = async (
   const { staged, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks,
-    rows: "stored",
+    rows: { type: "stored", reservedBy: stagedBy(key) },
     entries,
     ...(signal === undefined ? {} : { signal }),
   });

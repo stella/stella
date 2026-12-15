@@ -1,3 +1,4 @@
+import type { SQL } from "drizzle-orm";
 import * as v from "valibot";
 
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
@@ -42,6 +43,19 @@ export const decisionDocketColumns = ({
   docketFamilyKey: primaryReferenceIsDocket(caseNumberType)
     ? docketFamilyKeyOf(caseNumber, country)
     : null,
+});
+
+/**
+ * The docket columns of a statement that writes many rows from a relation
+ * whose rows hold `decisionDocketColumns`: each read from its own there.
+ */
+export const incomingDocketColumns = (
+  column: (key: keyof DecisionDocketColumns) => SQL,
+): Record<keyof DecisionDocketColumns, SQL> => ({
+  caseNumber: column("caseNumber"),
+  caseNumberType: column("caseNumberType"),
+  citationKey: column("citationKey"),
+  docketFamilyKey: column("docketFamilyKey"),
 });
 
 /** The docket columns as a schema, for rows that cross a file. */

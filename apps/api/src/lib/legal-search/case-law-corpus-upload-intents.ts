@@ -34,6 +34,7 @@ import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/ci
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockActiveCaseLawCorpusUploadIntents,
+  lockCaseLawCorpusUploadReservationsOf,
   lockCaseLawDecisionRows,
 } from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
@@ -236,6 +237,17 @@ type ReserveCaseLawCorpusUploadIntentsOptions = {
   scopedDb: ScopedDb;
 };
 
+type ReserveStoredCaseLawCorpusUploadIntentsOptions =
+  ReserveCaseLawCorpusUploadIntentsOptions & {
+    /**
+     * Names the one piece of work these are reserved for, the same each time
+     * it is started: it takes its own reservations over, left by a process
+     * that stopped without releasing them. Only for work that runs once at a
+     * time. A writer that names none waits for another's lease to end.
+     */
+    reservedBy?: string;
+  };
+
 const leaseExpiry = (): Date =>
   new Date(
     Temporal.Now.instant().epochMilliseconds + CORPUS_UPLOAD_INTENT_LEASE_MS,
@@ -244,7 +256,10 @@ const leaseExpiry = (): Date =>
 const intentValues = (
   reservation: CaseLawCorpusUploadReservationInput,
   intentId: SafeId<"caseLawCorpusUploadIntent">,
-  leaseExpiresAt: Date,
+  {
+    leaseExpiresAt,
+    reservedBy,
+  }: { leaseExpiresAt: Date; reservedBy: string | null },
 ) => ({
   id: intentId,
   decisionId: reservation.decisionId,
@@ -252,6 +267,7 @@ const intentValues = (
   normalizedS3Key: reservation.written.sectionsKey,
   astS3Key: reservation.written.astKey,
   packKey: reservation.packKey,
+  reservedBy,
   leaseExpiresAt,
 });
 
@@ -409,13 +425,20 @@ const readUnreservableDecisionsTx = async (
  * are taken in id order, so two batches that overlap queue behind each other
  * instead of deadlocking.
  *
+ * A decision's one active reservation is taken over once its lease has
+ * ended, or before that by the work it was reserved for (`reservedBy`). What
+ * the earlier transfer may still land stays owned either way: the same
+ * addresses take the same bytes under the renewed reservation, and other
+ * ones are left to cleanup, due when the earlier lease ends.
+ *
  * The failure is returned: a batch that could not reserve has an answer about
  * the page it was given, and its caller decides whether that holds a cursor.
  */
 export const reserveCaseLawCorpusUploadIntents = async ({
   reservations,
   scopedDb,
-}: ReserveCaseLawCorpusUploadIntentsOptions): Promise<
+  reservedBy,
+}: ReserveStoredCaseLawCorpusUploadIntentsOptions): Promise<
   Result<CaseLawCorpusUploadReservations, unknown>
 > => {
   if (reservations.length === 0) {
@@ -441,6 +464,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           decisionIds,
         });
         const leaseExpiresAt = leaseExpiry();
+        const held = { leaseExpiresAt, reservedBy: reservedBy ?? null };
         const pending = decisionIds.filter(
           (decisionId) => !outcomes.has(decisionId),
         );
@@ -460,7 +484,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
               intentValues(
                 byDecision.get(decisionId) ?? panic("Reservation lost"),
                 freshIds.get(decisionId) ?? panic("Reserved intent id lost"),
-                leaseExpiresAt,
+                held,
               ),
             ),
           )
@@ -480,34 +504,19 @@ export const reserveCaseLawCorpusUploadIntents = async ({
         }
 
         // Whatever the insert did not take already carries an active
-        // reservation: either a live one (another writer owns the decision) or an
-        // expired lease this batch may take over.
+        // reservation: either a live one (another writer owns the decision), or
+        // one this batch may take over: an expired lease, or its own.
         const contended = pending.filter(
           (decisionId) => !outcomes.has(decisionId),
         );
         if (contended.length === 0) {
           return outcomes;
         }
-        const active = await tx
-          .select({
-            id: caseLawCorpusUploadIntents.id,
-            decisionId: caseLawCorpusUploadIntents.decisionId,
-            textKey: caseLawCorpusUploadIntents.textS3Key,
-            sectionsKey: caseLawCorpusUploadIntents.normalizedS3Key,
-            astKey: caseLawCorpusUploadIntents.astS3Key,
-            leaseExpiresAt: caseLawCorpusUploadIntents.leaseExpiresAt,
-          })
-          .from(caseLawCorpusUploadIntents)
-          .where(
-            and(
-              inArray(caseLawCorpusUploadIntents.decisionId, contended),
-              eq(
-                caseLawCorpusUploadIntents.status,
-                CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-              ),
-            ),
-          )
-          .for("update");
+        const active = await lockCaseLawCorpusUploadReservationsOf({
+          tx,
+          intents: caseLawCorpusUploadIntents,
+          decisionIds: contended,
+        });
 
         const now = Temporal.Now.instant().epochMilliseconds;
         const renewed: SafeId<"caseLawCorpusUploadIntent">[] = [];
@@ -516,7 +525,8 @@ export const reserveCaseLawCorpusUploadIntents = async ({
         for (const row of active) {
           const reservation =
             byDecision.get(row.decisionId) ?? panic("Reservation lost");
-          if (row.leaseExpiresAt.getTime() > now) {
+          const own = reservedBy !== undefined && row.reservedBy === reservedBy;
+          if (!own && row.leaseExpiresAt.getTime() > now) {
             outcomes.set(row.decisionId, { type: "busy" });
             continue;
           }
@@ -548,6 +558,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
         if (renewed.length > 0) {
           const write = replayWrite(caseLawCorpusUploadIntents, {
             leaseExpiresAt,
+            reservedBy: held.reservedBy,
           });
           await tx
             .update(caseLawCorpusUploadIntents)
@@ -560,13 +571,13 @@ export const reserveCaseLawCorpusUploadIntents = async ({
             );
         }
         if (superseded.length > 0) {
-          // The expired reservation named other addresses; it keeps its row as a
+          // The earlier reservation named other addresses; it keeps its row as a
           // cleanup target and stops being the decision's active one, which is
           // what lets the replacement below take the partial unique index.
-          const write = replayWrite(caseLawCorpusUploadIntents, {
-            status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-            nextCleanupAt: new Date(),
-          });
+          const write = replayWrite(
+            caseLawCorpusUploadIntents,
+            RELEASE_AT_LEASE_END,
+          );
           await tx
             .update(caseLawCorpusUploadIntents)
             .set(write.set)
@@ -583,7 +594,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
                 intentValues(
                   byDecision.get(decisionId) ?? panic("Reservation lost"),
                   freshIds.get(decisionId) ?? panic("Reserved intent id lost"),
-                  leaseExpiresAt,
+                  held,
                 ),
               ),
             );
@@ -682,7 +693,7 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
             intentValues(
               byDecision.get(decisionId) ?? panic("Reservation lost"),
               createSafeId<"caseLawCorpusUploadIntent">(),
-              leaseExpiresAt,
+              { leaseExpiresAt, reservedBy: null },
             ),
           ),
         )

@@ -48,7 +48,7 @@ const MUTATION_OWNERS = {
     emptyRowTx: "emptyRowTx",
   },
   "handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts": {
-    replaceRowTx: "replaceSettledDecisions",
+    replaceRowsTx: "replaceSettledDecisions",
     replaceSettledDecisions: "replaceSettledDecisions",
   },
   "handlers/case-law/ingestion/pipeline/settled-decision-writer.ts": {
@@ -84,6 +84,15 @@ const MUTATION_OWNERS = {
     applyDecisionDateRepairsTx: "repairDecisionDateBatch",
   },
 } satisfies Record<string, Record<string, string>>;
+
+/**
+ * Hands a chunk of rows to the extension. Its own module writes rows too, so
+ * the inventory above already requires it to reach the extension there.
+ */
+const CHUNK_EXTENSION = {
+  module: "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer",
+  name: "extendWrittenDecisions",
+} as const;
 
 const functionName = (node: Node, parent: Node | undefined): string | null => {
   if (node.type === "FunctionDeclaration") {
@@ -209,6 +218,21 @@ const inspect = (file: string, text: string) => {
   const planners = replayPlanners(source.program);
   const functions = new Map<string, Node>();
   const mutations = new Set<string>();
+  const extensionCalls = [
+    "runDecisionWriteExtension",
+    ...source.program.body.flatMap((statement) =>
+      statement.type === "ImportDeclaration" &&
+      statement.source.value === CHUNK_EXTENSION.module
+        ? statement.specifiers.flatMap((specifier) =>
+            specifier.type === "ImportSpecifier" &&
+            specifier.imported.type === "Identifier" &&
+            specifier.imported.name === CHUNK_EXTENSION.name
+              ? [specifier.local.name]
+              : [],
+          )
+        : [],
+    ),
+  ];
   walk(source.program, (node, ancestors) => {
     const name = functionName(node, ancestors.at(-1));
     if (name !== null) {
@@ -313,7 +337,12 @@ const inspect = (file: string, text: string) => {
       [...invoked].some((callee) => reaches(callee, target, seen))
     );
   };
-  return { mutations: [...mutations].toSorted(), reaches };
+  return {
+    mutations: [...mutations].toSorted(),
+    reaches,
+    reachesExtension: (owner: string) =>
+      extensionCalls.some((call) => reaches(owner, call)),
+  };
 };
 
 const problems = (file: string, text: string): string[] => {
@@ -330,7 +359,7 @@ const problems = (file: string, text: string): string[] => {
     if (owner !== mutation && !inspected.reaches(owner, mutation)) {
       return [`${file}:${mutation}: owner does not reach mutation`];
     }
-    return inspected.reaches(owner, "runDecisionWriteExtension")
+    return inspected.reachesExtension(owner)
       ? []
       : [`${file}:${mutation}: extension is unreachable`];
   });
@@ -370,6 +399,27 @@ describe("decision write extension ownership", () => {
     const planted =
       "const redactCaseLawDecision = async (tx) => { await tx.update(caseLawDecisions).set({ redactedAt: now }); };";
     expect(problems("handlers/case-law/erasure.ts", planted)).toEqual([
+      "handlers/case-law/erasure.ts:redactCaseLawDecision: extension is unreachable",
+    ]);
+  });
+
+  test("the chunk extension counts only as its owner's export", () => {
+    const write = `const redactCaseLawDecision = async (tx) => {
+  await tx.update(caseLawDecisions).set({ redactedAt: now });
+  await extendWrittenDecisions(tx, []);
+};`;
+    expect(
+      problems(
+        "handlers/case-law/erasure.ts",
+        `import { extendWrittenDecisions } from "${CHUNK_EXTENSION.module}";\n${write}`,
+      ),
+    ).toEqual([]);
+    expect(
+      problems(
+        "handlers/case-law/erasure.ts",
+        `const extendWrittenDecisions = async () => {};\n${write}`,
+      ),
+    ).toEqual([
       "handlers/case-law/erasure.ts:redactCaseLawDecision: extension is unreachable",
     ]);
   });

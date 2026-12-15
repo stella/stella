@@ -1,14 +1,10 @@
 import { panic } from "better-result";
-import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
+import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
 import type { DecisionJudgeInput } from "@stll/case-law-ingestion-core/ingestion-types";
-import { SHARED_TEXT_RULE_CURRENT_EPOCH } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
-import type { ReplacedBlockAnchor } from "@stll/legal-ast/anchor-redirects";
-import {
-  CitationDocument,
-  isDocumentAstInAnyBlockOrder,
-} from "@stll/legal-ast/document-ast";
 
 import { storedDecisionSharedTextRuleEpoch } from "@/api/db/case-law-parsed-input-state";
 import {
@@ -16,29 +12,37 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { refreshHostDecisionIdentifiersTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
+import { refreshIdentifiersOfHostsTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   type DecisionDocketColumns,
   decisionDocketColumns,
+  incomingDocketColumns,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import type { NewDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import {
+  extendWrittenDecisions,
   settledDecisionColumns,
   type SettledDecisionProof,
   type SettledDecisionRow,
 } from "@/api/handlers/case-law/ingestion/pipeline/settled-decision-writer";
 import { storedObservationPrecedes } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
+import {
+  relinkJudgesToDecisionCourtTx,
+  replaceJudgesOfDecisions,
+} from "@/api/handlers/case-law/judges/decision-judges";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { writeDecisionAnchorRedirectsTx } from "@/api/lib/case-law/decision-anchor-redirects";
+import {
+  type DecisionAnchorMove,
+  writeDecisionAnchorMovesTx,
+} from "@/api/lib/case-law/decision-anchor-redirects";
 import {
   type DecisionResolutionWriteTransaction,
   writeDecisionResolution,
 } from "@/api/lib/case-law/decision-resolution-write";
-import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
+import { incomingRows } from "@/api/lib/db/incoming-rows";
 import {
   claimStagedCaseLawCorpusUploadsTx,
   settleClaimedCaseLawCorpusUploadsTx,
@@ -59,7 +63,10 @@ export type SettledDecisionReplacement = {
   /** The new row, under the stored decision's own id. */
   row: SettledDecisionRow["row"] & {
     parserVersion: number;
+    sourceHashVersion: number;
     sourceObservationOrder: bigint;
+    /** Empty for a document read without any: the stored row's do not stay. */
+    extractionWarnings: ExtractionWarnings;
   };
   payload: SettledDecisionRow["payload"];
   /**
@@ -79,15 +86,26 @@ export type SettledDecisionReplacement = {
   storedContentHash: string | null;
   /** False when only the parser's version is new: the row is not modified. */
   contentChanged: boolean;
-  /** Its anchors, or null when the new document is the stored one. */
-  replacedAnchors: readonly ReplacedBlockAnchor[] | null;
+  /** Where its anchors go, or null when the new document is the stored one. */
+  anchorMove: DecisionAnchorMove | null;
   /** The identifiers the observation states, or null when they are stored. */
   identifiers:
-    | Parameters<typeof refreshHostDecisionIdentifiersTx>[1]["identifiers"]
+    | Parameters<typeof refreshIdentifiersOfHostsTx>[1][number]["identifiers"]
     | null;
-  /** The judges it states, or null when they are stored or it states none. */
-  judges: readonly DecisionJudgeInput[] | null;
+  judges: ReplacementJudges;
 };
+
+/** What a replacement does about the decision's judges. */
+export type ReplacementJudges =
+  /** They are stored already, under the court the row keeps. */
+  | { type: "kept" }
+  | { type: "stated"; judges: readonly DecisionJudgeInput[] }
+  /**
+   * The court changed and the observation names no judges. The stored names
+   * are the decision's own and stay, as in the online refresh; only which
+   * roster entry each one is depends on the court, so that is looked up again.
+   */
+  | { type: "court-changed" };
 
 type ReplaceSettledDecisionsResult =
   | { type: "replaced" }
@@ -121,21 +139,58 @@ type ReplacedColumn =
 const documentOf = ({ corpus }: SettledDecisionReplacement) =>
   corpus.type === "staged" ? corpus.staged : corpus;
 
-/**
- * Replace one row if it is still the settled, published one the replacement
- * was planned against and no newer reading wrote it. A column the
- * observation has no value for is written null, never left as it was. The
- * mirror stays settled, which the fence requires, and the row keeps its
- * projection epoch, which its reconciliation moves.
- */
-const replaceRowTx = async (
-  tx: ReplacingTransaction,
+/** What each replacement writes or is fenced by, as the column it is read as. */
+const REPLACEMENT_COLUMNS = {
+  id: caseLawDecisions.id,
+  sourceDocumentId: caseLawDecisions.sourceDocumentId,
+  /** The document the stored row must still hold. */
+  storedContentHash: caseLawDecisions.contentHash,
+  /** The shared text rules the replacement was read under. */
+  sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
+  caseNumber: caseLawDecisions.caseNumber,
+  caseNumberType: caseLawDecisions.caseNumberType,
+  citationKey: caseLawDecisions.citationKey,
+  docketFamilyKey: caseLawDecisions.docketFamilyKey,
+  sheetNumber: caseLawDecisions.sheetNumber,
+  ecli: caseLawDecisions.ecli,
+  court: caseLawDecisions.court,
+  courtId: caseLawDecisions.courtId,
+  country: caseLawDecisions.country,
+  language: caseLawDecisions.language,
+  languageGroupKey: caseLawDecisions.languageGroupKey,
+  decisionDate: caseLawDecisions.decisionDate,
+  decisionType: caseLawDecisions.decisionType,
+  sourceUrl: caseLawDecisions.sourceUrl,
+  documentUrl: caseLawDecisions.documentUrl,
+  metadata: caseLawDecisions.metadata,
+  parserVersion: caseLawDecisions.parserVersion,
+  citationExtractionVersion: caseLawDecisions.citationExtractionVersion,
+  sourceRawContentType: caseLawDecisions.sourceRawContentType,
+  sourceRawPartPresence: caseLawDecisions.sourceRawPartPresence,
+  sourceHash: caseLawDecisions.sourceHash,
+  sourceHashVersion: caseLawDecisions.sourceHashVersion,
+  sourceObservationHash: caseLawDecisions.sourceObservationHash,
+  fulltext: caseLawDecisions.fulltext,
+  sections: caseLawDecisions.sections,
+  documentAst: caseLawDecisions.documentAst,
+  extractionWarnings: caseLawDecisions.extractionWarnings,
+  sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+  sourceObservedAt: caseLawDecisions.sourceObservedAt,
+  sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+  textS3Key: caseLawDecisions.textS3Key,
+  normalizedS3Key: caseLawDecisions.normalizedS3Key,
+  astS3Key: caseLawDecisions.astS3Key,
+  contentHash: caseLawDecisions.contentHash,
+  fulltextBytes: caseLawDecisions.fulltextBytes,
+} as const;
+
+/** A column the observation has no value for is null, never left out. */
+const replacementValues = (
   replacement: SettledDecisionReplacement,
   mode: CorpusStorageMode,
-): Promise<boolean> => {
-  const { row, payload, storedContentHash, contentChanged } = replacement;
+) => {
+  const { row, payload, proof, storedContentHash } = replacement;
   const { written, fulltextBytes } = documentOf(replacement);
-  const { extractionWarnings = [] } = row;
   const settled = {
     ...payload,
     ...settledDecisionColumns({
@@ -146,56 +201,125 @@ const replaceRowTx = async (
       projectedAtInsert: false,
     }),
   };
+  return {
+    id: row.id,
+    sourceDocumentId: row.sourceDocumentId,
+    storedContentHash,
+    sharedTextRuleEpoch: proof.sharedTextRuleEpoch ?? null,
+    ...decisionDocketColumns(row),
+    sheetNumber: row.sheetNumber ?? null,
+    ecli: row.ecli ?? null,
+    court: row.court,
+    courtId: row.courtId ?? null,
+    country: row.country,
+    language: row.language,
+    languageGroupKey: row.languageGroupKey ?? null,
+    decisionDate: row.decisionDate ?? null,
+    decisionType: row.decisionType ?? null,
+    sourceUrl: row.sourceUrl ?? null,
+    documentUrl: row.documentUrl ?? null,
+    metadata: row.metadata ?? null,
+    parserVersion: row.parserVersion,
+    citationExtractionVersion: row.citationExtractionVersion ?? null,
+    sourceRawContentType: row.sourceRawContentType ?? null,
+    sourceRawPartPresence: row.sourceRawPartPresence ?? null,
+    sourceHash: row.sourceHash ?? null,
+    sourceHashVersion: row.sourceHashVersion,
+    sourceObservationHash: row.sourceObservationHash ?? null,
+    fulltext: settled.fulltext,
+    sections: settled.sections,
+    documentAst: settled.documentAst,
+    extractionWarnings: row.extractionWarnings,
+    sourceRawS3Key: row.sourceRawS3Key ?? null,
+    sourceObservedAt: row.sourceObservedAt ?? null,
+    sourceObservationOrder: row.sourceObservationOrder,
+    textS3Key: settled.textS3Key,
+    normalizedS3Key: settled.normalizedS3Key,
+    astS3Key: settled.astS3Key,
+    contentHash: settled.contentHash,
+    fulltextBytes,
+  };
+};
+
+/**
+ * Replace, in one statement, each row that is still the settled, published
+ * one its replacement was planned against and that no newer reading wrote.
+ * Returns the rows it replaced. The mirror stays settled, which the fence
+ * requires, and a row keeps its projection epoch, which its reconciliation
+ * moves.
+ */
+const replaceRowsTx = async (
+  tx: ReplacingTransaction,
+  {
+    sourceId,
+    replacements,
+    mode,
+  }: {
+    sourceId: SafeId<"caseLawSource">;
+    replacements: readonly SettledDecisionReplacement[];
+    mode: CorpusStorageMode;
+  },
+): Promise<ReadonlySet<SafeId<"caseLawDecision">>> => {
+  const { relation, column } = incomingRows({
+    alias: "incoming",
+    columns: REPLACEMENT_COLUMNS,
+    rows: replacements.map((replacement) =>
+      replacementValues(replacement, mode),
+    ),
+  });
+  const modified = replacements.flatMap(({ row, contentChanged }) =>
+    contentChanged ? [row.id] : [],
+  );
   // audit: skip — background case-law ingestion pipeline; public case-law data, not user actions
-  const updated = await tx
+  const replaced = await tx
     .update(caseLawDecisions)
     .set({
-      ...decisionDocketColumns(row),
+      ...incomingDocketColumns(column),
       ...({
-        sheetNumber: row.sheetNumber ?? null,
-        ecli: row.ecli ?? null,
-        court: row.court,
-        courtId: row.courtId ?? null,
-        country: row.country,
-        language: row.language,
-        languageGroupKey: row.languageGroupKey,
-        decisionDate: row.decisionDate ?? null,
-        decisionType: row.decisionType ?? null,
-        sourceUrl: row.sourceUrl ?? null,
-        documentUrl: row.documentUrl ?? null,
-        metadata: row.metadata,
-        parserVersion: row.parserVersion,
-        citationExtractionVersion: row.citationExtractionVersion,
-        sourceRawContentType: row.sourceRawContentType ?? null,
-        sourceRawPartPresence: row.sourceRawPartPresence ?? null,
-        sourceHash: row.sourceHash,
-        sourceHashVersion: row.sourceHashVersion,
-        sourceObservationHash: row.sourceObservationHash,
-        fulltext: settled.fulltext,
-        sections: settled.sections,
-        documentAst: settled.documentAst,
-      } satisfies Record<ReplacedColumn, unknown>),
-      extractionWarnings,
+        sheetNumber: column("sheetNumber"),
+        ecli: column("ecli"),
+        court: column("court"),
+        courtId: column("courtId"),
+        country: column("country"),
+        language: column("language"),
+        languageGroupKey: column("languageGroupKey"),
+        decisionDate: column("decisionDate"),
+        decisionType: column("decisionType"),
+        sourceUrl: column("sourceUrl"),
+        documentUrl: column("documentUrl"),
+        metadata: column("metadata"),
+        parserVersion: column("parserVersion"),
+        citationExtractionVersion: column("citationExtractionVersion"),
+        sourceRawContentType: column("sourceRawContentType"),
+        sourceRawPartPresence: column("sourceRawPartPresence"),
+        sourceHash: column("sourceHash"),
+        sourceHashVersion: column("sourceHashVersion"),
+        sourceObservationHash: column("sourceObservationHash"),
+        fulltext: column("fulltext"),
+        sections: column("sections"),
+        documentAst: column("documentAst"),
+      } satisfies Record<ReplacedColumn, SQL>),
+      extractionWarnings: column("extractionWarnings"),
       sourceRaw: null,
-      sourceRawS3Key: row.sourceRawS3Key,
-      sourceObservedAt: row.sourceObservedAt,
-      sourceObservationOrder: row.sourceObservationOrder,
-      textS3Key: settled.textS3Key,
-      normalizedS3Key: settled.normalizedS3Key,
-      astS3Key: settled.astS3Key,
-      contentHash: settled.contentHash,
-      fulltextBytes,
+      sourceRawS3Key: column("sourceRawS3Key"),
+      sourceObservedAt: column("sourceObservedAt"),
+      sourceObservationOrder: column("sourceObservationOrder"),
+      textS3Key: column("textS3Key"),
+      normalizedS3Key: column("normalizedS3Key"),
+      astS3Key: column("astS3Key"),
+      contentHash: column("contentHash"),
+      fulltextBytes: column("fulltextBytes"),
       // As the online refresh: a row reads as modified only when what it
       // says changed, not when a newer parser read the same.
-      updatedAt: contentChanged
-        ? sql`now()`
-        : sql`${caseLawDecisions.updatedAt}`,
+      updatedAt: sql`CASE WHEN ${inArray(caseLawDecisions.id, modified)}
+        THEN now() ELSE ${caseLawDecisions.updatedAt} END`,
     })
+    .from(relation)
     .where(
       and(
-        eq(caseLawDecisions.id, row.id),
-        eq(caseLawDecisions.sourceId, row.sourceId),
-        eq(caseLawDecisions.sourceDocumentId, row.sourceDocumentId),
+        eq(caseLawDecisions.id, column("id")),
+        eq(caseLawDecisions.sourceId, sourceId),
+        eq(caseLawDecisions.sourceDocumentId, column("sourceDocumentId")),
         isNull(caseLawDecisions.redactedAt),
         isNull(caseLawDecisions.textWithdrawnAt),
         isNull(caseLawDecisions.retiredAt),
@@ -203,47 +327,92 @@ const replaceRowTx = async (
           caseLawDecisions.corpusMirrorStatus,
           CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
         ),
-        sql`${caseLawDecisions.contentHash} IS NOT DISTINCT FROM ${storedContentHash}`,
+        sql`${caseLawDecisions.contentHash} IS NOT DISTINCT FROM ${column("storedContentHash")}`,
         or(
           isNull(caseLawDecisions.parserVersion),
-          lte(caseLawDecisions.parserVersion, row.parserVersion),
+          lte(caseLawDecisions.parserVersion, column("parserVersion")),
         ),
         lte(
           storedDecisionSharedTextRuleEpoch(
             caseLawDecisions.sharedTextRuleEpoch,
           ),
-          SHARED_TEXT_RULE_CURRENT_EPOCH,
+          storedDecisionSharedTextRuleEpoch(column("sharedTextRuleEpoch")),
         ),
-        storedObservationPrecedes({ order: row.sourceObservationOrder }),
+        storedObservationPrecedes({ order: column("sourceObservationOrder") }),
       ),
     )
     .returning({ id: caseLawDecisions.id });
-  return updated.length === 1;
+  return new Set(replaced.map(({ id }) => id));
 };
 
-/**
- * Record what the replaced payload was parsed from. The row's mutation
- * trigger clears the proof of a row whose input or payload changed, so a
- * replacement writes it after, as the online refresh does.
- */
-const recordProofTx = async (
-  tx: Pick<Transaction, "update">,
-  { row, proof }: SettledDecisionReplacement,
+/** After the rows: the judge owner keys judges to the court a row names now. */
+const replaceJudgesTx = async (
+  tx: ReplacingTransaction,
+  replacements: readonly SettledDecisionReplacement[],
 ): Promise<void> => {
+  await replaceJudgesOfDecisions(
+    tx,
+    replacements.flatMap(({ row, judges }) =>
+      judges.type === "stated"
+        ? [{ decisionId: row.id, judges: judges.judges }]
+        : [],
+    ),
+  );
+  await relinkJudgesToDecisionCourtTx(
+    tx,
+    replacements.flatMap(({ row, judges }) =>
+      judges.type === "court-changed" ? [row.id] : [],
+    ),
+  );
+};
+
+const PROOF_COLUMNS = {
+  id: caseLawDecisions.id,
+  parsedSourceHash: caseLawDecisions.parsedSourceHash,
+  parsedSourceHashVersion: caseLawDecisions.parsedSourceHashVersion,
+  parsedSourceRawS3Key: caseLawDecisions.parsedSourceRawS3Key,
+  sharedTextRuleEpoch: caseLawDecisions.sharedTextRuleEpoch,
+  sharedTextRuleVersions: caseLawDecisions.sharedTextRuleVersions,
+  sharedTextRuleEvidence: caseLawDecisions.sharedTextRuleEvidence,
+} as const;
+
+/**
+ * Record what the replaced payloads were parsed from, in one statement. The
+ * rows' mutation trigger clears the proof of a row whose input or payload
+ * changed, so it cannot travel in the write that replaces them.
+ */
+const recordProofsTx = async (
+  tx: Pick<Transaction, "update">,
+  replacements: readonly SettledDecisionReplacement[],
+): Promise<void> => {
+  const { relation, column } = incomingRows({
+    alias: "proof",
+    columns: PROOF_COLUMNS,
+    rows: replacements.map(({ row, proof }) => ({
+      id: row.id,
+      parsedSourceHash: proof.parsedSourceHash ?? null,
+      parsedSourceHashVersion: proof.parsedSourceHashVersion ?? null,
+      parsedSourceRawS3Key: proof.parsedSourceRawS3Key ?? null,
+      sharedTextRuleEpoch: proof.sharedTextRuleEpoch ?? null,
+      sharedTextRuleVersions: proof.sharedTextRuleVersions ?? null,
+      sharedTextRuleEvidence: proof.sharedTextRuleEvidence ?? null,
+    })),
+  });
   const write = replayWrite(caseLawDecisions, {
-    parsedSourceHash: proof.parsedSourceHash,
-    parsedSourceHashVersion: proof.parsedSourceHashVersion,
-    parsedSourceRawS3Key: proof.parsedSourceRawS3Key,
-    sharedTextRuleEpoch: proof.sharedTextRuleEpoch,
-    sharedTextRuleVersions: proof.sharedTextRuleVersions,
-    sharedTextRuleEvidence: proof.sharedTextRuleEvidence,
+    parsedSourceHash: column("parsedSourceHash"),
+    parsedSourceHashVersion: column("parsedSourceHashVersion"),
+    parsedSourceRawS3Key: column("parsedSourceRawS3Key"),
+    sharedTextRuleEpoch: column("sharedTextRuleEpoch"),
+    sharedTextRuleVersions: column("sharedTextRuleVersions"),
+    sharedTextRuleEvidence: column("sharedTextRuleEvidence"),
     updatedAt: sql`${caseLawDecisions.updatedAt}`,
   });
   // audit: skip — metadata-only public corpus parse proof
   await tx
     .update(caseLawDecisions)
     .set(write.set)
-    .where(and(write.setWhere, eq(caseLawDecisions.id, row.id)));
+    .from(relation)
+    .where(and(write.setWhere, eq(caseLawDecisions.id, column("id"))));
 };
 
 /**
@@ -320,61 +489,48 @@ export const replaceSettledDecisions = async ({
     tx,
     decisionIds,
     async (rowTx) => {
-      const written = new Set<SafeId<"caseLawDecision">>();
-      for (const replacement of ordered) {
-        // db-await-in-loop: each row carries its own columns and its own fence.
-        if (await replaceRowTx(rowTx, replacement, mode)) {
-          written.add(replacement.row.id);
-        }
-      }
+      const written = await replaceRowsTx(rowTx, {
+        sourceId,
+        replacements: ordered,
+        mode,
+      });
       const missed = decisionIds.filter((id) => !written.has(id));
       if (missed.length > 0) {
         return { value: missed, written };
       }
       await settleClaimedCaseLawCorpusUploadsTx(rowTx, claims);
-      for (const { row, identifiers, judges } of ordered) {
-        if (identifiers !== null) {
-          // db-await-in-loop: the identifier owner reconciles one decision's claims per call.
-          await refreshHostDecisionIdentifiersTx(rowTx, {
-            decisionId: row.id,
-            identifiers,
-          });
-        }
-        if (judges !== null) {
-          // db-await-in-loop: the judge owner keys each decision's judges against its court's roster.
-          await replaceDecisionJudges(rowTx, { decisionId: row.id, judges });
-        }
-      }
+      await refreshIdentifiersOfHostsTx(
+        rowTx,
+        ordered.flatMap(({ row, identifiers }) =>
+          identifiers === null ? [] : [{ decisionId: row.id, identifiers }],
+        ),
+      );
+      await replaceJudgesTx(rowTx, ordered);
       return { value: missed, written };
     },
   );
   if (moved.length > 0) {
     return { type: "rows-moved", decisionIds: moved };
   }
-  for (const replacement of ordered) {
-    const { row, payload, replacedAnchors } = replacement;
-    if (
-      replacedAnchors !== null &&
-      isDocumentAstInAnyBlockOrder(payload.documentAst)
-    ) {
-      // db-await-in-loop: the redirect owner carries one decision's stored redirects per call.
-      await writeDecisionAnchorRedirectsTx(tx, {
-        decisionId: row.id,
-        replaced: replacedAnchors,
-        current: new CitationDocument(payload.documentAst),
-      });
-    }
-    // db-await-in-loop: the write extension contract takes one decision per call, each under its own savepoint and deadline.
-    await runDecisionWriteExtension(tx, row.id, {
+  await writeDecisionAnchorMovesTx(
+    tx,
+    ordered.flatMap(({ anchorMove }) =>
+      anchorMove === null ? [] : [anchorMove],
+    ),
+  );
+  await extendWrittenDecisions(
+    tx,
+    ordered.map((replacement) => ({
+      decisionId: replacement.row.id,
       payload: {
-        text: payload.fulltext,
-        sections: payload.sections,
-        ast: payload.documentAst,
+        text: replacement.payload.fulltext,
+        sections: replacement.payload.sections,
+        ast: replacement.payload.documentAst,
         contentHash: documentOf(replacement).written.contentHash,
       },
-      ...(signal === undefined ? {} : { signal }),
-    });
-  }
+    })),
+    signal,
+  );
   if (projectionLock !== null) {
     for (const batch of chunkItems(
       decisionIds,
@@ -387,9 +543,6 @@ export const replaceSettledDecisions = async ({
       });
     }
   }
-  for (const replacement of ordered) {
-    // db-await-in-loop: each decision's proof names its own raw object.
-    await recordProofTx(tx, replacement);
-  }
+  await recordProofsTx(tx, ordered);
   return { type: "replaced" };
 };
