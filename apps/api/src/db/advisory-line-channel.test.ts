@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { advisoryLineChannel } from "@/api/db/advisory-line-signals";
+import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
 
 /** Postgres truncates identifiers, channel names included, past this. */
 const POSTGRES_IDENTIFIER_BYTES = 63;

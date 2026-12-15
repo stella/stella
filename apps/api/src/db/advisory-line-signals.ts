@@ -23,15 +23,6 @@ import { createSqlClient } from "@/api/db/sql-client";
 const listener: { client: SQL | undefined } = { client: undefined };
 
 /**
- * The channel a line's release is announced on. Postgres truncates a channel
- * name past 63 bytes, which would let two long lines share one; so the name
- * is a fixed-length hash of the line and key (at most 27 ASCII bytes),
- * whatever their length or script.
- */
-export const advisoryLineChannel = (line: string, key: string): string =>
-  `advisory_line_${Bun.hash(`${line}\u0000${key}`).toString(36)}`;
-
-/**
  * Calls `onRelease` whenever a holder announces a release on `channel`, and
  * after every reconnect of the listener. Resolves once Postgres has
  * acknowledged the LISTEN, with the call that stops it.

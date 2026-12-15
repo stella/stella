@@ -34,7 +34,7 @@ import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
-import { advisoryLineChannel } from "@/api/db/advisory-line-signals";
+import { advisoryLineChannel } from "@/api/db/advisory-line-channel";
 import { member, organization } from "@/api/db/auth-schema";
 import { CORPUS_SCHEMA_LANE } from "@/api/db/corpus-schema-lane";
 import type {
