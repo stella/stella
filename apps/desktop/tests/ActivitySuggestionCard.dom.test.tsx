@@ -659,9 +659,8 @@ describe("what a draft sends", () => {
   /** The text of the sends list, `null` while it is collapsed. */
   const sendsList = () => {
     const list = document.querySelector("[data-activity-draft-sends] p");
-    return list === null || list.closest("[hidden]") !== null
-      ? null
-      : (list.parentElement?.textContent ?? "");
+    const shown = list?.closest("[hidden]") === null;
+    return shown ? (list.parentElement?.textContent ?? "") : null;
   };
 
   test("before the first draft, the card names every recorded name it would send, and nothing it would not", async () => {
