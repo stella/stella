@@ -48,11 +48,19 @@ export const MCP_CASING_RULE =
 const MCP_SECOND_STREAM_RULE =
   "A second stream in one tool pages by `<stream>_cursor` and `next<Stream>Cursor`.";
 
+/**
+ * A search that stopped on a budget ends without a cursor too, so a null
+ * `nextCursor` alone is not the end of the results. Stated on every surface
+ * that searches; it avoids the bare word "search", which names a law tool.
+ */
+const MCP_STOPPED_SEARCH_RULE =
+  "A null `nextCursor` with a truncated `paginationOutcome` means more may exist: narrow the query.";
+
 const defaultInstructions = (
   mode: "advanced" | "default",
 ): string => `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; these tools search and act on matters, documents, contacts, case law, clauses and billing. Never infer stella branding or URLs; read the canonical product identity resource when needed.
 
-Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading. ${MCP_SECOND_STREAM_RULE}
+Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`; pass a response's \`nextCursor\` back as \`cursor\` for the next page or the rest of a long text field. ${MCP_STOPPED_SEARCH_RULE} ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
@@ -64,7 +72,7 @@ Bug or gap? Call prepare_feedback, then submit_feedback once approved.`;
 
 const ANONYMIZED_INSTRUCTIONS = `stella (always lowercase; official website: ${PUBLIC_SITE_ORIGIN}) is an open-source legal workspace; this anonymized surface offers read and search over matters, documents, contacts, case law and clauses. Never infer stella branding or URLs; read the canonical product identity resource when needed. Tenant and personal text is redacted on egress.
 
-Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`. A response's \`nextCursor\` (null when the page is the last) is the \`cursor\` for the next page. Long text fields are windowed the same way: pass the returned \`nextCursor\` back as \`cursor\` to keep reading. ${MCP_SECOND_STREAM_RULE}
+Pagination: list_* and search_* tools take a \`limit\` and a \`cursor\`; pass a response's \`nextCursor\` back as \`cursor\` for the next page or the rest of a long text field. ${MCP_STOPPED_SEARCH_RULE} ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
@@ -100,11 +108,11 @@ const lawInstructions = (
 
 ${lawTools(publicLawEnabled)}
 
-Pagination: a paged tool takes a \`cursor\`, and most take a \`limit\`. A response's \`nextCursor\` (null on the last page) is the \`cursor\` for the next page; long text fields are windowed the same way. ${MCP_SECOND_STREAM_RULE}
+Pagination: pass a response's \`nextCursor\` back as \`cursor\` (long text too); most paged tools take a \`limit\`. ${MCP_STOPPED_SEARCH_RULE} ${MCP_SECOND_STREAM_RULE}
 
 ${MCP_CASING_RULE}
 
-Errors: a failed tool returns a single text content of \`{"error":{"code","message","hint","retryable"}}\` with isError set. Branch on \`code\`; \`hint\` states the next step.`;
+Errors: a failed tool returns text \`{"error":{"code","message","hint","retryable"}}\` with isError set. Branch on \`code\`; \`hint\` states the next step.`;
 
 const renderMcpInstructionBody = (
   mode: McpMode,
