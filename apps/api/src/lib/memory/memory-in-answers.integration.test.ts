@@ -23,7 +23,7 @@ import { createTestState } from "@stll/test-state";
 import { user } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import { aiMemories, chatThreads } from "@/api/db/schema";
+import { aiMemories, chatThreads, organizationSettings } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { buildMemoryPromptParts } from "@/api/handlers/chat/memory-context";
 import listMemories from "@/api/handlers/memories/list";
@@ -185,6 +185,20 @@ beforeEach(async () => {
       source: "user" as const,
     })),
   );
+  await testDb
+    .insert(organizationSettings)
+    .values({
+      organizationId: ids.orgA,
+      memoryExtractionEnabled: true,
+      memoryExtractionEnabledAt: new Date("2026-01-01T00:00:00.000Z"),
+    })
+    .onConflictDoUpdate({
+      target: organizationSettings.organizationId,
+      set: {
+        memoryExtractionEnabled: true,
+        memoryExtractionEnabledAt: new Date("2026-01-01T00:00:00.000Z"),
+      },
+    });
   await testDb.insert(chatThreads).values({
     id: threadId,
     organizationId: ids.orgA,
