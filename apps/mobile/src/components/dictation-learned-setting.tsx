@@ -41,8 +41,8 @@ export const DictationLearnedSetting = ({
 }) => {
   const read = async (): Promise<Stored> =>
     await readLearnedFixes(deviceAccountStore, session)
-      .then((fixes) => ({ status: "read", fixes }))
-      .catch(() => ({ status: "unreadable" }));
+      .then((fixes): Stored => ({ status: "read", fixes }))
+      .catch((): Stored => ({ status: "unreadable" }));
   const [stored, setStored] = useState(read);
   const [saving, startSaving] = useTransition();
 
