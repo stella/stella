@@ -44,6 +44,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
+import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1241,22 +1242,15 @@ describe("compat fetch reaching the public corpus", () => {
     "a decision the completion check held back for %s answers that reason, not the body state",
     async (reason) => {
       await withCorpus(async () => {
+        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
         readGatedDecisionMock.mockResolvedValue({
           ...decisionHit,
           id: DECISION_ID,
           citationsFrom: [],
           citationsTo: [],
           citationsNextCursor: null,
-          // What withheldDecisionRead leaves of a read it held back.
-          documentAst: null,
-          documentPending: false,
-          documentReadFailed: false,
-          documentUnavailable: true,
-          bodyUnavailableReason: "unavailable",
-          fulltext: null,
-          source: { allowsDerivedAi: false, adapterKey: "cz-ns" },
-          textIncompleteReason: reason,
-          textWithheldReason: null,
+          ...held,
+          source: { allowsDerivedAi, adapterKey: "cz-ns" },
         });
 
         const payload = await run({

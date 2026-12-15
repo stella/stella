@@ -12,6 +12,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { readDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { LIMITS } from "@/api/lib/limits";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -231,15 +232,12 @@ test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
   "a text the completion check held back for %s answers that reason, not the body state",
   async (reason) => {
     const base = readOf();
+    const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
     expect(
       await call({
         ...base,
-        // What withheldDecisionRead leaves of a read it held back.
-        source: { ...base.source, allowsDerivedAi: false },
-        textIncompleteReason: reason,
-        documentUnavailable: true,
-        bodyUnavailableReason: "unavailable",
-        fulltext: null,
+        ...held,
+        source: { ...base.source, allowsDerivedAi },
       }),
     ).toMatchObject({
       status: "success",

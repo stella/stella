@@ -223,6 +223,7 @@ import {
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import {
   mcpToolHandler,
   uncheckedMcpToolName,
@@ -10973,15 +10974,11 @@ describe("OpenAI-compatible MCP tools", () => {
       "a text the completion check held back for %s answers that reason, not the body state",
       async (reason) => {
         const base = createReadDecisionResult();
+        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
         readDecisionHandlerMock.mockResolvedValue({
           ...base,
-          // What withheldDecisionRead leaves of a read it held back.
-          documentAst: null,
-          fulltext: null,
-          documentUnavailable: true,
-          bodyUnavailableReason: "unavailable",
-          textIncompleteReason: reason,
-          source: { ...base.source, allowsDerivedAi: false },
+          ...held,
+          source: { ...base.source, allowsDerivedAi },
         });
         const { items } = asTestRaw<{ items: ReadDecisionEntry[] }>(
           parseToolPayload(await callRead()),
