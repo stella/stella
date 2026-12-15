@@ -5,6 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { envDocumentProcessingWorker } from "@/api/env-document-processing-worker";
 import { envFeatureAccess } from "@/api/env-feature-access";
 import { envKillSwitches } from "@/api/env-kill-switches";
+import { providerKeyViolation } from "@/api/env-provider-key";
 import {
   envApiInvariantViolation,
   envApiServerSchema,
@@ -38,6 +39,14 @@ const envApi = createEnv({
   emptyStringAsUndefined: true,
   runtimeEnv: apiRuntimeEnv.runtimeEnv,
 });
+
+const keyViolation = providerKeyViolation(
+  envApi,
+  envDocumentProcessingWorker.CONTENT_ENCRYPTION_KEY,
+);
+if (keyViolation !== null) {
+  panic(keyViolation);
+}
 
 const emailProvider = resolveEmailProvider(envApi);
 const invariantViolation = envApiInvariantViolation({

@@ -63,9 +63,8 @@ export type EncryptedContent = {
 const encryptScopedContent = async (
   scope: string,
   plaintext: string,
+  masterKey = getMasterKey(),
 ): Promise<EncryptedContent> => {
-  const masterKey = getMasterKey();
-
   if (!masterKey) {
     return {
       ciphertext: Buffer.from(plaintext, "utf-8"),
@@ -105,12 +104,13 @@ const decryptScopedContent = async (
   scope: string,
   ciphertext: Buffer,
   iv: Buffer,
+  providerKey?: Buffer,
 ): Promise<string> => {
-  const masterKey = getMasterKey();
+  const masterKey = providerKey ?? getMasterKey();
   // All-zero IV means the content was stored as plaintext
   // (no-op envelope). Local development can read it without a key,
   // while strict deployments still require their configured key.
-  const isPlaintext = iv.every((b) => b === 0);
+  const isPlaintext = !providerKey && iv.every((b) => b === 0);
   if (isPlaintext) {
     return ciphertext.toString("utf-8");
   }
@@ -158,6 +158,65 @@ export const decryptContent = async (
   iv: Buffer,
 ): Promise<string> =>
   await decryptScopedContent(organizationId, ciphertext, iv);
+
+// Stored provider settings used a 12-byte IV before key selection.
+// Keep that reader until all saved rows and retained backups have aged out.
+const PROVIDER_VERSION = 1;
+const PROVIDER_SCOPE = "stella:provider-settings:v1:";
+
+type ProviderSettingsKeys =
+  | {
+      AI_CONFIG_WRITE_KEY: "content";
+      AI_CONFIG_ENCRYPTION_KEY?: string | undefined;
+    }
+  | { AI_CONFIG_WRITE_KEY: "provider"; AI_CONFIG_ENCRYPTION_KEY: string };
+
+export const providerSettingsCipher = (settings: ProviderSettingsKeys) => {
+  const hex = settings.AI_CONFIG_ENCRYPTION_KEY;
+  const key = hex === undefined ? null : Buffer.from(hex, "hex");
+  return {
+    encrypt: async (
+      organizationId: SafeId<"organization">,
+      plaintext: string,
+    ) => {
+      if (settings.AI_CONFIG_WRITE_KEY === "content") {
+        return await encryptContent(organizationId, plaintext);
+      }
+      const { ciphertext, iv } = await encryptScopedContent(
+        PROVIDER_SCOPE + organizationId,
+        plaintext,
+        Buffer.from(settings.AI_CONFIG_ENCRYPTION_KEY, "hex"),
+      );
+      return {
+        ciphertext,
+        iv: Buffer.concat([Buffer.from([PROVIDER_VERSION]), iv]),
+      };
+    },
+    decrypt: async (
+      organizationId: SafeId<"organization">,
+      ciphertext: Buffer,
+      iv: Buffer,
+    ): Promise<Result<string, "missing-key" | "decryption-failed">> => {
+      if (iv.length === IV_BYTES) {
+        return Result.ok(await decryptContent(organizationId, ciphertext, iv));
+      }
+      if (iv.length !== IV_BYTES + 1 || iv[0] !== PROVIDER_VERSION) {
+        return Result.err("decryption-failed");
+      }
+      if (!key) {
+        return Result.err("missing-key");
+      }
+      return Result.ok(
+        await decryptScopedContent(
+          PROVIDER_SCOPE + organizationId,
+          ciphertext,
+          iv.subarray(1),
+          key,
+        ),
+      );
+    },
+  };
+};
 
 const LOOKUP_KEY_SCOPE = "stella:content-lookup:v1:";
 

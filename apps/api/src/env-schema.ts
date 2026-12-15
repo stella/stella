@@ -17,6 +17,7 @@ import {
   resolveAppleSignIn,
 } from "@/api/env-apple-sign-in";
 import { envBaseServerSchema, featureFlagSchema } from "@/api/env-base-schema";
+import { providerKeySchema } from "@/api/env-provider-key";
 import { softLawFullTextPermittedSourcesSchema } from "@/api/env-soft-law";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
@@ -164,6 +165,7 @@ export const envApiServerSchema = {
   ),
   PORT: v.optional(v.pipe(v.string(), v.digits())),
   STELLA_API_PORT: v.optional(v.pipe(v.string(), v.digits())),
+  ...providerKeySchema,
   AI_PROVIDER: v.optional(
     v.picklist([
       "google",
