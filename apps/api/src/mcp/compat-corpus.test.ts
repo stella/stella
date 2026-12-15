@@ -22,7 +22,9 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
+import type { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
 import { runTracedCaseLawSearch } from "@/api/handlers/case-law/decisions/search-telemetry";
+import type { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   corpusCountryQuotas,
@@ -53,6 +55,7 @@ import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuati
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import type { SearchHandlerFixture } from "@/api/tests/helpers/search-handler-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -74,8 +77,10 @@ const STATUTE_ELI = "/eli/cz/sb/2012/89";
 const APP_BASE_URL = getAppBaseUrl();
 
 const searchProviderSearchMock = mock();
-const searchDecisionsHandlerMock = mock();
-const searchLegislationHandlerMock = mock();
+const searchDecisionsHandlerMock =
+  mock<SearchHandlerFixture<typeof searchDecisionsHandler>>();
+const searchLegislationHandlerMock =
+  mock<SearchHandlerFixture<typeof searchLegislationHandler>>();
 const readGatedDecisionMock = mock();
 const resolveStatuteExpressionMock = mock();
 const readPublicLegislationHandlerMock = mock();
@@ -626,6 +631,7 @@ describe("compat search reaching the public corpus", () => {
         hits: [],
         nextCursor: null,
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
       });
       const payload = await run({
         context: createContext(),
@@ -725,11 +731,13 @@ describe("compat search reaching the public corpus", () => {
           hits: [],
           nextCursor: null,
           paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
         });
         searchLegislationHandlerMock.mockResolvedValue({
           items: [],
           nextCursor: null,
           paginationOutcome: statuteEnd,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
         });
         const payload = await run({
           context: createContext(),
@@ -888,6 +896,7 @@ describe("compat search reaching the public corpus", () => {
       async ({ body }: { body: unknown }) =>
         await Promise.resolve({
           paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
           hits:
             asTestRaw<{ country: string }>(body).country === decisionHit.country
               ? [multilingualHit]
@@ -1120,11 +1129,13 @@ describe("compat search reaching the public corpus", () => {
       });
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         hits: [],
         nextCursor: "decisions-2",
       });
       searchLegislationHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         items: [],
         nextCursor: null,
       });
@@ -1190,13 +1201,13 @@ describe("compat search reaching the public corpus", () => {
                 pageReach: SEARCH_PAGE_REACH.REACHED,
               };
         searchDecisionsHandlerMock.mockImplementation(
-          async ({ body }: { body: { cursor?: string } }) => ({
+          async ({ body }: { body: { cursor?: string | undefined } }) => ({
             hits: [],
             ...answer("decisions", body.cursor),
           }),
         );
         searchLegislationHandlerMock.mockImplementation(
-          async ({ cursor }: { cursor?: string }) => ({
+          async ({ cursor }: { cursor?: string | undefined }) => ({
             items: [],
             ...answer("statutes", cursor),
           }),

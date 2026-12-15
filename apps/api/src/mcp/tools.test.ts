@@ -94,12 +94,16 @@ import { envBase } from "@/api/env-base";
 import * as auditLogQuery from "@/api/handlers/audit-logs/query";
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
-import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
+import {
+  searchCorpusIndexDecisions,
+  type searchDecisionsHandler,
+} from "@/api/handlers/case-law/decisions/search";
 import * as searchInterpretation from "@/api/handlers/case-law/decisions/search-interpretation";
 import { coverageResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
 import * as contactsListQuery from "@/api/handlers/contacts/list-query";
 import { AMENDMENTS_NOT_TRACKED } from "@/api/handlers/legislation/reader-response";
 import type { StatuteAmendmentPage } from "@/api/handlers/legislation/reader-response";
+import type { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -238,6 +242,7 @@ import {
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import type { SearchHandlerFixture } from "@/api/tests/helpers/search-handler-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   scopedDbDouble,
@@ -558,11 +563,13 @@ const searchProviderSearchMock = mock(
     };
   },
 );
-const searchDecisionsHandlerMock = mock();
+const searchDecisionsHandlerMock =
+  mock<SearchHandlerFixture<typeof searchDecisionsHandler>>();
 const listCaseLawProvisionDecisionsMock = mock();
 const readCaseLawProvisionScopeMock = mock();
 const readProvisionWorkLinkedMock = mock();
-const searchLegislationHandlerMock = mock();
+const searchLegislationHandlerMock =
+  mock<SearchHandlerFixture<typeof searchLegislationHandler>>();
 const missingBasis = {
   read: "wordings",
   scope: "CZ/2012/89",
@@ -1437,12 +1444,16 @@ const createContext = ({
       readWorkspaceContactsHandler: readWorkspaceContactsHandlerMock,
       readWorkspaceHandler: readWorkspaceHandlerMock,
       readWorkspaceMembersHandler: readWorkspaceMembersHandlerMock,
-      searchDecisionsHandler: searchDecisionsHandlerMock,
+      searchDecisionsHandler: asTestRaw<typeof searchDecisionsHandler>(
+        searchDecisionsHandlerMock,
+      ),
       listCaseLawProvisionDecisions: listCaseLawProvisionDecisionsMock,
       readCaseLawProvisionScope: readCaseLawProvisionScopeMock,
       readProvisionWorkLinked: readProvisionWorkLinkedMock,
       readCaseLawCourtNames: async () => STORED_CZ_COURTS,
-      searchLegislationHandler: searchLegislationHandlerMock,
+      searchLegislationHandler: asTestRaw<typeof searchLegislationHandler>(
+        searchLegislationHandlerMock,
+      ),
       resolveStatuteExpression: resolveStatuteExpressionMock,
       resolveStatuteWorkVersion: resolveStatuteWorkVersionMock,
       readPublicLegislationHandler: readPublicLegislationHandlerMock,
@@ -3087,6 +3098,7 @@ describe("OpenAI-compatible MCP tools", () => {
               queryUsed: body.query,
               warnings: [],
               paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              pageReach: SEARCH_PAGE_REACH.REACHED,
               total: SEARCH_TOTAL_NOT_COUNTED,
             };
           }
@@ -3122,6 +3134,7 @@ describe("OpenAI-compatible MCP tools", () => {
             queryUsed: body.query,
             warnings: [],
             paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+            pageReach: SEARCH_PAGE_REACH.REACHED,
             total: countedSearchTotal(
               SEARCH_TOTAL_TYPE.ESTIMATE,
               read.value.total,
@@ -3175,6 +3188,7 @@ describe("OpenAI-compatible MCP tools", () => {
     async (textAvailability) => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: {
           courtYear: COURT_YEAR_FIXTURE,
           court: [
@@ -3402,6 +3416,7 @@ describe("OpenAI-compatible MCP tools", () => {
     async ({ search }) => {
       const result = {
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         nextCursor: null,
         total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
       };
@@ -3670,6 +3685,7 @@ describe("OpenAI-compatible MCP tools", () => {
     ) => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: null,
         hits: [
           {
@@ -3740,6 +3756,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: ["pl", "sk"].map((language, index) => ({
         ...createCaseLawHit(
@@ -3793,6 +3810,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const linksOf = async (sourceUrl: string | null) => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: null,
         hits: [hitWith(sourceUrl)],
         nextCursor: null,
@@ -3870,6 +3888,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const search = async (textWithheldReason: "source_licence" | null) => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: null,
         hits: [{ ...hit, textWithheldReason }],
         nextCursor: null,
@@ -3927,6 +3946,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: {
         courtYear: null,
         court: [],
@@ -3980,6 +4000,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("an output that violates a declared field of the tool's contract is logged as a defect", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: {
         courtYear: null,
         court: [],
@@ -4181,6 +4202,7 @@ describe("OpenAI-compatible MCP tools", () => {
     };
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: [
         baseHit,
@@ -4233,6 +4255,7 @@ describe("OpenAI-compatible MCP tools", () => {
       queryUsed: string,
     ) => ({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: hits.map((hit, index) => ({
         ...baseHit,
@@ -4430,6 +4453,7 @@ describe("OpenAI-compatible MCP tools", () => {
     searchDecisionsHandlerMock.mockImplementation(
       async ({ body: { query } }: { body: { query: string } }) => ({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: {
           courtYear: null,
           court: [],
@@ -4527,6 +4551,7 @@ describe("OpenAI-compatible MCP tools", () => {
         }
         return {
           paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
           facets: null,
           hits: [createCaseLawHit(`dec-${query}`, query)],
           nextCursor: null,
@@ -4581,6 +4606,7 @@ describe("OpenAI-compatible MCP tools", () => {
     searchDecisionsHandlerMock.mockImplementation(
       async ({ body: { query } }: { body: { query: string } }) => ({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: {
           courtYear: null,
           court: [],
@@ -4671,6 +4697,7 @@ describe("OpenAI-compatible MCP tools", () => {
   describe("the overload continuation", () => {
     const answered = (query: string) => ({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: [createCaseLawHit(`dec-${query}`, query)],
       nextCursor: null,
@@ -5353,11 +5380,11 @@ describe("OpenAI-compatible MCP tools", () => {
         );
         // Only the unread phrasing runs again, and from its first page,
         // which is where its partial phase runs.
-        const bodies = searchDecisionsHandlerMock.mock.calls.map(([args]) =>
-          isRecord(args) && isRecord(args["body"]) ? args["body"] : {},
+        const bodies = searchDecisionsHandlerMock.mock.calls.map(
+          ([{ body }]) => body,
         );
-        expect(bodies.map((body) => body["query"])).toEqual(["short"]);
-        expect(bodies.at(0)?.["cursor"]).toBeUndefined();
+        expect(bodies.map(({ query }) => query)).toEqual(["short"]);
+        expect(bodies.at(0)?.cursor).toBeUndefined();
         expect(second.paginationOutcome).toEqual(SEARCH_PAGINATION_COMPLETE);
         expect(second.nextCursor).toBeNull();
       },
@@ -5440,10 +5467,9 @@ describe("OpenAI-compatible MCP tools", () => {
       );
 
       const cursorByQuery = new Map(
-        searchDecisionsHandlerMock.mock.calls.map(([args]) => {
-          const { body }: { body: { query: unknown; cursor: unknown } } = args;
-          return [body.query, body.cursor] as const;
-        }),
+        searchDecisionsHandlerMock.mock.calls.map(
+          ([{ body }]) => [body.query, body.cursor] as const,
+        ),
       );
       expect(cursorByQuery.get("fast")).toBe("engine-fast-2");
       // Absent, not the marker: a first page carries no engine cursor.
@@ -5804,6 +5830,7 @@ describe("OpenAI-compatible MCP tools", () => {
     searchDecisionsHandlerMock.mockImplementation(
       async ({ body: { query } }: { body: { query: string } }) => ({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: null,
         hits: [createCaseLawHit("dec-a", "a")],
         nextCursor: longestEngineCursor,
@@ -5977,6 +6004,7 @@ describe("OpenAI-compatible MCP tools", () => {
       async () => {
         searchDecisionsHandlerMock.mockResolvedValue({
           paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
           facets: {
             courtYear: null,
             court: [],
@@ -6690,6 +6718,7 @@ describe("OpenAI-compatible MCP tools", () => {
     async (matchType) => {
       searchLegislationHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         items: [
           {
             documentId: STATUTE_ID,
@@ -6800,6 +6829,7 @@ describe("OpenAI-compatible MCP tools", () => {
     );
     searchLegislationHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       items: [],
       nextCursor: null,
       total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
@@ -6823,6 +6853,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("search_legislation answers a made-up cursor with the first page", async () => {
     searchLegislationHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       items: [],
       nextCursor: null,
       total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
@@ -8940,6 +8971,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("search_case_law normalizes an unambiguous localized date", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: [],
       nextCursor: null,
@@ -9209,8 +9241,7 @@ describe("OpenAI-compatible MCP tools", () => {
 
   describe("search_case_law reads a full-property client's placeholders", () => {
     const searchedBody = (): Record<string, unknown> => {
-      const args = searchDecisionsHandlerMock.mock.calls.at(0)?.at(0);
-      const body = isRecord(args) ? args["body"] : undefined;
+      const body = searchDecisionsHandlerMock.mock.calls.at(0)?.at(0)?.body;
       if (!isRecord(body)) {
         throw new Error("expected the search to run");
       }
@@ -9246,6 +9277,7 @@ describe("OpenAI-compatible MCP tools", () => {
     beforeEach(() => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: null,
         hits: [],
         nextCursor: null,
@@ -9825,6 +9857,7 @@ describe("OpenAI-compatible MCP tools", () => {
     test("a stored court with no hits keeps its filter and names the courts that have them", async () => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         facets: {
           courtYear: null,
           court: [
