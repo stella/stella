@@ -4,10 +4,26 @@ import * as v from "valibot";
 import type { DecisionReviewLink } from "@stll/api-contract/case-law-reviews";
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
 import type { EcjNoticeFacts } from "@stll/case-law-parsers/eu-ecj-notice";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
-import { bareCitationKey } from "./citation-extractor";
+import { decisionCitationKeyOf } from "./citation-extractor";
 import { celexToCaseNumber } from "./eu-case-number";
 import { REVIEW_EXTRACTION_VERSIONS } from "./review-outcomes";
+
+/**
+ * An EU docket's key, from the one owner every `citation_key` writer uses,
+ * or null for a text that names no docket.
+ */
+const docketKeyOf = (docket: string) =>
+  decisionCitationKeyOf({
+    caseNumber: docket,
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    country: "EU",
+  });
+
+/** The key a review row stores for a docket read from the Court's data. */
+const storedDocketKeyOf = (docket: string) =>
+  docketKeyOf(docket) ?? panic("An EU docket read from a notice has no key");
 
 /**
  * Court of Justice appeals and reviews of General Court rulings, read only
@@ -173,7 +189,7 @@ const relationTargets = (reviewRelations: Notice["reviewRelations"]) => {
       previous.relations.add(relation);
       // The storage identity is a docket. Never choose between distinct acts on it.
       if (previous.key !== key) {
-        previous.key = bareCitationKey(docket);
+        previous.key = storedDocketKeyOf(docket);
         previous.ambiguous = true;
       }
     }
@@ -189,7 +205,10 @@ const marksOwnDocket = (text: string, own: string, form: RegExp) =>
         "gu",
       ),
     ),
-  ].some((match) => bareCitationKey(match[0]) === bareCitationKey(own));
+  ].some((match) => {
+    const key = docketKeyOf(match[0]);
+    return key !== null && key === docketKeyOf(own);
+  });
 
 /** The own docket marked as a review: `C-108/26 RX`, `C-579/12 RX-II`. */
 const REVIEW_FORM = new RegExp(
@@ -239,7 +258,7 @@ const titleTarget = (title: readonly string[]) => {
   return {
     docket,
     target: {
-      key: ecli ?? bareCitationKey(docket),
+      key: ecli ?? storedDocketKeyOf(docket),
       relations: new Set<Relation>(),
       ambiguous: false,
     },
