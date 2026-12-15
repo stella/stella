@@ -7,38 +7,51 @@ import { readFlatEntryAsBatch } from "./flat-entry";
 
 const name = fc.stringMatching(/^[a-z][a-z_]{0,8}$/u);
 
-// A tool schema with top-level arguments and one array of objects, the two
-// name sets disjoint, so each sent key belongs to exactly one place.
+const stringFields = (keys: readonly string[]) =>
+  Object.fromEntries(keys.map((key) => [key, { type: "string" }]));
+
+/** How a schema may spell "an array of these entries". */
+const ARRAY_SPELLINGS = ["inline", "nullable", "ref"] as const;
+
+// A tool schema with top-level arguments and one array of objects. `shared`
+// names are declared in both places; the rest of each side is its own.
 const batchToolArb = fc
-  .uniqueArray(name, { minLength: 3, maxLength: 10 })
+  .uniqueArray(name, { minLength: 4, maxLength: 12 })
   .chain((names) =>
-    fc.integer({ min: 1, max: names.length - 2 }).map((cut) => ({
-      batch: names[0] ?? "",
-      topLevel: names.slice(1, cut + 1),
-      fields: names.slice(cut + 1),
-    })),
-  )
-  .map(({ batch, topLevel, fields }) => ({
-    batch,
-    topLevel,
-    fields,
-    schema: {
-      type: "object",
-      properties: {
-        ...Object.fromEntries(topLevel.map((key) => [key, { type: "string" }])),
-        [batch]: {
-          type: "array",
-          items: {
+    fc
+      .tuple(
+        fc.integer({ min: 1, max: names.length - 3 }),
+        fc.integer({ min: 0, max: 1 }),
+        fc.constantFrom(...ARRAY_SPELLINGS),
+      )
+      .map(([cut, sharedCount, spelling]) => {
+        const batch = names[0] ?? "";
+        const topLevel = names.slice(1, cut + 1);
+        const own = names.slice(cut + 1);
+        const shared = topLevel.slice(0, sharedCount);
+        const fields = [...own, ...shared];
+        const entry = { type: "object", properties: stringFields(fields) };
+        const array = { type: "array", items: entry };
+        const batchSchema = {
+          inline: array,
+          nullable: { anyOf: [array, { type: "null" }] },
+          ref: { $ref: "#/$defs/batch" },
+        }[spelling];
+        return {
+          batch,
+          topLevel,
+          own,
+          shared,
+          schema: {
             type: "object",
-            properties: Object.fromEntries(
-              fields.map((key) => [key, { type: "string" }]),
-            ),
+            properties: { ...stringFields(topLevel), [batch]: batchSchema },
+            required: [batch],
+            additionalProperties: false,
+            $defs: { batch: array },
           },
-        },
-      },
-      required: [batch],
-    },
-  }));
+        };
+      }),
+  );
 
 const pick = (keys: readonly string[], minLength: number) =>
   fc
@@ -55,8 +68,11 @@ describe("readFlatEntryAsBatch", () => {
         batchToolArb.chain((tool) =>
           fc.tuple(
             fc.constant(tool),
-            pick(tool.topLevel, 0),
-            pick(tool.fields, 1),
+            pick(
+              tool.topLevel.filter((key) => !tool.shared.includes(key)),
+              0,
+            ),
+            pick(tool.own, 1),
           ),
         ),
         ([{ batch, schema }, rest, entry]) => {
@@ -79,12 +95,35 @@ describe("readFlatEntryAsBatch", () => {
     );
   });
 
+  test("a sent key that is both an argument and an entry field asks instead of splitting the entry", () => {
+    assertProperty(
+      "a sent key that is both an argument and an entry field asks instead of splitting the entry",
+      fc.property(
+        batchToolArb
+          .filter((tool) => tool.shared.length > 0)
+          .chain((tool) => fc.tuple(fc.constant(tool), pick(tool.own, 1))),
+        ([{ shared, schema }, entry]) => {
+          const key = shared[0] ?? "";
+          expect(
+            readFlatEntryAsBatch({
+              schema,
+              value: { [key]: "x", ...entry },
+            }),
+          ).toMatchObject({
+            type: "ask",
+            issue: { path: key, reason: "ambiguous" },
+          });
+        },
+      ),
+    );
+  });
+
   test("a call with a key neither place declares, or with the array already sent, is read as sent", () => {
     assertProperty(
       "a call with a key neither place declares, or with the array already sent, is read as sent",
       fc.property(
         batchToolArb.chain((tool) =>
-          fc.tuple(fc.constant(tool), pick(tool.fields, 1), fc.boolean()),
+          fc.tuple(fc.constant(tool), pick(tool.own, 1), fc.boolean()),
         ),
         ([{ batch, schema }, entry, sendsBatch]) => {
           const value = sendsBatch
@@ -98,16 +137,61 @@ describe("readFlatEntryAsBatch", () => {
     );
   });
 
-  test("a tool with two arrays of objects is read as sent", () => {
-    const fields = { type: "object", properties: { eli: { type: "string" } } };
+  const entry = { type: "object", properties: { eli: { type: "string" } } };
+  const array = { type: "array", items: entry };
+
+  test.each([
+    ["inline", array],
+    ["nullable", { anyOf: [array, { type: "null" }] }],
+    ["one of", { oneOf: [array, { type: "string" }] }],
+    ["referenced", { $ref: "#/$defs/other" }],
+  ])(
+    "a tool with a second array of objects (%s) is read as sent",
+    (_, second) => {
+      expect(
+        readFlatEntryAsBatch({
+          schema: {
+            type: "object",
+            properties: { items: array, others: second },
+            additionalProperties: false,
+            $defs: { other: array },
+          },
+          value: { eli: "x" },
+        }),
+      ).toEqual({ type: "as_sent" });
+    },
+  );
+
+  test.each([
+    ["absent", {}],
+    ["true", { additionalProperties: true }],
+    ["a schema", { additionalProperties: { type: "string" } }],
+  ])("a tool that admits other keys (%s) is read as sent", (_, extra) => {
+    expect(
+      readFlatEntryAsBatch({
+        schema: { type: "object", properties: { items: array }, ...extra },
+        value: { eli: "x" },
+      }),
+    ).toEqual({ type: "as_sent" });
+  });
+
+  test("an array of two entry shapes is read as sent", () => {
     expect(
       readFlatEntryAsBatch({
         schema: {
           type: "object",
           properties: {
-            items: { type: "array", items: fields },
-            others: { type: "array", items: fields },
+            items: {
+              type: "array",
+              items: {
+                anyOf: [
+                  entry,
+                  { type: "object", properties: { id: { type: "string" } } },
+                ],
+              },
+            },
           },
+          additionalProperties: false,
         },
         value: { eli: "x" },
       }),
@@ -119,15 +203,8 @@ describe("readFlatEntryAsBatch", () => {
       readFlatEntryAsBatch({
         schema: {
           type: "object",
-          properties: {
-            items: {
-              type: "array",
-              items: {
-                type: "object",
-                properties: { eli: { type: "string" } },
-              },
-            },
-          },
+          properties: { items: array },
+          additionalProperties: false,
         },
         value: { constructor: "x" },
       }),

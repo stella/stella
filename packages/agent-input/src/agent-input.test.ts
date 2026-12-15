@@ -492,10 +492,7 @@ describe("countries", () => {
     ["slovenský", "SVK"],
     ["cs-CZ", "CZE"],
     ["cs_CZ", "CZE"],
-    ["cz-CZ", "CZE"],
     ["sk-sk", "SVK"],
-    ["de-AT", "AUT"],
-    ["en-GB", "GBR"],
     [["CZ"], "CZE"],
     [["Česko"], "CZE"],
     ["CZ, CZE", "CZE"],
@@ -512,8 +509,6 @@ describe("countries", () => {
     ["CZ,SK", ["CZE", "SVK"]],
     ["CZ / SK", ["CZE", "SVK"]],
     ["Czechia and Slovakia", ["CZE", "SVK"]],
-    ["CZ-SK", ["CZE", "SVK"]],
-    ["cz-sk", ["CZE", "SVK"]],
     [
       ["CZ", "SK"],
       ["CZE", "SVK"],
@@ -522,6 +517,58 @@ describe("countries", () => {
     const read = normalizeCountry(input, { tool: "search_legislation" });
     expect(read).toMatchObject({ ok: false, reason: "ambiguous" });
     expect(!read.ok && read.hint).toContain(readings.join(" or "));
+  });
+
+  // A tag only counts when Intl knows its language; a region away from the
+  // language's home asks whatever the casing, since either country may be
+  // meant. `CS` is no current code, so a tag on it asks too.
+  test.each([
+    ["sk-CZ", ["SVK", "CZE"]],
+    ["SK-CZ", ["SVK", "CZE"]],
+    ["cs-SK", ["CZE", "SVK"]],
+    ["CS-SK", ["CZE", "SVK"]],
+    ["de-AT", ["DEU", "AUT"]],
+    ["en-GB", ["USA", "GBR"]],
+  ])("asks which country %j means", (input, readings) => {
+    const read = normalizeCountry(input);
+    expect(read).toMatchObject({ ok: false, reason: "ambiguous" });
+    expect(!read.ok && read.hint).toContain(readings.join(" or "));
+  });
+
+  test.each(["cz-SK", "cz-CZ", "CZ-SK", "at-DE", "und-CZ", "xx-CZ"])(
+    "%j is no language tag and asks",
+    (input) => {
+      expect(normalizeCountry(input)).toMatchObject({
+        ok: false,
+        reason: "unrecognized",
+      });
+    },
+  );
+
+  test.each([
+    "non-EU",
+    "not-CZ",
+    "ex-CZ",
+    "not CZ",
+    "bez CZ",
+    "CZ, not SK",
+    ["not SK"],
+  ])("%j leaves a country out and asks", (input) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: false,
+      reason: "not_admitted",
+    });
+  });
+
+  test.each([
+    ["nb-NO", "NOR"],
+    ["NO", "NOR"],
+    ["NE", "NER"],
+  ])("%j is still a spelling of %s", (input, expected) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: true,
+      value: { alpha3: expected },
+    });
   });
 
   test("a name that contains a separator is read as the name", () => {

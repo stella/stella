@@ -27,7 +27,7 @@
  * handler's `not_found`.
  */
 
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { CountryAlpha3Code, CountryCode } from "@stll/country-codes";
 import {
@@ -357,7 +357,10 @@ const spellingHint = (options: CountryOptions): string =>
 type SpellingReading =
   | { type: "country"; value: CountryValue }
   | { type: "several"; alpha3: readonly string[] }
+  | { type: "negated" }
   | { type: "none" };
+
+const NEGATED: SpellingReading = { type: "negated" };
 
 const NO_READING: SpellingReading = { type: "none" };
 
@@ -394,16 +397,49 @@ const readSpelling = (
 
 /**
  * A language tag with a region (`cs-CZ`, `de_AT`), whose region is the
- * country. Written in a tag's own casing (language lower, region upper) it
- * is a locale; otherwise both halves may be country codes, and two different
- * ones (`CZ-SK`) name two countries rather than a locale.
+ * country. Only a real tag counts: a language subtag Intl knows and a region
+ * subtag that is a country, so `cz-SK` (no language `cz`) is not a tag. A
+ * region away from the language's home (`sk-CZ`, `de-AT`) asks whatever the
+ * casing: the caller may mean either country.
  */
 const LOCALE_TAG_RE = /^([a-z]{2,3})[-_]([a-z]{2})$/iu;
 
-const readLocaleTag = (
-  collapsed: string,
-  spelling: CountrySpelling | undefined,
-): SpellingReading => {
+/** Language subtags Intl names that stand for no language. */
+const NON_LANGUAGE_SUBTAGS: ReadonlySet<string> = new Set([
+  "und",
+  "mul",
+  "mis",
+  "zxx",
+]);
+
+let languageNames: Intl.DisplayNames | undefined;
+const getLanguageNames = (): Intl.DisplayNames => {
+  languageNames ??= new Intl.DisplayNames(["en"], {
+    type: "language",
+    fallback: "none",
+  });
+  return languageNames;
+};
+
+type LanguageSubtag =
+  { type: "language"; home: string | undefined } | { type: "not-a-language" };
+
+/** Whether Intl knows the subtag as a language, and the region it is most
+ *  at home in (none for a language of no one country, such as `eo`). */
+const readLanguageSubtag = (language: string): LanguageSubtag => {
+  const known = NON_LANGUAGE_SUBTAGS.has(language)
+    ? undefined
+    : Result.try(() => getLanguageNames().of(language)).unwrapOr(undefined);
+  if (known === undefined) {
+    return { type: "not-a-language" };
+  }
+  const home = Result.try(
+    () => new Intl.Locale(language).maximize().region,
+  ).unwrapOr(undefined);
+  return { type: "language", home };
+};
+
+const readLocaleTag = (collapsed: string): SpellingReading => {
   const match = LOCALE_TAG_RE.exec(collapsed);
   if (match === null) {
     return NO_READING;
@@ -413,17 +449,68 @@ const readLocaleTag = (
     return NO_READING;
   }
   const region = valueOfRegion(regionCode.toUpperCase());
-  if (region === null) {
+  const subtag = readLanguageSubtag(language.toLowerCase());
+  if (region === null || subtag.type === "not-a-language") {
     return NO_READING;
   }
-  const localeCasing =
-    language === language.toLowerCase() &&
-    regionCode === regionCode.toUpperCase();
-  const first = valueOfCode(language.toUpperCase(), spelling);
-  if (localeCasing || first === null || first.alpha3 === region.alpha3) {
+  const homeValue =
+    subtag.home === undefined ? null : valueOfRegion(subtag.home);
+  if (homeValue === null || homeValue.alpha3 === region.alpha3) {
     return { type: "country", value: region };
   }
-  return { type: "several", alpha3: [first.alpha3, region.alpha3] };
+  return { type: "several", alpha3: [homeValue.alpha3, region.alpha3] };
+};
+
+/**
+ * Words that leave a country out (`non-EU`, `not CZ`, `ex-CZ`, `bez CZ`), in
+ * the languages the corpus serves and a few neighbours, folded. An input of
+ * two or more words with one of them names no country to read. Words that
+ * are also a region or language code (`no`, `ne`, `sin`) are not listed, so
+ * `nb-NO` and `ne-NP` stay locale tags.
+ */
+export const COUNTRY_NEGATION_WORDS = [
+  "not",
+  "non",
+  "ex",
+  "except",
+  "excluding",
+  "excluded",
+  "exclude",
+  "without",
+  "outside",
+  "nicht",
+  "kein",
+  "keine",
+  "ohne",
+  "ausser",
+  "ausgenommen",
+  "nie",
+  "bez",
+  "krome",
+  "mimo",
+  "vyjma",
+  "okrem",
+  "oprocz",
+  "procz",
+  "poza",
+  "nem",
+  "nelkul",
+  "kiveve",
+  "sauf",
+  "hors",
+  "sans",
+  "excepto",
+  "senza",
+  "tranne",
+] as const;
+
+const NEGATION_WORDS: ReadonlySet<string> = new Set(COUNTRY_NEGATION_WORDS);
+
+const negates = (text: string): boolean => {
+  const words = fold(text)
+    .split(/[^a-z0-9]+/u)
+    .filter((word) => word.length > 0);
+  return words.length > 1 && words.some((word) => NEGATION_WORDS.has(word));
 };
 
 /** Separators a model joins several countries with in one string. A word
@@ -447,6 +534,9 @@ const readSeveral = (
       return NO_READING;
     }
     const collapsed = part.trim().replaceAll(/\s+/gu, " ");
+    if (negates(collapsed)) {
+      return NEGATED;
+    }
     const read = readSpelling(collapsed, spelling);
     if (read.type !== "country") {
       return NO_READING;
@@ -482,11 +572,14 @@ const readInput = (
     return null;
   }
   const shown = input.trim().replaceAll(/\s+/gu, " ");
+  if (negates(shown)) {
+    return { reading: NEGATED, shown };
+  }
   const bySpelling = readSpelling(shown, spelling);
   if (bySpelling.type !== "none") {
     return { reading: bySpelling, shown };
   }
-  const byLocaleTag = readLocaleTag(shown, spelling);
+  const byLocaleTag = readLocaleTag(shown);
   if (byLocaleTag.type !== "none") {
     return { reading: byLocaleTag, shown };
   }
@@ -549,6 +642,13 @@ export const normalizeCountry = (
           `${reading.alpha3.join(" or ")}. Set ${target(options)} to one of ` +
           `them per call.${admittedSentence(options.admitted)}`,
         reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
+      });
+    case "negated":
+      return askForFix({
+        input,
+        expected: expectedWith(options),
+        hint: `"${shown}" leaves a country out; ${target(options)} takes the country to read, one per call.${admittedSentence(options.admitted)}`,
+        reason: AGENT_INPUT_REFUSAL_REASON.notAdmitted,
       });
     case "none":
       return askForFix({

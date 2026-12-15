@@ -75,6 +75,13 @@ type AgentInputAnnotationCommon = {
    * refused.
    */
   range?: "clamp";
+  /**
+   * What leaving the field out means, where a JSON Schema `default` cannot
+   * say it: `derived` when the handler picks the value from other arguments
+   * (`children` beside a parent, `flat` without). Leaving it out then means
+   * no one filter-free value, so a placeholder in it is asked about.
+   */
+  absence?: "derived";
 };
 
 /**
@@ -142,7 +149,7 @@ export const agentInputNormalizationGuidance = (
       return 'Use a BCP-47 language tag, for example "cs" or "en-GB".';
     case "number":
       return annotation.range === "clamp"
-        ? "Use a JSON number; a value outside the range is clamped to it."
+        ? "Use a JSON number; one outside the range is clamped."
         : "Use a JSON number; unambiguous localized numeric notation is normalized.";
     case "slug":
       return "Use a-z, 0-9 or hyphens; outer whitespace is trimmed.";
@@ -220,6 +227,7 @@ const annotationOf = (
     ...(typeof locale === "string" ? { locale } : {}),
     ...(bound === "start" || bound === "end" ? { bound } : {}),
     ...(annotation["range"] === "clamp" ? { range: "clamp" } : {}),
+    ...(annotation["absence"] === "derived" ? { absence: "derived" } : {}),
   };
   if (normalizedKind === AGENT_INPUT_NORMALIZATION_KIND.country) {
     const country = countryAnnotationOf(annotation["country"]);
@@ -481,6 +489,7 @@ type WalkContext = {
   readers: AgentInputReaders;
   rootSchema: unknown;
   remainingReferenceDepth: number;
+  cursorKeyword: string | undefined;
 };
 
 /**
@@ -503,6 +512,114 @@ const placeholderIssue = (
       presence === "required"
         ? `${subject} is required: pass a value a previous call returned, not a placeholder.`
         : `${subject} holds a placeholder: omit it, or pass a value a previous call returned.`,
+  };
+};
+
+/**
+ * Why leaving an optional property out does not mean "no filter" here, so a
+ * placeholder in it cannot be read as left out: its schema declares a
+ * default the call would narrow to, a placeholder word is itself one of its
+ * values (`all` beside `active`), or a cursor beside it carries the value an
+ * omission continues.
+ */
+type PlaceholderMeaning =
+  | { type: "no_filter" }
+  | { type: "default"; value: unknown }
+  | { type: "derived" }
+  | { type: "allowed"; values: readonly string[] }
+  | { type: "cursor" };
+
+/** The plain schemas a property schema stands for, `$ref` followed once. */
+const ownSchemasOf = (
+  schema: unknown,
+  context: WalkContext,
+): Record<string, unknown>[] => {
+  if (!isRecord(schema)) {
+    return [];
+  }
+  const reference = schema["$ref"];
+  const resolved =
+    typeof reference === "string"
+      ? resolveLocalReference(reference, context.rootSchema)
+      : schema;
+  return isRecord(resolved) ? [resolved] : [];
+};
+
+const placeholderMeaning = ({
+  schema,
+  continuing,
+  context,
+}: {
+  schema: unknown;
+  continuing: boolean;
+  context: WalkContext;
+}): PlaceholderMeaning => {
+  for (const own of ownSchemasOf(schema, context)) {
+    if (Object.hasOwn(own, "default")) {
+      return { type: "default", value: own["default"] };
+    }
+    if (annotationOf(own)?.absence === "derived") {
+      return { type: "derived" };
+    }
+    const placeholderValues = stringEnumOf(own)?.filter((value) =>
+      isAbsentPlaceholder(value),
+    );
+    if (placeholderValues !== undefined && placeholderValues.length > 0) {
+      return { type: "allowed", values: placeholderValues };
+    }
+  }
+  return continuing ? { type: "cursor" } : { type: "no_filter" };
+};
+
+/** Whether the object carries a cursor the server issued, beside which an
+ *  omitted property continues the cursor's value. */
+const carriesCursor = (
+  schema: Record<string, unknown>,
+  value: Record<string, unknown>,
+  context: WalkContext,
+): boolean => {
+  const keyword = context.cursorKeyword;
+  if (keyword === undefined) {
+    return false;
+  }
+  return Object.entries(value).some(
+    ([key, entry]) =>
+      typeof entry === "string" &&
+      entry.trim().length > 0 &&
+      !isAbsentPlaceholder(entry) &&
+      childSchemasOf(schema, key).some((child) =>
+        ownSchemasOf(child, context).some((own) => own[keyword] === true),
+      ),
+  );
+};
+
+const unreadPlaceholderIssue = (
+  path: string,
+  absent: Extract<WalkResult, { status: "absent" }>,
+  meaning: Exclude<PlaceholderMeaning, { type: "no_filter" }>,
+): AgentInputNormalizationIssue => {
+  const subject = `'${path}'`;
+  const hint = (() => {
+    switch (meaning.type) {
+      case "default":
+        return `${subject} holds "${absent.received}", which may mean no filter, but leaving it out reads as ${JSON.stringify(meaning.value)}. Send the value you mean.`;
+      case "derived":
+        return `${subject} holds "${absent.received}", but leaving it out picks its value from the other arguments. Send the value you mean.`;
+      case "allowed":
+        return `${subject} holds "${absent.received}"; send ${meaning.values.map((value) => `"${value}"`).join(" or ")} if that is what you mean, or omit it.`;
+      case "cursor":
+        return `${subject} holds "${absent.received}" beside a cursor, where leaving it out continues the cursor's value. Send the value you mean, or omit it to continue.`;
+      default:
+        meaning satisfies never;
+        return panic("Unhandled placeholder meaning");
+    }
+  })();
+  return {
+    path,
+    reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
+    received: absent.received,
+    expected: "a value, or the property left out",
+    hint,
   };
 };
 
@@ -596,7 +713,7 @@ const walkUnion = ({
   return canonical.values().next().value ?? { status: "not-applicable" };
 };
 
-const resolveLocalReference = (
+export const resolveLocalReference = (
   reference: string,
   rootSchema: unknown,
 ): unknown => {
@@ -851,6 +968,7 @@ const walkObject = ({
   const required: ReadonlySet<unknown> = new Set(
     isUnknownArray(requiredKeys) ? requiredKeys : [],
   );
+  const continuing = carriesCursor(schema, value, context);
   for (const [key, entry] of Object.entries(value)) {
     let reading: PropertyReading = { status: "value", value: entry };
     for (const childSchema of childSchemasOf(schema, key)) {
@@ -872,8 +990,19 @@ const walkObject = ({
         } else if (presence === "required" || context.placeholders === "ask") {
           issues.push(placeholderIssue(joinPath(path, key), child, presence));
         } else {
-          reading = { status: "absent" };
-          notes.push(child.note);
+          const meaning = placeholderMeaning({
+            schema: childSchema,
+            continuing,
+            context,
+          });
+          if (meaning.type === "no_filter") {
+            reading = { status: "absent" };
+            notes.push(child.note);
+          } else {
+            issues.push(
+              unreadPlaceholderIssue(joinPath(path, key), child, meaning),
+            );
+          }
         }
       } else if (child.status === "normalized") {
         reading = { status: "value", value: child.value };
@@ -963,12 +1092,19 @@ const walkList = ({
  * kinds JSON Schema cannot name, such as locales and date-format specs.
  */
 export const normalizeAgentInput = ({
+  cursorKeyword,
   path = "",
   placeholders = "absent",
   readers = {},
   schema,
   value,
 }: {
+  /**
+   * The JSON Schema keyword that marks a server-issued cursor. Beside a
+   * present cursor an omitted property continues the cursor's value, so a
+   * placeholder there is asked about rather than read as left out.
+   */
+  cursorKeyword?: string;
   path?: string;
   /** What a placeholder in an optional property means; see the type. */
   placeholders?: AgentInputPlaceholderPolicy;
@@ -985,6 +1121,7 @@ export const normalizeAgentInput = ({
       readers,
       rootSchema: schema,
       remainingReferenceDepth: MAX_SCHEMA_REFERENCE_DEPTH,
+      cursorKeyword,
     },
   });
   if (result.status === "invalid") {

@@ -27,15 +27,26 @@ Closed enum values read across case, diacritics and word separators
 (`court reasoning`, `court-reasoning` and `courtReasoning` name
 `court_reasoning`) while one allowed value is left. In a schema walk, a
 placeholder (`""`, `"-"`, `"all"`) that a closed kind does not read stands for
-a value left out: an optional property of a read drops it with a note, and a
-required one asks with reason `missing`.
+a value left out only where leaving the property out means no filter: an
+optional property of a read drops it with a note, and a required one asks with
+reason `missing`. It asks (`ambiguous`) where leaving it out means something
+narrower: the property declares a JSON Schema `default`, its annotation says
+`absence: "derived"` (the handler picks the value from other arguments), a
+placeholder word is itself an allowed value, or a sibling carries a cursor
+(`normalizeAgentInput`'s `cursorKeyword` names the schema keyword that marks
+one), where leaving it out continues the cursor's value.
 
 `normalizeCountry` reads ISO 3166-1 alpha-3 and alpha-2 codes and the country's
 name in each language the corpus serves, and returns both canonical spellings so
 a caller keeps the one its column holds. It also reads the adjective a model
-lifts from "Czech law" for the jurisdictions the corpus serves, a locale tag's
-region (`cs-CZ`), and a one-item list; two countries in one input (`CZ,SK`,
-`CZ-SK`) ask which one, with both named. The names come from CLDR through
+lifts from "Czech law" for the jurisdictions the corpus serves, a
+language-region tag whose language `Intl` knows and whose region is that
+language's home (`cs-CZ`), and a one-item list. Two countries in one input
+(`CZ,SK`, `CZ-SK`) ask which one, with both named, and so does a tag whose
+language and region disagree (`sk-CZ`, `de-AT`); a tag with an unknown or
+retired language subtag (`cz-CZ`) is not read. An input with a negation word
+(`non-EU`, `not CZ`, `bez CZ`) is never a country and asks for the country
+to read. The names come from CLDR through
 `Intl.DisplayNames` rather than from a table maintained here; only the official
 long forms CLDR omits (`Česká republika` against its `Česko`) are declared.
 Recognising a country is not admitting it: whether a corpus holds that
@@ -91,8 +102,11 @@ siblings; valid spellings still normalize through the shared reader.
 
 `readFlatEntryAsBatch` reads a call that sends one entry's fields at the top
 level, where the schema takes them inside its only array of objects, as a batch
-of that one entry. It applies only when every undeclared key is a field the
-entry declares and the array is absent, so nothing sent is dropped or guessed.
+of that one entry. It counts arrays of objects through `$ref`, `anyOf` and
+`oneOf`, and applies only to a closed schema (`additionalProperties: false`)
+when every undeclared key is a field the entry declares and the array is
+absent, so nothing sent is dropped or guessed. When a sent key is both an
+argument and an entry field it asks rather than split the entry.
 
 ## What does not
 
