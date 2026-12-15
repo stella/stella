@@ -79,15 +79,18 @@ test.each([
     failure: "an unavailable provider",
     thrown: new ProviderStatusError("Synthetic provider outage"),
     failureReason: "provider_unavailable",
+    // An outage is retried; an unknown error is not.
+    attempts: 3,
   },
   {
     failure: "an error no provider is known to raise",
     thrown: new Error("Synthetic workflow generative failure"),
     failureReason: "tagged_failure",
+    attempts: 1,
   },
 ])(
   "a fully planned workflow batch carries the grade of $failure",
-  async ({ thrown, failureReason }) => {
+  async ({ thrown, failureReason, attempts }) => {
     const property = {
       id: toSafeId<"property">("planned-contract-kind"),
       status: "stale",
@@ -144,7 +147,7 @@ test.each([
       decisionModel: null,
       resolveTextModel: async () => model,
     });
-    expect(providerCalls).toBe(1);
+    expect(providerCalls).toBe(attempts);
     expect(result.isErr()).toBe(true);
     if (result.isOk()) {
       throw new Error(
