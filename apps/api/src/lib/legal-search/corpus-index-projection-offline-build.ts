@@ -2566,10 +2566,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    */
   async #proveDue(): Promise<void> {
     const pass = this.#proving.then(async () => await this.#provePass());
-    this.#proving = pass.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.#proving = Promise.allSettled([pass]).then(() => undefined);
     await pass;
   }
 

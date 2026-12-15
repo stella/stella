@@ -1644,18 +1644,17 @@ export const callerCapabilityCatalogDigest = async (
   const digest: Promise<string> = buildCallerCapabilityCatalog({
     context,
     loadEndpoint,
-  }).then(
-    (built) => {
+  })
+    .then((built) => {
       if (!built.complete) {
         forget(digest);
       }
       return built.digest;
-    },
-    (error: unknown) => {
+    })
+    .catch((error: unknown) => {
       forget(digest);
       throw error;
-    },
-  );
+    });
   rememberCatalogDigest({ loadEndpoint, key, digest });
   return await digest;
 };

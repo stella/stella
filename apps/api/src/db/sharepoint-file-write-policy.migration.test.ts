@@ -75,10 +75,12 @@ test("the write opt-in cannot hold without the file opt-in", async () => {
 
   // bun-types declares `.rejects.toThrow` as void; capture each rejection.
   const refusal = async (sql: string) =>
-    await db.exec(sql).then(
-      () => "accepted",
-      (error: unknown) => (error instanceof Error ? error.message : "refused"),
-    );
+    await db
+      .exec(sql)
+      .then(() => "accepted")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "refused",
+      );
   expect(
     await refusal(`
       UPDATE organization_settings

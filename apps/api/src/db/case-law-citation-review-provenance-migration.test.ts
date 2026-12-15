@@ -35,10 +35,11 @@ const migrationSql = async (relative: string): Promise<string> =>
   await Bun.file(new URL(relative, import.meta.url)).text();
 
 const failureOf = async (write: Promise<unknown>): Promise<string> =>
-  await write.then(
-    () => "admitted",
-    (error: unknown) => (error instanceof Error ? error.message : "rejected"),
-  );
+  await write
+    .then(() => "admitted")
+    .catch((error: unknown) =>
+      error instanceof Error ? error.message : "rejected",
+    );
 
 test("existing reviews become human reviews and provenance follows the origin", async () => {
   await using db = await PGlite.create();

@@ -23,19 +23,16 @@ test("an abort that rejects the connection helper is logged as an abort", async 
   const task = createCaseLawProvisionStateBackfillTask({
     withConnection: abortingConnection,
   });
-  const outcome = await Promise.resolve(
+  const [outcome] = await Promise.allSettled([
     task(
       asTestRaw<SchedulerTaskContext>({
         logger: { info: recordEvent, warn: recordEvent, error: recordEvent },
         signal: controller.signal,
       }),
     ),
-  ).then(
-    () => "resolved",
-    () => "rejected",
-  );
+  ]);
 
-  expect(outcome).toBe("resolved");
+  expect(outcome.status).toBe("fulfilled");
   expect(events).toEqual([
     "scheduler.case_law_provision_state_backfill_aborted",
   ]);

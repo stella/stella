@@ -279,10 +279,9 @@ export const withSharedStatementTimeout = async <T>(
   const nestedMs =
     previousMs > 0 ? Math.min(requestedMs, previousMs) : requestedMs;
   await setSharedStatementTimeout(tx, nestedMs);
-  const outcome = await fn().then(
-    (value) => ({ status: "fulfilled", value }) as const,
-    (error: unknown) => ({ status: "rejected", error }) as const,
-  );
+  const outcome = await fn()
+    .then((value) => ({ status: "fulfilled", value }) as const)
+    .catch((error: unknown) => ({ status: "rejected", error }) as const);
   // A server cancellation aborts the transaction, so restoration may fail;
   // keep the original query error while its transaction rolls back.
   const restoration = await (async () => {
@@ -295,10 +294,9 @@ export const withSharedStatementTimeout = async <T>(
           (sharedPoolTimeoutPolicy.effectiveStatementTimeoutMs ?? requestedMs),
       );
     }
-  })().then(
-    () => ({ status: "fulfilled" }) as const,
-    (error: unknown) => ({ status: "rejected", error }) as const,
-  );
+  })()
+    .then(() => ({ status: "fulfilled" }) as const)
+    .catch((error: unknown) => ({ status: "rejected", error }) as const);
   if (outcome.status === "rejected") {
     throw outcome.error;
   }

@@ -629,7 +629,7 @@ const measureBackfillJobRun = async ({
     connection: QUERY_PERF_CONNECTION_SETTINGS,
   });
   const runId = Bun.randomUUIDv7();
-  await rawClient
+  const committed = await rawClient
     .begin(async (transactionClient) => {
       const capturedConnection = captureConnection(transactionClient, captured);
       const db = createDatabase({
@@ -694,14 +694,16 @@ const measureBackfillJobRun = async ({
       capturedConnection.assertBalanced();
       throw new CapturedRunRollbackError();
     })
-    .then(
-      () => panic(`${jobId} capture transaction committed`),
-      (error: unknown) => {
-        if (!(error instanceof CapturedRunRollbackError)) {
-          throw error;
-        }
-      },
-    );
+    .then(() => true)
+    .catch((error: unknown) => {
+      if (!(error instanceof CapturedRunRollbackError)) {
+        throw error;
+      }
+      return false;
+    });
+  if (committed) {
+    panic(`${jobId} capture transaction committed`);
+  }
   const statements = await measureScheduledStatementsInOrder({
     database,
     jobId,

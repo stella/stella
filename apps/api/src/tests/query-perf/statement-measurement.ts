@@ -126,10 +126,7 @@ const instrumentSession = (
         return value;
       });
       // The caller receives next's rejection; later cleanup can still run.
-      tail = next.then(
-        () => undefined,
-        () => undefined,
-      );
+      tail = Promise.allSettled([next]).then(() => undefined);
       return await next;
     };
     return prepared;

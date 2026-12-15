@@ -625,9 +625,9 @@ test("the database refuses a stalled revision that holds a lease or settles", as
   );
 
   const rejection = async (statement: Promise<unknown>) =>
-    await statement.then(
-      () => "accepted",
-      (error: unknown) => {
+    await statement
+      .then(() => "accepted")
+      .catch((error: unknown) => {
         const messages: string[] = [];
         let current: unknown = error;
         while (current instanceof Error) {
@@ -635,8 +635,7 @@ test("the database refuses a stalled revision that holds a lease or settles", as
           current = current.cause;
         }
         return messages.join(" | ");
-      },
-    );
+      });
   expect(
     await rejection(
       db.execute(sql`

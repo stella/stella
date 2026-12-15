@@ -96,10 +96,8 @@ describe("work obligation source foreign key", () => {
         sourceEntityId: ids.entityA1,
       })
       .execute()
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toBeInstanceOf(Error);
   });
 });
