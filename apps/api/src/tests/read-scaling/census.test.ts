@@ -95,6 +95,7 @@ import { mcpScalingScenarios } from "./mcp-scenarios";
 import { memberBillingScalingScenario } from "./member-billing-access";
 import { memberCandidatesScalingScenario } from "./member-candidates";
 import { memberRoleScalingScenario } from "./member-role";
+import { memoryGetScalingScenario } from "./memory-get";
 import { mobileClientMetadataScalingScenario } from "./mobile-client-metadata";
 import { mobileUpdateScalingScenario } from "./mobile-updates";
 import { myOpenTasksScalingScenario } from "./my-open-tasks";
@@ -246,6 +247,7 @@ const measuredApiScenarios = [
   sharepointMatterReadersScalingScenario,
   sharepointAccessPolicyScalingScenario,
   desktopDayEntriesScalingScenario,
+  memoryGetScalingScenario,
   ...rateCardScalingScenarios,
   ...internalLibraryScalingScenarios,
 ];
