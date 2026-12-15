@@ -84,7 +84,8 @@ export const NotificationBell = () => {
   // right no matter how little history this client holds. A failed read is not
   // "nothing unread": the badge stays dark either way, so the error has to be
   // said out loud rather than rendered as the calm empty state.
-  const { unreadCount, items } = notificationSnapshot(data?.pages ?? []);
+  const snapshot = data === undefined ? null : notificationSnapshot(data.pages);
+  const unreadCount = snapshot?.unreadCount ?? 0;
 
   useUnreadFaviconDot(unreadCount > 0);
 
@@ -155,7 +156,7 @@ export const NotificationBell = () => {
       <NotificationPanel
         isFetchingOlder={isFetchingNextPage}
         hasOlder={hasNextPage}
-        items={data === undefined ? null : items}
+        items={snapshot?.items ?? null}
         listError={listError}
         onLoadOlder={() => {
           detached(fetchNextPage(), "notification-bell.next-page");
