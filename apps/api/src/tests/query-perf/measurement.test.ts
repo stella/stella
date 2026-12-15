@@ -365,6 +365,18 @@ test("a writer called by a quoted or qualified name is a write, and an unknown v
     ),
   ).not.toThrow();
   expect(() => placeCalledFunctions(quoted, catalog)).not.toThrow();
+  // Shared advisory locks change no row: the coverage refresh and the
+  // projection fence take them inside measured reads.
+  const locks: FunctionCatalog = new Map([
+    ["pg_try_advisory_xact_lock_shared", { volatile: true }],
+    ["lock_corpus_projection_mutations_shared", { volatile: true }],
+  ]);
+  for (const statement of [
+    "SELECT pg_try_advisory_xact_lock_shared($1, $2)",
+    "SELECT public.lock_corpus_projection_mutations_shared()",
+  ]) {
+    expect(() => placeCalledFunctions(statement, locks)).not.toThrow();
+  }
   for (const statement of [
     "SELECT refresh_counts($1)",
     `SELECT "refresh_counts"($1)`,

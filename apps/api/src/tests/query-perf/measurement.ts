@@ -524,10 +524,14 @@ export const QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS: ReadonlySet<string> =
   new Set([
     "clock_timestamp",
     "gen_random_uuid",
+    // Takes pg_advisory_xact_lock_shared and nothing else (migration
+    // 20260901060000_concurrent_corpus_projection_revision_fence).
+    "lock_corpus_projection_mutations_shared",
     "nextval",
     "pg_advisory_xact_lock",
     "pg_advisory_xact_lock_shared",
     "pg_try_advisory_xact_lock",
+    "pg_try_advisory_xact_lock_shared",
     "random",
     "set_config",
     "setval",
