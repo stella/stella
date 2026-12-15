@@ -109,7 +109,9 @@ jobs:
 
       - name: Convert every converted format
         working-directory: apps/api
-        run: bun run test src/lib/files/converted-formats.converter.test.ts
+        # Only the converter suite: the API's `test` script also runs every
+        # Tear suite, which ci.yml covers and which needs the full API env.
+        run: bun run generate:runtime && bun scripts/run-tests.ts src/lib/files/converted-formats.converter.test.ts
         env:
           STELLA_RUN_CONVERTER_TESTS: "true"
           GOTENBERG_URL: "http://127.0.0.1:3000"

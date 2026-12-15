@@ -612,8 +612,8 @@ describe("property-test convention", () => {
         if (workspace === "apps/api") {
           if (
             // The API generates the CLI and capability runtime modules it
-            // imports first.
-            !/^(?:bun --cwd=\.\.\/\.\.\/packages\/cli run codegen:runtime && )?(?:bun run generate:capability-runtime && )?bun scripts\/run-tests\.ts\s+--property(?:\s|$)/u.test(
+            // imports first, through its one generate:runtime script.
+            !/^bun run generate:runtime && bun scripts\/run-tests\.ts\s+--property(?:\s|$)/u.test(
               command,
             )
           ) {
