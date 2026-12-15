@@ -1,8 +1,7 @@
 {
   "id": "no-source-raw-projection",
   "rules": ["no-source-raw-projection/no-source-raw-projection"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-12T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

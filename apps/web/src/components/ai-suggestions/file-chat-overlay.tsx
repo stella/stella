@@ -10,6 +10,10 @@ import {
   DOCX_SUGGEST_CHANGES_OPTIONS_BY_SURFACE,
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
+import {
+  CHAT_MEMBER_SEND_ACTION,
+  CHAT_SEND_INTENT,
+} from "@stll/api-contract/chat-send-intent";
 /**
  * FileChatOverlay
  *
@@ -61,8 +65,11 @@ import {
 } from "@stll/ui/effects";
 import { stellaToast } from "@stll/ui/toast";
 
-import { activeLegalDocumentRef } from "@/components/ai-suggestions/active-legal-document";
-import type { ActiveLegalDocument } from "@/components/ai-suggestions/active-legal-document";
+import {
+  ACTIVE_LEGAL_RUN_ON,
+  type ActiveLegalDocument,
+  activeLegalDocumentRef,
+} from "@/components/ai-suggestions/active-legal-document";
 import {
   CREATE_DOCX_SUGGESTIONS_ERROR,
   createDocxSuggestionsRequest,
@@ -1165,6 +1172,36 @@ const useFileChatDocxLifecycle = ({
   return { lastSentDocxEditSnapshotRef };
 };
 
+type OverlayComposerOptions = Omit<
+  Parameters<typeof useChatComposerModels>[0],
+  "runOn" | "opensNewChats"
+> & {
+  activeLegal: ActiveLegalDocument | undefined;
+  hasDocxEditSurface: boolean;
+};
+
+const useOverlayComposerModels = ({
+  activeLegal,
+  hasDocxEditSurface,
+  ...options
+}: OverlayComposerOptions) => {
+  // The page's DOCX review queue needs stella models even when a legal
+  // document is open alongside it.
+  const runOn =
+    activeLegal !== undefined && !hasDocxEditSurface
+      ? ACTIVE_LEGAL_RUN_ON[activeLegal.type]
+      : "cloud_only";
+  const composer = useChatComposerModels({
+    ...options,
+    runOn,
+    opensNewChats: runOn === "choice",
+  });
+  const composerModels = composer.models;
+  const readerTargetPending =
+    runOn === "choice" && composerModels.state === "loading";
+  return { composer, composerModels, readerTargetPending };
+};
+
 const FileChatOverlayInner = ({
   workspaceId,
   chatThreadId,
@@ -1500,20 +1537,18 @@ const FileChatOverlayInner = ({
     onActiveDraftChatBound?.(chatThreadId);
     return undefined;
   }, [chatThreadId, hasPersistedDraftChatBinding, onActiveDraftChatBound]);
-  // The same owner of the model choice as the chat page. A file chat's turns
-  // edit the open document through this page's review queue, which only
-  // stella's own models drive, so it offers no Run on.
-  const composer = useChatComposerModels({
-    activeOrganizationId,
-    threadRef,
-    stored: data,
-    queryKey: threadQueryOptions.queryKey,
-    runOn: "cloud_only",
-  });
-  const composerModels = composer.models;
+  const { composer, composerModels, readerTargetPending } =
+    useOverlayComposerModels({
+      activeOrganizationId,
+      threadRef,
+      stored: data,
+      queryKey: threadQueryOptions.queryKey,
+      activeLegal,
+      hasDocxEditSurface,
+    });
   const chat = useChatThreadRuntime({
     activeOrganizationId,
-    context: chatThreadContext,
+    context: { ...chatThreadContext, getRunTarget: composer.getRunTarget },
     data,
     key: threadRef,
   });
@@ -1546,6 +1581,7 @@ const FileChatOverlayInner = ({
     workAwaitedAtOpen,
     continuePausedTurn,
     resendLatestMessage,
+    sendIntentOf,
     sendMessage,
     queue,
     stop,
@@ -1613,7 +1649,7 @@ const FileChatOverlayInner = ({
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
-      if (isDraftChatFrozen()) {
+      if (isDraftChatFrozen() || readerTargetPending) {
         return CHAT_SEND_KEPT;
       }
       if (!(await ensureAIAvailable())) {
@@ -1664,7 +1700,9 @@ const FileChatOverlayInner = ({
         notifyUserError(message.error, t("chat.sendErrorMessageEmpty"));
         return CHAT_SEND_KEPT;
       }
-      return await sendMessage(message.value);
+      return await sendMessage(message.value, {
+        body: { runTarget: composer.getRunTarget() },
+      });
     },
   );
 
@@ -2272,6 +2310,9 @@ const FileChatOverlayInner = ({
     files: ChatDraftAttachment[];
     pendingReview: PendingReviewChoice;
   }): Promise<ChatSendOutcome> => {
+    if (isDraftChatFrozen() || readerTargetPending) {
+      return CHAT_SEND_KEPT;
+    }
     if (!(await ensureAIAvailable())) {
       return CHAT_SEND_KEPT;
     }
@@ -2286,12 +2327,12 @@ const FileChatOverlayInner = ({
             threadId: createChatThreadId(),
             workspaceId,
           };
+    const runTarget = composer.getRunTarget();
     const handoff = await startNewThreadCommandHandoff({
       activeOrganizationId,
       context: {
         ...chatThreadContext,
-        // A file chat runs on stella (see `composerModels`).
-        getRunTarget: undefined,
+        getRunTarget: () => runTarget,
         getSendMode: () => getChatSendMode(newThreadRef),
       },
       files,
@@ -2474,6 +2515,9 @@ const FileChatOverlayInner = ({
   // suggestions are pending the choice opens and the draft stays in place, and
   // while another new thread is starting the submit does not go through.
   const canSubmitComposerDraft = useLatestCallback((): boolean => {
+    if (isDraftChatFrozen() || readerTargetPending) {
+      return false;
+    }
     if (readNewThreadCommandMessage(readComposerHtml()) !== null) {
       if (newThreadCommitRef.current) {
         return false;
@@ -2496,6 +2540,9 @@ const FileChatOverlayInner = ({
       prompt: string;
       files: ChatDraftAttachment[];
     }): Promise<ChatSendOutcome> => {
+      if (isDraftChatFrozen() || readerTargetPending) {
+        return CHAT_SEND_KEPT;
+      }
       const newThreadMessages: string[] = [];
       const handledReserved = runReservedChatCommand(prompt, {
         new: (args) => {
@@ -2537,6 +2584,7 @@ const FileChatOverlayInner = ({
         },
       });
       if (!handledReserved) {
+        composer.openDesktopForSend(sendIntentOf(CHAT_MEMBER_SEND_ACTION.send));
         return await handlePromptSubmit({ prompt, files });
       }
 
@@ -2549,6 +2597,7 @@ const FileChatOverlayInner = ({
       if (!beginNewThreadCommit()) {
         return CHAT_SEND_KEPT;
       }
+      composer.openDesktopForSend(CHAT_SEND_INTENT.start);
       setNewThreadChoice({ status: NEW_THREAD_CHOICE_STATUS.committing });
       await settleReviewWrites();
       // Rows that settling put back to pending stay in review: the message is
@@ -2727,10 +2776,14 @@ const FileChatOverlayInner = ({
                   // so the model never sees one without current edit context.
                   if (
                     isDraftChatFrozen() ||
+                    readerTargetPending ||
                     !canSubmitWithCurrentDocxSnapshot()
                   ) {
                     return;
                   }
+                  composer.openDesktopForSend(
+                    sendIntentOf(CHAT_MEMBER_SEND_ACTION.send),
+                  );
                   editorController.setContent(composerStoredMarkdown(prompt));
                   detached(
                     editorController.submit(async (draft) => {
@@ -2751,7 +2804,9 @@ const FileChatOverlayInner = ({
                         );
                         return CHAT_SEND_KEPT;
                       }
-                      return await sendMessage(message.value);
+                      return await sendMessage(message.value, {
+                        body: { runTarget: composer.getRunTarget() },
+                      });
                     }),
                     "file-chat-overlay.submit",
                   );
@@ -2853,6 +2908,7 @@ const FileChatOverlayInner = ({
           presets={presets}
           queueWhileGenerating
           threadHasMessages={hasMessages}
+          sendDisabled={readerTargetPending}
           sendDisabledReason={sendDisabledReason}
           status={isGenerating ? "generating" : "idle"}
           dock={

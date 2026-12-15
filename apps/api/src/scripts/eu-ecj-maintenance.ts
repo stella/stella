@@ -29,6 +29,7 @@ import {
   type CaseLawScriptHandles,
   createCaseLawMaintenanceCleanupHandles,
   enterCaseLawMaintenanceLane,
+  failOverranMaintenancePass,
   openCaseLawReadOnlySession,
 } from "@/api/lib/case-law/maintenance-lane";
 import {
@@ -681,6 +682,9 @@ const runMaintenance = async (options: RunOptions) => {
         lockTimeout: QUERY_TIMEOUT_MS,
         work: async (handles) => await runWithHandles(options, handles),
       });
+      if (entered.status === "overran") {
+        return failOverranMaintenancePass(entered);
+      }
       return entered.status === "ran"
         ? entered.value
         : ({ type: "held", reason: "maintenance-lane" } as const);

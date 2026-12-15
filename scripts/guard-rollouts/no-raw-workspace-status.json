@@ -1,8 +1,7 @@
 {
   "id": "no-raw-workspace-status",
   "rules": ["no-raw-workspace-status/no-raw-workspace-status"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-14T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

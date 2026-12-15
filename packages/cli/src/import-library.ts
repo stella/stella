@@ -171,6 +171,13 @@ export type ImportLibraryDependencies = {
   ) => Promise<Result<LocalFile, string>>;
 };
 
+const LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS = {
+  [LIBRARY_IMPORT_CAPABILITIES.reserve]: undefined,
+  [LIBRARY_IMPORT_CAPABILITIES.inspect]: 120_000,
+  [LIBRARY_IMPORT_CAPABILITIES.commit]: 300_000,
+  [LIBRARY_IMPORT_CAPABILITIES.assignCollections]: undefined,
+} as const satisfies Record<LibraryImportCapability, number | undefined>;
+
 export const createImportLibraryDependencies = ({
   serverUrl,
   token,
@@ -186,6 +193,7 @@ export const createImportLibraryDependencies = ({
       capability,
       input,
       confirm: undefined,
+      timeoutMs: LIBRARY_IMPORT_CAPABILITY_TIMEOUT_MS[capability],
     }),
   put: putPresignedObject,
   readLocalFile: readBoundedLocalFile,

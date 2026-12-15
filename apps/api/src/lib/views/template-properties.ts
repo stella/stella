@@ -19,6 +19,7 @@ import {
   remapNodePropertyIds,
 } from "@/api/lib/conditions/ast-utils";
 import { parseStoredCondition } from "@/api/lib/conditions/parse-stored";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { TABLE_ANALYSIS_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { LIMITS } from "@/api/lib/limits";
@@ -30,7 +31,6 @@ import {
   propertyDependencyReadLimit,
 } from "@/api/lib/properties/dependency-limits";
 import { propertyKindsForTool } from "@/api/lib/properties/property-kinds";
-import { lockWorkspacePropertyWrites } from "@/api/lib/properties/property-lock";
 import { brandPersistedPropertyId } from "@/api/lib/safe-id-boundaries";
 import { sortDeep } from "@/api/lib/sort-deep";
 import type { ViewLayout, ViewTemplateProperty } from "@/api/lib/views-schema";
@@ -255,7 +255,7 @@ export const resolveTemplateProperties = async ({
     return Result.err(validation.error);
   }
 
-  await lockWorkspacePropertyWrites(tx, workspaceId);
+  await lockWorkspaceLifecycle(tx, workspaceId);
 
   const existingProperties = await readExistingProperties(tx, workspaceId);
   const systemFileProperty = findSystemFileProperty(existingProperties);

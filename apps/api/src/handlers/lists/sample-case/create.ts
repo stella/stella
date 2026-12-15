@@ -42,7 +42,10 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema } from "@/api/lib/custom-schema";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import {
   documentWriteRefusal,
   documentWriteRefusalHandlerError,
@@ -134,8 +137,8 @@ type SampleCaseResult = {
 type SampleFileProperty = { name: string; recordAuditEvent: AuditRecorder };
 
 /**
- * The workspace lock every sample read takes before the sample fence. The
- * buffer writer already holds it; preflight takes it first too, preserving the
+ * The matter row every sample read takes before the sample fence. The buffer
+ * writer already holds it; preflight takes it first too, preserving the
  * creation owner's lock order.
  */
 const lockSampleWorkspace = async (
@@ -278,6 +281,18 @@ const readLockedSample = async ({
   return undefined;
 };
 
+/**
+ * The locks of a read that may add a file property: adding one takes the
+ * matter key, which comes before the row.
+ */
+const lockSampleWorkspaceAndProperties = async (
+  tx: Transaction,
+  workspaceId: SafeId<"workspace">,
+) => {
+  await lockWorkspaceLifecycle(tx, workspaceId);
+  await lockSampleWorkspace(tx, workspaceId);
+};
+
 /** A refusal thrown to abort the read answers with its own status. */
 const sampleReadError = (error: HandlerError | SafeDbError) =>
   DocumentWriteRefusedError.is(error.cause)
@@ -290,7 +305,7 @@ const readSampleReceipt = async (
   fileProperty: SampleFileProperty,
 ) => {
   const result = await abortableTx(safeDbFromScoped(scopedDb), async (tx) => {
-    await lockSampleWorkspace(tx, workspaceId);
+    await lockSampleWorkspaceAndProperties(tx, workspaceId);
     await withAggregateLock({
       tx,
       aggregate: "sampleCase",
@@ -481,7 +496,7 @@ export const loadSampleCase = async ({
   const preflight = await abortableTx(
     safeDbFromScoped(scopedDb),
     async (tx) => {
-      await lockSampleWorkspace(tx, workspaceId);
+      await lockSampleWorkspaceAndProperties(tx, workspaceId);
       await withAggregateLock({
         tx,
         aggregate: "sampleCase",

@@ -1089,6 +1089,13 @@
     "title": "contacts.search"
   },
   {
+    "access": "read",
+    "command": ["capability", "contacts", "selection-export"],
+    "description": "Export selected organization contacts as a portable CSV string. Call contacts.list to get contact IDs. If any contact is unavailable, refresh the selection and try again.",
+    "name": "capability:contacts.selection.export",
+    "title": "contacts.selection.export"
+  },
+  {
     "access": "write",
     "command": ["capability", "contacts", "update"],
     "description": "Change a contact in the organization address book, writing only the fields you pass and clearing a nullable one when you pass null. metadata is merged into the stored object rather than replacing it. An attorney id that is not a member of the organization is refused, and an unknown contact is a 404.",

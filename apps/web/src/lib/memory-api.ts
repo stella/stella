@@ -1,7 +1,20 @@
+import type { QueryClient } from "@tanstack/react-query";
+
 import { api } from "@/lib/api";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
+
+export const memoriesRootKey = (activeOrganizationId: string) =>
+  ["memories", activeOrganizationId] as const;
+
+export const invalidateMemories = async (
+  queryClient: QueryClient,
+  activeOrganizationId: string,
+) =>
+  await queryClient.invalidateQueries({
+    queryKey: memoriesRootKey(activeOrganizationId),
+  });
 
 export const WORKSPACE_NAVIGATION_STATUS_SCOPE = {
   ACTIVE: "active",
@@ -110,6 +123,18 @@ export const updateMemory = async ({ body, memoryId }: UpdateMemoryOptions) => {
       ...(body.pinned !== undefined ? { pinned: body.pinned } : {}),
       ...(body.status !== undefined ? { status: body.status } : {}),
     });
+  return unwrapApiResponse(response);
+};
+
+export const fetchMemoryById = async (
+  memoryId: string,
+  options?: { signal?: AbortSignal | undefined },
+) => {
+  const response = await api
+    .memories({
+      memoryId: toSafeId<"aiMemory">(memoryId),
+    })
+    .get(options?.signal ? { fetch: { signal: options.signal } } : undefined);
   return unwrapApiResponse(response);
 };
 

@@ -14,6 +14,7 @@ import {
 import {
   cancelPendingChatToolCalls,
   continueStoredChatPart,
+  failedToolCall,
   isChatPart,
 } from "@/api/handlers/chat/chat-message-parts";
 import type { AwaitingUserInteraction } from "@/api/handlers/chat/chat-message-parts";
@@ -66,28 +67,17 @@ export const isClientAnswerableToolCall = (part: SettlementToolCall): boolean =>
   CLIENT_ANSWERABLE_TOOL_CALL_STATE[part.state] ||
   isApprovedClientCallAwaitingResult(part);
 
-const STOPPED_OPEN_TOOL_CALL_STATE = {
-  "approval-requested": true,
-  "approval-responded": false,
-  "awaiting-input": true,
-  complete: false,
-  error: false,
-  "input-complete": true,
-  "input-streaming": true,
-} as const satisfies Record<ToolCallState, boolean>;
-
 /**
  * Which open tool calls a run may leave on its message once its turn ends
  * that way. A completed turn leaves none. A turn awaiting the user leaves
- * what the user can answer. A turn that stopped early may leave calls whose
- * input or answer never arrived, but never an approved call without its
- * result: that call ran, or runs again on the next turn. What the stored
- * message keeps is `findUnsettledStoredToolCalls`.
+ * what the user can answer. A turn that stopped early may stop on any call,
+ * an approved one that was running included; its stored message keeps none
+ * open (`closeStoppedCalls`, `findUnsettledStoredToolCalls`).
  */
 const OPEN_CALL_ALLOWED = {
   none: () => false,
   "client-answerable": isClientAnswerableToolCall,
-  stopped: (part) => STOPPED_OPEN_TOOL_CALL_STATE[part.state],
+  stopped: () => true,
 } as const satisfies Record<string, (part: SettlementToolCall) => boolean>;
 
 type OpenCallPolicy = keyof typeof OPEN_CALL_ALLOWED;
@@ -103,11 +93,31 @@ const OUTCOME_POLICY = {
   paused: "none",
 } as const satisfies Record<OutcomeType, OpenCallPolicy>;
 
+type StoppedOutcomeType = {
+  [TType in OutcomeType]: (typeof OUTCOME_POLICY)[TType] extends "stopped"
+    ? TType
+    : never;
+}[OutcomeType];
+
 /**
- * Outcomes that cut a run off mid-stream: a dropped connection, a deadline,
- * or the user's stop. The message keeps the tool input streamed so far, and
- * its stored form closes every call that can no longer run or be answered
- * (`closeCutShortCalls`): no later turn runs it or asks about it again.
+ * An outcome that ended the run wherever it was: a failure, a dropped
+ * connection, a deadline, or the user's stop. The message keeps the tool
+ * input streamed so far, and its stored form closes every call that can no
+ * longer run or be answered (`closeStoppedCalls`): no later turn runs it or
+ * asks about it again.
+ */
+export type StoppedOutcome = Extract<
+  ChatTurnOutcome,
+  { type: StoppedOutcomeType }
+>;
+
+export const isStoppedOutcome = (
+  outcome: ChatTurnOutcome,
+): outcome is StoppedOutcome => OUTCOME_POLICY[outcome.type] === "stopped";
+
+/**
+ * The stopped outcomes that are turn data, not an error: the live stream ends
+ * them as a cancelled run, where a failure ends as a run error.
  */
 export const CUT_SHORT_OUTCOME = {
   "awaiting-user": false,
@@ -142,10 +152,6 @@ export const CHAT_TURN_STATUS_OF_OUTCOME = {
   interrupted: "interrupted",
   paused: "completed",
 } as const satisfies Record<OutcomeType, ChatTurnStatus>;
-
-export const isCutShortOutcome = (
-  outcome: ChatTurnOutcome,
-): outcome is CutShortOutcome => CUT_SHORT_OUTCOME[outcome.type];
 
 const SETTLED_TOOL_CALL_STATE = {
   "approval-requested": false,
@@ -196,8 +202,8 @@ export const findUnsettledToolCallsForOutcome = ({
 /**
  * The tool calls a stored message holds open that the way its turn ended does
  * not allow: what `findUnsettledToolCallsForOutcome` allows, less what
- * settlement closes. A cut-short turn's stored message keeps none. Empty for
- * a sound stored thread.
+ * settlement closes. A stopped turn's stored message keeps none. Empty for a
+ * sound stored thread.
  */
 export const findUnsettledStoredToolCalls = ({
   outcome,
@@ -205,11 +211,10 @@ export const findUnsettledStoredToolCalls = ({
 }: {
   outcome: OutcomeType;
   parts: readonly SettlementPart[];
-}): UnsettledToolCall[] =>
-  findUnsettled(
-    CUT_SHORT_OUTCOME[outcome] ? "none" : OUTCOME_POLICY[outcome],
-    parts,
-  );
+}): UnsettledToolCall[] => {
+  const policy = OUTCOME_POLICY[outcome];
+  return findUnsettled(policy === "stopped" ? "none" : policy, parts);
+};
 
 /**
  * The approvals whose calls a settling run knows never started: the ones its
@@ -372,13 +377,47 @@ export const settleOpenToolCallsForOutcome = ({
   });
 };
 
+/** What the stored thread says of a call whose record failed its checks. */
+export const REFUSED_CALL_ERROR =
+  "This call's record could not be stored. It may have taken effect.";
+
 /**
- * A cut-short turn's message as stored: a call whose input or answer never
+ * `parts` with one call closed as an error: it keeps its arguments as the
+ * model sent them, and one error result answers it, where its first result
+ * was or at the end of the message.
+ */
+export const closeRefusedCall = (
+  parts: readonly ChatPart[],
+  toolCallId: string,
+): ChatPart[] => {
+  const result = errorToolResult(toolCallId, REFUSED_CALL_ERROR);
+  const isItsResult = (part: ChatPart) =>
+    part.type === "tool-result" && part.toolCallId === toolCallId;
+  const answeredAt = parts.findIndex(isItsResult);
+  const closed = parts.flatMap((part, index): ChatPart[] => {
+    if (part.type === "tool-call" && part.id === toolCallId) {
+      return [
+        continueStoredChatPart(
+          part,
+          failedToolCall(part, { error: REFUSED_CALL_ERROR }),
+        ),
+      ];
+    }
+    if (!isItsResult(part)) {
+      return [part];
+    }
+    return index === answeredAt ? [result] : [];
+  });
+  return answeredAt === -1 ? [...closed, result] : closed;
+};
+
+/**
+ * A stopped turn's message as stored: a call whose input or answer never
  * arrived is closed as an error, an approval nobody answered as declined
  * (`cancelPendingChatToolCalls`), and an approved call without its result as
  * unfinished.
  */
-export const closeCutShortCalls = <TMessage extends PersistableChatMessage>(
+export const closeStoppedCalls = <TMessage extends PersistableChatMessage>(
   message: TMessage,
   unstarted: UnstartedApprovals,
 ): TMessage => {
@@ -500,6 +539,12 @@ export const findDroppedParts = ({
 
 /** Reported, never thrown: a settled turn stored a tool call without its
  *  final disposition. */
+/** A run produced a tool call, or a result, that fails the checks every stored
+ *  one meets. The call is stored closed as an error, and the turn settles. */
+export class ChatTurnRefusedToolCallError extends TaggedError(
+  "ChatTurnRefusedToolCallError",
+)<{ message: string; cause: unknown }> {}
+
 export class ChatTurnUnsettledToolCallError extends TaggedError(
   "ChatTurnUnsettledToolCallError",
 )<{

@@ -53,7 +53,7 @@ export type ContactColumn = {
   skeleton: ContactSkeletonShape;
 };
 
-const CONTACT_COLUMNS: readonly ContactColumn[] = [
+export const CONTACT_COLUMNS: readonly ContactColumn[] = [
   { id: "select", label: null, skeleton: "box" },
   { id: "icon", label: null, skeleton: "box" },
   { id: "name", label: "common.name", skeleton: "bar" },
@@ -62,14 +62,6 @@ const CONTACT_COLUMNS: readonly ContactColumn[] = [
   { id: "matters", label: "common.matters", skeleton: "count" },
   { id: "actions", label: null, skeleton: "action" },
 ];
-
-const CONTACT_COLUMNS_WITHOUT_SELECT = CONTACT_COLUMNS.filter(
-  (column) => column.id !== "select",
-);
-
-/** Selection only feeds bulk delete, so it shows only to who may delete. */
-export const contactColumns = (canSelect: boolean): readonly ContactColumn[] =>
-  canSelect ? CONTACT_COLUMNS : CONTACT_COLUMNS_WITHOUT_SELECT;
 
 /** Rows held open while the contacts load. */
 const SKELETON_ROW_COUNT = 8;
@@ -295,21 +287,18 @@ const ContactsToolbarFace = ({
 
 /**
  * The contacts page while its first page of contacts loads: the chrome the
- * cached role gets (selection for those who may delete, import and new
+ * cached role gets (selection for export, import and new
  * contact for those who may create), all inert until the page is there.
  */
 const ContactsPendingView = () => {
   const cache = usePendingCache();
   const canCreateContact =
     cache !== null && cachedRoleGrants(cache, { contact: ["create"] });
-  const columns = contactColumns(
-    cache !== null && cachedRoleGrants(cache, { contact: ["delete"] }),
-  );
   return (
     <ContactsShell>
       <ContactsToolbarFace canCreateContact={canCreateContact} />
-      <ContactsTableFrame columns={columns}>
-        <ContactsSkeletonRows columns={columns} />
+      <ContactsTableFrame columns={CONTACT_COLUMNS}>
+        <ContactsSkeletonRows columns={CONTACT_COLUMNS} />
       </ContactsTableFrame>
     </ContactsShell>
   );

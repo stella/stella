@@ -2016,7 +2016,10 @@ describe("a write whose answer never came", () => {
     });
     expect(uploadSessions()).toBe(2);
     expect(graph.writes()).toBe(1);
-    expect(await attemptsOf(entityId)).toMatchObject([
+    expect(
+      await attemptsOf(entityId),
+      JSON.stringify({ oracle: "sharepoint.push.claim-owner" }),
+    ).toMatchObject([
       {
         status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
         pushedEtag: graph.item(DRIVE_ID, ITEM_ID).eTag,

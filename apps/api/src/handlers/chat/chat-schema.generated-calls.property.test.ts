@@ -1,0 +1,225 @@
+import { Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+import * as v from "valibot";
+
+import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
+import { assertProperty } from "@stll/property-testing";
+
+import {
+  settleGeneratedToolCallParts,
+  validateToolCallParts,
+} from "@/api/handlers/chat/chat-schema";
+import { REFUSED_CALL_ERROR } from "@/api/handlers/chat/chat-turn-settlement";
+import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
+import type { ChatPart } from "@/api/handlers/chat/types";
+import { toSafeId } from "@/api/lib/branded-types";
+import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+
+// A registered chat tool name, since the map's keys are that union; the
+// contract under test is the one declared below, not that tool's.
+const TOOL_NAME = "suggest_changes";
+/** A chat tool this turn did not offer. */
+const UNOFFERED_TOOL_NAME = "list_templates";
+const tools = {
+  [TOOL_NAME]: {
+    name: TOOL_NAME,
+    description: "A tool with one required field",
+    inputSchema: toTanStackToolSchema(v.strictObject({ name: v.string() })),
+    outputSchema: toTanStackToolSchema(v.strictObject({ saved: v.boolean() })),
+  },
+} satisfies ChatToolMap;
+
+const messageOf = (parts: ChatPart[]) => ({
+  id: toSafeId<"chatMessage">("msg_generated_calls"),
+  role: "assistant" as const,
+  parts,
+});
+
+const callId = fc.constantFrom("call-1", "call-2", "call-3");
+const payload = fc.constantFrom<unknown>(
+  undefined,
+  { name: "NDA" },
+  { name: "Lease" },
+  { name: 3 },
+  { saved: true },
+  { saved: "yes" },
+  { error: "It failed" },
+  "text",
+);
+const text = fc.constantFrom(
+  '{"name":"NDA"}',
+  '{"name":"ND',
+  '{"name":3}',
+  "",
+  "null",
+);
+
+/** Calls and results as a run could leave them, sound or not. */
+const part = fc.oneof(
+  fc.record({
+    type: fc.constant("text" as const),
+    content: fc.string({ maxLength: 6 }),
+  }),
+  fc
+    .record({
+      arguments: text,
+      id: callId,
+      input: payload,
+      name: fc.constantFrom(TOOL_NAME, UNOFFERED_TOOL_NAME),
+      output: payload,
+      state: fc.constantFrom(
+        "approval-requested" as const,
+        "approval-responded" as const,
+        "awaiting-input" as const,
+        "complete" as const,
+        "error" as const,
+        "input-complete" as const,
+        "input-streaming" as const,
+      ),
+    })
+    .map(({ input, output, ...call }) => ({
+      ...call,
+      type: "tool-call" as const,
+      ...(input === undefined ? {} : { input }),
+      ...(output === undefined ? {} : { output }),
+    })),
+  fc.record({
+    type: fc.constant("tool-result" as const),
+    content: fc.constantFrom('{"saved":true}', '{"saved":', "null"),
+    state: fc.constantFrom(
+      "complete" as const,
+      "error" as const,
+      "streaming" as const,
+    ),
+    toolCallId: callId,
+  }),
+) satisfies fc.Arbitrary<ChatPart>;
+
+/** `part` as a run of `ownership` leaves it: a harness marks its calls. */
+const ranBy = (entry: ChatPart, ownership: "cloud" | "harness"): ChatPart =>
+  entry.type === "tool-call" && ownership === "harness"
+    ? {
+        ...entry,
+        metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
+      }
+    : entry;
+
+const textsOf = (parts: readonly ChatPart[]) =>
+  parts.filter(({ type }) => type === "text");
+
+describe("the parts a run produced, as stored", () => {
+  test("a run's answer is stored whatever its tool calls are", () => {
+    assertProperty(
+      "a run's answer is stored whatever its tool calls are",
+      fc.property(
+        fc.array(part, { maxLength: 8 }),
+        fc.boolean(),
+        fc.constantFrom("cloud" as const, "harness" as const),
+        (produced, allowPartialInput, ownership) => {
+          const parts = produced.map((entry) => ranBy(entry, ownership));
+          const check = { allowPartialInput, ownership, tools };
+          const settled = settleGeneratedToolCallParts({
+            ...check,
+            message: messageOf(parts),
+          }).unwrap();
+
+          expect(textsOf(settled.parts)).toEqual(textsOf(parts));
+          // Every call is still there once, sound ones unchanged by the rest.
+          expect(
+            settled.parts.flatMap((stored) =>
+              stored.type === "tool-call" ? [stored.id] : [],
+            ),
+          ).toEqual([
+            ...new Set(
+              parts.flatMap((entry) =>
+                entry.type === "tool-call" ? [entry.id] : [],
+              ),
+            ),
+          ]);
+          // What is stored meets the checks a request's message meets.
+          expect(
+            validateToolCallParts({
+              ...check,
+              message: messageOf(settled.parts),
+            }).unwrap(),
+          ).toEqual(settled.parts);
+          // A sound message is stored as it was checked, with nothing refused.
+          const sound = validateToolCallParts({
+            ...check,
+            message: messageOf(parts),
+          });
+          expect(settled.refused.length === 0).toBe(Result.isOk(sound));
+        },
+      ),
+    );
+  });
+
+  test("a refused call keeps its arguments and is answered by one error", () => {
+    const { parts, refused } = settleGeneratedToolCallParts({
+      message: messageOf([
+        { content: "Saved.", type: "text" },
+        {
+          // The run's text and its parsed input disagree.
+          arguments: '{"name":"ND"}',
+          id: "call-1",
+          input: { name: "NDA" },
+          name: TOOL_NAME,
+          output: { saved: true },
+          state: "complete",
+          type: "tool-call",
+        },
+        {
+          content: '{"saved":true}',
+          state: "complete",
+          toolCallId: "call-1",
+          type: "tool-result",
+        },
+      ]),
+      ownership: "cloud",
+      tools,
+    }).unwrap();
+
+    expect(
+      refused.map(({ type, toolCallId }) => ({ type, toolCallId })),
+    ).toEqual([{ type: "invalid-call", toolCallId: "call-1" }]);
+    expect(parts).toEqual([
+      { content: "Saved.", type: "text" },
+      {
+        arguments: '{"name":"ND"}',
+        id: "call-1",
+        input: { name: "ND" },
+        name: TOOL_NAME,
+        output: { error: REFUSED_CALL_ERROR },
+        state: "error",
+        type: "tool-call",
+      },
+      {
+        content: JSON.stringify({ error: REFUSED_CALL_ERROR }),
+        error: REFUSED_CALL_ERROR,
+        state: "error",
+        toolCallId: "call-1",
+        type: "tool-result",
+      },
+    ]);
+  });
+
+  test("another owner's call still refuses the message", () => {
+    const settled = settleGeneratedToolCallParts({
+      message: messageOf([
+        {
+          arguments: "{}",
+          id: "call-1",
+          metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "harness" },
+          name: UNOFFERED_TOOL_NAME,
+          state: "input-complete",
+          type: "tool-call",
+        },
+      ]),
+      ownership: "cloud",
+      tools,
+    });
+
+    expect(Result.isError(settled)).toBe(true);
+  });
+});

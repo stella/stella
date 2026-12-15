@@ -17,6 +17,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { hasCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
 import { abortTransaction } from "@/api/lib/db/transaction-abort";
+import { defineLifecycle, transitionLifecycle } from "@/api/lib/db/transitions";
 import {
   ChatToolError,
   ConcurrentModificationError,
@@ -279,6 +280,12 @@ type PersistExplicitMemoryOptions = {
       }
     | undefined;
   recordAuditEvent: AuditRecorder;
+  /**
+   * Optional active/stale predecessor memory to archive and link via
+   * `supersededById` in the same transaction when org, scope, owner, and
+   * source-matter provenance match.
+   */
+  replacesMemoryId?: SafeId<"aiMemory"> | undefined;
   scope: AuthorizedMemoryWriteScope;
   tx: Transaction;
 };
@@ -286,12 +293,163 @@ type PersistExplicitMemoryOptions = {
 export type PersistExplicitMemoryResult =
   | {
       id: SafeId<"aiMemory">;
+      superseded?: boolean | undefined;
       type: "created" | "existing" | "reactivated";
     }
   | {
       error: MemoryWriteRefusedError;
       type: "authority_unavailable";
     };
+
+const AI_MEMORY_SUPERSEDE_LIFECYCLE = defineLifecycle({
+  table: aiMemories,
+  key: "id",
+  graphs: {
+    status: {
+      edges: {
+        active: ["archived"],
+        stale: ["archived"],
+        suggested: [],
+        archived: [],
+      },
+      terminal: [],
+    },
+  },
+});
+
+type SupersedeCandidateRow = {
+  id: SafeId<"aiMemory">;
+  organizationId: SafeId<"organization">;
+  scope: AiMemoryScope;
+  sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
+  status: typeof aiMemories.$inferSelect.status;
+  userId: SafeId<"user"> | null;
+  workspaceId: SafeId<"workspace"> | null;
+};
+
+type CanSupersedeMemoryOptions = {
+  predecessor: SupersedeCandidateRow;
+  sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
+  successorId: SafeId<"aiMemory">;
+  target: MemoryWriteTarget;
+};
+
+const sameWorkspaceIdSet = (
+  left: readonly SafeId<"workspace">[],
+  right: readonly SafeId<"workspace">[],
+): boolean => {
+  const leftSet = new Set<string>(left);
+  const rightSet = new Set<string>(right);
+  if (leftSet.size !== rightSet.size) {
+    return false;
+  }
+  for (const id of leftSet) {
+    if (!rightSet.has(id)) {
+      return false;
+    }
+  }
+  return true;
+};
+
+/**
+ * Write-time supersession is permitted only when the predecessor is a distinct
+ * active or stale memory in the exact same organization, scope, owner, and
+ * source-matter provenance set (never crossing scopes or laundering provenance).
+ */
+export const canSupersedeMemory = ({
+  predecessor,
+  sourceDataWorkspaceIds,
+  successorId,
+  target,
+}: CanSupersedeMemoryOptions): boolean =>
+  predecessor.id !== successorId &&
+  (predecessor.status === "active" || predecessor.status === "stale") &&
+  predecessor.organizationId === target.organizationId &&
+  predecessor.scope === target.scope &&
+  predecessor.userId === target.userId &&
+  predecessor.workspaceId === target.workspaceId &&
+  sameWorkspaceIdSet(
+    predecessor.sourceDataWorkspaceIds,
+    sourceDataWorkspaceIds,
+  );
+
+type SupersedePredecessorOptions = {
+  predecessorId: SafeId<"aiMemory">;
+  recordAuditEvent: AuditRecorder;
+  sourceDataWorkspaceIds: readonly SafeId<"workspace">[];
+  successorId: SafeId<"aiMemory">;
+  target: MemoryWriteTarget;
+  tx: Transaction;
+};
+
+const supersedePredecessorMemory = async ({
+  predecessorId,
+  recordAuditEvent,
+  sourceDataWorkspaceIds,
+  successorId,
+  target,
+  tx,
+}: SupersedePredecessorOptions): Promise<boolean> => {
+  if (predecessorId === successorId) {
+    return false;
+  }
+  const predecessor = (
+    await tx
+      .select({
+        id: aiMemories.id,
+        organizationId: aiMemories.organizationId,
+        scope: aiMemories.scope,
+        sourceDataWorkspaceIds: aiMemories.sourceDataWorkspaceIds,
+        status: aiMemories.status,
+        userId: aiMemories.userId,
+        workspaceId: aiMemories.workspaceId,
+      })
+      .from(aiMemories)
+      .where(
+        and(
+          eq(aiMemories.id, predecessorId),
+          eq(aiMemories.organizationId, target.organizationId),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+
+  if (
+    predecessor === undefined ||
+    !canSupersedeMemory({
+      predecessor,
+      sourceDataWorkspaceIds,
+      successorId,
+      target,
+    })
+  ) {
+    return false;
+  }
+
+  const transitioned = await transitionLifecycle({
+    tx,
+    spec: AI_MEMORY_SUPERSEDE_LIFECYCLE,
+    id: predecessor.id,
+    moves: { status: { from: ["active", "stale"], to: "archived" } },
+    set: {
+      archivedAt: new Date(),
+      supersededById: successorId,
+    },
+    recordTransitionAuditEvent: async (auditTx) => {
+      await recordAuditEvent(auditTx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
+        resourceId: predecessor.id,
+        workspaceId: predecessor.workspaceId,
+        changes: {
+          status: { old: predecessor.status, new: "archived" },
+          supersededById: { old: null, new: successorId },
+        },
+      });
+    },
+  });
+  return transitioned.type === "transitioned";
+};
 
 type HoldCurrentMemoryWriteAuthorityOptions = {
   organizationId: SafeId<"organization">;
@@ -434,6 +592,7 @@ export const persistExplicitMemory = async ({
   memory,
   metadataOnConflict,
   recordAuditEvent,
+  replacesMemoryId,
   scope: { target },
   tx,
 }: PersistExplicitMemoryOptions): Promise<PersistExplicitMemoryResult> => {
@@ -476,8 +635,27 @@ export const persistExplicitMemory = async ({
     createdBy: target.createdBy,
   } satisfies typeof aiMemories.$inferInsert;
   const locked = await insertOrLockMemory({ tx, values, recordAuditEvent });
+  const finalizeWithSupersession = async (
+    result: Extract<
+      PersistExplicitMemoryResult,
+      { type: "created" | "existing" | "reactivated" }
+    >,
+  ): Promise<PersistExplicitMemoryResult> => {
+    if (replacesMemoryId === undefined) {
+      return result;
+    }
+    const superseded = await supersedePredecessorMemory({
+      predecessorId: replacesMemoryId,
+      recordAuditEvent,
+      sourceDataWorkspaceIds: identity.sourceDataWorkspaceIds,
+      successorId: result.id,
+      target,
+      tx,
+    });
+    return { ...result, superseded };
+  };
   if (locked.type === "inserted") {
-    return { id: locked.id, type: "created" };
+    return await finalizeWithSupersession({ id: locked.id, type: "created" });
   }
   const existing = locked.memory;
   const nextLanguage =
@@ -510,7 +688,10 @@ export const persistExplicitMemory = async ({
 
   if (existing.status === "active") {
     if (Object.keys(metadataSet).length === 0) {
-      return { id: existing.id, type: "existing" };
+      return await finalizeWithSupersession({
+        id: existing.id,
+        type: "existing",
+      });
     }
     await tx
       .update(aiMemories)
@@ -523,7 +704,10 @@ export const persistExplicitMemory = async ({
       workspaceId: values.workspaceId ?? null,
       changes: metadataChanges,
     });
-    return { id: existing.id, type: "existing" };
+    return await finalizeWithSupersession({
+      id: existing.id,
+      type: "existing",
+    });
   }
 
   await tx
@@ -531,6 +715,7 @@ export const persistExplicitMemory = async ({
     .set({
       status: "active",
       archivedAt: null,
+      supersededById: null,
       lastUsedAt: new Date(),
       ...metadataSet,
     })
@@ -545,5 +730,8 @@ export const persistExplicitMemory = async ({
       ...metadataChanges,
     },
   });
-  return { id: existing.id, type: "reactivated" };
+  return await finalizeWithSupersession({
+    id: existing.id,
+    type: "reactivated",
+  });
 };

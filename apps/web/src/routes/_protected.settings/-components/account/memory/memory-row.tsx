@@ -26,6 +26,7 @@ import {
   updateMemory as updateMemoryRequest,
 } from "@/lib/memory-api";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   MEMORY_KIND_CHIP_CLASS,
   MEMORY_ROW_CLASS,
@@ -73,7 +74,10 @@ export const MemoryRow = ({
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [draft, setDraft] = useState(memory.content);
 
-  const updateMemory = useMutation({
+  const runUpdateMemory = resourceMutation({
+    mutation: "updateMemory",
+    queryClient,
+    scope: { type: "organization" },
     mutationFn: async (
       body: NonEmptyPatch<{
         content: string;
@@ -81,6 +85,10 @@ export const MemoryRow = ({
         status: "active" | "archived";
       }>,
     ) => await updateMemoryRequest({ body, memoryId: memory.id }),
+  });
+
+  const updateMemory = useMutation({
+    mutationFn: runUpdateMemory,
     onSuccess: async (_data, variables) => {
       await invalidateMemories(queryClient, activeOrganizationId);
       if (variables.status === "archived") {
@@ -100,7 +108,12 @@ export const MemoryRow = ({
   });
 
   const deleteMemory = useMutation({
-    mutationFn: async () => await deleteMemoryRequest(memory.id),
+    mutationFn: resourceMutation({
+      mutation: "deleteMemory",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () => await deleteMemoryRequest(memory.id),
+    }),
     onSuccess: async () => {
       await invalidateMemories(queryClient, activeOrganizationId);
       stellaToast.add({ title: t("deletedToast"), type: "success" });

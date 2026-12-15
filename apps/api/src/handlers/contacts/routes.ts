@@ -20,6 +20,7 @@ import listSanctionsMatches from "@/api/handlers/contacts/sanctions/matches/list
 import updateSanctionsMonitoring from "@/api/handlers/contacts/sanctions/monitoring/update";
 import reviewSanctions from "@/api/handlers/contacts/sanctions/reviews/update";
 import searchContacts from "@/api/handlers/contacts/search";
+import exportSelectedContacts from "@/api/handlers/contacts/selection/export";
 import updateContactById from "@/api/handlers/contacts/update";
 import { routes } from "@/api/http/route";
 
@@ -37,6 +38,7 @@ export const contactsRoute = routes(
       POST: createBusinessRegistryFilingDelivery,
     },
     "/export": { GET: exportContacts },
+    "/selection/export": { POST: exportSelectedContacts },
     "/import/inspect": { POST: inspectContactImport },
     "/import/preview": { POST: previewContactImport },
     "/import/validate": { POST: validateContactImport },

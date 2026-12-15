@@ -174,7 +174,7 @@ test("every cached unit test includes its workspace dependency closure", () => {
   }
 });
 
-test("the input census rejects an executed read outside declared inputs", () => {
+test("the input census rejects an executed read outside declared inputs", async () => {
   const directory = mkdtempSync(path.join(tmpdir(), "task-input-census-"));
   const write = (file: string, content: string) => {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
@@ -198,7 +198,7 @@ test("the input census rejects an executed read outside declared inputs", () => 
     expect(execute().stdout.toString().trim()).toBe("first");
     write("scripts/policy.json", "second");
     expect(execute().stdout.toString().trim()).toBe("second");
-    expect(checkTestInputCoverage(directory).join("\n")).toContain(
+    expect((await checkTestInputCoverage(directory)).join("\n")).toContain(
       "does not own",
     );
     write(
@@ -211,7 +211,7 @@ test("the input census rejects an executed read outside declared inputs", () => 
         },
       }),
     );
-    expect(checkTestInputCoverage(directory)).toEqual([]);
+    expect(await checkTestInputCoverage(directory)).toEqual([]);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

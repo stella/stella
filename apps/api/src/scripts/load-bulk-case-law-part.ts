@@ -29,6 +29,7 @@ import { runBulkLoadPart } from "@/api/handlers/case-law/ingestion/bulk-load/run
 import { s3BulkPartObjects } from "@/api/handlers/case-law/ingestion/bulk-load/s3-part-objects";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
+  failOverranMaintenancePass,
   openCaseLawReadOnlySession,
   openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
@@ -189,6 +190,9 @@ await runScriptWithErrorOutput(async () => {
           });
         },
       });
+      if (ran.status === "overran") {
+        return failOverranMaintenancePass(ran);
+      }
       return ran.status === "ran"
         ? {
             type: "ran",

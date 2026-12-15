@@ -8,6 +8,7 @@ import { aiMemories } from "@/api/db/schema";
 import type { AiMemoryKind, AiMemoryScope } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { canManageMemory } from "@/api/handlers/memories/authorization";
+import { MEMORY_RESOURCE_SET_UPDATES } from "@/api/handlers/memories/realtime";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import type { AuditRecorder, FieldDiffs } from "@/api/lib/audit-log";
@@ -21,7 +22,6 @@ import { sanitizePersonMemoryContent } from "@/api/lib/memory/memory-content-saf
 import { createMemoryDedupIdentity } from "@/api/lib/memory/memory-dedup";
 import { holdCurrentMemoryWriteAuthority } from "@/api/lib/memory/persist-explicit-memory";
 import { PG_ERROR } from "@/api/lib/pg-error";
-import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
   effect: "write",
@@ -43,9 +43,7 @@ const config = {
     reason: "assistant_memory",
     consumesServices: false,
   },
-  realtime: noResourceSetUpdates(
-    "Memory mutation callers invalidate the caller-scoped memory queries after a successful write.",
-  ),
+  realtime: MEMORY_RESOURCE_SET_UPDATES,
   params: v.object({ memoryId: resourceIdSchema("aiMemory") }),
   body: v.object({
     // Accept a suggestion (-> active) or dismiss/retire it (-> archived).

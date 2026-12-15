@@ -15,6 +15,8 @@ const REMOVED_AST_FACADE_MODULE_IDS = new Set([
 
 const ALLOWED_LEAF_IMPORTS = new Set([
   "@/api/db/account-erasure-policies",
+  "@/api/db/advisory-line-channel",
+  "@/api/db/advisory-line-signals",
   "@/api/db/agent-auth-schema",
   "@/api/db/auth-schema",
   "@/api/db/backfill-runtime",

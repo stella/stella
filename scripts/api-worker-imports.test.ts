@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { valueImportClosure } from "../.oxlint-plugins/case-law-replay-imports.ts";
 import apiManifest from "../apps/api/package.json" with { type: "json" };
 import {
@@ -23,6 +25,7 @@ import {
   apiBatchPreloads,
   type Configuration,
   discover,
+  discoverEach,
   mayLaunchWorker,
 } from "./api-worker-discovery.ts";
 
@@ -339,25 +342,26 @@ if (packageTargets.has("scripts/seed-local.ts")) {
   }
 }
 const packageUnresolved: string[] = [];
-const launches: ReturnType<typeof discover>["launches"] = [];
+const launches: Awaited<ReturnType<typeof discover>>["launches"] = [];
 const workers = new Set<string>();
 const forwarded = new Set<string>();
 const unresolved: string[] = [];
 const packageModules = new Bun.Glob(
   "packages/*/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
 );
-for (const file of [
+const launchSources = [
   ...apiModules.scanSync({ cwd: root }),
   ...packageModules.scanSync({ cwd: root }),
-]) {
+].flatMap((file) => {
   if (/\/(?:node_modules|dist|build)\//u.test(file)) {
-    continue;
+    return [];
   }
   const source = readFileSync(path.join(root, file), "utf-8");
-  if (!mayLaunchWorker(source)) {
-    continue;
-  }
-  const result = discover(file, source);
+  return mayLaunchWorker(source) ? [[file, source] as const] : [];
+});
+const discovered = await discoverEach(launchSources);
+for (const [index, [file]] of launchSources.entries()) {
+  const result = discovered[index] ?? panic(`No discovery for ${file}`);
   for (const worker of result.workers) {
     if (!file.startsWith("packages/") || worker.startsWith("apps/api/")) {
       workers.add(worker);
@@ -424,7 +428,7 @@ test("every launch resolves", () => {
   expect(scripts.length).toBeGreaterThan(0);
   expect(unresolved.toSorted()).toEqual([...dynamic.keys()].toSorted());
 });
-test("each ingest child launch must forward its preloaded test environment", () => {
+test("each ingest child launch must forward its preloaded test environment", async () => {
   const parent = `${api}handlers/case-law/ingestion/batch-concurrency.postgres.test.ts`;
   const child = `${api}tests/helpers/case-law-ingest-crash-child.ts`;
   const spawn = `Bun.spawn({
@@ -438,7 +442,7 @@ test("each ingest child launch must forward its preloaded test environment", () 
   const source = `import { test } from "bun:test";
 ${spawn}
 ${withoutEnv}`;
-  const result = discover(parent, source);
+  const result = await discover(parent, source);
   expect(result.workers).toEqual([child]);
   expect(result.launches.map(({ configuration }) => configuration)).toEqual([
     "inherited",
@@ -446,13 +450,13 @@ ${withoutEnv}`;
   ]);
 });
 
-test("the setup preload must precede the test entrypoint", () => {
+test("the setup preload must precede the test entrypoint", async () => {
   const parent = `${api}scripts/review-account.db.test.ts`;
   const child = "../tests/fixtures/review-account.db.fixture.ts";
   const setup = ["--preload", "./src/tests/setup-env.ts"]
     .map((part) => JSON.stringify(part))
     .join(", ");
-  const result = discover(
+  const result = await discover(
     parent,
     `
     Bun.spawn({ cmd: [process.execPath, "test", ${setup}, "${child}"] });
@@ -472,14 +476,14 @@ test("the setup preload must precede the test entrypoint", () => {
 
 const fixture = "__fixtures__/sk-us-raw-resume-worker.ts";
 const caller = "apps/api/src/scripts/example.test.ts";
-test("Tear needs a literal Bun host command", () => {
+test("Tear needs a literal Bun host command", async () => {
   const source = (host: string) =>
     `Bun.spawn([process.execPath, "--bun", "tear", "test", "--host", ${host}])`;
-  expect(discover(caller, source('"bun ./model.ts"')).workers).toEqual([
+  expect((await discover(caller, source('"bun ./model.ts"'))).workers).toEqual([
     `${api}scripts/model.ts`,
   ]);
   for (const host of ["getHost()", '"bun ./model.ts && other"']) {
-    expect(discover(caller, source(host)).unresolved).toHaveLength(1);
+    expect((await discover(caller, source(host))).unresolved).toHaveLength(1);
   }
 });
 test.each([
@@ -498,15 +502,15 @@ test.each([
     'new Worker(new URL("../lib/ocr-local/ocr-local-worker.ts", import.meta.url))',
     "../lib/ocr-local/ocr-local-worker.ts",
   ],
-])("discovers %s", (_, source, file) => {
-  expect(discover(caller, source).workers).toEqual([
+])("discovers %s", async (_, source, file) => {
+  expect((await discover(caller, source)).workers).toEqual([
     path.join(path.dirname(caller), file),
   ]);
 });
 
 test.each(["spawn", "spawnSync", "execFile", "execFileSync", "fork", "exec"])(
   "follows node %s through aliases in helpers",
-  (method) => {
+  async (method) => {
     let args = 'process.execPath, [path.join(__dirname, "child.ts")]';
     if (method === "exec") {
       args = '"bun run ./child.ts"';
@@ -520,14 +524,14 @@ test.each(["spawn", "spawnSync", "execFile", "execFileSync", "fork", "exec"])(
       `import * as cp from "child_process"; cp.${method}(${args});`,
       `const { ${method}: launch } = require("node:child_process"); launch(${args});`,
     ]) {
-      expect(discover(file, source).workers).toEqual([
+      expect((await discover(file, source)).workers).toEqual([
         `${api}tests/helpers/child.ts`,
       ]);
     }
   },
 );
-test("distinguishes commands, constants and unresolved paths in nested scopes", () => {
-  const result = discover(
+test("distinguishes commands, constants and unresolved paths in nested scopes", async () => {
+  const result = await discover(
     caller,
     [
       'const name="child";',
@@ -542,26 +546,56 @@ test("distinguishes commands, constants and unresolved paths in nested scopes", 
   expect(result.unresolved).toEqual([`${caller}:3`, `${caller}:6`]);
 });
 
-test("a path with a NUL byte launches nothing", () => {
+test("a path with a NUL byte launches nothing", async () => {
   const source = [
     `const worker = "./child.ts";`,
     `Bun.spawn(["bun", \`\${worker}\\0\`]);`,
     `import {spawnWorker} from "../lib/subprocess"; spawnWorker({workerPath: \`\${worker}\\0\`});`,
   ].join("\n");
-  const result = discover(caller, source);
+  const result = await discover(caller, source);
   expect(result.workers).toEqual([]);
   expect(result.unresolved).toEqual([]);
   // A Worker URL still runs with a NUL in its query or fragment.
   expect(
-    discover(caller, 'new Worker(new URL("./child.ts?\\0", import.meta.url));')
-      .workers,
+    (
+      await discover(
+        caller,
+        'new Worker(new URL("./child.ts?\\0", import.meta.url));',
+      )
+    ).workers,
   ).toHaveLength(1);
 });
 
-test("reports unresolved module arguments", () => {
+test("reports unresolved module arguments", async () => {
   expect(
-    discover(caller, 'Bun.spawn(["bun", getModule()])').unresolved,
+    (await discover(caller, 'Bun.spawn(["bun", getModule()])')).unresolved,
   ).toEqual([`${caller}:1`]);
+});
+
+test("a declaration file in the batch binds no name in another file", async () => {
+  const results = await discoverEach([
+    [
+      "apps/api/src/ambient.d.ts",
+      "declare const Bun: { spawn: (...a: any[]) => void };",
+    ],
+    ["apps/api/src/caller.ts", 'Bun.spawn(["bun", "./child.ts"]);'],
+  ]);
+  expect(results.map((result) => result.workers)).toEqual([
+    [],
+    ["apps/api/src/child.ts"],
+  ]);
+});
+
+test("a batch refuses two different sources for one file", async () => {
+  const file = "apps/api/src/caller.ts";
+  const rejection = await rejectionOf(
+    discoverEach([
+      [file, 'Bun.spawn(["bun", "./child.ts"]);'],
+      [file, 'Bun.spawn(["bun", "./other.ts"]);'],
+    ]),
+  );
+  expect(rejection).toBeInstanceOf(Error);
+  expect(String(rejection)).toContain(`Two different sources for ${file}`);
 });
 
 test("worker discovery includes the raw resume subprocess", () => {
@@ -642,7 +676,7 @@ for (const { module, site, configuration, env } of configuredTests) {
   });
 }
 
-test("API test batches preload the local development environment", () => {
+test("API test batches preload the local development environment", async () => {
   const read = (file: string) =>
     readFileSync(path.resolve(root, "apps/api", file), "utf-8");
   const setup = parseSource(
@@ -662,7 +696,10 @@ test("API test batches preload the local development environment", () => {
     ),
   ).toBe(true);
   // The runner builds a memory baseline command and a file batch command.
-  expect(apiBatchPreloads(read("scripts/run-tests.ts"))).toEqual([true, true]);
+  expect(await apiBatchPreloads(read("scripts/run-tests.ts"))).toEqual([
+    true,
+    true,
+  ]);
 });
 
 review(
@@ -931,8 +968,8 @@ test.each([
     "sibling",
     'import {spawnWorker} from "./subprocess"; spawnWorker({workerPath:"child.ts"})',
   ],
-])("tracks helper %s", (form, source) => {
-  const result = discover(`${api}scripts/${form}.ts`, source);
+])("tracks helper %s", async (form, source) => {
+  const result = await discover(`${api}scripts/${form}.ts`, source);
   expect([...result.forwarded]).toEqual([`${api}scripts/child.ts`]);
   expect(result.unresolved).toEqual([]);
 });
@@ -962,8 +999,8 @@ test.each([
     "thread",
     'import {Worker as Thread} from "node:worker_threads"; new Thread("child.ts")',
   ],
-])("tracks launch %s", (form, source) => {
-  const result = discover(`${api}scripts/${form}.ts`, source);
+])("tracks launch %s", async (form, source) => {
+  const result = await discover(`${api}scripts/${form}.ts`, source);
   expect(result.workers).toEqual([`${api}scripts/child.ts`]);
   expect(result.unresolved).toEqual([]);
 });
@@ -984,9 +1021,9 @@ test.each([
     "position",
     'const run=(a,b)=>Bun.spawn(b); run(["git"],["bun","child.ts"])',
   ],
-])("requires review for %s", (form, source) => {
+])("requires review for %s", async (form, source) => {
   const file = `${api}scripts/${form}.ts`;
-  expect(discover(file, source).unresolved).toEqual([`${file}:1`]);
+  expect((await discover(file, source)).unresolved).toEqual([`${file}:1`]);
 });
 
 test.each([
@@ -996,8 +1033,8 @@ test.each([
   ["opaque", "", "getEnv()"],
 ])(
   "rejects conflicting or unknown preload environment %s",
-  (form, setup, env) => {
-    const result = discover(
+  async (form, setup, env) => {
+    const result = await discover(
       `${api}scripts/${form}.ts`,
       `${setup}
     Bun.spawn({cmd:["bun","test","--preload","./src/tests/setup-env.ts","child.ts"],env:${env}})`,
@@ -1012,8 +1049,8 @@ test.each([
   "env: {STELLA_LOCAL_DEV:'1'},env:{STELLA_LOCAL_DEV:'0'}",
   "...options",
   "env",
-])("rejects ambiguous launch options %s", (options) => {
-  const result = discover(
+])("rejects ambiguous launch options %s", async (options) => {
+  const result = await discover(
     caller,
     `Bun.spawn({cmd:["bun","test","--preload",path.join(import.meta.dir,"../tests/setup-env.ts"),"child.ts"],${options}})`,
   );
@@ -1028,16 +1065,19 @@ test.each<[form: string, setup: string, expected: Configuration]>([
     "unverified",
   ],
   ["constant", 'const env={STELLA_LOCAL_DEV:"1"};', "preload"],
-])("classifies shorthand environment bound by %s", (_form, setup, expected) => {
-  const result = discover(
-    caller,
-    `${setup}
+])(
+  "classifies shorthand environment bound by %s",
+  async (_form, setup, expected) => {
+    const result = await discover(
+      caller,
+      `${setup}
     Bun.spawn({cmd:["bun","test","--preload",path.join(import.meta.dir,"../tests/setup-env.ts"),"child.ts"],env})`,
-  );
-  expect(result.launches.map(({ configuration }) => configuration)).toEqual([
-    expected,
-  ]);
-});
+    );
+    expect(result.launches.map(({ configuration }) => configuration)).toEqual([
+      expected,
+    ]);
+  },
+);
 test.each([
   "const g=globalThis; const {[k]:b}=g; b[m](args)",
   "const g=global; g[k][m](args)",
@@ -1053,8 +1093,8 @@ test.each([
   'Reflect.has(self, "document")',
 ])(
   "global property operations on other keys are not launches: %s",
-  (source) => {
-    expect(discover(caller, source).unresolved).toEqual([]);
+  async (source) => {
+    expect((await discover(caller, source)).unresolved).toEqual([]);
   },
 );
 test.each([
@@ -1067,8 +1107,10 @@ test.each([
   'const spyOn=(o)=>o; spyOn(globalThis, "fetch").Bun.spawn(args)',
 ])(
   "global property operations that may reach a launch API require review: %s",
-  (source) => {
-    expect(discover(caller, source).unresolved).toEqual([`${caller}:1`]);
+  async (source) => {
+    expect((await discover(caller, source)).unresolved).toEqual([
+      `${caller}:1`,
+    ]);
   },
 );
 test("skips sources without launch or global references", () => {
@@ -1078,14 +1120,14 @@ test("skips sources without launch or global references", () => {
 });
 test.each(["run-postgres-tests", "run-gated-tests"])(
   "%s preloads the test environment",
-  (runner) => {
+  async (runner) => {
     const source = readFileSync(
       path.join(root, "apps/api/scripts", `${runner}.ts`),
       "utf-8",
     );
-    expect(apiBatchPreloads(source)).toEqual([true]);
+    expect(await apiBatchPreloads(source)).toEqual([true]);
     expect(
-      apiBatchPreloads(
+      await apiBatchPreloads(
         source.replaceAll(
           "API_TEST_PRELOADS.environment",
           "API_TEST_PRELOADS.postgres",
@@ -1109,15 +1151,15 @@ test.each([
   ).toBe(true);
 });
 
-test("resolves package commands with a literal API cwd", () => {
-  const result = discover(
+test("resolves package commands with a literal API cwd", async () => {
+  const result = await discover(
     "packages/scripts/src/launch.ts",
     'Bun.spawn(["bun","src/db/migrate.ts"],{cwd:"apps/api"})',
   );
   expect(result.workers).toEqual(["apps/api/src/db/migrate.ts"]);
 });
-test("local exports require review even when the binding has a classified call", () => {
-  const result = discover(
+test("local exports require review even when the binding has a classified call", async () => {
+  const result = await discover(
     caller,
     'const run=Bun.spawn; run(["git"]);\nexport {run as start}',
   );

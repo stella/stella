@@ -31,12 +31,13 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import {
   CHAT_TURN_STATUS_OF_OUTCOME,
-  closeCutShortCalls,
+  closeStoppedCalls,
   NO_UNSTARTED_APPROVALS,
   settleOpenToolCallsForOutcome,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import type {
   CutShortOutcome,
+  StoppedOutcome,
   UnstartedApprovals,
 } from "@/api/handlers/chat/chat-turn-settlement";
 import {
@@ -679,28 +680,28 @@ export const reservePlannedChatTurnOnTx = async ({
 };
 
 /**
- * A cut-short turn's message, with every call that can no longer run or be
- * answered closed (`closeCutShortCalls`). A pending human interaction is
+ * A stopped turn's message, with every call that can no longer run or be
+ * answered closed (`closeStoppedCalls`). A pending human interaction is
  * represented twice: its owning turn protects execution ownership, while the
  * assistant message is what reload hydration renders. Ending only the turn
  * leaves that message inviting an action the server can no longer accept,
  * and a call cut off mid-stream reading as one a client still answers.
  */
-export const cutShortAssistantMessage = ({
+export const stoppedAssistantMessage = ({
   message,
   outcome,
   unstarted,
 }: {
   message: PersistableChatMessage;
-  outcome: CutShortOutcome;
+  outcome: StoppedOutcome;
   unstarted: UnstartedApprovals;
 }): PersistableTerminalAssistantMessage =>
   attachTerminalTurnOutcome({
-    message: closeCutShortCalls(message, unstarted),
+    message: closeStoppedCalls(message, unstarted),
     turnOutcome: outcome,
   });
 
-/** Store `cutShortAssistantMessage` for the assistant message `messageId`. */
+/** Store `stoppedAssistantMessage` for the assistant message `messageId`. */
 const cutShortMessageOnTx = async ({
   messageId,
   outcome,
@@ -734,7 +735,7 @@ const cutShortMessageOnTx = async ({
   }
   await storeServerEndedMessageOnTx({
     // Whoever ran the turn may have started its approved calls.
-    message: cutShortAssistantMessage({
+    message: stoppedAssistantMessage({
       message: chatMessageFromPersisted(stored),
       outcome,
       unstarted: NO_UNSTARTED_APPROVALS,
@@ -745,7 +746,7 @@ const cutShortMessageOnTx = async ({
 };
 
 /**
- * Store `cutShortAssistantMessage` for the message an unowned turn `turnId`
+ * Store `stoppedAssistantMessage` for the message an unowned turn `turnId`
  * holds (one awaiting the member, or one handed over), ended by `outcome`.
  */
 const cutShortHeldMessageOnTx = async ({
@@ -792,7 +793,7 @@ const cutShortHeldMessageOnTx = async ({
   if (heldMessage.role !== "assistant") {
     panic(`A ${status} chat turn does not own an assistant message`);
   }
-  const endedMessage = cutShortAssistantMessage({
+  const endedMessage = stoppedAssistantMessage({
     message: chatMessageFromPersisted(heldMessage),
     outcome,
     unstarted: NO_UNSTARTED_APPROVALS,

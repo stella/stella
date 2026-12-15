@@ -94,6 +94,7 @@ export const FAILURE_TAGS = [
   "ChatTurnDeliveryOverflow",
   "ChatTurnDroppedPartsError",
   "ChatTurnNotOwnedError",
+  "ChatTurnRefusedToolCallError",
   "ChatTurnStopRequestedError",
   "ChatTurnUnsettledToolCallError",
   "ChatTurnsUnsettledError",

@@ -1,7 +1,6 @@
 {
   "id": "case-law-raw-read",
-  "type": "changed-lines",
-  "expiresAt": "2026-12-17T19:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

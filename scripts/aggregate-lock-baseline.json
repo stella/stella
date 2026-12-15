@@ -888,12 +888,6 @@
   },
   {
     "file": "apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts",
-    "fingerprint": "833709ab496a851547cd34d4a2bd17c8da071f08cebf4c6f1ee61c7e01182213",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts",
     "fingerprint": "95ec1e149a9686df0c658ac82b7377cee5c0b4e7102ec8d0c1ffba845ca21640",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/checkpoint-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -948,21 +942,9 @@
   },
   {
     "file": "apps/api/src/handlers/entities/finalize-desktop-edit-session.ts",
-    "fingerprint": "833709ab496a851547cd34d4a2bd17c8da071f08cebf4c6f1ee61c7e01182213",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/entities/finalize-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/finalize-desktop-edit-session.ts",
     "fingerprint": "ee08f90355717ef8012f3fba2b5796a645a86dc2de8f68989a2c4f34ce3dcf87",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/entities/finalize-desktop-edit-session.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/entities/join-folio-collab-room.ts",
-    "fingerprint": "417504192e24109eab7c3ed529a2ccf11edb14f06da52ce9965b479f4e974cda",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/entities/join-folio-collab-room.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/entities/join-folio-collab-room.ts",
@@ -1444,12 +1426,6 @@
   },
   {
     "file": "apps/api/src/handlers/time-entries/split.ts",
-    "fingerprint": "417504192e24109eab7c3ed529a2ccf11edb14f06da52ce9965b479f4e974cda",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/time-entries/split.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/time-entries/split.ts",
     "fingerprint": "f06e4803955a1078f58578b579e94c379001c6de02d70979c5e6af02705dbbb8",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/time-entries/split.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -1495,12 +1471,6 @@
     "fingerprint": "8cb37bd4204d381df342a95228ed6cbab3a032a07f6c905e66652caea369aab5",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/work-obligations/update.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/workspaces/archive.ts",
-    "fingerprint": "417504192e24109eab7c3ed529a2ccf11edb14f06da52ce9965b479f4e974cda",
-    "count": 1,
-    "reason": "Timer starts and archive share the existing matter advisory key before workspace acquisition; retained with timer coordination."
   },
   {
     "file": "apps/api/src/handlers/workspaces/correspondence/address/create.ts",
@@ -1555,12 +1525,6 @@
     "fingerprint": "90ca7f64759b3ddd3997bc6a0a32d3841633ac2bf42d4226a0683bd0223cbf18",
     "count": 1,
     "reason": "builder-for in apps/api/src/handlers/workspaces/members/add.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/handlers/workspaces/members/remove.ts",
-    "fingerprint": "417504192e24109eab7c3ed529a2ccf11edb14f06da52ce9965b479f4e974cda",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/workspaces/members/remove.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/handlers/workspaces/members/remove.ts",
@@ -1733,12 +1697,6 @@
     "reason": "Approval and return share one locked read of the reviewed entries; the single-entry return's own acquisition is removed."
   },
   {
-    "file": "apps/api/src/lib/billing/time-entry-insert.ts",
-    "fingerprint": "417504192e24109eab7c3ed529a2ccf11edb14f06da52ce9965b479f4e974cda",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/billing/time-entry-insert.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
     "file": "apps/api/src/lib/billing/time-entry-running.ts",
     "fingerprint": "843c3c089ea63ede290e9f4599e4ad419f56006954fa15d36605b00060457b36",
     "count": 1,
@@ -1806,27 +1764,9 @@
   },
   {
     "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
-    "fingerprint": "253b62ab63c5a844321169d2e0eb05fa410af385ca09d54e9650a020ed9064d5",
-    "count": 1,
-    "reason": "pg_advisory_lock( in apps/api/src/lib/case-law/maintenance-lane.ts: Existing session coordination remains with its connection owner."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
     "fingerprint": "5f890a94280335808b8cba68703dd873a8ca6df57c9dbefd0eafece9e4ddffc5",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/case-law/maintenance-lane.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
-    "fingerprint": "b977d44eb3924b6b3e77f8316dbb1ce7da0ba2ec06317537f206572780f6ed75",
-    "count": 1,
-    "reason": "pg_try_advisory_lock( in apps/api/src/lib/case-law/maintenance-lane.ts: Existing session coordination remains with its connection owner."
-  },
-  {
-    "file": "apps/api/src/lib/case-law/maintenance-lane.ts",
-    "fingerprint": "c162dc2590be49e7a6ff1add8e7f1d52e1919f9e417ca4c2baf4bcec45a879bb",
-    "count": 1,
-    "reason": "pg_advisory_unlock( in apps/api/src/lib/case-law/maintenance-lane.ts: Existing session coordination remains with its connection owner."
   },
   {
     "file": "apps/api/src/lib/case-law/provision-state-backfill/backfill.ts",
@@ -2196,12 +2136,6 @@
     "fingerprint": "031b9e35d0f1b92f5f679c3ca307b205459ab6a6e8e1316abcfcc07c73dda41e",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/fields/write-field.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/file-derivative-queue.ts",
-    "fingerprint": "417504192e24109eab7c3ed529a2ccf11edb14f06da52ce9965b479f4e974cda",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/file-derivative-queue.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/file-derivative-queue.ts",
@@ -2802,12 +2736,6 @@
   },
   {
     "file": "apps/api/src/lib/member-assignment-offboarding.ts",
-    "fingerprint": "2599f08be0a75edfa7e8c249566fd4cb63d1c829d1b2ab21dee0612e0cfac4f2",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/member-assignment-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/member-assignment-offboarding.ts",
     "fingerprint": "42bb09abc328a75fdcc314a4c504cf1c20682bcb72a827c277d824b03df98651",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/member-assignment-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
@@ -2878,12 +2806,6 @@
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/organization-storage-teardown.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
     "holder": "owner"
-  },
-  {
-    "file": "apps/api/src/lib/properties/property-lock.ts",
-    "fingerprint": "417504192e24109eab7c3ed529a2ccf11edb14f06da52ce9965b479f4e974cda",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/properties/property-lock.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/review-organization/reset.ts",
@@ -3138,12 +3060,6 @@
     "fingerprint": "17ff54b09fbda60aa77c8a2ffd92fa90773856f43b7b4ede0b4bc3ba786a0c3b",
     "count": 1,
     "reason": "builder-for in apps/api/src/lib/time-entry-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
-  },
-  {
-    "file": "apps/api/src/lib/time-entry-offboarding.ts",
-    "fingerprint": "733e02c35394c024a645d80224ea684882d2cf541302068390bde706bb78a6bf",
-    "count": 1,
-    "reason": "pg_advisory_xact_lock( in apps/api/src/lib/time-entry-offboarding.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
     "file": "apps/api/src/lib/time-entry-offboarding.ts",

@@ -7,13 +7,15 @@
 // Flags a template literal whose text right before an interpolation is a
 // kind letter (`p`, `h`, `t`) at the start or after `-`, optionally followed
 // by `-`: `p-${index}`, `${prefix}-p${number}`, `${prefix}h-${n}`.
-// Accepts publisher spellings (`point${n}`, `fn-${id}`) and prefixing an
-// existing anchor (`${prefix}${block.anchorId}`). The analysis is syntactic:
-// a kind letter held in a constant (`${KIND}-${n}`) is outside it.
+// Accepts publisher spellings (`point${n}`, `fn-${id}`), prefixing an
+// existing anchor (`${prefix}${block.anchorId}`), and the value of an `id`
+// property: a block's `id` is the parse's own identity, which ingestion
+// keeps. The analysis is syntactic: a kind letter held in a constant
+// (`${KIND}-${n}`) is outside it.
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
-import { filenameForContext, isAstNode } from "./utils.ts";
+import { filenameForContext, getPropertyName, isAstNode } from "./utils.ts";
 
 const POSITIONAL_KIND_BEFORE_INTERPOLATION = /(?:^|-)[pht]-?$/u;
 
@@ -29,6 +31,17 @@ const cookedText = (quasi: unknown): string | null => {
     return value.cooked;
   }
   return "raw" in value && typeof value.raw === "string" ? value.raw : null;
+};
+
+const isIdValue = (node: unknown): boolean => {
+  const parent = isAstNode(node) ? node.parent : null;
+  return (
+    isAstNode(parent) &&
+    parent.type === "Property" &&
+    parent.value === node &&
+    parent.computed !== true &&
+    getPropertyName(parent.key) === "id"
+  );
 };
 
 export default eslintCompatPlugin({
@@ -47,6 +60,9 @@ export default eslintCompatPlugin({
         return {
           TemplateLiteral(node) {
             if (!isAstNode(node) || !Array.isArray(node.quasis)) {
+              return;
+            }
+            if (isIdValue(node)) {
               return;
             }
             const interpolations = Array.isArray(node.expressions)

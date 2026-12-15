@@ -1,8 +1,7 @@
 {
   "id": "no-unfiltered-query-cache-store",
   "rules": ["no-unfiltered-query-cache-store/no-unfiltered-query-cache-store"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-19T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

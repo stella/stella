@@ -6,6 +6,7 @@ import { organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
 import { contacts } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
+import { exportContacts } from "@/api/handlers/contacts/export";
 import { importContactRows } from "@/api/handlers/contacts/import-contacts";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -108,6 +109,47 @@ beforeAll(async () => {
   db = await getTestDb();
 });
 afterAll(releaseTestDb);
+
+test("selected export includes only distinct owned rows and audits only complete downloads", async () => {
+  const tenant = await createTenant("Export");
+  const other = await createTenant("Separate directory");
+  await runImport(tenant, [person("Alice"), person("Bob"), person("Carol")]);
+  await runImport(other, [person("David")]);
+  const ids = await storedContacts(tenant.organizationId);
+  const outsiders = await storedContacts(other.organizationId);
+  const first = ids.find((row) => row.displayName === "Alice");
+  const third = ids.find((row) => row.displayName === "Carol");
+  const outsider = outsiders.at(0);
+  if (!first || !third || !outsider) {
+    panic("Missing imported contact");
+  }
+  let audits = 0;
+  const download = async (contactIds: SafeId<"contact">[]) =>
+    await Result.gen(() =>
+      exportContacts({
+        safeDb: tenant.safeDb,
+        organizationId: tenant.organizationId,
+        recordAuditEvent: () => {
+          audits += 1;
+        },
+        scope: { type: "selection", contactIds },
+      }),
+    );
+  for (const unavailable of [outsider.id, createSafeId<"contact">()]) {
+    const denied = await download([first.id, unavailable]);
+    expect(Result.isError(denied)).toBe(true);
+  }
+  expect(audits).toBe(0);
+  const result = await download([third.id, first.id, first.id]);
+  if (result.status === "error") {
+    panic("Export failed", { cause: result.error });
+  }
+  const rows = result.value.body.split("\n");
+  expect(rows).toHaveLength(3);
+  expect(rows.at(1)).toContain("Alice");
+  expect(rows.at(2)).toContain("Carol");
+  expect(audits).toBe(1);
+});
 
 describe("contact import by external ref", () => {
   test("identical candidates are skipped as in-file duplicates", async () => {

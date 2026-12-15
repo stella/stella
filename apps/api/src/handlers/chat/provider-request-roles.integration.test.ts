@@ -421,7 +421,7 @@ const TASK_REQUESTS = {
         threadId: await seedThread(),
         triggerTokens: 1,
         userId: ids.userA1,
-        withStoredContentEgress: async ({ work }) => await work(),
+        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
       });
     },
   },

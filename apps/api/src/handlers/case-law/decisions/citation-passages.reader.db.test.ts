@@ -9,12 +9,14 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { publishedCaseLawDecisions } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 import {
-  readDecisionTextGroup,
+  readDecisionTextPage,
   readPassageSourcePointers,
 } from "./citation-passages";
 
@@ -58,6 +60,16 @@ const createFixture = async (db: FixtureDb) => {
     sql`CREATE TABLE case_law_sources (id uuid, descriptor jsonb)`,
   );
   const sourceId = createSafeId<"caseLawSource">();
+  await db.execute(
+    sql`INSERT INTO case_law_sources VALUES (${sourceId}, NULL)`,
+  );
+  return { ...(await insertDecision(db, sourceId)), sourceId };
+};
+
+const insertDecision = async (
+  db: FixtureDb,
+  sourceId: SafeId<"caseLawSource">,
+) => {
   const id = createSafeId<"caseLawDecision">();
   const ast = {
     version: 1,
@@ -81,9 +93,6 @@ const createFixture = async (db: FixtureDb) => {
       },
     ],
   } satisfies DocumentAst;
-  await db.execute(
-    sql`INSERT INTO case_law_sources VALUES (${sourceId}, NULL)`,
-  );
   await db.execute(sql`INSERT INTO case_law_published_decisions (id, source_id, country, language, updated_at, content_hash, ast_s3_key, document_ast, sections, extraction_warnings)
       VALUES (${id}, ${sourceId}, 'CZE', 'cs', '2026-01-01T00:00:00.123456Z', 'hash', ${`synthetic/${id}`}, ${JSON.stringify(ast)}::text::jsonb, '[{"index":0,"text":"Synthetic citation text.","type":"argumentation","title":null}]'::jsonb, '[]'::jsonb)`);
   return { id, ast };
@@ -123,7 +132,7 @@ for (const [fence, change] of Object.entries(changes)) {
         );
         expect(pointers).toHaveLength(1);
         if (mode === "cached") {
-          const warm = await readDecisionTextGroup({
+          const warm = await readDecisionTextPage({
             caseLawDb,
             pointers,
             countries: ["CZE", "SVK"],
@@ -139,7 +148,7 @@ for (const [fence, change] of Object.entries(changes)) {
         admissionReads = 0;
         phase = "probe";
         let reads = 0;
-        const result = await readDecisionTextGroup({
+        const result = await readDecisionTextPage({
           caseLawDb,
           pointers,
           countries: ["CZE", "SVK"],
@@ -169,6 +178,66 @@ for (const [fence, change] of Object.entries(changes)) {
   }
 }
 
+test("a decision withdrawn while a later group is read is not served", async () => {
+  const client = await PGlite.create();
+  const db = drizzle({ client });
+  try {
+    const { id, sourceId } = await createFixture(db);
+    const others: SafeId<"caseLawDecision">[] = [];
+    for (
+      let seeded = 0;
+      seeded < LIMITS.caseLawCitationPassageConcurrency;
+      seeded += 1
+    ) {
+      others.push((await insertDecision(db, sourceId)).id);
+    }
+    const tx = asTestRaw<CaseLawPublicReadTransaction>(db);
+    let reads = 0;
+    const caseLawDb = Object.assign(
+      async <T>(fn: (value: CaseLawPublicReadTransaction) => Promise<T>) => {
+        reads += 1;
+        // Admission, then the first group's structure and section reads: the
+        // fourth read belongs to the second group.
+        if (reads === 4) {
+          await db.execute(
+            sql`DELETE FROM case_law_published_decisions WHERE id = ${id}`,
+          );
+        }
+        return await fn(tx);
+      },
+      caseLawPublicReadDb,
+    );
+    const sources = await readPassageSourcePointers(
+      tx,
+      [id, ...others],
+      ["CZE"],
+    );
+    // The withdrawn decision is in the first group.
+    const pointers = sources.toSorted(
+      (left, right) => Number(right.id === id) - Number(left.id === id),
+    );
+    const result = await readDecisionTextPage({
+      caseLawDb,
+      pointers,
+      countries: ["CZE"],
+      evidenceDecisionIds: new Set(),
+      readTombstones: async () => new Set(),
+    });
+    // One admission before the page and one after it, whatever its groups.
+    expect(reads).toBe(6);
+    expect(result.get(id)).toEqual({ type: "unavailable" });
+    for (const other of others) {
+      expect(result.get(other)).toMatchObject({
+        type: "source",
+        textWithheldReason: null,
+      });
+      expect(result.get(other)).not.toMatchObject({ text: null });
+    }
+  } finally {
+    await client.close();
+  }
+});
+
 test("a page without evidence windows reads section text only when the section index misses", async () => {
   const client = await PGlite.create();
   const db = drizzle({ client });
@@ -186,7 +255,7 @@ test("a page without evidence windows reads section text only when the section i
     const pointers = await readPassageSourcePointers(tx, [id], ["CZE", "SVK"]);
     const read = async (evidenceDecisionIds: ReadonlySet<string>) => {
       reads = 0;
-      const result = await readDecisionTextGroup({
+      const result = await readDecisionTextPage({
         caseLawDb,
         pointers,
         countries: ["CZE", "SVK"],

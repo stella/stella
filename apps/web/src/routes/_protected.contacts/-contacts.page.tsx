@@ -67,6 +67,7 @@ import { useSingleFlight } from "@/hooks/use-single-flight";
 import { useFormatter } from "@/i18n/formatting-context";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { useCreateContact } from "@/lib/contacts/mutations";
 import { contactsKeys, contactsOptions } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
@@ -95,8 +96,8 @@ import {
 } from "@/routes/_protected.contacts/-procuracao-extraction";
 
 import {
+  CONTACT_COLUMNS,
   CONTACT_FILTERS,
-  contactColumns,
   contactFilterButton,
   CONTACTS_TOOLBAR_BUTTON_SIZE,
   ContactsShell,
@@ -192,6 +193,55 @@ const EMPTY_CONTACTS: ContactItem[] = [];
 
 const protectedRouteApi = getRouteApi("/_protected");
 
+const fetchContactsCsv = async (selectedIds: readonly string[]) =>
+  await Result.tryPromise(async () => {
+    if (selectedIds.length > 0) {
+      const { csv } = v.parse(
+        v.object({ csv: v.string() }),
+        await invokeCapability("contacts.selection.export", async (request) =>
+          unwrapApiResponse(
+            await api.contacts.selection.export.post(
+              { contactIds: [...selectedIds] },
+              request,
+            ),
+          ),
+        ),
+      );
+      return new Blob([csv], { type: "text/csv;charset=utf-8" });
+    }
+    const response = await api.contacts.export.get({
+      query: { format: "csv" },
+    });
+    const exportData = unwrapApiResponse(response);
+    return exportData instanceof Response
+      ? await exportData.blob()
+      : new Blob([String(exportData)], { type: "text/csv;charset=utf-8" });
+  });
+
+const useContactExport = (selectedIds: readonly string[]) => {
+  const t = useTranslations();
+  const [isExporting, setIsExporting] = useState(false);
+  const handleExport = async () => {
+    setIsExporting(true);
+    const result = await fetchContactsCsv(selectedIds);
+    setIsExporting(false);
+
+    if (Result.isError(result)) {
+      notifyUserError(result.error, t("contacts.exportFailed"));
+      return;
+    }
+
+    downloadFile(
+      result.value,
+      selectedIds.length ? "contacts-selected.csv" : "contacts-export.csv",
+    );
+  };
+
+  const exportCsv = () => detached(handleExport(), "contacts-page.export");
+
+  return { isExporting, exportCsv };
+};
+
 /** /contacts: the organization's contacts, searchable and filterable by type. */
 export function ContactsPage() {
   const t = useTranslations();
@@ -199,7 +249,6 @@ export function ContactsPage() {
   const canCreateContact = usePermissions({ contact: ["create"] });
   const canDeleteContact = usePermissions({ contact: ["delete"] });
   const [createContactOpen, setCreateContactOpen] = useState(false);
-  const [isExporting, setIsExporting] = useState(false);
   const [filter, setFilter] = useState<ContactFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [debouncedQuery, setDebouncedQuery] = useState("");
@@ -256,7 +305,7 @@ export function ContactsPage() {
   const singleContactId =
     selectedIds.length === 1 ? selectedIds.at(0) : undefined;
   const selectedIdSet = new Set(selectedIds);
-  const columns = contactColumns(canDeleteContact);
+  const columns = CONTACT_COLUMNS;
   const columnDefs = contactColumnDefs({
     columns,
     selectedIds,
@@ -271,31 +320,11 @@ export function ContactsPage() {
     getRowId: (row) => row.id,
   });
 
-  const handleExport = async () => {
-    setIsExporting(true);
-    const result = await Result.tryPromise(async () => {
-      const response = await api.contacts.export.get({
-        query: { format: "csv" },
-      });
-      const exportData = unwrapApiResponse(response);
-      return exportData instanceof Response
-        ? await exportData.blob()
-        : new Blob([String(exportData)], { type: "text/csv;charset=utf-8" });
-    });
-    setIsExporting(false);
-
-    if (Result.isError(result)) {
-      notifyUserError(result.error, t("contacts.exportFailed"));
-      return;
-    }
-
-    downloadFile(result.value, "contacts-export.csv");
-  };
+  const { isExporting, exportCsv } = useContactExport(selectedIds);
 
   return (
     <ContactsShell
       selection={
-        canDeleteContact &&
         selectedIds.length > 0 && (
           <FloatingSelectionBar
             count={selectedIds.length}
@@ -305,6 +334,7 @@ export function ContactsPage() {
               <Button
                 size="sm"
                 variant="ghost"
+                tooltip={t("common.open")}
                 render={
                   <Link
                     params={{ contactId: singleContactId }}
@@ -313,19 +343,37 @@ export function ContactsPage() {
                 }
               >
                 <ExternalLinkIcon />
-                {t("common.open")}
+                <span className="@max-xl/selection:sr-only">
+                  {t("common.open")}
+                </span>
               </Button>
             )}
-            <BulkDeleteContacts
-              contactIds={selectedIds}
-              onResolved={(resolvedIds) => {
-                const resolvedSet = new Set(resolvedIds);
-                setSelectedIds((currentIds) =>
-                  currentIds.filter((contactId) => !resolvedSet.has(contactId)),
-                );
-              }}
-              organizationId={activeOrganizationId}
-            />
+            <Button
+              size="sm"
+              variant="ghost"
+              tooltip={t("workspaces.views.exportCsv")}
+              loading={isExporting}
+              onClick={exportCsv}
+            >
+              <DownloadIcon />
+              <span className="@max-xl/selection:sr-only">
+                {t("workspaces.views.exportCsv")}
+              </span>
+            </Button>
+            {canDeleteContact && (
+              <BulkDeleteContacts
+                contactIds={selectedIds}
+                onResolved={(resolvedIds) => {
+                  const resolvedSet = new Set(resolvedIds);
+                  setSelectedIds((currentIds) =>
+                    currentIds.filter(
+                      (contactId) => !resolvedSet.has(contactId),
+                    ),
+                  );
+                }}
+                organizationId={activeOrganizationId}
+              />
+            )}
           </FloatingSelectionBar>
         )
       }
@@ -342,13 +390,10 @@ export function ContactsPage() {
               />
             )}
             <ContactsToolbarButton
-              aria-busy={isExporting}
-              disabled={isExporting}
+              loading={isExporting}
               icon={<DownloadIcon />}
               label={t("workspaces.views.exportCsv")}
-              onClick={() => {
-                detached(handleExport(), "contacts-page.export");
-              }}
+              onClick={exportCsv}
               variant="outline"
             />
             {canCreateContact && (

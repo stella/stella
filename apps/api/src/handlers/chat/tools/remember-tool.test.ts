@@ -117,7 +117,7 @@ describe("chat remember tool", () => {
         kind: "decision",
         scope: "workspace",
       }),
-    ).toEqual({ status: "saved" });
+    ).toEqual({ status: "saved", memoryId: expect.any(String) });
     expect(harness.writes).toHaveLength(1);
     const write = harness.writes.at(0);
     expect(write?.scope.target).toEqual({
@@ -192,7 +192,7 @@ describe("chat remember tool", () => {
     expect(harness.getCallCount()).toBe(0);
     expect(
       await harness.remember({ content: "Prefer British spelling" }),
-    ).toEqual({ status: "saved" });
+    ).toEqual({ status: "saved", memoryId: expect.any(String) });
   });
 
   test("keeps matter-derived kinds out of personal memory", async () => {

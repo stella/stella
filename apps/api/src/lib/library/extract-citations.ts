@@ -91,6 +91,8 @@ type ExtractLibraryRevisionCitationsOptions = {
 };
 
 const MAX_RAW_TEXT_LENGTH = 512;
+const MAX_PROVISION_ANCHOR_LENGTH = 256;
+const MAX_JURISDICTION_LENGTH = 16;
 const EXPLICIT_PROVISION_LOOKBACK = 120;
 // Matches standalone Central European statutory provision references (§ 1729 odst. 1 písm. a), čl. 11 odst. 2).
 const IMPLICIT_PROVISION_REGEX =
@@ -113,10 +115,11 @@ export const normalizeLibraryEli = (raw: string): string => {
 const admittedProfileFor = (
   jurisdiction: string | null,
 ): AdmittedProfile | null => {
-  if (jurisdiction === "CZE") {
+  const normalized = jurisdiction?.trim().toUpperCase();
+  if (normalized === "CZE" || normalized === "CZ") {
     return ADMITTED_PROVISION_PROFILES.CZE;
   }
-  if (jurisdiction === "SVK") {
+  if (normalized === "SVK" || normalized === "SK") {
     return ADMITTED_PROVISION_PROFILES.SVK;
   }
   return null;
@@ -292,9 +295,18 @@ const extractStatuteOccurrencesFromPiece = ({
       evidence: piece.evidence,
       resolutionStatus: anchor !== null ? "resolved" : "unresolved",
       targetKind: "statute_provision",
-      targetJurisdiction: match.jurisdiction,
-      targetEli: normalizeLibraryEli(match.eli),
-      targetProvisionAnchor: anchor,
+      targetJurisdiction: trimBounded(
+        match.jurisdiction,
+        MAX_JURISDICTION_LENGTH,
+      ),
+      targetEli: trimBounded(
+        normalizeLibraryEli(match.eli),
+        MAX_RAW_TEXT_LENGTH,
+      ),
+      targetProvisionAnchor:
+        anchor !== null
+          ? trimBounded(anchor, MAX_PROVISION_ANCHOR_LENGTH)
+          : null,
       targetDecisionId: null,
       targetReferenceLabel: rawText,
       actContextBasis: "explicit",
@@ -344,9 +356,18 @@ const extractStatuteOccurrencesFromPiece = ({
           evidence: piece.evidence,
           resolutionStatus: "resolved",
           targetKind: "statute_provision",
-          targetJurisdiction: jurisdiction,
-          targetEli: normalizeLibraryEli(piece.scopeActEli),
-          targetProvisionAnchor: resolved.anchor,
+          targetJurisdiction:
+            jurisdiction !== null
+              ? trimBounded(jurisdiction, MAX_JURISDICTION_LENGTH)
+              : null,
+          targetEli: trimBounded(
+            normalizeLibraryEli(piece.scopeActEli),
+            MAX_RAW_TEXT_LENGTH,
+          ),
+          targetProvisionAnchor: trimBounded(
+            resolved.anchor,
+            MAX_PROVISION_ANCHOR_LENGTH,
+          ),
           targetDecisionId: null,
           targetReferenceLabel: rawText,
           actContextBasis: piece.actContextBasis,
@@ -498,11 +519,17 @@ export const extractLibraryRevisionCitations = async ({
       evidence: item.piece.evidence,
       resolutionStatus: resolvedDecisionId !== null ? "resolved" : "unresolved",
       targetKind: "case_law_decision",
-      targetJurisdiction: jurisdiction,
+      targetJurisdiction:
+        jurisdiction !== null
+          ? trimBounded(jurisdiction, MAX_JURISDICTION_LENGTH)
+          : null,
       targetEli: null,
       targetProvisionAnchor: null,
       targetDecisionId: resolvedDecisionId,
-      targetReferenceLabel: item.citationKey || item.rawText,
+      targetReferenceLabel: trimBounded(
+        item.citationKey || item.rawText,
+        MAX_RAW_TEXT_LENGTH,
+      ),
       actContextBasis: "none",
       temporalBasis: "unknown",
     });

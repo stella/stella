@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  canSupersedeMemory,
   memoryWriteRefusalChatToolError,
   memoryWriteRefusalHandlerError,
   resolveMemoryWriteScope,
@@ -241,5 +242,98 @@ describe("memory write scope", () => {
       "workspace-not-active",
       "workspace-not-found",
     ]);
+  });
+});
+
+describe("canSupersedeMemory", () => {
+  const predecessorId = toSafeId<"aiMemory">(
+    "00000000-0000-4000-8000-000000000010",
+  );
+  const successorId = toSafeId<"aiMemory">(
+    "00000000-0000-4000-8000-000000000011",
+  );
+  const baseTarget = {
+    organizationId,
+    scope: "user" as const,
+    userId,
+    workspaceId: null,
+    kind: "preference" as const,
+    createdBy: userId,
+  };
+  const basePredecessor = {
+    id: predecessorId,
+    organizationId,
+    scope: "user" as const,
+    userId,
+    workspaceId: null,
+    status: "active" as const,
+    sourceDataWorkspaceIds: [workspaceId],
+  };
+
+  test("allows superseding a distinct active or stale memory with identical scope, owner, and provenance", () => {
+    expect(
+      canSupersedeMemory({
+        predecessor: basePredecessor,
+        sourceDataWorkspaceIds: [workspaceId],
+        successorId,
+        target: baseTarget,
+      }),
+    ).toBe(true);
+    expect(
+      canSupersedeMemory({
+        predecessor: { ...basePredecessor, status: "stale" },
+        sourceDataWorkspaceIds: [workspaceId],
+        successorId,
+        target: baseTarget,
+      }),
+    ).toBe(true);
+  });
+
+  test("rejects self-supersession, non-active/stale status, scope/owner mismatch, and provenance drift", () => {
+    expect(
+      canSupersedeMemory({
+        predecessor: basePredecessor,
+        sourceDataWorkspaceIds: [workspaceId],
+        successorId: predecessorId,
+        target: baseTarget,
+      }),
+    ).toBe(false);
+    expect(
+      canSupersedeMemory({
+        predecessor: { ...basePredecessor, status: "suggested" },
+        sourceDataWorkspaceIds: [workspaceId],
+        successorId,
+        target: baseTarget,
+      }),
+    ).toBe(false);
+    expect(
+      canSupersedeMemory({
+        predecessor: { ...basePredecessor, status: "archived" },
+        sourceDataWorkspaceIds: [workspaceId],
+        successorId,
+        target: baseTarget,
+      }),
+    ).toBe(false);
+    expect(
+      canSupersedeMemory({
+        predecessor: {
+          ...basePredecessor,
+          scope: "workspace",
+          userId: null,
+          workspaceId,
+        },
+        sourceDataWorkspaceIds: [workspaceId],
+        successorId,
+        target: baseTarget,
+      }),
+    ).toBe(false);
+    expect(
+      canSupersedeMemory({
+        predecessor: basePredecessor,
+        sourceDataWorkspaceIds: [otherWorkspaceId],
+        successorId,
+        target: baseTarget,
+      }),
+    ).toBe(false);
   });
 });

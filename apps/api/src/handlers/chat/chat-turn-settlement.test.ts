@@ -12,8 +12,7 @@ import {
   toPersistableChatMessage,
 } from "@/api/handlers/chat/chat-message-parts";
 import {
-  closeCutShortCalls,
-  CUT_SHORT_OUTCOME,
+  closeStoppedCalls,
   errorToolResult,
   findDroppedParts,
   findUnsettledStoredToolCalls,
@@ -23,6 +22,7 @@ import {
   settleOpenToolCallsForOutcome,
   UNRESOLVED_CALL_ERROR,
 } from "@/api/handlers/chat/chat-turn-settlement";
+import type { StoppedOutcome } from "@/api/handlers/chat/chat-turn-settlement";
 import { answerHistoryCallsInTheirStep } from "@/api/handlers/chat/step-answers";
 import type {
   ChatMessage,
@@ -122,11 +122,11 @@ describe("tool calls a settled turn may leave open", () => {
   });
 
   test.each(["cancelled", "failed", "interrupted"] as const)(
-    "a %s turn may stop mid-flight, but not on an approved call without its result",
+    "a %s turn may stop on any call, an approved one that was running included",
     (outcome) => {
       expect(
         openIds(outcome, [approvedWithoutOutput, streaming, pendingApproval]),
-      ).toEqual(["approved"]);
+      ).toEqual([]);
     },
   );
 });
@@ -289,7 +289,7 @@ describe("settling the calls a turn left open", () => {
   });
 });
 
-describe("the stored message of a cut-short turn", () => {
+describe("the stored message of a stopped turn", () => {
   // Every state a run can leave a call in, so a new one must be decided.
   const leftByRun = {
     "approval-requested": pendingApproval,
@@ -306,13 +306,13 @@ describe("the stored message of a cut-short turn", () => {
     role: "assistant",
   });
 
-  const isOutcomeType = (key: string): key is ChatTurnOutcome["type"] =>
-    Object.hasOwn(CUT_SHORT_OUTCOME, key);
-  const cutShortOutcomes = Object.keys(CUT_SHORT_OUTCOME)
-    .filter(isOutcomeType)
-    .filter((outcome) => CUT_SHORT_OUTCOME[outcome]);
+  const stoppedOutcomes = {
+    cancelled: "cancelled",
+    failed: "failed",
+    interrupted: "interrupted",
+  } as const satisfies { [TType in StoppedOutcome["type"]]: TType };
 
-  test.each(cutShortOutcomes)(
+  test.each(Object.values(stoppedOutcomes))(
     "a %s turn stores no call the stored rule leaves open",
     (outcome) => {
       // The fixture must reach the fault: the run left calls open.
@@ -326,7 +326,7 @@ describe("the stored message of a cut-short turn", () => {
       expect(
         findUnsettledStoredToolCalls({
           outcome,
-          parts: closeCutShortCalls(produced, NO_UNSTARTED_APPROVALS).parts,
+          parts: closeStoppedCalls(produced, NO_UNSTARTED_APPROVALS).parts,
         }),
       ).toEqual([]);
     },
@@ -497,7 +497,7 @@ describe("the settled history the engine converts", () => {
         type: "tool-call",
       } satisfies ChatPart;
       const storedCall =
-        closeCutShortCalls(
+        closeStoppedCalls(
           toPersistableChatMessage({
             id: toSafeId<"chatMessage">("01a0e22c-ba01-7525-803d-b57dcb87e6fc"),
             parts: [cutOff],
@@ -572,7 +572,7 @@ describe("the settled history the engine converts", () => {
       completed,
       stored("completed"),
     ] satisfies ChatPart[];
-    const closed = closeCutShortCalls(
+    const closed = closeStoppedCalls(
       toPersistableChatMessage({
         id: toSafeId<"chatMessage">("01a0e22c-ba01-7525-803d-b57dcb87e6fd"),
         parts,

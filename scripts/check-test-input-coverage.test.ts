@@ -282,12 +282,12 @@ describe("turbo test inputs", () => {
 describe("test input coverage", () => {
   const reading = 'readFileSync(path.join(root, "apps/beta/src/route.ts"));\n';
 
-  test("fails an undeclared read of another package", () => {
+  test("fails an undeclared read of another package", async () => {
     const root = createRoot({
       files: { "apps/alpha/src/guard.test.ts": reading },
       tasks: {},
     });
-    const errors = checkTestInputCoverage(root);
+    const errors = await checkTestInputCoverage(root);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain("apps/alpha/src/guard.test.ts:1");
@@ -295,7 +295,7 @@ describe("test input coverage", () => {
     expect(errors.at(0)).toContain("move the assertion into the package");
   });
 
-  test("accepts the read once turbo.json declares it", () => {
+  test("accepts the read once turbo.json declares it", async () => {
     const root = createRoot({
       files: { "apps/alpha/src/guard.test.ts": reading },
       tasks: {
@@ -305,15 +305,15 @@ describe("test input coverage", () => {
       },
     });
 
-    expect(checkTestInputCoverage(root)).toEqual([]);
+    expect(await checkTestInputCoverage(root)).toEqual([]);
   });
 
-  test("counts a read a shared test helper makes on a test's behalf", () => {
+  test("counts a read a shared test helper makes on a test's behalf", async () => {
     const root = createRoot({
       files: { "apps/alpha/src/tests/helpers/fixtures.ts": reading },
       tasks: {},
     });
-    const errors = checkTestInputCoverage(root);
+    const errors = await checkTestInputCoverage(root);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain(
@@ -321,7 +321,7 @@ describe("test input coverage", () => {
     );
   });
 
-  test("counts local static, re-exported, and dynamic module imports", () => {
+  test("counts local static, re-exported, and dynamic module imports", async () => {
     const root = createRoot({
       files: {
         "scripts/static-helper.ts": "export const value = 1;\n",
@@ -337,14 +337,14 @@ describe("test input coverage", () => {
       tasks: {},
     });
 
-    const errors = checkTestInputCoverage(root);
+    const errors = await checkTestInputCoverage(root);
     expect(errors).toHaveLength(3);
     expect(errors.join("\n")).toContain("scripts/static-helper.ts");
     expect(errors.join("\n")).toContain("scripts/reexported-helper.ts");
     expect(errors.join("\n")).toContain("scripts/dynamic-helper.ts");
   });
 
-  test("matches extensionless module imports to their declared source inputs", () => {
+  test("matches extensionless module imports to their declared source inputs", async () => {
     const root = createRoot({
       files: {
         "scripts/helper.ts": "export const value = 1;\n",
@@ -359,10 +359,10 @@ describe("test input coverage", () => {
       },
     });
 
-    expect(checkTestInputCoverage(root)).toEqual([]);
+    expect(await checkTestInputCoverage(root)).toEqual([]);
   });
 
-  test("leaves an unresolved local import to the test runner", () => {
+  test("leaves an unresolved local import to the test runner", async () => {
     const root = createRoot({
       files: {
         "apps/alpha/src/guard.test.ts": 'import "../../../scripts/missing";\n',
@@ -370,10 +370,10 @@ describe("test input coverage", () => {
       tasks: {},
     });
 
-    expect(checkTestInputCoverage(root)).toEqual([]);
+    expect(await checkTestInputCoverage(root)).toEqual([]);
   });
 
-  test("ignores a read of a workspace dependency, which Turbo already selects", () => {
+  test("ignores a read of a workspace dependency, which Turbo already selects", async () => {
     const root = createRoot({
       files: {
         "apps/alpha/src/guard.test.ts":
@@ -382,10 +382,10 @@ describe("test input coverage", () => {
       tasks: {},
     });
 
-    expect(checkTestInputCoverage(root)).toEqual([]);
+    expect(await checkTestInputCoverage(root)).toEqual([]);
   });
 
-  test("counts an explicitly declared read of a workspace dependency", () => {
+  test("counts an explicitly declared read of a workspace dependency", async () => {
     const root = createRoot({
       files: {
         "apps/alpha/src/guard.test.ts":
@@ -398,10 +398,10 @@ describe("test input coverage", () => {
       },
     });
 
-    expect(checkTestInputCoverage(root)).toEqual([]);
+    expect(await checkTestInputCoverage(root)).toEqual([]);
   });
 
-  test("ignores a path compared by a matcher rather than read", () => {
+  test("ignores a path compared by a matcher rather than read", async () => {
     const root = createRoot({
       files: {
         "apps/alpha/src/guard.test.ts": [
@@ -413,10 +413,10 @@ describe("test input coverage", () => {
       tasks: {},
     });
 
-    expect(checkTestInputCoverage(root)).toEqual([]);
+    expect(await checkTestInputCoverage(root)).toEqual([]);
   });
 
-  test("ignores a path-shaped value the test writes into a temporary fixture", () => {
+  test("ignores a path-shaped value the test writes into a temporary fixture", async () => {
     const root = createRoot({
       files: {
         "apps/alpha/src/workspace.test.ts": [
@@ -435,10 +435,10 @@ describe("test input coverage", () => {
       tasks: {},
     });
 
-    expect(checkTestInputCoverage(root)).toEqual([]);
+    expect(await checkTestInputCoverage(root)).toEqual([]);
   });
 
-  test("still counts a read that sits beside or inside fixture data", () => {
+  test("still counts a read that sits beside or inside fixture data", async () => {
     const root = createRoot({
       files: {
         "apps/alpha/src/workspace.test.ts": [
@@ -461,7 +461,7 @@ describe("test input coverage", () => {
       },
       tasks: {},
     });
-    const errors = checkTestInputCoverage(root);
+    const errors = await checkTestInputCoverage(root);
 
     expect(errors.map((error) => error.slice(0, error.indexOf(",")))).toEqual([
       'apps/alpha/src/workspace.test.ts:2 reads "apps/beta/src/route.ts" (apps/beta/src/route.ts)',
@@ -472,7 +472,7 @@ describe("test input coverage", () => {
     ]);
   });
 
-  test("counts a file the package's test script runs", () => {
+  test("counts a file the package's test script runs", async () => {
     const files = {
       "apps/alpha/package.json": JSON.stringify(
         {
@@ -488,14 +488,16 @@ describe("test input coverage", () => {
         2,
       ),
     };
-    const errors = checkTestInputCoverage(createRoot({ files, tasks: {} }));
+    const errors = await checkTestInputCoverage(
+      createRoot({ files, tasks: {} }),
+    );
 
     expect(errors.map((error) => error.slice(0, error.indexOf(",")))).toEqual([
       'apps/alpha/package.json:7 reads "../../lint.config.ts" (lint.config.ts)',
       'apps/alpha/package.json:7 reads "../../apps/beta/src" (apps/beta/src)',
     ]);
     expect(
-      checkTestInputCoverage(
+      await checkTestInputCoverage(
         createRoot({
           files,
           tasks: {
@@ -511,7 +513,7 @@ describe("test input coverage", () => {
     ).toEqual([]);
   });
 
-  test("fails an input no test reads any more, so the list can only shrink", () => {
+  test("fails an input no test reads any more, so the list can only shrink", async () => {
     const root = createRoot({
       files: { "apps/alpha/src/guard.test.ts": "expect(1).toBe(1);\n" },
       tasks: {
@@ -520,13 +522,13 @@ describe("test input coverage", () => {
         },
       },
     });
-    const errors = checkTestInputCoverage(root);
+    const errors = await checkTestInputCoverage(root);
 
     expect(errors).toHaveLength(1);
     expect(errors.at(0)).toContain("no test in apps/alpha reads any more");
   });
 
-  test("an input a root module the test imports reads or imports stays declared", () => {
+  test("an input a root module the test imports reads or imports stays declared", async () => {
     const files = {
       "apps/alpha/src/guard.test.ts":
         'import { scopes } from "../../../scripts/scopes.ts";\nexpect(scopes).toBeDefined();\n',
@@ -536,7 +538,7 @@ describe("test input coverage", () => {
       "scripts/scope-files/one.json": "{}\n",
     };
     expect(
-      checkTestInputCoverage(
+      await checkTestInputCoverage(
         createRoot({
           files,
           tasks: {
@@ -554,7 +556,7 @@ describe("test input coverage", () => {
     ).toEqual([]);
     // What the root module imports and reads needs an input like the test's
     // own import.
-    const errors = checkTestInputCoverage(
+    const errors = await checkTestInputCoverage(
       createRoot({
         files,
         tasks: { "@stll/alpha#test": { inputs: ["$TURBO_DEFAULT$"] } },
@@ -568,12 +570,12 @@ describe("test input coverage", () => {
     expect(errors.join("\n")).toContain("(scripts/scope-files)");
   });
 
-  const rootModuleErrors = (
+  const rootModuleErrors = async (
     module: string,
     extra: Record<string, string> = {},
     undeclared: Record<string, string> = {},
   ) =>
-    checkTestInputCoverage(
+    await checkTestInputCoverage(
       createRoot({
         files: {
           "apps/alpha/src/guard.test.ts":
@@ -598,27 +600,29 @@ describe("test input coverage", () => {
       }),
     );
 
-  test("a path a root module only holds as data is no read", () => {
+  test("a path a root module only holds as data is no read", async () => {
     expect(
-      rootModuleErrors(
+      await rootModuleErrors(
         'export const scopes = { files: ["scripts/scope-files/one.json"] };\nexport const config = defineConfig({ overrides: [{ files: ["scripts/scope-files"] }] });\n',
       ),
     ).toEqual([]);
     // A count keeps nothing of the array or the string it is read from.
     expect(
-      rootModuleErrors(
+      await rootModuleErrors(
         'import { load } from "./loader.ts";\nconst files = ["scripts/scope-files/one.json"];\nexport const scopes = load(files.length, "scripts/scope-files/two.json".length);\n',
       ),
     ).toEqual([]);
     // The same path handed to a call is a read the test needs declared.
     expect(
-      rootModuleErrors(
-        'export const scopes = defineConfig("scripts/scope-files/one.json");\n',
+      (
+        await rootModuleErrors(
+          'export const scopes = defineConfig("scripts/scope-files/one.json");\n',
+        )
       ).join("\n"),
     ).toContain("(scripts/scope-files/one.json)");
   });
 
-  test("a path a root module passes to a call of its own stays a read", () => {
+  test("a path a root module passes to a call of its own stays a read", async () => {
     for (const module of [
       'import { load } from "./loader.ts";\nexport const scopes = load("scripts/scope-files/one.json");\n',
       'import { load } from "./loader.ts";\nconst file = "scripts/scope-files/one.json";\nexport const scopes = load(file);\n',
@@ -643,13 +647,13 @@ describe("test input coverage", () => {
       'import { load } from "./loader.ts";\nclass Scopes { static file = "scripts/scope-files/one.json"; }\nexport const scopes = load(Scopes.file);\n',
     ]) {
       // The directory a joined or embedded path starts from is the read.
-      expect(rootModuleErrors(module).join("\n"), module).toMatch(
+      expect((await rootModuleErrors(module)).join("\n"), module).toMatch(
         /reads \S+ \(scripts\/scope-files(?:\/one\.json)?\)/u,
       );
     }
   });
 
-  test("a root module that opens files reads every path it names", () => {
+  test("a root module that opens files reads every path it names", async () => {
     for (const opener of [
       'import { existsSync } from "node:fs";\n',
       'import { execFileSync } from "node:child_process";\n',
@@ -661,20 +665,24 @@ describe("test input coverage", () => {
       'export { readFileSync } from "node:fs";\n',
     ]) {
       expect(
-        rootModuleErrors(
-          `${opener}export const scopes = ["scripts/scope-files/one.json"];\n`,
+        (
+          await rootModuleErrors(
+            `${opener}export const scopes = ["scripts/scope-files/one.json"];\n`,
+          )
         ).join("\n"),
         opener,
       ).toContain("(scripts/scope-files/one.json)");
     }
   });
 
-  test("a path a module that reads files takes from a root module and passes to a call stays a read", () => {
+  test("a path a module that reads files takes from a root module and passes to a call stays a read", async () => {
     const paths =
       'export const FILES = ["scripts/scope-files/one.json"];\nexport const LABELS = ["scripts/scope-files/two.json"];\n';
-    const named = rootModuleErrors(
-      'import { readFileSync } from "node:fs";\nimport { FILES, LABELS } from "./paths.ts";\nexport const scopes = { files: FILES.map((file) => readFileSync(file)), LABELS };\n',
-      { "scripts/paths.ts": paths },
+    const named = (
+      await rootModuleErrors(
+        'import { readFileSync } from "node:fs";\nimport { FILES, LABELS } from "./paths.ts";\nexport const scopes = { files: FILES.map((file) => readFileSync(file)), LABELS };\n',
+        { "scripts/paths.ts": paths },
+      )
     ).join("\n");
     expect(named).toContain("(scripts/scope-files/one.json)");
     // A name the reader only holds as a value stays data.
@@ -682,12 +690,14 @@ describe("test input coverage", () => {
     // A module that cannot open files may still hand the path to a function
     // that does, and a path held in an exported object is passed on with it.
     expect(
-      rootModuleErrors(
-        'import { load } from "./loader.ts";\nimport { CONFIG } from "./paths.ts";\nexport const scopes = load(CONFIG.files[0]);\n',
-        {
-          "scripts/paths.ts":
-            'export const CONFIG = { files: ["scripts/scope-files/one.json"] };\n',
-        },
+      (
+        await rootModuleErrors(
+          'import { load } from "./loader.ts";\nimport { CONFIG } from "./paths.ts";\nexport const scopes = load(CONFIG.files[0]);\n',
+          {
+            "scripts/paths.ts":
+              'export const CONFIG = { files: ["scripts/scope-files/one.json"] };\n',
+          },
+        )
       ).join("\n"),
     ).toContain("(scripts/scope-files/one.json)");
     // A name passed straight to a call, or assigned on into a field, is
@@ -697,23 +707,29 @@ describe("test input coverage", () => {
       'import { load } from "./loader.ts";\nimport { FILES } from "./paths.ts";\nconst config = {};\nconfig.files = FILES;\nexport const scopes = load(config.files);\n',
     ]) {
       expect(
-        rootModuleErrors(reader, { "scripts/paths.ts": paths }).join("\n"),
+        (await rootModuleErrors(reader, { "scripts/paths.ts": paths })).join(
+          "\n",
+        ),
         reader,
       ).toContain("(scripts/scope-files/one.json)");
     }
     // A whole-module import may pass on any value.
     expect(
-      rootModuleErrors(
-        'import { readFileSync } from "node:fs";\nimport * as paths from "./paths.ts";\nexport const scopes = readFileSync(paths.FILES[0]);\n',
-        { "scripts/paths.ts": paths },
+      (
+        await rootModuleErrors(
+          'import { readFileSync } from "node:fs";\nimport * as paths from "./paths.ts";\nexport const scopes = readFileSync(paths.FILES[0]);\n',
+          { "scripts/paths.ts": paths },
+        )
       ).join("\n"),
     ).toContain("(scripts/scope-files/two.json)");
   });
 
-  test("a module a root module loads stays a read", () => {
+  test("a module a root module loads stays a read", async () => {
     expect(
-      rootModuleErrors(
-        'import schema from "./scope-files/schema.sql" with { type: "text" };\nexport const scopes = schema;\n',
+      (
+        await rootModuleErrors(
+          'import schema from "./scope-files/schema.sql" with { type: "text" };\nexport const scopes = schema;\n',
+        )
       ).join("\n"),
     ).toContain("(scripts/scope-files/schema.sql)");
     // An index import by its directory is followed as an import of the
@@ -724,17 +740,17 @@ describe("test input coverage", () => {
       "index.ts": "export const up = 1;\n",
       "scripts/index.ts": "export const here = 1;\nexport const again = 2;\n",
     };
-    expect(rootModuleErrors(directoryImports, indexes)).toEqual([]);
-    const undeclared = rootModuleErrors(directoryImports, {}, indexes).join(
-      "\n",
-    );
+    expect(await rootModuleErrors(directoryImports, indexes)).toEqual([]);
+    const undeclared = (
+      await rootModuleErrors(directoryImports, {}, indexes)
+    ).join("\n");
     expect(undeclared).toContain("(index.ts)");
     expect(undeclared).toContain("(scripts/index.ts)");
     expect(undeclared).not.toContain("(scripts)");
   });
 
-  test("every module that reads a target is named in its diagnostic", () => {
-    const errors = rootModuleErrors(
+  test("every module that reads a target is named in its diagnostic", async () => {
+    const errors = await rootModuleErrors(
       'import { readFileSync } from "node:fs";\nimport { other } from "./other.ts";\nexport const scopes = [other, readFileSync("scripts/scope-files/one.json")];\n',
       {
         "scripts/other.ts":
@@ -750,16 +766,18 @@ describe("test input coverage", () => {
     );
   });
 
-  test("a root module's text operands and bare dots name no directory", () => {
+  test("a root module's text operands and bare dots name no directory", async () => {
     expect(
-      rootModuleErrors(
+      await rootModuleErrors(
         'import { readdirSync } from "node:fs";\nexport const scopes = readdirSync(process.cwd()).filter((name) => !name.startsWith("scripts/scope-files") && name !== "." && name !== "..").join(".");\n',
       ),
     ).toEqual([]);
     // A replacement becomes part of the path the module opens.
     expect(
-      rootModuleErrors(
-        'import { readFileSync } from "node:fs";\nexport const scopes = readFileSync("%s".replace("%s", "scripts/scope-files/one.json"));\n',
+      (
+        await rootModuleErrors(
+          'import { readFileSync } from "node:fs";\nexport const scopes = readFileSync("%s".replace("%s", "scripts/scope-files/one.json"));\n',
+        )
       ).join("\n"),
     ).toContain("(scripts/scope-files/one.json)");
     // The path module's join builds a path, under any name it is bound to.
@@ -771,7 +789,7 @@ describe("test input coverage", () => {
       'import { readdirSync } from "node:fs";\nimport paths = require("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
       'import { readdirSync } from "node:fs";\nconst paths = await import("node:path");\nexport const scopes = readdirSync(paths.join(process.cwd(), "scripts/scope-files"));\n',
     ]) {
-      expect(rootModuleErrors(module).join("\n"), module).toContain(
+      expect((await rootModuleErrors(module)).join("\n"), module).toContain(
         "(scripts/scope-files)",
       );
     }

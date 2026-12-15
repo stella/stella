@@ -633,6 +633,13 @@
       "stoppedWorking": "Vaše připojení ke službě <name>{server}</name> přestalo fungovat.",
       "waitingApproval": "Vaše připojení ke službě <name>{server}</name> čeká na schválení."
     },
+    "memoryAttribution": {
+      "forget": "Zapomenout",
+      "referenced": "Použito",
+      "title": "Paměť použitá v této odpovědi",
+      "trigger": "Paměť ({count})",
+      "unavailable": "Tato paměť již není dostupná."
+    },
     "mention": {
       "category": {
         "entities": "V tomto spisu",
