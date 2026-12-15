@@ -3,8 +3,12 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 import { panic } from "better-result";
 import { readFileSync } from "node:fs";
-import ts from "typescript6";
 
+import {
+  type Node,
+  parseSource,
+  staticPropertyName,
+} from "../packages/scripts/src/syntax-tree.ts";
 import {
   filenameForContext,
   getPropertyName,
@@ -25,47 +29,77 @@ const FENCES = new Set([
 ]);
 const EVIDENCE_GROUP = "citationTextEvidenceColumns";
 
+type SyntaxNode = Node;
+
+const unchain = (node: SyntaxNode): SyntaxNode =>
+  node.type === "ChainExpression" ? node.expression : node;
+/** A call's arguments; `import()` reads as a call of its source and options. */
+const callArguments = (node: SyntaxNode): SyntaxNode[] | undefined => {
+  if (node.type === "CallExpression") {
+    return node.arguments;
+  }
+  if (node.type === "ImportExpression") {
+    return node.options === null ? [node.source] : [node.source, node.options];
+  }
+  return undefined;
+};
+/** An explicitly named `name: value` entry of an object literal. */
+const namedEntry = (property: SyntaxNode) => {
+  if (
+    property.type !== "Property" ||
+    property.kind !== "init" ||
+    property.method ||
+    property.shorthand ||
+    property.computed
+  ) {
+    return undefined;
+  }
+  const name = staticPropertyName(property);
+  return name === undefined ? undefined : { name, value: property.value };
+};
+
 /** Read schema declarations without initializing the schema's runtime dependencies. */
 export const citationEvidenceFieldsFrom = (contents: string) => {
-  const source = ts.createSourceFile(
-    "case-law.ts",
-    contents,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
-  const declarations = source.statements.flatMap((statement) =>
-    ts.isVariableStatement(statement)
-      ? [...statement.declarationList.declarations]
-      : [],
-  );
+  const source = parseSource("case-law.ts", contents).program;
+  const declarations = source.body.flatMap((statement) => {
+    const declaration =
+      statement.type === "ExportNamedDeclaration"
+        ? statement.declaration
+        : statement;
+    return declaration?.type === "VariableDeclaration"
+      ? declaration.declarations
+      : [];
+  });
   const group = declarations.find(
     (declaration) =>
-      ts.isIdentifier(declaration.name) &&
-      declaration.name.text === EVIDENCE_GROUP,
-  )?.initializer;
+      declaration.id.type === "Identifier" &&
+      declaration.id.name === EVIDENCE_GROUP,
+  )?.init;
   const table = declarations.find(
     (declaration) =>
-      ts.isIdentifier(declaration.name) &&
-      declaration.name.text === "caseLawCitations",
-  )?.initializer;
-  if (group === undefined || !ts.isObjectLiteralExpression(group)) {
+      declaration.id.type === "Identifier" &&
+      declaration.id.name === "caseLawCitations",
+  )?.init;
+  if (
+    group === undefined ||
+    group === null ||
+    group.type !== "ObjectExpression"
+  ) {
     return panic(
       "citationTextEvidenceColumns must declare the citation evidence columns",
     );
   }
   const columns =
-    table !== undefined && ts.isCallExpression(table)
-      ? table.arguments.at(1)
-      : undefined;
+    table === undefined || table === null
+      ? undefined
+      : callArguments(unchain(table))?.at(1);
   if (
-    columns === undefined ||
-    !ts.isObjectLiteralExpression(columns) ||
+    columns?.type !== "ObjectExpression" ||
     !columns.properties.some(
       (property) =>
-        ts.isSpreadAssignment(property) &&
-        ts.isIdentifier(property.expression) &&
-        property.expression.text === EVIDENCE_GROUP,
+        property.type === "SpreadElement" &&
+        property.argument.type === "Identifier" &&
+        property.argument.name === EVIDENCE_GROUP,
     )
   ) {
     return panic(
@@ -75,45 +109,40 @@ export const citationEvidenceFieldsFrom = (contents: string) => {
   const drizzle = new Set<string>();
   const sql = new Set<string>();
   for (const property of group.properties) {
-    if (
-      !ts.isPropertyAssignment(property) ||
-      !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name))
-    ) {
+    const entry = namedEntry(property);
+    if (entry === undefined) {
       return panic(
         "Citation evidence columns must have explicit property names",
       );
     }
-    let builder = property.initializer;
-    while (
-      ts.isCallExpression(builder) &&
-      ts.isPropertyAccessExpression(builder.expression) &&
-      ts.isCallExpression(builder.expression.expression)
+    let builder = unchain(entry.value);
+    for (
+      let callee =
+        builder.type === "CallExpression" ? builder.callee : undefined;
+      callee?.type === "MemberExpression" &&
+      !callee.computed &&
+      callArguments(unchain(callee.object)) !== undefined;
+      callee = builder.type === "CallExpression" ? builder.callee : undefined
     ) {
-      builder = builder.expression.expression;
+      builder = unchain(callee.object);
     }
-    const columnName = ts.isCallExpression(builder)
-      ? builder.arguments.at(0)
-      : undefined;
-    if (
-      columnName === undefined ||
-      !ts.isStringLiteral(columnName) ||
-      !/^[a-z_][a-z0-9_]*$/u.test(columnName.text)
-    ) {
+    const columnName = callArguments(builder)?.at(0);
+    const sqlName =
+      columnName?.type === "Literal" ? columnName.value : undefined;
+    if (typeof sqlName !== "string" || !/^[a-z_][a-z0-9_]*$/u.test(sqlName)) {
       return panic("Citation evidence columns must declare explicit SQL names");
     }
-    drizzle.add(property.name.text);
-    sql.add(columnName.text);
+    drizzle.add(entry.name);
+    sql.add(sqlName);
   }
   if (drizzle.size === 0) {
     return panic("Citation evidence columns cannot be empty");
   }
   if (
-    columns.properties.some(
-      (property) =>
-        ts.isPropertyAssignment(property) &&
-        (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
-        drizzle.has(property.name.text),
-    )
+    columns.properties.some((property) => {
+      const entry = namedEntry(property);
+      return entry !== undefined && drizzle.has(entry.name);
+    })
   ) {
     return panic(
       "Citation evidence columns cannot be overridden outside their schema group",
