@@ -124,7 +124,10 @@ import { toPlainTextMetadataObject } from "@stll/case-law-ingestion-core/plain-t
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { readPublisherHold } from "@stll/case-law-ingestion-core/publisher-page";
 import { sourceRawPartPresence } from "@stll/case-law-ingestion-core/source-raw-envelope";
-import type { ParseEcjDecisionInput } from "@stll/case-law-parsers/eu-ecj";
+import type {
+  KeywordJoiningDecision,
+  ParseEcjDecisionInput,
+} from "@stll/case-law-parsers/eu-ecj";
 import {
   ecjConverterVersion,
   ecjDocumentHtml,
@@ -1303,6 +1306,10 @@ type ParsedManifestation = {
   keywords: string[];
   /** Whether the keyword chain was kept whole at a spaced hyphen-like character. */
   keywordChainKeptWhole: boolean;
+  /** What the suspended-compound rule decided, where it had to decide. */
+  keywordJoiningDecision: KeywordJoiningDecision | null;
+  /** Whether flattened no-break spaces would have lost the chain's separators. */
+  keywordSpacingNeedsVerbatim: boolean;
 };
 
 /**
@@ -1338,8 +1345,11 @@ const ecjSections = (blocks: readonly Block[]): DecisionSection[] => {
 const parseManifestation = (
   input: ParseEcjDecisionInput,
 ): ParsedManifestation => {
+  // Read from the parse where there is one, so a reparse loads the document once.
+  let parsedSpacing: boolean | undefined;
   try {
     const parsed = parseEcjDecisionHtml(input);
+    parsedSpacing = parsed.keywordSpacingNeedsVerbatim;
     // A parse that lost source text is worse than no parse: the reader
     // renders the AST, so the missing paragraphs would be invisible.
     // Fall through to the stripped-text fallback, which keeps
@@ -1377,6 +1387,8 @@ const parseManifestation = (
         fulltext: parsed.fulltext,
         keywords: parsed.keywords,
         keywordChainKeptWhole: parsed.keywordChainKeptWhole,
+        keywordJoiningDecision: parsed.keywordJoiningDecision,
+        keywordSpacingNeedsVerbatim: parsed.keywordSpacingNeedsVerbatim,
       };
     }
   } catch (error) {
@@ -1388,6 +1400,9 @@ const parseManifestation = (
       handlerErrorContext("adapters.parseManifestation"),
     );
   }
+
+  const keywordSpacingNeedsVerbatim =
+    parsedSpacing ?? ecjKeywordSpacingNeedsVerbatim(input.html);
 
   // Bounded to the decision, as a parse would have been: a page that
   // carries the decision also carries its own navigation and footer,
@@ -1423,6 +1438,8 @@ const parseManifestation = (
       fulltext: undefined,
       keywords: [],
       keywordChainKeptWhole: false,
+      keywordJoiningDecision: null,
+      keywordSpacingNeedsVerbatim,
     };
   }
 
@@ -1433,6 +1450,8 @@ const parseManifestation = (
     fulltext: text.length > MIN_DOCUMENT_LENGTH ? text : undefined,
     keywords: [],
     keywordChainKeptWhole: false,
+    keywordJoiningDecision: null,
+    keywordSpacingNeedsVerbatim,
   };
 };
 
@@ -1494,13 +1513,14 @@ const buildPendingVariant = async ({
       variants: bindings,
     });
     if (partRead.pending !== undefined) {
-      return decision;
+      // Kept with its part pending: the main text is accepted all the same.
+      return countKeywordChain(decision);
     }
     if (decision === undefined) {
       continue;
     }
     if (decision.plainTextOutcome.type === "accepted") {
-      return countKeptWholeChain(decision);
+      return countKeywordChain(decision);
     }
     lastFailure = decision;
   }
@@ -2001,43 +2021,70 @@ const formexObservationDetail = (parts: SourceRawParts) => {
   return OBSERVATION_DETAIL.COMPLETE;
 };
 
+type DecidedKeywordChain = {
+  celex: string;
+  language: string;
+  /** Kept whole at a spaced hyphen-like character. */
+  keptWhole: boolean;
+  /** What the suspended-compound rule decided, where it had to. */
+  joining: KeywordJoiningDecision | null;
+};
+
 /**
- * Built decisions whose keyword chain was kept whole at a spaced hyphen-like
- * character that may be a separator or part of a keyword, so the chain can be
- * read by hand. A build is not yet a kept document: a manifestation can be
- * passed over for the next one, and a refresh can be refused on identity.
- * The count is taken where a decision leaves this adapter accepted.
+ * Built decisions whose keyword chain was read on a judgement call: kept
+ * whole at a spaced hyphen-like character that may be a separator or part of
+ * a keyword, or decided by the suspended-compound rule at a joining word. A
+ * build is not yet a kept document: a manifestation can be passed over for
+ * the next one, and a refresh can be refused on identity. The count is taken
+ * where a decision leaves this adapter accepted.
  */
-const keptWholeChains = new WeakMap<
+const decidedKeywordChains = new WeakMap<
   IngestionResult,
-  { celex: string; language: string }
+  DecidedKeywordChain
 >();
 
-/** Count a kept-whole keyword chain once, for an accepted decision. */
-const countKeptWholeChain = <T extends IngestionResult | undefined>(
+/**
+ * Bare payloads whose flattened no-break spaces lost the keyword chain's
+ * separators, as the parse found them; the stored reparse refuses those.
+ */
+const lostKeywordSpacing = new WeakSet<IngestionResult>();
+
+/** Count a decided keyword chain once, for an accepted decision. */
+const countKeywordChain = <T extends IngestionResult | undefined>(
   decision: T,
 ): T => {
   const chain =
-    decision === undefined ? undefined : keptWholeChains.get(decision);
+    decision === undefined ? undefined : decidedKeywordChains.get(decision);
   if (
-    decision !== undefined &&
-    chain !== undefined &&
-    decision.plainTextOutcome.type === "accepted"
+    decision === undefined ||
+    chain === undefined ||
+    decision.plainTextOutcome.type !== "accepted"
   ) {
-    keptWholeChains.delete(decision);
+    return decision;
+  }
+  decidedKeywordChains.delete(decision);
+  const { celex, language, keptWhole, joining } = chain;
+  const fields = { adapterKey: ADAPTER_KEYS.EU_ECJ, celex, language };
+  if (keptWhole) {
     getIngestionDiagnosticsSink().warn(
       "case_law.ingestion.keyword_chain_kept_whole",
-      { adapterKey: ADAPTER_KEYS.EU_ECJ, ...chain },
+      fields,
+    );
+  }
+  if (joining !== null) {
+    getIngestionDiagnosticsSink().warn(
+      "case_law.ingestion.keyword_chain_joining_word",
+      { ...fields, decided: joining },
     );
   }
   return decision;
 };
 
-const countKeptWholeReparse = <T extends StoredRawReparseOutcome>(
+const countKeywordChainReparse = <T extends StoredRawReparseOutcome>(
   outcome: T,
 ): T => {
   if (outcome.type === "parsed") {
-    countKeptWholeChain(outcome.result);
+    countKeywordChain(outcome.result);
   }
   return outcome;
 };
@@ -2139,18 +2186,25 @@ const ecjDecisionFromParts = ({
     ...(bibliography === undefined ? [] : bibliography.caseNumber),
     ...(facts === undefined ? [] : facts.caseIdentifier),
   ]);
-  const { documentAst, sections, fulltext, keywords, keywordChainKeptWhole } =
-    parseManifestation({
-      caseNumber,
-      ecli,
-      court: statedCourt,
-      decisionDate,
-      decisionType,
-      sourceUrl,
-      language,
-      celex,
-      html,
-    });
+  const {
+    documentAst,
+    sections,
+    fulltext,
+    keywords,
+    keywordChainKeptWhole,
+    keywordJoiningDecision,
+    keywordSpacingNeedsVerbatim,
+  } = parseManifestation({
+    caseNumber,
+    ecli,
+    court: statedCourt,
+    decisionDate,
+    decisionType,
+    sourceUrl,
+    language,
+    celex,
+    html,
+  });
 
   if (!fulltext) {
     return undefined;
@@ -2263,8 +2317,16 @@ const ecjDecisionFromParts = ({
     EU_ECJ_METADATA_URL_SCHEMA,
   );
   const built = attachPendingEcjPartOutcome(decision, parts);
-  if (keywordChainKeptWhole) {
-    keptWholeChains.set(built, { celex, language });
+  if (keywordChainKeptWhole || keywordJoiningDecision !== null) {
+    decidedKeywordChains.set(built, {
+      celex,
+      language,
+      keptWhole: keywordChainKeptWhole,
+      joining: keywordJoiningDecision,
+    });
+  }
+  if (keywordSpacingNeedsVerbatim) {
+    lostKeywordSpacing.add(built);
   }
   return built;
 };
@@ -2375,22 +2437,6 @@ const reparseStoredRaw = (
       detail: `no manifestation in the stored payload for ${celex}`,
     };
   }
-  // Any bare payload but the verbatim one can have lost it, the untyped early
-  // rows included. An envelope carries the manifestation as a JSON string,
-  // which preserves the non-breaking spaces that separate one keyword from the
-  // next, and the verbatim type says the bytes never passed through a string.
-  if (
-    stored.contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE &&
-    stored.contentType !== ECJ_VERBATIM_RAW_CONTENT_TYPE &&
-    ecjKeywordSpacingNeedsVerbatim(html)
-  ) {
-    return {
-      type: "rejected",
-      rejection: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
-      detail:
-        "historical source normalization made ECJ keyword spacing ambiguous",
-    };
-  }
   const { metadata, textFields } = splitStoredDecisionTextMetadata(
     stored.metadata,
   );
@@ -2416,13 +2462,31 @@ const reparseStoredRaw = (
     textFields,
   });
 
-  return result === undefined
-    ? {
-        type: "rejected",
-        rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
-        detail: `no fulltext parsed from the stored payload for ${celex}`,
-      }
-    : { type: "parsed", result };
+  if (result === undefined) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.NO_DOCUMENT,
+      detail: `no fulltext parsed from the stored payload for ${celex}`,
+    };
+  }
+  // Any bare payload but the verbatim one can have lost it, the untyped early
+  // rows included. An envelope carries the manifestation as a JSON string,
+  // which preserves the non-breaking spaces that separate one keyword from the
+  // next, and the verbatim type says the bytes never passed through a string.
+  // The parse found it in the document it loaded, so the check costs no load.
+  if (
+    stored.contentType !== SOURCE_RAW_ENVELOPE_CONTENT_TYPE &&
+    stored.contentType !== ECJ_VERBATIM_RAW_CONTENT_TYPE &&
+    lostKeywordSpacing.has(result)
+  ) {
+    return {
+      type: "rejected",
+      rejection: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
+      detail:
+        "historical source normalization made ECJ keyword spacing ambiguous",
+    };
+  }
+  return { type: "parsed", result };
 };
 
 /** Rebuild a quarantined variant from the binding retained with its document. */
@@ -2470,7 +2534,7 @@ export const reparseEcjQuarantine = (
     };
   }
   const decisionType = ecjDecisionType(binding);
-  return countKeptWholeReparse(
+  return countKeywordChainReparse(
     reparseStoredRaw(
       {
         ...stored,
@@ -2621,7 +2685,7 @@ export const refreshEcjStoredFormex = async ({
   }
   return {
     type: "refreshed",
-    decision: countKeptWholeChain(reparsed.result),
+    decision: countKeywordChain(reparsed.result),
     formexShape: fetched.formex.startsWith(FORMEX_ARCHIVE_PREFIX)
       ? "archive"
       : "xml",
@@ -3833,7 +3897,7 @@ export const buildDecision = async (
   binding: SparqlResult,
   signal: AbortSignal,
 ): Promise<IngestionResult | undefined> =>
-  countKeptWholeChain(await buildLiveDecision({ binding, signal }));
+  countKeywordChain(await buildLiveDecision({ binding, signal }));
 
 // -- Date helpers --
 
@@ -5492,7 +5556,8 @@ export const euEcjAdapter = defineSourceAdapter({
   pageTimeoutMs: ECJ_PAGE_TIMEOUT,
   // One stored payload is one language variant of one decision, so a stored
   // manifestation maps back to exactly the row it was stored for.
-  reparseStoredRaw: (stored) => countKeptWholeReparse(reparseStoredRaw(stored)),
+  reparseStoredRaw: (stored) =>
+    countKeywordChainReparse(reparseStoredRaw(stored)),
 
   /**
    * The publisher lists a date range independently of the crawl cursor, so

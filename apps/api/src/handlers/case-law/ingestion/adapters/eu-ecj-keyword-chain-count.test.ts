@@ -9,10 +9,17 @@ import {
 import {
   ecjRawParts,
   euEcjAdapter,
+  readDecisionsByCelex,
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import { logger } from "@/api/lib/observability/logger";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+
+import { resetPublisherGateFixtures } from "./publisher-request-gate";
+
+const testFetchState = createTestFetch();
 
 afterEach(() => {
   mock.restore();
@@ -20,15 +27,30 @@ afterEach(() => {
 
 const KEPT_WHOLE = "case_law.ingestion.keyword_chain_kept_whole";
 
-const reparseChain = async (chain: string) => {
+const JOINING_WORD = "case_law.ingestion.keyword_chain_joining_word";
+
+/** The historical bare type, whose no-break spaces may have been flattened. */
+const BARE_CONTENT_TYPE = "application/xhtml+xml";
+
+const reparseChain = async (
+  chain: string,
+  storage: "envelope" | "bare" = "envelope",
+) => {
   const html = `<body><p class="C71Indicateur">${chain}</p><p class="C01PointnumeroteAltN"><a name="point1">1</a> The application is dismissed.</p></body>`;
   const reparse = euEcjAdapter.reparseStoredRaw;
   if (reparse === undefined) {
     expect.unreachable("The EU Court source must support stored replay");
   }
   return await reparse({
-    raw: new TextEncoder().encode(encodeSourceRawEnvelope({ document: html })),
-    contentType: SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+    raw: new TextEncoder().encode(
+      storage === "envelope"
+        ? encodeSourceRawEnvelope({ document: html })
+        : html,
+    ),
+    contentType:
+      storage === "envelope"
+        ? SOURCE_RAW_ENVELOPE_CONTENT_TYPE
+        : BARE_CONTENT_TYPE,
     caseNumber: "C-311/18",
     sourceDocumentId: "62018CJ0311",
     language: "fi",
@@ -62,6 +84,54 @@ test("a keyword chain kept whole around a spaced hyphen is counted, a split one 
   expect(
     warn.mock.calls.filter(([message]) => message === KEPT_WHOLE),
   ).toHaveLength(0);
+});
+
+test("every chain the joining word decided is counted once with what was decided and the language", async () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  const NBSP = String.fromCodePoint(0xa0);
+  const decided = () =>
+    warn.mock.calls
+      .filter(([message]) => message === JOINING_WORD)
+      .map(([, fields]) => fields);
+
+  const kept = await reparseChain(
+    `(Privacy Shield${NBSP}‑ ja Safe Harbour${NBSP}‑järjestely)`,
+  );
+  expect(kept.type).toBe("parsed");
+  expect(decided()).toEqual([
+    expect.objectContaining({
+      celex: "62018CJ0311",
+      language: "fi",
+      decided: "kept-whole",
+    }),
+  ]);
+
+  warn.mockClear();
+  const split = await reparseChain(
+    `(Tietosuoja${NBSP}‑ in dubio pro reo${NBSP}‑ Oikeussuoja)`,
+  );
+  expect(split.type).toBe("parsed");
+  expect(decided()).toEqual([
+    expect.objectContaining({ language: "fi", decided: "split" }),
+  ]);
+  expect(
+    warn.mock.calls.filter(([message]) => message === KEPT_WHOLE),
+  ).toHaveLength(0);
+
+  warn.mockClear();
+  await reparseChain(`(Tietosuoja${NBSP}‑ Oikeussuoja)`);
+  expect(decided()).toEqual([]);
+});
+
+test("a bare stored copy whose chain lost its no-break spaces is refused, an envelope of the same chain is not", async () => {
+  const flattened = "(Henkilötietojen suoja — Tietosuojan taso)";
+  expect(await reparseChain(flattened, "bare")).toMatchObject({
+    type: "rejected",
+    rejection: STORED_RAW_REPARSE_REJECTION.RAW_FIDELITY_LOST,
+  });
+  expect((await reparseChain(flattened, "envelope")).type).toBe("parsed");
+  const kept = `(Henkilötietojen suoja${String.fromCodePoint(0xa0)}— Tietosuojan taso)`;
+  expect((await reparseChain(kept, "bare")).type).toBe("parsed");
 });
 
 const CELEX = "62022CJ0128";
@@ -130,6 +200,50 @@ const refresh = async (sourceDocumentId: string) =>
         }),
       ),
   });
+
+test("an accepted decision read with its Formex pending counts its kept-whole chain once", async () => {
+  resetPublisherGateFixtures();
+  testFetchState.set(
+    asFetchMock(async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("sparql")) {
+        return await Promise.resolve(
+          Response.json({ results: { bindings: [binding] } }),
+        );
+      }
+      if (url.includes("/resource/celex/")) {
+        return new Response(notice, {
+          headers: { "Content-Type": "application/xml" },
+        });
+      }
+      if (url.endsWith("/DOC_1")) {
+        return new Response(null, { status: 403 });
+      }
+      return new Response(keptWholeDocument, {
+        headers: { "Content-Type": "application/xhtml+xml" },
+      });
+    }),
+  );
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  try {
+    const decisions = await readDecisionsByCelex({
+      celexNumbers: [CELEX],
+      signal: new AbortController().signal,
+    });
+    expect(
+      decisions.map(({ plainTextOutcome, observationDetail }) => [
+        plainTextOutcome.type,
+        observationDetail,
+      ]),
+    ).toEqual([["accepted", "secondary-pending"]]);
+    expect(
+      warn.mock.calls.filter(([message]) => message === KEPT_WHOLE),
+    ).toHaveLength(1);
+  } finally {
+    testFetchState.restore();
+    resetPublisherGateFixtures();
+  }
+});
 
 test("a Formex refresh counts a kept-whole chain once when it is taken, never when it is refused on identity", async () => {
   const warn = spyOn(logger, "warn").mockImplementation(() => undefined);

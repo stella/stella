@@ -26,12 +26,19 @@ const parse = (html: string) =>
     html,
   });
 
+const chainDocument = (chain: string, keywordClass = "coj-index") =>
+  `<body><p class='coj-sum-title-1'>HOTĂRÂRE</p><p class='${keywordClass}'>${chain}</p><p class='coj-normal'>Body.</p></body>`;
+
 const chainOf = (chain: string, keywordClass = "coj-index") => {
   const { keywords, keywordChainKeptWhole } = parse(
-    `<body><p class='coj-sum-title-1'>HOTĂRÂRE</p><p class='${keywordClass}'>${chain}</p><p class='coj-normal'>Body.</p></body>`,
+    chainDocument(chain, keywordClass),
   );
   return { keywords, keptWhole: keywordChainKeptWhole };
 };
+
+/** What the suspended-compound rule decided for a chain, null where it had nothing to decide. */
+const joiningDecisionOf = (chain: string) =>
+  parse(chainDocument(chain)).keywordJoiningDecision;
 
 const NBSP = String.fromCodePoint(0xa0);
 
@@ -75,7 +82,12 @@ test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", ()
       path.join(import.meta.dir, "__fixtures__/eu-ecj/62014TJ0691.ro.html.gz"),
     ),
   ).toString("utf-8");
-  const { keywords, keywordChainKeptWhole } = parse(html);
+  const {
+    keywords,
+    keywordChainKeptWhole,
+    keywordJoiningDecision,
+    keywordSpacingNeedsVerbatim,
+  } = parse(html);
   expect(keywords).toHaveLength(24);
   expect(keywords.slice(0, 3)).toEqual([
     "Concurență",
@@ -83,10 +95,26 @@ test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", ()
     "Abuz de poziție dominantă",
   ]);
   expect(keywordChainKeptWhole).toBe(false);
+  expect(keywordJoiningDecision).toBeNull();
   // Its spacing survived, so a stored copy needs no verbatim bytes; the same
-  // page with its no-break spaces flattened has lost what separates them.
-  expect(ecjKeywordSpacingNeedsVerbatim(html)).toBe(false);
-  expect(ecjKeywordSpacingNeedsVerbatim(html.replaceAll(NBSP, " "))).toBe(true);
+  // chain with its no-break spaces flattened has lost what separates them.
+  // The verdict reads the chain alone, so the flattened check is given only
+  // that line rather than the whole page loaded again.
+  expect(keywordSpacingNeedsVerbatim).toBe(false);
+  const chainLine = /<p class="C71Indicateur"[^>]*>[\s\S]*?<\/p>/u.exec(
+    html,
+  )?.[0];
+  if (chainLine === undefined) {
+    expect.unreachable("The captured page states its keyword line");
+  }
+  expect(ecjKeywordSpacingNeedsVerbatim(`<body>${chainLine}</body>`)).toBe(
+    false,
+  );
+  expect(
+    ecjKeywordSpacingNeedsVerbatim(
+      `<body>${chainLine.replaceAll(NBSP, " ")}</body>`,
+    ),
+  ).toBe(true);
 });
 
 test("a Finnish suspended hyphen between spaces stays inside its keyword and is counted", () => {
@@ -121,6 +149,12 @@ test("a Finnish suspended hyphen between spaces stays inside its keyword and is 
     keywords: [`Henkilötietojen suoja ‑ ${nbspCompound.replaceAll(NBSP, " ")}`],
     keptWhole: true,
   });
+  // Every chain the joining word decided says so, with what was decided.
+  expect(joiningDecisionOf(`(${nbspCompound})`)).toBe("kept-whole");
+  expect(joiningDecisionOf(`(${compound})`)).toBe("kept-whole");
+  expect(
+    joiningDecisionOf(`(Henkilötietojen suoja${NBSP}‑ Riittävä taso)`),
+  ).toBeNull();
 });
 
 test("a lower-case Latin term after the separator is a keyword, also where its first word means 'and' elsewhere", () => {
@@ -134,12 +168,15 @@ test("a lower-case Latin term after the separator is a keyword, also where its f
     "in dubio pro reo",
     "et al.",
   ]) {
-    expect(
-      chainOf(`(Cooperare judiciară${NBSP}‑ ${term}${NBSP}‑ Competență)`),
-    ).toEqual({
+    const chain = `(Cooperare judiciară${NBSP}‑ ${term}${NBSP}‑ Competență)`;
+    expect(chainOf(chain)).toEqual({
       keywords: ["Cooperare judiciară", term, "Competență"],
       keptWhole: false,
     });
+    // A term opening with a listed word was a decision, and is counted as split.
+    expect(joiningDecisionOf(chain)).toBe(
+      JOINING_WORDS.has(term.split(" ")[0] ?? "") ? "split" : null,
+    );
   }
 });
 

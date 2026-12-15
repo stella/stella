@@ -115,6 +115,15 @@ export type ParseEcjDecisionOutput = {
    */
   keywordChainKeptWhole: boolean;
   /**
+   * What the suspended-compound rule decided, where a segment after a spaced
+   * hyphen-like character opens with a listed joining word; null where none
+   * does. The rule reads a typographic ambiguity, so every case it decides is
+   * counted by the adapter.
+   */
+  keywordJoiningDecision: KeywordJoiningDecision | null;
+  /** Whether a copy whose no-break spaces were flattened lost the chain's separators. */
+  keywordSpacingNeedsVerbatim: boolean;
+  /**
    * What bounded the parse. A caller storing the result needs it:
    * `document` says the response carried none of the converter's
    * vocabulary, so whatever the walk emitted came from a page rather
@@ -151,8 +160,15 @@ export const parseEcjDecisionHtml = (
   const { boundary, root: $document } = ecjDocumentRoot($);
   const blocks = buildBlocks($, $document);
   resolveNoteCallLinks(blocks);
-  const { keywords, keptWhole: keywordChainKeptWhole } =
-    extractKeywords($document);
+  const {
+    keywords,
+    keptWhole: keywordChainKeptWhole,
+    joining: keywordJoiningDecision,
+  } = extractKeywords($document);
+  // From the document already loaded, so a reparse loads it once.
+  const keywordSpacingNeedsVerbatim = keywordSpacingLost(
+    visibleHtmlText($(KEYWORD_CHAIN_SELECTOR).first()).trim(),
+  );
 
   const validationHtml = documentSource($, $document, html);
   // Measured, not logged: the adapter uses the verdict to fall back to the
@@ -186,6 +202,8 @@ export const parseEcjDecisionHtml = (
     fulltext: toFulltext(blocks),
     keywords,
     keywordChainKeptWhole,
+    keywordJoiningDecision,
+    keywordSpacingNeedsVerbatim,
     boundary,
     validationIssues: validation.issues.map((issue) => issue.code),
   };
@@ -803,29 +821,40 @@ const LOOSE_KEYWORD_SEPARATOR = new RegExp(`\\s${KEYWORD_DASH}\\s`, "u");
  */
 const keywordSeparatorOf = (
   inner: string,
-): { separator: RegExp | null; keptWhole: boolean } => {
+): { separator: RegExp | null; keptWhole: boolean; joinsAtWord: boolean } => {
   const matches = Array.from(inner.matchAll(SPACED_AMBIGUOUS_DASH));
   const spaced = matches.map(([dash]) => dash);
   // A suspended compound reads `Privacy Shield ‑ ja Safe Harbour ‑järjestely`
   // with the same spacing as a separator. The segment after such a hyphen,
   // up to the next one, is a compound's second half when it opens with a
   // joining word and leaves a half open, and the start of a keyword otherwise.
-  const joinsCompound = matches.some(({ 0: dash, index }, position) => {
-    const segment = inner.slice(
+  const segments = matches.map(({ 0: dash, index }, position) =>
+    inner.slice(
       index + dash.length,
       matches.at(position + 1)?.index ?? inner.length,
-    );
-    return JOINING_WORD.test(segment) && SUSPENDED_HALF.test(segment);
-  });
+    ),
+  );
+  const joinsAtWord = segments.some((segment) => JOINING_WORD.test(segment));
+  const joinsCompound = segments.some(
+    (segment) => JOINING_WORD.test(segment) && SUSPENDED_HALF.test(segment),
+  );
   if (KEYWORD_SEPARATOR.test(inner)) {
-    return { separator: KEYWORD_SEPARATOR, keptWhole: spaced.length > 0 };
+    return {
+      separator: KEYWORD_SEPARATOR,
+      keptWhole: spaced.length > 0,
+      joinsAtWord,
+    };
   }
   if (LOOSE_KEYWORD_SEPARATOR.test(inner)) {
-    return { separator: LOOSE_KEYWORD_SEPARATOR, keptWhole: spaced.length > 0 };
+    return {
+      separator: LOOSE_KEYWORD_SEPARATOR,
+      keptWhole: spaced.length > 0,
+      joinsAtWord,
+    };
   }
   const [first] = spaced;
   if (first === undefined) {
-    return { separator: null, keptWhole: false };
+    return { separator: null, keptWhole: false, joinsAtWord };
   }
   const courtSpacing =
     first.startsWith(NO_BREAK_SPACE) &&
@@ -833,8 +862,24 @@ const keywordSeparatorOf = (
     spaced.every((dash) => dash === first) &&
     !joinsCompound;
   return courtSpacing
-    ? { separator: new RegExp(first, "u"), keptWhole: false }
-    : { separator: null, keptWhole: true };
+    ? { separator: new RegExp(first, "u"), keptWhole: false, joinsAtWord }
+    : { separator: null, keptWhole: true, joinsAtWord };
+};
+
+/** What the suspended-compound rule did with a chain it had to decide. */
+export type KeywordJoiningDecision = "kept-whole" | "split";
+
+const joiningDecisionOf = ({
+  keptWhole,
+  joinsAtWord,
+}: {
+  keptWhole: boolean;
+  joinsAtWord: boolean;
+}): KeywordJoiningDecision | null => {
+  if (!joinsAtWord) {
+    return null;
+  }
+  return keptWhole ? "kept-whole" : "split";
 };
 
 /** The keyword line in either markup: `coj-index`, or the Court's `C71Indicateur`. */
@@ -846,20 +891,26 @@ const KEYWORD_CHAIN_SELECTOR = `${sel(CLASS.index)}, .${COURT_KEYWORD_CLASS}`;
  */
 const extractKeywords = (
   $document: cheerio.Cheerio<AnyNode>,
-): { keywords: string[]; keptWhole: boolean } => {
+): {
+  keywords: string[];
+  keptWhole: boolean;
+  joining: KeywordJoiningDecision | null;
+} => {
   // Read the raw text rather than `textOf`: the separator is defined by
   // its exact spacing, which whitespace collapsing would destroy.
   const raw = visibleHtmlText(
     $document.find(KEYWORD_CHAIN_SELECTOR).first(),
   ).trim();
   if (!raw) {
-    return { keywords: [], keptWhole: false };
+    return { keywords: [], keptWhole: false, joining: null };
   }
   const inner = raw.replace(CHAIN_DELIMITERS, "");
-  const { separator, keptWhole } = keywordSeparatorOf(inner);
+  const chain = keywordSeparatorOf(inner);
+  const { separator, keptWhole } = chain;
+  const joining = joiningDecisionOf(chain);
   if (separator === null) {
     const whole = inner.replace(/\s+/gu, " ").trim();
-    return { keywords: whole.length > 0 ? [whole] : [], keptWhole };
+    return { keywords: whole.length > 0 ? [whole] : [], keptWhole, joining };
   }
 
   const keywords: string[] = [];
@@ -887,6 +938,7 @@ const extractKeywords = (
       .map((part) => part.replace(/\s+/gu, " ").trim())
       .filter((part) => part.length > 0),
     keptWhole,
+    joining,
   };
 };
 
@@ -912,18 +964,22 @@ export const ecjStatesKeywordChain = (html: string): boolean =>
     "u",
   ).test(html);
 
-export const ecjKeywordSpacingNeedsVerbatim = (html: string): boolean => {
-  const $ = load(html);
-  const raw = visibleHtmlText($(KEYWORD_CHAIN_SELECTOR).first()).trim();
+const keywordSpacingLost = (raw: string): boolean =>
   // A hyphen-like separator after a no-break space kept its spacing; one
   // after an ordinary space may have lost it.
-  return (
-    raw.length > 0 &&
-    !KEYWORD_SEPARATOR.test(raw) &&
-    (LOOSE_KEYWORD_SEPARATOR.test(raw) ||
-      SPACED_AMBIGUOUS_DASH_AFTER_SPACE.test(raw))
+  raw.length > 0 &&
+  !KEYWORD_SEPARATOR.test(raw) &&
+  (LOOSE_KEYWORD_SEPARATOR.test(raw) ||
+    SPACED_AMBIGUOUS_DASH_AFTER_SPACE.test(raw));
+
+/**
+ * The same verdict for a document the parser did not read; a parse states it
+ * as `keywordSpacingNeedsVerbatim` without loading the document again.
+ */
+export const ecjKeywordSpacingNeedsVerbatim = (html: string): boolean =>
+  keywordSpacingLost(
+    visibleHtmlText(load(html)(KEYWORD_CHAIN_SELECTOR).first()).trim(),
   );
-};
 
 // ── Block building ─────────────────────────────────────────
 
