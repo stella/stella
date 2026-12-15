@@ -49,6 +49,7 @@ import type { NotificationPing } from "@/api/lib/notifications";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
 import { taskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
+import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -61,9 +62,6 @@ import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 type WorkerDatabase = Parameters<typeof createNotificationEmailDeps>[0];
-type RlsDatabase = NonNullable<
-  Parameters<typeof createNotificationEmailDeps>[1]["rlsDatabase"]
->;
 type ReadingDatabase = Parameters<typeof readNotificationEmailAccount>[0];
 type OwnerDatabase = Parameters<typeof writeNotificationOverrides>[0];
 
@@ -157,7 +155,9 @@ afterAll(async () => {
 
 const delivery = () =>
   createNotificationEmailDeps(asTestRaw<WorkerDatabase>(testDb), {
-    rlsDatabase: asTestRaw<RlsDatabase>(testDb),
+    // The application role, so the recipient's row security decides what
+    // the email may name.
+    rlsDatabase: applicationRoleDatabase(testDb),
     apiBaseUrl: API_BASE,
     frontendUrl: FRONTEND,
     key,
