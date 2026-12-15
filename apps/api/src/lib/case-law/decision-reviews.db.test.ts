@@ -1763,7 +1763,12 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
         async (tx) =>
           await writeDecisionReviews(
             asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
-            { decisionId: id, country: "EU", previousIdentity: null, reviews },
+            {
+              decisionId: id,
+              country: "EU",
+              previousIdentity: null,
+              reviews,
+            },
           ),
       );
     }
@@ -1771,10 +1776,11 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
   };
   // C-180/16 P: the judgment, the Advocate General's opinion beside it, and
   // the order rectifying the judgment, in two languages.
-  const [judgment] = await insertAct({
-    celex: "62016CJ0180",
-    caseNumber: "C-180/16 P",
-  });
+  const firstVersion = (ids: readonly SafeId<"caseLawDecision">[]) =>
+    ids[0] ?? panic("A seeded act has no version");
+  const judgment = firstVersion(
+    await insertAct({ celex: "62016CJ0180", caseNumber: "C-180/16 P" }),
+  );
   await insertAct({ celex: "62016CC0180", caseNumber: "C-180/16 P" });
   const rectifying = await insertAct({
     celex: "62016CO0180",
@@ -1784,47 +1790,40 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
   });
   // C-577/18 P: the order disposing of the appeal, another order numbered
   // beside it, and the inadmissible revision.
-  const [order] = await insertAct({
-    celex: "62018CO0577",
-    caseNumber: "C-577/18 P",
-  });
+  const order = firstVersion(
+    await insertAct({ celex: "62018CO0577", caseNumber: "C-577/18 P" }),
+  );
   await insertAct({ celex: "62018CO0577(02)", caseNumber: "C-577/18 P" });
-  const [revising] = await insertAct({
-    celex: "62018CO0577(01)",
-    caseNumber: "C-577/18 P-REV",
-    metadata: await recordedNoticeMetadata("62018CO0577(01)"),
-  });
+  const revising = firstVersion(
+    await insertAct({
+      celex: "62018CO0577(01)",
+      caseNumber: "C-577/18 P-REV",
+      metadata: await recordedNoticeMetadata("62018CO0577(01)"),
+    }),
+  );
   // C-9/20 P: a judgment and an order both principal on one docket, and an
   // application to supplement that names neither.
-  const [first] = await insertAct({
-    celex: "62020CJ0009",
-    caseNumber: "C-9/20 P",
-  });
+  const first = firstVersion(
+    await insertAct({ celex: "62020CJ0009", caseNumber: "C-9/20 P" }),
+  );
   await insertAct({ celex: "62020CO0009", caseNumber: "C-9/20 P" });
-  const [supplementing] = await insertAct({
-    celex: "62020CO0009(01)",
-    caseNumber: "C-9/20 P",
-    metadata: {
+  const supplementing = firstVersion(
+    await insertAct({
       celex: "62020CO0009(01)",
-      reviewRelations: {
-        work: ["62020CO0009(01)"],
-        confirms: [],
-        declaresVoid: [],
-        amends: [],
+      caseNumber: "C-9/20 P",
+      metadata: {
+        celex: "62020CO0009(01)",
+        reviewRelations: {
+          work: ["62020CO0009(01)"],
+          confirms: [],
+          declaresVoid: [],
+          amends: [],
+        },
+        procedureType: [{ code: "PVOI" }, { code: "OMST=RF" }],
+        [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "undated" },
       },
-      procedureType: [{ code: "PVOI" }, { code: "OMST=RF" }],
-      [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "undated" },
-    },
-  });
-  if (
-    judgment === undefined ||
-    order === undefined ||
-    revising === undefined ||
-    first === undefined ||
-    supplementing === undefined
-  ) {
-    return panic("A seeded act has no version");
-  }
+    }),
+  );
   const warn = spyOn(logger, "warn").mockImplementation(() => {});
   try {
     assertRemedyReads({

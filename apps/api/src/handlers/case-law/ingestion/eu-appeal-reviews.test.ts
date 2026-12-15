@@ -768,10 +768,10 @@ const planRecorded = async (celex: string) =>
   );
 const remedyOn = (docket: string, outcome: DecisionReviewLink["outcome"]) => ({
   reviewedCaseNumber: docket,
-  reviewedCourt: "Court of Justice",
+  reviewedCourt: "Court of Justice" as const,
   reviewedCitationKey: bareCitationKey(docket),
   outcome,
-  evidenceStatus: "metadata_only",
+  evidenceStatus: "metadata_only" as const,
 });
 
 test("recorded: a rectification or revision links the ruling on its own docket, the Court recording no relation to it", async () => {
