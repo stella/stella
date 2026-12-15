@@ -14,6 +14,7 @@ export const celexToCaseNumber = (celex: string): string => {
   if (year === undefined || court === undefined || num === undefined) {
     return celex;
   }
-  // "2024" → "24"; leading zeros of the case number drop.
-  return `${court}-${String(Number.parseInt(num, 10))}/${year.slice(2)}`;
+  // "2024" → "24"; leading zeros of the case number drop, as text: the
+  // number is a label, never arithmetic.
+  return `${court}-${num.replace(/^0+(?=\d)/u, "")}/${year.slice(2)}`;
 };
