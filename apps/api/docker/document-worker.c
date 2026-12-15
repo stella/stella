@@ -38,6 +38,14 @@ int main(int argc, char **argv) {
     scmp_filter_ctx filter = seccomp_init(SCMP_ACT_ALLOW);
     const unsigned int deny = SCMP_ACT_ERRNO(EPERM);
     const int blocked[] = {
+        // The worker owns its read-only executable. Keep its mode and
+        // access ACL fixed even on images with a writable filesystem.
+#ifdef __NR_chmod
+        SCMP_SYS(chmod),
+#endif
+        SCMP_SYS(fchmod), SCMP_SYS(fchmodat), SCMP_SYS(fchmodat2),
+        SCMP_SYS(setxattr), SCMP_SYS(fsetxattr), SCMP_SYS(lsetxattr),
+        SCMP_SYS(removexattr), SCMP_SYS(fremovexattr), SCMP_SYS(lremovexattr),
         SCMP_SYS(setuid), SCMP_SYS(setreuid), SCMP_SYS(setresuid),
         SCMP_SYS(setfsuid), SCMP_SYS(setgid), SCMP_SYS(setregid),
         SCMP_SYS(setresgid), SCMP_SYS(setfsgid), SCMP_SYS(setgroups),
@@ -51,6 +59,10 @@ int main(int argc, char **argv) {
     for (size_t i = 0; i < sizeof(blocked) / sizeof(blocked[0]); ++i)
         if (seccomp_rule_add(filter, deny, blocked[i], 0))
             return startup_error();
+    // setxattrat is newer than some of the image's syscall tables.
+    // Linux x86-64 and arm64 both assign it number 463.
+    if (seccomp_rule_add(filter, deny, 463, 0))
+        return startup_error();
     // Let the runtime signal its own threads during collection.
     if (seccomp_rule_add(filter, deny, SCMP_SYS(tgkill), 1,
                          SCMP_A0(SCMP_CMP_NE, getpid())) ||
