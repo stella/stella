@@ -17,9 +17,18 @@ const describe = (value: unknown): string => {
     return value.message;
   }
   try {
-    return JSON.stringify(value) ?? String(value);
+    const json = JSON.stringify(value);
+    if (json !== undefined) {
+      return json;
+    }
   } catch {
+    // Not serializable (a cycle, a BigInt): name it below instead.
+  }
+  try {
     return String(value);
+  } catch {
+    // No usable string form (a null prototype, a throwing toString).
+    return Object.prototype.toString.call(value);
   }
 };
 

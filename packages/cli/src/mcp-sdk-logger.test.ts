@@ -20,6 +20,17 @@ describe("MCP SDK logger", () => {
     expect(lines).toEqual([]);
   });
 
+  test("still writes a value with no string form", () => {
+    const lines: string[] = [];
+    const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
+    const bare: { self?: unknown } = Object.create(null);
+    bare.self = bare;
+
+    logger.warn?.("[mcp-sdk] value", bare, 1n);
+
+    expect(lines).toEqual(["stella: [mcp-sdk] value [object Object] 1\n"]);
+  });
+
   test("still writes a value that does not serialize", () => {
     const lines: string[] = [];
     const logger = createMcpSdkLogger({ write: (text) => lines.push(text) });
