@@ -51,6 +51,9 @@ rather than raw colour values.
 
 ## Core Beliefs
 
+Users notice the little things. Every interaction should feel smooth, good UX
+is invisible, and minimum clutter keeps users in the flow.
+
 - **Make the next action obvious.** Someone new to the product should be
   able to name the action and predict its result in everyday language.
   Keep frequent actions visible. Reveal secondary actions when they apply.
