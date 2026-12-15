@@ -20,7 +20,12 @@ import { foldToAscii } from "@stll/text-normalize";
 
 import { isAbsentPlaceholder } from "./absent";
 import type { NormalizedOptional } from "./normalized";
-import { askForFix, readAsAbsent, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readAsAbsent,
+  readValueAs,
+} from "./normalized";
 
 /** One allowed value, plus the other names it goes by in the data. */
 export type VocabularyEntry = { value: string; aliases?: readonly string[] };
@@ -99,12 +104,19 @@ export const normalizeVocabularyValue = (
     allValues.length === 0
       ? "No values are known for this filter; omit the property."
       : `${options.label ?? "The values"} include ${quoteBounded(allValues, maxListed)}.`;
-  const askListing = () => askForFix({ input, expected, hint: listed });
+  const askListing = () =>
+    askForFix({
+      input,
+      expected,
+      hint: listed,
+      reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+    });
   const askAmong = (candidates: readonly VocabularyEntry[]) =>
     askForFix({
       input,
       expected,
       hint: `Did you mean one of ${quoteBounded(distinctValues(candidates), maxListed)}?`,
+      reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
     });
 
   if (typeof input !== "string") {

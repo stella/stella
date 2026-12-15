@@ -27,6 +27,8 @@
  * handler's `not_found`.
  */
 
+import { panic } from "better-result";
+
 import type { CountryAlpha3Code, CountryCode } from "@stll/country-codes";
 import {
   COUNTRY_ALPHA3_BY_CODE,
@@ -37,7 +39,11 @@ import {
 import { foldToAscii } from "@stll/text-normalize";
 
 import type { Normalized } from "./normalized";
-import { askForFix, readValueAs } from "./normalized";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  readValueAs,
+} from "./normalized";
 
 /**
  * The EU is a supranational jurisdiction with a CLDR region. Its names
@@ -113,6 +119,26 @@ const OFFICIAL_NAMES = {
 } as const satisfies Record<string, readonly string[]>;
 
 /**
+ * The adjective a model writes for a jurisdiction's law (`Czech`, from "Czech
+ * law"; `česká`, from "česká judikatura"), keyed by CLDR region.
+ *
+ * CLDR carries no adjectives, and on a field that holds a country each of
+ * these names exactly one. Listed, as with the official forms, are the
+ * jurisdictions this corpus serves plus Germany, in English and in the
+ * languages the corpus serves; Czech and Slovak agree the adjective with the
+ * noun it was lifted from, so both genders are listed. `European` is not: it
+ * names the Union and the Council of Europe alike.
+ */
+const ADJECTIVE_NAMES = {
+  AT: ["Austrian", "rakouský", "rakouská", "rakúsky", "rakúska"],
+  CZ: ["Czech", "český", "česká", "tschechisch", "czeski"],
+  DE: ["German", "německý", "německá", "nemecký", "nemecká", "deutsch"],
+  HU: ["Hungarian", "maďarský", "maďarská", "magyar"],
+  PL: ["Polish", "polský", "polská", "poľský", "poľská", "polski"],
+  SK: ["Slovak", "slovenský", "slovenská", "slowakisch", "słowacki"],
+} as const satisfies Record<string, readonly string[]>;
+
+/**
  * Tokens that name two countries at once.
  *
  * Each maps to the readings the ask must name. A token here must not be a valid
@@ -145,7 +171,8 @@ let cachedIndex: CountryIndex | null = null;
 
 /**
  * Every name the reader reads, with the region it names: each CLDR name in
- * each read locale and style, then the official long forms CLDR omits.
+ * each read locale and style, then the official long forms and adjectives
+ * CLDR omits.
  */
 export function* countryNameSpellings(): Generator<
   readonly [name: string, region: string]
@@ -169,9 +196,11 @@ export function* countryNameSpellings(): Generator<
       }
     }
   }
-  for (const [region, names] of Object.entries(OFFICIAL_NAMES)) {
-    for (const name of names) {
-      yield [name, region];
+  for (const declared of [OFFICIAL_NAMES, ADJECTIVE_NAMES]) {
+    for (const [region, names] of Object.entries(declared)) {
+      for (const name of names) {
+        yield [name, region];
+      }
     }
   }
 }
@@ -323,12 +352,157 @@ const ACCEPTED_SPELLINGS =
 const spellingHint = (options: CountryOptions): string =>
   `Set ${target(options)} to ${ACCEPTED_SPELLINGS}${admittedSentence(options.admitted)}`;
 
+/** What one spelling names: a country, several, or nothing this reader
+ *  knows. */
+type SpellingReading =
+  | { type: "country"; value: CountryValue }
+  | { type: "several"; alpha3: readonly string[] }
+  | { type: "none" };
+
+const NO_READING: SpellingReading = { type: "none" };
+
+/** A code, then the closed ambiguous tokens, then a name. */
+const readSpelling = (
+  collapsed: string,
+  spelling: CountrySpelling | undefined,
+): SpellingReading => {
+  const byCode = valueOfCode(collapsed.toUpperCase(), spelling);
+  if (byCode !== null) {
+    return { type: "country", value: byCode };
+  }
+  const key = fold(collapsed);
+  const ambiguous = AMBIGUOUS_TOKENS.get(key);
+  if (ambiguous !== undefined) {
+    return { type: "several", alpha3: ambiguous };
+  }
+  const regions = index().regionsByName.get(key);
+  if (regions === undefined) {
+    return NO_READING;
+  }
+  const values = regions.flatMap((region) => {
+    const value = valueOfRegion(region);
+    return value === null ? [] : [value];
+  });
+  const [only, ...others] = values;
+  if (only === undefined) {
+    return NO_READING;
+  }
+  return others.length === 0
+    ? { type: "country", value: only }
+    : { type: "several", alpha3: values.map((value) => value.alpha3) };
+};
+
+/**
+ * A language tag with a region (`cs-CZ`, `de_AT`), whose region is the
+ * country. Written in a tag's own casing (language lower, region upper) it
+ * is a locale; otherwise both halves may be country codes, and two different
+ * ones (`CZ-SK`) name two countries rather than a locale.
+ */
+const LOCALE_TAG_RE = /^([a-z]{2,3})[-_]([a-z]{2})$/iu;
+
+const readLocaleTag = (
+  collapsed: string,
+  spelling: CountrySpelling | undefined,
+): SpellingReading => {
+  const match = LOCALE_TAG_RE.exec(collapsed);
+  if (match === null) {
+    return NO_READING;
+  }
+  const [, language, regionCode] = match;
+  if (language === undefined || regionCode === undefined) {
+    return NO_READING;
+  }
+  const region = valueOfRegion(regionCode.toUpperCase());
+  if (region === null) {
+    return NO_READING;
+  }
+  const localeCasing =
+    language === language.toLowerCase() &&
+    regionCode === regionCode.toUpperCase();
+  const first = valueOfCode(language.toUpperCase(), spelling);
+  if (localeCasing || first === null || first.alpha3 === region.alpha3) {
+    return { type: "country", value: region };
+  }
+  return { type: "several", alpha3: [first.alpha3, region.alpha3] };
+};
+
+/** Separators a model joins several countries with in one string. A word
+ *  separator needs spaces around it: `AND` alone is Andorra's code. */
+const COUNTRY_LIST_SEPARATOR_RE = /\s*[,;/&+|]\s*|\s+(?:and|und)\s+/iu;
+
+/**
+ * Several spellings in one input, each read on its own. Every part has to
+ * name a country for the input to count as a list; otherwise it is one
+ * spelling this reader does not know.
+ */
+const readSeveral = (
+  parts: readonly unknown[],
+  spelling: CountrySpelling | undefined,
+): SpellingReading => {
+  const values: CountryValue[] = [];
+  for (const part of parts) {
+    if (typeof part !== "string" || part.trim().length === 0) {
+      return NO_READING;
+    }
+    const collapsed = part.trim().replaceAll(/\s+/gu, " ");
+    const read = readSpelling(collapsed, spelling);
+    if (read.type !== "country") {
+      return NO_READING;
+    }
+    values.push(read.value);
+  }
+  const distinct = [...new Set(values.map((value) => value.alpha3))];
+  const [first] = values;
+  if (first === undefined) {
+    return NO_READING;
+  }
+  return distinct.length === 1
+    ? { type: "country", value: first }
+    : { type: "several", alpha3: distinct };
+};
+
+/**
+ * What a present input names, with the spelling an ask quotes back; null for
+ * a JSON type no spelling of a country takes.
+ */
+const readInput = (
+  input: unknown,
+  spelling: CountrySpelling | undefined,
+): { reading: SpellingReading; shown: string } | null => {
+  if (Array.isArray(input)) {
+    // A list where the field holds one value: one item is that value.
+    return {
+      reading: readSeveral(input, spelling),
+      shown: JSON.stringify(input),
+    };
+  }
+  if (typeof input !== "string") {
+    return null;
+  }
+  const shown = input.trim().replaceAll(/\s+/gu, " ");
+  const bySpelling = readSpelling(shown, spelling);
+  if (bySpelling.type !== "none") {
+    return { reading: bySpelling, shown };
+  }
+  const byLocaleTag = readLocaleTag(shown, spelling);
+  if (byLocaleTag.type !== "none") {
+    return { reading: byLocaleTag, shown };
+  }
+  const parts = shown.split(COUNTRY_LIST_SEPARATOR_RE);
+  return {
+    reading: parts.length > 1 ? readSeveral(parts, spelling) : NO_READING,
+    shown,
+  };
+};
+
 /**
  * Read a country an agent spelled its own way.
  *
  * An absent value asks rather than defaulting: a corpus country decides which
  * body of law is searched, and picking one on the model's behalf answers a
- * question about Czech law with Slovak decisions.
+ * question about Czech law with Slovak decisions. Several countries in one
+ * input ask for the same reason: the field takes one, and searching the first
+ * would answer for the other in silence.
  */
 export const normalizeCountry = (
   input: unknown,
@@ -343,60 +517,46 @@ export const normalizeCountry = (
       input,
       expected: expectedWith(options),
       hint: `${target(options)} is required. ${spellingHint(options)}`,
+      reason: AGENT_INPUT_REFUSAL_REASON.missing,
     });
   }
-  if (typeof input !== "string") {
+
+  const read = readInput(input, options.spelling);
+  if (read === null) {
     return askForFix({
       input,
       expected: expectedWith(options),
       hint: spellingHint(options),
+      reason: AGENT_INPUT_REFUSAL_REASON.wrongType,
     });
   }
-
-  const collapsed = input.trim().replaceAll(/\s+/gu, " ");
-  const byCode = valueOfCode(collapsed.toUpperCase(), options.spelling);
-  if (byCode !== null) {
-    return readValueAs(input, byCode, canonicalSpelling(byCode, options));
+  const { reading, shown } = read;
+  switch (reading.type) {
+    case "country":
+      return readValueAs(
+        input,
+        reading.value,
+        canonicalSpelling(reading.value, options),
+      );
+    case "several":
+      return askForFix({
+        input,
+        expected: expectedWith(options),
+        hint:
+          `"${shown}" names more than one country here: ` +
+          `${reading.alpha3.join(" or ")}. Set ${target(options)} to one of ` +
+          `them per call.${admittedSentence(options.admitted)}`,
+        reason: AGENT_INPUT_REFUSAL_REASON.ambiguous,
+      });
+    case "none":
+      return askForFix({
+        input,
+        expected: expectedWith(options),
+        hint: spellingHint(options),
+        reason: AGENT_INPUT_REFUSAL_REASON.unrecognized,
+      });
+    default:
+      reading satisfies never;
+      return panic("Unhandled country reading");
   }
-
-  const key = fold(collapsed);
-  const ambiguous = AMBIGUOUS_TOKENS.get(key);
-  if (ambiguous !== undefined) {
-    return askForFix({
-      input,
-      expected: expectedWith(options),
-      hint:
-        `"${collapsed}" names more than one country here: ` +
-        `${ambiguous.join(" or ")}. Set ${target(options)} to the one you ` +
-        `mean.${admittedSentence(options.admitted)}`,
-    });
-  }
-
-  const regions = index().regionsByName.get(key);
-  const single = regions?.length === 1 ? regions.at(0) : undefined;
-  if (single !== undefined) {
-    const value = valueOfRegion(single);
-    if (value !== null) {
-      return readValueAs(input, value, canonicalSpelling(value, options));
-    }
-  }
-  if (regions !== undefined && regions.length > 1) {
-    const readings = regions
-      .map((region) => valueOfRegion(region)?.alpha3)
-      .filter((alpha3): alpha3 is CountryAlpha3 => alpha3 !== undefined);
-    return askForFix({
-      input,
-      expected: expectedWith(options),
-      hint:
-        `"${collapsed}" names more than one country here: ` +
-        `${readings.join(" or ")}. Set ${target(options)} to the one you ` +
-        `mean.${admittedSentence(options.admitted)}`,
-    });
-  }
-
-  return askForFix({
-    input,
-    expected: expectedWith(options),
-    hint: spellingHint(options),
-  });
 };

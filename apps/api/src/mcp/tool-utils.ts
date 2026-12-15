@@ -2,7 +2,11 @@ import type { CallToolResult } from "@modelcontextprotocol/server";
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { askForFix, askSentence } from "@stll/agent-input";
+import {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  askSentence,
+} from "@stll/agent-input";
 import { resolveLegalCitationLinks } from "@stll/api-contract/legal-citation-links";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { declareFailureClass } from "@stll/errors";
@@ -862,6 +866,7 @@ export const invalidCursorResult = ({
       `This cursor does not decode, so the position it held is lost. Call ` +
       `${tool ?? "the tool"} again without cursor to start from the first ` +
       "page, or pass nextCursor exactly as the previous response returned it.",
+    reason: AGENT_INPUT_REFUSAL_REASON.malformedCursor,
   });
   return structuredErrorResult({
     code: "validation_error",

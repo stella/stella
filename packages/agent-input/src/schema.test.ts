@@ -116,12 +116,14 @@ describe("normalizeAgentInput", () => {
       issues: [
         {
           path: "amount",
+          reason: "ambiguous",
           received: '"1,234"',
           expected: "a number",
           hint: '"1,234" reads as 1234 with "," grouping the thousands, or as 1.234 with "," as the decimal mark. Send 1234 or 1.234 as a JSON number.',
         },
         {
           path: "due",
+          reason: "ambiguous",
           received: '"01/02/2026"',
           expected: "a calendar date",
           hint: 'That reads as 2026-02-01 with the day first, or 2026-01-02 with the month first. Send "2026-02-01" or "2026-01-02".',

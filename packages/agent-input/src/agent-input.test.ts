@@ -471,12 +471,65 @@ describe("countries", () => {
 
   // Wrapped in tuples so an array case reaches the reader as an array rather
   // than being spread into its elements.
-  test.each([[42], [true], [["CZE"]], [{ country: "CZE" }]])(
+  test.each([[42], [true], [["CZE", 1]], [{ country: "CZE" }]])(
     "asks when given the non-string %j",
     (input) => {
-      expect(normalizeCountry(input).ok).toBe(false);
+      expect(normalizeCountry(input)).toMatchObject({
+        ok: false,
+        reason: Array.isArray(input) ? "unrecognized" : "wrong_type",
+      });
     },
   );
+
+  // Each of these names one country on a field that holds one: an adjective
+  // lifted from "Czech law", a locale tag whose region is the country, a
+  // one-item list where the field takes the item.
+  test.each([
+    ["Czech", "CZE"],
+    ["czech", "CZE"],
+    ["česká", "CZE"],
+    ["Slovak", "SVK"],
+    ["slovenský", "SVK"],
+    ["cs-CZ", "CZE"],
+    ["cs_CZ", "CZE"],
+    ["cz-CZ", "CZE"],
+    ["sk-sk", "SVK"],
+    ["de-AT", "AUT"],
+    ["en-GB", "GBR"],
+    [["CZ"], "CZE"],
+    [["Česko"], "CZE"],
+    ["CZ, CZE", "CZE"],
+  ])("reads %j as %s", (input, expected) => {
+    expect(normalizeCountry(input)).toMatchObject({
+      ok: true,
+      value: { alpha3: expected },
+    });
+  });
+
+  // Two countries where the field takes one: searching the first would answer
+  // for the other in silence, so the ask names both.
+  test.each([
+    ["CZ,SK", ["CZE", "SVK"]],
+    ["CZ / SK", ["CZE", "SVK"]],
+    ["Czechia and Slovakia", ["CZE", "SVK"]],
+    ["CZ-SK", ["CZE", "SVK"]],
+    ["cz-sk", ["CZE", "SVK"]],
+    [
+      ["CZ", "SK"],
+      ["CZE", "SVK"],
+    ],
+  ])("asks which one when given %j", (input, readings) => {
+    const read = normalizeCountry(input, { tool: "search_legislation" });
+    expect(read).toMatchObject({ ok: false, reason: "ambiguous" });
+    expect(!read.ok && read.hint).toContain(readings.join(" or "));
+  });
+
+  test("a name that contains a separator is read as the name", () => {
+    expect(normalizeCountry("Bosnia & Herzegovina")).toMatchObject({
+      ok: true,
+      value: { alpha3: "BIH" },
+    });
+  });
 });
 
 describe("the normalization annotation", () => {

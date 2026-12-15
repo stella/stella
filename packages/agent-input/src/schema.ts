@@ -13,8 +13,12 @@ import { normalizeEli } from "./eli";
 import { normalizeEmailAddress } from "./email-address";
 import { normalizeEnumValue } from "./enum-value";
 import { normalizeLocale } from "./locale";
-import type { Normalized, NormalizedOptional } from "./normalized";
-import { readAsAbsent } from "./normalized";
+import type {
+  AgentInputRefusalReason,
+  Normalized,
+  NormalizedOptional,
+} from "./normalized";
+import { AGENT_INPUT_REFUSAL_REASON, readAsAbsent } from "./normalized";
 import { normalizeNumber, normalizeNumberInRange } from "./number";
 import { normalizeSlug } from "./slug";
 import { normalizeStringList } from "./string-list";
@@ -170,6 +174,7 @@ export const agentInputNormalizationMetadata = (
 
 export type AgentInputNormalizationIssue = {
   path: string;
+  reason: AgentInputRefusalReason;
   received: string;
   expected: string;
   hint: string;
@@ -450,8 +455,16 @@ const normalizeLeaf = ({
 
 type WalkResult =
   | { status: "normalized"; value: unknown; notes: string[] }
-  /** A placeholder: the property it sits in is read as not sent. */
-  | { status: "absent"; received: string; note: string }
+  /**
+   * A placeholder: the property it sits in is read as not sent. `ask` is the
+   * kind's own refusal, kept for a property that cannot be left out.
+   */
+  | {
+      status: "absent";
+      received: string;
+      note: string;
+      ask?: AgentInputNormalizationIssue;
+    }
   | { status: "invalid"; issues: AgentInputNormalizationIssue[] }
   | { status: "not-applicable" };
 
@@ -483,6 +496,7 @@ const placeholderIssue = (
   const subject = path.length === 0 ? "This value" : `'${path}'`;
   return {
     path,
+    reason: AGENT_INPUT_REFUSAL_REASON.missing,
     received: absent.received,
     expected: "a real value",
     hint:
@@ -746,11 +760,20 @@ const walkSchema = ({
       if (annotation.invalidValueDisposition === "handler-owned") {
         return { status: "not-applicable" };
       }
-      const { expected, hint, received } = normalized;
-      return {
-        status: "invalid",
-        issues: [{ path, received, expected, hint }],
-      };
+      const { expected, hint, reason, received } = normalized;
+      const ask = { path, reason, received, expected, hint };
+      // A placeholder no reader reads ("-", "all", "") stands for a value
+      // left out, whatever the kind: the object decides whether the property
+      // may be left out, and keeps this ask for one that may not.
+      if (isAbsentPlaceholder(value)) {
+        return {
+          status: "absent",
+          received,
+          note: readAsAbsent(value).note,
+          ask: { ...ask, reason: AGENT_INPUT_REFUSAL_REASON.missing },
+        };
+      }
+      return { status: "invalid", issues: [ask] };
     }
     return {
       status: "normalized",
@@ -844,7 +867,9 @@ const walkObject = ({
         issues.push(...child.issues);
       } else if (child.status === "absent") {
         const presence = required.has(key) ? "required" : "optional";
-        if (presence === "required" || context.placeholders === "ask") {
+        if (presence === "required" && child.ask !== undefined) {
+          issues.push(child.ask);
+        } else if (presence === "required" || context.placeholders === "ask") {
           issues.push(placeholderIssue(joinPath(path, key), child, presence));
         } else {
           reading = { status: "absent" };
@@ -891,10 +916,10 @@ const walkList = ({
       split: holdsTokens(items) ? "delimiters" : "never",
     });
     if (!read.ok) {
-      const { expected, hint, received } = read;
+      const { expected, hint, reason, received } = read;
       return {
         status: "invalid",
-        issues: [{ path, received, expected, hint }],
+        issues: [{ path, reason, received, expected, hint }],
       };
     }
     list = read.value;

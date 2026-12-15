@@ -17,9 +17,25 @@ Browser bundles can import the pure readers directly from `@stll/agent-input/cou
 `@stll/agent-input/string-list` without pulling in the enum reader's native
 fuzzy-search dependency.
 
+Every ask carries `reason`, one word from the closed
+`AGENT_INPUT_REFUSAL_REASON` set (`unrecognized`, `ambiguous`, `out_of_range`,
+`missing`, `malformed_cursor`, ...). The hint is for the model; the reason holds
+no part of the input, so a surface can log it beside the field name and every
+surface counts the same refusal the same way.
+
+Closed enum values read across case, diacritics and word separators
+(`court reasoning`, `court-reasoning` and `courtReasoning` name
+`court_reasoning`) while one allowed value is left. In a schema walk, a
+placeholder (`""`, `"-"`, `"all"`) that a closed kind does not read stands for
+a value left out: an optional property of a read drops it with a note, and a
+required one asks with reason `missing`.
+
 `normalizeCountry` reads ISO 3166-1 alpha-3 and alpha-2 codes and the country's
 name in each language the corpus serves, and returns both canonical spellings so
-a caller keeps the one its column holds. The names come from CLDR through
+a caller keeps the one its column holds. It also reads the adjective a model
+lifts from "Czech law" for the jurisdictions the corpus serves, a locale tag's
+region (`cs-CZ`), and a one-item list; two countries in one input (`CZ,SK`,
+`CZ-SK`) ask which one, with both named. The names come from CLDR through
 `Intl.DisplayNames` rather than from a table maintained here; only the official
 long forms CLDR omits (`Česká republika` against its `Česko`) are declared.
 Recognising a country is not admitting it: whether a corpus holds that

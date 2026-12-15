@@ -35,12 +35,19 @@ export type { EliOptions } from "./eli";
 export { normalizeEnumValue } from "./enum-value";
 export { isPlausibleLocale, normalizeLocale } from "./locale";
 export type {
+  AgentInputRefusalReason,
   Normalized,
   NormalizedAbsent,
   NormalizedAsk,
   NormalizedOptional,
 } from "./normalized";
-export { askForFix, askSentence, readAsAbsent } from "./normalized";
+export {
+  AGENT_INPUT_REFUSAL_REASON,
+  askForFix,
+  askSentence,
+  isAgentInputRefusalReason,
+  readAsAbsent,
+} from "./normalized";
 export { normalizeNumber, normalizeNumberInRange } from "./number";
 export type { NumberInRangeOptions, NumberOptions } from "./number";
 export { normalizeStringList } from "./string-list";
