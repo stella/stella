@@ -4,11 +4,13 @@ import { afterEach, describe, expect, mock } from "bun:test";
 import { requestTest as test } from "@stll/start-runtime/test-request";
 
 import {
+  bulkMutateMemories,
   createMemory,
   fetchMemoriesPage,
   fetchWorkspaceNavigationPage,
   updateMemory,
 } from "@/lib/memory-api";
+import { toSafeId } from "@/lib/safe-id";
 
 const originalFetch = globalThis.fetch;
 type FetchHandler = (
@@ -79,6 +81,29 @@ describe("memory API boundary", () => {
     expect(url.pathname).toBe("/v1/memories");
     expect(url.searchParams.get("cursor")).toBe("current_page");
     expect(url.searchParams.get("workspaceId")).toBe("workspace_1");
+  });
+
+  test("posts bulk memory mutations to /v1/memories/bulk", async () => {
+    const memoryId = toSafeId<"aiMemory">(
+      "00000000-0000-0000-0000-000000000002",
+    );
+    const fetchMock = setFetch(async () =>
+      Response.json({
+        results: [{ id: memoryId, outcome: "updated" }],
+      }),
+    );
+
+    const response = await bulkMutateMemories({
+      action: "archive",
+      ids: [memoryId],
+    });
+
+    expect(response.results).toEqual([{ id: memoryId, outcome: "updated" }]);
+    const [input, init] = fetchMock.mock.calls.at(0) ?? [];
+    expect(requestUrl(input).pathname).toBe("/v1/memories/bulk");
+    expect(init?.body).toBe(
+      JSON.stringify({ action: "archive", ids: [memoryId] }),
+    );
   });
 
   test("reads navigation pages and restores Date values", async () => {
