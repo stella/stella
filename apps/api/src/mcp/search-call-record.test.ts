@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   countedSearchTotal,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
@@ -111,6 +112,7 @@ const hitFor = (query: string) => ({
 
 const pageOf = (query: string, hits: ReturnType<typeof hitFor>[]) => ({
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
   facets: null,
   hits,
   nextCursor: null,

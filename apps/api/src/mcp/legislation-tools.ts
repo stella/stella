@@ -74,6 +74,7 @@ import {
   readVersionBlocks,
   type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
+import { answeredPageOutcome } from "@/api/lib/legal-search/merged-search-part";
 import { statuteTermFields } from "@/api/lib/legal-search/statute-defined-terms";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
@@ -744,7 +745,7 @@ const searchLegislationWork = async (
   return toolDataResult(
     projectionPayload(SEARCH_LEGISLATION_PROJECTION, {
       nextCursor: result.nextCursor,
-      paginationOutcome: toolSearchOutcome(result.paginationOutcome),
+      paginationOutcome: toolSearchOutcome(answeredPageOutcome(result)),
       results: result.items.map((hit) => ({
         ...legalCitationLinkFields({
           url: buildLegislationDocumentAppUrl({

@@ -345,6 +345,7 @@ beforeEach(() => {
     async ({ body }: { body: unknown }) =>
       await Promise.resolve({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         hits:
           asTestRaw<{ country: string }>(body).country === decisionHit.country
             ? [decisionHit]
@@ -358,6 +359,7 @@ beforeEach(() => {
     async (input: unknown) =>
       await Promise.resolve({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         items:
           asTestRaw<{ jurisdiction: string }>(input).jurisdiction ===
           statuteHit.country
@@ -780,6 +782,7 @@ describe("compat search reaching the public corpus", () => {
             }
             return {
               paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              pageReach: SEARCH_PAGE_REACH.REACHED,
               hits: country === decisionHit.country ? [decisionHit] : [],
               nextCursor: null,
             };
@@ -1161,15 +1164,23 @@ describe("compat search reaching the public corpus", () => {
     });
   });
 
-  test.each(["decisions", "statutes"] as const)(
-    "%s a budget stopped keep the next page truncated and are not asked again",
-    async (stoppedCorpus) => {
+  // A stop is either stated by the outcome or left to the page's reach
+  // alone; both stop the corpus on the page itself.
+  test.each(
+    (["decisions", "statutes"] as const).flatMap((stoppedCorpus) =>
+      [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET, SEARCH_PAGINATION_COMPLETE].map(
+        (stopOutcome) => ({ stoppedCorpus, stopOutcome }),
+      ),
+    ),
+  )(
+    "$stoppedCorpus a budget stopped ($stopOutcome.type) keep this and the next page truncated and are not asked again",
+    async ({ stoppedCorpus, stopOutcome }) => {
       await withCorpus(async () => {
         const answer = (corpus: typeof stoppedCorpus, cursor: unknown) =>
           corpus === stoppedCorpus
             ? {
                 nextCursor: null,
-                paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+                paginationOutcome: stopOutcome,
                 pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
               }
             : {

@@ -58,7 +58,7 @@ import {
 import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import {
-  mergedSearchPartAfter,
+  answeredSearchPart,
   mergedSearchPartFromWire,
   type MergedSearchPartWire,
   mergedSearchPartWire,
@@ -449,13 +449,11 @@ const searchStatutes = async ({
         result: errorResult("Legislation search failed"),
       };
     }
-    cursorEntries.set(
-      jurisdiction,
-      mergedSearchPartWire(mergedSearchPartAfter(result)),
-    );
+    const answered = answeredSearchPart(result);
+    cursorEntries.set(jurisdiction, mergedSearchPartWire(answered.next));
     page.paginationOutcome = mergedScanOutcome([
       page.paginationOutcome,
-      result.paginationOutcome,
+      answered.outcome,
     ]);
     for (const hit of result.items) {
       // With the public-law surface off there is no address in the app; the

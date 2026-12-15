@@ -68,9 +68,10 @@ import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
 import {
+  answeredPageOutcome,
+  answeredSearchPart,
   mergedSearchContinues,
   type MergedSearchPart,
-  mergedSearchPartAfter,
   mergedSearchPartWire,
   readMergedSearchPart,
   settledPartOutcome,
@@ -421,7 +422,11 @@ const readCaseLawSearchAnswer = (
   if (resultMessage || !isSearchCaseLawSuccess(answer)) {
     return { type: "failed", result: caseLawSearchFailedResult(answer) };
   }
-  return { type: "page", page: answer };
+  // Every reader of the page below takes the outcome its reach implies.
+  return {
+    type: "page",
+    page: { ...answer, paginationOutcome: answeredPageOutcome(answer) },
+  };
 };
 
 type SearchProvisionRead =
@@ -839,7 +844,7 @@ const queryPartAfter = (outcome: CaseLawQueryOutcome): MergedSearchPart => {
     case "timed_out":
       return outcome.part;
     case "page":
-      return mergedSearchPartAfter(outcome.page);
+      return answeredSearchPart(outcome.page).next;
     default:
       outcome satisfies never;
       return panic("Unhandled case-law query outcome");

@@ -1572,11 +1572,13 @@ describe("OpenAI-compatible MCP tools", () => {
     // so both corpora answer an empty page unless a test says otherwise.
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       hits: [],
       nextCursor: null,
     });
     searchLegislationHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       items: [],
       nextCursor: null,
       total: { type: "exact", value: 0 },
@@ -3521,74 +3523,133 @@ describe("OpenAI-compatible MCP tools", () => {
     },
   );
 
-  test("a phrasing that stopped beside one with more pages says both", async () => {
-    searchDecisionsHandlerMock.mockImplementation(
-      async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => ({
-        facets: null,
-        hits: [],
-        queryUsed: body.query,
-        warnings: [],
-        total: SEARCH_TOTAL_NOT_COUNTED,
-        ...(body.query === "contract"
-          ? {
-              nextCursor: null,
-              paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
-              pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
-            }
-          : {
-              // The phrasing with more ends on its next page.
-              nextCursor: body.cursor === undefined ? "damages-next" : null,
-              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-              pageReach: SEARCH_PAGE_REACH.REACHED,
-            }),
-      }),
-    );
-    const queries = ["contract", "damages"];
-    const payload = parseToolPayload(
-      await handleMcpToolCall({
-        args: { country: "CZE", queries },
-        context: createContext(),
-        toolName: "search_case_law",
-      }),
-    );
-    const stopped = {
-      ...SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
-      hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
-    };
-    const cursor = asTestRaw<{ nextCursor: string }>(payload).nextCursor;
-    // The cursor pages the phrasing that has more; the hint says only what is
-    // true beside it: the stopped one may have missed results.
-    expect(payload).toMatchObject({ paginationOutcome: stopped });
-    expect(cursor).toEqual(expect.any(String));
-
-    // The stopped phrasing is not run again, and the page after still says
-    // it stopped: no later page of the merged answer reads as complete.
-    searchDecisionsHandlerMock.mockClear();
-    const next = parseToolPayload(
-      await handleMcpToolCall({
-        args: {
-          country: "CZE",
-          queries,
-          cursor,
-        },
-        context: createContext(),
-        toolName: "search_case_law",
-      }),
-    );
-    expect(
-      searchDecisionsHandlerMock.mock.calls.map(
-        (call) => asTestRaw<{ body: { query: string } }>(call.at(0)).body.query,
-      ),
-    ).toEqual(["damages"]);
-    expect(next).toMatchObject({
-      paginationOutcome: stopped,
+  test("both law searches say a page that fell short on its reach alone stopped", async () => {
+    const result = {
+      // The outcome reads complete; only the reach says the scan fell short.
+      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
       nextCursor: null,
+      total: SEARCH_TOTAL_NOT_COUNTED,
+    };
+    searchDecisionsHandlerMock.mockResolvedValue({
+      ...result,
+      facets: null,
+      hits: [],
+      queryUsed: "contract",
+      warnings: [],
+    });
+    searchLegislationHandlerMock.mockResolvedValue({ ...result, items: [] });
+    const decisions = parseToolPayload(
+      await handleMcpToolCall({
+        args: { country: "CZE", queries: ["contract", "damages"] },
+        context: createContext(),
+        toolName: "search_case_law",
+      }),
+    );
+    const statutes = parseToolPayload(
+      await handleMcpToolCall({
+        args: { country: "CZE", query: "contract" },
+        context: createContext(),
+        toolName: "search_legislation",
+      }),
+    );
+    const stopped = toolSearchOutcome(SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET);
+    expect(statutes).toMatchObject({
+      nextCursor: null,
+      paginationOutcome: stopped,
+    });
+    expect(decisions).toMatchObject({
+      nextCursor: null,
+      paginationOutcome: stopped,
       searches: [
         { paginationOutcome: stopped },
-        { paginationOutcome: SEARCH_PAGINATION_COMPLETE },
+        { paginationOutcome: stopped },
       ],
     });
   });
+
+  test.each([
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    // A stop the page's reach alone states.
+    SEARCH_PAGINATION_COMPLETE,
+  ])(
+    "a phrasing that stopped (%j) beside one with more pages says both",
+    async (stopOutcome) => {
+      searchDecisionsHandlerMock.mockImplementation(
+        async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => ({
+          facets: null,
+          hits: [],
+          queryUsed: body.query,
+          warnings: [],
+          total: SEARCH_TOTAL_NOT_COUNTED,
+          ...(body.query === "contract"
+            ? {
+                nextCursor: null,
+                paginationOutcome: stopOutcome,
+                pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+              }
+            : {
+                // The phrasing with more ends on its next page.
+                nextCursor: body.cursor === undefined ? "damages-next" : null,
+                paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+                pageReach: SEARCH_PAGE_REACH.REACHED,
+              }),
+        }),
+      );
+      const queries = ["contract", "damages"];
+      const payload = parseToolPayload(
+        await handleMcpToolCall({
+          args: { country: "CZE", queries },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+      );
+      const stopped = {
+        ...SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+        hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
+      };
+      const cursor = asTestRaw<{ nextCursor: string }>(payload).nextCursor;
+      // The cursor pages the phrasing that has more; the hint says only what is
+      // true beside it: the stopped one may have missed results.
+      expect(payload).toMatchObject({
+        paginationOutcome: stopped,
+        searches: [
+          { paginationOutcome: stopped },
+          { paginationOutcome: SEARCH_PAGINATION_COMPLETE },
+        ],
+      });
+      expect(cursor).toEqual(expect.any(String));
+
+      // The stopped phrasing is not run again, and the page after still says
+      // it stopped: no later page of the merged answer reads as complete.
+      searchDecisionsHandlerMock.mockClear();
+      const next = parseToolPayload(
+        await handleMcpToolCall({
+          args: {
+            country: "CZE",
+            queries,
+            cursor,
+          },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+      );
+      expect(
+        searchDecisionsHandlerMock.mock.calls.map(
+          (call) =>
+            asTestRaw<{ body: { query: string } }>(call.at(0)).body.query,
+        ),
+      ).toEqual(["damages"]);
+      expect(next).toMatchObject({
+        paginationOutcome: stopped,
+        nextCursor: null,
+        searches: [
+          { paginationOutcome: stopped },
+          { paginationOutcome: SEARCH_PAGINATION_COMPLETE },
+        ],
+      });
+    },
+  );
 
   test("search_case_law returns a decision's version in the caller's reading order", async () => {
     const CZECH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486972";
@@ -3969,6 +4030,7 @@ describe("OpenAI-compatible MCP tools", () => {
   test("search_case_law returns the same payload in anonymized mode", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: {
         courtYear: null,
         court: [],

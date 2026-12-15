@@ -20,8 +20,8 @@ import type { PracticeJurisdiction } from "@/api/db/schema";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { CORPUS_SEARCH_CURSOR_WITH_GROUPS_MAX_LENGTH } from "@/api/lib/legal-search/corpus-search-cursor";
 import {
+  answeredSearchPart,
   mergedSearchContinues,
-  mergedSearchPartAfter,
   mergedSearchPartFromWire,
   type MergedSearchPartWire,
   mergedSearchPartWire,
@@ -354,9 +354,9 @@ export const searchCaseLawCountries = async <
     if (!isSearchCaseLawSuccess(result)) {
       return { type: "failed", country, answer: result };
     }
-    const next = mergedSearchPartAfter(result);
+    const { outcome: answeredOutcome, next } = answeredSearchPart(result);
     nextCursors.push([country, mergedSearchPartWire(next)]);
-    ends.push(result.paginationOutcome);
+    ends.push(answeredOutcome);
     answered.push({
       country,
       hits: result.hits,
@@ -364,7 +364,7 @@ export const searchCaseLawCountries = async <
         ? SEARCH_PAGE_END.MORE
         : searchPageEnd({
             nextCursor: null,
-            paginationOutcome: result.paginationOutcome,
+            paginationOutcome: answeredOutcome,
             reach: result.pageReach,
           }),
     });

@@ -55,10 +55,12 @@ type SearchCall = {
   signal?: AbortSignal;
 };
 
+// Every search answer states its reach; a page that reached its slots.
 const pageFor = (code: string, nextCursor: string | null) => ({
   hits: [{ decisionId: `decision-${code}`, country: code }],
   nextCursor,
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
 });
 
 const searchMock = (
@@ -329,7 +331,8 @@ describe("the cursor between pages", () => {
 });
 
 describe("a country a budget stopped", () => {
-  const ANSWERS = ["continues", "ended", "scan", "exclusion"] as const;
+  // "reach" stops on the page's reach alone: its outcome reads complete.
+  const ANSWERS = ["continues", "ended", "scan", "exclusion", "reach"] as const;
   const STOPS = {
     scan: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
     exclusion: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
@@ -351,6 +354,12 @@ describe("a country a budget stopped", () => {
         return {
           ...pageFor(code, null),
           paginationOutcome: STOPS[answer],
+          pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+        };
+      case "reach":
+        return {
+          ...pageFor(code, null),
+          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
           pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
         };
       default:

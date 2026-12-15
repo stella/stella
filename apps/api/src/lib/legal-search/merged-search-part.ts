@@ -101,49 +101,71 @@ export const readMergedSearchPart = (
   return read.success ? mergedSearchPartFromWire(read.output) : null;
 };
 
-/**
- * Where a part stands after the page it answered. Partial matches left
- * unread run its first page again (that phase runs on a first page only). A
- * page with no cursor ended the part when it read every match and reached
- * the page; otherwise a budget stopped it, and a scan that only fell short of
- * the page stopped on its scan budget.
- */
-export const mergedSearchPartAfter = ({
-  nextCursor,
-  paginationOutcome,
-  pageReach,
-}: {
+type AnsweredSearchPage = {
   nextCursor: string | null;
   paginationOutcome: CaseLawSearchPaginationOutcome;
   pageReach: SearchPageReach;
-}): MergedSearchPart => {
+};
+
+/**
+ * What a page says of its results, read from its outcome and its reach
+ * together. A page with no cursor that did not reach its slots stopped on
+ * its scan budget even when its outcome reads complete, so the stop is
+ * stated on that page itself, not only on later ones. Every reader of a
+ * search page takes its outcome from here.
+ */
+export const answeredPageOutcome = ({
+  nextCursor,
+  paginationOutcome,
+  pageReach,
+}: AnsweredSearchPage): CaseLawSearchPaginationOutcome =>
+  nextCursor === null &&
+  paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type &&
+  pageReach !== SEARCH_PAGE_REACH.REACHED
+    ? SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
+    : paginationOutcome;
+
+export type AnsweredSearchPart = {
+  /** What the page says of the part's results; a stop never reads complete. */
+  outcome: CaseLawSearchPaginationOutcome;
+  /** Where the part stands for the merged answer's next page. */
+  next: MergedSearchPart;
+};
+
+/**
+ * A part after the page it answered. Partial matches left unread run its
+ * first page again (that phase runs on a first page only); a cursor continues
+ * it; with none, a complete outcome ended it and a stop keeps its outcome.
+ */
+export const answeredSearchPart = (
+  page: AnsweredSearchPage,
+): AnsweredSearchPart => {
+  const outcome = answeredPageOutcome(page);
   const continued =
-    nextCursor === null
+    page.nextCursor === null
       ? null
-      : ({ type: "continues", cursor: nextCursor } as const);
-  switch (paginationOutcome.type) {
-    case SEARCH_PAGINATION_COMPLETE.type:
-      if (continued !== null) {
-        return continued;
-      }
-      return pageReach === SEARCH_PAGE_REACH.REACHED
-        ? { type: "ended" }
-        : { type: "stopped", outcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET };
-    case "truncated":
-      switch (paginationOutcome.reason) {
-        case SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason:
-          return { type: "first" };
-        case SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason:
-        case SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason:
-          return continued ?? { type: "stopped", outcome: paginationOutcome };
-        default:
-          paginationOutcome satisfies never;
-          return panic("Unhandled case-law pagination stop");
-      }
-    default:
-      paginationOutcome satisfies never;
-      return panic("Unhandled case-law pagination outcome");
-  }
+      : ({ type: "continues", cursor: page.nextCursor } as const);
+  const next = ((): MergedSearchPart => {
+    switch (outcome.type) {
+      case SEARCH_PAGINATION_COMPLETE.type:
+        return continued ?? { type: "ended" };
+      case "truncated":
+        switch (outcome.reason) {
+          case SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason:
+            return { type: "first" };
+          case SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason:
+          case SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason:
+            return continued ?? { type: "stopped", outcome };
+          default:
+            outcome satisfies never;
+            return panic("Unhandled case-law pagination stop");
+        }
+      default:
+        outcome satisfies never;
+        return panic("Unhandled case-law pagination outcome");
+    }
+  })();
+  return { outcome, next };
 };
 
 /** Whether any part can still answer a further page. */
