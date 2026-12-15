@@ -2368,6 +2368,43 @@ describe("legislation writer identity", () => {
       expect(await closeRunsOf(act)).toHaveLength(3);
     });
 
+    test("an end the publisher states gets no audit row", async () => {
+      const windowCloseRuns = async () =>
+        await db
+          .select({ id: systemAuditRuns.id })
+          .from(systemAuditRuns)
+          .where(
+            sql`${systemAuditRuns.actor} = 'system:legislation-window-close'`,
+          )
+          .orderBy(asc(systemAuditRuns.id));
+      const before = await windowCloseRuns();
+      const arrivals = {
+        "2032/93": ["ended", "last"],
+        "2032/94": ["last", "ended"],
+        // Stated open at first; the publisher then states where it ends.
+        "2032/95": ["first", "ended", "last"],
+      } as const;
+
+      for (const [act, order] of Object.entries(arrivals)) {
+        const { first, last } = endsOf(act);
+        const ended = version({
+          act,
+          validFrom: "2020-01-01",
+          end: { type: "exclusive", on: "2022-01-01" },
+        });
+        const inputs = { first, ended, last };
+        for (const name of order) {
+          await store(inputs[name]);
+        }
+        expect(await chainOf(act)).toEqual([
+          ["2020-01-01", "2022-01-01"],
+          ["2022-01-01", null],
+        ]);
+      }
+
+      expect(await windowCloseRuns()).toEqual(before);
+    });
+
     test("a new text for an already replaced version leaves it closed", async () => {
       const act = "2032/90";
       const { first, last } = endsOf(act);

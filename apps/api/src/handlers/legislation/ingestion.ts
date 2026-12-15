@@ -262,6 +262,8 @@ type CloseWorkWindowsOptions = WorkWindowsOptions & {
  * which its row write then stores. One audit row names all of them. The source
  * hash stays: it fingerprints what the publisher stated, and the close is not
  * the publisher's statement. The caller holds the rows' locks.
+ *
+ * An end the publisher states is ingested content and gets no audit row.
  */
 const closeWorkWindowsTx = async (
   tx: Transaction,
