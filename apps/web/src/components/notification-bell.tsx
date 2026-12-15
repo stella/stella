@@ -1,4 +1,3 @@
-import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
@@ -19,8 +18,6 @@ import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import {
   AtSignIcon,
-  BellIcon,
-  CheckCheckIcon,
   CircleAlertIcon,
   FileCheckIcon,
   LaptopIcon,
@@ -30,14 +27,12 @@ import {
   WorkflowIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
+import { notificationSnapshot } from "@stll/ui/notification-history";
 import {
-  Popover,
-  PopoverClose,
-  PopoverPopup,
-  PopoverTrigger,
-} from "@stll/ui/popover";
-import { Separator } from "@stll/ui/separator";
-import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
+  NotificationBellTrigger,
+  NotificationPanel as HistoryPanel,
+} from "@stll/ui/notification-panel";
+import { Popover, PopoverClose } from "@stll/ui/popover";
 import { cn } from "@stll/ui/utils";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
@@ -89,8 +84,7 @@ export const NotificationBell = () => {
   // right no matter how little history this client holds. A failed read is not
   // "nothing unread": the badge stays dark either way, so the error has to be
   // said out loud rather than rendered as the calm empty state.
-  const unreadCount = data?.pages.at(0)?.unreadCount ?? 0;
-  const items = data ? data.pages.flatMap((page) => page.items) : [];
+  const { unreadCount, items } = notificationSnapshot(data?.pages ?? []);
 
   useUnreadFaviconDot(unreadCount > 0);
 
@@ -150,33 +144,18 @@ export const NotificationBell = () => {
 
   return (
     <Popover>
-      <PopoverTrigger
-        render={
-          <Button
-            aria-label={
-              unreadCount > 0
-                ? t("notifications.unreadLabel", { count: unreadCount })
-                : t("notifications.title")
-            }
-            className="relative"
-            size="icon-sm"
-            title={t("notifications.title")}
-            variant="ghost"
-          />
+      <NotificationBellTrigger
+        title={t("notifications.title")}
+        unreadLabel={
+          unreadCount > 0
+            ? t("notifications.unreadLabel", { count: unreadCount })
+            : null
         }
-      >
-        <BellIcon className="size-4" />
-        {unreadCount > 0 && (
-          <span
-            aria-hidden
-            className="bg-primary absolute end-1 top-1 size-1.5 rounded-full"
-          />
-        )}
-      </PopoverTrigger>
+      />
       <NotificationPanel
         isFetchingOlder={isFetchingNextPage}
         hasOlder={hasNextPage}
-        items={items}
+        items={data === undefined ? null : items}
         listError={listError}
         onLoadOlder={() => {
           detached(fetchNextPage(), "notification-bell.next-page");
@@ -196,12 +175,10 @@ export const NotificationBell = () => {
   );
 };
 
-type NotificationFilter = "all" | "unread";
-
 type NotificationPanelProps = {
   hasOlder: boolean;
   isFetchingOlder: boolean;
-  items: Notification[];
+  items: Notification[] | null;
   listError: Error | null;
   onLoadOlder: () => void;
   onMarkAllRead: () => void;
@@ -228,146 +205,39 @@ export const NotificationPanel = ({
 }: NotificationPanelProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const [filter, setFilter] = useState<NotificationFilter>("all");
-  // Unread filters the history this client holds; "Load older" stays below it,
-  // so an unread row on a page not yet loaded is one click away rather than
-  // hidden behind an empty state.
-  const visibleItems =
-    filter === "unread"
-      ? items.filter((notification) => notification.readAt === null)
-      : items;
-
   return (
-    <PopoverPopup align="end" className="w-96" padding="none" side="bottom">
-      <div className="flex flex-col gap-3 px-4 pt-3.5 pb-3">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-base font-semibold">
-            {t("notifications.title")}
-          </span>
-          {unreadCount > 0 && (
-            <Button
-              aria-label={t("notifications.markAllRead")}
-              className="-me-1.5"
-              onClick={onMarkAllRead}
-              size="icon-sm"
-              title={t("notifications.markAllRead")}
-              variant="ghost"
-            >
-              <CheckCheckIcon className="size-4" />
-            </Button>
-          )}
-        </div>
-        <Tabs
-          onValueChange={(value: NotificationFilter) => {
-            setFilter(value);
-          }}
-          value={filter}
-        >
-          <TabsList>
-            <TabsTab value="all">{t("common.all")}</TabsTab>
-            <TabsTab value="unread">
-              {t("common.unread")}
-              {unreadCount > 0 && (
-                <span className="text-muted-foreground tabular-nums">
-                  {format.number(unreadCount)}
-                </span>
-              )}
-            </TabsTab>
-          </TabsList>
-        </Tabs>
-      </div>
-      <Separator />
-      <div className="max-h-[min(32rem,70dvh)] overflow-y-auto py-1.5">
-        <NotificationPanelBody
-          filter={filter}
-          hasOlder={hasOlder}
-          items={visibleItems}
-          listError={listError}
-          onRead={onRead}
-          onRetry={onRetry}
-        />
-        {hasOlder && (
-          <div className="px-3 py-1.5">
-            <Button
-              className="w-full"
-              disabled={isFetchingOlder}
-              disabledReason={t("caseLaw.loadingMore")}
-              onClick={onLoadOlder}
-              size="sm"
-              variant="ghost"
-            >
-              {t("notifications.loadOlder")}
-            </Button>
-          </div>
-        )}
-      </div>
-    </PopoverPopup>
-  );
-};
-
-type NotificationPanelBodyProps = {
-  filter: NotificationFilter;
-  hasOlder: boolean;
-  items: Notification[];
-  listError: Error | null;
-  onRead: (notification: Notification) => void;
-  onRetry: () => void;
-};
-
-/**
- * The panel's three states, kept apart on purpose. A failed read renders as a
- * failure with a way out, never as the "you are all caught up" copy: the
- * reader would otherwise be told there is nothing waiting when the truth is
- * that nobody could look.
- */
-const NotificationPanelBody = ({
-  filter,
-  hasOlder,
-  items,
-  listError,
-  onRead,
-  onRetry,
-}: NotificationPanelBodyProps) => {
-  const t = useTranslations();
-
-  if (listError !== null) {
-    return (
-      <div className="text-muted-foreground flex flex-col items-center gap-3 px-3 py-6 text-center text-sm">
-        <p>{userErrorFromThrown(listError, t("common.unexpectedError"))}</p>
-        <Button onClick={onRetry} size="sm" variant="outline">
-          {t("common.retry")}
-        </Button>
-      </div>
-    );
-  }
-
-  if (items.length === 0) {
-    // With older pages still unloaded, "Load older" below is the next step and
-    // an empty-state line would claim more than this client knows.
-    if (hasOlder) {
-      return null;
-    }
-    return (
-      <p className="text-muted-foreground px-4 py-8 text-center text-sm">
-        {filter === "unread"
-          ? t("notifications.emptyUnread")
-          : t("notifications.empty")}
-      </p>
-    );
-  }
-
-  return (
-    <ul className="flex flex-col">
-      {items.map((notification) => (
+    <HistoryPanel
+      hasOlder={hasOlder}
+      isFetchingOlder={isFetchingOlder}
+      items={items}
+      errorMessage={
+        listError === null
+          ? null
+          : userErrorFromThrown(listError, t("common.unexpectedError"))
+      }
+      labels={{
+        title: t("notifications.title"),
+        markAllRead: t("notifications.markAllRead"),
+        all: t("common.all"),
+        unread: t("common.unread"),
+        loading: t("common.loading"),
+        loadingMore: t("caseLaw.loadingMore"),
+        loadOlder: t("notifications.loadOlder"),
+        retry: t("common.retry"),
+        emptyUnread: t("notifications.emptyUnread"),
+        empty: t("notifications.empty"),
+      }}
+      onLoadOlder={onLoadOlder}
+      onMarkAllRead={onMarkAllRead}
+      onRetry={onRetry}
+      renderRow={(notification) => (
         <NotificationRow
-          key={notification.id}
           notification={notification}
-          onRead={() => {
-            onRead(notification);
-          }}
+          onRead={() => onRead(notification)}
         />
-      ))}
-    </ul>
+      )}
+      unreadBadgeText={unreadCount > 0 ? format.number(unreadCount) : null}
+    />
   );
 };
 
