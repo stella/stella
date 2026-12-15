@@ -59,6 +59,7 @@ test("incomplete review evidence does not assert a publisher-opening disagreemen
   expect(html).not.toContain(
     "publisher metadata and opening paragraph disagree",
   );
+  expect(renderReviews("EU")).toContain("SYN 1/2026");
   expect(renderReviews("SVK")).toBe("");
 });
 
@@ -151,6 +152,73 @@ test("the top row holds nothing for a decision without reviews or outside the co
   expect(
     renderHeaderButton("CZE", { ...reviews, reviews: [], reviewedBy: [] }),
   ).toBe("");
+});
+
+test("an EU ruling set aside says so without claiming whether entirely", () => {
+  const html = renderReviews("EU", {
+    status: "set_aside_in_whole_or_part",
+    basis: "available_corpus",
+    reviewedBy: [
+      {
+        ...reviews.reviews[0],
+        reviewedDecisionId: "00000000-0000-4000-8000-000000000702",
+        outcome: "set_aside_in_whole_or_part",
+        evidenceStatus: "metadata_only",
+      },
+    ],
+    reviewedByTruncated: false,
+    reviews: [],
+    reviewsTruncated: false,
+  });
+  expect(html).toContain("Set aside in whole or in part");
+  expect(html).not.toContain("Overturned");
+  expect(html).not.toContain("Partly overturned");
+});
+
+test("an EU ruling with no appeal in the Court's data says exactly that, never that none exists", () => {
+  const silent = {
+    status: "none_recorded",
+    reason: "no_appeal_recorded_in_court_data_held",
+    basis: "available_corpus",
+    reviewedBy: [],
+    reviews: [],
+    reviewedByTruncated: false,
+    reviewsTruncated: false,
+  } satisfies DecisionReviews;
+  const html = renderReviews("EU", silent);
+  expect(html).toContain("No appeal recorded in the Court&#x27;s data we hold");
+  expect(html).not.toContain("Left standing");
+  expect(renderHeaderButton("EU", silent)).toContain(
+    'aria-label="Appeal review"',
+  );
+});
+
+test("a Court of Justice ruling says nothing about appeals against it and still lists the rulings it reviewed", () => {
+  const silent = {
+    status: "not_applicable",
+    reason: "no_appeal_lies_against_this_court",
+    basis: "available_corpus",
+    reviewedBy: [],
+    reviews: [],
+    reviewedByTruncated: false,
+    reviewsTruncated: false,
+  } satisfies DecisionReviews;
+  expect(renderReviews("EU", silent)).toBe("");
+  expect(renderHeaderButton("EU", silent)).toBe("");
+  const reviewing = {
+    ...silent,
+    reviews: [
+      {
+        ...reviews.reviews[0],
+        outcome: "set_aside_in_whole_or_part",
+        evidenceStatus: "metadata_only",
+      },
+    ],
+  } satisfies DecisionReviews;
+  const html = renderReviews("EU", reviewing);
+  expect(html).toContain("Set aside in whole or in part");
+  expect(html).not.toContain("No appeal recorded");
+  expect(html).not.toContain("Left standing");
 });
 
 test("unread reviewers add neither a row nor a status chip", () => {

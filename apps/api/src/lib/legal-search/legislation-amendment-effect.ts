@@ -1,5 +1,6 @@
 import * as v from "valibot";
 
+import { keyedVariant } from "@stll/api-contract/keyed-variant";
 import { stripDangerousChars } from "@stll/legal-ast/text-sanitize";
 import { parsePlainDate } from "@stll/time";
 
@@ -15,11 +16,17 @@ const conditionText = v.pipe(
   v.check((value) => value.trim().length > 0, "Empty amendment condition"),
 );
 
-/** Shared admission schema for ingestion and publisher-channel spools. */
-export const legislationAmendmentEffectSchema = v.variant("type", [
-  v.object({ type: v.literal("date"), on: date }),
-  v.object({ type: v.literal("not-stated"), text: v.nullable(text) }),
-  v.object({
+/**
+ * Every branch of {@link legislationAmendmentEffectSchema} under its type. A
+ * schema derived from it keys its own branches by these types.
+ */
+export const LEGISLATION_AMENDMENT_EFFECT_BRANCHES = {
+  date: v.object({ type: v.literal("date"), on: date }),
+  "not-stated": v.object({
+    type: v.literal("not-stated"),
+    text: v.nullable(text),
+  }),
+  conditional: v.object({
     type: v.literal("conditional"),
     condition: v.object({
       text: conditionText,
@@ -28,7 +35,13 @@ export const legislationAmendmentEffectSchema = v.variant("type", [
     workingDate: v.nullable(date),
     actualDate: v.nullable(date),
   }),
-]);
+} as const;
+
+/** Shared admission schema for ingestion and publisher-channel spools. */
+export const legislationAmendmentEffectSchema = keyedVariant(
+  "type",
+  LEGISLATION_AMENDMENT_EFFECT_BRANCHES,
+);
 
 export type LegislationAmendmentEffect = v.InferOutput<
   typeof legislationAmendmentEffectSchema

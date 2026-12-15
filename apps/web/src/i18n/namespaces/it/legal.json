@@ -372,10 +372,12 @@
       "abstract": "Sintesi",
       "appealReviews": {
         "conflict": "Le prove sull’esito del riesame sono incomplete o in conflitto. L’esito del riesame richiede una verifica.",
+        "noneRecorded": "Nessuna impugnazione risulta registrata nei dati della Corte di cui disponiamo",
         "overturned": "Riformata",
         "partly": "Riformata in parte",
         "reviewedBy": "Decisioni di riesame",
         "reviews": "Decisioni riesaminate",
+        "setAsideInWholeOrPart": "Annullata in tutto o in parte",
         "sourceHistory": "Storia del caso",
         "sourceMetadata": "Metadati dell’editore",
         "sourceOpening": "Paragrafo iniziale",

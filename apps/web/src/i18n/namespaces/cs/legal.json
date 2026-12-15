@@ -372,10 +372,12 @@
       "abstract": "Abstrakt",
       "appealReviews": {
         "conflict": "Podklady k přezkumu jsou neúplné nebo rozporné. Výsledek přezkumu je třeba ověřit.",
+        "noneRecorded": "V údajích Soudního dvora, které máme k dispozici, není zaznamenán žádný kasační opravný prostředek",
         "overturned": "Zrušeno nebo změněno",
         "partly": "Částečně zrušeno",
         "reviewedBy": "Přezkoumávající rozhodnutí",
         "reviews": "Přezkoumávaná rozhodnutí",
+        "setAsideInWholeOrPart": "Zrušeno zcela nebo zčásti",
         "sourceHistory": "Procesní historie",
         "sourceMetadata": "Metadata vydavatele",
         "sourceOpening": "Úvodní odstavec",

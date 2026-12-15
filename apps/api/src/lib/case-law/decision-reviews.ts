@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -20,10 +20,12 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
-import { readsDecisionReviews } from "@/api/lib/case-law/review-coverage";
+import { emptyReviewAnswerOf } from "@/api/lib/case-law/review-coverage";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
 import { LIMITS } from "@/api/lib/limits";
 
+const variant = alias(publishedCaseLawDecisions, "review_variant");
+const edgeReviewer = alias(publishedCaseLawDecisions, "edge_reviewer");
 const higher = alias(publishedCaseLawDecisions, "reviewing_decision");
 const higherSource = alias(caseLawSources, "reviewing_source");
 const lower = alias(publishedCaseLawDecisions, "reviewed_decision");
@@ -32,7 +34,10 @@ const lowerSource = alias(caseLawSources, "reviewed_source");
 /** Conflicting proceedings do not establish a partial disposition of one appeal. */
 export const decisionReviewStatus = (
   links: readonly DecisionReviewLink[],
-): Exclude<DecisionReviews["status"], "not_read"> => {
+): Exclude<
+  DecisionReviews["status"],
+  "not_read" | "none_recorded" | "not_applicable"
+> => {
   if (links.some(({ evidenceStatus }) => evidenceStatus === "conflict")) {
     return "unknown";
   }
@@ -48,20 +53,200 @@ export const decisionReviewStatus = (
   return outcome === "pending" ? "under_review" : outcome;
 };
 
+/**
+ * The work an EU language version belongs to: its CELEX, which every
+ * translation carries even where one lacks the ECLI. Null outside the EU.
+ */
+const edgeReviewerWork = sql<
+  string | null
+>`CASE WHEN ${edgeReviewer.country} = 'EU' THEN COALESCE(${edgeReviewer.metadata}->>'celex', ${edgeReviewer.ecli}) END`;
+/** One appeal or review proceeding: the reviewing work and its target. */
+const proceeding = [
+  sql`COALESCE(${edgeReviewerWork}, ${edgeReviewer.id}::text)`,
+  caseLawDecisionReviews.reviewedCourt,
+  caseLawDecisionReviews.reviewedCaseNumber,
+  caseLawDecisionReviews.reviewedDecisionDate,
+] as const;
+
+/**
+ * Every language version of an EU work stores the answer its one notice
+ * gives, so versions that disagree were read at different times: unknown.
+ */
+const conflicting = sql`(bool_or(${caseLawDecisionReviews.evidenceClassification} = 'conflict') OR count(DISTINCT ${caseLawDecisionReviews.outcome}) > 1)`;
+
 type ReadDecisionReviewsWithinOptions = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
   tx: Pick<CaseLawPublicReadTransaction, "select">;
   countries?: readonly string[];
 };
 
+const readReviewRows = async (
+  {
+    decisionIds,
+    tx,
+    countries = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
+  }: ReadDecisionReviewsWithinOptions,
+  direction: "incoming" | "outgoing",
+) => {
+  const endpoint =
+    direction === "incoming"
+      ? caseLawDecisionReviews.reviewedDecisionId
+      : caseLawDecisionReviews.reviewingDecisionId;
+  // EU language versions of one work share their links: same source and
+  // CELEX (reached through the case number index), or the same ECLI. A
+  // docket alone is no work identity; it also holds opinions and orders.
+  const variantsWhere = (sameWork: SQL | undefined) =>
+    tx
+      .select({ id: variant.id })
+      .from(variant)
+      .where(
+        and(
+          eq(publishedCaseLawDecisions.country, "EU"),
+          eq(variant.country, "EU"),
+          eq(variant.sourceId, publishedCaseLawDecisions.sourceId),
+          sameWork,
+        ),
+      );
+  const sameCelex = variantsWhere(
+    and(
+      eq(variant.caseNumber, publishedCaseLawDecisions.caseNumber),
+      sql`${variant.metadata}->>'celex' = ${publishedCaseLawDecisions.metadata}->>'celex'`,
+    ),
+  );
+  const sameEcli = variantsWhere(
+    and(
+      eq(variant.languageGroupKey, publishedCaseLawDecisions.languageGroupKey),
+      eq(variant.ecli, publishedCaseLawDecisions.ecli),
+    ),
+  );
+  // Translations of one proceeding collapse to a single row before the cap,
+  // so the cap counts proceedings, never language versions. Each subject's
+  // edges come from indexed endpoint lookups of its own language versions.
+  // A capped page always keeps an overturning or pending review.
+  const edgeScan = tx
+    .select({
+      reviewingDecisionId: sql<
+        SafeId<"caseLawDecision">
+      >`min(${edgeReviewer.id}::text)::uuid`.as("reviewing_decision_id"),
+      reviewedDecisionId:
+        sql<SafeId<"caseLawDecision"> | null>`min(${caseLawDecisionReviews.reviewedDecisionId}::text)::uuid`.as(
+          "reviewed_decision_id",
+        ),
+      reviewedCaseNumber: caseLawDecisionReviews.reviewedCaseNumber,
+      reviewedCourt: caseLawDecisionReviews.reviewedCourt,
+      reviewedDecisionDate: caseLawDecisionReviews.reviewedDecisionDate,
+      reviewerWork: sql<string | null>`min(${edgeReviewerWork})`.as(
+        "reviewer_work",
+      ),
+      outcome: sql<DecisionReviewLink["outcome"]>`CASE
+        WHEN ${conflicting} THEN 'unknown'
+        ELSE min(${caseLawDecisionReviews.outcome}) END`.as("outcome"),
+      source: sql<
+        DecisionReviewLink["source"]
+      >`min(${caseLawDecisionReviews.source})`.as("source"),
+      evidenceStatus: sql<DecisionReviewLink["evidenceStatus"]>`CASE
+        WHEN ${conflicting} THEN 'conflict'
+        ELSE min(${caseLawDecisionReviews.evidenceClassification}) END`.as(
+        "evidence_status",
+      ),
+    })
+    .from(caseLawDecisionReviews)
+    .innerJoin(
+      edgeReviewer,
+      and(
+        eq(edgeReviewer.id, caseLawDecisionReviews.reviewingDecisionId),
+        inArray(edgeReviewer.country, [...countries]),
+      ),
+    )
+    .where(
+      sql`${endpoint} = ANY(array_prepend(${publishedCaseLawDecisions.id}, ARRAY${sameCelex} || ARRAY${sameEcli}))`,
+    )
+    .groupBy(...proceeding)
+    .orderBy(
+      sql`min(CASE ${caseLawDecisionReviews.outcome} WHEN 'overturned' THEN 0 WHEN 'set_aside_in_whole_or_part' THEN 0 WHEN 'pending' THEN 1 WHEN 'partly' THEN 2 ELSE 3 END)`,
+      ...proceeding.map((key) => asc(key)),
+    );
+  return await readCappedByGroup(edgeScan, {
+    cap: DECISION_REVIEW_LINK_LIMIT,
+    readRows: async (limited) => {
+      const edges = limited.as("review_edges");
+      return await tx
+        .select({
+          subjectId: publishedCaseLawDecisions.id,
+          country: publishedCaseLawDecisions.country,
+          court: publishedCaseLawDecisions.court,
+          reviewerWork: edges.reviewerWork,
+          reviewer: {
+            reviewingDecisionId: higher.id,
+            reviewingCaseNumber: higher.caseNumber,
+            reviewingCourt: higher.court,
+          },
+          visible: sql<boolean>`${higherSource.id} IS NOT NULL`,
+          link: {
+            // A public header can name an unavailable target; its private id cannot escape.
+            reviewedDecisionId: sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${lowerSource.id} IS NOT NULL THEN ${lower.id} ELSE NULL END`,
+            reviewedCaseNumber: edges.reviewedCaseNumber,
+            reviewedCourt: edges.reviewedCourt,
+            reviewedDecisionDate: edges.reviewedDecisionDate,
+            outcome: edges.outcome,
+            source: edges.source,
+            evidenceStatus: edges.evidenceStatus,
+          },
+        })
+        .from(publishedCaseLawDecisions)
+        .innerJoin(
+          caseLawSources,
+          and(
+            eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+            redistributableCaseLawSourceFor(caseLawSources.descriptor),
+          ),
+        )
+        .leftJoinLateral(edges, isNotNull(edges.reviewedCaseNumber))
+        .leftJoin(
+          higher,
+          and(
+            eq(higher.id, edges.reviewingDecisionId),
+            inArray(higher.country, [...countries]),
+          ),
+        )
+        .leftJoin(
+          higherSource,
+          and(
+            eq(higherSource.id, higher.sourceId),
+            redistributableCaseLawSourceFor(higherSource.descriptor),
+          ),
+        )
+        .leftJoin(
+          lower,
+          and(
+            eq(lower.id, edges.reviewedDecisionId),
+            inArray(lower.country, [...countries]),
+          ),
+        )
+        .leftJoin(
+          lowerSource,
+          and(
+            eq(lowerSource.id, lower.sourceId),
+            redistributableCaseLawSourceFor(lowerSource.descriptor),
+          ),
+        )
+        .where(
+          and(
+            inArray(publishedCaseLawDecisions.id, [...decisionIds]),
+            inArray(publishedCaseLawDecisions.country, [...countries]),
+          ),
+        )
+        .limit(decisionIds.length * (DECISION_REVIEW_LINK_LIMIT + 1));
+    },
+    groupKeyOf: ({ subjectId }) => subjectId,
+  });
+};
+
 /** Two statements per page; each subject uses indexed, independently capped edges. */
-export const readDecisionReviewsWithin = async ({
-  decisionIds,
-  tx,
-  countries = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
-}: ReadDecisionReviewsWithinOptions): Promise<
-  Map<SafeId<"caseLawDecision">, DecisionReviews>
-> => {
+export const readDecisionReviewsWithin = async (
+  options: ReadDecisionReviewsWithinOptions,
+): Promise<Map<SafeId<"caseLawDecision">, DecisionReviews>> => {
+  const { decisionIds } = options;
   if (decisionIds.length > LIMITS.caseLawSearchPageSizeMax) {
     return panic("Review hydration exceeds the decision page limit");
   }
@@ -69,141 +254,54 @@ export const readDecisionReviewsWithin = async ({
   if (decisionIds.length === 0) {
     return result;
   }
-  const rowsFor = async (direction: "incoming" | "outgoing") => {
-    // Cap the indexed edge scan before publication joins: hidden records must
-    // not turn a bounded summary into a walk of the whole incoming graph.
-    const edgeScan = tx
-      .select({
-        reviewingDecisionId: caseLawDecisionReviews.reviewingDecisionId,
-        reviewedDecisionId: caseLawDecisionReviews.reviewedDecisionId,
-        reviewedCaseNumber: caseLawDecisionReviews.reviewedCaseNumber,
-        reviewedCourt: caseLawDecisionReviews.reviewedCourt,
-        reviewedDecisionDate: caseLawDecisionReviews.reviewedDecisionDate,
-        outcome: caseLawDecisionReviews.outcome,
-        source: caseLawDecisionReviews.source,
-        evidenceStatus: caseLawDecisionReviews.evidenceClassification,
-      })
-      .from(caseLawDecisionReviews)
-      .where(
-        eq(
-          direction === "incoming"
-            ? caseLawDecisionReviews.reviewedDecisionId
-            : caseLawDecisionReviews.reviewingDecisionId,
-          publishedCaseLawDecisions.id,
-        ),
-      )
-      .orderBy(
-        asc(caseLawDecisionReviews.reviewingDecisionId),
-        asc(caseLawDecisionReviews.reviewedCourt),
-        asc(caseLawDecisionReviews.reviewedCaseNumber),
-        asc(caseLawDecisionReviews.reviewedDecisionDate),
-      );
-    return await readCappedByGroup(edgeScan, {
-      cap: DECISION_REVIEW_LINK_LIMIT,
-      readRows: async (limited) => {
-        const edges = limited.as("review_edges");
-        return await tx
-          .select({
-            subjectId: publishedCaseLawDecisions.id,
-            country: publishedCaseLawDecisions.country,
-            reviewer: {
-              reviewingDecisionId: higher.id,
-              reviewingCaseNumber: higher.caseNumber,
-              reviewingCourt: higher.court,
-            },
-            visible: sql<boolean>`${higherSource.id} IS NOT NULL`,
-            link: {
-              // A public header can name an unavailable target; its private id cannot escape.
-              reviewedDecisionId: sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${lowerSource.id} IS NOT NULL THEN ${lower.id} ELSE NULL END`,
-              reviewedCaseNumber: edges.reviewedCaseNumber,
-              reviewedCourt: edges.reviewedCourt,
-              reviewedDecisionDate: edges.reviewedDecisionDate,
-              outcome: edges.outcome,
-              source: edges.source,
-              evidenceStatus: edges.evidenceStatus,
-            },
-          })
-          .from(publishedCaseLawDecisions)
-          .innerJoin(
-            caseLawSources,
-            and(
-              eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
-              redistributableCaseLawSourceFor(caseLawSources.descriptor),
-            ),
-          )
-          .leftJoinLateral(edges, isNotNull(edges.reviewedCaseNumber))
-          .leftJoin(
-            higher,
-            and(
-              eq(higher.id, edges.reviewingDecisionId),
-              inArray(higher.country, [...countries]),
-            ),
-          )
-          .leftJoin(
-            higherSource,
-            and(
-              eq(higherSource.id, higher.sourceId),
-              redistributableCaseLawSourceFor(higherSource.descriptor),
-            ),
-          )
-          .leftJoin(
-            lower,
-            and(
-              eq(lower.id, edges.reviewedDecisionId),
-              inArray(lower.country, [...countries]),
-            ),
-          )
-          .leftJoin(
-            lowerSource,
-            and(
-              eq(lowerSource.id, lower.sourceId),
-              redistributableCaseLawSourceFor(lowerSource.descriptor),
-            ),
-          )
-          .where(
-            and(
-              inArray(publishedCaseLawDecisions.id, [...decisionIds]),
-              inArray(publishedCaseLawDecisions.country, [...countries]),
-            ),
-          )
-          .limit(decisionIds.length * (DECISION_REVIEW_LINK_LIMIT + 1));
-      },
-      groupKeyOf: ({ subjectId }) => subjectId,
-    });
-  };
-  const incoming = await rowsFor("incoming");
-  const outgoing = await rowsFor("outgoing");
+  const incoming = await readReviewRows(options, "incoming");
+  const outgoing = await readReviewRows(options, "outgoing");
   const bySubject = new Map<
     SafeId<"caseLawDecision">,
     {
-      /** Whether appeals are extracted for the decision's jurisdiction. */
-      coverage: "not_extracted" | "extracted";
+      /** The negative answer the jurisdiction permits, or null for none. */
+      empty: ReturnType<typeof emptyReviewAnswerOf>;
       reviewedBy: DecisionReviewLink[];
       reviews: DecisionReviewLink[];
     }
   >();
   for (const id of decisionIds) {
     bySubject.set(id, {
-      coverage: "not_extracted",
+      empty: null,
       reviewedBy: [],
       reviews: [],
     });
   }
-  for (const { subjectId, link, reviewer, visible, country } of incoming.rows) {
-    const evidence =
-      bySubject.get(subjectId) ?? panic("Unrequested review subject");
-    if (readsDecisionReviews(country)) {
-      evidence.coverage = "extracted";
-    }
-    if (visible && reviewer !== null && link !== null) {
-      evidence.reviewedBy.push({ ...link, ...reviewer });
-    }
-  }
-  for (const { subjectId, link, reviewer, visible } of outgoing.rows) {
-    const evidence =
-      bySubject.get(subjectId) ?? panic("Unrequested review subject");
-    if (visible && reviewer !== null && link !== null) {
-      evidence.reviews.push({ ...link, ...reviewer });
+  for (const [direction, rows] of [
+    ["reviewedBy", incoming.rows],
+    ["reviews", outgoing.rows],
+  ] as const) {
+    for (const {
+      subjectId,
+      link,
+      reviewer,
+      reviewerWork,
+      visible,
+      country,
+      court,
+    } of rows) {
+      const evidence =
+        bySubject.get(subjectId) ?? panic("Unrequested review subject");
+      evidence.empty ??= emptyReviewAnswerOf({ country, court });
+      if (!visible || reviewer === null || link === null) {
+        continue;
+      }
+      const edge = { ...link, ...reviewer };
+      // The query merged the proceeding's translations; the subject stands
+      // for its own work in the language it was read in.
+      if (reviewerWork !== null) {
+        if (direction === "reviews") {
+          edge.reviewingDecisionId = subjectId;
+        } else if (edge.reviewedDecisionId !== null) {
+          edge.reviewedDecisionId = subjectId;
+        }
+      }
+      evidence[direction].push(edge);
     }
   }
   for (const [id, evidence] of bySubject) {
@@ -218,20 +316,43 @@ export const readDecisionReviewsWithin = async ({
       reviewedByTruncated,
       reviewsTruncated: outgoing.overflowed.has(id),
     } as const;
-    if (status === "none_found" && evidence.coverage === "not_extracted") {
-      result.set(id, {
-        status: "not_read",
-        reason: "reviews_not_extracted_check_court_register",
-        ...fields,
-      });
+    if (status !== "none_found") {
+      result.set(id, { status, ...fields });
       continue;
     }
-    result.set(
-      id,
-      status === "none_found"
-        ? { status, reason: "no_link_in_corpus", ...fields }
-        : { status, ...fields },
-    );
+    switch (evidence.empty) {
+      case null:
+        result.set(id, {
+          status: "not_read",
+          reason: "reviews_not_extracted_check_court_register",
+          ...fields,
+        });
+        break;
+      case "none_found":
+        result.set(id, {
+          status: "none_found",
+          reason: "no_link_in_corpus",
+          ...fields,
+        });
+        break;
+      case "none_recorded":
+        result.set(id, {
+          status: "none_recorded",
+          reason: "no_appeal_recorded_in_court_data_held",
+          ...fields,
+        });
+        break;
+      case "not_applicable":
+        result.set(id, {
+          status: "not_applicable",
+          reason: "no_appeal_lies_against_this_court",
+          ...fields,
+        });
+        break;
+      default:
+        evidence.empty satisfies never;
+        return panic("Unhandled empty review answer");
+    }
   }
   return result;
 };
@@ -239,7 +360,9 @@ export const readDecisionReviewsWithin = async ({
 type ReadDecisionReviewsOptions = Omit<
   ReadDecisionReviewsWithinOptions,
   "tx"
-> & { caseLawDb: CaseLawPublicReadDb };
+> & {
+  caseLawDb: CaseLawPublicReadDb;
+};
 export const readDecisionReviews = async ({
   caseLawDb,
   ...options

@@ -434,6 +434,7 @@ export const METADATA_TEXT_DISPOSITIONS = {
   procedure: INSPECTED,
   procedureLanguage: INSPECTED,
   procedureType: INSPECTED,
+  reviewRelations: INSPECTED,
   proceedingSubject: INSPECTED,
   proceedingType: INSPECTED,
   proceedingTypes: INSPECTED,
