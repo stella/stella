@@ -92,10 +92,8 @@ describe.skipIf(!enabled)("maintenance checkpoint row security", () => {
           .unsafe(
             "INSERT INTO database_backfill_states (name, batch) VALUES ('intruder', '{}')",
           )
-          .then(
-            () => null,
-            (error: unknown) => error,
-          );
+          .then(() => null)
+          .catch((error: unknown) => error);
         expect(rejection).toBeInstanceOf(Error);
         expect(
           rejection instanceof Error ? rejection.message : String(rejection),

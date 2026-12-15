@@ -2304,10 +2304,9 @@ describe("online migrations", () => {
 
     const rejection: unknown = await runOnlineMigrations(harness.pool, {
       repairs: [],
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toMatchObject({
       message: `Required migration index ${CREDENTIAL_INDEX} has an unexpected definition`,
@@ -2319,10 +2318,9 @@ describe("online migrations", () => {
       indexStates: { [CREDENTIAL_INDEX]: [false] },
     });
 
-    const rejection: unknown = await reportOnlineMigrations(harness.pool).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection: unknown = await reportOnlineMigrations(harness.pool)
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toMatchObject({
       message: expect.stringMatching(
@@ -2419,10 +2417,9 @@ describe("online migrations", () => {
 
     const rejection: unknown = await runOnlineMigrations(harness.pool, {
       repairs: [],
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toMatchObject({
       message: `Required migration index ${DOCUMENT_DATE_INDEX} is not ready`,
     });
@@ -2460,10 +2457,9 @@ describe("online migrations", () => {
 
     const rejection: unknown = await runOnlineMigrations(harness.pool, {
       repairs: [],
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toMatchObject({
       message: `Required migration index ${ACCOUNT_INDEX} is not ready`,
     });
@@ -2487,10 +2483,9 @@ describe("online migrations", () => {
 
     const rejection: unknown = await runOnlineMigrations(harness.pool, {
       repairs: [],
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toMatchObject({
       message: `Required migration index ${FALLBACK_IDENTITY_INDEX_NAME} is not ready`,
     });
@@ -2658,10 +2653,9 @@ describe("online migrations", () => {
 
     const rejection: unknown = await runOnlineMigrations(harness.pool, {
       repairs: [],
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toMatchObject({
       message: `Required migration index ${CREDENTIAL_INDEX} is missing`,
     });
@@ -3005,10 +2999,9 @@ describe("online migrations", () => {
           },
         },
       ],
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toBeInstanceOf(Error);
     expect(
       rejection instanceof Error ? rejection.message : String(rejection),
@@ -3032,10 +3025,9 @@ describe("online migrations", () => {
           },
         },
       ],
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toBeInstanceOf(Error);
     expect(
       rejection instanceof Error ? rejection.message : String(rejection),

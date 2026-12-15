@@ -57,10 +57,8 @@ type IssuerProbe = (
 const expectRefusal = async (operation: () => unknown) => {
   const rejection = await Promise.resolve()
     .then(operation)
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(rejection).toMatchObject({
     status: 403,
     code: "account_access_unavailable",

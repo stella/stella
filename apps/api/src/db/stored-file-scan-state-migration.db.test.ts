@@ -58,10 +58,8 @@ test("marks existing stored files unscanned, rejects unknown states, and replays
     // captured explicitly instead.
     const rejection: unknown = await database
       .query(`UPDATE ${table} SET scan_state = 'trusted'`)
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toBeInstanceOf(Error);
     expect(
       rejection instanceof Error ? rejection.message : String(rejection),

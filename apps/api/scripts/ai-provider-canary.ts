@@ -1262,7 +1262,7 @@ const runStructuredOutputModelTaskProbe = async ({
   const modelId =
     resolveDefaultModel({ task, orgProviders: [provider] })?.modelId ?? null;
   if (modelId === null) {
-    return panic("Unsupported task must not run a structured output canary");
+    panic("Unsupported task must not run a structured output canary");
   }
   await generateTanStackObjectForTask({
     userId: null,

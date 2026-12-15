@@ -219,10 +219,9 @@ const chatExecutionFailure = async ({
   if (execute === undefined) {
     throw new Error(`${tool} must be registered for ${registeredRole}`);
   }
-  return await Promise.resolve(execute(args)).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  return await Promise.resolve(execute(args))
+    .then(() => null)
+    .catch((error: unknown) => error);
 };
 
 const chatOffered = (role: MemberRole): ReadonlySet<string> =>

@@ -501,14 +501,12 @@ const failBuildUnderWriter = async (
   }: (typeof ONLINE_MIGRATION_INDEXES)[number],
 ) => {
   await owner`SET lock_timeout = '100ms'`;
-  const failed = await owner
-    .unsafe(
+  const [created] = await Promise.allSettled([
+    owner.unsafe(
       `CREATE ${isUnique ? "UNIQUE " : ""}INDEX CONCURRENTLY ${quoted(name)} ${definitionBody}`,
-    )
-    .then(
-      () => false,
-      () => true,
-    );
+    ),
+  ]);
+  const failed = created.status === "rejected";
   await owner`RESET lock_timeout`;
   expect(failed, `${name} build under the writer`).toBe(true);
   const state = await owner<
@@ -929,9 +927,9 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
         .unsafe(
           `INSERT INTO public.${tableName} (id, resolution_status, resolution_rule_id) VALUES (1, 'pending', 'unique_key')`,
         )
-        .then(
-          () => "no rejection",
-          (error: unknown) => (error instanceof Error ? error.message : ""),
+        .then(() => "no rejection")
+        .catch((error: unknown) =>
+          error instanceof Error ? error.message : "",
         );
       expect(refused).toContain(constraint.constraintName);
     });

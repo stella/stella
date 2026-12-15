@@ -239,10 +239,9 @@ describe("MCP gateway skill tools", () => {
     const rejection: unknown = await loadVisibleSkillTools({
       context,
       mode: "advanced",
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(McpGatewayLoadError);
     expect(

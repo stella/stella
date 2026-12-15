@@ -37,7 +37,7 @@ type TestSend = {
 export const openTestSend = (abortSignal?: AbortSignal): TestSend => {
   const ending = Promise.withResolvers<TestRequestEnd>();
   let attempt: ProviderAttempt | undefined;
-  const settled = withProviderRequest(
+  const driven = withProviderRequest(
     unrecordedRequestScope(abortSignal),
     async (request) => {
       const send = request.send();
@@ -54,10 +54,10 @@ export const openTestSend = (abortSignal?: AbortSignal): TestSend => {
           panic("Unhandled test request end");
       }
     },
-  ).then(
-    () => undefined,
-    () => undefined,
   );
+  // `end` waits for the request to settle; a thrown end is the outcome a
+  // test asks for, not a failure of the wait.
+  const settled = Promise.allSettled([driven]).then(() => undefined);
   return {
     attempt: attempt ?? panic("The request scope opens its send at once"),
     end: async (end) => {

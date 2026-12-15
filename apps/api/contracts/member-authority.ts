@@ -8,10 +8,10 @@ import {
 declare const memberRole: AuthorizedMemberRole;
 
 // @ts-expect-error the authority's role is private to its owner
-void (memberRole.role === "admin");
+(memberRole.role === "admin") satisfies boolean;
 const forged = { role: "admin", credential: { type: "session" } } as const;
 // @ts-expect-error authority must be constructed by its owner
-void (forged satisfies AuthorizedMemberRole);
+forged satisfies AuthorizedMemberRole;
 
 hasMemberPermission(memberRole, { entity: ["update"] });
 hasManagementPermission(memberRole, { workspace: ["update"] });

@@ -156,21 +156,24 @@ const FETCH_TIMEOUT_MS = 60_000;
 /** One download of `url`: its body, or why there is none. */
 const downloadOnce = async (
   url: string,
-): Promise<{ bytes: Uint8Array<ArrayBuffer> } | { problem: string }> =>
-  await fetch(url, {
-    redirect: "follow",
-    // A host that stalls mid-response fails the attempt instead of hanging
-    // it; the signal bounds the body read too.
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  }).then(
-    async (response) =>
-      response.ok
-        ? { bytes: new Uint8Array(await response.arrayBuffer()) }
-        : { problem: `HTTP ${String(response.status)}` },
-    (error: unknown) => ({
-      problem: error instanceof Error ? error.message : String(error),
+): Promise<{ bytes: Uint8Array<ArrayBuffer> } | { problem: string }> => {
+  const [sent] = await Promise.allSettled([
+    fetch(url, {
+      redirect: "follow",
+      // A host that stalls mid-response fails the attempt instead of hanging
+      // it; the signal bounds the body read too.
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     }),
-  );
+  ]);
+  if (sent.status === "rejected") {
+    const error: unknown = sent.reason;
+    return { problem: error instanceof Error ? error.message : String(error) };
+  }
+  const response = sent.value;
+  return response.ok
+    ? { bytes: new Uint8Array(await response.arrayBuffer()) }
+    : { problem: `HTTP ${String(response.status)}` };
+};
 
 /** The body at `url`, retried a few times; a lasting failure throws. */
 export const fetchBytes = async (

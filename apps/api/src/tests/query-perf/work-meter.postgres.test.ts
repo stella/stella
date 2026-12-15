@@ -215,13 +215,12 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
           ),
         );
         await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
-      }).then(
-        ({ touched }) => ({ refused: null, touched }),
-        (error: unknown) => ({
+      })
+        .then(({ touched }) => ({ refused: null, touched }))
+        .catch((error: unknown) => ({
           refused: error instanceof Error ? error.message : String(error),
           touched: null,
-        }),
-      );
+        }));
       // The scan has to have run in workers, or the refusal is not tested.
       expect(launched).toHaveLength(1);
       expect(launched[0]).toBeGreaterThan(0);

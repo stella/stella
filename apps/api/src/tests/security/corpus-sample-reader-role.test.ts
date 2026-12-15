@@ -80,10 +80,8 @@ const rejection = async (statement: string): Promise<unknown> =>
       await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(READER_ROLE)}`));
       await tx.execute(sql.raw(statement));
     })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    .then(() => null)
+    .catch((error: unknown) => error);
 
 beforeAll(
   async () => {

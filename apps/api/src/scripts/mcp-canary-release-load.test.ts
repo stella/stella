@@ -147,16 +147,15 @@ describe("release load", () => {
         return "answered";
       },
     });
-    const observed = load.then(
-      (value) => {
+    const observed = load
+      .then((value) => {
         settled = true;
         return value;
-      },
-      () => {
+      })
+      .catch(() => {
         settled = true;
         return null;
-      },
-    );
+      });
     await entered.promise;
     await Promise.resolve();
     await Promise.resolve();

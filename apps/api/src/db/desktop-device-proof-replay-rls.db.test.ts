@@ -99,10 +99,8 @@ describe.skipIf(!enabled)("desktop device proof replay row security", () => {
           .unsafe(
             "INSERT INTO desktop_device_proof_replays (jkt, jti, expires_at) VALUES ('reader', 'proof-id', now() + interval '1 minute')",
           )
-          .then(
-            () => null,
-            (error: unknown) => error,
-          );
+          .then(() => null)
+          .catch((error: unknown) => error);
         expect(rejection).toBeInstanceOf(Error);
         expect(
           rejection instanceof Error ? rejection.message : String(rejection),

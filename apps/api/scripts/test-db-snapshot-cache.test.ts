@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { repoRelativePath } from "@stll/portable-path";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred } from "@stll/test-kit";
 
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
@@ -278,41 +279,38 @@ test("abort stops a cache-lock wait promptly", async () => {
   const controller = new AbortController();
   const enteredWait = deferred<undefined>();
   let builds = 0;
-  const pending = acquireCachedSnapshot({
-    cacheDir,
-    key,
-    build: async (filePath) => {
-      builds += 1;
-      writeFileSync(filePath, "unexpected");
-    },
-    validate: async () => true,
-    signal: controller.signal,
-    timeoutMs: 5000,
-    waitForLock: async (signal) => {
-      enteredWait.resolve(undefined);
-      await new Promise<void>((_resolve, reject) => {
-        if (signal?.aborted) {
-          reject(
-            new SnapshotBuildError({ message: "interrupted", exitCode: 1 }),
-          );
-          return;
-        }
-        signal?.addEventListener(
-          "abort",
-          () => {
+  const pending = rejectionOf(
+    acquireCachedSnapshot({
+      cacheDir,
+      key,
+      build: async (filePath) => {
+        builds += 1;
+        writeFileSync(filePath, "unexpected");
+      },
+      validate: async () => true,
+      signal: controller.signal,
+      timeoutMs: 5000,
+      waitForLock: async (signal) => {
+        enteredWait.resolve(undefined);
+        await new Promise<void>((_resolve, reject) => {
+          if (signal?.aborted) {
             reject(
               new SnapshotBuildError({ message: "interrupted", exitCode: 1 }),
             );
-          },
-          { once: true },
-        );
-      });
-    },
-  }).then(
-    () => {
-      throw new Error("Expected snapshot acquisition to reject");
-    },
-    (error: unknown) => error,
+            return;
+          }
+          signal?.addEventListener(
+            "abort",
+            () => {
+              reject(
+                new SnapshotBuildError({ message: "interrupted", exitCode: 1 }),
+              );
+            },
+            { once: true },
+          );
+        });
+      },
+    }),
   );
   await enteredWait.promise;
   controller.abort();
@@ -333,25 +331,22 @@ test("abort during cached validation preserves the archive and digest", async ()
     const digest = await snapshotDigest(finalPath);
     writeFileSync(digestPath, digest);
     const controller = new AbortController();
-    const rejection = await acquireCachedSnapshot({
-      cacheDir,
-      key,
-      build: async () => {
-        throw new Error("A cached snapshot must not be rebuilt");
-      },
-      validate: async () => {
-        controller.abort();
-        if (behavior === "throws") {
-          throw new Error("snapshot validation interrupted");
-        }
-        return false;
-      },
-      signal: controller.signal,
-    }).then(
-      () => {
-        throw new Error("Expected snapshot acquisition to reject");
-      },
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      acquireCachedSnapshot({
+        cacheDir,
+        key,
+        build: async () => {
+          throw new Error("A cached snapshot must not be rebuilt");
+        },
+        validate: async () => {
+          controller.abort();
+          if (behavior === "throws") {
+            throw new Error("snapshot validation interrupted");
+          }
+          return false;
+        },
+        signal: controller.signal,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(SnapshotBuildError);
@@ -368,25 +363,22 @@ test("abort during built snapshot validation propagates for false and throws", a
   for (const behavior of ["false", "throws"] as const) {
     const key = behavior === "false" ? "b".repeat(64) : "d".repeat(64);
     const controller = new AbortController();
-    const rejection = await acquireCachedSnapshot({
-      cacheDir,
-      key,
-      build: async (filePath) => {
-        writeFileSync(filePath, `new snapshot ${behavior}`);
-      },
-      validate: async () => {
-        controller.abort();
-        if (behavior === "throws") {
-          throw new Error("snapshot validation interrupted");
-        }
-        return false;
-      },
-      signal: controller.signal,
-    }).then(
-      () => {
-        throw new Error("Expected snapshot acquisition to reject");
-      },
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      acquireCachedSnapshot({
+        cacheDir,
+        key,
+        build: async (filePath) => {
+          writeFileSync(filePath, `new snapshot ${behavior}`);
+        },
+        validate: async () => {
+          controller.abort();
+          if (behavior === "throws") {
+            throw new Error("snapshot validation interrupted");
+          }
+          return false;
+        },
+        signal: controller.signal,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(SnapshotBuildError);
@@ -536,22 +528,19 @@ test("builder failure cleans partial output and pruning removes old temp files",
   const root = fixture();
   const cacheDir = path.join(root, "cache");
   const failedKey = "7".repeat(64);
-  const rejection = await acquireCachedSnapshot({
-    cacheDir,
-    key: failedKey,
-    build: async (filePath) => {
-      writeFileSync(filePath, "partial");
-      throw new SnapshotBuildError({
-        message: "builder failed",
-        exitCode: 1,
-      });
-    },
-    validate: async () => true,
-  }).then(
-    () => {
-      throw new Error("Expected snapshot acquisition to reject");
-    },
-    (error: unknown) => error,
+  const rejection = await rejectionOf(
+    acquireCachedSnapshot({
+      cacheDir,
+      key: failedKey,
+      build: async (filePath) => {
+        writeFileSync(filePath, "partial");
+        throw new SnapshotBuildError({
+          message: "builder failed",
+          exitCode: 1,
+        });
+      },
+      validate: async () => true,
+    }),
   );
   expect(rejection).toBeInstanceOf(SnapshotBuildError);
   expect(readdirSync(cacheDir).some((name) => name.includes(".tmp-"))).toBe(

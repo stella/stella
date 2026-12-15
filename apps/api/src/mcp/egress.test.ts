@@ -647,10 +647,9 @@ describe("finalizeMcpEgress", () => {
           },
         ],
       },
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(Error);
     expect(

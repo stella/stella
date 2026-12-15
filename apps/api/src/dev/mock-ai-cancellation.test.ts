@@ -29,16 +29,15 @@ test("the cancellation fixture stays live until its provider run is stopped", as
   await readReplyTail(chunks);
   let ended = false;
   const next = chunks.next();
-  void next.then(
-    () => {
+  void next
+    .then(() => {
       ended = true;
       return undefined;
-    },
-    () => {
+    })
+    .catch(() => {
       ended = true;
       return undefined;
-    },
-  );
+    });
   await Promise.resolve();
   expect(ended).toBe(false);
   const reason = new DOMException("Stopped", "AbortError");

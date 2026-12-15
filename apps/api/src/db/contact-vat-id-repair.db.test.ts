@@ -165,12 +165,10 @@ test("moves every EU VAT number from tax_id to vat_id without losing a row or a 
 
   // The validated check refuses a new EU VAT number in tax_id without a
   // vat_id, so completion stays a catalog fact.
-  expect(
-    await insertContact(client, { taxId: "DE298765432", vatId: null }).then(
-      () => "stored",
-      () => "refused",
-    ),
-  ).toBe("refused");
+  const [vatInTaxId] = await Promise.allSettled([
+    insertContact(client, { taxId: "DE298765432", vatId: null }),
+  ]);
+  expect(vatInTaxId.status).toBe("rejected");
   await insertContact(client, { taxId: "DE298765432", vatId: "DE298765432" });
   expect((await REPAIR.readCompletion(connection)).type).toBe("complete");
 }, 120_000);

@@ -16,7 +16,11 @@ export const checkBundledSanctionsMatcher = async (): Promise<void> => {
       failures.push(reason);
     },
     detach: (work, _context, onRejection) => {
-      detachedWork.push(Promise.try(work).then(() => undefined, onRejection));
+      detachedWork.push(
+        Promise.try(work)
+          .then(() => undefined)
+          .catch(onRejection),
+      );
     },
   });
   const list = {

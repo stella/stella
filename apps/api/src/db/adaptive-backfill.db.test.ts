@@ -276,10 +276,9 @@ describe.skipIf(!enabled)(
 
     test("backend death inside the open batch rolls back and resumes twice", async () => {
       await withFixture(async ({ run, writer, schema, invariant, restart }) => {
-        const rejection: unknown = await run({ killHalfway: true }).then(
-          () => null,
-          (error: unknown) => error,
-        );
+        const rejection: unknown = await run({ killHalfway: true })
+          .then(() => null)
+          .catch((error: unknown) => error);
         expect(rejection).toBeInstanceOf(Error);
         // A terminated backend is a lost connection, whichever driver code
         // reports it (Bun 1.4.4 surfaces the server's 57P01), beneath
@@ -312,10 +311,9 @@ describe.skipIf(!enabled)(
 
     test("a failure halfway rolls back both row counters and cursor", async () => {
       await withFixture(async ({ run, client, schema, invariant }) => {
-        const rejection: unknown = await run({ failHalfway: true }).then(
-          () => null,
-          (error: unknown) => error,
-        );
+        const rejection: unknown = await run({ failHalfway: true })
+          .then(() => null)
+          .catch((error: unknown) => error);
         expect(rejection).toBeInstanceOf(Error);
         expect(
           rejection instanceof Error ? rejection.message : String(rejection),
@@ -492,10 +490,9 @@ describe.skipIf(!enabled)(
             };
           });
         try {
-          const initialHoldRejection: unknown = await step().then(
-            () => null,
-            (error: unknown) => error,
-          );
+          const initialHoldRejection: unknown = await step()
+            .then(() => null)
+            .catch((error: unknown) => error);
           expect(initialHoldRejection).toBeInstanceOf(BackfillHeldError);
           const held = (
             await client.unsafe<{ cursor: string | null; batch: BatchState }[]>(
@@ -505,10 +502,9 @@ describe.skipIf(!enabled)(
           expect(held?.cursor).toBeNull();
           expect(held?.batch.heldSince).toBe(now);
           verdict = healthy;
-          const continuedHoldRejection: unknown = await step().then(
-            () => null,
-            (error: unknown) => error,
-          );
+          const continuedHoldRejection: unknown = await step()
+            .then(() => null)
+            .catch((error: unknown) => error);
           expect(continuedHoldRejection).toBeInstanceOf(BackfillHeldError);
           now += config.holdBackoffMs;
           let done = false;

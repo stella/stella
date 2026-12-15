@@ -176,10 +176,10 @@ describe.skipIf(!enabled)("replay receipt row security", () => {
             ),
           ).toHaveLength(0);
           await client.unsafe("SAVEPOINT denied_insert");
-          const rejection: unknown = await client.unsafe(receipt.insert).then(
-            () => null,
-            (error: unknown) => error,
-          );
+          const rejection: unknown = await client
+            .unsafe(receipt.insert)
+            .then(() => null)
+            .catch((error: unknown) => error);
           expect(rejection).toBeInstanceOf(Error);
           expect(
             rejection instanceof Error ? rejection.message : String(rejection),

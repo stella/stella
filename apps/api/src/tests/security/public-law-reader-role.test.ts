@@ -145,10 +145,8 @@ const readerStatementFailure = async (statement: string): Promise<unknown> =>
       await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(READER_ROLE)}`));
       await tx.execute(sql.raw(statement));
     })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    .then(() => null)
+    .catch((error: unknown) => error);
 
 const forbiddenColumnRead = async (
   relation: string,
@@ -1367,10 +1365,8 @@ describe("public-law reader role", () => {
         );
         await tx.execute(sql.raw('SELECT "id" FROM "legislation_documents"'));
       })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(legislationRejection).toBeInstanceOf(Error);
     expect(errorMessageChain(legislationRejection)).toContain(
       "permission denied",
@@ -1398,10 +1394,8 @@ describe("public-law reader role", () => {
             sql.raw('SELECT "id" FROM "case_law_decisions" LIMIT 0'),
           );
         })
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        .then(() => null)
+        .catch((error: unknown) => error);
       expect(rejection).toBeInstanceOf(Error);
       expect(errorMessageChain(rejection)).toContain("permission denied");
       expect(errorMessageChain(rejection)).toContain("case_law_decisions");

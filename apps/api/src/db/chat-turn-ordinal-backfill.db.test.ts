@@ -438,12 +438,8 @@ test("an interrupted pass resumes where it stopped", async () => {
       updates += 1;
       return updates > 1;
     });
-    expect(
-      await run(interrupted, 1).then(
-        () => "finished",
-        () => "interrupted",
-      ),
-    ).toBe("interrupted");
+    const [interruptedRun] = await Promise.allSettled([run(interrupted, 1)]);
+    expect(interruptedRun.status).toBe("rejected");
     const partial = await snapshot(transaction, threads);
     const numbered = partial.filter(({ ordinal }) => ordinal !== null);
     // One batch of one thread committed; the interrupted one rolled back.

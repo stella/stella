@@ -1603,7 +1603,7 @@ export const resetPgliteDatabase = async (
       enabled !== "O" &&
       enabled !== "R"
     ) {
-      return panic(`Invalid PGlite trigger state for ${trigger.identity}`);
+      panic(`Invalid PGlite trigger state for ${trigger.identity}`);
     }
     const action = triggerActions[enabled];
     statements.push(

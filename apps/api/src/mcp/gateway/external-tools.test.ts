@@ -182,10 +182,9 @@ describe("external MCP gateway tools", () => {
     const rejection: unknown = await listGatewayExternalMcpTools({
       context,
       dependencies,
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(McpGatewayLoadError);
   });

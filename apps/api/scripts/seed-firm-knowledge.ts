@@ -214,10 +214,9 @@ const ensureCorpus = async ({
   selectionSeed?: string;
 }): Promise<string> => {
   const cache = path.join(process.cwd(), CACHE_DIRECTORY);
-  const cloned = await stat(path.join(cache, ".git")).then(
-    () => true,
-    () => false,
-  );
+  const cloned = await stat(path.join(cache, ".git"))
+    .then(() => true)
+    .catch(() => false);
 
   if (!cloned) {
     console.log(`Cloning ${CORPUS_REPOSITORY} into ${CACHE_DIRECTORY} ...`);

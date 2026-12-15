@@ -248,12 +248,8 @@ test("an interrupted pass resumes where it stopped", async () => {
       updates += 1;
       return updates > 1;
     });
-    expect(
-      await run(interrupted).then(
-        () => "finished",
-        () => "interrupted",
-      ),
-    ).toBe("interrupted");
+    const [interruptedRun] = await Promise.allSettled([run(interrupted)]);
+    expect(interruptedRun.status).toBe("rejected");
     const partial = await snapshot(transaction);
     const pending = partial.filter(
       (row) => row.asserted_on_source === "pending",

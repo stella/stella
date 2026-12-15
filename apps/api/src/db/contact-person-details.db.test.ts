@@ -1,8 +1,9 @@
-import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { readFileSync } from "node:fs";
+
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization } from "@/api/db/auth-schema";
 import { contacts } from "@/api/db/schema";
@@ -32,17 +33,12 @@ const ORGANIZATION_ID = mintAuthProviderId<"organization">();
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
-const rejection = async (write: Promise<unknown>): Promise<string> =>
-  await write.then(
-    () => panic("expected the database to refuse the write"),
-    (error: unknown) => {
-      const cause: unknown =
-        error instanceof Error && error.cause !== undefined
-          ? error.cause
-          : error;
-      return cause instanceof Error ? cause.message : String(cause);
-    },
-  );
+const rejection = async (write: Promise<unknown>): Promise<string> => {
+  const error = await rejectionOf(write);
+  const cause: unknown =
+    error instanceof Error && error.cause !== undefined ? error.cause : error;
+  return cause instanceof Error ? cause.message : String(cause);
+};
 
 type PersonDetails = Pick<
   typeof contacts.$inferInsert,

@@ -402,10 +402,8 @@ describe("online index gate", () => {
 
     const rejection: unknown = await harness.gate
       .attempt("CREATE INDEX CONCURRENTLY test_idx ON public.test_table (id)")
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toMatchObject({
       message: expect.stringContaining(
         "Online index observer must use a separate physical session in the same database",
@@ -914,10 +912,9 @@ describe("online index gate", () => {
     if (harness.cancelHookPids.length === 0) {
       harness.finishBuild();
     }
-    const rejection = await attempt.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection = await attempt
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toMatchObject({
       message: "progress observer disconnected",
     });
@@ -957,10 +954,9 @@ describe("online index gate", () => {
     if (!harness.isTerminated()) {
       harness.finishBuild();
     }
-    const rejection = await attempt.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection = await attempt
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toMatchObject({
       message:

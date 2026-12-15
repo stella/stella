@@ -248,10 +248,9 @@ describe("fake S3 carries the real s3 helpers", () => {
     expect(await readS3ObjectIfPresent("missing", signal)).toBeNull();
 
     fake.failNext({ method: "GET", code: "AccessDenied", status: 403 });
-    const failure = await readS3ObjectIfPresent("missing", signal).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const failure = await readS3ObjectIfPresent("missing", signal)
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(failure).toMatchObject({ name: "AccessDenied" });
     expect(isMissingS3ObjectError(failure)).toBe(false);
   });

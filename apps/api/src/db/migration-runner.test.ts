@@ -222,10 +222,9 @@ const runScripted = async ({
           await Promise.resolve();
         },
       },
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     const events: unknown[] = stdout.mock.calls.map((call): unknown =>
       JSON.parse(String(call.at(0))),
     );
@@ -413,10 +412,9 @@ test("the schema ladder restores the session lock timeout after a failure", asyn
       now: () => 0,
       sleep: async () => await Promise.resolve(),
     },
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  })
+    .then(() => null)
+    .catch((error: unknown) => error);
 
   expect(rejection).toBe(failure);
   expect(statements).toEqual([
@@ -449,10 +447,9 @@ test("a terminated schema session preserves the observation failure without rese
       now: () => 0,
       sleep: async () => await Promise.resolve(),
     },
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  })
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(rejection).toBe(failure);
   expect(statements).toEqual([]);
 });
@@ -496,10 +493,9 @@ test("an exhausted ladder names each blocking session without query text", async
       now: () => 0,
       sleep: async () => await Promise.resolve(),
     },
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  })
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(MigrationLockWaitError.is(rejection)).toBe(true);
   expect(rejection).toMatchObject({ blockers: [blocker] });
   expect(
@@ -520,10 +516,9 @@ test("an exhausted ladder names each blocking session without query text", async
         now: () => 0,
         sleep: async () => await Promise.resolve(),
       },
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    ),
+    })
+      .then(() => null)
+      .catch((error: unknown) => error),
   ).toMatchObject({
     message: expect.stringContaining(
       "Migration preflight lost a lock wait after 1 attempts",

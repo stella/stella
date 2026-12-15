@@ -486,10 +486,9 @@ test("an interrupted repair keeps its committed batches and resumes by running a
       return batchCommits === 2;
     },
   });
-  const rejection: unknown = await repairOn(dropped).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejection: unknown = await repairOn(dropped)
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(rejection).toBeInstanceOf(Error);
   expect(
     rejection instanceof Error ? rejection.message : String(rejection),

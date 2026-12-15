@@ -100,11 +100,8 @@ const snapshot = async (): Promise<Snapshot> => ({
 });
 
 const rejects = async (statement: string) => {
-  const outcome = await database.exec(statement).then(
-    () => "accepted",
-    () => "rejected",
-  );
-  expect(outcome).toBe("rejected");
+  const [outcome] = await Promise.allSettled([database.exec(statement)]);
+  expect(outcome.status).toBe("rejected");
 };
 
 beforeAll(async () => {

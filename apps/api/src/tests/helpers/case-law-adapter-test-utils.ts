@@ -165,7 +165,4 @@ export const requireReconciliation = (
 export const rejectionOf = async (
   promise: Promise<unknown>,
 ): Promise<unknown> =>
-  await promise.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await promise.then(() => null).catch((error: unknown) => error);

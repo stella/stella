@@ -59,10 +59,7 @@ const setRun = async (database: PGlite, id: string, runId: string) =>
   ]);
 
 const rejectionOf = async (operation: Promise<unknown>): Promise<unknown> =>
-  await operation.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await operation.then(() => null).catch((error: unknown) => error);
 
 test("binds each run id to one turn per organization, accepts owner-lost, and replays", async () => {
   expect(

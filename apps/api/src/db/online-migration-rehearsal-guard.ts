@@ -91,21 +91,20 @@ export const assertOnlineRepairRehearsalCoverage = ({
       awaitingAttempt = null;
       continue;
     }
-    switch (record.type) {
-      case "checked":
-        checked.add(record.name);
-        if (record.completion !== "complete") {
-          awaitingAttempt = record.name;
-        }
-        break;
-      case "attempted":
-        return panic(
-          `Online repair rehearsal has an unexpected attempt for ${record.name}`,
-        );
-      default:
-        record satisfies never;
-        panic("Online repair rehearsal has an unexpected observation");
+    if (record.type === "checked") {
+      checked.add(record.name);
+      if (record.completion !== "complete") {
+        awaitingAttempt = record.name;
+      }
+      continue;
     }
+    if (record.type === "attempted") {
+      panic(
+        `Online repair rehearsal has an unexpected attempt for ${record.name}`,
+      );
+    }
+    record satisfies never;
+    panic("Online repair rehearsal has an unexpected observation");
   }
   if (awaitingAttempt !== null) {
     panic(`Online repair rehearsal is missing attempt for ${awaitingAttempt}`);

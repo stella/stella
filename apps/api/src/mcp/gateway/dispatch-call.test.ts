@@ -298,10 +298,9 @@ describe("dispatchGatewayToolCall", () => {
       mode: "advanced",
       toolName: "skill__alpha",
       dependencies,
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toBe(otherFault);
   });

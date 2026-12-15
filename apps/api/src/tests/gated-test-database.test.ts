@@ -91,11 +91,12 @@ describe.skipIf(!runPostgresTests)("forced PostgreSQL scope cleanup", () => {
                   );
                   await holder`SELECT pg_advisory_lock(${holdingPid}, ${waitingPid})`;
                   const query =
-                    client`SELECT pg_advisory_lock(${holdingPid}, ${waitingPid})`.then(
-                      () => ({ status: "fulfilled" }) as const,
-                      (error: unknown) =>
-                        ({ status: "rejected", error }) as const,
-                    );
+                    client`SELECT pg_advisory_lock(${holdingPid}, ${waitingPid})`
+                      .then(() => ({ status: "fulfilled" }) as const)
+                      .catch(
+                        (error: unknown) =>
+                          ({ status: "rejected", error }) as const,
+                      );
                   await waitForBlockedPid(observer, { waitingPid, holdingPid });
                   return { query, waitingPid };
                 },
@@ -159,8 +160,8 @@ describe.skipIf(!runPostgresTests)("forced PostgreSQL scope cleanup", () => {
           await holder`SELECT pg_advisory_lock(${holdingPid}, ${waitingPid})`;
           const query = reserved
             .unsafe("SELECT pg_advisory_lock($1, $2)", [holdingPid, waitingPid])
-            .then(
-              () => ({ status: "fulfilled" }) as const,
+            .then(() => ({ status: "fulfilled" }) as const)
+            .catch(
               (error: unknown) => ({ status: "rejected", error }) as const,
             );
           await waitForBlockedPid(observer, { waitingPid, holdingPid });
