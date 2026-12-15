@@ -73,6 +73,7 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { splitStoredDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
+import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
@@ -1285,6 +1286,64 @@ describe("notice date", () => {
     expect(
       modifiedAt("2026-02-03T00:00:00Z", "2026-02-04T00:00:00Z"),
     ).toBeUndefined();
+  });
+
+  test("is absent for a year outside 0001 to 9999, which neither sorts nor casts as the others do", () => {
+    expect(modifiedAt("+010000-01-01T00:00:00Z")).toBeUndefined();
+    expect(modifiedAt("-000001-12-31T00:00:00Z")).toBeUndefined();
+    expect(modifiedAt("0000-06-01T00:00:00Z")).toBeUndefined();
+    // Four digits as printed, an extended year or the year 0 in UTC.
+    expect(modifiedAt("9999-12-31T23:30:00-01:00")).toBeUndefined();
+    expect(modifiedAt("0001-01-01T00:30:00+01:00")).toBeUndefined();
+    expect(modifiedAt("9999-12-31T23:30:00Z")).toBe("9999-12-31T23:30:00.000Z");
+  });
+
+  const noticeOf = (celex: string) =>
+    `<NOTICE type="branch"><WORK><RESOURCE_LEGAL_ID_CELEX type="data"><VALUE>${celex}</VALUE></RESOURCE_LEGAL_ID_CELEX><LASTMODIFICATIONDATE type="date"><VALUE>2026-03-03T00:00:00Z</VALUE></LASTMODIFICATIONDATE></WORK></NOTICE>`;
+  const storedDateFor = async (notice: string) =>
+    (await decisionFrom(notice)).metadata[NOTICE_MODIFIED_AT_METADATA_KEY];
+
+  test("a damaged notice dates nothing, wherever it is cut", () => {
+    const whole = noticeOf(CELEX);
+    expect(parseEcjNotice(whole).modifiedAt).toBe("2026-03-03T00:00:00.000Z");
+    const damaged = [
+      whole.replace(` type="branch"`, ""),
+      whole.replace(` type="branch"`, ` type="identifier"`),
+      whole.replace("</NOTICE>", "<WORK/></NOTICE>"),
+      `${whole}trailing`,
+      `${whole}${whole}`,
+      whole.replace("</WORK>", "<BROKEN attr=1></WORK>"),
+      ...Array.from({ length: whole.length }, (_, end) => whole.slice(0, end)),
+    ];
+    for (const xml of damaged) {
+      expect({ xml, at: parseEcjNotice(xml).modifiedAt }).toEqual({
+        xml,
+        at: undefined,
+      });
+    }
+  });
+
+  test("a row keeps the date of its own whole notice, and records any other notice as unread", async () => {
+    expect(await storedDateFor(noticeOf(CELEX))).toEqual({
+      type: "dated",
+      at: "2026-03-03T00:00:00.000Z",
+    });
+    expect(
+      await storedDateFor(
+        noticeOf(CELEX).replace(
+          "2026-03-03T00:00:00Z",
+          "+010000-01-01T00:00:00Z",
+        ),
+      ),
+    ).toEqual({ type: "undated" });
+    expect(await storedDateFor(noticeOf("62021CJ9999"))).toEqual({
+      type: "unread",
+      reason: "foreign",
+    });
+    // Cut after the date: the lenient reader still sees the CELEX and it.
+    expect(
+      await storedDateFor(noticeOf(CELEX).replace("</WORK></NOTICE>", "")),
+    ).toEqual({ type: "unread", reason: "damaged" });
   });
 });
 

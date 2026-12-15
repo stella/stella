@@ -6,6 +6,8 @@ import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference"
 import type { EcjNoticeFacts } from "@stll/case-law-parsers/eu-ecj-notice";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
+import { isNoticeOfWork } from "@/api/lib/case-law/notice-modified-at";
+
 import { decisionCitationKeyOf } from "./citation-extractor";
 import { celexToCaseNumber } from "./eu-case-number";
 import { REVIEW_EXTRACTION_VERSIONS } from "./review-outcomes";
@@ -287,7 +289,7 @@ export const planEuReviews = ({
     parsed.output;
   // Only a notice of this very work may state that it has no relations; a
   // damaged, empty or foreign notice reads like a missing one.
-  if (!reviewRelations.work.includes(celex)) {
+  if (!isNoticeOfWork(reviewRelations.work, celex)) {
     return null;
   }
   if (!/^6\d{4}C[JO]\d{4}(?:\(\d+\))?$/u.test(celex)) {

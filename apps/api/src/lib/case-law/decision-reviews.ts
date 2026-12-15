@@ -19,7 +19,10 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
-import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
+import {
+  NOTICE_MODIFIED_AT_METADATA_KEY,
+  type NoticeDate,
+} from "@/api/lib/case-law/notice-modified-at";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
 import { emptyReviewAnswerOf } from "@/api/lib/case-law/review-coverage";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
@@ -69,10 +72,22 @@ const proceeding = [
   caseLawDecisionReviews.reviewedDecisionDate,
 ] as const;
 
-/** The date of the notice a version's review facts were read from. */
-const noticeModifiedAt = sql<
-  string | null
->`(${edgeReviewer.metadata}->>${NOTICE_MODIFIED_AT_METADATA_KEY}::text)`;
+/** A version's stored {@link NoticeDate}: its type, and its instant. */
+const noticeDateType = sql`(${edgeReviewer.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'type')`;
+const noticeInstant = sql`(CASE WHEN ${noticeDateType} = ${"dated" satisfies NoticeDate["type"]}
+  THEN (${edgeReviewer.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'at')::timestamptz END)`;
+const noticeRead = sql`(${noticeDateType} IS DISTINCT FROM ${"unread" satisfies NoticeDate["type"]})`;
+const ofProceeding = sql`OVER (PARTITION BY ${sql.join([...proceeding], sql`, `)})`;
+
+/**
+ * Whether a version takes part in its proceeding's answer. The newest notice
+ * does, and so does a version without a date, which nothing places in time.
+ * A version whose last notice was damaged or of another work holds reviews
+ * of an unknown age: it answers only where no version's notice was read.
+ */
+const isCurrentVersion = sql<boolean>`(CASE WHEN ${noticeRead}
+  THEN ${noticeInstant} IS NULL OR ${noticeInstant} = max(${noticeInstant}) ${ofProceeding}
+  ELSE NOT bool_or(${noticeRead}) ${ofProceeding} END)`;
 
 type ReadDecisionReviewsWithinOptions = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
@@ -139,11 +154,7 @@ const readReviewRows = async (
       outcome: caseLawDecisionReviews.outcome,
       source: caseLawDecisionReviews.source,
       evidence: caseLawDecisionReviews.evidenceClassification,
-      // A version without a date cannot be placed in time, so it keeps its say.
-      current: sql<boolean>`(${noticeModifiedAt} IS NULL
-        OR ${noticeModifiedAt} = max(${noticeModifiedAt}) OVER (PARTITION BY ${sql.join([...proceeding], sql`, `)}))`.as(
-        "is_current",
-      ),
+      current: sql<boolean>`${isCurrentVersion}`.as("is_current"),
     })
     .from(caseLawDecisionReviews)
     .innerJoin(
