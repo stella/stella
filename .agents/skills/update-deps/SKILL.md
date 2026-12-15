@@ -79,7 +79,7 @@ included and whether alone or in a sweep, follows these rules:
 3. **The WASM build and the deny-list path are exercised for real.** When
    `@stll/anonymize-wasm` moves, `bun --filter @stll/landing test:e2e` drives
    the shipped WASM bundle in a browser and fails when the engine does not
-   boot or detect; CI runs it in the `landing-e2e` job of
+   boot or detect; CI runs it in the `e2e-landing` job of
    `.github/workflows/ci.yml`. Deny-list matching does not run in the browser:
    the chat worker gets no deny-list entries, and the organization and
    workspace deny lists are applied on the server by the native binding at the
