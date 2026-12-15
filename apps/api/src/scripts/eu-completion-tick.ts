@@ -23,6 +23,7 @@ import {
   type CaseLawScriptHandles,
   createCaseLawMaintenanceCleanupHandles,
   enterCaseLawMaintenanceLane,
+  failOverranMaintenancePass,
 } from "@/api/lib/case-law/maintenance-lane";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { isLocalTestRun } from "@/api/runtime-mode";
@@ -567,6 +568,9 @@ const runEnabledWithOptions = async (
       );
     },
   });
+  if (report.status === "overran") {
+    return failOverranMaintenancePass(report);
+  }
   return report.status === "ran" ? report.value : emptyReport("held");
 };
 

@@ -633,6 +633,13 @@
       "stoppedWorking": "Jūsų ryšys su <name>{server}</name> nustojo veikti.",
       "waitingApproval": "Jūsų ryšys su <name>{server}</name> laukia patvirtinimo."
     },
+    "memoryAttribution": {
+      "forget": "Pamiršti",
+      "referenced": "Panaudota",
+      "title": "Šiame atsakyme naudota atmintis",
+      "trigger": "Atmintis ({count})",
+      "unavailable": "Ši atmintis nebėra pasiekiama."
+    },
     "mention": {
       "category": {
         "entities": "Šioje byloje",

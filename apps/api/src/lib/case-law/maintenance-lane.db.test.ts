@@ -109,8 +109,8 @@ if (!databaseUrl || !runPostgresTests) {
             ),
           ]),
       });
-      if (ran.status === "busy") {
-        panic("Expected an uncontended maintenance lane");
+      if (ran.status !== "ran") {
+        panic(`Expected an uncontended maintenance lane: ${ran.status}`);
       }
       const roles = ran.value;
       expect(new Set(roles.map((row) => row?.pid)).size).toBe(1);

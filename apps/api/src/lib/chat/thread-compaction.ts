@@ -222,14 +222,27 @@ type ChatCompactionAnalytics = Pick<
  */
 export const runChatThreadCompaction = async (
   options: RunChatThreadCompactionOptions,
-): Promise<Result<ChatCompactionOutcome, ChatCompactionError | SafeDbError>> =>
-  await options.withStoredContentEgress({
+): Promise<
+  Result<ChatCompactionOutcome, ChatCompactionError | SafeDbError>
+> => {
+  const fenced = await options.withStoredContentEgress({
     organizationId: options.organizationId,
     signal: options.abortSignal,
     threadId: options.threadId,
     userId: options.userId,
     work: async () => await runChatThreadCompactionUnderEgressFence(options),
   });
+  if (fenced.isErr()) {
+    return Result.err(
+      new ChatCompactionError({
+        message: "Chat stored-content egress fence stayed held",
+        cause: fenced.error,
+        threadId: options.threadId,
+      }),
+    );
+  }
+  return fenced.value;
+};
 
 const runChatThreadCompactionUnderEgressFence = async (
   options: RunChatThreadCompactionOptions,

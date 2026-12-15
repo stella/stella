@@ -100,6 +100,7 @@ type ChatRuntimeSeedSignal = {
 
 type ChatRuntimeRegistryEntry = {
   runtime: ChatRuntime;
+  runTargetReader: { read: ChatThreadOptionsContext["getRunTarget"] };
   seed: ChatRuntimeSeedSignal;
   /**
    * Stringified query key of the pure-data query this entry belongs to.
@@ -816,6 +817,7 @@ export const acquireChatRuntime = ({
   if (busyEntry !== undefined) {
     chatRuntimeRegistry.set(registryKey, {
       runtime: busyEntry.runtime,
+      runTargetReader: busyEntry.runTargetReader,
       seed: busyEntry.seed,
       queryKeyString,
       threadIdentity,
@@ -830,6 +832,9 @@ export const acquireChatRuntime = ({
       CHAT_RUNTIME_RECONCILE_DISPOSITION.replaceStaleMemberWait &&
     !existingRefreshed
   ) {
+    // A handoff can keep the same runtime and transcript while the mounted
+    // composer starts owning the next turn's target.
+    existing.runTargetReader.read = context?.getRunTarget;
     return existing.runtime;
   }
   // Priority 4: rebuild. Every entry for this thread is idle here (the
@@ -869,10 +874,11 @@ export const acquireChatRuntime = ({
       "chat-queries.invalidate-chat-thread",
     );
   };
+  const runTargetReader = { read: context?.getRunTarget };
   const runtime = createChatRuntime({
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
-    context,
+    context: { ...context, getRunTarget: () => runTargetReader.read?.() },
     initialMessages: data.messages,
     key,
     onError: (error) => {
@@ -917,6 +923,7 @@ export const acquireChatRuntime = ({
   learnedAt(runtime, data.readAt);
   chatRuntimeRegistry.set(registryKey, {
     runtime,
+    runTargetReader,
     seed,
     queryKeyString,
     threadIdentity,

@@ -633,6 +633,13 @@
       "stoppedWorking": "Votre connexion à <name>{server}</name> ne fonctionne plus.",
       "waitingApproval": "Votre connexion à <name>{server}</name> est en attente d’approbation."
     },
+    "memoryAttribution": {
+      "forget": "Oublier",
+      "referenced": "Référencée",
+      "title": "Mémoire utilisée dans cette réponse",
+      "trigger": "Mémoire ({count})",
+      "unavailable": "Cette mémoire n’est plus disponible."
+    },
     "mention": {
       "category": {
         "entities": "Dans ce dossier",

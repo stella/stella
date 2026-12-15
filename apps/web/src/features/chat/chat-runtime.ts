@@ -43,6 +43,7 @@ import {
   type ChatLocalRunSteerRefusal,
   type ChatLocalRunSteerSource,
   type ChatRunTarget,
+  chatRunTargetSchema,
 } from "@stll/api-contract/chat-run-target";
 import {
   CHAT_TURN_STEERING,
@@ -171,6 +172,8 @@ export type ChatRouteHandoffMessage = ChatUserMessageInput;
 export type ChatContinuationRequestBody = {
   docxEditRepresentation?: DocxEditRepresentation | undefined;
   editApplyMode?: ChatEditApplyMode | undefined;
+  /** The target a composer snapshots for a new message on a reused runtime. */
+  runTarget?: ChatRunTarget | undefined;
   sendMode?: ChatSendMode | undefined;
   toolScope?: ChatToolScope | undefined;
   truncateAfterMessageId?: SafeId<"chatMessage"> | undefined;
@@ -1240,7 +1243,7 @@ export const createChatRuntime = ({
       // held: that turn owns its wait for the computer, and Stop must reach
       // it through the server.
       const launching =
-        turnId === null && context?.getRunTarget?.().kind === "local"
+        turnId === null && requestBody.runTarget?.kind === "local"
           ? (getDesktopLaunch().pending()?.outcome ?? null)
           : null;
       if (launching === null) {
@@ -2573,6 +2576,7 @@ export const buildSendRequestBody = ({
     context,
     key,
     messageRole: message.role,
+    requestedTarget: requestBody?.runTarget,
     resumesRun: run.resume !== undefined,
   });
 
@@ -2669,12 +2673,14 @@ const applyConsultAndRunTarget = ({
   context,
   key,
   messageRole,
+  requestedTarget,
   resumesRun,
 }: {
   body: ChatSendRequestDraft;
   context: ChatThreadOptionsContext | undefined;
   key: ChatThreadKey;
   messageRole: "assistant" | "system" | "user";
+  requestedTarget: ChatRunTarget | undefined;
   resumesRun: boolean;
 }): void => {
   const pendingConsult =
@@ -2684,7 +2690,7 @@ const applyConsultAndRunTarget = ({
       ? takeChatConsult(key)
       : null;
 
-  const runTarget = context?.getRunTarget?.();
+  const runTarget = requestedTarget ?? context?.getRunTarget?.();
   if (pendingConsult !== null) {
     body.consult = pendingConsult;
     // One-shot consult cannot combine with a single local runTarget, so
@@ -2981,6 +2987,9 @@ const normalizeChatContinuationRequestBody = (
     data["docxEditRepresentation"] === DOCX_EDIT_REPRESENTATION.direct
   ) {
     body.docxEditRepresentation = data["docxEditRepresentation"];
+  }
+  if (data["runTarget"] !== undefined) {
+    body.runTarget = v.parse(chatRunTargetSchema, data["runTarget"]);
   }
   if (isChatSendMode(data["sendMode"])) {
     body.sendMode = data["sendMode"];

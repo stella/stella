@@ -621,7 +621,8 @@ const converse = async (combination: ChatCombination): Promise<Conversation> =>
               threadId,
               triggerTokens: 1,
               userId: ids.userA1,
-              withStoredContentEgress: async ({ work }) => await work(),
+              withStoredContentEgress: async ({ work }) =>
+                Result.ok(await work()),
             });
             expect(
               Result.isOk(outcome) ? outcome.value.type : outcome.error.message,

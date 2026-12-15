@@ -251,7 +251,13 @@ export const createDedicatedConnectionOwner = <
   const openMaintenanceSql = async (url: string) => {
     const releaseSlots = await acquireSlots({ kind: "maintenance" });
     const opened = Result.try({
-      try: () => ({ client: openClient({ url, max: 1 }, "maintenance") }),
+      // The maintenance lane is a session lock on this one connection, so the
+      // connection is never closed for idling between two statements: a pool
+      // that reopened it would run the holder's next statement on a backend
+      // that holds nothing.
+      try: () => ({
+        client: openClient({ url, max: 1, idleTimeout: 0 }, "maintenance"),
+      }),
       catch: (error) => error,
     });
     if (opened.isErr()) {
