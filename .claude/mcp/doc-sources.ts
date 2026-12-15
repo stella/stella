@@ -304,6 +304,10 @@ export const DOC_SOURCES = {
     dependencies: ["@embedpdf/pdfium"],
     url: "https://www.embedpdf.com/llms.txt",
   },
+  "driver.js": {
+    dependencies: ["driver.js"],
+    url: "https://driverjs.com/llms.txt",
+  },
 } as const satisfies Record<string, DocSource>;
 
 const NO_LLMS_TXT_CHECKED_AT = "2026-10-25T00:00:00.000Z";
@@ -532,10 +536,7 @@ const PROBED_WITHOUT_LLMS_TXT = [
     "domhandler",
     ["https://raw.githubusercontent.com/fb55/domhandler/HEAD/llms.txt"],
   ],
-  [
-    "driver.js",
-    ["https://driverjs.com/llms.txt", "https://driverjs.com/docs/llms.txt"],
-  ],
+
   [
     "entities",
     ["https://raw.githubusercontent.com/fb55/entities/HEAD/llms.txt"],
