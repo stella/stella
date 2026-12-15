@@ -164,34 +164,31 @@ const cacheHost = host<CacheHarness, Act, Reply, Snap>({
         settled: false,
       };
       h.reads.push(rec);
-      const readPromise = h.cache
-        .read(a.key, async () => {
-          const loadId = h.nextLoadId++;
-          startedLoadId = loadId;
-          const loadStartedAt = h.now;
-          return await new Promise<LoadResult>((resolve, reject) => {
-            h.pendingLoads.push({
-              loadId,
-              key: a.key,
-              loadStartedAt,
-              resolve,
-              reject,
-            });
+      const read = h.cache.read(a.key, async () => {
+        const loadId = h.nextLoadId++;
+        startedLoadId = loadId;
+        const loadStartedAt = h.now;
+        return await new Promise<LoadResult>((resolve, reject) => {
+          h.pendingLoads.push({
+            loadId,
+            key: a.key,
+            loadStartedAt,
+            resolve,
+            reject,
           });
-        })
-        .then(
-          (value) => {
-            rec.settled = true;
-            rec.outcome = { ok: true, value, settledAt: h.now };
-            return undefined;
-          },
-          (error: unknown) => {
-            rec.settled = true;
-            const loadId = isSimulatedLoadFailure(error) ? error.loadId : -1;
-            rec.outcome = { ok: false, loadId, settledAt: h.now };
-            return undefined;
-          },
-        );
+        });
+      });
+      const readPromise = Promise.allSettled([read]).then(([outcome]) => {
+        rec.settled = true;
+        if (outcome.status === "fulfilled") {
+          rec.outcome = { ok: true, value: outcome.value, settledAt: h.now };
+          return undefined;
+        }
+        const error: unknown = outcome.reason;
+        const loadId = isSimulatedLoadFailure(error) ? error.loadId : -1;
+        rec.outcome = { ok: false, loadId, settledAt: h.now };
+        return undefined;
+      });
       await flushMicrotasks();
       await Promise.race([readPromise, Promise.resolve()]);
       return {

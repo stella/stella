@@ -107,24 +107,22 @@ export const hedgedAttempts = async <T>({
   const start = () => {
     const index = started;
     started += 1;
+    // Settled first, so a throw while recording an answer is never read as
+    // the attempt's own failure.
     pending.set(
       index,
-      attempt().then(
-        (answer) => {
-          const end = answered(index, answer);
-          enqueue(end);
-          return end;
-        },
-        (error: unknown): AttemptEnd<T> => {
-          const end: AttemptEnd<T> = {
-            index,
-            type: isLost(error) ? "lost" : "ended",
-            error,
-          };
-          enqueue(end);
-          return end;
-        },
-      ),
+      Promise.allSettled([attempt()]).then(([outcome]) => {
+        const end: AttemptEnd<T> =
+          outcome.status === "fulfilled"
+            ? answered(index, outcome.value)
+            : {
+                index,
+                type: isLost(outcome.reason) ? "lost" : "ended",
+                error: outcome.reason,
+              };
+        enqueue(end);
+        return end;
+      }),
     );
   };
   const mayRetry = () => started <= maxRetries;

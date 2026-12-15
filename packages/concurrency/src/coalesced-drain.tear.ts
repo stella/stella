@@ -122,16 +122,14 @@ const drainHost = host<DrainHarness, Act, Reply, Snap>({
       };
       h.tickets.push(rec);
       const ticket = h.drain();
-      const observed = ticket.completion.then(
-        () => {
-          rec.settled = "fulfilled";
-          rec.settledAtRunCount = h.completedRunCount;
-          return undefined;
-        },
-        (error: unknown) => {
-          rec.settled = isSimulatedDrainFailure(error)
-            ? "rejected"
-            : "fulfilled";
+      const observed = Promise.allSettled([ticket.completion]).then(
+        ([outcome]) => {
+          const error: unknown =
+            outcome.status === "rejected" ? outcome.reason : undefined;
+          rec.settled =
+            outcome.status === "rejected" && isSimulatedDrainFailure(error)
+              ? "rejected"
+              : "fulfilled";
           rec.settledAtRunCount = h.completedRunCount;
           return undefined;
         },
