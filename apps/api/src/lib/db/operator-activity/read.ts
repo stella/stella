@@ -45,6 +45,7 @@ export const readAuditedActivitySummary = async (
   now: number,
 ): Promise<OperatorActivitySummary> => {
   const windows = buildActivityWindows(now);
+  const { generatedAt } = windows;
   const first = windows.weeks.at(0);
   if (first === undefined) {
     return panic("Operator activity requires eight weeks");
@@ -83,12 +84,12 @@ export const readAuditedActivitySummary = async (
       FROM ${chatMessages} JOIN ${chatThreads} ON ${chatThreads.id} = ${chatMessages.threadId}
       WHERE ${chatMessages.role} = ${HUMAN_ACTOR}
         AND ${chatMessages.createdAt} >= ${windows.previousWeekSince}::timestamptz
-        AND ${chatMessages.createdAt} < ${windows.generatedAt}::timestamptz
+        AND ${chatMessages.createdAt} < ${generatedAt}::timestamptz
       UNION ALL
       SELECT ${auditLogs.organizationId}, coalesce(${auditLogs.performerId}, ${auditLogs.userId}), ${auditLogs.createdAt}
       FROM ${auditLogs} WHERE ${auditLogs.performerType} = ${HUMAN_ACTOR}
         AND ${auditLogs.createdAt} >= ${windows.previousWeekSince}::timestamptz
-        AND ${auditLogs.createdAt} < ${windows.generatedAt}::timestamptz
+        AND ${auditLogs.createdAt} < ${generatedAt}::timestamptz
     ),
     active AS MATERIALIZED (
       SELECT b.week_index, a.org_id FROM buckets b JOIN actions a ON a.acted_at >= b.since AND a.acted_at < b.until

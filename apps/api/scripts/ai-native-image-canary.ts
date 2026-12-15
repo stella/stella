@@ -164,7 +164,7 @@ const nativeImageMessages = (
         type: "image",
         source: {
           type: "data",
-          value: Buffer.from(bytes).toBase64(),
+          value: bytes.toBase64(),
           mimeType,
         },
       },
