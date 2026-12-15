@@ -2,6 +2,9 @@ import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { PgSelect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
+import { isUiLocale } from "@stll/locales";
+import type { UiLocale } from "@stll/locales";
+
 import { account, member, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import type { Transaction } from "@/api/db/types";
@@ -391,4 +394,22 @@ export const readAccountEmailUndeliverable = async (
     userId: row.id,
     reason: v.parse(undeliverableReasonSchema, row.reason),
   };
+};
+
+/**
+ * The language this person's reader answers are written in when the request
+ * names none (`user.reader_answer_language`). Undefined when they chose the
+ * document's language, never chose, or the stored value is not a UI locale.
+ */
+export const readReaderAnswerLocale = async (
+  database: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+): Promise<UiLocale | undefined> => {
+  const rows = await database
+    .select({ readerAnswerLanguage: user.readerAnswerLanguage })
+    .from(user)
+    .where(eq(user.id, userId))
+    .limit(1);
+  const stored: unknown = rows.at(0)?.readerAnswerLanguage;
+  return isUiLocale(stored) ? stored : undefined;
 };

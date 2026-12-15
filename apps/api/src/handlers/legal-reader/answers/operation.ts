@@ -26,6 +26,7 @@ import type { ReaderAnswerDecision } from "@/api/lib/case-law/reader-answer-corp
 import { decisionReferencesIn } from "@/api/lib/case-law/withdrawn-copy-projection";
 import type { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-projection";
 import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-read";
+import { readReaderAnswerLocale } from "@/api/lib/db/account-row";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
@@ -156,6 +157,7 @@ type RegenerateLastReaderAnswerOptions = {
   answer: typeof legalReaderAnswers.$inferSelect;
   messages: (typeof legalReaderAnswerMessages.$inferSelect)[];
   now: Date;
+  locale: string | undefined;
 };
 const regenerateLastReaderAnswer = async ({
   tx,
@@ -163,6 +165,7 @@ const regenerateLastReaderAnswer = async ({
   answer,
   messages,
   now,
+  locale,
 }: RegenerateLastReaderAnswerOptions) => {
   const answerId = answer.id;
   const last = messages.at(-1);
@@ -218,8 +221,17 @@ const regenerateLastReaderAnswer = async ({
     history: messages.slice(0, -1),
     deadlineAt: readerAnswerDeadlineAt(inserted.updatedAt),
     claimToken: inserted.claimToken,
+    locale,
   };
 };
+
+/** The request's language, else the one the person saved: the session
+ *  carries only who they are, so the account row is read here. */
+const answerLocale = async (
+  tx: Transaction,
+  command: ReaderAnswerCommand,
+  userId: SafeId<"user">,
+) => command.body.locale ?? (await readReaderAnswerLocale(tx, userId));
 
 /** Corpus I/O precedes the short parent-locked transaction claiming a turn. */
 const readReaderAnswerContext = async ({
@@ -394,6 +406,7 @@ export const prepareReaderAnswer = async (
   const { decision, anchor, answerId } = context.value;
   const decisionId = decision.decisionId;
   const claimed = await abortableTx(scope.safeDb, async (tx) => {
+    const locale = await answerLocale(tx, command, scope.userId);
     let answer;
     if (command.type === "create") {
       answer = (
@@ -485,6 +498,7 @@ export const prepareReaderAnswer = async (
         answer,
         messages,
         now,
+        locale,
       });
     }
     if (messages.length + 2 > READER_ANSWER_MAX_MESSAGES) {
@@ -564,6 +578,7 @@ export const prepareReaderAnswer = async (
       deadlineAt: readerAnswerDeadlineAt(assistant.updatedAt),
       claimToken: assistant.claimToken,
       history: [...messages, ...inserted.filter(({ role }) => role === "user")],
+      locale,
     };
   });
   if (Result.isError(claimed)) {
@@ -573,7 +588,6 @@ export const prepareReaderAnswer = async (
     ...claimed.value,
     decision,
     anchor,
-    locale: command.body.locale,
     modelId: command.body.modelId,
   });
 };
