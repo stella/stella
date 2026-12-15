@@ -533,11 +533,7 @@
     "scripts/staging-corpus-preflight.test.ts": ["**"],
     "scripts/staging-ecs-readiness.test.ts": ["**"],
     "scripts/staging-mcp-credentials.test.ts": ["**"],
-    "scripts/staging-named-waiver.test.ts": [
-      ".github/workflows/deploy-staging.yml",
-      "scripts/gh-retry.sh",
-      "scripts/post-staging-verification.sh"
-    ],
+    "scripts/staging-named-waiver.test.ts": ["**"],
     "scripts/staging-owner.test.ts": ["**"],
     "scripts/staging-proof-lease.test.ts": ["**"],
     "scripts/staging-proof-readiness-cli.test.ts": ["**"],
@@ -603,12 +599,7 @@
     "scripts/verify-workflow.test.ts": ["**"],
     "scripts/verify.test.ts": ["**"],
     "scripts/visual-preview-scope.test.ts": ["**"],
-    "scripts/wasm-container-toolchain.test.ts": [
-      "package.json",
-      "packages/*/rust-toolchain.toml",
-      "packages/*/scripts/build-wasm-container.sh",
-      "scripts/wasm-container-toolchain.test.ts"
-    ],
+    "scripts/wasm-container-toolchain.test.ts": ["**"],
     "scripts/web-browser-api-check.test.ts": [
       "apps/web/src/i18n/namespaces/**",
       "apps/web/src/lib/browser-support/floor-probes.gen.json",

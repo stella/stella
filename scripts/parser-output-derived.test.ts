@@ -11,7 +11,8 @@ import { proofFailures } from "./prove-unchanged-parser-output";
 
 const COMPARISON_TIMEOUT_MS = 600_000;
 
-const PIPELINE = "apps/api/src/handlers/case-law/ingestion/pipeline";
+const INGESTION = "apps/api/src/handlers/case-law/ingestion";
+const PIPELINE = `${INGESTION}/pipeline`;
 
 const git = async (cwd: string, args: string[]) => {
   const child = Bun.spawn(["git", ...args], {
@@ -88,7 +89,7 @@ test(
         to: "sectionIndex: reference.sectionIndex + 1,",
       },
       {
-        file: `${PIPELINE}/decision-reviews.ts`,
+        file: `${INGESTION}/review-extractors.ts`,
         from: "reviewedDocketFamilyKey: reference.family.canonical,",
         to: 'reviewedDocketFamilyKey: reference.family.canonical + "/edited",',
       },
