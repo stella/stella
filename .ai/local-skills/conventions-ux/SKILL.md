@@ -51,10 +51,22 @@ rather than raw colour values.
 
 ## Core Beliefs
 
-Users notice the little things. Every interaction should feel smooth, good UX
-is invisible, and minimum clutter keeps users in the flow.
+- **Make the next action obvious.** Someone new to the product should be
+  able to name the action and predict its result in everyday language.
+  Keep frequent actions visible. Reveal secondary actions when they apply.
+  For example, selecting rows brings up a floating action bar with the
+  count and available actions. The rows stay put. [review]
+- **Show consequences before commitment.** Make the affected items,
+  audience or cost clear when an action changes data, shares work or
+  spends credits. For AI, show which sources are in scope and where the
+  request will run. Reuse the current selection and controls to show this
+  without adding a separate confirmation step for routine actions. [review]
 
 ## Micro-interactions
+
+**Let small details teach.** A brief preview in the matter view picker
+can show the same items becoming a board or a table. Keep the choice
+clear in a still frame and let people choose immediately. [review]
 
 Small, almost invisible touches. Linear is a good reference. Number and count
 changes get a subtle fade (~200ms), never a slot-machine animation. State
@@ -102,9 +114,15 @@ through Folio gains one it does not have.
 
 ## Reduce Visual Noise
 
-Keep secondary information (counts, metadata) subtle by default and reveal
-details on hover with an opacity transition. Don't compete for attention; let
-the content speak.
+Keep names and primary content readable before making room for counts,
+avatars or other metadata. Offer optional detail on focus or hover and
+provide a touch equivalent. [review]
+
+**Start with the label alone.** Remove any sentence that repeats a heading,
+button or visible state. If someone still needs a fact to choose safely,
+put one short line beside the choice. Keep further explanation in
+on-demand help. Prefer a clear label over an unfamiliar icon that needs
+a tooltip to make sense. [review]
 
 ## Typography Polish
 
