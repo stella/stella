@@ -125,6 +125,26 @@ export const cardDraftEntry = ({
   };
 };
 
+/** What a card's draft request carries from this computer's recording,
+ * listed on the card before the user asks for a draft. */
+export type DraftSends = {
+  appNames: readonly string[];
+  documentNames: readonly string[];
+  windowTitles: readonly string[];
+  browserHosts: readonly string[];
+};
+
+/** The recorded names in a card's draft request, as {@link cardDraftEntry}
+ * built it: the list a card shows is the request it sends. */
+export const draftSends = (
+  entry: DesktopBillingDraftRequest["entries"][number],
+): DraftSends => ({
+  appNames: entry.appNames,
+  documentNames: entry.evidence?.documentNames ?? [],
+  windowTitles: entry.evidence?.windowTitles ?? [],
+  browserHosts: entry.evidence?.browserHosts ?? [],
+});
+
 /** The failure each server refusal code becomes at the native boundary
  * (`DraftError` in billing_draft_submit.rs); a new code must name one. */
 const REFUSAL_FAILURE_KINDS = {

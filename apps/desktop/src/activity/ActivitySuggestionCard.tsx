@@ -61,7 +61,11 @@ import { appTotals, calendarDate, MINUTE_MS } from "./activity-logic";
 import type { ActivityDaySnapshot } from "./activity-types";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import { DRAFT_FAILURE_RECOVERY } from "./billing-draft-logic";
-import type { CardDraft, DraftFailureKind } from "./billing-draft-logic";
+import type {
+  CardDraft,
+  DraftFailureKind,
+  DraftSends,
+} from "./billing-draft-logic";
 import type { DraftConsentStatus } from "./billing-draft-transport";
 import { recordedElsewhere } from "./day-review-logic";
 import type { DayEntriesRead, MatchedSegment } from "./day-review-logic";
@@ -140,6 +144,8 @@ export type DraftAssistView =
       /** The draft in place, or `null` while the card has none. */
       draft: Pick<CardDraft, "narrativeLanguage"> | null;
       refineFailure: DraftFailureKind | null;
+      /** What asking for a draft sends from this computer. */
+      sends: DraftSends;
       type: "ready";
     }
   | { type: "writing" }
@@ -312,6 +318,12 @@ export const ActivitySuggestionCard = ({
   const editable = editingDisabledReason === undefined;
   const locale = useLocale();
   const card = useRef<HTMLElement>(null);
+  // Allow and Draft give way to what follows them; the card keeps focus, so
+  // its shortcuts stay in reach.
+  const keepingFocus = (action: () => void) => () => {
+    action();
+    card.current?.focus();
+  };
   // The card is keyed by suggestion: each one takes focus as it opens, so a
   // day can be triaged from the keyboard, and scrolls wholly into view, so
   // its actions show however low on the day it opens. While it stays on
@@ -499,17 +511,13 @@ export const ActivitySuggestionCard = ({
               matter however much stella AI offers. */}
           <DraftAssistStrip
             view={assist}
-            onDraft={onDraft}
+            onDraft={keepingFocus(onDraft)}
             onRefine={onRefine}
             onAcceptProposal={onAcceptProposal}
             onDismissProposal={onDismissProposal}
             onUndo={onUndo}
             onRestoreTemplate={onRestoreTemplate}
-            onAllow={() => {
-              onAllow();
-              // The consent buttons go away; keep the card's shortcuts in reach.
-              card.current?.focus();
-            }}
+            onAllow={keepingFocus(onAllow)}
           />
           <DraftClassification
             classification={edit.classification}
@@ -888,6 +896,7 @@ export const DraftAssistStrip = ({
               </Button>
             ) : null}
           </div>
+          <DraftSendsList drafted={view.draft !== null} sends={view.sends} />
           {view.refineFailure === null ? null : (
             <p className="text-muted-foreground text-pretty" role="status">
               {t(DRAFT_FAILURE_MESSAGES[view.refineFailure])}
@@ -942,6 +951,62 @@ export const DraftAssistStrip = ({
       view satisfies never;
       return panic("Unhandled stella AI draft view");
   }
+};
+
+const DRAFT_SENDS_LINES = [
+  ["appNames", "aiDraftSendsApps"],
+  ["documentNames", "aiDraftSendsDocuments"],
+  ["windowTitles", "aiDraftSendsTitles"],
+  ["browserHosts", "aiDraftSendsSites"],
+] as const satisfies readonly (readonly [keyof DraftSends, string])[];
+
+/**
+ * What asking for a draft sends from this computer, named before anything
+ * is sent: in sight until the card's first draft, then a click away, since
+ * Draft again and a refinement send the same.
+ */
+const DraftSendsList = ({
+  drafted,
+  sends,
+}: {
+  drafted: boolean;
+  sends: DraftSends;
+}) => {
+  const t = useTranslations("activity");
+  const format = useFormatter();
+  const list = (
+    <div className="text-muted-foreground flex flex-col gap-0.5 text-pretty">
+      <p>{t("aiDraftSends")}</p>
+      <ul className="flex list-disc flex-col gap-0.5 ps-4">
+        {DRAFT_SENDS_LINES.filter(([kind]) => sends[kind].length > 0).map(
+          ([kind, label]) => (
+            <li key={kind}>
+              {t(label, {
+                names: format.list(sends[kind], { type: "conjunction" }),
+              })}
+            </li>
+          ),
+        )}
+      </ul>
+    </div>
+  );
+  return (
+    <div data-activity-draft-sends="">
+      {drafted ? (
+        <Collapsible className="flex flex-col gap-1">
+          <CollapsibleTrigger
+            className="self-start"
+            render={<Button size="inline" variant="link" />}
+          >
+            {t("aiDraftWhatIsSent")}
+          </CollapsibleTrigger>
+          <CollapsiblePanel>{list}</CollapsiblePanel>
+        </Collapsible>
+      ) : (
+        list
+      )}
+    </div>
+  );
 };
 
 /**
