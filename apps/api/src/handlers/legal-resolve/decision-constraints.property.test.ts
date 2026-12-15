@@ -179,6 +179,7 @@ const resolveWith = async (
     country,
     identifier,
     dependencies: {
+      readCoverage: async () => await Promise.resolve(null),
       lookup: async () => [...rows],
       read: readable,
       readReviews: async ({ decisionIds }) =>

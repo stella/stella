@@ -59,7 +59,12 @@ type DecisionResolverDependencies = {
   lookup?: typeof lookupDecisionsByIdentity;
   read?: typeof readDecisionReaderSource;
   readReviews?: typeof readDecisionReviews;
-  readCoverage?: () => Promise<AbsenceCoverageSnapshot | null>;
+  /**
+   * Required once any dependency is injected: every absence reads the stored
+   * coverage, and a caller that injects its reads must not reach the
+   * production one on an absence it did not plan for.
+   */
+  readCoverage: () => Promise<AbsenceCoverageSnapshot | null>;
 };
 
 /**
@@ -375,7 +380,7 @@ const identityCountry = (
 
 type StateAbsenceCoverageOptions = {
   response: DecisionResolveResponse;
-  readCoverage: NonNullable<DecisionResolverDependencies["readCoverage"]>;
+  readCoverage: DecisionResolverDependencies["readCoverage"];
   lookup: Omit<Parameters<typeof decisionAbsenceCoverage>[0], "snapshot">;
 };
 
@@ -418,8 +423,8 @@ const resolveConstrainedDecision = async ({
     lookup = lookupDecisionsByIdentity,
     read = readDecisionReaderSource,
     readReviews = readDecisionReviews,
-    readCoverage = readStoredCoverage,
-  } = {},
+    readCoverage,
+  } = { readCoverage: readStoredCoverage },
 }: ResolveDecisionOptions): Promise<DecisionResolveResponse> => {
   if (identifier.trim().length === 0) {
     return { status: "incomplete_identifier", missing: ["identifier"] };
