@@ -59,6 +59,14 @@ import {
   LIBRARY_PDF_PROCESSOR_VERSION,
 } from "./ingest-pdf";
 
+const LIBRARY_CITATION_EXTRACTION_FAILED_SINK = failureSink({
+  event: "library.citation_extraction_failed",
+  expected: [],
+});
+const LIBRARY_CITATION_PERSISTENCE_FAILED_SINK = failureSink({
+  event: "library.citation_persistence_failed",
+  expected: [],
+});
 const LIBRARY_CITATION_FAILED_STATUS_SINK = failureSink({
   event: "library.citation_failed_status_update_failed",
   expected: [],
@@ -187,6 +195,9 @@ export const extractAndPersistCitations = async ({
   };
 
   if (Result.isError(extracted)) {
+    observeFailure(extracted.error, {
+      sink: LIBRARY_CITATION_EXTRACTION_FAILED_SINK,
+    });
     await markCitationFailed();
     return;
   }
@@ -252,6 +263,9 @@ export const extractAndPersistCitations = async ({
     });
   });
   if (Result.isError(persisted)) {
+    observeFailure(persisted.error, {
+      sink: LIBRARY_CITATION_PERSISTENCE_FAILED_SINK,
+    });
     await markCitationFailed();
   }
 };
