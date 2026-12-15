@@ -129,6 +129,17 @@ const recordingLine = ({
         throw new Error("The leave statement failed");
       }
     },
+    retire: async () => {
+      calls.push("retire");
+      await Promise.resolve();
+    },
+  };
+  /** Every line failure the wait captured instead of raising. */
+  const captured: unknown[] = [];
+  const captureLineFailure = async (failure: unknown) => {
+    calls.push("capture");
+    captured.push(failure);
+    await Promise.resolve();
   };
   /** The same line, subscribed to its holder's release signal. */
   const listening: AdvisoryLockLine = {
@@ -175,12 +186,38 @@ const recordingLine = ({
   };
   return {
     calls,
+    captured,
+    captureLineFailure,
     line,
     listening,
     listeningWith,
     listeners,
     announceRelease,
     stopped: stopped.promise,
+  };
+};
+
+/** For waits whose line never fails, so there is nothing to record. */
+const ignoreLineFailure = async (): Promise<void> => {
+  await Promise.resolve();
+};
+
+/**
+ * A capture that records each failure and resolves `first` on the first,
+ * for failures that arrive off the wait (a subscription that failed to
+ * start or stop).
+ */
+const capturing = () => {
+  const failures: unknown[] = [];
+  const first = Promise.withResolvers<undefined>();
+  return {
+    failures,
+    first: first.promise,
+    capture: async (failure: unknown) => {
+      failures.push(failure);
+      first.resolve(undefined);
+      await Promise.resolve();
+    },
   };
 };
 
@@ -215,6 +252,7 @@ describe("pollAdvisoryLockInLine", () => {
   test("a first try that is granted never joins the line", async () => {
     const { calls, line } = recordingLine({ grantAt: 1 });
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line,
       waitMs: 5000,
       ...fakeTime(),
@@ -227,6 +265,7 @@ describe("pollAdvisoryLockInLine", () => {
     const { calls, line } = recordingLine({ grantAt: 3 });
     const queued: string[] = [];
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line,
       waitMs: 5000,
       onQueued: async () => {
@@ -243,6 +282,7 @@ describe("pollAdvisoryLockInLine", () => {
   test("a wait that runs out leaves the line", async () => {
     const { calls, line } = recordingLine({ grantAt: null });
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line,
       waitMs: 2000,
       random: () => 0.5,
@@ -258,6 +298,7 @@ describe("pollAdvisoryLockInLine", () => {
     const reason = new Error("The caller stopped waiting");
     const refusal = await rejectionOf(
       pollAdvisoryLockInLine({
+        captureLineFailure: ignoreLineFailure,
         line,
         waitMs: 5000,
         now: () => 0,
@@ -268,25 +309,34 @@ describe("pollAdvisoryLockInLine", () => {
     expect(calls).toEqual(["behind", "enter", "leave"]);
   });
 
-  test("a failed leave after a failed wait does not hide the wait's error", async () => {
-    const { calls, line } = recordingLine({ grantAt: null, leaveFails: true });
+  test("a failed leave after a failed wait does not hide the wait's error: it is captured and the session retired", async () => {
+    const { calls, captured, captureLineFailure, line } = recordingLine({
+      grantAt: null,
+      leaveFails: true,
+    });
     const reason = new Error("The caller stopped waiting");
     const refusal = await rejectionOf(
       pollAdvisoryLockInLine({
         line,
+        captureLineFailure,
         waitMs: 5000,
         now: () => 0,
         sleep: async () => await Promise.reject(reason),
       }),
     );
     expect(refusal).toBe(reason);
-    expect(calls.at(-1)).toBe("leave");
+    expect(calls.slice(-3)).toEqual(["leave", "capture", "retire"]);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toMatchObject({
+      message: "The leave statement failed",
+    });
   });
 
   test("a release announced during a pause ends it, so the next try runs at once", async () => {
     const line = recordingLine({ grantAt: 3 });
     const time = endlessPause(line.announceRelease);
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line: line.listening,
       waitMs: 5000,
       ...time,
@@ -310,6 +360,7 @@ describe("pollAdvisoryLockInLine", () => {
     const line = recordingLine({ grantAt: 4 });
     const pausedAfterTry = new Error("A pause followed an announced try");
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line: {
         ...line.listening,
         tryInLine: async () => {
@@ -336,6 +387,7 @@ describe("pollAdvisoryLockInLine", () => {
     const reason = new Error("The caller stopped waiting");
     const refusal = await rejectionOf(
       pollAdvisoryLockInLine({
+        captureLineFailure: ignoreLineFailure,
         line: line.listening,
         waitMs: 5000,
         now: () => 0,
@@ -349,10 +401,12 @@ describe("pollAdvisoryLockInLine", () => {
     expect(line.listeners).toEqual([]);
   });
 
-  test("a listener that fails to connect leaves plain polling, which acquires", async () => {
+  test("a listener that fails to connect is captured and leaves plain polling, which acquires", async () => {
     const line = recordingLine({ grantAt: 3 });
     const time = fakeTime();
+    const captured = capturing();
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: captured.capture,
       line: line.listeningWith({
         subscribed: listenerDropped,
         stop: async () => await Promise.resolve(),
@@ -371,12 +425,17 @@ describe("pollAdvisoryLockInLine", () => {
       "inLine",
       "leave",
     ]);
+    await captured.first;
+    expect(captured.failures).toEqual([
+      expect.objectContaining({ message: "The listener connection dropped" }),
+    ]);
   });
 
   test("a LISTEN that hangs past the deadline neither delays nor outlives the wait", async () => {
     const line = recordingLine({ grantAt: null });
     const time = fakeTime();
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line: line.listeningWith({
         subscribed: hung,
         stop: async () => await Promise.resolve(),
@@ -395,6 +454,7 @@ describe("pollAdvisoryLockInLine", () => {
     const line = recordingLine({ grantAt: 2 });
     const acknowledged = Promise.withResolvers<undefined>();
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line: line.listeningWith({
         subscribed: async () => {
           await acknowledged.promise;
@@ -411,9 +471,11 @@ describe("pollAdvisoryLockInLine", () => {
     expect(line.calls.at(-1)).toBe("unlisten");
   });
 
-  test("a listener that drops mid-wait: the poll acquires and a failing stop skips nothing", async () => {
+  test("a listener that drops mid-wait: the poll acquires, a failing stop skips nothing and is captured", async () => {
     const line = recordingLine({ grantAt: 3 });
+    const captured = capturing();
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: captured.capture,
       line: line.listeningWith({
         subscribed: async () => await Promise.resolve(),
         stop: listenerDropped,
@@ -425,11 +487,40 @@ describe("pollAdvisoryLockInLine", () => {
     expect(outcome.status).toBe("held");
     expect(line.calls.filter((call) => call === "leave")).toHaveLength(1);
     await line.stopped;
+    await captured.first;
+    expect(captured.failures).toEqual([
+      expect.objectContaining({ message: "The listener connection dropped" }),
+    ]);
+  });
+
+  test("an acknowledgement after the wait ended whose stop fails is captured", async () => {
+    const line = recordingLine({ grantAt: 2 });
+    const acknowledged = Promise.withResolvers<undefined>();
+    const captured = capturing();
+    const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: captured.capture,
+      line: line.listeningWith({
+        subscribed: async () => {
+          await acknowledged.promise;
+        },
+        stop: listenerDropped,
+      }),
+      waitMs: 5000,
+      ...fakeTime(),
+    });
+    expect(outcome.status).toBe("held");
+    acknowledged.resolve(undefined);
+    await captured.first;
+    expect(line.calls.at(-1)).toBe("unlisten");
+    expect(captured.failures).toEqual([
+      expect.objectContaining({ message: "The listener connection dropped" }),
+    ]);
   });
 
   test("a stop that hangs does not hold the acquired wait", async () => {
     const line = recordingLine({ grantAt: 3 });
     const outcome = await pollAdvisoryLockInLine({
+      captureLineFailure: ignoreLineFailure,
       line: line.listeningWith({
         subscribed: async () => await Promise.resolve(),
         stop: hung,
@@ -442,11 +533,23 @@ describe("pollAdvisoryLockInLine", () => {
     expect(line.calls.filter((call) => call === "leave")).toHaveLength(1);
   });
 
-  test("a failed leave after a held wait is raised", async () => {
-    const { line } = recordingLine({ grantAt: 2, leaveFails: true });
+  test("a failed leave after a held wait retires the session and is raised", async () => {
+    const { calls, captured, captureLineFailure, line } = recordingLine({
+      grantAt: 2,
+      leaveFails: true,
+    });
     const refusal = await rejectionOf(
-      pollAdvisoryLockInLine({ line, waitMs: 5000, ...fakeTime() }),
+      pollAdvisoryLockInLine({
+        line,
+        captureLineFailure,
+        waitMs: 5000,
+        ...fakeTime(),
+      }),
     );
     expect(refusal).toMatchObject({ message: "The leave statement failed" });
+    // Retired, so the held lock goes with the session instead of to a pool.
+    expect(calls.slice(-2)).toEqual(["leave", "retire"]);
+    // The caller sees this failure, so nothing is captured.
+    expect(captured).toEqual([]);
   });
 });

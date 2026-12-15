@@ -15,7 +15,7 @@
  * maintenance lane keeps a line of waiters next to its lock).
  */
 
-import { Result, type UnhandledException } from "better-result";
+import { Result } from "better-result";
 
 /** The base pause between two tries; each pause is jittered around it. */
 const ADVISORY_LOCK_POLL_INTERVAL_MS = 1000;
@@ -96,6 +96,12 @@ export type AdvisoryLockLine = {
   /** Leaves the line this session joined. */
   leave: () => Promise<void>;
   /**
+   * Ends this session at once, so Postgres drops every key it holds: the
+   * lock, the line key and anything else. For a session that could not leave
+   * the line, which must never go back to a pool or on to other work.
+   */
+  retire: () => Promise<void>;
+  /**
    * Subscribes to the holder's release signal; resolves once listening, with
    * the call that stops it. A waiter then tries again as soon as the holder
    * lets go instead of sleeping out its pause. An optimisation, never a
@@ -113,14 +119,24 @@ export type AdvisoryLockLinePollOptions = Omit<
   line: AdvisoryLockLine;
   /** Runs once, when the first try is refused and the waiter has joined. */
   onQueued?: () => Promise<void>;
+  /**
+   * Records a failure the caller never sees: a failure to leave after the
+   * wait itself failed (the caller receives the wait's error), and a release
+   * subscription that failed to start or to stop.
+   */
+  captureLineFailure: (error: unknown) => Promise<void>;
 };
 
 /**
  * `pollAdvisoryLock` from the line. The line is left on every way out, so it
- * never outlives the wait on a session its caller keeps. When the wait itself
- * failed, a failure to leave is not raised over that error: the caller
- * receives the wait's error, and the session that holds the line is the one
- * its owner now ends.
+ * never outlives the wait on a session its caller keeps, and a session that
+ * cannot leave is retired, so it cannot keep any key either.
+ *
+ * - The wait settled, leaving failed: the session is retired and the failure
+ *   to leave is what the caller receives.
+ * - The wait failed, leaving failed too: the caller receives the wait's own
+ *   error unchanged; the failure to leave goes to `captureLineFailure`, and
+ *   the session is retired.
  *
  * A line that can `listen` ends a pause the moment its holder announces a
  * release. The subscription starts once the waiter is in line and runs
@@ -131,12 +147,17 @@ export const pollAdvisoryLockInLine = async ({
   line,
   onQueued,
   sleep,
+  captureLineFailure,
   ...poll
 }: AdvisoryLockLinePollOptions): Promise<AdvisoryLockPollOutcome> => {
   // Set from inside the tries, so it is a holder, not a narrowed local.
   const state = { joined: false, settled: false };
   const release = releaseSignal();
-  const subscription = lineSubscription(line, release.announce);
+  const subscription = lineSubscription(
+    line,
+    release.announce,
+    captureLineFailure,
+  );
   try {
     const outcome = await pollAdvisoryLock({
       ...poll,
@@ -163,35 +184,69 @@ export const pollAdvisoryLockInLine = async ({
     // leave below.
     subscription.end();
     if (state.joined) {
-      await (state.settled ? line.leave() : leaveAfterFailedWait(line));
+      await (state.settled
+        ? leaveOrRetire(line)
+        : leaveAfterFailedWait(line, captureLineFailure));
+    }
+  }
+};
+
+/** Leaves the line; a failure to leave retires the session, then propagates. */
+const leaveOrRetire = async (line: AdvisoryLockLine) => {
+  const state = { left: false };
+  try {
+    await line.leave();
+    state.left = true;
+  } finally {
+    if (!state.left) {
+      await line.retire();
     }
   }
 };
 
 /**
  * A waiter's subscription to its line's release signal, which the wait
- * never awaits. A subscription that fails is dropped and the waiter polls; one
- * acknowledged after the wait ended is stopped then; a stop that fails or
- * hangs is dropped. None of these rejects: each step is a Result.
+ * never awaits. A subscription that fails to start is captured and the
+ * waiter polls; one acknowledged after the wait ended is stopped then; a stop
+ * that fails is captured, one that hangs is left behind. Nothing here
+ * rejects into the wait.
  */
-const lineSubscription = (line: AdvisoryLockLine, onRelease: () => void) => {
+const lineSubscription = (
+  line: AdvisoryLockLine,
+  onRelease: () => void,
+  captureLineFailure: (error: unknown) => Promise<void>,
+) => {
   const state: {
     ended: boolean;
     stop: (() => Promise<void>) | null;
-    // Held only so the chain is owned; it never rejects and nothing waits on it.
+    // Held only so the chain is owned; nothing waits on it.
     settling: Promise<unknown> | null;
   } = { ended: false, stop: null, settling: null };
+  /**
+   * Runs one subscription step off the wait. Its failure is captured; the
+   * outer Result holds a capture that itself failed, so the chain never
+   * rejects.
+   */
+  const settle = (step: () => Promise<void>) => {
+    state.settling = Result.tryPromise(async () => {
+      const stepped = await Result.tryPromise(step);
+      if (stepped.isErr()) {
+        await captureLineFailure(stepped.error.cause);
+      }
+    });
+  };
   return {
     start: () => {
       const { listen } = line;
       if (listen === undefined || state.ended) {
         return;
       }
-      // A failed connect or LISTEN ends here as an Err, and the waiter polls.
-      state.settling = Result.tryPromise(async () => {
+      settle(async () => {
         const stop = await listen(onRelease);
         if (state.ended) {
-          await Result.tryPromise(stop);
+          // Acknowledged after the wait ended: stopped here, and a failed
+          // stop is this step's failure.
+          await stop();
           return;
         }
         state.stop = stop;
@@ -203,7 +258,7 @@ const lineSubscription = (line: AdvisoryLockLine, onRelease: () => void) => {
       const { stop } = state;
       state.stop = null;
       if (stop !== null) {
-        state.settling = Result.tryPromise(stop);
+        settle(stop);
       }
     },
   };
@@ -257,13 +312,21 @@ const releaseSignal = () => {
 
 /**
  * Leaves the line after the wait itself failed. The wait's own error is
- * already on its way to the caller, so a failure to leave stays a value
- * here instead of replacing it: the session that holds the line is the one
- * its owner now ends, and Postgres drops the line key with it.
+ * already on its way to the caller, so a failure to leave is captured and
+ * the session retired instead of raising it over that error.
  */
 const leaveAfterFailedWait = async (
   line: AdvisoryLockLine,
-): Promise<Result<void, UnhandledException>> =>
-  await Result.tryPromise(async () => {
+  captureLineFailure: (error: unknown) => Promise<void>,
+) => {
+  const left = await Result.tryPromise(async () => {
     await line.leave();
   });
+  if (left.isErr()) {
+    try {
+      await captureLineFailure(left.error.cause);
+    } finally {
+      await line.retire();
+    }
+  }
+};

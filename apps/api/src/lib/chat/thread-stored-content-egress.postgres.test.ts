@@ -51,8 +51,17 @@ import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
+/** Line failures the fence captured; none of these tests provokes one. */
+const lineFailures: unknown[] = [];
+
 /** The fence's own wait budget, as the production caller gives it. */
-const EGRESS_WAIT = { waitMs: 60_000 };
+const EGRESS_WAIT = {
+  waitMs: 60_000,
+  captureLineFailure: async (failure: unknown) => {
+    lineFailures.push(failure);
+    await Promise.resolve();
+  },
+};
 
 const SUMMARY_MARKDOWN = [
   "## Goal",
@@ -789,6 +798,7 @@ if (!databaseUrl || !runPostgresTests) {
           const refused = await withChatStoredContentEgressSessionLock({
             connection: waiter,
             ...fence,
+            ...EGRESS_WAIT,
             waitMs: 1500,
             work: async () => {
               ran = true;

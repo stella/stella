@@ -11,6 +11,7 @@ import {
   withAggregateLock,
   withChatStoredContentEgressSessionLock,
 } from "@/api/lib/db/aggregate-lock";
+import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 
 const CHAT_STORED_CONTENT_EGRESS_TIMEOUT_MS = 60_000;
@@ -57,6 +58,17 @@ export const withThreadStoredContentEgress: WithThreadStoredContentEgress =
           userId,
           waitMs: CHAT_STORED_CONTENT_EGRESS_TIMEOUT_MS,
           signal,
+          captureLineFailure: async (error) => {
+            const { captureError } =
+              await import("@/api/lib/analytics/capture");
+            captureError(
+              error,
+              handlerErrorContext("chat.stored_content_egress.line_failed", {
+                feature: "chat.thread_compactor",
+                threadId,
+              }),
+            );
+          },
           work,
         }),
     );

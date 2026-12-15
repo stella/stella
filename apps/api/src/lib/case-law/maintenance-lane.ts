@@ -66,6 +66,7 @@ import { runUnderCorpusSchemaLane } from "@/api/db/corpus-schema-lane";
 import { positiveDedicatedTimeoutMilliseconds } from "@/api/db/dedicated-connection-timeouts";
 import type { createLongRunningSession } from "@/api/db/long-running-connection";
 import type { rootDb as rootDatabase, Transaction } from "@/api/db/root";
+import { terminateReserved } from "@/api/db/sql-close";
 import {
   type AdvisoryLockLine,
   type AdvisoryLockPollOutcome,
@@ -182,13 +183,16 @@ type LaneWaitOptions = {
   listen?: LaneReleaseListener | null | undefined;
   /** Runs once, when the first try is refused and the waiter has joined the line. */
   onQueued?: () => Promise<void>;
+  /** Ends `connection` at once, for a session that could not leave the line. */
+  retire: () => Promise<void>;
 };
 
 /**
  * The one wait for the lane, shared by every door that waits: a first try
  * behind the line, then tries from the line until granted or out of time.
  * The line is left on every way out of the wait, a throw included, so it
- * does not rest on the caller ending the session.
+ * does not rest on the caller ending the session; a session that cannot
+ * leave it is retired.
  */
 const waitForMaintenanceLane = async ({
   connection,
@@ -198,6 +202,7 @@ const waitForMaintenanceLane = async ({
   random,
   listen = listenForLaneRelease,
   onQueued,
+  retire,
 }: LaneWaitOptions): Promise<AdvisoryLockPollOutcome> =>
   await pollAdvisoryLockInLine({
     waitMs,
@@ -205,6 +210,7 @@ const waitForMaintenanceLane = async ({
     sleep: pause,
     ...(random === undefined ? {} : { random }),
     ...(onQueued === undefined ? {} : { onQueued }),
+    captureLineFailure: captureLaneLineFailure,
     line: {
       tryBehindLine: async () =>
         await tryCaseLawMaintenanceLaneBehindLine(connection),
@@ -213,9 +219,23 @@ const waitForMaintenanceLane = async ({
       leave: async () => {
         await leaveCaseLawMaintenanceLaneLine(connection);
       },
+      retire,
       ...(listen === null ? {} : { listen }),
     },
   });
+
+/** The record of a line failure the caller never sees. */
+const captureLaneLineFailure = async (error: unknown) => {
+  const { captureError } = await import("@/api/lib/analytics/capture");
+  const { handlerErrorContext } =
+    await import("@/api/lib/observability/exception-context");
+  captureError(
+    error,
+    handlerErrorContext("case_law.maintenance_lane.line_failed", {
+      feature: "case_law.maintenance_lane",
+    }),
+  );
+};
 
 // Read lazily, not at import: the env and root modules connect on load, and a
 // test that only exercises the session logic must import this module without
@@ -357,13 +377,17 @@ export const holdCaseLawMaintenanceLane = async ({
   try {
     lock = providedSql ?? (await openConnection());
     // No budget: a script waits for the lane as long as it takes, idle.
+    const session = lock;
     await waitForMaintenanceLane({
-      connection: lock,
+      connection: session,
       waitMs: null,
       now,
       sleep: pause,
       random,
       listen,
+      retire: async () => {
+        await session.end();
+      },
     });
     acquisition = "held";
   } finally {
@@ -570,7 +594,8 @@ type LaneHolderRow = {
   client_addr: string | null;
 };
 
-type LaneConnection = Pick<ReservedSQL, "unsafe">;
+/** A reserved session: one that cannot leave the line is closed, never released. */
+type LaneConnection = Pick<ReservedSQL, "unsafe" | "close" | "release">;
 
 const readLaneHolder = async (
   connection: LaneConnection,
@@ -650,6 +675,9 @@ const waitForLane = async ({
       sleep: pause,
       onQueued: async () => {
         queuedBehind = await readLaneHolder(connection);
+      },
+      retire: async () => {
+        await terminateReserved(connection);
       },
     });
   } finally {

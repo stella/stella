@@ -1,4 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
+import type { ReservedSQL } from "bun";
 import {
   and,
   asc,
@@ -87,6 +88,7 @@ import {
   setSharedLockTimeout,
   withSharedTransactionTimeoutRestoration,
 } from "@/api/db/shared-pool-timeouts";
+import { terminateReserved } from "@/api/db/sql-close";
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -2013,9 +2015,12 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   sleep = async (milliseconds) => {
     await sleepFor(milliseconds, signal === undefined ? {} : { signal });
   },
+  captureLineFailure,
   work,
 }: {
-  connection: AggregateSessionConnection;
+  /** A reserved session: one that cannot leave a line is closed, never released. */
+  connection: AggregateSessionConnection &
+    Pick<ReservedSQL, "close" | "release">;
   organizationId: SafeId<"organization">;
   threadId: SafeId<"chatThread">;
   userId: SafeId<"user">;
@@ -2025,9 +2030,13 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   signal?: AbortSignal | undefined;
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** See `AdvisoryLockLinePollOptions.captureLineFailure`. */
+  captureLineFailure: (error: unknown) => Promise<void>;
   work: () => Promise<T>;
 }): Promise<Result<T, AggregateLockBusy>> => {
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
+  // Once retired, the session holds no key, and nothing is unlocked on it.
+  const session = { retired: false };
   const granted = async (statement: string, params: unknown[]) =>
     v.parse(
       grantedLock,
@@ -2043,6 +2052,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
       waitMs,
       now,
       sleep,
+      captureLineFailure,
       line: {
         // The `(int, int)` form stores its halves in classid and objid, with
         // objsubid 2. CASE reads the line first and tries only when it is empty.
@@ -2078,6 +2088,10 @@ export const withChatStoredContentEgressSessionLock = async <T>({
             "SELECT pg_advisory_unlock_shared($1::integer, hashtext($2::text))",
             [lineNamespace, key],
           );
+        },
+        retire: async () => {
+          session.retired = true;
+          await terminateReserved(connection);
         },
       },
     });
@@ -2115,7 +2129,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
     threadAcquired = true;
     return Result.ok(await work());
   } finally {
-    if (threadAcquired) {
+    if (threadAcquired && !session.retired) {
       const rows = await connection.unsafe(
         "SELECT pg_advisory_unlock($1::integer, hashtext($2::text)) AS released",
         [CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, threadId],
@@ -2129,7 +2143,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
         panic("Chat stored-content egress lock was not held at release");
       }
     }
-    if (ownerAcquired) {
+    if (ownerAcquired && !session.retired) {
       const rows = await connection.unsafe(
         "SELECT pg_advisory_unlock($1::integer, hashtext($2::text)) AS released",
         [CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE, ownerKey],
