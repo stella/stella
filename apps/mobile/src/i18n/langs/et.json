@@ -763,9 +763,11 @@
     "openSource": "Ava algallikas",
     "retry": "Proovi uuesti",
     "share": "Jaga",
+    "textLeftCorpus": "See lahend ei ole siin enam saadaval",
     "textPending": "Lahendi teksti alles hangitakse",
     "textReadFailed": "Lahendi teksti ei õnnestunud laadida",
     "textUnavailable": "Selle lahendi teksti ei ole saadaval",
+    "textWithheld": "Allika tingimused ei luba seda teksti siin näidata",
     "title": "Kohtupraktika"
   },
   "link": {

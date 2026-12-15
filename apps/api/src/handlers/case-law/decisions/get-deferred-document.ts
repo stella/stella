@@ -18,7 +18,10 @@ import {
   DECISION_BODY_UNAVAILABLE_REASON,
   decisionBodyAvailability,
 } from "@stll/api-contract/case-law-text-field";
-import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
+import type {
+  DecisionBodyUnavailableReason,
+  DecisionTextIncompleteReason,
+} from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import {
   absentDecisionTextFields,
@@ -264,6 +267,30 @@ const withheldTextAbsenceReason = (
   }
 };
 
+/**
+ * The body reason a held text reports. Derived from the hold the agent tools
+ * answer from, so a reader cannot tell a retryable hold from a terminal one
+ * differently than they do.
+ */
+const heldBodyReason = (
+  hold: DecisionTextHold,
+): DecisionBodyUnavailableReason => {
+  switch (hold) {
+    case DECISION_TEXT_HOLD.keptBack:
+      return DECISION_BODY_UNAVAILABLE_REASON.withheld;
+    case DECISION_TEXT_HOLD.leftCorpus:
+      return DECISION_BODY_UNAVAILABLE_REASON.leftCorpus;
+    case DECISION_TEXT_HOLD.changed:
+    case DECISION_TEXT_HOLD.checkFailed:
+      return DECISION_BODY_UNAVAILABLE_REASON.readFailed;
+    case DECISION_TEXT_HOLD.none:
+      return panic("A withheld read names why its text was held");
+    default:
+      hold satisfies never;
+      return panic("Unhandled decision text hold");
+  }
+};
+
 type WithheldDecisionReadOptions = {
   read: ReadableDecision;
   completion: WithheldDecisionCompletion;
@@ -290,11 +317,15 @@ const withheldDecisionRead = ({
     documentUnavailable: true,
     hasDocument: false,
     // Withholding keeps the prepared response's shape: a read that carried
-    // the resolved body state reports the withheld body as unavailable, and
-    // a legacy read without it gains none.
+    // the resolved body state reports why the text was held, and a legacy
+    // read without it gains none.
     ...(read.bodyUnavailableReason === undefined
       ? {}
-      : decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.unavailable)),
+      : decisionBodyAvailability(
+          heldBodyReason(
+            decisionTextHold({ textIncompleteReason, textWithheldReason }),
+          ),
+        )),
     source: {
       id: read.source.id,
       name: read.source.name,
@@ -484,6 +515,8 @@ export const decisionDocumentState = (
       case DECISION_BODY_UNAVAILABLE_REASON.emptyPayload:
       case DECISION_BODY_UNAVAILABLE_REASON.readFailed:
       case DECISION_BODY_UNAVAILABLE_REASON.unavailable:
+      case DECISION_BODY_UNAVAILABLE_REASON.withheld:
+      case DECISION_BODY_UNAVAILABLE_REASON.leftCorpus:
         return DECISION_DOCUMENT_STATE.unavailable;
       default:
         reason satisfies never;

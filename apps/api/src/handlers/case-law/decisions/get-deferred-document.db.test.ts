@@ -3,7 +3,10 @@ import { expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { DECISION_TEXT_WITHHELD_REASON } from "@stll/api-contract/case-law-text-field";
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  DECISION_TEXT_WITHHELD_REASON,
+} from "@stll/api-contract/case-law-text-field";
 import { TEXT_ABSENCE_REASON } from "@stll/case-law-ingestion-core/decision-text";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DecisionSection } from "@stll/legal-ast/document-types";
@@ -55,12 +58,14 @@ const WITHHELD_EXPECTATIONS = {
     textIncompleteReason: "not_published",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   deleted: {
     absenceReason: TEXT_ABSENCE_REASON.NOT_PUBLISHED,
     textIncompleteReason: "not_published",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   // The completion read admits only the surface's countries, so for this
   // surface the decision is no longer published.
@@ -69,30 +74,35 @@ const WITHHELD_EXPECTATIONS = {
     textIncompleteReason: "not_published",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
   },
   "redistribution revoked": {
     absenceReason: TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD,
     textIncompleteReason: "redistribution_withheld",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.withheld,
   },
   "permission withdrawn": {
     absenceReason: TEXT_ABSENCE_REASON.REDISTRIBUTION_WITHHELD,
     textIncompleteReason: null,
     textWithheldReason: DECISION_TEXT_WITHHELD_REASON.SOURCE_LICENCE,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.withheld,
   },
   "revision changed": {
     absenceReason: TEXT_ABSENCE_REASON.TEXT_CHANGED,
     textIncompleteReason: "text_changed",
     textWithheldReason: null,
     allowsDerivedAi: true,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.readFailed,
   },
   "completion read failed": {
     absenceReason: TEXT_ABSENCE_REASON.MISSING_TEXT,
     textIncompleteReason: "gate_failed",
     textWithheldReason: null,
     allowsDerivedAi: false,
+    bodyUnavailableReason: DECISION_BODY_UNAVAILABLE_REASON.readFailed,
   },
 } as const;
 
@@ -110,27 +120,44 @@ const LEFT_CORPUS_ANSWER = {
   quote: "unavailable",
 };
 
-// What each caller is told when the decision leaves publication, or its
-// source stops redistribution, between preparing the read and completing it.
+const LICENCE_ANSWERS = {
+  read: { textWithheldReason: LICENCE_ANSWER },
+  fetch: { status: "error", error: { code: "permission_denied" } },
+  quote: "withheld",
+};
+
+// What each caller is told when the read cannot hand out the text it
+// prepared: the MCP read, fetch and verify_quote. The HTTP read is the web and
+// mobile readers' input; their panes follow its body reason.
 const MID_READ_ANSWERS = {
-  "redistribution revoked": {
-    read: { textWithheldReason: LICENCE_ANSWER },
-    fetch: { status: "error", error: { code: "permission_denied" } },
-    quote: "withheld",
-  },
+  "redistribution revoked": LICENCE_ANSWERS,
+  "permission withdrawn": LICENCE_ANSWERS,
   "publication changed": LEFT_CORPUS_ANSWER,
   deleted: LEFT_CORPUS_ANSWER,
   "country changed": LEFT_CORPUS_ANSWER,
-  "permission withdrawn": null,
-  "revision changed": null,
-  "completion read failed": null,
+  "revision changed": {
+    read: {
+      textUnavailableReason: expect.stringContaining(
+        "changed while it was read",
+      ),
+    },
+    fetch: { subject: { kind: "decision", textState: "retry" }, text: "" },
+    quote: "failed",
+  },
+  "completion read failed": {
+    read: {
+      textUnavailableReason: expect.stringContaining("could not be checked"),
+    },
+    fetch: { subject: { kind: "decision", textState: "retry" }, text: "" },
+    quote: "failed",
+  },
 } satisfies Record<
   Exclude<DeferredReadChange, "unchanged">,
   {
     read: Record<string, unknown>;
     fetch: Record<string, unknown>;
     quote: string;
-  } | null
+  }
 >;
 
 /** The completed read as the HTTP read, MCP read, fetch and verify_quote answer it. */
@@ -439,29 +466,28 @@ const checkDeferredRead = async (
         documentReadFailed: false,
         documentUnavailable: true,
         hasDocument: false,
-        bodyUnavailableReason: "unavailable",
+        bodyUnavailableReason: expected.bodyUnavailableReason,
         source: { allowsDerivedAi: expected.allowsDerivedAi },
       });
       const answer = MID_READ_ANSWERS[change];
-      if (answer !== null) {
-        if (!isReadCaseLawDecisionSuccess(hydrated)) {
-          panic("Expected a completed decision read");
-        }
-        const answers = await publicAnswersOf(hydrated);
-        expect(answers.http).toMatchObject({
-          textIncompleteReason: expected.textIncompleteReason,
-          textFields: { summary: { type: "absent", reason: absenceReason } },
-        });
-        expect(answers.read).toMatchObject({
-          status: "success",
-          data: { items: [{ decision: answer.read }] },
-        });
-        expect(answers.fetch).toMatchObject(answer.fetch);
-        expect(answers.quote).toMatchObject({
-          status: "success",
-          data: { status: "cannot_verify", textState: answer.quote },
-        });
+      if (!isReadCaseLawDecisionSuccess(hydrated)) {
+        panic("Expected a completed decision read");
       }
+      const answers = await publicAnswersOf(hydrated);
+      expect(answers.http).toMatchObject({
+        textIncompleteReason: expected.textIncompleteReason,
+        bodyUnavailableReason: expected.bodyUnavailableReason,
+        textFields: { summary: { type: "absent", reason: absenceReason } },
+      });
+      expect(answers.read).toMatchObject({
+        status: "success",
+        data: { items: [{ decision: answer.read }] },
+      });
+      expect(answers.fetch).toMatchObject(answer.fetch);
+      expect(answers.quote).toMatchObject({
+        status: "success",
+        data: { status: "cannot_verify", textState: answer.quote },
+      });
     }
 
     const [stored] = await db

@@ -160,4 +160,7 @@ The MCP `bodySource` of the two section-collection cases records its publisher
 link as `source_url`, the MCP surface's one snake_case payload key; the rest of
 the capture keeps the BASE outputs.
 
-Review snapshot SHA-256: `9eb963d391b6331cbd67ca40917f9af44d34f48c0878926286f0648373243f1f`.
+A read whose source withdrew redistribution during the deferred fetch names
+that hold as its body reason (`withheld`), which the web capture renders.
+
+Review snapshot SHA-256: `237819d83866132a5de62e1fd7218eb04286971c7b5d8ed1552746cbc6f2a501`.

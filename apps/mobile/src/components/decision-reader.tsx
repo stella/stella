@@ -95,6 +95,8 @@ export const DecisionReader = ({
             textUnavailable: t("textUnavailable"),
             textPending: t("textPending"),
             textReadFailed: t("textReadFailed"),
+            textWithheld: t("textWithheld"),
+            textLeftCorpus: t("textLeftCorpus"),
           },
         })}
         textScale={fontScale}

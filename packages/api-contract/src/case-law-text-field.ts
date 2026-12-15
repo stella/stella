@@ -20,6 +20,10 @@ export const DECISION_BODY_UNAVAILABLE_REASON = {
   readFailed: "readFailed",
   unavailable: "unavailable",
   emptyPayload: "emptyPayload",
+  /** The source's terms took the text back while it was read. */
+  withheld: "withheld",
+  /** The decision left the corpus this read admits while it was read. */
+  leftCorpus: "leftCorpus",
 } as const;
 
 export type DecisionBodyUnavailableReason =

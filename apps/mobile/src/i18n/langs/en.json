@@ -763,9 +763,11 @@
     "openSource": "Open original source",
     "retry": "Try again",
     "share": "Share",
+    "textLeftCorpus": "This decision is no longer available here",
     "textPending": "The decision text is still being retrieved",
     "textReadFailed": "The decision text could not be loaded",
     "textUnavailable": "No text is available for this decision",
+    "textWithheld": "The source’s terms do not allow this text to be shown here",
     "title": "Case Law"
   },
   "link": {

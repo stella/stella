@@ -426,10 +426,12 @@
         "publishedOnWeb": "Publicēts tīmeklī"
       },
       "statutes": "Piemērojamie tiesību akti",
+      "textLeftCorpus": "Šis nolēmums šeit vairs nav pieejams",
       "textNotYetAvailable": "Tiesa nav publicējusi nolēmuma tekstu, vai tas šeit vēl nav pieejams.",
       "textPending": "Nolēmuma teksts vēl tiek saņemts",
       "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
       "textUnavailable": "Šim nolēmumam teksts nav pieejams",
+      "textWithheld": "Avota noteikumi neļauj šeit parādīt šo tekstu",
       "unnumberedParagraphReference": "Nenumurēta rindkopa",
       "versionAtDecisionDateInferred": "Redakcija lēmuma datumā (izsecināta)",
       "versionBasisInferredCompact": "Nolēmuma datums · izsecināts",

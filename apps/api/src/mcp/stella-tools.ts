@@ -2428,6 +2428,10 @@ const DECISION_BODY_ABSENCE_TEXT = {
     "The judgment body is pending and this deployment cannot fetch it; metadata and citations remain available.",
   unavailable:
     "The publisher's judgment body is not available from this corpus; metadata and citations remain available.",
+  withheld:
+    "The source's terms keep the judgment body back; metadata and citations remain available.",
+  leftCorpus:
+    "This decision is not available from this corpus any more, so its text is not returned.",
 } satisfies Record<DecisionBodyUnavailableReason, string>;
 
 /** A text the completion check did not hand out, and what to do next. */

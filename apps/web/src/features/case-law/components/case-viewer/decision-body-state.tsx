@@ -12,18 +12,28 @@ import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 
 /**
- * What the reader is told in place of the text. Total over the reasons, so a
- * new one cannot reach the pane unlabelled. A decision whose record carries
- * no document and one whose publisher offers none read the same to a lawyer;
- * they stay separate reasons because the read reports them separately.
+ * What the reader is told in place of the text, and whether the pane marks the
+ * decision as having no text. Total over the reasons, so a new one cannot
+ * reach the pane unlabelled. A decision whose record carries no document and
+ * one whose publisher offers none read the same to a lawyer; they stay
+ * separate reasons because the read reports them separately. A text its
+ * source's terms keep back is there, so it is not marked as missing.
  */
-const MISSING_BODY_MESSAGE = {
-  absent: "caseLaw.viewer.textUnavailable",
-  pending: "caseLaw.viewer.textPending",
-  readFailed: "caseLaw.viewer.textReadFailed",
-  unavailable: "caseLaw.viewer.textUnavailable",
-  emptyPayload: "caseLaw.viewer.textUnavailable",
-} as const satisfies Record<MissingBodyReason, TranslationKey>;
+const MISSING_BODY_PANE = {
+  absent: { message: "caseLaw.viewer.textUnavailable", marksNoText: true },
+  pending: { message: "caseLaw.viewer.textPending", marksNoText: false },
+  readFailed: { message: "caseLaw.viewer.textReadFailed", marksNoText: false },
+  unavailable: { message: "caseLaw.viewer.textUnavailable", marksNoText: true },
+  emptyPayload: {
+    message: "caseLaw.viewer.textUnavailable",
+    marksNoText: true,
+  },
+  withheld: { message: "caseLaw.viewer.textWithheld", marksNoText: false },
+  leftCorpus: { message: "caseLaw.viewer.textLeftCorpus", marksNoText: true },
+} as const satisfies Record<
+  MissingBodyReason,
+  { message: TranslationKey; marksNoText: boolean }
+>;
 
 /**
  * The decision's text did not resolve, and the pane says which of the reasons
@@ -40,16 +50,17 @@ export const MissingDecisionBody = ({
   reason: MissingBodyReason;
 }) => {
   const t = useTranslations();
+  const pane = MISSING_BODY_PANE[reason];
 
   return (
     <div className="reader-chrome flex flex-col items-center gap-3 py-16">
-      {!missingBodyRetryable(reason) && (
+      {pane.marksNoText && (
         <DecisionTextAvailabilityMarker
           availability={DECISION_TEXT_AVAILABILITY.METADATA_ONLY}
         />
       )}
       <p className="text-muted-foreground text-sm text-balance">
-        {t(MISSING_BODY_MESSAGE[reason])}
+        {t(pane.message)}
       </p>
       {missingBodyRetryable(reason) && (
         <Button loading={busy} onClick={onRetry} size="sm" variant="outline">

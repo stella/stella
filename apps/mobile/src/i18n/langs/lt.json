@@ -763,9 +763,11 @@
     "openSource": "Atverti pirminį šaltinį",
     "retry": "Bandyti dar kartą",
     "share": "Bendrinti",
+    "textLeftCorpus": "Šis sprendimas čia nebepasiekiamas",
     "textPending": "Sprendimo tekstas dar gaunamas",
     "textReadFailed": "Nepavyko įkelti sprendimo teksto",
     "textUnavailable": "Šiam sprendimui teksto nėra",
+    "textWithheld": "Šaltinio sąlygos neleidžia čia rodyti šio teksto",
     "title": "Teismų praktika"
   },
   "link": {
