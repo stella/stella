@@ -29,7 +29,6 @@ import type {
   DayCalendarRange,
 } from "@stll/ui/day-calendar.logic";
 import { useExternalSyncEffect } from "@stll/ui/effects";
-import { PhoneIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import {
   Select,
@@ -45,13 +44,16 @@ import { callEventTitle } from "./activity-calendar-events";
 import type { CalendarEventBlock } from "./activity-calendar-events";
 import {
   activityBlocks,
+  billableByDefault,
   blockDetails,
   calendarHours,
   contiguousRuns,
   draftedBlocks,
+  hourRowAt,
   manualSuggestion,
   matchedSuggestions,
   nextSuggestion,
+  reviewSuggestions,
   segmentTitles,
   suggestionPieces,
   suggestionSummary,
@@ -66,6 +68,7 @@ import type {
 import { calendarDate, MINUTE_MS, timedSegments } from "./activity-logic";
 import { outageRanges, STOP_REASON_KEYS } from "./activity-outages";
 import type { OutageRange } from "./activity-outages";
+import { useActivityTime } from "./activity-time";
 import type {
   ActivityAppExclusion,
   ActivityDaySnapshot,
@@ -155,6 +158,11 @@ type CandidateState =
   | ({
       type: "ready";
       resolved: DesktopMatterResolution[];
+      /** Every id a resolve read has answered: a read that names no matter
+       * for an id still settles it, so matching never waits on it forever. */
+      answered: readonly string[];
+      /** The candidates read this answers, so a newer one asks again. */
+      generation: number;
     } & DesktopMatterCandidatesResponse);
 type BatchItem = {
   entry: DesktopTimeEntryBatch["entries"][number];
@@ -301,86 +309,57 @@ const ActivityBlockDetails = ({
   );
 };
 
-type DayMetricsProps = {
-  segments: readonly MatchedSegment[];
+type CalendarOptionsProps = {
   granularity: DayCalendarGranularity;
   onGranularityChange: (granularity: DayCalendarGranularity) => void;
 };
 
-const DayMetrics = ({
-  segments,
+/** The Calendar view's own options: how finely its grid divides the hours.
+ * The day's totals live in the window's header, in minutes. */
+const CalendarOptions = ({
   granularity,
   onGranularityChange,
-}: DayMetricsProps) => {
+}: CalendarOptionsProps) => {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const hours = (ms: number) =>
-    t("hours", {
-      hours: format.number(ms / 3_600_000, {
-        minimumFractionDigits: 1,
-        maximumFractionDigits: 1,
-      }),
-    });
-  const activeMs = segments.reduce(
-    (sum, segment) => sum + segment.endMs - segment.startMs,
-    0,
-  );
-  const draftedMs = segments.reduce(
-    (sum, segment) =>
-      sum + (segment.drafted ? segment.endMs - segment.startMs : 0),
-    0,
-  );
   const granularityLabel = (value: DayCalendarGranularity) =>
     value === 60
       ? t("hours", { hours: format.number(1) })
       : t("durationMinutes", { minutes: value });
   return (
-    <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 tabular-nums">
-      <div className="flex items-center gap-6">
-        {[
-          { label: t("activeLabel"), ms: activeMs },
-          { label: t("draftedLabel"), ms: draftedMs },
-        ].map(({ label, ms }) => (
-          <div key={label}>
-            <b className="block text-base font-semibold">{hours(ms)}</b>
-            <span className="text-muted-foreground text-xs">{label}</span>
-          </div>
-        ))}
-      </div>
-      <div className="flex items-center gap-2">
-        <span
-          className="text-muted-foreground text-xs"
-          id="activity-granularity-label"
+    <div className="flex items-center justify-end gap-2">
+      <span
+        className="text-muted-foreground text-xs"
+        id="activity-granularity-label"
+      >
+        {t("granularity")}
+      </span>
+      <Select
+        onValueChange={(value) => {
+          const next = DAY_CALENDAR_GRANULARITIES.find(
+            (candidate) => candidate === value,
+          );
+          if (next !== undefined) {
+            onGranularityChange(next);
+          }
+        }}
+        value={granularity}
+      >
+        <SelectTrigger
+          aria-labelledby="activity-granularity-label"
+          className="w-24"
+          size="sm"
         >
-          {t("granularity")}
-        </span>
-        <Select
-          onValueChange={(value) => {
-            const next = DAY_CALENDAR_GRANULARITIES.find(
-              (candidate) => candidate === value,
-            );
-            if (next !== undefined) {
-              onGranularityChange(next);
-            }
-          }}
-          value={granularity}
-        >
-          <SelectTrigger
-            aria-labelledby="activity-granularity-label"
-            className="w-24"
-            size="sm"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectPopup>
-            {DAY_CALENDAR_GRANULARITIES.map((value) => (
-              <SelectItem key={value} value={value}>
-                {granularityLabel(value)}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      </div>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {DAY_CALENDAR_GRANULARITIES.map((value) => (
+            <SelectItem key={value} value={value}>
+              {granularityLabel(value)}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
     </div>
   );
 };
@@ -391,7 +370,7 @@ type SubmissionFeedbackProps = {
   onRetry: () => void;
 };
 
-const SubmissionFeedback = ({
+export const SubmissionFeedback = ({
   submission,
   errorMessage,
   onRetry,
@@ -439,13 +418,12 @@ type ActivityDayCalendarProps = {
    * browser question; nothing when absent. */
   notice?: ReactNode;
   snapshot: ActivityDaySnapshot;
+  /** The day's review, shared with the Review view. */
+  session: ActivityDaySession;
   preferences: ActivityCalendarPreferences;
   onPreferencesChange: (preferences: ActivityCalendarPreferences) => void;
   onCopy: (text: string, onSettled: (copied: boolean) => void) => void;
   onCaptureCommand: CaptureCommandRunner;
-  /** Opens the member's own time for the day in stella web. */
-  onOpenDayTime: () => void;
-  onReviewStatusChange: (status: ActivityReviewStatus) => void;
 };
 
 type SuggestionAcceptanceInput = {
@@ -538,22 +516,26 @@ const suggestionAcceptance = ({
   return { accept, acceptStructure };
 };
 
-export const ActivityDayCalendar = ({
-  header,
-  notice,
+type DaySessionOptions = {
+  snapshot: ActivityDaySnapshot;
+  onReviewStatusChange: (status: ActivityReviewStatus) => void;
+  /** Opens the member's own time for the day in stella web. */
+  onOpenDayTime: () => void;
+};
+
+/**
+ * The one owner of a day's review, shared by the Review and Calendar views:
+ * the day matched, what the member skipped or took in, the cards' edits and
+ * drafts, and the confirmed batch that saves an entry. A change made in one
+ * view is the same change in the other.
+ */
+export function useActivityDaySession({
   snapshot,
-  preferences,
-  onPreferencesChange,
-  onCopy,
-  onCaptureCommand,
-  onOpenDayTime,
   onReviewStatusChange,
-}: ActivityDayCalendarProps) => {
+  onOpenDayTime,
+}: DaySessionOptions) {
   const t = useTranslations("activity");
-  const format = useFormatter();
-  const locale = useLocale();
   const nowMs = Temporal.Now.instant().epochMilliseconds;
-  const elsewhere = useRecordedElsewhere(snapshot, onOpenDayTime);
   const [localDrafts, setLocalDrafts] = useState<DraftedEntries>([]);
   const { submission, submitBatch, errorMessage } = useBatchSubmission({
     date: snapshot.date,
@@ -564,14 +546,7 @@ export const ActivityDayCalendar = ({
   });
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   const review = useDayReview({ leftOut, localDrafts, nowMs, snapshot });
-  const { candidates, day, suggestions } = review;
-  const [openCard, setOpenCard] = useState<OpenCard>({ type: "closed" });
-  const titlesNotices = useTitlesNotices(snapshot, onCaptureCommand);
-
   const timeZone = Temporal.Now.timeZoneId();
-  const outages = outageRanges(snapshot.outages);
-  const unrecorded = unrecordedRanges(outages, snapshot.gaps, day.segments);
-  const calendar = useDayCalendarEvents(snapshot, day.segments);
   const editingDisabledReason = getEditingDisabledReason(
     submission,
     snapshot.stoppedReason,
@@ -584,6 +559,138 @@ export const ActivityDayCalendar = ({
     date: snapshot.date,
     timeZone,
     captureDetails: snapshot.captureDetails,
+  });
+  /** Accepting saves through the confirmed batch, teaches this computer the
+   * evidence, then hands the suggestion to `onSaved` (the view's next). */
+  const acceptance = (onSaved: (suggestion: ActivitySuggestion) => void) =>
+    suggestionAcceptance({
+      editable,
+      narratives,
+      submitBatch,
+      date: snapshot.date,
+      timeZone,
+      onSaved: (suggestion, items) => {
+        review.learning.learnFrom(suggestion, items);
+        onSaved(suggestion);
+      },
+    });
+  /** Takes a suggestion out of the queue; its evidence stays, and
+   * `restore` puts it back. A selected range has no place in the queue. */
+  const skip = (suggestion: ActivitySuggestion) => {
+    if (suggestion.type === "matched") {
+      setLeftOut((current) => new Set([...current, suggestion.id]));
+    }
+  };
+  /** What the member already recorded on the day, on any device. */
+  const elsewhere = useRecordedElsewhere(snapshot, onOpenDayTime);
+  const restore = (id: string) =>
+    setLeftOut(
+      (current) => new Set([...current].filter((kept) => kept !== id)),
+    );
+  /** Files the entry under `matter`. Codes follow the matter's billing
+   * format, so a new matter drops them until it is drafted again. The first
+   * matter chosen on an entry that started on none sets the firm's billing
+   * default for it, as every matter's entry starts; a later choice keeps the
+   * member's own. The default is the one the day resolved for the matter,
+   * shortlisted or recorded. */
+  const chooseMatter = (
+    suggestion: ActivitySuggestion,
+    matter: DesktopMatter,
+  ) =>
+    narratives.update(suggestion, {
+      matter,
+      classification: null,
+      ...(narratives.editFor(suggestion).matter === null
+        ? {
+            billable: billableByDefault(
+              review.matters.find(({ id }) => id === matter.id) ??
+                review.day.openMatters.get(matter.id),
+            ),
+          }
+        : {}),
+    });
+  return {
+    acceptance,
+    chooseMatter,
+    billing: entryBilling(review.candidates),
+    drafting,
+    editable,
+    editingDisabledReason,
+    elsewhere,
+    errorMessage,
+    /** The day's matching still waits on the shortlist, the matters the day
+     * names outside it, or this computer's learning: a row shown now would
+     * change identity when they arrive, taking an edit or a skip with it. */
+    matching:
+      review.candidates.type === "loading" ||
+      review.resolving ||
+      review.learning.learningStore.state.type === "loading",
+    narratives,
+    nowMs,
+    restore,
+    review,
+    skip,
+    submission,
+    submitBatch,
+    timeZone,
+  };
+}
+
+export type ActivityDaySession = ReturnType<typeof useActivityDaySession>;
+
+export const ActivityDayCalendar = ({
+  header,
+  notice,
+  session,
+  snapshot,
+  preferences,
+  onPreferencesChange,
+  onCopy,
+  onCaptureCommand,
+}: ActivityDayCalendarProps) => {
+  const t = useTranslations("activity");
+  const format = useFormatter();
+  const locale = useLocale();
+  const {
+    editable,
+    editingDisabledReason,
+    errorMessage,
+    narratives,
+    nowMs,
+    review,
+    submission,
+    submitBatch,
+    timeZone,
+  } = session;
+  const { elsewhere } = session;
+  const { candidates, day, suggestions } = review;
+  const [openCard, setOpenCard] = useState<OpenCard>({ type: "closed" });
+  const titlesNotices = useTitlesNotices(snapshot, onCaptureCommand);
+
+  const outages = outageRanges(snapshot.outages);
+  const unrecorded = unrecordedRanges(outages, snapshot.gaps, day.segments);
+  const calendar = useDayCalendarEvents(snapshot, day.segments);
+  const hours = calendarHours({
+    date: snapshot.date,
+    timeZone,
+    // Now stretches only today's grid; on another day it would add empty
+    // hours up to the day's edge.
+    instants: [
+      ...day.segments.flatMap(({ startMs, endMs }) => [startMs, endMs]),
+      ...unrecorded.flatMap(({ startMs, endMs }) => [startMs, endMs]),
+      ...calendar.instants,
+      ...(snapshot.date === snapshot.today ? [nowMs] : []),
+      // A range set on its card stays in view wherever it is moved.
+      ...rangeEdges(openCard),
+    ],
+  });
+  const positionOnce = usePositionOnce({
+    focusMs:
+      day.segments.at(-1)?.endMs ??
+      (snapshot.date === snapshot.today ? nowMs : null),
+    date: snapshot.date,
+    hours,
+    timeZone,
   });
 
   const rangeSuggestion = ({ id, range }: RangeCard) =>
@@ -610,32 +717,20 @@ export const ActivityDayCalendar = ({
     }
     open({ id: next.id, type: "suggestion" }, next);
   };
-  const { accept, acceptStructure } = suggestionAcceptance({
-    editable,
-    narratives,
-    submitBatch,
-    date: snapshot.date,
-    timeZone,
-    onSaved: (suggestion, items) => {
-      review.learning.learnFrom(suggestion, items);
-      openNext(suggestion);
-    },
-  });
+  const { accept, acceptStructure } = session.acceptance(openNext);
   const reject = (suggestion: ActivitySuggestion) => {
-    if (suggestion.type === "matched") {
-      setLeftOut((current) => new Set([...current, suggestion.id]));
-    }
+    session.skip(suggestion);
     openNext(suggestion);
   };
 
   const minutesLabel = useMinutesLabel();
-  const summaryLabel = useSummaryLabel(entryBilling(candidates));
+  const summaryLabel = useSummaryLabel(session.billing);
   // Matters group the day, so its blocks wait for them: drawn before they
   // arrive, every block a matter claims would be drawn again as another one,
   // under a pointer or focus already on it. The grid shimmers meanwhile where
   // activity was recorded.
   const columns = useCalendarColumns({
-    phase: candidates.type === "loading" ? "pending" : "ready",
+    phase: session.matching ? "pending" : "ready",
     segments: day.segments,
     unrecorded,
     granularity: preferences.granularity,
@@ -668,6 +763,9 @@ export const ActivityDayCalendar = ({
           draftedEntries: review.draftedEntries,
         }}
         candidates={review.matters}
+        onChooseMatter={(matter) =>
+          session.chooseMatter(openSuggestion, matter)
+        }
         editingDisabledReason={editingDisabledReason}
         timeLabel={summaryLabel(suggestionSummary(openSuggestion))}
         sourceAppVisuals={snapshot.sourceAppVisuals}
@@ -712,8 +810,7 @@ export const ActivityDayCalendar = ({
           not depend on how long its words are in a language. */}
       <div className="flex flex-col gap-3">
         {header}
-        <DayMetrics
-          segments={day.segments}
+        <CalendarOptions
           granularity={preferences.granularity}
           onGranularityChange={(granularity) =>
             onPreferencesChange({ ...preferences, granularity })
@@ -742,51 +839,40 @@ export const ActivityDayCalendar = ({
           }
         }}
       />
-      <DayCalendar
-        ariaLabel={t("calendarLabel", {
-          date: format.dateTime(calendarDate(snapshot.date), {
-            dateStyle: "full",
-          }),
-        })}
-        columns={columns}
-        date={snapshot.date}
-        granularity={preferences.granularity}
-        hours={calendarHours({
-          date: snapshot.date,
-          timeZone,
-          // Now stretches only today's grid; on another day it would add
-          // empty hours up to the day's edge.
-          instants: [
-            ...day.segments.flatMap(({ startMs, endMs }) => [startMs, endMs]),
-            ...unrecorded.flatMap(({ startMs, endMs }) => [startMs, endMs]),
-            ...calendar.instants,
-            ...(snapshot.date === snapshot.today ? [nowMs] : []),
-            // A range set on its card stays in view wherever it is moved.
-            ...rangeEdges(openCard),
-          ],
-        })}
-        locale={locale}
-        nowMs={nowMs}
-        onSelectRange={(columnId, range) => {
-          if (columnId === ENTRIES_COLUMN_ID) {
-            const selected = rangeCard(range);
-            open(selected, rangeSuggestion(selected));
+      <div className="contents" ref={positionOnce}>
+        <DayCalendar
+          ariaLabel={t("calendarLabel", {
+            date: format.dateTime(calendarDate(snapshot.date), {
+              dateStyle: "full",
+            }),
+          })}
+          columns={columns}
+          date={snapshot.date}
+          granularity={preferences.granularity}
+          hours={hours}
+          locale={locale}
+          nowMs={nowMs}
+          onSelectRange={(columnId, range) => {
+            if (columnId === ENTRIES_COLUMN_ID) {
+              const selected = rangeCard(range);
+              open(selected, rangeSuggestion(selected));
+            }
+          }}
+          selection={
+            openSuggestion === null
+              ? null
+              : {
+                  columnId: ENTRIES_COLUMN_ID,
+                  panel: { columnId: ENTRIES_COLUMN_ID, content: card },
+                  range: {
+                    endMs: openSuggestion.endMs,
+                    startMs: openSuggestion.startMs,
+                  },
+                }
           }
-        }}
-        selection={
-          openSuggestion === null
-            ? null
-            : {
-                columnId: ENTRIES_COLUMN_ID,
-                panel: { columnId: ENTRIES_COLUMN_ID, content: card },
-                range: {
-                  endMs: openSuggestion.endMs,
-                  startMs: openSuggestion.startMs,
-                },
-              }
-        }
-        timeZone={timeZone}
-      />
+          timeZone={timeZone}
+        />
+      </div>
       <BriefTouches
         touches={review.briefTouches}
         editingDisabledReason={editingDisabledReason}
@@ -798,6 +884,39 @@ export const ActivityDayCalendar = ({
       <p className="text-muted-foreground text-xs">{t("calendarHint")}</p>
     </div>
   );
+};
+
+/**
+ * Brings the grid's relevant hour into view once, when the calendar opens on
+ * a day: the hour of the latest recorded work, else now on today. Scrolling
+ * after that is the member's own.
+ */
+const usePositionOnce = ({
+  date,
+  focusMs,
+  hours,
+  timeZone,
+}: {
+  date: string;
+  focusMs: number | null;
+  /** The grid's wall-clock hours; its hour rows follow one per elapsed hour
+   * from the first, so a daylight-saving day has one more or one fewer. */
+  hours: { endHour: number; startHour: number };
+  timeZone: string;
+}) => {
+  const positioned = useRef(false);
+  return (wrapper: HTMLDivElement | null) => {
+    if (wrapper === null || positioned.current || focusMs === null) {
+      return;
+    }
+    positioned.current = true;
+    const rows = [
+      ...wrapper.querySelectorAll<HTMLElement>("[data-slot=day-calendar-hour]"),
+    ];
+    const target =
+      rows.at(hourRowAt({ date, hours, ms: focusMs, timeZone })) ?? rows.at(-1);
+    target?.scrollIntoView({ block: "center" });
+  };
 };
 
 type CardEntryOptions = {
@@ -883,17 +1002,31 @@ function useMemberAdditions() {
   /** The day's suggestions with the brief touches added, and the brief
    * touches still listed. */
   const review = (
-    { groups, briefTouches }: ReturnType<typeof matchDay>,
+    { groups, briefTouches, briefSessions }: ReturnType<typeof matchDay>,
     leftOut: ReadonlySet<string>,
-  ) => ({
-    suggestions: matchedSuggestions(
-      [...groups, ...briefTouches.filter(({ id }) => addedTouches.has(id))],
-      leftOut,
-    ),
-    briefTouches: briefTouches.filter(
-      ({ id }) => !addedTouches.has(id) && !leftOut.has(id),
-    ),
-  });
+  ) => {
+    const added = briefTouches.filter(({ id }) => addedTouches.has(id));
+    const brief = [
+      ...briefTouches.filter(({ id }) => !addedTouches.has(id)),
+      ...briefSessions,
+    ];
+    return {
+      suggestions: matchedSuggestions([...groups, ...added], leftOut),
+      briefTouches: briefTouches.filter(
+        ({ id }) => !addedTouches.has(id) && !leftOut.has(id),
+      ),
+      /** The Review view's queue: a matter's time and each piece of work
+       * no matter claimed, most recent first. */
+      reviewItems: reviewSuggestions([...groups, ...added], leftOut),
+      /** Work too brief to review alone, still actionable. */
+      shortItems: reviewSuggestions(brief, leftOut),
+      /** What the member skipped, to put back. */
+      skippedItems: reviewSuggestions(
+        [...groups, ...added, ...brief].filter(({ id }) => leftOut.has(id)),
+        new Set(),
+      ),
+    };
+  };
   /** Adds a brief touch and returns its suggestion, for its card to open. */
   const addTouch = (touch: DayReviewGroup) => {
     setAddedTouches((current) => new Set([...current, touch.id]));
@@ -1067,7 +1200,7 @@ const ENTRY_TIME_MESSAGES = {
  * organization's minimum unit is known, what they bill under it. */
 const useSummaryLabel = (billing: EntryBilling) => {
   const t = useTranslations("activity");
-  const format = useFormatter();
+  const { range: timeRange } = useActivityTime();
   const minutesLabel = useMinutesLabel();
   const billedLabel = useBilledLabel();
   const entryTime = ({ source, workedMinutes }: SuggestionSummary) => {
@@ -1088,10 +1221,7 @@ const useSummaryLabel = (billing: EntryBilling) => {
     switch (summary.type) {
       case "range":
         return t("suggestionRange", {
-          range: format.dateTimeRange(summary.startMs, summary.endMs, {
-            hour: "numeric",
-            minute: "2-digit",
-          }),
+          range: timeRange(summary.startMs, summary.endMs),
           time: entryTime(summary),
         });
       case "pieces":
@@ -1206,11 +1336,7 @@ function useCalendarColumns({
 }: CalendarColumnsOptions): DayCalendarColumn[] {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const formatRange = (startMs: number, endMs: number) =>
-    format.dateTimeRange(startMs, endMs, {
-      hour: "numeric",
-      minute: "2-digit",
-    });
+  const { range: formatRange } = useActivityTime();
   const durationLabel = useDurationLabel();
   const minutesLabel = useMinutesLabel();
   const activityHeader = { id: ACTIVITY_COLUMN_ID, label: t("title") };
@@ -1313,18 +1439,15 @@ function useCalendarColumns({
       );
       const duration = durationLabel(block.durationMs);
       // A block is named by the topic that sets its colour: the app its topic
-      // was held in, with its icon, or a call there; time it took in from
-      // other apps is listed under it, never named.
+      // was held in, or a call there, with that app's icon; time it took in
+      // from other apps is listed under it, never named.
       const { topicApp } = block;
       let appName: string | null = null;
       let appIcon: ReactNode = null;
-      if (topicApp?.call === true) {
-        appName = t("callIn", { app: topicApp.appName });
-        appIcon = (
-          <PhoneIcon aria-hidden="true" className="size-3.5 shrink-0" />
-        );
-      } else if (topicApp !== null) {
-        appName = topicApp.appName;
+      if (topicApp !== null) {
+        appName = topicApp.call
+          ? t("callIn", { app: topicApp.appName })
+          : topicApp.appName;
         appIcon = (
           <ActivitySourceIcon
             appIdentifier={topicApp.appIdentifier}
@@ -1777,8 +1900,9 @@ function useSuggestionDrafts({
   };
   const editFor = (suggestion: ActivitySuggestion): SuggestionEdit =>
     edits[suggestion.id] ?? {
-      // Billable time is a matter's time.
-      billable: suggestion.matter !== null,
+      // The firm's default for the matter, as web suggestions take it; with
+      // no matter yet, the entry starts billable.
+      billable: billableByDefault(suggestion.matter),
       matter: suggestion.matter,
       narrative: template(suggestion),
       written: 0,
@@ -2181,16 +2305,19 @@ function useDayMatters({
     learningStore.state.type === "ready"
       ? learningStore.state.value
       : EMPTY_MATTER_LEARNING;
-  const { candidates, refreshCandidates } = useMatterCandidates([
-    ...recordedMatterIds(snapshot),
-    ...suggestedMatterIds({
-      evidence: timed.map((segment) =>
-        segmentEvidence(segment, snapshot.captureDetails),
-      ),
-      learning,
-      nowMs,
-    }),
-  ]);
+  const { candidates, refreshCandidates, resolving } = useMatterCandidates(
+    snapshot.date,
+    [
+      ...recordedMatterIds(snapshot),
+      ...suggestedMatterIds({
+        evidence: timed.map((segment) =>
+          segmentEvidence(segment, snapshot.captureDetails),
+        ),
+        learning,
+        nowMs,
+      }),
+    ],
+  );
   useForgetInaccessible({ candidates, learningStore });
   const matters = candidates.type === "ready" ? candidates.matters : [];
   const day = matchDay({
@@ -2219,6 +2346,7 @@ function useDayMatters({
     matters,
     candidates,
     refreshCandidates,
+    resolving,
     learningStore,
     learnFrom,
   };
@@ -2300,7 +2428,7 @@ function useForgetInaccessible({
 }
 
 /** The next rule to propose, and why learning is not working, if it is not. */
-const MatterLearningNotice = ({
+export const MatterLearningNotice = ({
   learning: {
     learningStore: { state, saveFailed, update, retry },
   },
@@ -2381,8 +2509,9 @@ const MatterLearningNotice = ({
 };
 
 /** The shortlist, plus every matter id the day names outside it, resolved
- * under the member's own access as the day names it. */
-function useMatterCandidates(recordedIds: readonly string[]) {
+ * under the member's own access as the day names it, each with its billing
+ * default on the reviewed `date`. */
+function useMatterCandidates(date: string, recordedIds: readonly string[]) {
   const [candidates, setCandidates] = useState<CandidateState>({
     type: "loading",
   });
@@ -2390,7 +2519,7 @@ function useMatterCandidates(recordedIds: readonly string[]) {
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const refreshCandidates = useCallback(() => {
     const request = ++candidateRequest.current;
-    invoke<DesktopMatterCandidatesResponse>("time_entry_candidates")
+    invoke<DesktopMatterCandidatesResponse>("time_entry_candidates", { date })
       .then(({ matters, timeMinimumUnitMinutes }) => {
         if (request === candidateRequest.current) {
           setCandidates({
@@ -2398,6 +2527,8 @@ function useMatterCandidates(recordedIds: readonly string[]) {
             matters,
             timeMinimumUnitMinutes,
             resolved: [],
+            answered: [],
+            generation: request,
           });
         }
         return undefined;
@@ -2407,7 +2538,7 @@ function useMatterCandidates(recordedIds: readonly string[]) {
           setCandidates({ type: "failed" });
         }
       });
-  }, []);
+  }, [date]);
   useExternalSyncEffect(() => {
     refreshCandidates();
     return () => {
@@ -2422,27 +2553,37 @@ function useMatterCandidates(recordedIds: readonly string[]) {
           ids: recordedIds,
           candidates: candidates.matters,
           resolved: candidates.resolved,
-        }).join(" ")
+        })
+          .filter((id) => !candidates.answered.includes(id))
+          .join(" ")
       : "";
+  const generation = candidates.type === "ready" ? candidates.generation : 0;
   useExternalSyncEffect(() => {
     if (unresolved === "") {
-      return;
+      return undefined;
     }
-    const request = candidateRequest.current;
+    // A read the day's ids or a newer candidates read have moved past
+    // settles nothing: the next one asks for every id still open.
+    let live = true;
+    const request = generation;
+    const settles = () => live && request === candidateRequest.current;
+    const asked = unresolved.split(" ");
     resolveMatters(
-      unresolved.split(" "),
+      asked,
       async (ids) =>
         await invoke<DesktopMatterResolution[]>("time_entry_resolve_matters", {
+          date,
           ids,
         }),
     )
       .then((resolved) => {
-        if (request === candidateRequest.current) {
+        if (settles()) {
           setCandidates((current) =>
             current.type === "ready"
               ? {
                   ...current,
                   resolved: [...current.resolved, ...resolved],
+                  answered: [...current.answered, ...asked],
                 }
               : current,
           );
@@ -2450,12 +2591,15 @@ function useMatterCandidates(recordedIds: readonly string[]) {
         return undefined;
       })
       .catch(() => {
-        if (request === candidateRequest.current) {
+        if (settles()) {
           setCandidates({ type: "failed" });
         }
       });
-  }, [unresolved]);
-  return { candidates, refreshCandidates };
+    return () => {
+      live = false;
+    };
+  }, [date, generation, unresolved]);
+  return { candidates, refreshCandidates, resolving: unresolved !== "" };
 }
 
 /**

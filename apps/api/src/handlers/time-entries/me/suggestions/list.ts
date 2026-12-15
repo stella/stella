@@ -5,10 +5,6 @@ import * as v from "valibot";
 import { workspaces } from "@/api/db/schema";
 import { groupSuggestionDays } from "@/api/handlers/time-entries/me/suggestions/group-days";
 import {
-  resolveSuggestionBillingDefaults,
-  suggestionBillingLookupKey,
-} from "@/api/handlers/time-entries/suggestions/billing-default";
-import {
   loadTimeSuggestionRange,
   serializeSuggestion,
 } from "@/api/handlers/time-entries/suggestions/load";
@@ -19,6 +15,10 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readTimePolicy } from "@/api/lib/billing-time";
+import {
+  resolveSuggestionBillingDefaults,
+  suggestionBillingLookupKey,
+} from "@/api/lib/billing/suggestion-billing-default";
 import type { SafeId } from "@/api/lib/branded-types";
 
 const config = {

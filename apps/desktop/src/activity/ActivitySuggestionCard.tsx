@@ -120,7 +120,7 @@ export type SuggestionTimes =
 
 /** Time on the card's matter that day from another computer or the web,
  * with what the member can do about it. It warns; accepting stays open. */
-type RecordedElsewhereNotice = {
+export type RecordedElsewhereNotice = {
   dayEntries: DayEntriesRead;
   /** The entries this computer created for the day. */
   draftedEntries: readonly ActivityDaySnapshot["draftedEntries"][number][];
@@ -136,6 +136,8 @@ type ActivitySuggestionCardProps = {
   edit: SuggestionEdit;
   recordedElsewhere: RecordedElsewhereNotice;
   candidates: readonly DesktopTimeEntryMatterCandidate[];
+  /** Files the card under a matter, as the day's review does everywhere. */
+  onChooseMatter: (matter: DesktopMatter) => void;
   editingDisabledReason?: string | undefined;
   timeLabel: string;
   sourceAppVisuals: ActivityDaySnapshot["sourceAppVisuals"];
@@ -238,6 +240,7 @@ export const ActivitySuggestionCard = ({
   edit,
   recordedElsewhere: recordedElsewhereNotice,
   candidates,
+  onChooseMatter,
   editingDisabledReason,
   timeLabel,
   sourceAppVisuals,
@@ -410,17 +413,7 @@ export const ActivitySuggestionCard = ({
               candidates={candidates}
               disabledReason={editingDisabledReason}
               label={edit.matter?.name ?? t("chooseMatter")}
-              // Codes follow the matter's billing format, so a new matter
-              // drops them until it is drafted again. A card that started on
-              // no matter starts non-billable; the first matter chosen makes
-              // it billable, as every matter's card starts.
-              onChoose={(matter) =>
-                onEdit({
-                  matter,
-                  classification: null,
-                  ...(edit.matter === null ? { billable: true } : {}),
-                })
-              }
+              onChoose={onChooseMatter}
             />
           </div>
           {edit.matter === null ? (
@@ -748,7 +741,7 @@ const ShortcutHint = ({ label }: { label: string }) => (
 
 /** Whether drafting refused the card's matter: time entries can no longer
  * be created on it, so the card cannot create one either. */
-const refusesMatter = (view: DraftAssistView) =>
+export const refusesMatter = (view: DraftAssistView) =>
   (view.type === "failed" && view.kind === "refused") ||
   (view.type === "ready" && view.refineFailure === "refused");
 
@@ -762,7 +755,7 @@ const DRAFT_FAILURE_MESSAGES = {
   failed: "aiDraftFailed",
 } as const satisfies Record<DraftFailureKind, string>;
 
-const DraftAssistStrip = ({
+export const DraftAssistStrip = ({
   view,
   onDraft,
   onAllow,
@@ -1198,7 +1191,7 @@ const StructureProposal = ({
 
 /** Says the card's matter already has time that day from another computer
  * or the web, so the same minutes are not billed twice. */
-const RecordedElsewhereNote = ({
+export const RecordedElsewhereNote = ({
   matterId,
   notice: { dayEntries, draftedEntries, day, onReview, onRetry },
 }: {

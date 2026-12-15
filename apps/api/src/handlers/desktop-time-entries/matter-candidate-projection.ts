@@ -1,5 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   contacts,
   entities,
@@ -8,6 +9,8 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { resolveSuggestionBillingDefaults } from "@/api/lib/billing/suggestion-billing-default";
+import { suggestionBillingLookupKey } from "@/api/lib/billing/suggestion-billing-default";
 import type { SafeId } from "@/api/lib/branded-types";
 import { TASK_STATUS } from "@/api/lib/entity-constants";
 import { workTask } from "@/api/lib/tasks/work-task";
@@ -64,14 +67,60 @@ export const selectMatterCandidates = (
     .from(workspaces)
     .leftJoin(contacts, eq(contacts.id, workspaces.clientId));
 
-export const toMatterCandidate = ({
-  lastWorkedAt,
-  newlyAssignedAt,
-  upcomingDeadline,
-  ...matter
-}: Awaited<ReturnType<typeof selectMatterCandidates>>[number]) => ({
+type MatterCandidateRow = Awaited<
+  ReturnType<typeof selectMatterCandidates>
+>[number];
+
+const toMatterCandidate = (
+  {
+    lastWorkedAt,
+    newlyAssignedAt,
+    upcomingDeadline,
+    ...matter
+  }: MatterCandidateRow,
+  billableByDefault: boolean,
+) => ({
   ...matter,
   id: String(matter.id),
   reference: matter.reference || null,
   signals: { lastWorkedAt, newlyAssignedAt, upcomingDeadline },
+  billableByDefault,
 });
+
+/** The billing default reader, injectable so a route test need not seed
+ * rates. */
+export type MatterBillingDefaults = typeof resolveSuggestionBillingDefaults;
+
+/**
+ * The rows as candidates, each with its billing default on `date`: the same
+ * rule and the same fixed set of statements as web suggestions, however many
+ * matters there are.
+ * @yields The scoped read's failure.
+ */
+export const matterCandidatesOn = async function* ({
+  rows,
+  date,
+  safeDb,
+  userId,
+  resolveDefaults,
+}: {
+  rows: readonly MatterCandidateRow[];
+  date: string;
+  safeDb: SafeDb;
+  userId: SafeId<"user">;
+  resolveDefaults: MatterBillingDefaults;
+}) {
+  const lookups = rows.map((row) => ({
+    workspaceId: row.id,
+    dateWorked: date,
+  }));
+  const defaults = yield* resolveDefaults({ safeDb, userId, lookups });
+  return rows.map((row, index) => {
+    const lookup = lookups.at(index);
+    const billable =
+      lookup === undefined
+        ? false
+        : (defaults.get(suggestionBillingLookupKey(lookup))?.billable ?? false);
+    return toMatterCandidate(row, billable);
+  });
+};

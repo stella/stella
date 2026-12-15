@@ -14,14 +14,16 @@ import {
   createSafeBoundedPublicHandler,
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
+import { resolveSuggestionBillingDefaults } from "@/api/lib/billing/suggestion-billing-default";
 import { authorizeDesktopAccount } from "@/api/lib/business-registries/desktop/auth";
 
 import { authorizeDesktopTimeEntries } from "./authorize";
 import {
   matterCandidateSignals,
+  matterCandidatesOn,
   selectMatterCandidates,
-  toMatterCandidate,
 } from "./matter-candidate-projection";
+import type { MatterBillingDefaults } from "./matter-candidate-projection";
 
 /**
  * Matters the desktop's records name by id, read under the member's own
@@ -31,6 +33,7 @@ import {
  */
 export const createDesktopMatterResolveEndpoint = (
   authorizeAccount: typeof authorizeDesktopAccount = authorizeDesktopAccount,
+  resolveDefaults: MatterBillingDefaults = resolveSuggestionBillingDefaults,
 ) =>
   createSafeBoundedPublicHandler(
     {
@@ -72,8 +75,15 @@ export const createDesktopMatterResolveEndpoint = (
             .limit(ids.length),
         ),
       );
+      const candidates = yield* matterCandidatesOn({
+        rows,
+        date: body.date,
+        safeDb: account.safeDb,
+        userId: account.userId,
+        resolveDefaults,
+      });
       const accessible = new Map(
-        rows.map((row) => [String(row.id), toMatterCandidate(row)]),
+        candidates.map((candidate) => [candidate.id, candidate]),
       );
       return Result.ok({
         matters: ids.map((matterId) => {

@@ -47,6 +47,7 @@ const matter = (
       upcomingDeadline: null,
       ...signals,
     },
+    billableByDefault: true,
   }) satisfies DesktopTimeEntryMatterCandidate;
 
 const document = (documentPath: string): SegmentEvidence => ({
@@ -309,6 +310,30 @@ describe("member rules", () => {
     expect(matchClosed(document("C:/Matters/2024-017/x.docx"))).toEqual({
       type: "none",
     });
+  });
+
+  test("a document rule matches that one document, never another whose path starts with it", () => {
+    const rule = {
+      id: "rule",
+      field: "documentPath",
+      op: "equals",
+      value: "/docs/contract.docx",
+      matterId: "lease",
+    } as const;
+    const match = prepareMatterRuleMatcher([rule], () => true);
+    expect(match(document("/docs/contract.docx"))).toEqual({
+      type: "matched",
+      rule,
+    });
+    expect(match(document("/docs/contract.docx.backup.docx"))).toEqual({
+      type: "none",
+    });
+    expect(
+      prepareMatterRuleMatcher(
+        [{ ...rule, field: "title" }],
+        () => true,
+      )(windowTitle("/docs/contract.docx")),
+    ).toEqual({ type: "none" });
   });
 
   test("the second confirmation of the same evidence proposes a rule; declining it stops the proposal", () => {

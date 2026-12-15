@@ -3,8 +3,8 @@ import * as v from "valibot";
 
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { readTimePolicy } from "@/api/lib/billing-time";
+import { resolveSuggestionBillingDefault } from "@/api/lib/billing/suggestion-billing-default";
 
-import { resolveSuggestionBillingDefault } from "./billing-default";
 import { loadTimeSuggestions, serializeSuggestion } from "./load";
 import {
   timeSuggestionDateSchema,

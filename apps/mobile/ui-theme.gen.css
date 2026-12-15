@@ -5,6 +5,8 @@
   --text-2xs--line-height: 1rem;
   --text-3xs: 0.625rem;
   --text-3xs--line-height: 0.875rem;
+  --text-desc: 0.8125rem;
+  --text-desc--line-height: 1.125rem;
 }
 
 @layer theme {
