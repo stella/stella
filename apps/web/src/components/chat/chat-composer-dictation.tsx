@@ -112,7 +112,7 @@ export const ChatComposerDictation = ({
           applyDictatedText(controller, outcome.text);
           return;
         case "silent":
-          notifyUserProblem(t("chat.dictationSilent"));
+          notifyUserProblem("expected", t("chat.dictationSilent"));
           return;
         case "error":
           notifyUserError(outcome.error, t("chat.dictationFailed"));
@@ -147,11 +147,11 @@ export const ChatComposerDictation = ({
         return;
       case "denied":
         setPhase("idle");
-        notifyUserProblem(t("chat.dictationDenied"));
+        notifyUserProblem("expected", t("chat.dictationDenied"));
         return;
       case "no-microphone":
         setPhase("idle");
-        notifyUserProblem(t("chat.dictationNoMicrophone"));
+        notifyUserProblem("expected", t("chat.dictationNoMicrophone"));
         return;
       case "cancelled":
         return;

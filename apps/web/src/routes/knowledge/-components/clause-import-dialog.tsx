@@ -95,7 +95,7 @@ export const ClauseImportDialog = ({
 
     const data = response.data;
     if (data instanceof Response) {
-      notifyUserProblem(t("clauses.importFailed"));
+      notifyUserProblem("clause-import", t("clauses.importFailed"));
       return;
     }
 

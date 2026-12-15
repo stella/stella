@@ -338,6 +338,64 @@ const cases: Case[] = [
     expect: { status: "resolved", rule: "unique-key", target: "eu" },
   },
   {
+    name: "an ECLI reaches the Court of Human Rights, in the citing language",
+    citing: { language: "fr" },
+    reference: {
+      identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+      normalizedValue: "ceechr20180405jud004016012",
+    },
+    holders: [
+      {
+        country: "COE",
+        court: "European Court of Human Rights",
+        citationKey: null,
+        group: "one-judgment",
+        language: "en",
+        identifiers: [
+          { type: "ecli", normalizedValue: "ceechr20180405jud004016012" },
+        ],
+      },
+      {
+        name: "french",
+        country: "COE",
+        court: "European Court of Human Rights",
+        citationKey: null,
+        group: "one-judgment",
+        language: "fr",
+        identifiers: [
+          { type: "ecli", normalizedValue: "ceechr20180405jud004016012" },
+        ],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "french" },
+  },
+  {
+    name: "an ECLI in a Court of Justice judgment reaches the Court of Human Rights",
+    citing: { country: "EU", language: "en" },
+    reference: {
+      identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+      normalizedValue: "ceechr20161011jud004016012",
+    },
+    holders: [
+      {
+        name: "strasbourg",
+        country: "COE",
+        court: "European Court of Human Rights",
+        citationKey: null,
+        language: "en",
+        identifiers: [
+          { type: "ecli", normalizedValue: "ceechr20161011jud004016012" },
+        ],
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "strasbourg" },
+  },
+  {
+    name: "a number shaped like an application number does not reach the Court of Human Rights",
+    holders: [{ country: "COE", court: "European Court of Human Rights" }],
+    expect: { status: "unmatched", blocked: true },
+  },
+  {
     name: "a national holder the supranational court does not reach",
     citing: { country: "EU", language: "en" },
     holders: [{}],

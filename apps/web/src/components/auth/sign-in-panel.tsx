@@ -57,6 +57,7 @@ import {
   SIGN_IN_CREDENTIAL_INPUT_SIZE,
   SignInEmailDivider,
   SignInHeading,
+  SignInMethodSwitch,
   SignInPanelPending,
   SignInPanelShell,
   SignInStepShell,
@@ -160,6 +161,11 @@ const resolveAutoStartSocialProvider = (
   }
   return null;
 };
+
+const canChooseLocalPassword = (
+  { localPassword, bootstrap }: AuthCapabilities,
+  onOtpSent: SignInPanelProps["onOtpSent"],
+) => localPassword && !bootstrap && !onOtpSent;
 
 const SignInOptionsPanel = ({
   className,
@@ -406,7 +412,7 @@ const SignInOptionsPanel = ({
         )
       }
       credentials={
-        // With email codes, a password is chosen at the code step instead.
+        // With email codes the choice follows the address.
         showLocalPassword &&
         !showEmailOtp &&
         !showBootstrap && (
@@ -422,9 +428,18 @@ const SignInOptionsPanel = ({
         passwordEntry.type === "open" ? (
           <PasswordSignInOption
             email={passwordEntry.email}
-            onUseEmailCode={
+            back={
               showEmailOtp
-                ? () => setPasswordEntry({ type: "closed" })
+                ? {
+                    label: showLocalPassword
+                      ? t("auth.sso.allSignInOptions")
+                      : t("auth.useEmailCode"),
+                    onClick: () =>
+                      setPasswordEntry({
+                        type: "closed",
+                        email: passwordEntry.email,
+                      }),
+                  }
                 : undefined
             }
             redirectTo={redirectTo}
@@ -433,8 +448,14 @@ const SignInOptionsPanel = ({
           showEmailOtp && (
             <EmailCodeSignInForm
               autoFocus={!showSocialProviders && singleSignOn === "none"}
+              initialEmail={passwordEntry.email}
               lastUsed={lastUsed}
               onCodeSent={handleOtpSent}
+              onUsePassword={
+                canChooseLocalPassword(authCapabilities, onOtpSent)
+                  ? (email) => setPasswordEntry({ type: "open", email })
+                  : undefined
+              }
               redirectTo={redirectTo}
               singleSignOn={singleSignOn}
             />
@@ -462,15 +483,20 @@ const SSO_DETECTION_DEBOUNCE_MS = 350;
  */
 const EmailCodeSignInForm = ({
   autoFocus,
+  initialEmail,
   lastUsed,
   onCodeSent,
+  onUsePassword,
   redirectTo,
   singleSignOn,
 }: {
   autoFocus: boolean;
+  initialEmail: string;
   lastUsed: SignInMethod | null;
   /** The code was requested under `signInAttempt`. */
   onCodeSent: (email: string, signInAttempt: string) => Promise<void>;
+  /** Password sign-in navigates independently, skipping an embedded caller's continuation. */
+  onUsePassword: ((email: string) => void) | undefined;
   redirectTo: string;
   singleSignOn: "offered" | "none";
 }) => {
@@ -506,14 +532,14 @@ const EmailCodeSignInForm = ({
   const form = useForm(
     schemaFormOptions({
       schema: formSchema(t("validation.invalidEmail")),
-      defaultValues: { email: "" },
+      defaultValues: { email: initialEmail },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
         const ssoProviders = await findSsoProviders(value.email);
         const [only, ...others] = ssoProviders;
         if (only !== undefined) {
-          // Several connections: the detected choice below the field asks.
-          if (others.length === 0) {
+          // A fast submit must not skip the choice between SSO and a password.
+          if (others.length === 0 && !onUsePassword) {
             await ssoLauncher.launch({
               provider: only,
               loginHint: value.email,
@@ -601,11 +627,27 @@ const EmailCodeSignInForm = ({
         )}
       </div>
       {detectedProviders.length > 0 ? (
-        <SsoProviderChoice
-          launcher={ssoLauncher}
-          loginHint={email.trim()}
-          providers={detectedProviders}
-        />
+        <>
+          <SsoProviderChoice
+            launcher={ssoLauncher}
+            loginHint={email.trim()}
+            providers={detectedProviders}
+          />
+          {onUsePassword && (
+            <SignInMethodSwitch>
+              <Button
+                disabled={ssoLauncher.pendingProviderId !== null}
+                disabledReason={t("auth.confirmingHandoff")}
+                onClick={() => onUsePassword(email.trim())}
+                size="sm"
+                type="button"
+                variant="link"
+              >
+                {t("auth.usePassword")}
+              </Button>
+            </SignInMethodSwitch>
+          )}
+        </>
       ) : (
         <form.Subscribe
           selector={(s) => ({

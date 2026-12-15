@@ -688,11 +688,11 @@ export const AnonymizationFacet = ({
     setDownloadStatus("idle");
     // Anticipated answers, not failures: say what to do, report nothing.
     if (download.isErr() && AnonymizedExportNoTextError.is(download.error)) {
-      notifyUserProblem(t("inspector.anonymization.noText"));
+      notifyUserProblem("expected", t("inspector.anonymization.noText"));
       return;
     }
     if (download.isErr() && BrowserFeatureUnsupportedError.is(download.error)) {
-      notifyUserProblem(t("browserUpdate.pdfTitle"), {
+      notifyUserProblem("expected", t("browserUpdate.pdfTitle"), {
         description: `${t("browserUpdate.minimums", minimumVersions("pdf"))} ${t("browserUpdate.otherBrowser")}`,
       });
       return;

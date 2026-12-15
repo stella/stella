@@ -184,7 +184,10 @@ export const openEntityInInspector = async ({
       return { type: "opened" };
     }
     hideInspectorAfterFailedOpen();
-    notifyUserProblem(getCoreTranslator()("errors.actionFailed"));
+    notifyUserProblem(
+      "entity-open",
+      getCoreTranslator()("errors.actionFailed"),
+    );
     return { type: "unsupported" };
   }
 
@@ -221,7 +224,7 @@ export const openEntityInInspector = async ({
 
     hideInspectorAfterFailedOpen();
     const t = getCoreTranslator();
-    notifyUserProblem(t("errors.actionFailed"));
+    notifyUserProblem("entity-open", t("errors.actionFailed"));
     return { type: "unsupported" };
   } catch (error) {
     getAnalytics().captureError(error, {
@@ -285,7 +288,7 @@ export const openSourceBoundEntityFile = async ({
       hideInspectorAfterFailedOpen();
     }
     const t = getCoreTranslator();
-    notifyUserProblem(t("errors.actionFailed"));
+    notifyUserProblem("entity-open", t("errors.actionFailed"));
     return false;
   } catch (error) {
     getAnalytics().captureError(error, {

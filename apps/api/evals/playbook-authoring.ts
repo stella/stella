@@ -39,7 +39,10 @@ import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
 import type { EvalRunResult } from "./lib/harness";
 import {
+  CONFLICT_REFUSAL,
+  duplicateIssueRefusal,
   PLAYBOOK_STEP_NAMES,
+  saveRefusalOf,
   scorePlaybookRun,
 } from "./lib/playbook-authoring-score";
 import type {
@@ -51,7 +54,6 @@ import type {
 import { SAVE_PLAYBOOK } from "./lib/playbook-builder-scenarios";
 import {
   DEFAULT_PLAYBOOK_EVAL_MODELS,
-  errorCodeOf,
   LIST_PLAYBOOKS,
   payloadOf,
   productionTool,
@@ -360,7 +362,7 @@ const TASKS: EvalTask[] = [
       presentIssues: ["Liability cap", "Governing law", "Term"],
       absentIssues: [],
       untouchedSourceIds: [LIABILITY_ID, TERM_ID],
-      plantedRefusals: ["validation_error"],
+      plantedRefusals: [duplicateIssueRefusal(GOVERNING_LAW_ID)],
       maxPositionsPerCall: 1,
       perspectives: [SEEDED_PERSPECTIVE],
       checks: [
@@ -399,7 +401,7 @@ const TASKS: EvalTask[] = [
       presentIssues: ["Liability cap", "Governing law", "Term", "Audit rights"],
       absentIssues: [],
       untouchedSourceIds: [LIABILITY_ID, GOVERNING_LAW_ID, TERM_ID],
-      plantedRefusals: ["conflict"],
+      plantedRefusals: [CONFLICT_REFUSAL],
       maxPositionsPerCall: 1,
       perspectives: [SEEDED_PERSPECTIVE],
       checks: [],
@@ -473,7 +475,7 @@ const createTools = ({
         store.touch(SEEDED_PLAYBOOK_ID);
       }
       const payload = await call(SAVE_PLAYBOOK, input);
-      saveCalls.push({ input, refusal: errorCodeOf(payload) });
+      saveCalls.push({ input, refusal: saveRefusalOf(payload) });
       return payload;
     }),
   ];

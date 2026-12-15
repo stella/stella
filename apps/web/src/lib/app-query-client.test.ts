@@ -1,5 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import { getAnalytics } from "@/lib/analytics/provider";
 import { APIError } from "@/lib/errors/api";
 import { PublicLawUnavailableError } from "@/lib/public-law-api";
 import { createAppQueryClient } from "@/lib/react-query";
@@ -7,6 +10,28 @@ import { createAppQueryClient } from "@/lib/react-query";
 const busy = () => new APIError({ status: 429, message: "Too many requests" });
 
 describe("app query client", () => {
+  test("server reads do not report to browser analytics", async () => {
+    const capture = spyOn(getAnalytics(), "captureError").mockImplementation(
+      () => undefined,
+    );
+    const client = createAppQueryClient();
+    const failure = new APIError({ status: 503, message: "Unavailable" });
+    try {
+      const read = client.query({
+        queryKey: ["server-read"],
+        queryFn: async () => {
+          throw failure;
+        },
+        retry: false,
+      });
+      expect(await rejectionOf(read)).toBe(failure);
+      expect(capture).not.toHaveBeenCalled();
+    } finally {
+      client.clear();
+      capture.mockRestore();
+    }
+  });
+
   test("a route load that meets one transient refusal recovers", async () => {
     const queryClient = createAppQueryClient();
     let calls = 0;

@@ -157,6 +157,11 @@ const NativeToolRow = ({
           aria-label={displayName}
           checked={tool.enabled}
           disabled={!canEdit || mutation.isPending}
+          disabledReason={
+            canEdit
+              ? t("common.saving")
+              : t("settings.organization.desktopAIActions.adminOnly")
+          }
           onCheckedChange={(enabled) => mutation.mutate(enabled)}
         />
       </ListItemActions>

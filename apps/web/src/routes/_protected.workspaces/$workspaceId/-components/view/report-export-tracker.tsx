@@ -96,18 +96,26 @@ export const ReportExportTracker = ({
       );
 
     if (settledDetail === undefined) {
-      notifyUserProblem(t("workspaces.views.reportExport.failed"), {
-        toastId,
-        description: t("common.unexpectedError"),
-      });
+      notifyUserProblem(
+        "report-export",
+        t("workspaces.views.reportExport.failed"),
+        {
+          toastId,
+          description: t("common.unexpectedError"),
+        },
+      );
       return;
     }
 
     if (settledDetail.status === "failed") {
-      notifyUserProblem(t("workspaces.views.reportExport.failed"), {
-        toastId,
-        description: settledDetail.error ?? t("common.unexpectedError"),
-      });
+      notifyUserProblem(
+        "report-export",
+        t("workspaces.views.reportExport.failed"),
+        {
+          toastId,
+          description: settledDetail.error ?? t("common.unexpectedError"),
+        },
+      );
       return;
     }
 
@@ -239,10 +247,14 @@ export const ReportExportTracker = ({
       return;
     }
 
-    notifyUserProblem(t("workspaces.views.reportExport.failed"), {
-      toastId,
-      description: t("common.unexpectedError"),
-    });
+    notifyUserProblem(
+      "report-export",
+      t("workspaces.views.reportExport.failed"),
+      {
+        toastId,
+        description: t("common.unexpectedError"),
+      },
+    );
   }, [
     analytics,
     navigate,

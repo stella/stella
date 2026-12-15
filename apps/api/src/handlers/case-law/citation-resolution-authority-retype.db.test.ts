@@ -223,7 +223,7 @@ test("the retype counts the citations still read as dockets, typed or not, where
       }>(identifierRetypeOutstandingSql(RETYPE))
     ).rows[0]!;
   const before = await outstanding();
-  expect(citingJurisdictionsReaching("POL")).not.toContain("CZE");
+  expect(citingJurisdictionsReaching("POL", null)).not.toContain("CZE");
   const czechCiting = createSafeId<"caseLawDecision">();
   await db.insert(caseLawDecisions).values({
     ...base,

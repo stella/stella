@@ -66,7 +66,7 @@ export function ReportExportRecoveryPage() {
 
     const downloadUrl = result.value.data?.download?.downloadUrl;
     if (!downloadUrl) {
-      notifyUserProblem(t("common.unexpectedError"));
+      notifyUserProblem("report-export", t("common.unexpectedError"));
       return;
     }
 

@@ -53,7 +53,7 @@ export const ContactPersonDetailsEditor = ({
     }
     const dateOfBirth = parseBirthDateDraft(birthDate);
     if (hasBirthDateInput && !dateOfBirth) {
-      notifyUserProblem(t("contacts.invalidDateOfBirth"));
+      notifyUserProblem("expected", t("contacts.invalidDateOfBirth"));
       return;
     }
     submittedDraft.current = draftKey;

@@ -471,7 +471,7 @@ const EntryEditor = ({
             />
             <DraftAssistStrip
               onAcceptProposal={() => narratives.acceptProposal(suggestion)}
-              onAllow={() => narratives.allow(suggestion)}
+              onAllow={narratives.allow}
               onDismissProposal={() => narratives.dismissProposal(suggestion)}
               onDraft={() => narratives.draft(suggestion)}
               onRefine={(steer, rememberSteer) =>
@@ -817,14 +817,12 @@ export const ActivityReview = ({
     const index = queue.findIndex(({ id }) => id === after.id);
     const next = queue.slice(index + 1).find(({ id }) => id !== after.id);
     setOpenId(next?.id ?? null);
-    if (next !== undefined) {
-      session.narratives.opened(next);
-    }
   };
   const { accept } = session.acceptance(openNext);
+  // Opening a row never asks stella AI for anything: a draft waits for the
+  // card's own Draft action.
   const open = (suggestion: ActivitySuggestion) => {
     setOpenId(suggestion.id);
-    session.narratives.opened(suggestion);
   };
   const row = (suggestion: ActivitySuggestion) => (
     <ReviewRow

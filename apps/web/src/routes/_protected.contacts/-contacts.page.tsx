@@ -887,7 +887,7 @@ const CreateContactDialog = ({
           (birthDate.year || birthDate.month || birthDate.day) &&
           !dateOfBirth
         ) {
-          notifyUserProblem(t("contacts.invalidDateOfBirth"));
+          notifyUserProblem("expected", t("contacts.invalidDateOfBirth"));
           return;
         }
         const firstName =
@@ -947,7 +947,7 @@ const CreateContactDialog = ({
     const ico = normalizeIcoInput(form.state.values.registrationNumber);
 
     if (ico.length !== 8) {
-      notifyUserProblem(t("contacts.create.invalidIco"));
+      notifyUserProblem("expected", t("contacts.create.invalidIco"));
       return;
     }
 
@@ -978,7 +978,7 @@ const CreateContactDialog = ({
     const hit = data.type === "lookup" ? data.hit : null;
 
     if (!hit) {
-      notifyUserProblem(t("contacts.create.aresNotFound"));
+      notifyUserProblem("expected", t("contacts.create.aresNotFound"));
       return;
     }
 

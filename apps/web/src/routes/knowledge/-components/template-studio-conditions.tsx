@@ -752,7 +752,10 @@ const ConditionReusePicker = ({
             <Button
               onClick={() => {
                 if (!onRewrite(option.ref)) {
-                  notifyUserProblem(t("templates.studio.invalidExpression"));
+                  notifyUserProblem(
+                    "expected",
+                    t("templates.studio.invalidExpression"),
+                  );
                   return;
                 }
                 setOpen(false);
@@ -887,7 +890,7 @@ const ConditionRuleBuilder = ({
       setOpen(false);
       return;
     }
-    notifyUserProblem(t("templates.studio.invalidExpression"));
+    notifyUserProblem("expected", t("templates.studio.invalidExpression"));
   };
 
   if (!open) {
@@ -989,7 +992,7 @@ const ConditionAiBuilder = ({
       aiPrompt: trimmedPrompt,
     });
     if (!onRewrite(path)) {
-      notifyUserProblem(t("templates.studio.invalidExpression"));
+      notifyUserProblem("expected", t("templates.studio.invalidExpression"));
     }
   };
 

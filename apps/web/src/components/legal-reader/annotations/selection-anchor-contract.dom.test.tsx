@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /* oxlint-disable no-untranslated-jsx-literal/no-untranslated-jsx-literal -- Static reader fixture, never user-facing copy. */
-/* oxlint-disable require-contract-domains/require-contract-domains -- Generator sizes bound the property's paragraphs, not an API limit. */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import fc from "fast-check";

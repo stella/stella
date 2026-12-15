@@ -414,7 +414,7 @@ export const TranslateDocumentDialog = (
     }
     if (run.status === "failed" || run.status === "cancelled") {
       terminalNotifiedRunRef.current = runId;
-      notifyUserProblem(t("translate.error.title"), {
+      notifyUserProblem("document-translation", t("translate.error.title"), {
         description: t(documentTranslationRunFailureKey(run.errorCode)),
       });
     }

@@ -324,6 +324,14 @@ describe("the hits that are the named decision", () => {
     });
   });
 
+  test("the Court of Human Rights' short ECLI names the decision its full ECLI names", () => {
+    const zubac = hit("40160/12", "ECLI:CE:ECHR:2018:0405JUD004016012");
+    const chamber = hit("40160/12", "ECLI:CE:ECHR:2016:1011JUD004016012");
+    const intent = identityOf("CE:ECHR:2018:0405JUD004016012");
+    expect(intent.kind).toBe("ecli");
+    expect(exactDecisionMatches(intent, [zubac, chamber])).toEqual([zubac]);
+  });
+
   test("an EU number without its court letter names every case it can be", () => {
     const eu = DECISION_DOCKET_GRAMMARS.EU;
     const stored = [

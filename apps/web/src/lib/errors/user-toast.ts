@@ -7,6 +7,10 @@ import { stellaToast } from "@stll/ui/toast";
 import { ProviderSetupGuidanceNotice } from "@/components/provider-diagnostic-content";
 import { getCoreTranslator } from "@/i18n/translator";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
+import {
+  type ActionFailure,
+  reportActionFailure,
+} from "@/lib/analytics/action-failure";
 import { telemetryErrorType } from "@/lib/analytics/error-diagnostics";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { resetReportedErrorsForTests } from "@/lib/analytics/reported-error";
@@ -45,8 +49,7 @@ type ProblemToastOptions = Omit<
 /**
  * A user-facing error names its cause. A cause that is always `undefined` or
  * `null` is a cause-free message, which goes through
- * {@link notifyUserProblem}; a cause that may be missing is reported only when
- * it is there (see {@link notifyUserError}).
+ * {@link notifyUserProblem}; an optional cause that is absent gets a static failure id.
  */
 type NamedCause<Cause> = [Cause] extends [undefined | null] ? never : unknown;
 
@@ -142,15 +145,17 @@ export const reportUserVisibleError = (
   });
 };
 
-/**
- * Tell the user about a problem that has no error behind it: input a form
- * refuses, a limit, a precondition. Nothing is reported, because there is no
- * cause to report; a failure with one goes through {@link notifyUserError}.
- */
+/** Reserve "expected" for validation, limits and unmet preconditions.
+ * Use "reported" when the operation has already captured its cause.
+ * A failed operation without a throwable still needs an observable outcome. */
 export const notifyUserProblem = (
+  reason: "expected" | "reported" | ActionFailure,
   title: string,
   { toastId, ...options }: ProblemToastOptions = {},
 ): void => {
+  if (reason !== "expected") {
+    reportActionFailure(reason);
+  }
   const toast = { ...options, title, type: "error" } as const;
   if (toastId !== undefined) {
     stellaToast.update(toastId, toast);
@@ -170,9 +175,8 @@ export const notifyUserError = <Cause>(
     ...options
   }: UserErrorToastOptions = {},
 ): boolean => {
-  // An optional cause that is missing leaves a message with nothing behind it.
   if (error === undefined || error === null) {
-    notifyUserProblem(fallback, { ...options, toastId });
+    notifyUserProblem("missing-cause", fallback, { ...options, toastId });
     return true;
   }
   if (isCancellation(error)) {

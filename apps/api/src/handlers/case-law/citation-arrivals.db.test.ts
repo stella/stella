@@ -125,10 +125,13 @@ type StoredDecision = {
 // The oracle: the per-decision statement this module replaced, as a read.
 
 const policyRowsJson = JSON.stringify(
-  citationResolutionPolicyRows().map(({ jurisdiction, resolvesTo }) => ({
-    citing_country: jurisdiction,
-    resolves_to: resolvesTo,
-  })),
+  citationResolutionPolicyRows().map(
+    ({ jurisdiction, resolvesTo, resolvesToByEcli }) => ({
+      citing_country: jurisdiction,
+      resolves_to: resolvesTo,
+      resolves_to_by_ecli: resolvesToByEcli,
+    }),
+  ),
 );
 
 const legacyReopenSelectSql = ({
@@ -143,10 +146,17 @@ const legacyReopenSelectSql = ({
       normalized_value: normalizedValue,
     })),
   );
+  // Read inside the arm's `arriving` row: the reach is that identifier's.
   const reachedFrom = sql`(
     SELECT pol.citing_country
-      FROM jsonb_to_recordset(${policyRowsJson}::text::jsonb) AS pol(citing_country varchar, resolves_to varchar[])
-     WHERE ${jurisdiction}::varchar = ANY (pol.resolves_to)
+      FROM jsonb_to_recordset(${policyRowsJson}::text::jsonb) AS pol(
+        citing_country varchar,
+        resolves_to varchar[],
+        resolves_to_by_ecli varchar[]
+      )
+     WHERE ${jurisdiction}::varchar = ANY (
+       CASE WHEN arriving.type = 'ecli' THEN pol.resolves_to_by_ecli ELSE pol.resolves_to END
+     )
   )`;
   return sql`
     WITH arriving(type, normalized_value) AS (
@@ -156,15 +166,16 @@ const legacyReopenSelectSql = ({
           normalized_value varchar
         )
     )
-    SELECT citation.id::text AS id, 'revived' AS arm
+    SELECT citation.id::text AS id, 'revived' AS arm, citing.country AS citing_country
       FROM ${caseLawCitations} citation, ${caseLawDecisions} citing
      WHERE citing.id = citation.citing_decision_id
        AND EXISTS (
          SELECT 1
          FROM arriving
-         WHERE arriving.type = ${effectiveCitationIdentifierTypeSql(
-           sql.raw("citation.identifier_type"),
-         )}
+         WHERE citing.country IN ${reachedFrom}
+           AND arriving.type = ${effectiveCitationIdentifierTypeSql(
+             sql.raw("citation.identifier_type"),
+           )}
            AND ${caseNumberKeysMatchSql(
              sql.raw("arriving.normalized_value"),
              effectiveCitationIdentifierValueSql(
@@ -174,14 +185,13 @@ const legacyReopenSelectSql = ({
            )}
        )
        AND ${citationReopenableByKeySql(sql.raw("citation.resolution_status"))}
-       AND citing.country IN ${reachedFrom}
        AND (
              citing.decision_date IS NULL
           OR ${decisionDate}::date IS NULL
           OR citing.decision_date >= ${decisionDate}::date
            )
     UNION ALL
-    SELECT citation.id::text AS id, 'contested' AS arm
+    SELECT citation.id::text AS id, 'contested' AS arm, citing.country AS citing_country
       FROM ${caseLawCitations} citation, ${caseLawDecisions} citing, ${caseLawDecisions} cited
      WHERE citing.id = citation.citing_decision_id
        AND cited.id = citation.cited_decision_id
@@ -196,9 +206,9 @@ const legacyReopenSelectSql = ({
             sql.raw("arriving.normalized_value"),
           )}
          WHERE cited_identifier.decision_id = cited.id
+           AND citing.country IN ${reachedFrom}
        )
        AND citation.resolution_status = ${CITATION_RESOLUTION_STATUS.RESOLVED}
-       AND citing.country IN ${reachedFrom}
        AND (
              citing.decision_date IS NULL
           OR ${decisionDate}::date IS NULL
@@ -207,7 +217,13 @@ const legacyReopenSelectSql = ({
   `;
 };
 
-type LegacySelection = { ids: string[]; revived: number; contested: number };
+type LegacySelection = {
+  ids: string[];
+  revived: number;
+  contested: number;
+  /** Rows another jurisdiction's citation gave a Strasbourg arrival, by arm. */
+  strasbourg: { revived: number; contested: number };
+};
 
 const legacySelection = async (
   decisions: readonly StoredDecision[],
@@ -215,6 +231,7 @@ const legacySelection = async (
   const ids = new Set<string>();
   let revived = 0;
   let contested = 0;
+  const strasbourg = { revived: 0, contested: 0 };
   for (const decision of decisions) {
     // db-await-in-loop: the oracle is the per-decision statement, run per decision
     const rows = executedRows(
@@ -225,14 +242,18 @@ const legacySelection = async (
         throw new TypeError("legacy reopen row without an id");
       }
       ids.add(row["id"]);
+      const crossesToStrasbourg =
+        decision.jurisdiction === "COE" && row["citing_country"] !== "COE";
       if (row["arm"] === "revived") {
         revived++;
+        strasbourg.revived += crossesToStrasbourg ? 1 : 0;
       } else {
         contested++;
+        strasbourg.contested += crossesToStrasbourg ? 1 : 0;
       }
     }
   }
-  return { ids: [...ids].toSorted(), revived, contested };
+  return { ids: [...ids].toSorted(), revived, contested, strasbourg };
 };
 
 // ---------------------------------------------------------------------------
@@ -497,7 +518,7 @@ const expectEveryKeyFolded = async () => {
 // by several decisions across jurisdictions, so keys collide, fold together
 // and reach across borders.
 
-const JURISDICTIONS = ["CZE", "SVK", "EU"] as const;
+const JURISDICTIONS = ["CZE", "SVK", "EU", "COE"] as const;
 const DATES = [null, "2001-03-01", "2012-06-15", "2018-01-01", "2023-09-30"];
 
 const caseArbitrary: fc.Arbitrary<CaseShape> = fc.record({
@@ -668,7 +689,19 @@ const seedsOf = (corpus: Corpus) => {
   return { decisionSeeds, citationSeeds };
 };
 
-type Tally = { compared: number; revived: number; contested: number };
+type Tally = {
+  compared: number;
+  revived: number;
+  contested: number;
+  strasbourg: { revived: number; contested: number };
+};
+
+const emptyTally = (): Tally => ({
+  compared: 0,
+  revived: 0,
+  contested: 0,
+  strasbourg: { revived: 0, contested: 0 },
+});
 
 /** Each arrival set reopens what the old statement reopened per decision. */
 const expectEquivalent = async (
@@ -690,6 +723,8 @@ const expectEquivalent = async (
     tally.compared++;
     tally.revived += legacy.revived;
     tally.contested += legacy.contested;
+    tally.strasbourg.revived += legacy.strasbourg.revived;
+    tally.strasbourg.contested += legacy.strasbourg.contested;
   }
   for (const decision of decisions) {
     // db-await-in-loop: the single-decision wrapper, per decision
@@ -703,7 +738,7 @@ const expectEquivalent = async (
 test(
   "a drain reopens exactly what the per-decision statement reopened, before, during and after the repair",
   async () => {
-    const tally: Tally = { compared: 0, revived: 0, contested: 0 };
+    const tally = emptyTally();
     const samples = drawPropertySamples(corpusArbitrary, { numRuns: 12 });
     for (const { value: corpus, label } of samples) {
       const { decisionSeeds, citationSeeds } = seedsOf(corpus);
@@ -740,6 +775,9 @@ test(
     expect(tally.compared).toBeGreaterThan(0);
     expect(tally.revived).toBeGreaterThan(0);
     expect(tally.contested).toBeGreaterThan(0);
+    // Both again across the one border only an ECLI opens.
+    expect(tally.strasbourg.revived).toBeGreaterThan(0);
+    expect(tally.strasbourg.contested).toBeGreaterThan(0);
   },
   { timeout: 240_000 },
 );
@@ -831,7 +869,7 @@ test("real dockets reopen alike in either year form, across the EU reach and by 
   );
   const { decisions, citationIds } = await storeCorpus(seeds, citationSeeds);
   const everySet = [[0], [1], [2], [3], [4], [0, 1, 2, 3, 4], [1, 4]];
-  const tally: Tally = { compared: 0, revived: 0, contested: 0 };
+  const tally = emptyTally();
   await expectEquivalent(decisions, everySet, "real dockets", tally);
   expect(tally.revived).toBeGreaterThan(0);
   expect(tally.contested).toBeGreaterThan(0);
@@ -1634,6 +1672,63 @@ test("a decision arriving across the border settles only the citations that name
     CITATION_RESOLUTION_STATUS.RESOLVED,
   );
   expect(await statusOf(bare ?? fail("no bare citation"))).toBe(
+    CITATION_RESOLUTION_STATUS.UNMATCHED,
+  );
+});
+
+test("a Court of Human Rights decision arriving settles the citations that print its ECLI, not its number", async () => {
+  const ecli = {
+    type: "ecli" as const,
+    normalizedValue: "ceechr20180405jud004016012",
+  };
+  const applicationNumber = {
+    type: "case-number" as const,
+    normalizedValue: "40160/12",
+  };
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "III. ÚS 604/2019",
+        citationKey: "iiius/604/2019",
+        decisionDate: "2019-03-27",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "COE",
+        caseNumber: "40160/12",
+        citationKey: applicationNumber.normalizedValue,
+        decisionDate: "2018-04-05",
+        identifiers: [ecli, applicationNumber],
+      },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: ecli.normalizedValue,
+        identifier: ecli,
+        status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+        cited: 0,
+      },
+      {
+        citing: 0,
+        citationKey: applicationNumber.normalizedValue,
+        identifier: applicationNumber,
+        status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+        cited: 0,
+      },
+    ],
+  );
+  const [byEcli, byNumber] = citationIds;
+  expect(await enqueue(decisions[1] ?? fail("no arriving decision"))).toBe(2);
+  expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
+    drained: 2,
+    reopened: 1,
+  });
+  expect(await statusOf(byEcli ?? fail("no ECLI citation"))).toBe(
+    CITATION_RESOLUTION_STATUS.RESOLVED,
+  );
+  expect(await statusOf(byNumber ?? fail("no number citation"))).toBe(
     CITATION_RESOLUTION_STATUS.UNMATCHED,
   );
 });

@@ -1,0 +1,152 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { EditorView } from "@tiptap/pm/view";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+import type { DocxEditorRef } from "@stll/folio-react";
+import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+GlobalRegistrator.register({ url: "http://localhost:3000/knowledge" });
+const { act, cleanup, render, waitFor } =
+  await import("@testing-library/react");
+const React = await import("react");
+const { IntlProvider } = await import("use-intl");
+const { createEmptyDocument } = await import("@stll/folio-react");
+const { createDocx, parseDocx } = await import("@stll/folio-core/server");
+const { DocxEditor } = await import("@/components/docx/app-docx-editor");
+const { releaseUserStorage } =
+  await import("@/lib/account/user-scoped-storage");
+const { loadLocaleMessages } = await import("@/i18n/i18n-store");
+const { applyStudioChange, studioDirectives } =
+  await import("./template-studio-edits");
+
+afterEach(() => {
+  cleanup();
+  releaseUserStorage();
+});
+afterAll(async () => await unregisterDomEnvironment());
+
+test("field edits and manual markers survive a save with decorations off", async () => {
+  const editorRef = React.createRef<DocxEditorRef>();
+  const live = React.createRef<EditorView>();
+  const initialText = "Signed by Ada and {{party}}.";
+  const document = await parseDocx(
+    await createDocx(createEmptyDocument({ initialText })),
+  );
+  render(
+    <IntlProvider
+      locale="en"
+      messages={await loadLocaleMessages("en")}
+      timeZone="UTC"
+    >
+      <DocxEditor
+        accessibleName="Engagement letter"
+        document={document}
+        ref={editorRef}
+        onEditorViewReady={(view) => {
+          live.current = view;
+        }}
+        showTemplateDirectives={false}
+        showOutline={false}
+        showToolbar={false}
+      />
+    </IntlProvider>,
+  );
+  await waitFor(() => expect(editorRef.current).not.toBeNull());
+  const editor = editorRef.current;
+  if (!editor) {
+    throw new Error("Editor unavailable");
+  }
+  await act(async () => {
+    editor.ensureEditorView({ focus: false });
+  });
+  await waitFor(() => expect(live.current).not.toBeNull());
+  const view = live.current;
+  if (!view) {
+    throw new Error("Editor view unavailable");
+  }
+  expect(studioDirectives(view.state).map((d) => d.expr)).toEqual(["party"]);
+  const from = initialText.indexOf("Ada") + 1;
+  await act(async () => {
+    expect(
+      applyStudioChange({
+        editor,
+        view,
+        edits: [
+          { type: "text", range: { from, to: from + 3 }, text: "{{party}}" },
+        ],
+        selection: { from: from + 2, to: from + 2 },
+      }),
+    ).toBe(true);
+  });
+  const markers = studioDirectives(view.state);
+  expect(markers.map((d) => d.expr)).toEqual(["party", "party"]);
+  expect(view.state.selection.from).toBe(from + 2);
+  await act(async () => {
+    expect(
+      applyStudioChange({
+        editor,
+        view,
+        edits: markers.map((range) => ({
+          type: "text",
+          range,
+          text: "{{signer}}",
+        })),
+      }),
+    ).toBe(true);
+  });
+  const end = view.state.doc.content.size - 1;
+  await act(async () => {
+    expect(
+      applyStudioChange({
+        editor,
+        view,
+        edits: [
+          { type: "text", range: { from: end, to: end }, text: " {{date}}" },
+        ],
+      }),
+    ).toBe(true);
+  });
+  const lines = ["{% if approved %}", "", "{% endif %}"];
+  await act(async () => {
+    expect(
+      applyStudioChange({
+        editor,
+        view,
+        edits: lines.map((text) => ({
+          type: "insertAfterBlock",
+          at: end,
+          text,
+        })),
+      }),
+    ).toBe(true);
+  });
+  const expected = ["Signed by {{signer}} and {{signer}}. {{date}}", ...lines];
+  expect(
+    editor.createAIEditSnapshot()?.blocks.map((block) => block.text),
+  ).toEqual(expected);
+  const outside = view.state.doc.content.size + 1;
+  expect(
+    applyStudioChange({
+      editor,
+      view,
+      edits: [
+        { type: "text", range: { from: 1, to: 7 }, text: "Approved" },
+        {
+          type: "text",
+          range: { from: outside, to: outside },
+          text: "{{name}}",
+        },
+      ],
+    }),
+  ).toBe(false);
+  const buffer = await act(async () => editor.save());
+  if (!buffer) {
+    throw new Error("No saved document");
+  }
+  await act(async () => editor.loadDocumentBuffer(buffer));
+  await waitFor(() =>
+    expect(
+      editor.createAIEditSnapshot()?.blocks.map((block) => block.text),
+    ).toEqual(expected),
+  );
+});

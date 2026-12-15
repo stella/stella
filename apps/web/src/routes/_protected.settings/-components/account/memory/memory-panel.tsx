@@ -447,7 +447,7 @@ const MemoryListBody = ({
       setSelectedIds(failedIds);
       setConfirmDeleteOpen(false);
       if (failedIds.length > 0) {
-        notifyUserProblem(tErrors("actionFailed"));
+        notifyUserProblem("memory", tErrors("actionFailed"));
       }
     },
     onError: (error) => {

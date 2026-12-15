@@ -23,7 +23,6 @@ import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import type { TemplateIntent } from "@/lib/knowledge/catalogue-intent";
-import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { queryView } from "@/lib/query-view.logic";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -110,7 +109,10 @@ export const MemberCatalogueTemplateActions = ({
         ? response.data.items.find(({ slug }) => slug === templateSlug)
         : undefined;
     if (installed === undefined) {
-      notifyUserProblem(t("knowledge.catalogue.installFailed"));
+      notifyUserProblem(
+        "template-install",
+        t("knowledge.catalogue.installFailed"),
+      );
       return null;
     }
     templateActions.invalidateTemplates();
@@ -136,12 +138,10 @@ export const MemberCatalogueTemplateActions = ({
         });
         return;
       case "download": {
-        const sourceUrl = await templateActions.readSourceUrl(templateId);
-        if (sourceUrl === null) {
-          notifyUserProblem(t("common.unexpectedError"));
-          return;
-        }
-        openIsolatedWindow(sourceUrl);
+        await memberKnowledgeActions.downloadTemplateSource({
+          templateId,
+          fallback: t("common.unexpectedError"),
+        });
         return;
       }
       default: {

@@ -12,16 +12,17 @@ afterEach(() => {
 
 test("captures draft bytes before clearing the attached editor ref", async () => {
   const bytes = new Uint8Array([1, 2, 3]).buffer;
-  let wasEditorAttachedAtSave = false;
-  const editorRef: {
-    current: { save: () => Promise<ArrayBuffer> } | null;
-  } = { current: null };
+  let wasAttachedAtExport = false;
   const editor = {
-    save: async () => {
-      wasEditorAttachedAtSave = editorRef.current !== null;
-      return bytes;
-    },
+    getEditor: () => ({
+      getDocx: async (options?: { mode?: string }) => {
+        expect(options?.mode).toBe("full");
+        wasAttachedAtExport = editorRef.current !== null;
+        return bytes;
+      },
+    }),
   };
+  const editorRef: { current: typeof editor | null } = { current: null };
 
   const detachEditor = attachCreateDocumentDraftEditor({
     editor,
@@ -34,6 +35,6 @@ test("captures draft bytes before clearing the attached editor ref", async () =>
     status: "saved",
     buffer: bytes,
   });
-  expect(wasEditorAttachedAtSave).toBe(true);
+  expect(wasAttachedAtExport).toBe(true);
   expect(editorRef.current).toBeNull();
 });

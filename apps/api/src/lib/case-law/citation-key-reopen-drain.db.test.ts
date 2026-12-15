@@ -695,6 +695,7 @@ test("coalesced holders reopen exactly what each could answer alone", async () =
         citationReaches({
           citing: citer.country,
           courtCountry,
+          identifierType: null,
           holder: { jurisdiction: "CZE", decisionDate },
         }) &&
         (decisionDate === null ||

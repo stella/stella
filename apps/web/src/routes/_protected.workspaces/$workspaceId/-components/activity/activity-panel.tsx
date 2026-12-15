@@ -105,6 +105,7 @@ import { APIError } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import {
+  formatFullTimestamp,
   FULL_DATE_LONG_TIME_FORMAT,
   MEDIUM_DATE_SHORT_TIME_FORMAT,
 } from "@/lib/relative-time";
@@ -1391,11 +1392,16 @@ const ActivityList = ({
                       className="text-muted-foreground text-xs tabular-nums"
                       dateTime={item.activityAt}
                     >
-                      {format.dateTime(
-                        Temporal.Instant.from(item.activityAt)
-                          .epochMilliseconds,
-                        MEDIUM_DATE_SHORT_TIME_FORMAT,
-                      )}
+                      <Tooltip
+                        content={formatFullTimestamp(item.activityAt)}
+                        render={<span />}
+                      >
+                        {format.dateTime(
+                          Temporal.Instant.from(item.activityAt)
+                            .epochMilliseconds,
+                          MEDIUM_DATE_SHORT_TIME_FORMAT,
+                        )}
+                      </Tooltip>
                     </time>
                   </div>
                 </TableCell>

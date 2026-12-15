@@ -604,7 +604,10 @@ export const PlaybookFacet = ({
     const { applied, tone, title, description } =
       reportCounterpartyNote(outcome);
     if (tone === "error") {
-      notifyUserProblem(t(title));
+      notifyUserProblem(
+        outcome.type === "failed" ? "docx-review" : "expected",
+        t(title),
+      );
       return applied;
     }
     const toast = {
@@ -2271,7 +2274,7 @@ const ReferenceFilePicker = ({
       return;
     }
     if (reference.fileFieldId === target.fileFieldId) {
-      notifyUserProblem(t("inspector.review.targetAsReference"));
+      notifyUserProblem("expected", t("inspector.review.targetAsReference"));
       return;
     }
     onChange([...references, reference]);

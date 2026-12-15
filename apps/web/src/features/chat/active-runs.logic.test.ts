@@ -1,4 +1,3 @@
-/* oxlint-disable require-contract-domains/require-contract-domains -- Generator bounds size simulated run lists, not an API domain or limit. */
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -15,7 +14,7 @@ import {
 } from "@/features/chat/active-runs.logic";
 import type { ActiveChatRunState } from "@/features/chat/active-runs.logic";
 
-const MATTERS = ["matter_lease", "matter_spa", "matter_dismissal"] as const;
+const MATTERS = ["matter_lease", "matter_spa", "matter_dismissal"];
 const SINCE = "2026-11-10T09:00:00.000Z";
 
 const waiting = (threadId: string, workspaceId: string | null) =>

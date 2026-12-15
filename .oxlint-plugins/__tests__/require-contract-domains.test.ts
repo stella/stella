@@ -13,6 +13,24 @@ const lint = async (
   });
 
 describe.serial("contract domains", () => {
+  test("only fast-check options in tests size generated inputs", async () => {
+    const source = [
+      'import random from "fast-check";',
+      'import * as fc from "fast-check";',
+      "fc.array(random.integer({ max: 42 }), { maxLength: 4 });",
+      "random.uniqueArray(fc.string({ minLength: 1 }), { maxLength: 4 });",
+      "function sample(fc) { return fc.integer({ max: 10 }); }",
+      "const form = { maxLength: 20 };",
+      "fc.record({ max: 10 });",
+      "fc.array({ maxLength: 2 }, { maxSize: 50 });",
+      "fc.string({ nested: { minLength: 2 } });",
+      "random.nat({ max: 3 });",
+    ].join("\n");
+    expect(await lint(source, "apps/web/src/fixture.test.ts")).toEqual([
+      5, 6, 7, 8, 8, 9,
+    ]);
+    expect(await lint(source)).toEqual([3, 3, 4, 4, 5, 6, 7, 8, 8, 9, 10]);
+  });
   test("reports copied domains and all web limit forms", async () => {
     expect(
       await lint(

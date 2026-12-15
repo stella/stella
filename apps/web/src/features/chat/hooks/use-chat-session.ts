@@ -1028,7 +1028,7 @@ export const useChatSession = ({
       } else if (copy === "chat.sendError") {
         notifyUserError(refused, t(copy));
       } else {
-        notifyUserProblem(t(copy));
+        notifyUserProblem("chat-send", t(copy));
       }
     },
     [sendRefusalAction, t],

@@ -197,7 +197,9 @@ A suggestion leaves the device for a stella AI draft only after the user has
 consented on the server, from a card's prompt or setup's Activity step;
 consent is asked once and withdrawn in the Settings window's Activity tab. Without consent, or where the
 firm has drafting off, the card keeps its local template and sends nothing.
-With consent, a card with a matter is drafted as it opens and on Draft again;
+With consent, a card is drafted only when the user asks on it, never as it
+opens or as the review moves on. Before the first draft the card lists the
+app names, document names, window titles and site domains the draft sends;
 text the user typed meanwhile wins over the draft, and the draft never blocks
 accepting the template.
 

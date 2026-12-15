@@ -78,14 +78,14 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-const serve = (requests: Requests) =>
+const serve = (requests: Requests, options: AuthCapabilities) =>
   Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : input.toString();
       const body: unknown =
         typeof init?.body === "string" ? JSON.parse(init.body) : null;
       if (url.includes("auth/capabilities")) {
-        return Response.json(capabilities);
+        return Response.json(options);
       }
       if (url.includes("sso/discover")) {
         const email =
@@ -110,9 +110,9 @@ const serve = (requests: Requests) =>
     { preconnect: () => undefined },
   );
 
-const mount = async () => {
+const mount = async (options: AuthCapabilities = capabilities) => {
   const requests: Requests = { discovered: [], launched: [], codes: [] };
-  globalThis.fetch = serve(requests);
+  globalThis.fetch = serve(requests, options);
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -238,6 +238,9 @@ test("a work email whose domain uses single sign-on swaps the code step for its 
     ui.queryByRole("button", { name: messages.auth.continueWithEmail }),
   ).toBeNull();
   const provider = ui.getByRole("button", { name: "Continue with Microsoft" });
+  expect(
+    ui.queryByRole("button", { name: messages.auth.usePassword }),
+  ).toBeNull();
   expect(provider.querySelector("svg")).not.toBeNull();
 
   fireEvent.click(provider);
@@ -248,6 +251,32 @@ test("a work email whose domain uses single sign-on swaps the code step for its 
   fireEvent.change(field, { target: { value: "jana@other.example.test" } });
   await ui.findByRole("button", { name: messages.auth.continueWithEmail });
   expect(ui.queryByText("Harbrook & Partners uses single sign-on.")).toBeNull();
+});
+
+test("a local password stays available when a work email skips the code step", async () => {
+  const { ui, requests } = await mount({
+    ...capabilities,
+    localPassword: true,
+  });
+  const email = `jana@${SSO_DOMAIN}`;
+  fireEvent.change(mainEmailField(ui), { target: { value: email } });
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.auth.continueWithEmail }),
+  );
+  await ui.findByRole("button", { name: "Continue with Microsoft" });
+  fireEvent.click(ui.getByRole("button", { name: messages.auth.usePassword }));
+  expect(ui.getByDisplayValue(email)).toBeTruthy();
+  expect(ui.getByPlaceholderText(messages.auth.password)).toBeTruthy();
+  expect(requests.codes).toEqual([]);
+  expect(requests.launched).toEqual([]);
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.auth.sso.allSignInOptions }),
+  );
+  expect(mainEmailField(ui)).toBe(ui.getByDisplayValue(email));
+  fireEvent.click(
+    await ui.findByRole("button", { name: "Continue with Microsoft" }),
+  );
+  await waitFor(() => expect(assign).toHaveBeenCalledWith(PROVIDER_URL));
 });
 
 test("submitting a work email before detection shows still goes straight to the provider", async () => {
