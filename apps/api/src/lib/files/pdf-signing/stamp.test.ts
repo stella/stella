@@ -2,6 +2,7 @@ import {
   PDF,
   PdfArray,
   PdfDict,
+  PdfName,
   PdfNumber,
   PdfRef,
   PdfStream,
@@ -67,6 +68,40 @@ const buildPage = async (rotation: StampRotation) => {
   return await created.save();
 };
 
+/** An attribute value, or one built in the document (to hold references). */
+type AttributeValue = PdfObject | ((created: PDF) => PdfObject);
+
+type PageGeometry = {
+  /** Page attributes set on the page's /Parent node and left off the page. */
+  inherited?: Readonly<Record<string, AttributeValue>>;
+  own?: Readonly<Record<string, AttributeValue>>;
+};
+
+const boxArray = (values: readonly number[]) =>
+  new PdfArray(values.map((v) => PdfNumber.of(v)));
+
+/** One page with the given page attributes, own or inherited. */
+const buildGeometry = async ({ inherited = {}, own = {} }: PageGeometry) => {
+  const created = PDF.create();
+  const page = created.addPage({ width: 620, height: 840 });
+  page.dict.delete("MediaBox");
+  const build = (value: AttributeValue) =>
+    typeof value === "function" ? value(created) : value;
+  for (const [key, value] of Object.entries(own)) {
+    page.dict.set(key, build(value));
+  }
+  const parentRef = page.dict.get("Parent");
+  const parent =
+    parentRef instanceof PdfRef ? created.getObject(parentRef) : parentRef;
+  if (!(parent instanceof PdfDict)) {
+    throw new TypeError("a created page always has a /Parent node");
+  }
+  for (const [key, value] of Object.entries(inherited)) {
+    parent.set(key, build(value));
+  }
+  return await PDF.load(await created.save());
+};
+
 describe("placing a stamp drawn on the displayed page", () => {
   const box = { x: 0, y: 0, width: 0.15, height: 0.1 };
 
@@ -101,6 +136,185 @@ describe("placing a stamp drawn on the displayed page", () => {
       pageIndex: 0,
       rect: [310, 340, 430, 420],
       rotation: 0,
+    });
+  });
+
+  test("reads the boxes and the turn a page inherits from its /Parent", async () => {
+    const pdf = await buildGeometry({
+      inherited: {
+        CropBox: boxArray([10, 20, 610, 820]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+        Rotate: PdfNumber.of(90),
+      },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toEqual({
+      status: "placed",
+      pageIndex: 0,
+      rect: [10, 20, 70, 140],
+      rotation: 90,
+    });
+  });
+
+  test("reads a box whose corners come in any order", async () => {
+    const pdf = await buildGeometry({
+      own: {
+        CropBox: boxArray([610, 820, 10, 20]),
+        MediaBox: boxArray([620, 840, 0, 0]),
+      },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [10, 740, 100, 820],
+    });
+  });
+
+  // ISO 32000-1 14.11.2 reduces a CropBox to its intersection with the
+  // MediaBox. A disjoint or zero-area CropBox leaves no page to show, so the
+  // viewer the box was drawn on shows the MediaBox, and the stamp follows it.
+  test.each([
+    ["outside the MediaBox", [1000, 1000, 1200, 1200]],
+    ["of zero area", [10, 20, 10, 820]],
+  ] as const)(
+    "places on the MediaBox when the CropBox is %s",
+    async (_, cropBox) => {
+      const pdf = await buildGeometry({
+        own: {
+          CropBox: boxArray(cropBox),
+          MediaBox: boxArray([0, 0, 620, 840]),
+        },
+      });
+
+      expect(placeStamp({ box, pageIndex: 0, pdf })).toEqual({
+        status: "placed",
+        pageIndex: 0,
+        rect: [0, 756, 93, 840],
+        rotation: 0,
+      });
+    },
+  );
+
+  // pdf.js takes the nearest entry and only then checks it: a malformed box
+  // on the page counts as no box (MediaBox, or US Letter), and a
+  // non-numeric /Rotate as no turn, never as the /Parent's value.
+  test.each([
+    ["a malformed CropBox", { CropBox: PdfName.of("Bogus") }],
+    ["a five-number CropBox", { CropBox: boxArray([20, 40, 300, 400, 0]) }],
+    ["a zero-area CropBox", { CropBox: boxArray([20, 40, 20, 400]) }],
+    ["a CropBox naming a missing object", { CropBox: PdfRef.of(9999, 0) }],
+  ] as const)("lets %s on the page hide the inherited one", async (_, own) => {
+    const pdf = await buildGeometry({
+      inherited: {
+        CropBox: boxArray([10, 20, 610, 820]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+      },
+      own,
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [0, 756, 93, 840],
+    });
+  });
+
+  test("falls back to US Letter when the page's own MediaBox is malformed", async () => {
+    const pdf = await buildGeometry({
+      inherited: { MediaBox: boxArray([0, 0, 620, 840]) },
+      own: { MediaBox: PdfName.of("Bogus") },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [0, 712.8, 91.8, 792],
+    });
+  });
+
+  test("lets a non-numeric /Rotate on the page hide the inherited turn", async () => {
+    const pdf = await buildGeometry({
+      inherited: { Rotate: PdfNumber.of(90) },
+      own: {
+        CropBox: boxArray([10, 20, 610, 820]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+        Rotate: PdfName.of("Bogus"),
+      },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [10, 740, 100, 820],
+      rotation: 0,
+    });
+  });
+
+  test("counts a /Rotate that is not a multiple of 90 as no turn", async () => {
+    const pdf = await buildGeometry({
+      own: {
+        CropBox: boxArray([10, 20, 610, 820]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+        Rotate: PdfNumber.of(45),
+      },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [10, 740, 100, 820],
+      rotation: 0,
+    });
+  });
+
+  test("places a stamp on the part of the CropBox inside the MediaBox", async () => {
+    const pdf = await buildGeometry({
+      own: {
+        CropBox: boxArray([-100, -100, 300, 400]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+      },
+    });
+    const half = { x: 0, y: 0, width: 0.5, height: 0.25 };
+
+    // The view is [0, 0, 300, 400]: half its width, a quarter of its height.
+    expect(placeStamp({ box: half, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [0, 300, 150, 400],
+    });
+  });
+
+  test.each([
+    [-90, 270, [550, 700, 610, 820]],
+    [450, 90, [10, 20, 70, 140]],
+  ] as const)(
+    "reads a /Rotate of %d as a turn of %d",
+    async (rotate, rotation, rect) => {
+      const pdf = await buildGeometry({
+        own: {
+          CropBox: boxArray([10, 20, 610, 820]),
+          MediaBox: boxArray([0, 0, 620, 840]),
+          Rotate: PdfNumber.of(rotate),
+        },
+      });
+
+      expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+        status: "placed",
+        rect: [...rect],
+        rotation,
+      });
+    },
+  );
+
+  test("reads box corners stored as indirect objects", async () => {
+    const pdf = await buildGeometry({
+      own: {
+        CropBox: (created) =>
+          new PdfArray(
+            [10, 20, 610, 820].map((v) => created.register(PdfNumber.of(v))),
+          ),
+        MediaBox: boxArray([0, 0, 620, 840]),
+      },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [10, 740, 100, 820],
     });
   });
 
