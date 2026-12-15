@@ -310,8 +310,12 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
   });
 
   test("rejects conflicting target IDs and --collection when appending to an existing edition", async () => {
+    let invokeCalls = 0;
     const deps = createDeps({
-      invoke: async () => ({ status: "ok", payload: {} }),
+      invoke: async () => {
+        invokeCalls += 1;
+        return { status: "ok", payload: {} };
+      },
     });
     const conflicting = await importLibraryFiles({
       dependencies: deps,
@@ -322,6 +326,13 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       },
     });
     expect(Result.isError(conflicting)).toBe(true);
+    if (Result.isError(conflicting)) {
+      expect(conflicting.error).toEqual({
+        type: "local",
+        message:
+          "--work-id cannot be combined with --edition-id / append_parts.",
+      });
+    }
 
     const collectionOnAppend = await importLibraryFiles({
       dependencies: deps,
@@ -332,6 +343,14 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       },
     });
     expect(Result.isError(collectionOnAppend)).toBe(true);
+    if (Result.isError(collectionOnAppend)) {
+      expect(collectionOnAppend.error).toEqual({
+        type: "local",
+        message:
+          "--collection is only supported when creating a new work; manage collections on existing works with library.works.collections.update.",
+      });
+    }
+    expect(invokeCalls).toBe(0);
   });
 
   test("runs capabilities the exported catalog serves as write capabilities", () => {
