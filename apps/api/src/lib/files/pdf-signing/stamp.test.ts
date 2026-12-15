@@ -2,6 +2,7 @@ import {
   PDF,
   PdfArray,
   PdfDict,
+  PdfName,
   PdfNumber,
   PdfRef,
   PdfStream,
@@ -188,6 +189,57 @@ describe("placing a stamp drawn on the displayed page", () => {
       });
     },
   );
+
+  // pdf.js takes the nearest entry and only then checks it: a malformed box
+  // on the page counts as no box (MediaBox, or US Letter), and a
+  // non-numeric /Rotate as no turn, never as the /Parent's value.
+  test.each([
+    ["a malformed CropBox", { CropBox: PdfName.of("Bogus") }],
+    ["a five-number CropBox", { CropBox: boxArray([20, 40, 300, 400, 0]) }],
+    ["a zero-area CropBox", { CropBox: boxArray([20, 40, 20, 400]) }],
+  ] as const)("lets %s on the page hide the inherited one", async (_, own) => {
+    const pdf = await buildGeometry({
+      inherited: {
+        CropBox: boxArray([10, 20, 610, 820]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+      },
+      own,
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [0, 756, 93, 840],
+    });
+  });
+
+  test("falls back to US Letter when the page's own MediaBox is malformed", async () => {
+    const pdf = await buildGeometry({
+      inherited: { MediaBox: boxArray([0, 0, 620, 840]) },
+      own: { MediaBox: PdfName.of("Bogus") },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [0, 712.8, 91.8, 792],
+    });
+  });
+
+  test("lets a non-numeric /Rotate on the page hide the inherited turn", async () => {
+    const pdf = await buildGeometry({
+      inherited: { Rotate: PdfNumber.of(90) },
+      own: {
+        CropBox: boxArray([10, 20, 610, 820]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+        Rotate: PdfName.of("Bogus"),
+      },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [10, 740, 100, 820],
+      rotation: 0,
+    });
+  });
 
   test("counts a /Rotate that is not a multiple of 90 as no turn", async () => {
     const pdf = await buildGeometry({

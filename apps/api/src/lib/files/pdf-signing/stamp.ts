@@ -117,9 +117,10 @@ export type StampPlacement =
 /**
  * The page as displayed: its CropBox and its /Rotate, both read the way the
  * browser's viewer (pdf.js) reads them, since the placement fractions come
- * from that view. LibPDF resolves both attributes up the /Parent chain
- * (ISO 32000-1 7.7.3.4), normalises box corners and ignores a zero-area or
- * malformed box. A CropBox is reduced to its intersection with the MediaBox
+ * from that view. LibPDF (with this repository's patch) takes the nearest
+ * entry up the /Parent chain (ISO 32000-1 7.7.3.4) and normalises box
+ * corners; a malformed or zero-area box, or a non-numeric /Rotate, counts as
+ * none rather than letting an ancestor's value show through, as in pdf.js. A CropBox is reduced to its intersection with the MediaBox
  * (ISO 32000-1 14.11.2); when the two do not overlap that intersection is
  * empty and defines no page to show, so viewers show the MediaBox instead,
  * and a stamp is placed on the MediaBox too rather than on an empty page no
