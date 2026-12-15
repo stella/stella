@@ -219,6 +219,10 @@ describe("Valibot-backed MCP tool definitions", () => {
         tags: v.nullable(v.array(v.string())),
         color: v.nullable(v.picklist(["red", "green"])),
         either: v.nullable(v.union([v.string(), v.number()])),
+        merged: v.union([
+          v.strictObject({ note: v.nullable(v.array(v.string())) }),
+          v.strictObject({ note: v.null() }),
+        ]),
       }),
     );
 
@@ -239,8 +243,17 @@ describe("Valibot-backed MCP tool definitions", () => {
             { type: "null" },
           ],
         },
+        // A branch that already admits null absorbs the null alternative.
+        merged: {
+          properties: {
+            note: { type: ["array", "null"], items: { type: "string" } },
+          },
+        },
       },
     });
+    expect(JSON.stringify(contract.outputSchema)).not.toContain(
+      '"note":{"anyOf"',
+    );
   });
 
   test("compacted output schemas accept exactly what the uncompacted projection accepts", () => {

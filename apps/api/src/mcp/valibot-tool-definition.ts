@@ -879,7 +879,8 @@ const isNullSchema = (schema: unknown): boolean =>
 
 /**
  * `anyOf: [S, { type: "null" }]` becomes S with `type: [T, "null"]` when S is
- * one `type: T` plus type-scoped keywords only: both accept `null`, and both
+ * one `type: T` plus type-scoped keywords only, and S itself when its type
+ * list already holds `null`: both accept `null`, and both
  * accept a `T` exactly when S does. A branch with `enum`, a combinator or any
  * other keyword that also constrains `null` keeps its `anyOf`, as does a node
  * whose own keywords would collide with S's. Runs after the depth widening,
@@ -929,13 +930,18 @@ const nullableAsTypeArray = (
   }
   const type = branch["type"];
   if (
-    typeof type !== "string" ||
-    type === "null" ||
     !Object.keys(branch).every(
       (key) =>
         (key === "type" || TYPE_SCOPED_KEYWORDS.has(key)) && !(key in siblings),
     )
   ) {
+    return rewritten;
+  }
+  // A branch that already names `null` among its types accepts it as it is.
+  if (Array.isArray(type) && type.includes("null")) {
+    return { ...siblings, ...branch };
+  }
+  if (typeof type !== "string" || type === "null") {
     return rewritten;
   }
   return { ...siblings, ...branch, type: [type, "null"] };
