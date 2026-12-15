@@ -73,6 +73,11 @@ export const MemberBillingAccessCell = ({
       aria-label={t("organization.members.billingAccess")}
       checked={billingAccess}
       disabled={!canManage || mutation.isPending}
+      disabledReason={
+        canManage
+          ? t("common.saving")
+          : t("settings.organization.desktopAIActions.adminOnly")
+      }
       onCheckedChange={(checked) => mutation.mutate(checked)}
       size="sm"
     />

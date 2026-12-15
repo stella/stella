@@ -29,6 +29,10 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { TableCell } from "@stll/ui/table";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
+import {
+  MEDIUM_DATE,
+  plainDateEpoch,
+} from "@/components/billing/format-plain-date";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { FieldValue } from "@/components/workspaces/field-value";
@@ -615,12 +619,10 @@ const ListItemsTable = ({
             dueDate: (
               <TableCell>
                 {item.dueDate
-                  ? formatter.dateTime(new Date(`${item.dueDate}T00:00:00Z`), {
-                      year: "numeric",
-                      month: "short",
-                      day: "numeric",
-                      timeZone: "UTC",
-                    })
+                  ? formatter.dateTime(
+                      plainDateEpoch(item.dueDate),
+                      MEDIUM_DATE,
+                    )
                   : ""}
               </TableCell>
             ),
