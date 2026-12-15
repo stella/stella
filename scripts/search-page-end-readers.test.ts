@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import {
   mkdirSync,
@@ -16,10 +17,10 @@ import {
   type SelectionGraph,
 } from "./ci-affected-selection";
 import {
-  openCheckedProject,
+  checkProject,
   type PageEndRead,
   permittedReadProblems,
-  scanPageEndReads,
+  type ProjectCheck,
   SEARCH_CONTRACT_FILE,
   searchPageEndProjects,
   selectSearchPageEndProjects,
@@ -123,26 +124,13 @@ export const placed = (value: string): boolean => value === PLACES.SCAN_BUDGET;`
 export const placed = (value: string): boolean => value === PLACED;`,
   "variable-aliased-kind.ts": `const DONE_KIND = SEARCH_PAGINATION_COMPLETE.type;
 export const done = (kind: string): boolean => kind === DONE_KIND;`,
-  "outcome-helper.ts": `const isDone = (outcome: { type: string } | undefined): boolean =>
-  outcome?.type === "complete";
-export const done = isDone(page.paginationOutcome);`,
-  "generic-kind-helper.ts": `const kindOf = <T extends { type: string }>(outcome: T): T["type"] =>
-  outcome.type;
-export const done = kindOf(page.paginationOutcome) === "complete";`,
   "reach-helper.ts": `const reachOf = (from: Page) => from.pageReach;
 export const placed = reachOf(page) === "reached";`,
-  "reach-widened-to-string.ts": `const isPlaced = (value: string): boolean => value === "reached";
-export const placed = isPlaced(page.pageReach);`,
-  "reach-annotated-as-string.ts": `const reach: string = page.pageReach;
-export const placed = reach === "reached";`,
-  "reach-in-a-list.ts": `const PLACED: readonly SearchPageReach[] = [SEARCH_PAGE_REACH.REACHED];
-export const placed = PLACED.includes(page.pageReach);`,
   "reach-lookup.ts": `const LABELS: Record<SearchPageReach, string> = {
   reached: "placed",
   scan_budget: "stopped",
 };
 export const label = LABELS[page.pageReach];`,
-  "reach-in-a-template.ts": `export const text = \`\${page.pageReach}\`;`,
   "reach-truthiness.ts": `export const placed = page.pageReach && "yes";`,
   "wire-typed-reach.ts": `export const placed = wire.pageReach === "reached";`,
   "outcome-identity.ts": `export const done = page.paginationOutcome === SEARCH_PAGINATION_COMPLETE;`,
@@ -163,14 +151,6 @@ export const done = marked.type === "complete";`,
   "angle-asserted-to-any.ts": `export const done = (<any>page.paginationOutcome).type === "complete";`,
   "asserted-through-unknown.ts": `const loose = page as unknown as { paginationOutcome: { type: string } };
 export const done = loose.paginationOutcome.type === "complete";`,
-  "asserted-to-a-looser-type.ts": `const loose = page.paginationOutcome as { type: string };
-export const done = loose.type === "complete";`,
-  "satisfies-unknown.ts": `export const loose = page.paginationOutcome satisfies unknown;`,
-  "any-typed-parameter.ts": `const read = (outcome: any): boolean => outcome.type === "complete";
-export const done = read(page.paginationOutcome);`,
-  "string-indexed-slot.ts": `const fields: Record<string, unknown> = page.paginationOutcome;
-declare const key: string;
-export const kind = fields[key];`,
   "computed-key-on-an-outcome.ts": `declare const loose: CaseLawSearchPaginationOutcome & Record<string, string>;
 declare const key: string;
 export const kind = loose[key];`,
@@ -200,8 +180,42 @@ const NOT_YET_SEEN = {
   "wire-typed-kind.ts": `export const done = wire.paginationOutcome.type === "complete";`,
 } as const;
 
+/**
+ * A reach or a kind moved into a plain \`string\` or a hand-written
+ * \`{ type: string }\` slot before it is compared. Moving a value is not a
+ * read, so the comparison is on a type the contract does not declare and
+ * the check does not follow it there.
+ */
+const WIDENED_BEFORE_THE_DECISION = {
+  "outcome-helper.ts": `const isDone = (outcome: { type: string } | undefined): boolean =>
+  outcome?.type === "complete";
+export const done = isDone(page.paginationOutcome);`,
+  "generic-kind-helper.ts": `const kindOf = <T extends { type: string }>(outcome: T): T["type"] =>
+  outcome.type;
+export const done = kindOf(page.paginationOutcome) === "complete";`,
+  "reach-widened-to-string.ts": `const isPlaced = (value: string): boolean => value === "reached";
+export const placed = isPlaced(page.pageReach);`,
+  "reach-annotated-as-string.ts": `const reach: string = page.pageReach;
+export const placed = reach === "reached";`,
+  "reach-in-a-list.ts": `const PLACED: readonly SearchPageReach[] = [SEARCH_PAGE_REACH.REACHED];
+export const placed = PLACED.includes(page.pageReach);`,
+} as const;
+
 /** Forms that move a page's end without deciding it. */
 const LEFT_ALONE = {
+  "reach-in-a-template.ts": `export const text = \`\${page.pageReach}\`;`,
+  "satisfies-unknown.ts": `export const loose = page.paginationOutcome satisfies unknown;`,
+  "satisfies-a-record.ts": `export const checked = page satisfies Record<string, unknown>;`,
+  "logged.ts": `declare const log: (fields: Record<string, unknown>) => void;
+log({ reach: page.pageReach });
+log({ outcome: page.paginationOutcome });
+log(page.paginationOutcome);`,
+  "reason-read.ts": `declare const truncated: Extract<
+  CaseLawSearchPaginationOutcome,
+  { reason: string }
+>;
+export const why = truncated.reason;
+export const excluded = truncated.reason === "exclusion_budget";`,
   "page-states-its-end.ts": `export const stated: Page = {
   nextCursor: null,
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -258,6 +272,16 @@ const writeProject = (
   return config;
 };
 
+/** Checks a fixture project, its own directory in scope. */
+const checkFixture = async (config: string): Promise<ProjectCheck> => {
+  const directory = repoRelativePath(REPO_ROOT, path.dirname(config));
+  return await checkProject({
+    configPath: config,
+    repositoryRoot: REPO_ROOT,
+    isInScope: (file) => file.startsWith(`${directory}/`),
+  });
+};
+
 // timeout: the fixture program type-checks the contract and its imports,
 // which can exceed Bun's five-second default on a loaded runner.
 beforeAll(async () => {
@@ -267,28 +291,22 @@ beforeAll(async () => {
     "page.ts": PAGE_MODULE,
     "reexport.ts": REEXPORT_MODULE,
     ...Object.fromEntries(
-      Object.entries({ ...BYPASSES, ...LEFT_ALONE, ...NOT_YET_SEEN }).map(
-        ([name, source]) => [
-          name,
-          `${PAGE_IMPORT}${CONTRACT_IMPORT}${source}\n`,
-        ],
-      ),
+      Object.entries({
+        ...BYPASSES,
+        ...LEFT_ALONE,
+        ...NOT_YET_SEEN,
+        ...WIDENED_BEFORE_THE_DECISION,
+      }).map(([name, source]) => [
+        name,
+        `${PAGE_IMPORT}${CONTRACT_IMPORT}${source}\n`,
+      ]),
     ),
   });
-  const fixtureDirectory = repoRelativePath(REPO_ROOT, fixtureRoot);
-  const opened = await openCheckedProject(config);
-  try {
-    reads = await scanPageEndReads({
-      program: opened.program,
-      checker: opened.checker,
-      repositoryRoot: REPO_ROOT,
-      contractFile: SEARCH_CONTRACT_FILE,
-      isInScope: (file) => file.startsWith(`${fixtureDirectory}/`),
-      ownerFiles: new Set([SEARCH_CONTRACT_FILE]),
-    });
-  } finally {
-    await opened.close();
-  }
+  const outcome = await checkFixture(config);
+  reads =
+    outcome.type === "scanned"
+      ? outcome.reads
+      : panic(`The fixture project was ${outcome.type}`);
 }, 120_000);
 
 afterAll(() => {
@@ -315,46 +333,73 @@ test.each(Object.keys(NOT_YET_SEEN))(
   },
 );
 
+test.each(Object.keys(WIDENED_BEFORE_THE_DECISION))(
+  "a value widened before it is compared is not followed: %s",
+  (name) => {
+    expect(readsIn(name)).toEqual([]);
+  },
+);
+
 test("the modules the fixtures share decide nothing", () => {
   expect([...readsIn("page.ts"), ...readsIn("reexport.ts")]).toEqual([]);
 });
 
 /**
- * Why opening a project failed, or "opened". Bun's `rejects` matcher holds
- * the event loop the compiler's file callbacks run on, so the outcome is
- * awaited plainly.
+ * How checking a project ended, or why it could not start. Bun's \`rejects\`
+ * matcher holds the event loop the compiler's file callbacks run on, so
+ * the outcome is awaited plainly.
  */
-const openFailure = async (config: string): Promise<string> =>
-  await openCheckedProject(config).then(
-    async (opened) => {
-      await opened.close();
-      return "opened";
-    },
+const outcomeOf = async (config: string): Promise<string> =>
+  await checkFixture(config).then(
+    ({ type }) => type,
     (error: unknown) => (error instanceof Error ? error.message : "unknown"),
   );
 
+const READER = `import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
+export const kind: string = SEARCH_PAGINATION_COMPLETE.type;
+`;
+
 test("a missing tsconfig fails the check", async () => {
   expect(
-    await openFailure(path.join(fixtureRoot, "absent/tsconfig.json")),
+    await outcomeOf(path.join(fixtureRoot, "absent/tsconfig.json")),
   ).toContain("is missing");
 });
 
 // timeout: builds and type-checks a fixture program on a loaded runner; no
 // wait is involved.
-test("a project with a type error fails the check", async () => {
+test("a reader of the contract with a type error fails the check", async () => {
   const config = writeProject(path.join(fixtureRoot, "type-error"), {
-    "broken.ts": `export const count: number = "one";\n`,
+    "broken.ts": `${READER}export const count: number = "one";\n`,
   });
-  expect(await openFailure(config)).toContain("does not type-check");
+  expect(await outcomeOf(config)).toBe("broken");
 }, 60_000);
 
 // timeout: builds and type-checks a fixture program on a loaded runner; no
 // wait is involved.
-test("a file that does not parse fails the check", async () => {
+test("a reader of the contract that does not parse fails the check", async () => {
   const config = writeProject(path.join(fixtureRoot, "parse-error"), {
-    "broken.ts": "export const broken = (;\n",
+    "broken.ts": `${READER}export const broken = (;\n`,
   });
-  expect(await openFailure(config)).toContain("does not type-check");
+  expect(await outcomeOf(config)).toBe("broken");
+}, 60_000);
+
+// timeout: builds and type-checks a fixture program on a loaded runner; no
+// wait is involved.
+test("a type error outside the contract's readers does not block", async () => {
+  const config = writeProject(path.join(fixtureRoot, "unrelated-error"), {
+    "reader.ts": READER,
+    "elsewhere.ts": `export const count: number = "one";\n`,
+  });
+  expect(await outcomeOf(config)).toBe("scanned");
+}, 60_000);
+
+// timeout: builds and type-checks a fixture program on a loaded runner; no
+// wait is involved.
+test("a project whose program does not load the contract is skipped", async () => {
+  const config = writeProject(path.join(fixtureRoot, "no-contract"), {
+    "plain.ts": `export const count = 1;\n`,
+  });
+  expect(await outcomeOf(config)).toBe("skipped");
 }, 60_000);
 
 // timeout: builds and type-checks a fixture program on a loaded runner; no
@@ -364,7 +409,114 @@ test("a tsconfig that cannot be read fails the check", async () => {
   mkdirSync(directory, { recursive: true });
   const config = path.join(directory, "tsconfig.json");
   writeFileSync(config, "{ compilerOptions: ");
-  expect(await openFailure(config)).not.toBe("opened");
+  expect(await outcomeOf(config)).not.toBe("scanned");
+}, 60_000);
+
+/**
+ * A page's end laundered into \`unknown\`, \`any\` or \`object\` before it is
+ * read is not this check's to see: the lint rules that ban unchecked access
+ * report each form, on the line given here.
+ */
+const LAUNDERED = [
+  {
+    rule: "typescript(no-unsafe-type-assertion)",
+    line: 2,
+    source: `const held: unknown = page.paginationOutcome;
+export const viaUnknown = (held as { type: string }).type === "complete";`,
+  },
+  {
+    rule: "typescript(no-unsafe-type-assertion)",
+    line: 2,
+    source: `const opaque: object = page.paginationOutcome;
+export const viaObject = (opaque as { type: string }).type === "complete";`,
+  },
+  {
+    rule: "typescript(no-unsafe-type-assertion)",
+    line: 1,
+    source: `const kindOf = <T,>(outcome: T) => (outcome as { type: string }).type;
+export const viaGeneric = kindOf(page.paginationOutcome) === "complete";`,
+  },
+  {
+    rule: "typescript(no-unsafe-member-access)",
+    line: 1,
+    source: `export const viaJson = JSON.parse(JSON.stringify(page)).paginationOutcome.type === "complete";`,
+  },
+  {
+    rule: "typescript(no-explicit-any)",
+    line: 1,
+    source: `const readAny = (outcome: any): boolean => outcome.type === "complete";
+export const viaAny = readAny(page.paginationOutcome);`,
+  },
+  {
+    rule: "no-computed-key-record-assignment(no-computed-key-record-assignment)",
+    line: 3,
+    source: `const fields: Record<string, unknown> = page.paginationOutcome;
+declare const key: string;
+export const viaRecord = fields[key];`,
+  },
+] as const;
+
+const LintReportSchema = v.object({
+  diagnostics: v.array(
+    v.object({
+      code: v.string(),
+      labels: v.array(v.object({ span: v.object({ line: v.number() }) })),
+    }),
+  ),
+});
+
+/** `typescript(no-explicit-any)` as a config key: `typescript/no-explicit-any`. */
+const ruleKey = (rule: string) => rule.replace(/^(.+)\((.+)\)$/u, "$1/$2");
+
+// timeout: a type-aware lint of a fixture program on a loaded runner; no
+// wait is involved.
+test("each laundered read is reported by a lint rule", () => {
+  const directory = path.join(fixtureRoot, "laundered");
+  const lines = [`import { page } from "../page";`];
+  const expected: string[] = [];
+  for (const { rule, line, source } of LAUNDERED) {
+    expected.push(`${String(lines.length + line)} ${rule}`);
+    lines.push(...source.split("\n"));
+  }
+  writeProject(directory, { "laundered.ts": `${lines.join("\n")}\n` });
+  const lintConfig = path.join(directory, "oxlint.json");
+  writeFileSync(
+    lintConfig,
+    JSON.stringify({
+      categories: { correctness: "off" },
+      plugins: ["typescript"],
+      jsPlugins: [
+        path.join(
+          REPO_ROOT,
+          ".oxlint-plugins/no-computed-key-record-assignment.ts",
+        ),
+      ],
+      rules: Object.fromEntries(
+        LAUNDERED.map(({ rule }) => [ruleKey(rule), "error"]),
+      ),
+    }),
+  );
+  const linted = Bun.spawnSync(
+    [
+      process.execPath,
+      "--bun",
+      path.join(REPO_ROOT, "node_modules/.bin/oxlint"),
+      "--type-aware",
+      "--no-ignore",
+      "--config",
+      lintConfig,
+      "--format",
+      "json",
+      "laundered.ts",
+    ],
+    { cwd: directory, stdout: "pipe", stderr: "pipe" },
+  );
+  const reported = v
+    .parse(LintReportSchema, JSON.parse(linted.stdout.toString()))
+    .diagnostics.flatMap(({ code, labels }) =>
+      labels.map(({ span }) => `${String(span.line)} ${code}`),
+    );
+  expect(reported).toEqual(expect.arrayContaining(expected));
 }, 60_000);
 
 test("every package that depends on the contract is loaded", () => {
@@ -461,7 +613,13 @@ test("the projects are the contract and every package that reaches it", () => {
   ]);
 });
 
-test.each([
+type Selection = {
+  readonly change: string;
+  readonly changed: readonly string[];
+  readonly expected: readonly string[];
+};
+
+const SELECTIONS: readonly Selection[] = [
   {
     change: "a project's own file",
     changed: ["apps/reader/src/page.ts"],
@@ -507,10 +665,12 @@ test.each([
     changed: ["packages/other/src/index.ts", "docs/notes.md"],
     expected: [],
   },
-])(
+];
+
+test.each(SELECTIONS)(
   "a change to $change runs the projects it can move",
   ({ changed, expected }) => {
-    expect(selected(...changed)).toEqual(expected);
+    expect(selected(...changed)).toEqual([...expected]);
   },
 );
 

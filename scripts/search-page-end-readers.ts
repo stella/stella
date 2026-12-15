@@ -10,10 +10,12 @@
 // `SEARCH_PAGE_REACH`. Generics, spreads, intersections and aliases keep the
 // declarations, so a read through them is still seen. A reach is a string
 // with no declaration of its own, so a reach value is any value whose type
-// holds only the contract's reach literals. A value may move into a slot of
-// its own type or into an owner; it may not widen into a type that can be
-// compared freely, and hiding one from the checker (`as any`, a computed key)
-// counts as a read.
+// holds only the contract's reach literals. A read is a typed decision:
+// comparing, switching on, indexing by or reading off a kind or a reach.
+// Moving a value into a slot (a property, an argument, a string) decides
+// nothing; hiding one from the checker (`as any`, `as unknown`, a computed
+// key) counts as a read. A value already laundered into `unknown`, `any` or
+// `object` is the unsafe-access lint rules' to report.
 
 import { panic } from "better-result";
 import { existsSync, realpathSync } from "node:fs";
@@ -22,7 +24,6 @@ import * as ts from "tsrs/ast";
 import {
   type Checker,
   formatDiagnostics,
-  type Program,
   type Symbol as CompilerSymbol,
   type Type,
 } from "tsrs/async";
@@ -88,11 +89,8 @@ const PERMITTED_READERS = {
 const READ_KINDS = {
   OUTCOME_KIND: "reads an outcome's kind",
   DECIDED: "decides on a reach or an outcome kind",
-  WIDENED:
-    "widens a reach or an outcome kind into a type it can be compared as",
   ALIASED: "aliases a page-end constant, which hides where it is compared",
   OUTCOME_COMPARED: "compares or tests an outcome object",
-  OUTCOME_WIDENED: "passes an outcome where its kind is readable untyped",
   ESCAPED:
     "hides a page-end value from the checker (any, unknown or a computed key)",
 } as const;
@@ -116,8 +114,11 @@ type ValueKind = (typeof VALUE_KINDS)[keyof typeof VALUE_KINDS];
 
 /** What the contract declares, each declaration named by its location. */
 type ContractDeclarations = {
-  /** Every property of every outcome constant. */
-  readonly outcomeProperties: ReadonlySet<string>;
+  /**
+   * The kind property of every outcome constant. A reason says why a page
+   * stopped, not whether it ended, so reading one is not a page-end read.
+   */
+  readonly kindProperties: ReadonlySet<string>;
   /** The members of `SEARCH_PAGE_REACH`. */
   readonly reachProperties: ReadonlySet<string>;
   /** `SEARCH_PAGE_REACH` and every outcome constant. */
@@ -129,10 +130,7 @@ type ContractDeclarations = {
    * be a reach by its type.
    */
   readonly sharedReachValues: ReadonlySet<string>;
-  readonly kindValues: ReadonlySet<string>;
-  /** Every value an outcome constant's properties hold. */
-  readonly outcomeValues: ReadonlySet<string>;
-  /** The names of every property the two sets above declare. */
+  /** The names of every property the kind and reach sets declare. */
   readonly memberNames: ReadonlySet<string>;
 };
 
@@ -176,14 +174,16 @@ const declarationKeysOf = async (
 const unionMembers = async (type: Type): Promise<readonly Type[]> =>
   type.isUnionType() ? await type.getTypes() : [type];
 
+/** The property an outcome's kind is stated in. */
+const OUTCOME_KIND_PROPERTY = "type";
+
 type ContractScratch = {
-  outcomeProperties: Set<string>;
+  kindProperties: Set<string>;
   reasonValues: Set<string>;
-  kindValues: Set<string>;
   memberNames: Set<string>;
 };
 
-/** Records an outcome constant's properties and the values they hold. */
+/** Records an outcome constant's kind and the reason values it holds. */
 const recordOutcomeConstant = async (
   checker: Checker,
   {
@@ -193,17 +193,17 @@ const recordOutcomeConstant = async (
   }: { type: Type; keyOf: DeclarationKey; scratch: ContractScratch },
 ) => {
   for (const property of await type.getProperties()) {
+    if (property.name !== OUTCOME_KIND_PROPERTY) {
+      for (const value of await stringLiteralsOf(
+        await checker.getTypeOfSymbol(property),
+      )) {
+        scratch.reasonValues.add(value);
+      }
+      continue;
+    }
     scratch.memberNames.add(property.name);
     for (const key of await declarationKeysOf(property, keyOf)) {
-      scratch.outcomeProperties.add(key);
-    }
-    const values = await stringLiteralsOf(
-      await checker.getTypeOfSymbol(property),
-    );
-    const into =
-      property.name === "type" ? scratch.kindValues : scratch.reasonValues;
-    for (const value of values) {
-      into.add(value);
+      scratch.kindProperties.add(key);
     }
   }
 };
@@ -231,9 +231,8 @@ const resolveContract = async (
     }
   }
   const scratch: ContractScratch = {
-    outcomeProperties: new Set(),
+    kindProperties: new Set(),
     reasonValues: new Set(),
-    kindValues: new Set(),
     memberNames: new Set(),
   };
   const constants = new Set<string>();
@@ -278,18 +277,18 @@ const resolveContract = async (
     ),
   );
   return {
-    outcomeProperties: scratch.outcomeProperties,
+    kindProperties: scratch.kindProperties,
     reachProperties,
     constants,
     reachValues,
     sharedReachValues: new Set(
       [...reachValues].filter((value) => scratch.reasonValues.has(value)),
     ),
-    kindValues: scratch.kindValues,
-    outcomeValues: new Set([...scratch.kindValues, ...scratch.reasonValues]),
     memberNames: scratch.memberNames,
   };
 };
+
+const UNCHECKED_TYPES: ReadonlySet<string> = new Set(["any", "unknown"]);
 
 const NULLISH_TYPES: ReadonlySet<string> = new Set([
   "null",
@@ -330,7 +329,6 @@ type TypeClassifier = {
   readonly valueKind: (type: Type) => Promise<ValueKind | null>;
   /** Whether a value of this type holds a page-end value or contract member. */
   readonly carriesPageEnd: (type: Type) => Promise<boolean>;
-  readonly keeps: (kind: ValueKind, target: Type) => Promise<boolean>;
 };
 
 const typeClassifier = (
@@ -400,9 +398,6 @@ const typeClassifier = (
     },
   );
 
-  const within = async (type: Type, allowed: ReadonlySet<string>) =>
-    (await literalsOf(type))?.every((value) => allowed.has(value)) === true;
-
   const isReach = async (type: Type): Promise<boolean> => {
     const values = await literalsOf(type);
     return (
@@ -413,7 +408,7 @@ const typeClassifier = (
   };
 
   const isContractProperty = async (property: CompilerSymbol) =>
-    (await declaredIn(property, contract.outcomeProperties)) ||
+    (await declaredIn(property, contract.kindProperties)) ||
     (await declaredIn(property, contract.reachProperties));
 
   /** The properties of each member type whose names a contract member has. */
@@ -444,15 +439,6 @@ const typeClassifier = (
     return false;
   });
 
-  const hasStringIndex = async (type: Type): Promise<boolean> => {
-    for (const member of await memberTypes(type)) {
-      if ((await member.getStringIndexType()) !== undefined) {
-        return true;
-      }
-    }
-    return false;
-  };
-
   const carriesPageEnd = memoById(async (type: Type): Promise<boolean> => {
     if ((await holdsContractMember(type)) || (await isReach(type))) {
       return true;
@@ -481,31 +467,8 @@ const typeClassifier = (
       }
       return (await holdsContractMember(type)) ? VALUE_KINDS.OUTCOME : null;
     },
-    keeps: async (kind, target) => {
-      switch (kind) {
-        case VALUE_KINDS.REACH:
-          return await within(target, contract.reachValues);
-        case VALUE_KINDS.KIND:
-          return await within(target, contract.outcomeValues);
-        case VALUE_KINDS.OUTCOME:
-          // A slot keeps a contract member when it holds the contract's own,
-          // or when nothing in it can read one: no member of that name, no
-          // string index, not `any`.
-          return (
-            (await holdsContractMember(target)) ||
-            (!isIntrinsicIn(target, ANY_TYPE) &&
-              !(await hasStringIndex(target)) &&
-              (await memberNamedProperties(target)).length === 0)
-          );
-        default:
-          kind satisfies never;
-          return panic(`Unknown value kind ${String(kind)}`);
-      }
-    },
   };
 };
-
-const ANY_TYPE: ReadonlySet<string> = new Set(["any"]);
 
 /** A node a value passes through unchanged on its way to where it is used. */
 const passesThrough = (node: ts.Node, parent: ts.Node): boolean => {
@@ -605,22 +568,11 @@ const keyText = (key: ts.Node): string | undefined =>
     ? key.text
     : undefined;
 
-type ScanOptions = {
-  readonly program: Program;
-  readonly checker: Checker;
-  readonly repositoryRoot: string;
-  readonly contractFile: string;
-  readonly isInScope: (relativePath: string) => boolean;
-  /** Files whose functions and parameter types are owners of the page end. */
-  readonly ownerFiles: ReadonlySet<string>;
-};
-
 /** What every step of a scan reads: the program's checker and the contract. */
 type Scan = {
   readonly checker: Checker;
   readonly contract: ContractDeclarations;
   readonly types: TypeClassifier;
-  readonly ownerFiles: ReadonlySet<string>;
   readonly canonicalFile: (fileName: string) => string;
   readonly keyOf: DeclarationKey;
 };
@@ -647,55 +599,6 @@ const canonicalFileNames = (repositoryRoot: string) => {
 
 const relativeFileOf = (scan: Scan, node: ts.Node): string =>
   scan.canonicalFile(node.getSourceFile().fileName);
-
-const isOwnerNode = (scan: Scan, node: ts.Node | undefined): boolean =>
-  node !== undefined && scan.ownerFiles.has(relativeFileOf(scan, node));
-
-const isProjectSource = (scan: Scan, node: ts.Node): boolean => {
-  const source = node.getSourceFile();
-  const file = scan.canonicalFile(source.fileName);
-  return (
-    !source.isDeclarationFile &&
-    !file.includes("node_modules/") &&
-    !file.startsWith("..")
-  );
-};
-
-const isOwnerType = async (scan: Scan, type: Type): Promise<boolean> => {
-  const present = await scan.checker.getNonNullableType(type);
-  const symbol =
-    (await type.getAliasSymbol()) ??
-    (await present.getAliasSymbol()) ??
-    (await present.getSymbol());
-  for (const handle of symbol?.declarations ?? []) {
-    if (isOwnerNode(scan, await handle.resolve())) {
-      return true;
-    }
-  }
-  return false;
-};
-
-/** The type a shorthand property's value lands in, when one is given. */
-const shorthandTarget = async (
-  checker: Checker,
-  property: ts.ShorthandPropertyAssignment,
-): Promise<Type | undefined> => {
-  const { parent: literal } = property;
-  const name = keyText(property.name);
-  if (!ts.isObjectLiteralExpression(literal) || name === undefined) {
-    return undefined;
-  }
-  const objectType = await checker.getContextualType(literal);
-  if (objectType === undefined) {
-    return undefined;
-  }
-  const member = await (
-    await checker.getNonNullableType(objectType)
-  ).getProperty(name);
-  return member === undefined
-    ? await objectType.getStringIndexType()
-    : await checker.getTypeOfSymbol(member);
-};
 
 const ALIAS_DECLARATIONS: ReadonlySet<ts.SyntaxKind> = new Set([
   ts.SyntaxKind.ImportSpecifier,
@@ -842,7 +745,7 @@ const memberOf = async (scan: Scan, node: MemberNode): Promise<Member> => {
   let reach = false;
   for (const name of names) {
     for (const property of await types.propertiesNamed(receiverType, name)) {
-      outcome ||= await types.declaredIn(property, contract.outcomeProperties);
+      outcome ||= await types.declaredIn(property, contract.kindProperties);
       reach ||= await types.declaredIn(property, contract.reachProperties);
     }
   }
@@ -859,98 +762,30 @@ const memberOf = async (scan: Scan, node: MemberNode): Promise<Member> => {
   };
 };
 
-/**
- * The type a function declares for the parameter at `index`, before a call
- * instantiates it: a generic parameter is its constraint, so a value cannot
- * hide in a type argument inferred from it.
- */
-const declaredParameterType = async (
-  checker: Checker,
-  declaration: ts.Node,
-  index: number,
-): Promise<Type | undefined> => {
-  if (!ts.isSignatureDeclaration(declaration)) {
-    return undefined;
-  }
-  const { parameters } = declaration;
-  const last = parameters.at(-1);
-  const parameter =
-    parameters.at(index) ??
-    (last?.dotDotDotToken === undefined ? undefined : last);
-  if (parameter === undefined) {
-    return undefined;
-  }
-  let type = await checker.getTypeAtLocation(parameter);
-  if (parameter.dotDotDotToken !== undefined) {
-    type = (await type.getNumberIndexType()) ?? type;
-  }
-  return type.isTypeParameter()
-    ? ((await checker.getBaseConstraintOfType(type)) ??
-        (await checker.getUnknownType()))
-    : type;
-};
-
-/** A `let` declared without a type or a value takes whatever it is given. */
-const isEvolvingTarget = async (
-  checker: Checker,
-  target: ts.Expression,
-): Promise<boolean> => {
-  if (!ts.isIdentifier(target)) {
-    return false;
-  }
-  const symbol = await checker.getSymbolAtLocation(target);
-  const declaration = await symbol?.valueDeclaration?.resolve();
-  return (
-    declaration !== undefined &&
-    ts.isVariableDeclaration(declaration) &&
-    declaration.type === undefined &&
-    declaration.initializer === undefined
-  );
-};
-
 /** A value of `kind` at `node`, after the nodes it passes through unchanged. */
 type Placement = {
   readonly scan: Scan;
-  readonly value: ts.Expression;
   readonly node: ts.Node;
   readonly kind: ValueKind;
   readonly constant: boolean;
 };
 
-/** Whether a value may move into a slot of type `target`, or how it widens. */
-const movedInto = async (
-  { scan, kind }: Placement,
-  target: Type | undefined,
-): Promise<ReadKind | null> => {
-  if (
-    target === undefined ||
-    (await scan.types.keeps(kind, target)) ||
-    (await isOwnerType(scan, target))
-  ) {
-    return null;
-  }
-  return kind === VALUE_KINDS.OUTCOME ? "OUTCOME_WIDENED" : "WIDENED";
-};
+/** Operators that put a value into a slot or a string, deciding nothing. */
+const MOVING_OPERATORS: ReadonlySet<ts.SyntaxKind> = new Set([
+  ts.SyntaxKind.EqualsToken,
+  ts.SyntaxKind.PlusToken,
+  ts.SyntaxKind.PlusEqualsToken,
+]);
 
 const binaryVerdict = async (
-  placement: Placement,
+  { scan, node, kind }: Placement,
   parent: ts.BinaryExpression,
 ): Promise<ReadKind | null> => {
-  const { scan, node, kind } = placement;
   const operator = parent.operatorToken.kind;
-  if (operator === ts.SyntaxKind.EqualsToken) {
-    if (
-      parent.left === node ||
-      (await isEvolvingTarget(scan.checker, parent.left))
-    ) {
-      return null;
-    }
-    return await movedInto(
-      placement,
-      await scan.checker.getTypeAtLocation(parent.left),
-    );
-  }
-  if (operator === ts.SyntaxKind.CommaToken && parent.left === node) {
+  if (
+    MOVING_OPERATORS.has(operator) ||
+    (operator === ts.SyntaxKind.CommaToken && parent.left === node)
+  ) {
     return null;
   }
   if (kind !== VALUE_KINDS.OUTCOME) {
@@ -981,136 +816,57 @@ const isInitializerOf = (
     ts.isPropertyDeclaration(parent)) &&
   parent.initializer === node;
 
-const initializerVerdict = async (
-  placement: Placement,
-  parent: InitializedDeclaration,
-): Promise<ReadKind | null> => {
-  const { checker } = placement.scan;
-  if (!ts.isVariableDeclaration(parent)) {
-    return parent.name === undefined
-      ? null
-      : await movedInto(
-          placement,
-          await checker.getTypeAtLocation(parent.name),
-        );
-  }
-  if (placement.constant) {
-    return "ALIASED";
-  }
-  return parent.type === undefined
-    ? null
-    : await movedInto(
-        placement,
-        await checker.getTypeFromTypeNode(parent.type),
-      );
-};
-
-/** A slot whose type is the one the surrounding code expects there. */
-const isContextualSlot = (parent: ts.Node, node: ts.Node): boolean =>
+/**
+ * A place a value only moves into: a property, a return, an element, an
+ * argument, a string, an assertion. What happens to it there is the
+ * reader's own decision, or no decision at all.
+ */
+const isSlot = (parent: ts.Node, node: ts.Node): boolean =>
   (ts.isPropertyAssignment(parent) && parent.initializer === node) ||
   ts.isShorthandPropertyAssignment(parent) ||
+  ts.isSpreadAssignment(parent) ||
+  ts.isSpreadElement(parent) ||
   ts.isReturnStatement(parent) ||
+  ts.isExpressionStatement(parent) ||
   (ts.isArrowFunction(parent) && parent.body === node) ||
   ts.isArrayLiteralExpression(parent) ||
-  (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent));
-
-const contextualVerdict = async (
-  placement: Placement,
-  parent: ts.Node,
-): Promise<ReadKind | null> => {
-  const { scan, node } = placement;
-  if (ts.isShorthandPropertyAssignment(parent)) {
-    return await movedInto(
-      placement,
-      await shorthandTarget(scan.checker, parent),
-    );
-  }
-  return await movedInto(
-    placement,
-    ts.isExpression(node)
-      ? await scan.checker.getContextualType(node)
-      : undefined,
-  );
-};
-
-const argumentIndex = (
-  parent: ts.CallExpression | ts.NewExpression,
-  node: ts.Node,
-): number =>
-  ts.isExpression(node) ? (parent.arguments?.indexOf(node) ?? -1) : -1;
-
-const callVerdict = async (
-  placement: Placement,
-  parent: ts.CallExpression | ts.NewExpression,
-): Promise<ReadKind | null> => {
-  const { scan, node, value, kind, constant } = placement;
-  const signature = await scan.checker.getResolvedSignature(parent);
-  const declaration = await signature.declaration?.resolve();
-  if (isOwnerNode(scan, declaration)) {
-    return null;
-  }
-  if (declaration !== undefined && isProjectSource(scan, declaration)) {
-    return await movedInto(
-      placement,
-      await declaredParameterType(
-        scan.checker,
-        declaration,
-        argumentIndex(parent, node),
-      ),
-    );
-  }
-  // A library cannot be told the contract's types: it may build a schema
-  // from a constant, but anything it receives otherwise it can compare.
-  if (kind === VALUE_KINDS.OUTCOME) {
-    return await movedInto(
-      placement,
-      ts.isExpression(node)
-        ? await scan.checker.getContextualType(node)
-        : undefined,
-    );
-  }
-  return node === value && constant ? null : "WIDENED";
-};
+  ts.isTemplateSpan(parent) ||
+  ts.isAsExpression(parent) ||
+  ts.isTypeAssertion(parent) ||
+  (ts.isJsxExpression(parent) && ts.isJsxAttribute(parent.parent)) ||
+  ((ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
+    ts.isExpression(node) &&
+    (parent.arguments?.includes(node) ?? false));
 
 /**
- * Where a value of `kind` ends up: `null` when it moves into a slot that
- * keeps it, otherwise how it is read.
+ * How a value of `kind` is read where it ends up, or `null` when it only
+ * moves. Comparing it, switching on it, indexing by it or reading off it
+ * decides; aliasing a contract constant hides where it is compared.
  */
 const verdict = async (
   scan: Scan,
-  { value, kind, constant }: Pick<Placement, "value" | "kind" | "constant">,
+  {
+    value,
+    kind,
+    constant,
+  }: { value: ts.Expression } & Omit<Placement, "scan" | "node">,
 ): Promise<ReadKind | null> => {
   let node: ts.Node = value;
   while (passesThrough(node, node.parent)) {
     node = node.parent;
   }
   const { parent } = node;
-  const placement: Placement = { scan, value, node, kind, constant };
   if (ts.isBinaryExpression(parent)) {
-    return await binaryVerdict(placement, parent);
+    return await binaryVerdict({ scan, node, kind, constant }, parent);
   }
   if (ts.isSwitchStatement(parent) || ts.isCaseClause(parent)) {
     return kind === VALUE_KINDS.OUTCOME ? "OUTCOME_COMPARED" : "DECIDED";
   }
   if (isInitializerOf(parent, node)) {
-    return await initializerVerdict(placement, parent);
+    return constant && ts.isVariableDeclaration(parent) ? "ALIASED" : null;
   }
-  if (isContextualSlot(parent, node)) {
-    return await contextualVerdict(placement, parent);
-  }
-  if (ts.isAsExpression(parent) || ts.isTypeAssertion(parent)) {
-    return isConstAssertion(parent.type)
-      ? null
-      : await movedInto(
-          placement,
-          await scan.checker.getTypeFromTypeNode(parent.type),
-        );
-  }
-  if (
-    (ts.isCallExpression(parent) || ts.isNewExpression(parent)) &&
-    argumentIndex(parent, node) !== -1
-  ) {
-    return await callVerdict(placement, parent);
+  if (isSlot(parent, node)) {
+    return null;
   }
   return kind === VALUE_KINDS.OUTCOME ? null : "DECIDED";
 };
@@ -1130,7 +886,8 @@ const readAt = (scan: Scan, read: ts.Node, kind: ReadKind): PageEndRead => {
   return { file: relativeFileOf(scan, node), line: line + 1, kind, text };
 };
 
-type Assertion = ts.AsExpression | ts.TypeAssertion | ts.SatisfiesExpression;
+// `satisfies` keeps the value's own type, so it hides nothing.
+type Assertion = ts.AsExpression | ts.TypeAssertion;
 
 type FileCandidates = {
   readonly values: ts.Expression[];
@@ -1152,11 +909,7 @@ const fileCandidates = (source: ts.SourceFile): FileCandidates => {
     if (isMemberNode(node)) {
       members.push(node);
     }
-    if (
-      ts.isAsExpression(node) ||
-      ts.isTypeAssertion(node) ||
-      ts.isSatisfiesExpression(node)
-    ) {
+    if (ts.isAsExpression(node) || ts.isTypeAssertion(node)) {
       assertions.push(node);
     }
     node.forEachChild(visit);
@@ -1227,7 +980,9 @@ const valueReads = async (
     const read = await verdict(scan, {
       value,
       kind,
-      constant: constantMember !== undefined,
+      constant:
+        constantMember !== undefined ||
+        (ts.isIdentifier(value) && (await isConstantReceiver(scan, value))),
     });
     if (read !== null) {
       reads.push(readAt(scan, value, read));
@@ -1237,8 +992,9 @@ const valueReads = async (
 };
 
 /**
- * An assertion that takes a page-end value out of the contract's types:
- * to `any`, to `unknown`, or to any type that no longer carries them.
+ * An assertion that hides a page-end value from the checker: to `any` or
+ * `unknown`. A value already laundered that way is the unsafe-access lint
+ * rules' to report, not this check's.
  */
 const escapeReads = async (
   scan: Scan,
@@ -1251,11 +1007,12 @@ const escapeReads = async (
     }
     const { checker, types } = scan;
     if (
+      isIntrinsicIn(
+        await checker.getTypeFromTypeNode(assertion.type),
+        UNCHECKED_TYPES,
+      ) &&
       (await types.carriesPageEnd(
         await checker.getTypeAtLocation(assertion.expression),
-      )) &&
-      !(await types.carriesPageEnd(
-        await checker.getTypeFromTypeNode(assertion.type),
       ))
     ) {
       reads.push(readAt(scan, assertion, "ESCAPED"));
@@ -1264,56 +1021,13 @@ const escapeReads = async (
   return reads;
 };
 
-/** The contract as one program sees it, across every link it reaches it by. */
-const programContract = async (
-  { program, checker, contractFile }: ScanOptions,
-  { canonicalFile, keyOf }: Pick<Scan, "canonicalFile" | "keyOf">,
-): Promise<ContractDeclarations> => {
-  const fileNames = await program.getSourceFileNames();
-  const copy = fileNames.find(
-    (fileName) => canonicalFile(fileName) === contractFile,
-  );
-  if (copy === undefined) {
-    return panic(`${contractFile} is not part of the program`);
-  }
-  // Every copy of the contract a program loads has the same declarations
-  // under their canonical names, so one copy names them all.
-  return await resolveContract(checker, copy, keyOf);
-};
-
-/**
- * Every line, in the files in scope, that decides a page's end: reads a
- * contract member, decides on a reach or an outcome, widens one into a slot
- * that can compare it without the contract's types, or hides one from the
- * checker.
- */
-export const scanPageEndReads = async (
-  options: ScanOptions,
+/** Every page-end read in `sources`. */
+const scanSources = async (
+  scan: Scan,
+  sources: readonly ts.SourceFile[],
 ): Promise<PageEndRead[]> => {
-  const { program, checker, repositoryRoot, isInScope, ownerFiles } = options;
-  const canonicalFile = canonicalFileNames(repositoryRoot);
-  const keyOf: DeclarationKey = (node) =>
-    `${canonicalFile(node.getSourceFile().fileName)}:${String(node.pos)}`;
-  const contract = await programContract(options, { canonicalFile, keyOf });
-  const scan: Scan = {
-    checker,
-    contract,
-    types: typeClassifier(checker, { contract, keyOf }),
-    ownerFiles,
-    canonicalFile,
-    keyOf,
-  };
   const reads: PageEndRead[] = [];
-  const scanned = new Set<string>();
-  for (const fileName of await program.getSourceFileNames()) {
-    const source =
-      (await program.getSourceFile(fileName)) ??
-      panic(`Missing program source: ${fileName}`);
-    const file = canonicalFile(source.fileName);
-    if (source.isDeclarationFile || !isInScope(file) || scanned.has(file)) {
-      continue;
-    }
-    scanned.add(file);
+  for (const source of sources) {
     const { values, members, assertions } = fileCandidates(source);
     const fromMembers = await memberReads(scan, members);
     reads.push(
@@ -1323,6 +1037,147 @@ export const scanPageEndReads = async (
     );
   }
   return reads;
+};
+
+/** Whether a source imports or re-exports a module `isContract` names. */
+const importsContract = async (
+  checker: Checker,
+  {
+    source,
+    isContract,
+  }: { source: ts.SourceFile; isContract: (fileName: string) => boolean },
+): Promise<boolean> => {
+  for (const statement of source.statements) {
+    const specifier =
+      ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)
+        ? statement.moduleSpecifier
+        : undefined;
+    if (specifier === undefined) {
+      continue;
+    }
+    const module = await checker.getSymbolAtLocation(specifier);
+    for (const handle of module?.declarations ?? []) {
+      const declaration = await handle.resolve();
+      if (
+        declaration !== undefined &&
+        isContract(declaration.getSourceFile().fileName)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+};
+
+type CheckProjectOptions = {
+  /** The project's tsconfig, absolute. */
+  readonly configPath: string;
+  readonly repositoryRoot: string;
+  readonly isInScope: (relativePath: string) => boolean;
+};
+
+export type ProjectCheck =
+  | { readonly type: "skipped"; readonly why: string }
+  | { readonly type: "broken"; readonly diagnostics: string }
+  | { readonly type: "scanned"; readonly reads: readonly PageEndRead[] };
+
+type OpenedProject = Awaited<ReturnType<typeof createProgram>>;
+
+const checkOpenedProject = async (
+  { program, checker }: OpenedProject,
+  { repositoryRoot, isInScope }: Omit<CheckProjectOptions, "configPath">,
+): Promise<ProjectCheck> => {
+  const configDiagnostics = await program.getConfigFileParsingDiagnostics();
+  if (configDiagnostics.length > 0) {
+    return {
+      type: "broken",
+      diagnostics: formatDiagnostics(configDiagnostics, program),
+    };
+  }
+  const canonicalFile = canonicalFileNames(repositoryRoot);
+  const isContract = (fileName: string) =>
+    canonicalFile(fileName) === SEARCH_CONTRACT_FILE;
+  const fileNames = await program.getSourceFileNames();
+  // Every copy of the contract a program loads has the same declarations
+  // under their canonical names, so one copy names them all.
+  const contractCopy = fileNames.find(isContract);
+  if (contractCopy === undefined) {
+    return {
+      type: "skipped",
+      why: `its program does not load ${SEARCH_CONTRACT_FILE}`,
+    };
+  }
+  const sources: ts.SourceFile[] = [];
+  const seen = new Set<string>();
+  for (const fileName of fileNames) {
+    const source =
+      (await program.getSourceFile(fileName)) ??
+      panic(`Missing program source: ${fileName}`);
+    const file = canonicalFile(source.fileName);
+    if (source.isDeclarationFile || !isInScope(file) || seen.has(file)) {
+      continue;
+    }
+    seen.add(file);
+    sources.push(source);
+  }
+  // The contract's readers need real types where they read it; a type
+  // error elsewhere in the project is the type check's to report.
+  const readers: string[] = [];
+  for (const source of sources) {
+    if (
+      isContract(source.fileName) ||
+      (await importsContract(checker, { source, isContract }))
+    ) {
+      readers.push(source.fileName);
+    }
+  }
+  if (readers.length > 0) {
+    const diagnostics = [
+      ...(await program.getSyntacticDiagnostics(readers)),
+      ...(await program.getSemanticDiagnostics(readers)),
+    ];
+    if (diagnostics.length > 0) {
+      return {
+        type: "broken",
+        diagnostics: formatDiagnostics(diagnostics, program),
+      };
+    }
+  }
+  const keyOf: DeclarationKey = (node) =>
+    `${canonicalFile(node.getSourceFile().fileName)}:${String(node.pos)}`;
+  const contract = await resolveContract(checker, contractCopy, keyOf);
+  const scan: Scan = {
+    checker,
+    contract,
+    types: typeClassifier(checker, { contract, keyOf }),
+    canonicalFile,
+    keyOf,
+  };
+  return { type: "scanned", reads: await scanSources(scan, sources) };
+};
+
+/**
+ * Every line, in a project's files in scope, that decides a page's end:
+ * reads an outcome's kind, decides on a reach or an outcome, aliases a
+ * page-end constant, or hides one from the checker. A project whose
+ * program does not load the contract is skipped, and one whose readers of
+ * the contract do not type-check is broken.
+ */
+export const checkProject = async ({
+  configPath,
+  ...options
+}: CheckProjectOptions): Promise<ProjectCheck> => {
+  if (!existsSync(configPath)) {
+    return panic(
+      `${configPath} is missing: a package that depends on ${CONTRACT_PACKAGE} needs a tsconfig.json, or an entry in EXCLUDED_DEPENDENTS`,
+    );
+  }
+  const opened = await createProgram({ configPath });
+  try {
+    return await checkOpenedProject(opened, options);
+  } finally {
+    await opened.close();
+  }
 };
 
 const describeRead = ({ file, line, kind, text }: PageEndRead) =>
@@ -1488,40 +1343,6 @@ const productSourcesOf =
     !file.includes("/tests/") &&
     !file.includes("/generated/");
 
-type OpenedProject = Awaited<ReturnType<typeof createProgram>>;
-
-/**
- * Opens a project for the check. A project that does not type-check has
- * error types where the check needs real ones, so any diagnostic fails it.
- */
-export const openCheckedProject = async (
-  configPath: string,
-): Promise<OpenedProject> => {
-  if (!existsSync(configPath)) {
-    return panic(
-      `${configPath} is missing: a package that depends on ${CONTRACT_PACKAGE} needs a tsconfig.json, or an entry in EXCLUDED_DEPENDENTS`,
-    );
-  }
-  const opened = await createProgram({ configPath });
-  const { program } = opened;
-  const diagnostics = [
-    ...(await program.getConfigFileParsingDiagnostics()),
-    ...(await program.getProgramDiagnostics()),
-    ...(await program.getGlobalDiagnostics()),
-    ...(await program.getSyntacticDiagnostics()),
-    ...(await program.getBindDiagnostics()),
-    ...(await program.getSemanticDiagnostics()),
-  ];
-  if (diagnostics.length > 0) {
-    const formatted = formatDiagnostics(diagnostics, program);
-    await opened.close();
-    return panic(
-      `${configPath} does not type-check (${String(diagnostics.length)} diagnostics):\n${formatted}`,
-    );
-  }
-  return opened;
-};
-
 /**
  * Without `--base` every project runs; with it, only the projects the
  * changes since that commit can move.
@@ -1543,33 +1364,47 @@ const projectsToRun = (args: readonly string[]): SearchPageEndProject[] => {
 
 const run = async (args: readonly string[]): Promise<number> => {
   const reads: PageEndRead[] = [];
+  const problems: string[] = [];
+  const scanned: SearchPageEndProject[] = [];
   const projects = projectsToRun(args);
-  for (const { config } of projects) {
+  for (const project of projects) {
     const started = performance.now();
-    const opened = await openCheckedProject(path.join(REPO_ROOT, config));
-    try {
-      reads.push(
-        ...(await scanPageEndReads({
-          program: opened.program,
-          checker: opened.checker,
-          repositoryRoot: REPO_ROOT,
-          contractFile: SEARCH_CONTRACT_FILE,
-          isInScope: productSourcesOf(config),
-          ownerFiles: new Set(Object.keys(PERMITTED_READERS)),
-        })),
-      );
-    } finally {
-      await opened.close();
+    const outcome = await checkProject({
+      configPath: path.join(REPO_ROOT, project.config),
+      repositoryRoot: REPO_ROOT,
+      isInScope: productSourcesOf(project.config),
+    });
+    const seconds = Math.round((performance.now() - started) / 1000);
+    switch (outcome.type) {
+      case "skipped":
+        console.log(
+          `search-page-end-readers: ${project.config} skipped: ${outcome.why}`,
+        );
+        break;
+      case "broken":
+        problems.push(
+          `${project.config}: the files that import ${SEARCH_CONTRACT_FILE} do not type-check:\n${outcome.diagnostics}`,
+        );
+        break;
+      case "scanned":
+        reads.push(...outcome.reads);
+        scanned.push(project);
+        console.log(
+          `search-page-end-readers: ${project.config} in ${String(seconds)} s`,
+        );
+        break;
+      default:
+        outcome satisfies never;
+        return panic("Unknown project check");
     }
-    console.log(
-      `search-page-end-readers: ${config} in ${String(Math.round((performance.now() - started) / 1000))} s`,
-    );
   }
-  const problems = permittedReadProblems(reads, {
-    permitted: PERMITTED_READERS,
-    scanned: (file) =>
-      projects.some(({ config }) => productSourcesOf(config)(file)),
-  });
+  problems.push(
+    ...permittedReadProblems(reads, {
+      permitted: PERMITTED_READERS,
+      scanned: (file) =>
+        scanned.some(({ config }) => productSourcesOf(config)(file)),
+    }),
+  );
   for (const problem of problems) {
     console.error(problem);
   }
@@ -1580,7 +1415,7 @@ const run = async (args: readonly string[]): Promise<number> => {
     return 1;
   }
   console.log(
-    `search-page-end-readers: ${String(projects.length)} projects, only the permitted readers decide a page's end`,
+    `search-page-end-readers: ${String(scanned.length)} of ${String(projects.length)} projects scanned, only the permitted readers decide a page's end`,
   );
   return 0;
 };
