@@ -8,6 +8,7 @@ import type { MarkdownEditorComment } from "@stll/markdown-editor";
 
 import { isSafeMarkdownPreviewImageSrc } from "@/components/markdown-preview.logic";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { useAIKeyGate } from "@/components/require-ai-key";
 import { toEditorMarkdown } from "@/components/skill-body-markdown";
 import { roleOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -95,6 +96,7 @@ export const SkillBodyWorkspace = ({
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const organizationId = user.activeOrganizationId;
+  const { ensureAIAvailable } = useAIKeyGate();
   const [mode, setMode] = useState<BodyMode>(LIVE_MODE);
   // The engine reads its text once per mount, so a body replaced underneath it
   // (a restore, an accepted proposal) needs a fresh instance.
@@ -241,6 +243,9 @@ export const SkillBodyWorkspace = ({
   };
 
   const suggestImprovements = async () => {
+    if (!(await ensureAIAvailable())) {
+      return;
+    }
     const proposalId = await actions.suggestImprovements();
     if (proposalId !== null) {
       setMode({ type: "proposal", proposalId });
