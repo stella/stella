@@ -256,7 +256,7 @@ export const legalResolveResponseSchema = v.variant("status", [
       v.pipe(
         v.literal("truncated"),
         v.description(
-          "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
+          "More exist: add a court, ECLI or full published reference.",
         ),
       ),
     ),
