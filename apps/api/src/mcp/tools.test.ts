@@ -48,6 +48,7 @@ import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   SEARCH_SORTS,
   SEARCH_TOTAL_NOT_COUNTED,
@@ -159,6 +160,7 @@ import {
 } from "@/api/lib/load/request-latency-budget";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { encodePaginationCursor } from "@/api/lib/pagination";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import type { SearchHit, SearchResult } from "@/api/lib/search/types";
 import * as actionCostContext from "@/api/lib/usage/action-costs/context";
 import type { withTimeout } from "@/api/lib/with-timeout";
@@ -220,6 +222,7 @@ import {
   CASE_LAW_COVERAGE_EXPECTED,
   CASE_LAW_COVERAGE_FIXTURE,
 } from "@/api/tests/helpers/case-law-coverage-fixture";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -3413,6 +3416,100 @@ describe("OpenAI-compatible MCP tools", () => {
       });
     },
   );
+
+  test.each(CORPUS_SCAN_ENDS)(
+    "both law searches report $name, and what to do about a stop",
+    async ({ end, stopped }) => {
+      const result = {
+        paginationOutcome: end.paginationOutcome,
+        pageReach: end.reach,
+        nextCursor: null,
+        total: SEARCH_TOTAL_NOT_COUNTED,
+      };
+      searchDecisionsHandlerMock.mockResolvedValue({
+        ...result,
+        facets: null,
+        hits: [],
+        queryUsed: "contract",
+        warnings: [],
+      });
+      searchLegislationHandlerMock.mockResolvedValue({ ...result, items: [] });
+      const decisions = parseToolPayload(
+        await handleMcpToolCall({
+          args: { country: "CZE", queries: ["contract", "damages"] },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+      );
+      const statutes = parseToolPayload(
+        await handleMcpToolCall({
+          args: { country: "CZE", query: "contract" },
+          context: createContext(),
+          toolName: "search_legislation",
+        }),
+      );
+      const said = {
+        nextCursor: null,
+        paginationOutcome: toolSearchOutcome(end.paginationOutcome),
+      };
+      expect(said.paginationOutcome.type).toBe(
+        stopped ? "truncated" : "complete",
+      );
+      expect(statutes).toMatchObject(said);
+      expect(decisions).toMatchObject({
+        ...said,
+        searches: [
+          { paginationOutcome: said.paginationOutcome },
+          { paginationOutcome: said.paginationOutcome },
+        ],
+      });
+      // The four budgets no cursor passes tell the model to narrow.
+      expect(JSON.stringify(statutes).includes("Try a narrower search.")).toBe(
+        end.paginationOutcome.type === "truncated" &&
+          end.paginationOutcome.reason ===
+            SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason,
+      );
+    },
+  );
+
+  test("a phrasing that stopped beside one with more pages says both", async () => {
+    searchDecisionsHandlerMock.mockImplementation(
+      async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => ({
+        facets: null,
+        hits: [],
+        queryUsed: body.query,
+        warnings: [],
+        total: SEARCH_TOTAL_NOT_COUNTED,
+        ...(body.query === "contract"
+          ? {
+              nextCursor: null,
+              paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+              pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+            }
+          : {
+              nextCursor: "damages-next",
+              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              pageReach: SEARCH_PAGE_REACH.REACHED,
+            }),
+      }),
+    );
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: { country: "CZE", queries: ["contract", "damages"] },
+        context: createContext(),
+        toolName: "search_case_law",
+      }),
+    );
+    // The cursor pages the phrasing that has more; the hint says only what is
+    // true beside it: the stopped one may have missed results.
+    expect(payload).toMatchObject({
+      paginationOutcome: {
+        ...SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+        hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
+      },
+      nextCursor: expect.any(String),
+    });
+  });
 
   test("search_case_law returns a decision's version in the caller's reading order", async () => {
     const CZECH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486972";

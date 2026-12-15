@@ -764,6 +764,25 @@ class SchemaComparison {
     const producedSchema = this.output ? next : old;
     const acceptedSiblings = unionSiblings(acceptedSchema);
     const producedSiblings = unionSiblings(producedSchema);
+    // An output node that fits one released `anyOf` alternative as it stands
+    // produces only values that alternative already promised. Split into one
+    // choice per type, each piece would be held to that whole alternative's
+    // types and fail. An input needs the reverse, a node accepting everything
+    // each alternative accepted, which fitting one alternative does not show;
+    // a released `oneOf` refuses a value two branches match. Both keep the
+    // comparison per branch.
+    if (
+      this.output &&
+      newBranches.length === 0 &&
+      Array.isArray(old["anyOf"]) &&
+      accepted.some(
+        (target) =>
+          this.compare(withSiblings(acceptedSiblings, target), next, path)
+            .length === 0,
+      )
+    ) {
+      return [];
+    }
     const sameExclusiveBranches =
       Array.isArray(acceptedSchema["oneOf"]) &&
       Array.isArray(producedSchema["oneOf"]) &&

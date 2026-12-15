@@ -26,6 +26,7 @@ import {
   DEFAULT_CASE_LAW_SEARCH_FACETS,
   DEFAULT_SEARCH_EXCERPT,
   FACET_COUNT_TYPE,
+  isRepeatableSearchOutcome,
   orderCaseLawHits,
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
@@ -176,7 +177,10 @@ import {
   CASE_LAW_FILTER_SCOPE_BASIS,
   readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
-import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
+import {
+  reportCaseLawIncompleteAnswer,
+  reportCaseLawSearchStops,
+} from "@/api/lib/case-law/incomplete-answer-telemetry";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { readCaseLawSourceRegistry } from "@/api/lib/case-law/non-redistributable-sources";
 import {
@@ -599,14 +603,15 @@ export const caseLawSearchCoalescingKey = (
 
 /**
  * Whether a search answer may be kept for the next caller. Only a page the
- * search finished: a non-200 answer, or a page cut short (a skipped
- * partial-match phase among them), says something about the load of the
- * moment and must not outlive it. Per-word counts that did not finish leave
- * a null where they belong, which is the same kind of answer.
+ * same search would give again: a non-200 answer, or a page cut short by the
+ * moment (a skipped partial-match phase among them), must not outlive it.
+ * Per-word counts that did not finish leave a null where they belong, which
+ * is the same kind of answer.
  */
 export const isCacheableCaseLawSearch = (
   answer: CorpusIndexCaseLawSearchAnswer,
-): boolean => "hits" in answer && answer.paginationOutcome.type === "complete";
+): boolean =>
+  "hits" in answer && isRepeatableSearchOutcome(answer.paginationOutcome);
 
 /**
  * A case-law search, answered with what the caller's projection reads
@@ -5331,10 +5336,9 @@ export const searchCorpusIndexDecisions = async (
       }).length,
     });
   }
-  reportCaseLawIncompleteAnswer({
-    surface: "search",
-    reason: "pagination_truncated",
-    count: Number(searchPage.paginationOutcome.type === "truncated"),
+  reportCaseLawSearchStops({
+    scan: searchPage.paginationOutcome,
+    partialMatches,
   });
   const hits = [...page.hits, ...relaxedHits];
   // An unrelaxed request adds the empty scan, which changes nothing.
@@ -5354,7 +5358,7 @@ export const searchCorpusIndexDecisions = async (
     // Partial hits: appended by the partial pass, or ranked among the rest.
     partialHitCount: hits.filter(({ match }) => match === "some_terms").length,
     countsResultSet: isFirstPage && strictEnd === SEARCH_PAGE_END.COMPLETE,
-    partialMatches: partialMatches.state,
+    partialMatches,
     termDecisionCounts,
     hitOrder: pageWords.hitOrder,
   });

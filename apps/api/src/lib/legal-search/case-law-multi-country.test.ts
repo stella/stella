@@ -4,6 +4,8 @@ import type { PublicCaseLawCountry } from "@stll/api-contract/case-law-launch-re
 import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } from "@stll/api-contract/search";
 import { compareCodeUnit } from "@stll/collation";
 
@@ -200,6 +202,39 @@ describe("one page across countries", () => {
       type: "page",
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
     });
+  });
+
+  test("the merged outcome does not depend on which country stopped last", async () => {
+    // Most to say first: partial matches another call reads, then a stop only
+    // a narrower search passes, then the end of a cursor chain.
+    const ends = [
+      SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+      SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+      SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+      SEARCH_PAGINATION_COMPLETE,
+    ];
+    for (const [i, first] of ends.entries()) {
+      for (const [j, second] of ends.entries()) {
+        const { search } = searchMock(({ body }) => ({
+          ...pageFor(body.country, null),
+          paginationOutcome: body.country === "CZE" ? first : second,
+        }));
+        expect(
+          await searchCaseLawCountries({
+            query: "smlouva",
+            countries: [country("CZE"), country("SVK")],
+            cursors: {},
+            cap: 10,
+            observer: "unobserved",
+            projection: LEGAL_SEARCH_PROJECTION.reading,
+            search,
+          }),
+        ).toMatchObject({
+          type: "page",
+          paginationOutcome: i <= j ? first : second,
+        });
+      }
+    }
   });
 
   test("the first country that did not answer sinks the page", async () => {

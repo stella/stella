@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import type * as v from "valibot";
 
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
-import { CASE_LAW_SEARCH_FACET_NAMES } from "@stll/api-contract/search";
+import {
+  CASE_LAW_SEARCH_FACET_NAMES,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PHASE_NOT_DUE,
+} from "@stll/api-contract/search";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 
 import {
@@ -12,6 +16,7 @@ import {
 } from "@/api/handlers/case-law/decisions/search-interpretation";
 import type { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
 import { corpusFreeTextClause } from "@/api/lib/legal-search/corpus-query";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 
 type SearchDecisionsBody = v.InferOutput<typeof searchDecisionsBodySchema>;
 
@@ -294,25 +299,41 @@ describe("searchAnswer", () => {
     expect(codes).not.toContain("partial_matches_appended");
   });
 
-  test("an empty page whose partial matches went unread does not say nothing matched", () => {
-    const body = request();
-    const interpretation = interpret(body);
-    const answer = (partialMatches: "finished" | "skipped") =>
-      searchAnswer({
+  test.each([
+    { partialMatches: SEARCH_PHASE_NOT_DUE, nothingMatched: true },
+    {
+      partialMatches: {
+        state: "finished",
+        outcome: SEARCH_PAGINATION_COMPLETE,
+      },
+      nothingMatched: true,
+    },
+    { partialMatches: { state: "skipped" }, nothingMatched: false },
+    ...CORPUS_SCAN_ENDS.filter(({ stopped }) => stopped).map(({ end }) => ({
+      partialMatches: {
+        state: "finished" as const,
+        outcome: end.paginationOutcome,
+      },
+      nothingMatched: false,
+    })),
+  ] as const)(
+    "an empty page says nothing matched only when every partial match was read ($partialMatches)",
+    ({ partialMatches, nothingMatched }) => {
+      const body = request({ court: "Nejvyšší soud" });
+      const codes = searchAnswer({
         body,
-        interpretation,
+        interpretation: interpret(body),
         hitCount: 0,
         countsResultSet: true,
         partialMatches,
-      });
-
-    expect(answer("finished").warnings.map(({ code }) => code)).toContain(
-      "no_hits",
-    );
-    expect(answer("skipped").warnings.map(({ code }) => code)).not.toContain(
-      "no_hits",
-    );
-  });
+      }).warnings.map(({ code }) => code);
+      for (const code of ["no_hits", "no_hits_filtered"] as const) {
+        expect(codes.includes(code)).toBe(
+          nothingMatched && code === "no_hits_filtered",
+        );
+      }
+    },
+  );
 });
 
 test.each([

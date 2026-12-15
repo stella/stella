@@ -1,3 +1,4 @@
+import { Ajv } from "ajv";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
@@ -21,6 +22,7 @@ import {
   defineProjectedMcpToolOutput,
   defineValibotMcpTool,
   deriveUncompactedMcpOutputSchema,
+  publishMcpOutputSchemaPart,
 } from "@/api/mcp/valibot-tool-definition";
 import {
   compileWireSchema,
@@ -219,6 +221,10 @@ describe("Valibot-backed MCP tool definitions", () => {
         tags: v.nullable(v.array(v.string())),
         color: v.nullable(v.picklist(["red", "green"])),
         either: v.nullable(v.union([v.string(), v.number()])),
+        merged: v.union([
+          v.strictObject({ note: v.nullable(v.array(v.string())) }),
+          v.strictObject({ note: v.null() }),
+        ]),
       }),
     );
 
@@ -239,9 +245,56 @@ describe("Valibot-backed MCP tool definitions", () => {
             { type: "null" },
           ],
         },
+        // A branch that already admits null absorbs the null alternative.
+        merged: {
+          properties: {
+            note: { type: ["array", "null"], items: { type: "string" } },
+          },
+        },
       },
     });
+    expect(JSON.stringify(contract.outputSchema)).not.toContain(
+      '"note":{"anyOf"',
+    );
   });
+
+  test.each([
+    {
+      name: "a constraint",
+      sibling: { additionalProperties: { type: "number" } },
+    },
+    { name: "an annotation", sibling: { description: "A note." } },
+  ])(
+    "a null alternative beside $name folds only where acceptance holds",
+    ({ sibling }) => {
+      // Strict mode refuses `additionalProperties` without `type: "object"`
+      // beside it, which is the very shape under test. The schema form stays
+      // through publishing, where a closed `false` would be opened anyway.
+      const validator = new Ajv({ allowUnionTypes: true, strict: false });
+      const source = {
+        ...sibling,
+        anyOf: [
+          {
+            type: ["object", "null"],
+            properties: { a: { type: "string" } },
+          },
+          { type: "null" },
+        ],
+      };
+      const published = publishMcpOutputSchemaPart(source, 0);
+      const acceptsSource = compileWireSchema(validator, source);
+      const acceptsPublished = compileWireSchema(validator, published);
+      for (const value of [{ a: "x" }, {}, null, { a: 1 }]) {
+        expect(acceptsPublished(value)).toBe(acceptsSource(value));
+      }
+      // Beside the anyOf, `additionalProperties` reads `a` too: a string is
+      // refused there, and merged beside `properties` it would not be.
+      expect(acceptsPublished({ a: "x" })).toBe(
+        !("additionalProperties" in sibling),
+      );
+      expect("anyOf" in published).toBe("additionalProperties" in sibling);
+    },
+  );
 
   test("compacted output schemas accept exactly what the uncompacted projection accepts", () => {
     const validator = createWireSchemaValidator();

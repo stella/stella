@@ -8,9 +8,8 @@ import {
   caseLawHitGroup,
   type CaseLawHitOrder,
   type CaseLawSearchWarningCode,
+  mergedScanOutcome,
   SEARCH_PAGE_END,
-  SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   searchPageEnd,
@@ -81,6 +80,7 @@ import {
   brandPersistedCaseLawDecisionId,
   brandPersistedCaseLawSourceId,
 } from "@/api/lib/safe-id-boundaries";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { resolveCourtFilter } from "@/api/mcp/case-law-court-filter";
 import {
   hitInReadingLanguage,
@@ -867,8 +867,8 @@ export const mergedCaseLawSearchCursor = (
 
 /**
  * The merged page's outcome: truncated on the time budget when a phrasing
- * timed out (the page's cursor runs it again), else on the exclusion budget
- * when a phrasing's own page stopped there, else complete.
+ * timed out (the page's cursor runs it again), else the phrasings' own stops
+ * merged by their precedence.
  */
 export const mergedCaseLawPaginationOutcome = (
   pages: readonly CaseLawQueryOutcome[],
@@ -876,22 +876,11 @@ export const mergedCaseLawPaginationOutcome = (
   if (pages.some(({ type }) => type === "timed_out")) {
     return SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
   }
-  if (
-    pages.some(
-      (outcome) =>
-        outcome.type === "page" &&
-        partialMatchesUnread(outcome.page.paginationOutcome),
-    )
-  ) {
-    return SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
-  }
-  return pages.some(
-    (outcome) =>
-      outcome.type === "page" &&
-      outcome.page.paginationOutcome.type === "truncated",
-  )
-    ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-    : SEARCH_PAGINATION_COMPLETE;
+  return mergedScanOutcome(
+    pages.flatMap((outcome) =>
+      outcome.type === "page" ? [outcome.page.paginationOutcome] : [],
+    ),
+  );
 };
 
 export type SearchProvisionArgRead =
@@ -1084,14 +1073,14 @@ const listCaseLawProvisionPage = async ({
         {
           query: provisionText,
           queryUsed: page.queryUsed,
-          paginationOutcome: page.paginationOutcome,
+          paginationOutcome: toolSearchOutcome(page.paginationOutcome),
           warnings: [...filterWarnings, ...page.warnings],
         },
       ],
       [],
     ),
     nextCursor: page.nextCursor,
-    paginationOutcome: page.paginationOutcome,
+    paginationOutcome: toolSearchOutcome(page.paginationOutcome),
     results: await caseLawSearchResults(merged, args, context),
     total: page.total,
   });

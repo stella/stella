@@ -6,8 +6,8 @@ import type * as v from "valibot";
 
 import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type {
+  CaseLawSearchPaginationOutcome,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-  SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 
 import type { AccountAccess } from "@/api/lib/auth/account-access";
@@ -585,7 +585,7 @@ export type McpEgressPlan<TPayload = unknown> =
   | {
       egress: "compatSearch";
       paginationOutcome?:
-        | SearchPaginationOutcome
+        | CaseLawSearchPaginationOutcome
         | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
       nextCursor: string | null | undefined;
       results: readonly McpCompatSearchResult[];

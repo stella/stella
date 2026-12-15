@@ -133,6 +133,7 @@ import {
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
 import { decodeCursor } from "@/api/lib/search/cursor";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { getSearchReader } from "@/api/lib/search/provider";
 import {
   ACTION_COST_CALL_KIND,
@@ -1992,7 +1993,7 @@ const searchCaseLawWork = async ({
       return {
         query,
         queryUsed: outcome.page.queryUsed,
-        paginationOutcome: outcome.page.paginationOutcome,
+        paginationOutcome: toolSearchOutcome(outcome.page.paginationOutcome),
         ...(outcome.page.termDecisionCounts === null
           ? {}
           : { termDecisionCounts: outcome.page.termDecisionCounts }),
@@ -2030,7 +2031,7 @@ const searchCaseLawWork = async ({
       single === undefined || partialMatchesUnread(single.paginationOutcome)
         ? mergedCursor
         : single.nextCursor,
-    paginationOutcome: mergedCaseLawPaginationOutcome(pages),
+    paginationOutcome: toolSearchOutcome(mergedCaseLawPaginationOutcome(pages)),
     results: await caseLawSearchResults(merged, searchArgs, context),
     total: caseLawAgentSearchTotal(single?.total ?? SEARCH_TOTAL_NOT_COUNTED),
   });

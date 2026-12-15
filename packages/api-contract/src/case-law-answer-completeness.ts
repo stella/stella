@@ -30,6 +30,7 @@ export const CASE_LAW_INCOMPLETE_REASON = {
     "pagination_truncated",
     "rehydration_row_dropped",
     "relaxed_top_up_skipped",
+    "scan_budget_spent",
     "snippet_missing",
     "term_decision_counts_skipped",
   ],

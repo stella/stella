@@ -9,6 +9,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { emitAnonymizationRefusalMetric } from "@/api/lib/observability/request-metrics";
 import { projectionPayload } from "@/api/lib/projection-totality";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import { anonymizeTextFields } from "@/api/mcp/anonymization";
 import type { AnonymizedTextFields } from "@/api/mcp/anonymization-core";
 import {
@@ -461,7 +462,7 @@ const finalizeCompatSearch = async ({
       nextCursor: plan.nextCursor,
       ...(plan.paginationOutcome === undefined
         ? {}
-        : { paginationOutcome: plan.paginationOutcome }),
+        : { paginationOutcome: toolSearchOutcome(plan.paginationOutcome) }),
       results,
     }),
   );

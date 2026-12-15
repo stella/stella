@@ -80,6 +80,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 import { brandPersistedLegislationDocumentId } from "@/api/lib/safe-id-boundaries";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import {
   ACTION_COST_CALL_KIND,
   actionRequestObserver,
@@ -743,7 +744,7 @@ const searchLegislationWork = async (
   return toolDataResult(
     projectionPayload(SEARCH_LEGISLATION_PROJECTION, {
       nextCursor: result.nextCursor,
-      paginationOutcome: result.paginationOutcome,
+      paginationOutcome: toolSearchOutcome(result.paginationOutcome),
       results: result.items.map((hit) => ({
         ...legalCitationLinkFields({
           url: buildLegislationDocumentAppUrl({
