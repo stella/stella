@@ -1,10 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 
-import {
-  CHAT_SEND_MODE,
-  CHAT_TRANSPORT_ERROR_CODE,
-} from "@stll/anonymize-chat";
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import {
   API_FILE_SECURITY_REJECTED_ERROR_CODE,
@@ -28,7 +25,6 @@ import {
   entityDeletionCleanupRequests,
   userFiles,
 } from "@/api/db/schema";
-import { refuseAnonymizedCrossing } from "@/api/handlers/chat/anonymization-refusal";
 import {
   CHAT_MAX_FILE_BYTES,
   chatUploadMimeType,
@@ -447,33 +443,17 @@ export type HydratedFilePart =
       part: ChatPart;
       type: "anonymizable";
     }
-  | {
-      error: HandlerError<422>;
-      type: "blocked";
-    }
+  /** Nothing stella can anonymize; the caller refuses the send. */
+  | { type: "blocked" }
   | {
       part: ChatAttachmentPart;
       type: "rawOverride";
     };
 
-const THIRD_PARTY_BOUNDARY_REFUSAL_MESSAGE =
-  "Cannot send this attachment to the AI in anonymized mode because stella cannot extract and anonymize it safely.";
-
 export const canHydrateFilePartAsPlainText = (mimeType: string): boolean => {
   const source = chatFileSource(mimeType);
   return source !== undefined && source !== "native";
 };
-
-const createBlockedHydratedFilePart = (): HydratedFilePart => ({
-  error: refuseAnonymizedCrossing({
-    message: THIRD_PARTY_BOUNDARY_REFUSAL_MESSAGE,
-    code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
-    reason: "unsupported_content",
-    site: "file_hydration",
-    status: 422,
-  }),
-  type: "blocked",
-});
 
 export const createRawChatFilePart = ({
   bytes,
@@ -550,7 +530,7 @@ export const hydrateFilePart = async ({
     const mimeType = chatUploadMimeType({ fileName, mimeType: storedMimeType });
     const requiresPlainText = sendMode === CHAT_SEND_MODE.anonymized;
     if (requiresPlainText && !canHydrateFilePartAsPlainText(mimeType)) {
-      return Result.ok<HydratedFilePart>(createBlockedHydratedFilePart());
+      return Result.ok<HydratedFilePart>({ type: "blocked" });
     }
 
     const source = chatFileSource(mimeType);
@@ -638,7 +618,7 @@ export const hydrateFilePart = async ({
       const text = markdown.trim();
       if (!text) {
         if (requiresPlainText) {
-          return Result.ok<HydratedFilePart>(createBlockedHydratedFilePart());
+          return Result.ok<HydratedFilePart>({ type: "blocked" });
         }
         return Result.err(
           new HandlerError({
@@ -672,7 +652,7 @@ export const hydrateFilePart = async ({
       const text = extracted?.trim();
       if (!text) {
         if (requiresPlainText) {
-          return Result.ok<HydratedFilePart>(createBlockedHydratedFilePart());
+          return Result.ok<HydratedFilePart>({ type: "blocked" });
         }
         return Result.err(
           new HandlerError({
@@ -706,7 +686,7 @@ export const hydrateFilePart = async ({
       });
     }
 
-    return Result.ok<HydratedFilePart>(createBlockedHydratedFilePart());
+    return Result.ok<HydratedFilePart>({ type: "blocked" });
   });
 
 /**

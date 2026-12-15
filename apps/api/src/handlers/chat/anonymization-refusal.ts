@@ -1,3 +1,4 @@
+import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
 import type {
   ChatTransportErrorCode,
   ChatTransportErrorPayload,
@@ -21,16 +22,8 @@ const BOUNDARY_REFUSAL_FAILURE_CODE =
  */
 export const TOOL_REQUIRES_ANONYMIZATION_CODE = "tool_requires_anonymization";
 
-/**
- * A connector's tool whose name anonymizing would change. It fails the listing
- * a running turn reads, so it is no code a chat turn answers the client with.
- */
-export const CONNECTOR_TOOL_NAME_REFUSAL_CODE = "connector_tool_name_refusal";
-
 export type AnonymizationRefusalCode =
-  | ChatTransportErrorCode
-  | typeof CONNECTOR_TOOL_NAME_REFUSAL_CODE
-  | typeof TOOL_REQUIRES_ANONYMIZATION_CODE;
+  ChatTransportErrorCode | typeof TOOL_REQUIRES_ANONYMIZATION_CODE;
 
 type AnonymizationRefusalProps<
   TStatus extends AnonymizationRefusalStatus,
@@ -92,6 +85,26 @@ export const refuseAnonymizedCrossing = <
   emitAnonymizationRefusalMetric({ reason, site });
   return new AnonymizationRefusalError({ cause, code, message, status });
 };
+
+type AttachmentRefusalCodeOptions = {
+  /** The message that holds the attachment. */
+  messageId: string;
+  /** See `HydrateMessagesProps.sentMessageId`. */
+  sentMessageId: string | undefined;
+};
+
+/**
+ * Which refusal an attachment stella cannot anonymize gets. The member can
+ * remove a file only from the message being sent, so a file any other message
+ * holds is named apart.
+ */
+export const attachmentRefusalCode = ({
+  messageId,
+  sentMessageId,
+}: AttachmentRefusalCodeOptions) =>
+  messageId === sentMessageId
+    ? CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal
+    : CHAT_TRANSPORT_ERROR_CODE.earlierAttachmentRefusal;
 
 /**
  * What a chat turn refused at the boundary answers with: the refusal's own

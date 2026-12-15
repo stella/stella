@@ -253,7 +253,7 @@ export const createStellaMcpToolSource = ({
   },
 });
 
-const stripLazyToolFlag = (tool: AnyServerTool): AnyServerTool => {
+export const stripLazyToolFlag = (tool: AnyServerTool): AnyServerTool => {
   const { lazy: _lazy, ...eagerTool } = tool;
   return eagerTool;
 };

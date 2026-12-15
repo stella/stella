@@ -3817,6 +3817,11 @@ export const createSendMessage = (
           offeredToolNamesForSkills,
           safeDb,
           sendMode: body.sendMode,
+          sentMessageId:
+            parsedMessage.message.role === "user" &&
+            body.turnIntent !== CHAT_TURN_INTENT.regenerate
+              ? parsedMessage.message.id
+              : undefined,
           threadId: thread.data.id,
           toolAvailability: {
             docxEditMode: registeredDocxEditMode,
@@ -4462,6 +4467,7 @@ type PrepareChatContextProps = {
   refRegistry: ReturnType<typeof createChatRefRegistry>;
   safeDb: SafeDb;
   sendMode: ChatSendMode;
+  sentMessageId: string | undefined;
   threadId: SafeId<"chatThread">;
   toolAvailability: ChatToolAvailability;
   browserExtension: TurnBrowserExtension;
@@ -4573,6 +4579,7 @@ const prepareChatContext = async ({
   refRegistry,
   safeDb,
   sendMode,
+  sentMessageId,
   threadId,
   toolAvailability,
   browserExtension,
@@ -4636,6 +4643,7 @@ const prepareChatContext = async ({
         messages: messageWindow,
         safeDb,
         sendMode,
+        sentMessageId,
         userId,
         zipNameCodePage,
       }),

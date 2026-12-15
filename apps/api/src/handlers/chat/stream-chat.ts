@@ -83,6 +83,7 @@ import type { UsageEventLane } from "@/api/db/schema";
 import type { AnonymizationRefusalError } from "@/api/handlers/chat/anonymization-refusal";
 import {
   anonymizationRefusalPayload,
+  attachmentRefusalCode,
   refuseAnonymizedCrossing,
 } from "@/api/handlers/chat/anonymization-refusal";
 import { NO_ANSWER_QUOTE_CHECKER } from "@/api/handlers/chat/answer-quote-checks";
@@ -1157,6 +1158,22 @@ export const streamChat = async ({
   }
   const consultPlan = consultPlanOutcome.plan;
 
+  const connectorToolSource = await prepareConnectorToolSource({
+    boundary: thirdPartyBoundary,
+    source:
+      consultPlan === undefined &&
+      localRun === undefined &&
+      sandboxRun === undefined
+        ? externalMcpToolSource
+        : undefined,
+  });
+  if (Result.isError(connectorToolSource)) {
+    return {
+      type: "refused",
+      response: thirdPartyBoundaryRefusalResponse(connectorToolSource.error),
+    };
+  }
+
   const fallbackOutcome =
     turnModelSelection.fallbackPolicy === "automatic" &&
     primaryModel !== undefined
@@ -1229,7 +1246,7 @@ export const streamChat = async ({
             : { reasoningEffort: turnModelSelection.reasoningEffort }),
         };
       },
-      externalMcpToolSource,
+      externalMcpToolSource: connectorToolSource.value,
       fallbackModel,
       organizationId,
       modelAdmission,
@@ -1952,29 +1969,39 @@ const projectServerToolsForProvider = ({
   return projectedTools;
 };
 
+const prepareConnectorToolSource = async ({
+  boundary,
+  source,
+}: {
+  boundary: ChatThirdPartyBoundary;
+  /** Absent for a turn that offers no connector tools. */
+  source: StellaMcpToolSource | undefined;
+}): Promise<
+  Result<StellaMcpToolSource | undefined, AnonymizationRefusalError>
+> =>
+  source === undefined
+    ? Result.ok(undefined)
+    : await prepareMcpToolSourceForThirdParty({ boundary, source });
+
 /**
  * The org's MCP connectors serve their tool schemas lazily, so the guard has
- * to sit outside every other wrapper: provider projection and the anonymizer
- * both rewrite what `tools()` returns, and the guard must see what the model
- * finally gets. Returning the branded type keeps an unwrapped source from
- * reaching `chat({ mcp: { clients } })`.
+ * to sit outside the provider projection, which rewrites what `tools()`
+ * returns: the guard must see what the model finally gets. Returning the
+ * branded type keeps an unwrapped source from reaching
+ * `chat({ mcp: { clients } })`. The source is already prepared for the turn's
+ * boundary (`prepareConnectorToolSource`).
  */
 const guardedMcpClients = ({
-  boundary,
   provider,
   source,
   tenantWorkspaceIds,
 }: {
-  boundary: ChatThirdPartyBoundary;
   provider: string;
   source: StellaMcpToolSource;
   tenantWorkspaceIds: readonly SafeId<"workspace">[];
 }): GuardedMcpToolSource[] => [
   guardMcpToolSource({
-    source: prepareMcpToolSourceForThirdParty({
-      boundary,
-      source: projectMcpToolSourceSchemasForProvider({ provider, source }),
-    }),
+    source: projectMcpToolSourceSchemasForProvider({ provider, source }),
     workspaceIds: tenantWorkspaceIds,
   }),
 ];
@@ -2679,7 +2706,6 @@ const runChatAttempt = async function* (
     usageLane,
     state,
     surfaces,
-    thirdPartyBoundary,
     threadId,
     toolCallIds,
     turnBudget,
@@ -2836,7 +2862,6 @@ const runChatAttempt = async function* (
           ? {
               mcp: {
                 clients: guardedMcpClients({
-                  boundary: thirdPartyBoundary,
                   provider: model.provider,
                   source: externalMcpToolSource,
                   tenantWorkspaceIds,
@@ -6449,6 +6474,11 @@ type HydrateMessagesProps = {
   messages: ChatMessage[];
   safeDb: SafeDb;
   sendMode: ChatSendMode;
+  /**
+   * The user message this request sends. None when it continues a turn or
+   * regenerates an answer: every message is then already in the chat.
+   */
+  sentMessageId: string | undefined;
   userId: SafeId<"user">;
   /** The organization's, for an archive among the attachments. */
   zipNameCodePage: ZipNameCodePage;
@@ -6560,6 +6590,7 @@ export const hydrateMessages = async ({
   messages,
   safeDb,
   sendMode,
+  sentMessageId,
   userId,
   zipNameCodePage,
 }: HydrateMessagesProps) =>
@@ -6621,18 +6652,18 @@ export const hydrateMessages = async ({
           }),
         );
 
-        if (hydratedPart.type === "blocked") {
-          return Result.err(hydratedPart.error);
-        }
-
         if (
-          sendMode === CHAT_SEND_MODE.anonymized &&
-          hydratedPart.type !== "anonymizable"
+          hydratedPart.type === "blocked" ||
+          (sendMode === CHAT_SEND_MODE.anonymized &&
+            hydratedPart.type !== "anonymizable")
         ) {
           return Result.err(
             refuseAnonymizedCrossing({
               message: THIRD_PARTY_BOUNDARY_REFUSAL_MESSAGE,
-              code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
+              code: attachmentRefusalCode({
+                messageId: message.id,
+                sentMessageId,
+              }),
               reason: "unsupported_content",
               site: "file_hydration",
               status: 422,
