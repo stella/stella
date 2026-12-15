@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import {
   type Node,
   parseSource,
-  type StringLiteral,
+  staticPropertyName,
 } from "../packages/scripts/src/syntax-tree.ts";
 import {
   filenameForContext,
@@ -43,24 +43,20 @@ const callArguments = (node: SyntaxNode): SyntaxNode[] | undefined => {
   }
   return undefined;
 };
-const isStringLiteral = (node: SyntaxNode | undefined): node is StringLiteral =>
-  node?.type === "Literal" && typeof node.value === "string";
 /** An explicitly named `name: value` entry of an object literal. */
-const namedEntry = (property: SyntaxNode) =>
-  property.type === "Property" &&
-  property.kind === "init" &&
-  !property.method &&
-  !property.shorthand &&
-  !property.computed &&
-  (property.key.type === "Identifier" || isStringLiteral(property.key))
-    ? {
-        name:
-          property.key.type === "Identifier"
-            ? property.key.name
-            : property.key.value,
-        value: property.value,
-      }
-    : undefined;
+const namedEntry = (property: SyntaxNode) => {
+  if (
+    property.type !== "Property" ||
+    property.kind !== "init" ||
+    property.method ||
+    property.shorthand ||
+    property.computed
+  ) {
+    return undefined;
+  }
+  const name = staticPropertyName(property);
+  return name === undefined ? undefined : { name, value: property.value };
+};
 
 /** Read schema declarations without initializing the schema's runtime dependencies. */
 export const citationEvidenceFieldsFrom = (contents: string) => {
@@ -131,14 +127,13 @@ export const citationEvidenceFieldsFrom = (contents: string) => {
       builder = unchain(callee.object);
     }
     const columnName = callArguments(builder)?.at(0);
-    if (
-      !isStringLiteral(columnName) ||
-      !/^[a-z_][a-z0-9_]*$/u.test(columnName.value)
-    ) {
+    const sqlName =
+      columnName?.type === "Literal" ? columnName.value : undefined;
+    if (typeof sqlName !== "string" || !/^[a-z_][a-z0-9_]*$/u.test(sqlName)) {
       return panic("Citation evidence columns must declare explicit SQL names");
     }
     drizzle.add(entry.name);
-    sql.add(columnName.value);
+    sql.add(sqlName);
   }
   if (drizzle.size === 0) {
     return panic("Citation evidence columns cannot be empty");
