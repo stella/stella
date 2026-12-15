@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { bunPackagePath } from "./bun-package-path";
 import type { BaselineEntry } from "./dependency-audit";
 import type {
   AdvisoryAssessment,
@@ -31,27 +32,7 @@ type VerifyRemediationOptions = PlanRemediationOptions & {
 };
 
 const isPackageWideResolution = (name: string): boolean =>
-  resolutionSegments(name).length === 1;
-
-// Bun resolution paths use `/` both between packages and inside scoped names.
-// Parse them before comparing so `example` never aliases `@vendor/example`.
-const resolutionSegments = (resolution: string): string[] => {
-  const segments: string[] = [];
-  const parts = resolution.split("/");
-  for (let index = 0; index < parts.length; index += 1) {
-    const part = parts[index];
-    if (part?.startsWith("@")) {
-      const name = parts[index + 1];
-      if (name !== undefined) {
-        segments.push(`${part}/${name}`);
-        index += 1;
-      }
-    } else if (part !== undefined && part !== "") {
-      segments.push(part);
-    }
-  }
-  return segments;
-};
+  bunPackagePath(name).length === 1;
 
 export const updatedResolutionEntries = (
   current: Readonly<Record<string, unknown>>,
@@ -61,7 +42,7 @@ export const updatedResolutionEntries = (
   return Object.fromEntries([
     ...Object.entries(current).filter(([existing]) =>
       packageWide.every((name) => {
-        const segments = resolutionSegments(existing);
+        const segments = bunPackagePath(existing);
         return segments.length === 1 || segments.at(-1) !== name;
       }),
     ),
@@ -510,7 +491,7 @@ const changedCopiesAreSafe = ({
         if (typeof requirement !== "string") {
           continue;
         }
-        const parentSegments = resolutionSegments(parentPath);
+        const parentSegments = bunPackagePath(parentPath);
         const candidates = parentSegments.map(
           (_, index) =>
             `${parentSegments.slice(0, parentSegments.length - index).join("/")}/${oldCopy.name}`,

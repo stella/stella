@@ -21,6 +21,7 @@
     "scripts/baseline-paths.test.ts": ["**"],
     "scripts/baseline-shrink.test.ts": ["**"],
     "scripts/bot-refresh-auto-merge.test.ts": ["**"],
+    "scripts/bun-package-path.test.ts": [],
     "scripts/bundle-startup-gates.test.ts": [
       "packages/property-testing/property-seeds.json"
     ],

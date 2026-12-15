@@ -2,6 +2,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import nodePath from "node:path";
 
+import { bunPackagePath } from "./bun-package-path";
 import { readInstallPolicy } from "./check-stll-quarantine-excludes";
 import type { Advisory, BaselineEntry } from "./dependency-audit";
 
@@ -191,31 +192,12 @@ type ResolvedKeyOptions = {
   dependency: string;
   keys: ReadonlySet<string>;
 };
-// A nested key's package names, keeping each `@scope/name` together.
-const keyLocations = (key: string): string[] => {
-  const locations: string[] = [];
-  let scope: string | undefined;
-  for (const segment of key.split("/")) {
-    if (segment === "") {
-      continue;
-    }
-    if (scope !== undefined) {
-      locations.push(`${scope}/${segment}`);
-      scope = undefined;
-    } else if (segment.startsWith("@")) {
-      scope = segment;
-    } else {
-      locations.push(segment);
-    }
-  }
-  return locations;
-};
 const resolvedKey = ({
   parent,
   dependency,
   keys,
 }: ResolvedKeyOptions): string | undefined => {
-  const locations = keyLocations(parent);
+  const locations = bunPackagePath(parent);
   while (locations.length > 0) {
     const candidate = `${locations.join("/")}/${dependency}`;
     if (keys.has(candidate)) {
@@ -322,7 +304,7 @@ const repositoryResolutions = (
   return new Map(
     Object.entries(manifest["resolutions"]).flatMap(([key, value]) =>
       typeof value === "string"
-        ? [[keyLocations(key).join("/"), key] as const]
+        ? [[bunPackagePath(key).join("/"), key] as const]
         : [],
     ),
   );

@@ -393,6 +393,7 @@ jobs:
           scripts/json-text-edit.ts
           scripts/resolution-ranges.ts
           scripts/bun-lock-text.ts
+          scripts/bun-package-path.ts
           scripts/check-tauri-package-alignment.ts
           scripts/fix-tauri-package-alignment.ts
           scripts/check-patched-dependencies.ts
