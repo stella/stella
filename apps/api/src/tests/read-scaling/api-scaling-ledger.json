@@ -3811,6 +3811,12 @@
       }
     },
     {
+      "id": "POST /v1/memories/bulk",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/memories/firm",
       "reason": {
         "type": "awaits-write-harness"

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { Checkbox } from "@stll/ui/checkbox";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import {
   ArchiveIcon,
@@ -36,6 +37,8 @@ type MemoryRowProps = {
   activeOrganizationId: string;
   canManage: boolean;
   memory: MemoryListItem;
+  onSelectedChange?: ((selected: boolean) => void) | undefined;
+  selected?: boolean | undefined;
 };
 
 const MEMORY_KIND_KEYS = {
@@ -56,6 +59,8 @@ export const MemoryRow = ({
   activeOrganizationId,
   canManage,
   memory,
+  onSelectedChange,
+  selected = false,
 }: MemoryRowProps) => {
   const t = useTranslations("memory");
   const tRoot = useTranslations();
@@ -139,9 +144,18 @@ export const MemoryRow = ({
         title={t("deleteTitle")}
       />
       <div className="flex items-start justify-between gap-2">
-        <span className={MEMORY_KIND_CHIP_CLASS}>
-          {tRoot(MEMORY_KIND_KEYS[memory.kind])}
-        </span>
+        <div className="flex items-center gap-2">
+          {canManage && onSelectedChange ? (
+            <Checkbox
+              aria-label={memory.content}
+              checked={selected}
+              onCheckedChange={onSelectedChange}
+            />
+          ) : null}
+          <span className={MEMORY_KIND_CHIP_CLASS}>
+            {tRoot(MEMORY_KIND_KEYS[memory.kind])}
+          </span>
+        </div>
         <MemoryActions
           canManage={canManage}
           isPending={updateMemory.isPending || deleteMemory.isPending}

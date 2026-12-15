@@ -107,6 +107,7 @@ export type AppOnlyWriteId =
   | "skills.save-draft.create"
   | "uploads.entity-create.preflight"
   | "workspaces.infosoud.agenda.import"
+  | "memories.bulk"
   | "workspaces.infosoud.lookup";
 
 /** Declares an app-only write that deliberately has no automation capability. */
