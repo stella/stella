@@ -366,7 +366,7 @@ const EntryEditor = ({
   const [remember, setRemember] = useState(false);
   // Only a billable entry bills time.
   const durationLabel =
-    session.billing.type === "known" && edit.billable
+    session.billing.type === "known" && edit.billable === true
       ? t("review.durationValue", {
           billed: billed(
             suggestion.workedMinutes,
@@ -381,6 +381,9 @@ const EntryEditor = ({
     }
     if (edit.matter === null) {
       return t("chooseMatterForEntry");
+    }
+    if (edit.billable === null) {
+      return t("readingMatterBilling");
     }
     if (refusesMatter(assist)) {
       return t("aiDraftRefused");
@@ -482,8 +485,10 @@ const EntryEditor = ({
           </span>
           <Checkbox
             aria-label={t("entryBillable")}
-            checked={edit.billable}
-            disabled={editingDisabledReason !== undefined}
+            checked={edit.billable === true}
+            disabled={
+              editingDisabledReason !== undefined || edit.billable === null
+            }
             onCheckedChange={(checked) =>
               narratives.update(suggestion, { billable: checked })
             }

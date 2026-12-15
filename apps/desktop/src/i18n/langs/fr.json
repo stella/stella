@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Enregistré sur d’autres dossiers",
     "rangeOnThisMatter": "Enregistré sur ce dossier",
     "rangeSplitBetweenMatters": "Aucun dossier ne couvre à lui seul la majeure partie de cette plage, donc aucun n’est présélectionné.",
+    "readingMatterBilling": "Vérification de la facturation de ce dossier…",
     "recordAppDetails": "Enregistrer les détails de {name}",
     "recordAppNameOnly": "Enregistrer uniquement le nom de l’application {name}",
     "recordTitlesFromNow": "Enregistrer dès maintenant",

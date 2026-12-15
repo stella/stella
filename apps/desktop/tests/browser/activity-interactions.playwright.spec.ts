@@ -3643,6 +3643,38 @@ test("text typed while a draft is written is kept over the draft", async ({
   expect(await draftInvocations(page)).toHaveLength(2);
 });
 
+test("a billing choice made while a draft is written is kept over the draft's", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: TRIAGE_SNAPSHOT,
+    drafting: {
+      ...DRAFTING,
+      mode: "guided",
+      consent: "granted",
+      held: true,
+      operations: [{ type: "set_billable", billable: true }],
+    },
+  });
+  await openSuggestion(page, "Example matter");
+  const card = suggestionCard(page, "Example matter");
+  await expect(
+    card.getByText(enMessages.activity.aiDraftWriting),
+  ).toBeVisible();
+  const billable = card.getByRole("switch", {
+    name: enMessages.activity.entryBillable,
+  });
+  await expect(billable).toBeChecked();
+  await billable.click();
+  await expect(billable).not.toBeChecked();
+  await releaseDraft(page);
+  await expect(
+    card.getByRole("textbox", { name: enMessages.activity.entryNarrative }),
+  ).toHaveValue(GENERATED_NARRATIVE);
+  await expect(billable).not.toBeChecked();
+});
+
 test("a guided draft shows its codes and guideline notes, and the accepted entry carries its classification", async ({
   page,
 }) => {

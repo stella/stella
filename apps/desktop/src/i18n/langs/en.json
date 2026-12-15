@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Recorded on other matters",
     "rangeOnThisMatter": "Recorded on this matter",
     "rangeSplitBetweenMatters": "No single matter holds most of this range, so none is preselected.",
+    "readingMatterBilling": "Checking how this matter is billed…",
     "recordAppDetails": "Record details for {name}",
     "recordAppNameOnly": "Record app name only for {name}",
     "recordTitlesFromNow": "Record from now on",

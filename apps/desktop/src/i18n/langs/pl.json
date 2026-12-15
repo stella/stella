@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Zapisano w innych sprawach",
     "rangeOnThisMatter": "Zapisano w tej sprawie",
     "rangeSplitBetweenMatters": "Żadna sprawa nie obejmuje większości tego przedziału, więc żadna nie jest wstępnie wybrana.",
+    "readingMatterBilling": "Sprawdzanie rozliczania tej sprawy…",
     "recordAppDetails": "Rejestruj szczegóły aplikacji {name}",
     "recordAppNameOnly": "Rejestruj tylko nazwę aplikacji {name}",
     "recordTitlesFromNow": "Rejestruj od teraz",

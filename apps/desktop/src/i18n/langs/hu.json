@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Más ügyekhez rögzítve",
     "rangeOnThisMatter": "Ehhez az ügyhöz rögzítve",
     "rangeSplitBetweenMatters": "Egyik ügy sem fedi le egymagában az időszak nagyobb részét, ezért nincs előre kiválasztott ügy.",
+    "readingMatterBilling": "Az ügy számlázásának ellenőrzése…",
     "recordAppDetails": "A(z) {name} részleteinek rögzítése",
     "recordAppNameOnly": "Csak a(z) {name} alkalmazásnév rögzítése",
     "recordTitlesFromNow": "Rögzítés mostantól",

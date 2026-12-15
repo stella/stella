@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Salvestatud teiste toimikute juures",
     "rangeOnThisMatter": "Salvestatud selle toimiku juures",
     "rangeSplitBetweenMatters": "Ükski toimik ei hõlma üksi suuremat osa sellest vahemikust, seega pole ühtegi eelvalitud.",
+    "readingMatterBilling": "Toimiku arveldamise kontrollimine…",
     "recordAppDetails": "Salvesta rakenduse {name} üksikasjad",
     "recordAppNameOnly": "Salvesta ainult rakenduse {name} nimi",
     "recordTitlesFromNow": "Salvesta nüüdsest",

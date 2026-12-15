@@ -50,6 +50,7 @@ import {
 } from "./activity-calendar-logic";
 import type {
   ActivitySuggestion,
+  BillableChoice,
   EvidenceRow,
   RangeBreakdown,
   RangeEdge,
@@ -68,10 +69,11 @@ import { useMatchReasonLabel } from "./matter-rule-label";
 import { MatterPicker } from "./MatterPicker";
 import { useDurationLabel, useMinutesLabel } from "./use-duration-label";
 
-/** The editable fields of one suggestion. `written` counts stella AI
- * descriptions, so each new one fades in. */
-export type SuggestionEdit = {
-  billable: boolean;
+/** The editable fields of one suggestion as the day keeps them. `written`
+ * counts stella AI descriptions, so each new one fades in. Billing keeps who
+ * chose it, so a new matter's default replaces only a default. */
+export type StoredSuggestionEdit = {
+  billable: BillableChoice;
   matter: DesktopMatter | null;
   narrative: string;
   written: number;
@@ -79,10 +81,29 @@ export type SuggestionEdit = {
   classification: DesktopTimeEntryClassification | null;
   /** What the last applied stella AI change replaced, for Undo. */
   undo: Pick<
-    SuggestionEdit,
+    StoredSuggestionEdit,
     "narrative" | "classification" | "billable"
   > | null;
 };
+
+type RevertibleFields = Pick<
+  StoredSuggestionEdit,
+  "narrative" | "classification"
+> & {
+  /** Whether the entry bills on its matter; `null` while that matter's
+   * default is still being read. */
+  billable: boolean | null;
+};
+
+/** The editable fields of one suggestion as a card shows them, billing
+ * resolved for the card's matter (`entryBillable`). */
+export type SuggestionEdit = Omit<StoredSuggestionEdit, "billable" | "undo"> &
+  RevertibleFields & { undo: RevertibleFields | null };
+
+/** A change a card makes; billing set here is the member's own choice. */
+export type SuggestionEditChange = Partial<
+  Pick<StoredSuggestionEdit, "matter" | "narrative" | "classification">
+> & { billable?: boolean };
 
 /** What the stella AI strip under the narrative shows. `hidden` when the
  * drafting settings cannot be read; a firm that switched drafting off is the
@@ -160,7 +181,7 @@ type ActivitySuggestionCardProps = {
   onDismissProposal: () => void;
   onUndo: () => void;
   onRestoreTemplate: () => void;
-  onEdit: (change: Partial<SuggestionEdit>) => void;
+  onEdit: (change: SuggestionEditChange) => void;
   onAccept: () => void;
   /** Creates the entries the proposed split or move makes. */
   onAcceptStructure: () => void;
@@ -295,6 +316,9 @@ export const ActivitySuggestionCard = ({
     }
     if (edit.matter === null) {
       return t("chooseMatterForEntry");
+    }
+    if (edit.billable === null) {
+      return t("readingMatterBilling");
     }
     if (refusesMatter(assist)) {
       return t("aiDraftRefused");
@@ -496,8 +520,8 @@ export const ActivitySuggestionCard = ({
         <div className="flex flex-wrap items-center gap-2">
           <Label className="gap-2 text-xs">
             <Switch
-              checked={edit.billable}
-              disabled={!editable}
+              checked={edit.billable === true}
+              disabled={!editable || edit.billable === null}
               onCheckedChange={(billable) => onEdit({ billable })}
             />
             {t("entryBillable")}

@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import type {
   DesktopMatterCandidatesResponse,
@@ -299,4 +300,177 @@ test("a brief touch added and then skipped can still be put back", async () => {
   expect(
     result.current.review.skippedItems.map((item) => item.id),
   ).toStrictEqual([id]);
+});
+
+/** A matter the shortlist holds, whose time bills nothing by default. */
+const UNBILLED = {
+  ...MATTER,
+  id: "22222222-2222-4222-8222-222222222222",
+  name: "Pro bono clinic",
+  reference: "PB-1",
+  billableByDefault: false,
+} satisfies DesktopTimeEntryMatterCandidate;
+/** A matter found only by search; the day's resolve gives its default. */
+const SEARCHED = {
+  ...MATTER,
+  id: "33333333-3333-4333-8333-333333333333",
+  name: "Harbour licence",
+  reference: "HL-2",
+  billableByDefault: false,
+} satisfies DesktopTimeEntryMatterCandidate;
+
+/** The part of a submitted batch these tests read. */
+const SUBMITTED_BATCH = v.object({
+  request: v.object({
+    items: v.array(
+      v.object({
+        entry: v.object({ billable: v.boolean(), matterId: v.string() }),
+      }),
+    ),
+  }),
+});
+
+/** Ten minutes on the shortlisted matter, then ten no matter claimed. */
+const BILLING_SNAPSHOT = {
+  ...SNAPSHOT,
+  segments: [
+    {
+      appIdentifier: "com.example.editor",
+      appName: "Example Editor",
+      matterId: MATTER.id,
+      start: "2026-10-07T09:00:00Z",
+      end: "2026-10-07T09:10:00Z",
+    },
+    {
+      appIdentifier: "com.example.browser",
+      appName: "Example Browser",
+      start: "2026-10-07T11:00:00Z",
+      end: "2026-10-07T11:10:00Z",
+    },
+  ],
+} satisfies ActivityDaySnapshot;
+
+/** The day's session over a native boundary that answers the shortlist,
+ * resolves `SEARCHED` and records each entry the session submits. */
+const billingSession = async () => {
+  const submitted: { billable: boolean; matterId: string }[] = [];
+  mockIPC((command, args) => {
+    switch (command) {
+      case "time_entry_candidates":
+        return { ...CANDIDATES, matters: [MATTER, UNBILLED] };
+      case "time_entry_resolve_matters": {
+        const ids: unknown = Reflect.get(args ?? {}, "ids");
+        return Array.isArray(ids) && ids.includes(SEARCHED.id)
+          ? [{ type: "accessible", matter: SEARCHED }]
+          : [];
+      }
+      case "activity_get_matter_learning":
+        return { type: "unavailable" };
+      case "time_entry_day_entries":
+        return { entries: [] };
+      case "time_entry_submit_batch_confirmed": {
+        const { request } = v.parse(SUBMITTED_BATCH, args);
+        const entries = request.items.map(({ entry }) => entry);
+        submitted.push(...entries);
+        return {
+          entries: entries.map(({ matterId }, index) => ({
+            id: `entry-${String(index)}`,
+            matterId,
+          })),
+          markerSaved: true,
+        };
+      }
+      default:
+        return null;
+    }
+  });
+  const hook = testing.renderHook(
+    () =>
+      useActivityDaySession({
+        onOpenDayTime: noop,
+        onReviewStatusChange: noop,
+        snapshot: BILLING_SNAPSHOT,
+      }),
+    {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <DesktopIntlProvider language="en" messages={defaultMessages}>
+          {children}
+        </DesktopIntlProvider>
+      ),
+    },
+  );
+  await testing.waitFor(() => {
+    expect(hook.result.current.matching).toBe(false);
+  });
+  expect(hook.result.current.review.reviewItems).toHaveLength(2);
+  /** The queue's item on `matterId`, or the one no matter claimed. */
+  const item = (matterId: string | null) => {
+    const found = hook.result.current.review.reviewItems.find(
+      (suggestion) => (suggestion.matter?.id ?? null) === matterId,
+    );
+    if (found === undefined) {
+      throw new Error("The day lists the item");
+    }
+    return found;
+  };
+  /** Accepts the item with a description and returns what was submitted. */
+  const accept = async (suggestion: ActivitySuggestion) => {
+    testing.act(() => {
+      hook.result.current.narratives.update(suggestion, {
+        narrative: "Reviewed the draft",
+      });
+    });
+    await testing.act(nextMacrotask);
+    testing.act(() => {
+      hook.result.current.acceptance(noop).accept(suggestion);
+    });
+    await testing.act(nextMacrotask);
+    return submitted;
+  };
+  return { hook, item, accept };
+};
+
+test("a matter found only by search takes the day's billing default", async () => {
+  const { hook, item, accept } = await billingSession();
+  const work = item(null);
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, SEARCHED);
+  });
+  for (let read = 0; read < 3; read++) {
+    await testing.act(nextMacrotask);
+  }
+  expect(await accept(work)).toStrictEqual([
+    { billable: false, matterId: SEARCHED.id },
+  ]);
+});
+
+test("a new matter's billing default replaces the one before it", async () => {
+  const { hook, item, accept } = await billingSession();
+  const work = item(MATTER.id);
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, UNBILLED);
+  });
+  expect(await accept(work)).toStrictEqual([
+    { billable: false, matterId: UNBILLED.id },
+  ]);
+});
+
+test("the member's own billing choice stays when the matter changes", async () => {
+  const { hook, item, accept } = await billingSession();
+  const work = item(null);
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, MATTER);
+  });
+  testing.act(() => {
+    hook.result.current.narratives.update(work, { billable: false });
+  });
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, UNBILLED);
+  });
+  testing.act(() => {
+    hook.result.current.chooseMatter(work, MATTER);
+  });
+  expect(await accept(work)).toStrictEqual([
+    { billable: false, matterId: MATTER.id },
+  ]);
 });

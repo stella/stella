@@ -265,6 +265,7 @@
   "activity.rangeOnOtherMatters": "Recorded on other matters",
   "activity.rangeOnThisMatter": "Recorded on this matter",
   "activity.rangeSplitBetweenMatters": "No single matter holds most of this range, so none is preselected.",
+  "activity.readingMatterBilling": "Checking how this matter is billed…",
   "activity.recordAppDetails": "Record details for {name}",
   "activity.recordAppNameOnly": "Record app name only for {name}",
   "activity.recordTitlesFromNow": "Record from now on",

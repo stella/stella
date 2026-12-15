@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Įrašyta kitoms byloms",
     "rangeOnThisMatter": "Įrašyta šiai bylai",
     "rangeSplitBetweenMatters": "Nė viena byla neapima didžiosios šio laikotarpio dalies, todėl byla iš anksto nepasirinkta.",
+    "readingMatterBilling": "Tikrinama, kaip ši byla apmokestinama…",
     "recordAppDetails": "Įrašyti programos {name} detales",
     "recordAppNameOnly": "Įrašyti tik programos {name} pavadinimą",
     "recordTitlesFromNow": "Įrašyti nuo dabar",

@@ -171,16 +171,17 @@ export const DRAFT_FAILURE_KINDS = Object.keys(DRAFT_FAILURE_RECOVERY).filter(
 type RevertibleFields = {
   narrative: string;
   classification: DesktopTimeEntryClassification | null;
-  billable: boolean;
+  /** `null` while the matter's billing default is still being read. */
+  billable: boolean | null;
 };
 
 type RevertibleEdit = RevertibleFields & { undo: RevertibleFields | null };
 
 /** The card's fields after Use original: the template back, codes dropped. */
-export const restoredEdit = (
-  edit: RevertibleEdit,
+export const restoredEdit = <Billable>(
+  edit: { billable: Billable },
   template: string,
-): RevertibleFields => ({
+): Omit<RevertibleFields, "billable"> & { billable: Billable } => ({
   narrative: template,
   classification: null,
   billable: edit.billable,

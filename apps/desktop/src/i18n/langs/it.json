@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Registrato su altre pratiche",
     "rangeOnThisMatter": "Registrato su questa pratica",
     "rangeSplitBetweenMatters": "Nessuna singola pratica occupa la maggior parte di questo intervallo, quindi nessuna è preselezionata.",
+    "readingMatterBilling": "Verifica della fatturazione di questa pratica…",
     "recordAppDetails": "Registra i dettagli per {name}",
     "recordAppNameOnly": "Registra solo il nome dell’app per {name}",
     "recordTitlesFromNow": "Registra da ora in poi",

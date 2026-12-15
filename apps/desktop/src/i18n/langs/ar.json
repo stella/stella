@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "مسجَّل على ملفات قانونية أخرى",
     "rangeOnThisMatter": "مسجَّل على هذا الملف القانوني",
     "rangeSplitBetweenMatters": "لا يشغل أي ملف قانوني بمفرده معظم هذه الفترة، لذا لم يُحدَّد ملف مسبقًا.",
+    "readingMatterBilling": "جارٍ التحقق من طريقة فوترة هذا الملف القانوني…",
     "recordAppDetails": "تسجيل تفاصيل {name}",
     "recordAppNameOnly": "تسجيل اسم التطبيق {name} فقط",
     "recordTitlesFromNow": "التسجيل من الآن",

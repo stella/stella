@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Registrado em outros casos",
     "rangeOnThisMatter": "Registrado neste caso",
     "rangeSplitBetweenMatters": "Nenhum caso ocupa sozinho a maior parte deste intervalo, por isso nenhum foi pré-selecionado.",
+    "readingMatterBilling": "Verificando como este caso é faturado…",
     "recordAppDetails": "Registrar detalhes de {name}",
     "recordAppNameOnly": "Registrar apenas o nome do aplicativo {name}",
     "recordTitlesFromNow": "Registrar a partir de agora",

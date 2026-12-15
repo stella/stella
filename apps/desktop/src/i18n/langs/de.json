@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Bei anderen Akten aufgezeichnet",
     "rangeOnThisMatter": "Bei dieser Akte aufgezeichnet",
     "rangeSplitBetweenMatters": "Keine einzelne Akte umfasst den Großteil dieses Zeitraums, daher ist keine vorausgewählt.",
+    "readingMatterBilling": "Abrechnung dieser Akte wird geprüft…",
     "recordAppDetails": "Details für {name} aufzeichnen",
     "recordAppNameOnly": "Nur den App-Namen für {name} aufzeichnen",
     "recordTitlesFromNow": "Ab jetzt aufzeichnen",

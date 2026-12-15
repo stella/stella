@@ -280,6 +280,7 @@
     "rangeOnOtherMatters": "Zaznamenané pri iných spisoch",
     "rangeOnThisMatter": "Zaznamenané pri tomto spise",
     "rangeSplitBetweenMatters": "Žiadny spis nemá väčšinu úseku, preto nie je predvyplnený.",
+    "readingMatterBilling": "Overujeme, ako sa tento spis účtuje…",
     "recordAppDetails": "Zaznamenávať podrobnosti aplikácie {name}",
     "recordAppNameOnly": "Zaznamenávať iba názov aplikácie {name}",
     "recordTitlesFromNow": "Zaznamenávať odteraz",
