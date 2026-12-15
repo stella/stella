@@ -16,8 +16,8 @@ type LineReaderOptions = {
 
 export type LineReader = {
   push: (chunk: Uint8Array) => void;
-  /** The stream ended: a last line without a newline is still delivered. */
-  end: () => void;
+  /** Delivers the last line at EOF unless `unterminated` handles that case. */
+  end: (unterminated?: () => void) => void;
 };
 
 export const createLineReader = ({
@@ -75,10 +75,17 @@ export const createLineReader = ({
         refuse();
       }
     },
-    end: () => {
-      if (!state.stopped && state.bytes > 0) {
-        line(take(new Uint8Array(0)));
+    end: (unterminated) => {
+      if (state.stopped || state.bytes === 0) {
+        return;
       }
+      if (unterminated === undefined) {
+        line(take(new Uint8Array(0)));
+        return;
+      }
+      parts.length = 0;
+      state.bytes = 0;
+      unterminated();
     },
   };
 };

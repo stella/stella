@@ -25,6 +25,7 @@ const waiting = (threadId: string, workspaceId: string | null) =>
     state: CHAT_ACTIVE_RUN_STATE.needsYou,
     threadId,
     threadTitle: threadId,
+    waitId: threadId,
     workspaceId,
   }) satisfies ChatActiveRun;
 

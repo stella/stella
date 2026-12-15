@@ -328,6 +328,39 @@ describe("calls the CLI takes back", () => {
 });
 
 describe("how a Claude Code result ends the turn", () => {
+  test.each([
+    { status: 401, failure: { type: "auth_required" } },
+    {
+      status: 403,
+      failure: { type: "provider_error", code: "authentication_failed" },
+    },
+  ])(
+    "uses the HTTP status when the CLI reports an authentication error ($status)",
+    async ({ status, failure }) => {
+      const message = "Access to this service was refused.";
+      const events = await eventsOf(
+        [
+          {
+            type: "assistant",
+            error: "authentication_failed",
+            message: { id: "msg-refused", content: [] },
+          },
+        ],
+        {
+          type: "result",
+          subtype: "success",
+          is_error: true,
+          result: message,
+          api_error_status: status,
+        },
+      );
+      expect(events.at(-1)).toEqual({
+        type: "turn.failed",
+        failure: { ...failure, message },
+      });
+    },
+  );
+
   test("a success marked as an error that says to run /login needs a new sign-in", async () => {
     const result = "Not logged in · Please run /login";
     const events = await eventsOf([], {

@@ -21,6 +21,7 @@ import type {
 
 const EXHAUSTED_PERCENT = 100;
 const HTTP_UNAUTHORIZED = 401;
+const HTTP_FORBIDDEN = 403;
 
 /** Rate-limit windows that block every model. */
 const MAIN_WINDOWS: ReadonlySet<string> = new Set(["five_hour", "seven_day"]);
@@ -208,9 +209,10 @@ export const classifyResultFailure = ({
     result.result?.trim() ||
     "The harness turn failed.";
   if (
-    (assistantError !== null && AUTH_ERRORS.has(assistantError)) ||
-    result.api_error_status === HTTP_UNAUTHORIZED ||
-    isLoginRequired(result)
+    result.api_error_status !== HTTP_FORBIDDEN &&
+    (result.api_error_status === HTTP_UNAUTHORIZED ||
+      (assistantError !== null && AUTH_ERRORS.has(assistantError)) ||
+      isLoginRequired(result))
   ) {
     return { type: "auth_required", message };
   }

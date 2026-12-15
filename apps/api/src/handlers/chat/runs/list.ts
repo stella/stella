@@ -10,6 +10,7 @@ import type {
   ChatTurnInteractionType,
 } from "@stll/api-contract/chat-thread-state";
 import { numberFromString } from "@stll/api-contract/http-input";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { chatThreads, chatTurns, workspaces } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
@@ -45,6 +46,7 @@ type ActiveRunState =
   | {
       state: typeof CHAT_ACTIVE_RUN_STATE.needsYou;
       interaction: ChatTurnInteractionType;
+      waitId: string;
     };
 
 /**
@@ -54,11 +56,15 @@ type ActiveRunState =
  * with every waiting turn.
  */
 const activeRunStateOf = ({
+  interactionToolCallId,
   interactionType,
   status,
+  turnId,
 }: {
+  interactionToolCallId: string | null;
   interactionType: ChatTurnInteractionType | null;
   status: ChatTurnStatus;
+  turnId: string;
 }): ActiveRunState => {
   switch (status) {
     // A handed-over turn is released to another task, which goes on with it.
@@ -67,11 +73,14 @@ const activeRunStateOf = ({
     case "handed-over":
       return { state: CHAT_ACTIVE_RUN_STATE.working };
     case "awaiting-user":
-      return interactionType === null
+      return interactionType === null || interactionToolCallId === null
         ? panic("A waiting chat turn has no interaction")
         : {
             state: CHAT_ACTIVE_RUN_STATE.needsYou,
             interaction: interactionType,
+            waitId: sha256Hex(
+              JSON.stringify([turnId, interactionType, interactionToolCallId]),
+            ),
           };
     case "completed":
     case "failed":
@@ -223,6 +232,7 @@ export const createListActiveChatRuns = ({
         safeDb((tx) =>
           tx
             .select({
+              interactionToolCallId: chatTurns.interactionToolCallId,
               interactionType: chatTurns.interactionType,
               since: runSince,
               sinceCursor: pgTimestampCursorValue(runSince).as("since_cursor"),
@@ -232,6 +242,7 @@ export const createListActiveChatRuns = ({
               title: chatThreads.title,
               titleSource: chatThreads.titleSource,
               ...THREAD_ARTEFACT_PROVENANCE_SELECTION,
+              turnId: chatTurns.id,
               workspaceId: chatTurns.workspaceId,
             })
             .from(chatTurns)
@@ -282,6 +293,7 @@ export const createListActiveChatRuns = ({
                 ...base,
                 state: run.state,
                 interaction: run.interaction,
+                waitId: run.waitId,
               };
               return item satisfies AssertNoExtraFields<
                 typeof item,

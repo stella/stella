@@ -244,7 +244,12 @@ export const startHarnessProcess = <TId, TError>({
     for await (const bytes of child.stdout) {
       lines.push(bytes);
     }
-    lines.end();
+    lines.end(
+      protocol.channel === "claude-code"
+        ? () =>
+            violation("The harness wrote a message without a final newline.")
+        : undefined,
+    );
   };
 
   // The newest bytes of stderr, decoded only when they are read. The tail

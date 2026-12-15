@@ -7640,6 +7640,8 @@
   "workspaces.files.desktopGate.signOutdated": "Update stella desktop to sign",
   "workspaces.files.desktopGate.signReason": "Signing uses the certificate on your computer, so it runs in stella desktop.",
   "workspaces.files.desktopGate.update": "Update stella desktop",
+  "workspaces.files.docxInspection": "Before sharing, review this copy. Hidden formatting: {hidden}. Comments: {comments}. Metadata fields: {metadata}.",
+  "workspaces.files.docxInspectionUnavailable": "This copy could not be inspected. Check it before sharing.",
   "workspaces.files.downloadAs": "Download as…",
   "workspaces.files.downloadAsZip": "Download as ZIP",
   "workspaces.files.downloadExtractedText": "Extracted text (.txt)",
