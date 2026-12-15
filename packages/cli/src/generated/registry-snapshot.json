@@ -796,7 +796,7 @@
                 "type": "string"
               },
               "citationCount": {
-                "type": "number"
+                "type": ["number", "null"]
               },
               "citationAuthority": {
                 "type": "number"
@@ -1552,6 +1552,28 @@
             "reviewsTruncated"
           ]
         },
+        "tracking": {
+          "examples": ["tracked", "partly_tracked", "not_tracked"],
+          "type": "string"
+        },
+        "unlinkedJurisdictions": {
+          "type": "array",
+          "items": {
+            "examples": [
+              "AUT",
+              "BRA",
+              "COE",
+              "CZE",
+              "EU",
+              "GBR",
+              "HUN",
+              "POL",
+              "SVK",
+              "USA"
+            ],
+            "type": "string"
+          }
+        },
         "doctrineAvailability": {
           "examples": ["available", "unavailable"],
           "type": "string"
@@ -1675,7 +1697,8 @@
                       "majority",
                       "dissent",
                       "concurrence",
-                      "not-stated"
+                      "not-stated",
+                      "not-checked"
                     ],
                     "type": "string"
                   },
@@ -1720,6 +1743,8 @@
       },
       "required": [
         "appealReviews",
+        "tracking",
+        "unlinkedJurisdictions",
         "doctrineAvailability",
         "decisionId",
         "direction",
@@ -2336,7 +2361,7 @@
       "type": "object",
       "properties": {
         "status": {
-          "examples": ["available", "withheld", "unavailable"],
+          "examples": ["available", "withheld", "pending", "unavailable"],
           "type": "string"
         },
         "metadata": {
@@ -2623,7 +2648,7 @@
           "type": "object",
           "properties": {
             "status": {
-              "examples": ["available", "withheld", "unavailable"],
+              "examples": ["available", "withheld", "pending", "unavailable"],
               "type": "string"
             },
             "phase": {
@@ -3548,8 +3573,27 @@
               ]
             },
             "pendingChanges": {
-              "type": ["object", "null"],
-              "additionalProperties": true
+              "type": "object",
+              "properties": {
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "observedAt": {
+                  "type": ["string", "null"]
+                },
+                "coverage": {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                "truncated": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["items", "observedAt", "coverage", "truncated"]
             },
             "versions": {
               "type": "array",
@@ -4412,7 +4456,7 @@
       "feature": "FEATURE_PUBLIC_LAW"
     },
     "name": "resolve_case_law_decision",
-    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court constrains lookup. otherCourtCandidates are distinct decisions. Ask which court. Only elsewhere: not_found/not_at_this_court. Unknown court: not_found/court_unrecognized. resolved: identity and appealReviews (not_read means check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. country_unavailable: no identity surface. Missing stella:read needs OAuth consent.",
+    "description": "Resolve docket or ECLI. For descriptions use search_case_law. CZ/SK court narrows lookup; otherCourtCandidates: distinct decisions, ask which court. Only elsewhere: not_found/not_at_this_court; unknown court: not_found/court_unrecognized. resolved: identity, identityMatch (only_held: case's sole stored decision), appealReviews (not_read: check court records). Text: read_case_law_decision. ambiguous: candidates. incomplete_identifier: missing parts. Missing stella:read needs OAuth consent.",
     "inputSchema": {
       "type": "object",
       "required": ["country", "identifier"],
@@ -4489,6 +4533,10 @@
                 "additionalProperties": true
               }
             },
+            "identityMatch": {
+              "examples": ["exact", "only_held", "sheet_unchecked"],
+              "type": "string"
+            },
             "readerUrl": {
               "type": "string"
             },
@@ -4496,7 +4544,12 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": ["readable", "withheld", "unavailable"],
+                  "examples": [
+                    "readable",
+                    "withheld",
+                    "pending",
+                    "unavailable"
+                  ],
                   "type": "string"
                 },
                 "charCount": {
@@ -4605,7 +4658,10 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "repealed",
+                "draft",
+                "unknown"
               ],
               "type": "string"
             },
@@ -4800,7 +4856,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
+          "description": "More exist: add a court, ECLI or full published reference.",
           "type": "string"
         },
         "missing": {
@@ -4965,6 +5021,10 @@
                 "additionalProperties": true
               }
             },
+            "identityMatch": {
+              "examples": ["exact", "only_held", "sheet_unchecked"],
+              "type": "string"
+            },
             "readerUrl": {
               "type": "string"
             },
@@ -4972,7 +5032,12 @@
               "type": "object",
               "properties": {
                 "status": {
-                  "examples": ["readable", "withheld", "unavailable"],
+                  "examples": [
+                    "readable",
+                    "withheld",
+                    "pending",
+                    "unavailable"
+                  ],
                   "type": "string"
                 },
                 "charCount": {
@@ -5081,7 +5146,10 @@
                 "current",
                 "not_yet_in_force",
                 "outdated",
-                "date_unchecked"
+                "date_unchecked",
+                "repealed",
+                "draft",
+                "unknown"
               ],
               "type": "string"
             },
@@ -5276,7 +5344,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More candidates exist. Refine the identifier with a court, ECLI or full published reference.",
+          "description": "More exist: add a court, ECLI or full published reference.",
           "type": "string"
         },
         "missing": {
