@@ -271,6 +271,26 @@ const SNAPSHOT_STATEMENT_DEADLINE_MS =
   READ_BUDGETS["statement.caseLaw.decisionResolutionSnapshot"]
     .statementDeadlineMs;
 
+/**
+ * The rows of a read this write makes about its decisions. It runs in the
+ * writer's transaction under the snapshot's own deadline, or the writer's
+ * when that is tighter, and hands the writer's back for the statements after
+ * it.
+ */
+const readDecisionRows = async (
+  tx: CitationGraphTransaction,
+  statement: SQL,
+): Promise<unknown[]> =>
+  executedRows(
+    await withTightenedSharedStatementTimeout(
+      tx,
+      SNAPSHOT_STATEMENT_DEADLINE_MS,
+      async () =>
+        // audit: skip — reads public case-law decisions
+        await tx.execute(statement),
+    ),
+  );
+
 const readStates = async (
   tx: CitationGraphTransaction,
   decisionIds: readonly SafeId<"caseLawDecision">[],
@@ -279,17 +299,11 @@ const readStates = async (
   /** Whether the transaction already runs as `stella_ingestion`. */
   ingestionRole: boolean;
 }> => {
-  // The read runs in the writer's transaction under the snapshot's own
-  // deadline, or the writer's when that is tighter, and hands the writer's
-  // back for the statements after it.
-  const read = await withTightenedSharedStatementTimeout(
+  const read = await readDecisionRows(
     tx,
-    SNAPSHOT_STATEMENT_DEADLINE_MS,
-    async () =>
-      // audit: skip — reads public case-law decisions
-      await tx.execute(decisionResolutionSnapshotSql(decisionIds)),
+    decisionResolutionSnapshotSql(decisionIds),
   );
-  const rows = executedRows(read).map((row) =>
+  const rows = read.map((row) =>
     isRecord(row) &&
     typeof row["id"] === "string" &&
     typeof row["ingestion_role"] === "boolean"
@@ -427,8 +441,9 @@ const hostsWhoseLinksMayMove = async (
   if (decisionIds.length === 0) {
     return [];
   }
-  // audit: skip — reads public case-law decisions
-  const read: unknown = await tx.execute(sql`
+  const rows = await readDecisionRows(
+    tx,
+    sql`
     SELECT DISTINCT
            CASE WHEN ${publishedHolderSql(sql.raw("held"))}
                 THEN other.id ELSE held.id END::text AS id
@@ -440,8 +455,9 @@ const hostsWhoseLinksMayMove = async (
         ON other.language_group_key = held.language_group_key
        AND other.id <> held.id
        AND other.redacted_at IS NULL
-     WHERE NOT ${groupHoldsSeveralRulingsSql(sql.raw("held.language_group_key"))}`);
-  return executedRows(read).map((row) =>
+     WHERE NOT ${groupHoldsSeveralRulingsSql(sql.raw("held.language_group_key"))}`,
+  );
+  return rows.map((row) =>
     isRecord(row) && typeof row["id"] === "string"
       ? brandPersistedCaseLawDecisionId(row["id"])
       : panic("Invalid judgment version row"),
