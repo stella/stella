@@ -14,6 +14,10 @@ import {
   updateTimeEntry,
 } from "./time-entries-api";
 
+const replayRequest = (key: string) => ({
+  headers: { "Idempotency-Key": key },
+});
+
 const originalFetch = globalThis.fetch;
 const requests: { body: unknown; method: string }[] = [];
 let responses: unknown[] = [];
@@ -69,13 +73,17 @@ test.each([
   [
     "create",
     async () =>
-      createTimeEntry("workspace-1", {
-        dateWorked: "2026-10-28",
-        timezoneId: "Etc/UTC",
-        durationMinutes: 30,
-        narrative: "Drafted motion",
-        billable: true,
-      }),
+      createTimeEntry(
+        "workspace-1",
+        {
+          dateWorked: "2026-10-28",
+          timezoneId: "Etc/UTC",
+          durationMinutes: 30,
+          narrative: "Drafted motion",
+          billable: true,
+        },
+        replayRequest("malformed-create"),
+      ),
   ],
   [
     "update",
@@ -101,23 +109,31 @@ afterAll(() => {
 });
 
 test("time-entry mutations send only route-schema fields", async () => {
-  await createTimeEntry("workspace-1", {
-    dateWorked: "2026-10-28",
-    timezoneId: "Etc/UTC",
-    durationMinutes: 30,
-    narrative: "Drafted motion",
-    billable: true,
-  });
+  await createTimeEntry(
+    "workspace-1",
+    {
+      dateWorked: "2026-10-28",
+      timezoneId: "Etc/UTC",
+      durationMinutes: 30,
+      narrative: "Drafted motion",
+      billable: true,
+    },
+    replayRequest("schema-create"),
+  );
   await updateTimeEntry("workspace-1", {
     id: "entry-1",
     narrative: "Revised motion",
   });
-  await decideTimeSuggestion("workspace-1", {
-    fingerprint: "suggestion-1",
-    date: "2026-10-28",
-    timezoneId: "Etc/UTC",
-    decision: { type: "dismiss" },
-  });
+  await decideTimeSuggestion(
+    "workspace-1",
+    {
+      fingerprint: "suggestion-1",
+      date: "2026-10-28",
+      timezoneId: "Etc/UTC",
+      decision: { type: "dismiss" },
+    },
+    replayRequest("schema-decision"),
+  );
 
   expect(requests).toEqual([
     {
@@ -194,14 +210,19 @@ const cases = [
       narrative: "Review documents",
       billable: true,
     },
+    idempotencyKey: "replay-create",
     send: async () =>
-      await createTimeEntry("matter", {
-        dateWorked: "2026-10-29",
-        timezoneId: "UTC",
-        durationMinutes: 30,
-        narrative: "Review documents",
-        billable: true,
-      }),
+      await createTimeEntry(
+        "matter",
+        {
+          dateWorked: "2026-10-29",
+          timezoneId: "UTC",
+          durationMinutes: 30,
+          narrative: "Review documents",
+          billable: true,
+        },
+        replayRequest("replay-create"),
+      ),
   },
   {
     name: "update",
@@ -209,6 +230,7 @@ const cases = [
     path: "/time-entries/matter",
     response: { id: "entry" },
     body: { id: "entry", narrative: "Reviewed" },
+    idempotencyKey: null,
     send: async () =>
       await updateTimeEntry("matter", { id: "entry", narrative: "Reviewed" }),
   },
@@ -218,6 +240,7 @@ const cases = [
     path: "/time-entries/matter",
     response: { deleted: true },
     body: { id: "entry" },
+    idempotencyKey: null,
     send: async () => await deleteTimeEntry("matter", "entry"),
   },
   {
@@ -235,19 +258,24 @@ const cases = [
       status: "dismissed",
       timeEntryId: null,
     },
+    idempotencyKey: "replay-decision",
     send: async () =>
-      await decideTimeSuggestion("matter", {
-        fingerprint: "suggestion",
-        date: "2026-10-29",
-        timezoneId: "UTC",
-        decision: { type: "dismiss" },
-      }),
+      await decideTimeSuggestion(
+        "matter",
+        {
+          fingerprint: "suggestion",
+          date: "2026-10-29",
+          timezoneId: "UTC",
+          decision: { type: "dismiss" },
+        },
+        replayRequest("replay-decision"),
+      ),
   },
 ] as const;
 
 test.each(cases)(
-  "$name sends the exact API body without cache metadata or an idempotency key",
-  async ({ body, method, path, response, send }) => {
+  "$name sends the exact API body without cache metadata, keyed only by its caller",
+  async ({ body, idempotencyKey, method, path, response, send }) => {
     responses = [response];
     await send();
     expect(requests).toEqual([{ method, body }]);
@@ -255,6 +283,9 @@ test.each(cases)(
     const request = transportRequests.at(0);
     expect(request?.url).toEndWith(path);
     expect(request?.method).toBe(method);
-    expect(request?.headers.has("Idempotency-Key")).toBe(false);
+    // Replayable writes carry the caller's key unchanged; the others none.
+    expect(request?.headers.get("Idempotency-Key") ?? null).toBe(
+      idempotencyKey,
+    );
   },
 );
