@@ -46,7 +46,6 @@ import {
 import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 import {
   type Announced,
-  dashedReading,
   farEndOfRange,
   hasSectionForm,
   isPrintedSection,
@@ -640,9 +639,8 @@ const endsAtNoteMark = (
 
 /**
  * A section of the Code. A dash and digits after it belong to it where the
- * title lists the whole and no range the list has reads the same print; a
- * dash set off from the number never does where the digits go on as a
- * sentence.
+ * title lists the whole; a dash set off from the number never does where the
+ * digits go on as a sentence.
  */
 const readUscDesignator = (
   { title, closesRange }: SectionPlace,
@@ -670,12 +668,7 @@ const readUscDesignator = (
     ) {
       break;
     }
-    const reading = dashedReading({ title, near: value, printed });
-    // A dash the list reads both as one section and as a range is open.
-    if (reading === "ambiguous") {
-      return UNDECIDED;
-    }
-    if (reading !== "section") {
+    if (!US_CODE_SECTION_LIST.names(title, `${value}-${printed}`)) {
       break;
     }
     value = `${value}-${printed}`;
@@ -1462,20 +1455,16 @@ const standsBy = (
     ? "signed"
     : "bare";
 
-/**
- * Whether the publisher's list reads `near`, a dash and `tail` as one
- * section, and as nothing else.
- */
-const continuesAs = (
+/** Whether the publisher's list has a section with a dash. */
+const listsDashed = (
   { code, title }: SectionPlace,
-  near: string,
-  tail: string,
+  section: string,
 ): boolean => {
   switch (code) {
     case "usc":
-      return dashedReading({ title, near, printed: tail }) === "section";
+      return US_CODE_SECTION_LIST.names(title, section);
     case "cfr":
-      return dashedSectionInForce(title, `${near}-${tail}`) !== "none";
+      return dashedSectionInForce(title, section) !== "none";
     default:
       code satisfies never;
       return panic(`Unhandled code: ${String(code)}`);
@@ -1565,14 +1554,10 @@ const settleRunEnd = (
     : runOnAt(text, last.end);
   switch (runOn.type) {
     case "dash": {
-      const tail = canonicalSection(place.code, runOn.tail);
-      if (
-        last.list.printed.length > 0 ||
-        !continuesAs(place, last.section, tail)
-      ) {
+      const continued = `${last.section}-${canonicalSection(place.code, runOn.tail)}`;
+      if (last.list.printed.length > 0 || !listsDashed(place, continued)) {
         return { type: "dropped", from: goes };
       }
-      const continued = `${last.section}-${tail}`;
       const path = matchAt(PATH, text, runOn.end);
       last.section = continued;
       last.list = startPathList(

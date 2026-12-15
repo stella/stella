@@ -143,24 +143,6 @@ export const hasSectionForm = (section: string): boolean =>
   dashesOf(section).every(({ near, tail }) => hasInsertedForm(near, tail));
 
 /**
- * What a dash between `near` and a shorter `printed` makes, by the list: one
- * section (`2000e-2`), a range (`1981-83`), both, or neither.
- */
-type DashedReading = "section" | "range" | "ambiguous" | "none";
-
-export const dashedReading = (pair: PrintedPair): DashedReading => {
-  const section = US_CODE_SECTION_LIST.names(
-    pair.title,
-    `${pair.near}-${pair.printed}`,
-  );
-  const range = listedEnd(pair) !== null;
-  if (section) {
-    return range ? "ambiguous" : "section";
-  }
-  return range ? "range" : "none";
-};
-
-/**
  * Whether a section printed whole, after a single sign or none, is one: with
  * a dash, only one the title lists (`2000e-2`, not `1331-2` or `2000e-99`).
  */

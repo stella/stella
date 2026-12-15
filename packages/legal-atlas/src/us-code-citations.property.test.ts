@@ -121,7 +121,7 @@ const rangeEnd = (title: number, near: string, tail: string): string | null => {
     : null;
 };
 
-/** Whether the list reads a listed dashed section also as a range. */
+/** Whether a listed dashed section's print also names a range the list has. */
 const readsBoth = (title: number, section: string): boolean => {
   const dash = section.lastIndexOf("-");
   return (
@@ -129,19 +129,14 @@ const readsBoth = (title: number, section: string): boolean => {
   );
 };
 
-const LISTED_DASHED = LISTED.flatMap(({ title, sections }) =>
+const DASHED_SECTIONS = LISTED.flatMap(({ title, sections }) =>
   sections
     .filter((section) => section.includes("-"))
     .map((section) => [title, section] as const),
 );
 
-/** Dashed sections the list reads as one section and nothing else. */
-const DASHED_SECTIONS = LISTED_DASHED.filter(
-  ([title, section]) => !readsBoth(title, section),
-);
-
-/** Dashed sections whose print the list also reads as a range: `270-3`. */
-const AMBIGUOUS_SECTIONS = LISTED_DASHED.filter(([title, section]) =>
+/** Dashed sections whose print also names a listed range: `270-3`. */
+const RANGE_LIKE_SECTIONS = DASHED_SECTIONS.filter(([title, section]) =>
   readsBoth(title, section),
 );
 
@@ -294,8 +289,9 @@ type Continuation =
   typeof continuation extends fc.Arbitrary<infer Next> ? Next : never;
 
 /**
- * A listed section and a shortened tail after a dash: one the list reads as
- * a range only (`1981-83`), or as a range and a section alike (`270-3`).
+ * A listed section and a shortened tail after a dash: one that names a range
+ * the list has (`1981-83`), or a dashed section the list has as well
+ * (`270-3`).
  */
 const shortTail = fc.oneof(
   fc
@@ -314,7 +310,7 @@ const shortTail = fc.oneof(
     .chain(({ title, near, tails }) =>
       fc.constantFrom(...tails).map((tail) => ({ title, near, tail })),
     ),
-  fc.constantFrom(...AMBIGUOUS_SECTIONS).map(([title, section]) => {
+  fc.constantFrom(...RANGE_LIKE_SECTIONS).map(([title, section]) => {
     const dash = section.lastIndexOf("-");
     return {
       title,
@@ -347,12 +343,11 @@ type TruthOptions = {
  * section stands where nothing that follows could continue it; a dash and a
  * tail continue it into the section the list has, or leave it open; an amount
  * leaves it open; without a sign, so do a unit, a connector and a word, but
- * not a connector before a number where the list has both. A dash before a
- * shortened tail is a range where the list has both ends and not the dashed
- * form, and neither where it has both readings. A print whose dashed form
- * alone the list has is left out (`null`): what it reads as is the dash
- * properties' to say, and so is a range to a far end as long as the section,
- * or a connector and a number after a sign.
+ * not a connector before a number where the list has both. A dash and a
+ * tail make the dashed section wherever the list has it, and a range where it
+ * has both ends and not the dashed form. Anything else the dash properties
+ * say (`null`), as a range to a far end as long as the section, or a
+ * connector and a number after a sign.
  */
 const truthOf = ({
   code,
@@ -362,10 +357,6 @@ const truthOf = ({
   next,
 }: TruthOptions): { keys: string[]; counted: number } | null => {
   const bare = marker === " ";
-  // `270-1`: the list reads the dashed section as a range too.
-  if (code === "U.S.C." && section.includes("-") && readsBoth(title, section)) {
-    return next.type === "ended" ? { keys: [], counted: 1 } : null;
-  }
   switch (next.type) {
     case "dash": {
       // Letters a scan prints for digits continue the number, and against
@@ -385,11 +376,16 @@ const truthOf = ({
         counted: next.parted && /^\d/u.test(next.tail) ? 2 : 1,
       };
       const whole = `${section}-${next.tail}`;
+      // The list names the dashed section itself, whatever range the print
+      // could also name (`270-3`).
+      if (code === "U.S.C." && isListed(title, whole)) {
+        return !next.parted && (next.after === "." || next.after === " (2018).")
+          ? { keys: [whole], counted: 0 }
+          : null;
+      }
       if (
-        code === "U.S.C."
-          ? isListed(title, whole) &&
-            rangeEnd(title, section, next.tail) === null
-          : DASHED_IN_FORCE.has(`${String(title)}|${whole}`)
+        code === "C.F.R." &&
+        DASHED_IN_FORCE.has(`${String(title)}|${whole}`)
       ) {
         return null;
       }
@@ -404,9 +400,7 @@ const truthOf = ({
         return null;
       }
       const far =
-        code === "U.S.C." && !isListed(title, whole)
-          ? rangeEnd(title, section, next.tail)
-          : null;
+        code === "U.S.C." ? rangeEnd(title, section, next.tail) : null;
       // A range the list has both ends of, and the dashed form not. A tail as
       // long as the section's first number may name a far end whole
       // (`1a-10-2`), which the range properties own.
@@ -424,7 +418,7 @@ const truthOf = ({
           (next.after === " provides." && !bare && !next.parted);
         return ends ? { keys: [section, far], counted: 0 } : refused;
       }
-      // Neither reading, or both.
+      // Neither a listed section nor a listed range.
       return refused;
     }
     case "paired": {
@@ -487,12 +481,7 @@ const rangeEnds = fc
   })
   // One digit and letters before a dash print an insertion: `1a-10`.
   .filter(
-    ({ title, near, far }) =>
-      /^\d{2}/u.test(near) &&
-      leadOf(far) > leadOf(near) &&
-      ![near, far].some(
-        (section) => section.includes("-") && readsBoth(title, section),
-      ),
+    ({ near, far }) => /^\d{2}/u.test(near) && leadOf(far) > leadOf(near),
   );
 
 const leadOf = (section: string): number =>
@@ -653,16 +642,10 @@ test("only concurrent pages share a printed section identity", () => {
       expect(isConcurrentUsCodeSection(work)).toBe(
         publisherSections.includes(`${eli}/other`),
       );
-      // The reader takes no parenthesis before a regulation's dash, nor a
-      // section the list also reads as a range (`270-3`).
-      const open =
-        work.section.includes(")-") ||
-        (work.code === "usc" &&
-          work.section.includes("-") &&
-          readsBoth(work.title, work.section));
+      // The reader takes no parenthesis before a regulation's dash.
       expect(
         locateUsCodeCitations(usCodeWorkIdentifier(work)).map((c) => c.work),
-      ).toEqual(open ? [] : [work]);
+      ).toEqual(work.section.includes(")-") ? [] : [work]);
     }
   }
   expect(shared).toEqual([...US_CODE_CONCURRENT_SECTIONS]);
@@ -1168,12 +1151,10 @@ describe("US code citation properties", () => {
                     !isListed(title, one)),
               ]).toEqual([text, true]);
             }
-            // Where the list reads the print both ways, neither is read.
-            if (
-              isListed(title, one) &&
-              rangeEnd(title, near, printed) !== null
-            ) {
-              expect([text, read]).toEqual([text, []]);
+            // The list names the dashed section, whatever range the print
+            // could also name.
+            if (isListed(title, one)) {
+              expect([text, read]).toEqual([text, [one]]);
             }
             expect([text, read.length <= 2, unproven]).toEqual([
               text,
@@ -1232,10 +1213,6 @@ describe("US code citation properties", () => {
                   // 00`), or a word (`1 U.S.C. 1 to 5 years later`).
                   (marker === " " && (!dashed || /^ \p{L}/u.test(following))) ||
                   (dashed && !listedWhole) ||
-                  // `§ 270-1 to 5`: the list reads 270-1 as a range too.
-                  (code === "U.S.C." &&
-                    section.includes("-") &&
-                    readsBoth(title, section)) ||
                   // `§ 1 through 32-33`: the far end is as open.
                   (/^\d+[\p{Pd}\u2212]\d/u.test(whole) &&
                     !isListed(title, whole)),
