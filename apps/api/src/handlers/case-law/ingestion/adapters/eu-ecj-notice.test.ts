@@ -1251,6 +1251,43 @@ describe("the branch notice is read per expression", () => {
   });
 });
 
+describe("notice date", () => {
+  const modifiedAt = (...values: string[]) =>
+    parseEcjNotice(
+      `<NOTICE type="branch"><WORK>${values
+        .map(
+          (value) =>
+            `<LASTMODIFICATIONDATE type="date"><VALUE>${value}</VALUE></LASTMODIFICATIONDATE>`,
+        )
+        .join(
+          "",
+        )}</WORK><EXPRESSION><LASTMODIFICATIONDATE type="date"><VALUE>2001-01-01T00:00:00.000Z</VALUE></LASTMODIFICATIONDATE></EXPRESSION></NOTICE>`,
+    ).modifiedAt;
+
+  test("is the work's date in UTC, so the texts sort by time across offsets", () => {
+    expect(modifiedAt("2025-08-21T23:30:18.794+02:00")).toBe(
+      "2025-08-21T21:30:18.794Z",
+    );
+    // The hour the clocks go back prints twice; the later one prints lower.
+    const earlier = modifiedAt("2026-10-25T02:45:00+02:00") ?? "";
+    const later = modifiedAt("2026-10-25T02:15:00.000+01:00") ?? "";
+    expect([earlier, later]).toEqual([
+      "2026-10-25T00:45:00.000Z",
+      "2026-10-25T01:15:00.000Z",
+    ]);
+    expect(earlier < later).toBe(true);
+  });
+
+  test("is absent when the work states none, several or an unreadable one", () => {
+    expect(modifiedAt()).toBeUndefined();
+    expect(modifiedAt("2026-02-30T00:00:00Z")).toBeUndefined();
+    expect(modifiedAt("2026-02-03")).toBeUndefined();
+    expect(
+      modifiedAt("2026-02-03T00:00:00Z", "2026-02-04T00:00:00Z"),
+    ).toBeUndefined();
+  });
+});
+
 describe("stored Formex refresh", () => {
   const signal = new AbortController().signal;
   const refreshStored = (parts: Record<string, string>) =>

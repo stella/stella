@@ -19,6 +19,7 @@ import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution";
 import { emptyReviewAnswerOf } from "@/api/lib/case-law/review-coverage";
 import { readCappedByGroup } from "@/api/lib/db/read-bounded";
@@ -68,11 +69,10 @@ const proceeding = [
   caseLawDecisionReviews.reviewedDecisionDate,
 ] as const;
 
-/**
- * Every language version of an EU work stores the answer its one notice
- * gives, so versions that disagree were read at different times: unknown.
- */
-const conflicting = sql`(bool_or(${caseLawDecisionReviews.evidenceClassification} = 'conflict') OR count(DISTINCT ${caseLawDecisionReviews.outcome}) > 1)`;
+/** The date of the notice a version's review facts were read from. */
+const noticeModifiedAt = sql<
+  string | null
+>`(${edgeReviewer.metadata}->>${NOTICE_MODIFIED_AT_METADATA_KEY}::text)`;
 
 type ReadDecisionReviewsWithinOptions = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
@@ -123,31 +123,26 @@ const readReviewRows = async (
   // so the cap counts proceedings, never language versions. Each subject's
   // edges come from indexed endpoint lookups of its own language versions.
   // A capped page always keeps an overturning or pending review.
-  const edgeScan = tx
+  const versions = tx
     .select({
       reviewingDecisionId: sql<
         SafeId<"caseLawDecision">
-      >`min(${edgeReviewer.id}::text)::uuid`.as("reviewing_decision_id"),
-      reviewedDecisionId:
-        sql<SafeId<"caseLawDecision"> | null>`min(${caseLawDecisionReviews.reviewedDecisionId}::text)::uuid`.as(
-          "reviewed_decision_id",
-        ),
+      >`${edgeReviewer.id}`.as("version_reviewing_decision_id"),
+      reviewedDecisionId: caseLawDecisionReviews.reviewedDecisionId,
       reviewedCaseNumber: caseLawDecisionReviews.reviewedCaseNumber,
       reviewedCourt: caseLawDecisionReviews.reviewedCourt,
       reviewedDecisionDate: caseLawDecisionReviews.reviewedDecisionDate,
-      reviewerWork: sql<string | null>`min(${edgeReviewerWork})`.as(
-        "reviewer_work",
+      reviewerWork: sql<string | null>`${edgeReviewerWork}`.as(
+        "version_reviewer_work",
       ),
-      outcome: sql<DecisionReviewLink["outcome"]>`CASE
-        WHEN ${conflicting} THEN 'unknown'
-        ELSE min(${caseLawDecisionReviews.outcome}) END`.as("outcome"),
-      source: sql<
-        DecisionReviewLink["source"]
-      >`min(${caseLawDecisionReviews.source})`.as("source"),
-      evidenceStatus: sql<DecisionReviewLink["evidenceStatus"]>`CASE
-        WHEN ${conflicting} THEN 'conflict'
-        ELSE min(${caseLawDecisionReviews.evidenceClassification}) END`.as(
-        "evidence_status",
+      proceedingWork: sql<string>`${proceeding[0]}`.as("proceeding_work"),
+      outcome: caseLawDecisionReviews.outcome,
+      source: caseLawDecisionReviews.source,
+      evidence: caseLawDecisionReviews.evidenceClassification,
+      // A version without a date cannot be placed in time, so it keeps its say.
+      current: sql<boolean>`(${noticeModifiedAt} IS NULL
+        OR ${noticeModifiedAt} = max(${noticeModifiedAt}) OVER (PARTITION BY ${sql.join([...proceeding], sql`, `)}))`.as(
+        "is_current",
       ),
     })
     .from(caseLawDecisionReviews)
@@ -161,10 +156,52 @@ const readReviewRows = async (
     .where(
       sql`${endpoint} = ANY(array_prepend(${publishedCaseLawDecisions.id}, ARRAY${sameCelex} || ARRAY${sameEcli}))`,
     )
-    .groupBy(...proceeding)
+    .as("review_versions");
+  const isCurrent = sql`FILTER (WHERE ${versions.current})`;
+  /**
+   * Every language version of an EU work stores the answer its one notice
+   * gives, so versions that disagree were read at different times. The newest
+   * notice answers; versions that still disagree on it are unknown.
+   */
+  const conflicting = sql`(bool_or(${versions.evidence} = 'conflict') ${isCurrent} OR count(DISTINCT ${versions.outcome}) ${isCurrent} > 1)`;
+  const versionProceeding = [
+    versions.proceedingWork,
+    versions.reviewedCourt,
+    versions.reviewedCaseNumber,
+    versions.reviewedDecisionDate,
+  ] as const;
+  const edgeScan = tx
+    .select({
+      reviewingDecisionId: sql<
+        SafeId<"caseLawDecision">
+      >`min(${versions.reviewingDecisionId}::text)::uuid`.as(
+        "reviewing_decision_id",
+      ),
+      reviewedDecisionId:
+        sql<SafeId<"caseLawDecision"> | null>`min(${versions.reviewedDecisionId}::text)::uuid`.as(
+          "reviewed_decision_id",
+        ),
+      reviewedCaseNumber: versions.reviewedCaseNumber,
+      reviewedCourt: versions.reviewedCourt,
+      reviewedDecisionDate: versions.reviewedDecisionDate,
+      reviewerWork: sql<string | null>`min(${versions.reviewerWork})`.as(
+        "reviewer_work",
+      ),
+      outcome: sql<DecisionReviewLink["outcome"]>`CASE
+        WHEN ${conflicting} THEN 'unknown'
+        ELSE min(${versions.outcome}) ${isCurrent} END`.as("outcome"),
+      source: sql<DecisionReviewLink["source"]>`min(${versions.source})`.as(
+        "source",
+      ),
+      evidenceStatus: sql<DecisionReviewLink["evidenceStatus"]>`CASE
+        WHEN ${conflicting} THEN 'conflict'
+        ELSE min(${versions.evidence}) ${isCurrent} END`.as("evidence_status"),
+    })
+    .from(versions)
+    .groupBy(...versionProceeding)
     .orderBy(
-      sql`min(CASE ${caseLawDecisionReviews.outcome} WHEN 'overturned' THEN 0 WHEN 'set_aside_in_whole_or_part' THEN 0 WHEN 'pending' THEN 1 WHEN 'partly' THEN 2 ELSE 3 END)`,
-      ...proceeding.map((key) => asc(key)),
+      sql`min(CASE ${versions.outcome} WHEN 'overturned' THEN 0 WHEN 'set_aside_in_whole_or_part' THEN 0 WHEN 'pending' THEN 1 WHEN 'partly' THEN 2 ELSE 3 END) ${isCurrent}`,
+      ...versionProceeding.map((key) => asc(key)),
     );
   return await readCappedByGroup(edgeScan, {
     cap: DECISION_REVIEW_LINK_LIMIT,
