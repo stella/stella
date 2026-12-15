@@ -1088,11 +1088,11 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     reason: "no-llms-txt",
   },
   {
-    checkedAt: "2026-10-08T00:00:00.000Z",
+    checkedAt: "2026-12-15T00:00:00.000Z",
     dependency: "stylelint",
     explanation:
       "https://stylelint.io/llms.txt returns 404. Use https://stylelint.io/user-guide/rules/ and https://stylelint.io/user-guide/configure/ directly for the CSS correctness configuration.",
-    expiresAt: "2026-11-07T00:00:00.000Z",
+    expiresAt: "2027-01-14T00:00:00.000Z",
     reason: "no-llms-txt",
   },
   {
