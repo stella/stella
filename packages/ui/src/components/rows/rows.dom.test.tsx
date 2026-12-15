@@ -35,7 +35,12 @@ test("an open menu's items stop acting once its row turns pending", async () => 
             kind: "menu",
             label: "More",
             items: [
-              { label: "Rename", onSelect: () => selected.push("rename") },
+              {
+                label: "Rename",
+                onSelect: () => {
+                  selected.push("rename");
+                },
+              },
             ],
           },
         ]}
