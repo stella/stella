@@ -590,7 +590,7 @@ export const caseLawSearchRequestFilters = ({
     : { sourceId: brandPersistedCaseLawSourceId(sourceId) }),
   ...(dateFrom === undefined ? {} : { dateFrom }),
   ...(dateTo === undefined ? {} : { dateTo }),
-  ...(sort === undefined ? {} : { sort }),
+  sort,
   ...(strict === undefined ? {} : { strict }),
 });
 

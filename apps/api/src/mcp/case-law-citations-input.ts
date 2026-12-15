@@ -51,9 +51,10 @@ export const readCaseLawCitationsArgsSchema = nullAsAbsent(
       v.pipe(
         v.picklist(CITATION_READ_DETAILS),
         v.description(
-          `Defaults to 'full'. 'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
+          `'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
         ),
       ),
+      CITATION_READ_DETAIL.FULL,
     ),
     passage_query: v.optional(
       v.pipe(

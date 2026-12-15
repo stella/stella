@@ -2483,7 +2483,7 @@ describe("capability executor names the container matterId", () => {
     const error = errorEnvelope(result);
     expect(error.code).toBe("validation_error");
     return asTestRaw<{ path: string; message: string; reason: string }[]>(
-      error.issues ?? [],
+      error.issues ?? panic("A validation error names its issues"),
     );
   };
 

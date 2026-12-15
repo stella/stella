@@ -2221,15 +2221,17 @@ const decisionTextPart = ({
   windowChars,
 }: DecisionTextPartOptions): Partial<FoundDecision> => {
   const version = decisionTextVersion(text);
+  const textChanged =
+    seenTextVersion !== undefined && seenTextVersion !== version;
   const versioning = {
     textVersion: version,
-    ...(seenTextVersion !== undefined && seenTextVersion !== version
-      ? { versionChanged: true as const }
-      : {}),
+    ...(textChanged ? { versionChanged: true as const } : {}),
   };
   if (position.type === "query") {
+    // A cursor's position counts paragraphs of the text it was issued on; a
+    // changed text starts again from its first match.
     const found = paragraphsMatching({
-      after: position.after,
+      after: textChanged ? 0 : position.after,
       budget: windowChars,
       language,
       paragraphs: decisionParagraphs({ located, text }),
@@ -2969,10 +2971,10 @@ const handleReadCaseLawDecisionTool: TypedMcpToolHandler<
     context,
   );
   const decisionIds = requestedIds.map((id) => preferredVersions.get(id) ?? id);
-  const cursor = readMatchesCursor({
-    args: parsed.output,
-    decisionIds: [...new Set([...requestedIds, ...decisionIds])],
-  });
+  // A cursor continues the version it was issued against: admitted only
+  // against the ids this call resolved, so another language's cursor never
+  // skips paragraphs of a text it did not page through.
+  const cursor = readMatchesCursor({ args: parsed.output, decisionIds });
   const cursorRefusal = matchesCursorRefusal(cursor);
   if (cursorRefusal !== null) {
     return cursorRefusal;

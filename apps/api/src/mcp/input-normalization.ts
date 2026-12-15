@@ -10,6 +10,7 @@ import {
   normalizeAgentInput,
   withNullOptionalsOmitted,
 } from "@stll/agent-input";
+import { OPAQUE_CURSOR_KEYWORD } from "@stll/api-contract/opaque-cursor";
 import { MCP_AGENT_INPUT_READERS } from "@stll/legal-atlas/agent-input-readers";
 
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
@@ -29,7 +30,7 @@ export type BoundaryNormalizationFailure = Extract<
   { ok: false }
 >;
 
-const toBoundaryNormalizationFailure = (
+export const toBoundaryNormalizationFailure = (
   issues: readonly AgentInputNormalizationIssue[],
 ): BoundaryNormalizationFailure => ({
   ok: false,
@@ -141,6 +142,7 @@ export const normalizeInputAtBoundary = ({
 }): BoundaryNormalizationResult<unknown> => {
   const withoutNullOptionals = withNullOptionalsOmitted(schema, value);
   const normalized = normalizeAgentInput({
+    cursorKeyword: OPAQUE_CURSOR_KEYWORD,
     path,
     placeholders: PLACEHOLDER_POLICY[access],
     readers: MCP_AGENT_INPUT_READERS,
@@ -180,6 +182,7 @@ export const normalizeObjectInputAtBoundary = ({
       : schema;
   const withoutNullOptionals = withNullOptionalsOmitted(schema, value);
   const normalized = normalizeAgentInput({
+    cursorKeyword: OPAQUE_CURSOR_KEYWORD,
     placeholders: PLACEHOLDER_POLICY[access],
     readers: MCP_AGENT_INPUT_READERS,
     schema: normalizationSchema,
@@ -208,7 +211,10 @@ export const withInputNotes = (
   notes: readonly string[],
 ): CallToolResult => {
   const distinct = [...new Set(notes)];
-  if (distinct.length === 0) {
+  // An error result stays one typed envelope: a second block would hide its
+  // code and refused fields from every reader of the envelope, the tool call
+  // log among them.
+  if (distinct.length === 0 || result.isError === true) {
     return result;
   }
   return {

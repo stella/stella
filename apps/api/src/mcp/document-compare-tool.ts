@@ -130,17 +130,17 @@ const COMPARE_DOWNLOAD_INPUT_SCHEMA = nullAsAbsent(
       v.pipe(
         v.picklist(["strict", "best-effort"]),
         v.description(
-          "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks.",
+          "strict refuses a redline it cannot verify; best-effort returns it with the failed checks.",
         ),
       ),
+      "strict",
     ),
     granularity: v.optional(
       v.pipe(
         v.picklist(["word", "character"]),
-        v.description(
-          "Token size a change is marked at: word (default) or character.",
-        ),
+        v.description("Token size a change is marked at: word or character."),
       ),
+      "word",
     ),
     include_text: fileDeliveryTextInput.include_text,
   }),
@@ -742,8 +742,8 @@ const runComparison = async (
         input.source.base_upload_id,
       ),
       context,
-      granularity: input.granularity ?? "word",
-      mode: input.mode ?? "strict",
+      granularity: input.granularity,
+      mode: input.mode,
       includeText: input.include_text,
       outputMode: input.output_mode,
       signal: context.request?.signal ?? AbortSignal.any([]),
@@ -816,8 +816,8 @@ const runComparison = async (
         selection,
         baseTrackedChanges: input.base_tracked_changes,
         targetTrackedChanges: input.target_tracked_changes,
-        mode: input.mode ?? "strict",
-        granularity: input.granularity ?? "word",
+        mode: input.mode,
+        granularity: input.granularity,
         output: { type: input.output_mode ?? "download" },
         includeText: input.include_text,
       },

@@ -140,9 +140,10 @@ const reformatIntoTemplateInput = {
     v.pipe(
       v.picklist(REFORMAT_NUMBERING_MODES),
       v.description(
-        "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme",
+        "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
       ),
     ),
+    "keep_source",
   ),
   accept_suggested_decisions: v.optional(
     v.pipe(
@@ -720,7 +721,7 @@ const renderReformat = async ({
     );
   }
 
-  const numbering = input.numbering ?? "keep_source";
+  const { numbering } = input;
   const reformatted = await Result.tryPromise({
     try: async () =>
       await withTimeout(

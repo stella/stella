@@ -70,10 +70,12 @@ import { hasGrantedScope } from "@/api/mcp/gateway/static-tool-visibility";
 import {
   agentInputValidationError,
   normalizeObjectInputAtBoundary,
+  toBoundaryNormalizationFailure,
   withInputNotes,
 } from "@/api/mcp/input-normalization";
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
+import { withOpaqueCursorMarkers } from "@/api/mcp/opaque-cursor-markers";
 import {
   CONTINUABLE_PUBLIC_READ_TOOLS,
   requestSlotWait,
@@ -537,6 +539,15 @@ const readToolArguments = ({
   toolName: string;
 }): ToolArgumentsReading => {
   const flatEntry = readFlatEntryAsBatch({ schema: inputSchema, value: args });
+  if (flatEntry.type === "ask") {
+    return {
+      type: "refused",
+      result: agentInputValidationError({
+        failure: toBoundaryNormalizationFailure([flatEntry.issue]),
+        subject: `${toolName} arguments`,
+      }),
+    };
+  }
   const callArgs = flatEntry.type === "batch" ? flatEntry.value : args;
   const undeclared = undeclaredToolArgumentsResult({
     args: callArgs,
@@ -704,7 +715,13 @@ const dispatchCurrentMcpToolCall = async ({
   const read = readToolArguments({
     access: staticTool.access,
     args,
-    inputSchema: staticTool.inputSchema,
+    // With its cursor markers, so the reader knows which keys are cursors.
+    inputSchema: withOpaqueCursorMarkers(
+      "inputSchemaSource" in staticTool
+        ? staticTool.inputSchemaSource
+        : undefined,
+      staticTool.inputSchema,
+    ),
     toolName,
   });
   if (read.type === "refused") {

@@ -232,9 +232,10 @@ export const searchCaseLawArgsSchema = (texts: SearchCaseLawTexts) =>
         v.pipe(
           v.picklist(SEARCH_SORTS),
           v.description(
-            `Order; default '${DEFAULT_SEARCH_SORT}'. relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.`,
+            `relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.`,
           ),
         ),
+        DEFAULT_SEARCH_SORT,
       ),
       strict: v.optional(
         v.pipe(

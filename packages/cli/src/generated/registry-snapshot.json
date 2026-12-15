@@ -236,7 +236,8 @@
         "detail": {
           "enum": ["summary", "full"],
           "type": "string",
-          "description": "full: one id in ids"
+          "description": "full: one id in ids",
+          "default": "summary"
         },
         "status": {
           "enum": ["active", "all"],
@@ -247,7 +248,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max matters to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max matters to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -341,7 +342,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 20,
-          "description": "Max results to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max results to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -455,7 +456,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 20,
-          "description": "Merged-page size, split evenly across the queries (at least one hit each). Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Merged-page size, split evenly across the queries (at least one hit each). Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -603,7 +604,8 @@
         "sort": {
           "enum": ["relevance", "newest"],
           "type": "string",
-          "description": "Order; default 'relevance'. relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort."
+          "description": "relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
+          "default": "relevance"
         },
         "strict": {
           "type": "boolean",
@@ -1312,7 +1314,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 8000,
-          "description": "Page chars per decision: 1–8000. Batch cap 40000: equal shares; unused chars finish whole decisions in input order; still-cut decisions keep equal shares. Omitted: share 8000 chars by the same rule. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Page chars per decision: 1–8000. Batch cap 40000: equal shares; unused chars finish whole decisions in input order; still-cut decisions keep equal shares. Omitted: share 8000 chars by the same rule. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -1321,7 +1323,7 @@
         "page": {
           "type": "integer",
           "minimum": 1,
-          "description": "Page N: Nth text window, default 1; applies to every batch decision. Keep max_chars fixed while paging. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Page N: Nth text window, default 1; applies to every batch decision. Keep max_chars fixed while paging. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -1460,7 +1462,8 @@
         "detail": {
           "enum": ["full", "compact"],
           "type": "string",
-          "description": "Defaults to 'full'. 'compact' cuts each passage to 240 characters around the citation, without evidenceQuote."
+          "description": "'compact' cuts each passage to 240 characters around the citation, without evidenceQuote.",
+          "default": "full"
         },
         "passage_query": {
           "type": "string",
@@ -1472,7 +1475,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Citations per page; defaults to 20, at most 50. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Citations per page; defaults to 20, at most 50. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -2995,7 +2998,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Courts per page; defaults to and at most 100. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Courts per page; defaults to and at most 100. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -3142,7 +3145,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max results to return; defaults to 10. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max results to return; defaults to 10. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -3874,7 +3877,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 20,
-          "description": "Versions per page; defaults to 5, at most 20. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Versions per page; defaults to 5, at most 20. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -4099,7 +4102,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 50,
-          "description": "Max results to return; defaults to 10. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max results to return; defaults to 10. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -5310,13 +5313,14 @@
         "detail": {
           "enum": ["summary", "full"],
           "type": "string",
-          "description": "full: one id in ids"
+          "description": "full: one id in ids",
+          "default": "summary"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Page size. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Page size. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -7059,7 +7063,8 @@
         "numbering": {
           "enum": ["keep_source", "house_scheme"],
           "type": "string",
-          "description": "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme"
+          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
@@ -7377,7 +7382,8 @@
         "numbering": {
           "enum": ["keep_source", "house_scheme"],
           "type": "string",
-          "description": "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme"
+          "description": "keep_source keeps every number the document shows; house_scheme renumbers in the template's scheme",
+          "default": "keep_source"
         },
         "accept_suggested_decisions": {
           "type": "boolean",
@@ -7710,7 +7716,11 @@
         "mode": {
           "enum": ["flat", "children"],
           "type": "string",
-          "description": "'flat' lists every document and folder in the matter; 'children' lists only the direct children of parent_id (or the matter root when parent_id is omitted). Defaults to 'flat', or 'children' when parent_id is provided. Passing parent_id with mode 'flat' is rejected."
+          "description": "Defaults to 'children' with parent_id, else 'flat'; 'flat' with parent_id is rejected. Use an advertised value; case and surrounding whitespace are normalized.",
+          "x-stella-agent-input": {
+            "kind": "enum",
+            "absence": "derived"
+          }
         },
         "parent_id": {
           "type": "string",
@@ -7721,7 +7731,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max entities to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max entities to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -8496,12 +8506,14 @@
         "mode": {
           "enum": ["strict", "best-effort"],
           "type": "string",
-          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+          "description": "strict refuses a redline it cannot verify; best-effort returns it with the failed checks.",
+          "default": "strict"
         },
         "granularity": {
           "enum": ["word", "character"],
           "type": "string",
-          "description": "Token size a change is marked at: word (default) or character."
+          "description": "Token size a change is marked at: word or character.",
+          "default": "word"
         },
         "include_text": {
           "type": "boolean",
@@ -8758,12 +8770,14 @@
         "mode": {
           "enum": ["strict", "best-effort"],
           "type": "string",
-          "description": "strict (default) refuses a redline it cannot verify; best-effort returns it with the failed checks."
+          "description": "strict refuses a redline it cannot verify; best-effort returns it with the failed checks.",
+          "default": "strict"
         },
         "granularity": {
           "enum": ["word", "character"],
           "type": "string",
-          "description": "Token size a change is marked at: word (default) or character."
+          "description": "Token size a change is marked at: word or character.",
+          "default": "word"
         },
         "include_text": {
           "type": "boolean",
@@ -9305,7 +9319,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max properties to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max properties to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -9748,7 +9762,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Maximum contacts to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Maximum contacts to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -10691,7 +10705,8 @@
         "detail": {
           "enum": ["standard", "full"],
           "type": "string",
-          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator. Default: standard."
+          "description": "Full adds history, filings, linked people, KRS representation, RPO NBS licences, ARES RŽP trade licences, Companies House officers, PSCs and charges, GLEIF accounting parents, FDIC history and regulator.",
+          "default": "standard"
         },
         "facility": {
           "type": "object",
@@ -11756,12 +11771,14 @@
         "detail": {
           "enum": ["summary", "full"],
           "type": "string",
-          "description": "full: one id in ids"
+          "description": "full: one id in ids",
+          "default": "summary"
         },
         "assignee": {
           "enum": ["me", "any", "unassigned"],
           "type": "string",
-          "description": "'me': your assignments; 'unassigned': tasks with no assignee. Default 'any'"
+          "description": "'me': your assignments; 'unassigned': tasks with no assignee",
+          "default": "any"
         },
         "date_from": {
           "type": "string",
@@ -11793,7 +11810,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max tasks to return (default 50). Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max tasks to return (default 50). Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -12198,7 +12215,8 @@
         "detail": {
           "enum": ["summary", "full"],
           "type": "string",
-          "description": "full: one id in ids"
+          "description": "full: one id in ids",
+          "default": "summary"
         },
         "version_id": {
           "type": "string",
@@ -12223,7 +12241,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max clauses to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max clauses to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -12659,13 +12677,14 @@
         "detail": {
           "enum": ["summary", "full"],
           "type": "string",
-          "description": "full: one id in ids"
+          "description": "full: one id in ids",
+          "default": "summary"
         },
         "limit": {
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max playbooks to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max playbooks to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -13222,7 +13241,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max rows to read (a mark over several paragraphs is several rows). Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max rows to read (a mark over several paragraphs is several rows). Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -14019,7 +14038,8 @@
         "detail": {
           "enum": ["summary", "full"],
           "type": "string",
-          "description": "full: one id in ids"
+          "description": "full: one id in ids",
+          "default": "summary"
         },
         "document_id": {
           "type": "string",
@@ -14060,7 +14080,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max entries to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max entries to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -14504,7 +14524,8 @@
         "detail": {
           "enum": ["summary", "full"],
           "type": "string",
-          "description": "full: one id in ids"
+          "description": "full: one id in ids",
+          "default": "summary"
         },
         "document_type": {
           "enum": ["invoice", "advance", "credit_note"],
@@ -14515,7 +14536,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max invoices to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max invoices to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -14762,7 +14783,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Result limit. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Result limit. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -14971,7 +14992,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Max entries to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Max entries to return. Use a JSON number; one outside the range is clamped.",
           "x-stella-agent-input": {
             "kind": "number",
             "range": "clamp"
@@ -15884,7 +15905,7 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100,
-          "description": "Maximum capabilities to return. Use a JSON number; a value outside the range is clamped to it.",
+          "description": "Maximum capabilities to return. Use a JSON number; one outside the range is clamped.",
           "default": 25,
           "x-stella-agent-input": {
             "kind": "number",

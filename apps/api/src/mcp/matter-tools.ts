@@ -131,7 +131,10 @@ import {
   brandPersistedWorkspaceContactId,
 } from "@/api/lib/safe-id-boundaries";
 import { flushWorkspaceSearchRepairs } from "@/api/lib/search/projection-repair-flush";
-import { TASK_ASSIGNEE_FILTERS } from "@/api/lib/tasks/assigned";
+import {
+  TASK_ASSIGNEE_FILTER,
+  TASK_ASSIGNEE_FILTERS,
+} from "@/api/lib/tasks/assigned";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import {
   nativeTaskInputUsesLegalLists,
@@ -1173,6 +1176,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
         v.picklist(BUSINESS_REGISTRY_LOOKUP_DETAILS),
         v.description(LOOKUP_DETAIL_DESCRIPTION),
       ),
+      BUSINESS_REGISTRY_LOOKUP_DETAILS[0],
     ),
     facility: v.optional(
       v.pipe(
@@ -1531,9 +1535,10 @@ const listTasksArgsSchema = nullAsAbsent(
       v.pipe(
         v.picklist(TASK_ASSIGNEE_FILTERS),
         v.description(
-          "'me': your assignments; 'unassigned': tasks with no assignee. Default 'any'",
+          "'me': your assignments; 'unassigned': tasks with no assignee",
         ),
       ),
+      TASK_ASSIGNEE_FILTER.ANY,
     ),
     date_from: v.optional(
       v.pipe(

@@ -149,6 +149,14 @@ describe("agent input dispatch normalization", () => {
 });
 
 describe("input repair note audience", () => {
+  test("leaves an error result one envelope", () => {
+    const failed = {
+      content: [{ type: "text" as const, text: '{"error":{"code":"x"}}' }],
+      isError: true,
+    };
+    expect(withInputNotes(failed, ['Read "Czechia" as "CZ".'])).toBe(failed);
+  });
+
   test("deduplicates input notes and directs their text only to the agent", () => {
     const result = withInputNotes(
       { content: [{ type: "text", text: "search results" }] },

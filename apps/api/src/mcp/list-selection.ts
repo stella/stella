@@ -41,6 +41,7 @@ export const listDetailInput = () =>
       v.picklist(MCP_LIST_DETAIL_LEVELS),
       v.description("full: one id in ids"),
     ),
+    MCP_LIST_DETAIL_LEVELS[0],
   );
 
 /**

@@ -42,6 +42,7 @@ import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-c
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
   countedSearchTotal,
+  DEFAULT_SEARCH_SORT,
   FACET_COUNT_TYPE,
   LEGISLATION_SEARCH_MATCH_TYPES,
   SEARCH_PAGE_REACH,
@@ -159,6 +160,11 @@ import {
   requestBudgetExpiry,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
+import {
+  type LogRecord,
+  resetLogSinkForTesting,
+  setLogSinkForTesting,
+} from "@/api/lib/observability/logger";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
@@ -171,7 +177,10 @@ import {
   replayInfoSoudClient,
 } from "@/api/mcp/__fixtures__/external-source/infosoud-replay";
 import { windowBoundText } from "@/api/mcp/bound-text-window";
-import { CITATION_READ_DETAILS } from "@/api/mcp/case-law-citations-input";
+import {
+  CITATION_READ_DETAIL,
+  CITATION_READ_DETAILS,
+} from "@/api/mcp/case-law-citations-input";
 import { decisionTextVersion } from "@/api/mcp/case-law-decision-read";
 import { CASE_LAW_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/case-law-search-input";
 import { createCompatCorpusContinuation } from "@/api/mcp/compat-corpus";
@@ -1793,8 +1802,9 @@ describe("OpenAI-compatible MCP tools", () => {
         sort: {
           type: "string",
           enum: [...SEARCH_SORTS],
+          default: DEFAULT_SEARCH_SORT,
           description:
-            "Order; default 'relevance'. relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
+            "relevance blends text match, citation authority and court rank; newest sorts by decision date, undated last. Docket/ECLI queries use identity lookup and ignore sort.",
         },
         strict: {
           type: "boolean",
@@ -1839,7 +1849,8 @@ describe("OpenAI-compatible MCP tools", () => {
         detail: {
           type: "string",
           enum: [...CITATION_READ_DETAILS],
-          description: `Defaults to 'full'. 'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
+          default: CITATION_READ_DETAIL.FULL,
+          description: `'compact' cuts each passage to ${LIMITS.caseLawCitationCompactPassageChars} characters around the citation, without evidenceQuote.`,
         },
         passage_query: {
           type: "string",
@@ -10638,6 +10649,34 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "read_case_law_decision",
       });
 
+    test("a call whose input was read and then refused keeps one envelope and logs the refusal", async () => {
+      const records: LogRecord[] = [];
+      setLogSinkForTesting((record) => {
+        records.push(record);
+      });
+      const result = await handleMcpToolCall({
+        // The spelling is read as court_reasoning (a note), then the handler
+        // refuses a section without a query.
+        args: { decision_ids: [DECISION_ID], section: "court reasoning" },
+        context: createContext(),
+        toolName: uncheckedMcpToolName(
+          "read_case_law_decision",
+          "sends a section spelled with a space and no query",
+        ),
+      });
+      resetLogSinkForTesting();
+      expect(result.isError).toBe(true);
+      expect(result.content).toHaveLength(1);
+      expect(
+        records.find(({ message }) => message === "mcp.tool_call.completed")
+          ?.attributes,
+      ).toMatchObject({
+        "error.code": "validation_error",
+        refused_fields: "section",
+        refused_reasons: "section:conflict",
+      });
+    });
+
     test("extraction warnings survive full and passage reads through the CLI", async () => {
       const extractionWarnings = [
         { rule: "rtf-control", count: 4, firstOffsets: [0, 12, 24] },
@@ -11457,6 +11496,95 @@ describe("OpenAI-compatible MCP tools", () => {
       matches_cursor: resumeAfter,
     });
     expect(changed.decision).toMatchObject({ versionChanged: true });
+    // The cursor counted paragraphs of the old text: the new one starts
+    // again from its first match.
+    const hitPositions = (entry: ReadDecisionEntry) =>
+      (entry.decision?.matches?.paragraphs ?? panic("Missing matches"))
+        .filter(({ hit }) => hit)
+        .map(({ position }) => position);
+    expect(hitPositions(changed)).toEqual(hitPositions(first));
+  });
+
+  test("read_case_law_decision asks about a section placeholder beside a cursor", async () => {
+    serveFulltext(
+      Array.from(
+        { length: 30 },
+        (_, index) => `hit ${String(index)}\nother`,
+      ).join("\n"),
+    );
+    const cursor =
+      (await readOne({ query: "hit" })).decision?.matches?.nextMatchesCursor ??
+      panic("Missing nextMatchesCursor");
+    // Left out, section continues the cursor's; "none" may mean the whole text.
+    const error = await refusal({
+      decision_ids: [DECISION_ID],
+      query: "hit",
+      matches_cursor: cursor,
+      section: "none",
+    });
+    expect(error["issues"]).toMatchObject([
+      { path: "section", reason: "ambiguous" },
+    ]);
+  });
+
+  test("read_case_law_decision continues a cursor only on the language version it was issued for", async () => {
+    const FRENCH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486973";
+    serveFulltext(
+      Array.from(
+        { length: 30 },
+        (_, index) => `hit ${String(index)}\nother`,
+      ).join("\n"),
+    );
+    const french = createContext({
+      testDependencies: {
+        readPreferredLanguageVersionIds: async () =>
+          new Map([[DECISION_ID, FRENCH_VERSION_ID]]),
+      },
+    });
+    const issuedForRequested =
+      (await readOne({ query: "hit" })).decision?.matches?.nextMatchesCursor ??
+      panic("Missing nextMatchesCursor");
+
+    // Issued on the requested id; this call resolves the French version.
+    const refused = await handleMcpToolCall({
+      args: {
+        decision_ids: [DECISION_ID],
+        preferred_language: "fr",
+        query: "hit",
+        matches_cursor: issuedForRequested,
+      },
+      context: french,
+      toolName: "read_case_law_decision",
+    });
+    expect(refused.isError).toBe(true);
+    expect(validationEnvelope(refused)["issues"]).toMatchObject([
+      { path: "matches_cursor", reason: "foreign_cursor" },
+    ]);
+
+    // Issued on the French version, resent with the requested id and the
+    // same preference: the call resolves the version it was issued for.
+    const first = (
+      await readDecisions(
+        { decision_ids: [DECISION_ID], preferred_language: "fr", query: "hit" },
+        french,
+      )
+    ).items.at(0);
+    const issuedForFrench =
+      first?.decision?.matches?.nextMatchesCursor ??
+      panic("Missing nextMatchesCursor");
+    const continued = (
+      await readDecisions(
+        {
+          decision_ids: [DECISION_ID],
+          preferred_language: "fr",
+          query: "hit",
+          matches_cursor: issuedForFrench,
+        },
+        french,
+      )
+    ).items.at(0);
+    expect(continued?.decisionId).toBe(FRENCH_VERSION_ID);
+    expect(continued?.decision).not.toHaveProperty("versionChanged");
   });
 
   test("read_case_law_decision refuses a cursor it did not issue for this query", async () => {
