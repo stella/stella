@@ -2,6 +2,20 @@
   "$comment": "Each entry is one behaviour of the chat pipeline, stated as the mutation that removes it from the current tree, the scenario that exercises it, and the oracle (apps/api/src/tests/helpers/chat-oracles.ts) that must fail when it is gone. Run: bun apps/api/scripts/chat-mutation-matrix.ts. An entry whose mutation no longer applies fails until it is replaced or retired with a reason.",
   "entries": [
     {
+      "id": "continued-card-replaces-loaded-wait",
+      "fix": "#11230",
+      "behaviour": "Answering a loaded question completes its card and shows the next question once.",
+      "status": "active",
+      "file": "../web/src/features/chat/chat-runtime.ts",
+      "search": "      replayFloor = undefined;\n      if (!isBrowserExtensionBridgeMounted()) {",
+      "replace": "      if (!isBrowserExtensionBridgeMounted()) {",
+      "scenario": {
+        "file": "../web/src/features/chat/chat-runtime-loaded-wait.test.ts",
+        "test": "answering a card on a page opened while its turn waited shows the next card"
+      },
+      "oracle": "chat.live.tool-parts-once"
+    },
+    {
       "fix": "#5256",
       "status": "active",
       "id": "textual-snapshot-retains-provider-metadata",
