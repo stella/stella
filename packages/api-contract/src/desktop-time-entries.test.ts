@@ -3,7 +3,9 @@ import * as v from "valibot";
 
 import {
   DESKTOP_ACTIVITY_REVIEW_LIMIT,
+  desktopMatterCandidatesQuerySchema,
   desktopMatterCandidatesResponseSchema,
+  desktopMatterResolveBodySchema,
   desktopTimeEntryBatchSchema,
   desktopTimeEntryBatchStatusRequestSchema,
   desktopTimeEntryBatchStatusSchema,
@@ -69,7 +71,7 @@ test("desktop batch permits only reviewed billing fields and bounded whole durat
     );
   }
 });
-test("desktop candidates require complete local-matching signals, the billing unit and a bounded response", () => {
+test("desktop candidates require complete local-matching signals, the billing default and unit and a bounded response", () => {
   const matter = {
     id: entry.matterId,
     name: "Matter",
@@ -81,6 +83,7 @@ test("desktop candidates require complete local-matching signals, the billing un
       newlyAssignedAt: null,
       upcomingDeadline: null,
     },
+    billableByDefault: true,
   };
   const response = { matters: [matter], timeMinimumUnitMinutes: 6 };
   expect(
@@ -88,6 +91,10 @@ test("desktop candidates require complete local-matching signals, the billing un
   ).toBe(true);
   for (const invalid of [
     { ...response, matters: [{ ...matter, signals: { lastWorkedAt: null } }] },
+    {
+      ...response,
+      matters: [{ ...matter, billableByDefault: undefined }],
+    },
     {
       ...response,
       matters: Array.from(
@@ -103,6 +110,26 @@ test("desktop candidates require complete local-matching signals, the billing un
   ]) {
     expect(
       v.safeParse(desktopMatterCandidatesResponseSchema, invalid).success,
+    ).toBe(false);
+  }
+});
+
+test("desktop matter lookups name the reviewed calendar day", () => {
+  const ids = [entry.matterId];
+  expect(
+    v.safeParse(desktopMatterCandidatesQuerySchema, { date: "2026-10-07" })
+      .success,
+  ).toBe(true);
+  expect(
+    v.safeParse(desktopMatterResolveBodySchema, { date: "2026-10-07", ids })
+      .success,
+  ).toBe(true);
+  for (const invalid of [{}, { date: "2026-02-30" }, { date: "07.10.2026" }]) {
+    expect(
+      v.safeParse(desktopMatterCandidatesQuerySchema, invalid).success,
+    ).toBe(false);
+    expect(
+      v.safeParse(desktopMatterResolveBodySchema, { ...invalid, ids }).success,
     ).toBe(false);
   }
 });
