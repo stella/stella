@@ -59,10 +59,8 @@ export const verifyDocumentSave = async ({
       await readEntity(request, workspace.id, uploaded.entityId),
       workspace.filePropertyId,
     );
-  const original = await currentField();
-  if (!original) {
-    return panic("Uploaded DOCX field missing");
-  }
+  const original =
+    (await currentField()) ?? panic("Uploaded DOCX field missing");
   if (request !== page.request) {
     const { cookies } = await request.storageState();
     await page.context().addCookies(cookies);
@@ -125,10 +123,8 @@ export const verifyDocumentSave = async ({
   } else {
     await save();
   }
-  const saved = await currentField();
-  if (!saved || saved.id === original.id) {
-    return panic("Saved DOCX version missing");
-  }
+  const saved = (await currentField()) ?? panic("Saved DOCX version missing");
+  expect(saved.id).not.toBe(original.id);
   const bytes = await apiDownloadFileField(request, workspace.id, saved.id);
   expect(await readDocumentXml(bytes)).toContain(editToken);
   await page.goto(documentUrl + saved.id, { waitUntil: "domcontentloaded" });
