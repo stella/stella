@@ -1,8 +1,15 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
-import { SEARCH_PAGE_END } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+} from "@stll/api-contract/search";
 import { readFailureBrand } from "@stll/errors";
+import { assertProperty } from "@stll/property-testing";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
@@ -30,6 +37,7 @@ import {
   readTermCoverage,
   readTermDecisionCounts,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
   wordsHeldAt,
@@ -249,6 +257,53 @@ describe("relaxedTopUpOutcome", () => {
       error: failure,
     });
   });
+});
+
+// The partial phase runs on a first page only, so a partial match it did not
+// show is one no cursor reaches. Postgres reads one row past the slots; the
+// index scans past them, ranks by coverage and keeps the slots, and its scan
+// may go on. Both must read the same set the same way.
+test("both search paths end the partial phase the same way for every set of matches", () => {
+  assertProperty(
+    "search-relaxed.partial-phase-outcome-parity",
+    fc.property(
+      fc.integer({ min: 0, max: 400 }),
+      fc.integer({ min: 1, max: LIMITS.caseLawSearchPageSizeMax }),
+      (matches, slots) => {
+        const fetched = relaxedFetchLimit(slots);
+        const candidates = Math.min(matches, fetched);
+        const postgres = relaxedPhaseOutcome(
+          { provider: "postgres", rows: Math.min(matches, slots + 1), slots },
+          SEARCH_PAGINATION_COMPLETE,
+        );
+        const index = relaxedPhaseOutcome(
+          {
+            provider: "index",
+            candidates,
+            shown: Math.min(candidates, slots),
+            scanContinues: matches > fetched,
+          },
+          SEARCH_PAGINATION_COMPLETE,
+        );
+        expect(index).toEqual(postgres);
+        expect(postgres).toEqual(
+          matches > slots
+            ? SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
+            : SEARCH_PAGINATION_COMPLETE,
+        );
+      },
+    ),
+    {},
+  );
+});
+
+test("a partial phase whose own scan stopped keeps that stop", () => {
+  expect(
+    relaxedPhaseOutcome(
+      { provider: "index", candidates: 1, shown: 1, scanContinues: false },
+      SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    ),
+  ).toEqual(SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET);
 });
 
 test("the relaxed scan reads more than the slots to fill, within the page cap", () => {
