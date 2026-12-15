@@ -7,7 +7,7 @@ import {
 import { sha256Hex } from "../packages/sha256/src/node.ts";
 
 export const AGGREGATE_LOCK_OWNER = "apps/api/src/lib/db/aggregate-lock.ts";
-const AGGREGATE_LOCK_OWNER_FILES = new Set([
+export const AGGREGATE_LOCK_OWNER_FILES: ReadonlySet<string> = new Set([
   AGGREGATE_LOCK_OWNER,
   "apps/api/src/lib/db/aggregate-lock/corpus-projection.ts",
   "apps/api/src/lib/db/aggregate-lock/invoice-transition-source.ts",
@@ -31,6 +31,12 @@ export const aggregateLockSourceIncluded = (file: string) =>
  */
 type RowLockTarget =
   { type: "relations"; relations: readonly string[] } | { type: "unwritten" };
+/**
+ * Why a row lock cannot deadlock with another taking the same rows: it takes
+ * them in a stated order, it takes one, or it never waits for one.
+ * `unordered` when its site shows none of these.
+ */
+type RowLockOrder = "ordered" | "single-row" | "skip-locked" | "unordered";
 export type AggregateLockSite = {
   file: string;
   line: number;
@@ -38,6 +44,8 @@ export type AggregateLockSite = {
   primitive: string;
   /** Set exactly on row-locking clauses (FOR UPDATE, FOR SHARE and kin). */
   rowLock?: RowLockTarget;
+  /** Set with `rowLock`. */
+  rowLockOrder?: RowLockOrder;
 };
 export type AggregateLockBaselineRow = {
   file: string;
@@ -193,6 +201,87 @@ const sqlRowLock = ({
   }
   return relations.length === 0 ? UNWRITTEN : { type: "relations", relations };
 };
+/**
+ * The text on the nesting level a scan starts on, from the text's end
+ * (`before` a clause) or its start (`after` it), up to the end of the query:
+ * a nested group reads as a space, so an ORDER BY inside one (a subquery, an
+ * aggregate, a window) is not the query's own.
+ */
+const ownLevel = (text: string, side: "before" | "after"): string => {
+  const [opens, closes] = side === "before" ? [")", "("] : ["(", ")"];
+  const level: string[] = [];
+  let depth = 0;
+  for (let offset = 0; offset < text.length; offset += 1) {
+    const character = text.charAt(
+      side === "before" ? text.length - 1 - offset : offset,
+    );
+    if (character === opens) {
+      depth += 1;
+      level.push(" ");
+      continue;
+    }
+    if (character === closes) {
+      if (depth === 0) {
+        break;
+      }
+      depth -= 1;
+      continue;
+    }
+    if (depth > 0) {
+      continue;
+    }
+    if (character === ";") {
+      break;
+    }
+    level.push(character);
+  }
+  return (side === "before" ? level.toReversed() : level).join("");
+};
+const SQL_SKIPS_LOCKED = new RegExp(
+  String.raw`^\s*(?:OF\s+${SQL_RELATION}(?:\s*,\s*${SQL_RELATION})*\s+)?SKIP\s+LOCKED\b`,
+  "iu",
+);
+const SQL_SINGLE_ROW = /\bLIMIT\s+1\b/iu;
+/** A locking clause's own text, and what stands before and after it. */
+type SqlClauseContext = { before: string; after: string };
+const sqlRowLockOrder = ({ before, after }: SqlClauseContext): RowLockOrder => {
+  const query = ownLevel(maskSqlLiteralsAndComments(before), "before");
+  if (/\bORDER\s+BY\b/iu.test(query)) {
+    return "ordered";
+  }
+  const rest = ownLevel(maskSqlLiteralsAndComments(after), "after");
+  // PostgreSQL also accepts LIMIT after the locking clause.
+  if (SQL_SINGLE_ROW.test(query) || SQL_SINGLE_ROW.test(rest)) {
+    return "single-row";
+  }
+  return SQL_SKIPS_LOCKED.test(rest) ? "skip-locked" : "unordered";
+};
+/**
+ * What stands around a literal in the templates it is substituted into, so a
+ * clause built as a fragment is read inside the statement that takes it.
+ */
+const enclosingSql = (
+  node: Node,
+  ancestors: readonly Node[],
+): SqlClauseContext => {
+  let before = "";
+  let after = "";
+  for (const ancestor of ancestors.toReversed()) {
+    if (ancestor.type !== "TemplateLiteral") {
+      continue;
+    }
+    const at = ancestor.expressions.findIndex(
+      ({ start, end }) => start <= node.start && node.end <= end,
+    );
+    if (at === -1) {
+      continue;
+    }
+    const parts = templateText(ancestor);
+    before = `${parts.slice(0, at + 1).join(` ${PLACEHOLDER} `)} ${before}`;
+    after = `${after} ${parts.slice(at + 1).join(` ${PLACEHOLDER} `)}`;
+  }
+  return { before, after };
+};
 // Drizzle query-builder steps that add a relation to the FROM clause.
 const BUILDER_RELATION_METHODS: ReadonlySet<string> = new Set([
   "from",
@@ -211,10 +300,121 @@ type BuilderRowLockOptions = {
   /** Each name the file declares once with `const`, and its initializer. */
   constants: ReadonlyMap<string, Node | null>;
 };
+/** One call of a builder chain, with its first argument. */
+type BuilderStep = { method: string | undefined; argument: Node | undefined };
+/**
+ * The calls a Drizzle `.for(...)` is chained on, nearest first, following a
+ * chain held in a `const` the file declares once.
+ */
+const builderChain = (
+  call: Node,
+  constants: BuilderRowLockOptions["constants"],
+) => {
+  // A const holding the chain, or a const arrow function returning it.
+  const follow = (node: Node): Node => {
+    if (node.type === "Identifier") {
+      return constants.get(node.name) ?? node;
+    }
+    if (node.type === "CallExpression" && node.callee.type === "Identifier") {
+      const builder = constants.get(node.callee.name);
+      if (
+        builder?.type === "ArrowFunctionExpression" &&
+        builder.body.type !== "BlockStatement"
+      ) {
+        return builder.body;
+      }
+    }
+    return node;
+  };
+  const steps: BuilderStep[] = [];
+  const visited = new Set<Node>();
+  let receiver: Node =
+    call.type === "CallExpression" && call.callee.type === "MemberExpression"
+      ? follow(call.callee.object)
+      : call;
+  while (
+    receiver.type === "CallExpression" &&
+    receiver.callee.type === "MemberExpression" &&
+    receiver !== call &&
+    !visited.has(receiver)
+  ) {
+    visited.add(receiver);
+    steps.push({
+      method: memberName(receiver.callee),
+      argument: receiver.arguments.at(0),
+    });
+    receiver = follow(receiver.callee.object);
+  }
+  return steps;
+};
+/** The calls chained after a `.for(...)`, such as `.for("update").limit(1)`. */
+const builderContinuation = (
+  call: Node,
+  ancestors: readonly Node[],
+): BuilderStep[] => {
+  const steps: BuilderStep[] = [];
+  let receiver = call;
+  for (let depth = ancestors.length - 1; depth > 0; depth -= 2) {
+    const member = ancestors[depth];
+    const next = ancestors[depth - 1];
+    if (
+      member?.type !== "MemberExpression" ||
+      member.object !== receiver ||
+      next?.type !== "CallExpression" ||
+      next.callee !== member
+    ) {
+      break;
+    }
+    steps.push({ method: memberName(member), argument: next.arguments.at(0) });
+    receiver = next;
+  }
+  return steps;
+};
+type BuilderRowLockOrderOptions = {
+  call: Node;
+  ancestors: readonly Node[];
+  constants: BuilderRowLockOptions["constants"];
+};
+const builderRowLockOrder = ({
+  call,
+  ancestors,
+  constants,
+}: BuilderRowLockOrderOptions): RowLockOrder => {
+  const steps: readonly BuilderStep[] = [
+    ...builderChain(call, constants),
+    ...builderContinuation(call, ancestors),
+  ];
+  if (steps.some(({ method }) => method === "orderBy")) {
+    return "ordered";
+  }
+  if (
+    steps.some(
+      ({ method, argument }) =>
+        method === "limit" &&
+        argument?.type === "Literal" &&
+        argument.value === 1,
+    )
+  ) {
+    return "single-row";
+  }
+  const config =
+    call.type === "CallExpression" ? call.arguments.at(1) : undefined;
+  return config?.type === "ObjectExpression" &&
+    config.properties.some(
+      (property) =>
+        property.type === "Property" &&
+        !property.computed &&
+        property.key.type === "Identifier" &&
+        property.key.name === "skipLocked" &&
+        property.value.type === "Literal" &&
+        property.value.value === true,
+    )
+    ? "skip-locked"
+    : "unordered";
+};
 /**
  * The relations a Drizzle `.for(strength, { of })` locks: its `of`, or else
- * every relation its builder chain reads, following a chain held in a
- * `const` the file declares once.
+ * every relation its builder chain reads.
  */
 const builderRowLock = ({
   call,
@@ -255,39 +455,13 @@ const builderRowLock = ({
     }
   }
   const relations: string[] = [];
-  // A const holding the chain, or a const arrow function returning it.
-  const follow = (node: Node): Node => {
-    if (node.type === "Identifier") {
-      return constants.get(node.name) ?? node;
-    }
-    if (node.type === "CallExpression" && node.callee.type === "Identifier") {
-      const builder = constants.get(node.callee.name);
-      if (
-        builder?.type === "ArrowFunctionExpression" &&
-        builder.body.type !== "BlockStatement"
-      ) {
-        return builder.body;
-      }
-    }
-    return node;
-  };
-  const visited = new Set<Node>();
-  let receiver: Node = follow(call.callee.object);
-  while (
-    receiver.type === "CallExpression" &&
-    receiver.callee.type === "MemberExpression" &&
-    !visited.has(receiver)
-  ) {
-    visited.add(receiver);
-    const method = memberName(receiver.callee);
+  for (const { method, argument } of builderChain(call, constants)) {
     if (method !== undefined && BUILDER_RELATION_METHODS.has(method)) {
-      const relation = receiver.arguments.at(0);
-      if (relation === undefined || relation.type === "SpreadElement") {
+      if (argument === undefined || argument.type === "SpreadElement") {
         return UNWRITTEN;
       }
-      relations.push(textOf(relation));
+      relations.push(textOf(argument));
     }
-    receiver = follow(receiver.callee.object);
   }
   return relations.length === 0
     ? UNWRITTEN
@@ -338,6 +512,7 @@ type AddAggregateLockSiteOptions = {
   text: string;
   offset: number;
   rowLock?: RowLockTarget;
+  rowLockOrder?: RowLockOrder;
 };
 type SqlFragmentContextOptions = {
   ancestors: readonly Node[];
@@ -387,59 +562,12 @@ const isSqlFragmentContext = ({
     /^(?:DELETE\s+FROM|INSERT\s+INTO|LOCK\s+TABLE)\b/iu.test(statement);
   return taggedSql || rawSql || executionSql || sqlStatement;
 };
-export const aggregateLockSites = (
-  file: string,
-  source: string,
-): AggregateLockSite[] => {
-  const sites: AggregateLockSite[] = [];
-  const add = ({
-    primitive,
-    text,
-    offset,
-    rowLock,
-  }: AddAggregateLockSiteOptions) =>
-    sites.push({
-      file,
-      primitive,
-      fingerprint: fingerprint(primitive, text),
-      line: source.slice(0, offset).split("\n").length,
-      ...(rowLock === undefined ? {} : { rowLock }),
-    });
-  const sqlSite = (
-    match: RegExpExecArray,
-    lockedText: string,
-    expressions: readonly string[],
-  ) => {
-    const primitive = match[0].toLowerCase().replace(/\s+/gu, " ");
-    return {
-      primitive,
-      ...(ROW_LOCK_PRIMITIVES.has(primitive)
-        ? {
-            rowLock: sqlRowLock({
-              text: lockedText,
-              clause: match,
-              expressions,
-            }),
-          }
-        : {}),
-    };
-  };
-  if (file.endsWith(".sql")) {
-    for (const match of sqlLocks(source, "sql")) {
-      const start = source.lastIndexOf(";", match.index) + 1;
-      const end = source.indexOf(";", match.index);
-      add({
-        ...sqlSite(match, source, []),
-        text: source.slice(start, end === -1 ? source.length : end),
-        offset: match.index,
-      });
-    }
-    return sites;
-  }
-  const { program } = parseSource(file, source);
-  const textOf = (node: Node) => source.slice(node.start, node.end);
-  // A name declared more than once maps to null: which declaration a use
-  // reads is a scoping question this syntax-only read does not answer.
+/**
+ * A file's `const` names and initializers. A name declared more than once maps
+ * to null: which declaration a use reads is a scoping question this
+ * syntax-only read does not answer.
+ */
+const declaredConstants = (program: Node) => {
   const constants = new Map<string, Node | null>();
   walk(program, (node) => {
     if (node.type !== "VariableDeclaration") {
@@ -457,6 +585,77 @@ export const aggregateLockSites = (
     }
     return undefined;
   });
+  return constants;
+};
+export const aggregateLockSites = (
+  file: string,
+  source: string,
+): AggregateLockSite[] => {
+  const sites: AggregateLockSite[] = [];
+  const add = ({
+    primitive,
+    text,
+    offset,
+    rowLock,
+    rowLockOrder,
+  }: AddAggregateLockSiteOptions) =>
+    sites.push({
+      file,
+      primitive,
+      fingerprint: fingerprint(primitive, text),
+      line: source.slice(0, offset).split("\n").length,
+      ...(rowLock === undefined ? {} : { rowLock }),
+      ...(rowLockOrder === undefined ? {} : { rowLockOrder }),
+    });
+  const sqlSite = ({
+    match,
+    lockedText,
+    expressions,
+    enclosing,
+  }: {
+    match: RegExpExecArray;
+    lockedText: string;
+    expressions: readonly string[];
+    enclosing: SqlClauseContext;
+  }) => {
+    const primitive = match[0].toLowerCase().replace(/\s+/gu, " ");
+    return {
+      primitive,
+      ...(ROW_LOCK_PRIMITIVES.has(primitive)
+        ? {
+            rowLock: sqlRowLock({
+              text: lockedText,
+              clause: match,
+              expressions,
+            }),
+            rowLockOrder: sqlRowLockOrder({
+              before: `${enclosing.before} ${lockedText.slice(0, match.index)}`,
+              after: `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`,
+            }),
+          }
+        : {}),
+    };
+  };
+  if (file.endsWith(".sql")) {
+    for (const match of sqlLocks(source, "sql")) {
+      const start = source.lastIndexOf(";", match.index) + 1;
+      const end = source.indexOf(";", match.index);
+      add({
+        ...sqlSite({
+          match,
+          lockedText: source,
+          expressions: [],
+          enclosing: { before: "", after: "" },
+        }),
+        text: source.slice(start, end === -1 ? source.length : end),
+        offset: match.index,
+      });
+    }
+    return sites;
+  }
+  const { program } = parseSource(file, source);
+  const textOf = (node: Node) => source.slice(node.start, node.end);
+  const constants = declaredConstants(program);
   const addFragmentedSites = (
     node: Node,
     ancestors: readonly Node[],
@@ -473,6 +672,7 @@ export const aggregateLockSites = (
       if (complete.some((match) => match.index === fragment.index)) {
         continue;
       }
+      const enclosing = enclosingSql(node, ancestors);
       add(
         fragment[0].toLowerCase().startsWith("for")
           ? {
@@ -480,6 +680,10 @@ export const aggregateLockSites = (
               text: textOf(node),
               offset: node.start,
               rowLock: UNWRITTEN,
+              rowLockOrder: sqlRowLockOrder({
+                before: `${enclosing.before} ${text.slice(0, fragment.index)}`,
+                after: `${text.slice(fragment.index + fragment[0].length)} ${enclosing.after}`,
+              }),
             }
           : {
               primitive: "fragmented-advisory-lock",
@@ -515,6 +719,11 @@ export const aggregateLockSites = (
           text: textOf(node),
           offset: node.start,
           rowLock: builderRowLock({ call: node, textOf, constants }),
+          rowLockOrder: builderRowLockOrder({
+            call: node,
+            ancestors,
+            constants,
+          }),
         });
       }
       if (method === "transaction" && file.startsWith("apps/api/")) {
@@ -562,7 +771,12 @@ export const aggregateLockSites = (
       isSqlFragmentContext({ ancestors, source, text }) ? "sql" : "unknown",
     )) {
       add({
-        ...sqlSite(match, text, expressions),
+        ...sqlSite({
+          match,
+          lockedText: text,
+          expressions,
+          enclosing: enclosingSql(node, ancestors),
+        }),
         text: textOf(node),
         offset: node.start,
       });
@@ -697,6 +911,14 @@ export const aggregateLockBaselineProblems = ({
  */
 const OWNER_ONLY_ROW_LOCKS: ReadonlyMap<string, string> = new Map([
   [
+    "case_law_corpus_upload_intents",
+    "corpus upload reservations are locked in id order after their decisions; use lockCaseLawCorpusUploadIntentRows, lockCaseLawCorpusUploadReservationsOf or claimCaseLawCorpusUploadIntentCleanups",
+  ],
+  [
+    "case_law_decisions",
+    "case-law decision rows are locked in id order; use lockCaseLawDecisionRows or lockFreeCaseLawDecisionRows",
+  ],
+  [
     "case_law_sources",
     "case-law source rows are locked in one order with their decisions; use lockCaseLawSourceRows, claimCaseLawSourceRow or lockCaseLawRemovalSources",
   ],
@@ -710,6 +932,21 @@ const OWNER_ONLY_ROW_LOCK_SPELLINGS: ReadonlyMap<string, string> = new Map(
     ] as const,
   ]),
 );
+/**
+ * Row locks inside the owner that may take several rows, waiting for each, in
+ * no stated order: two of them can each hold the row the other waits for.
+ */
+export const unorderedOwnerRowLockProblems = (
+  sites: readonly AggregateLockSite[],
+) =>
+  sites.flatMap((site) =>
+    site.rowLockOrder === "unordered" &&
+    AGGREGATE_LOCK_OWNER_FILES.has(site.file)
+      ? [
+          `${site.file}:${site.line}: locks rows in no stated order; end the query with ORDER BY on the locked rows' key, LIMIT 1 for one row, or SKIP LOCKED`,
+        ]
+      : [],
+  );
 /** Row locks outside the owner on a table only the owner may lock. */
 export const ownerOnlyRowLockProblems = (sites: readonly AggregateLockSite[]) =>
   sites.flatMap((site) => {

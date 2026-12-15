@@ -761,6 +761,7 @@ export const lockCorpusProjectionDeleteTask = async (
         eq(corpusIndexProjectionDeleteTasks.deleteOpstamp, deleteOpstamp),
       ),
     )
+    .limit(1)
     .for("update");
 
 /**

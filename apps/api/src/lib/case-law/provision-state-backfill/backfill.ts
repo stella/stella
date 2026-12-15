@@ -18,6 +18,10 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
+import {
+  PROVISION_SEED_DECISION_LOCK_SQL,
+  PROVISION_SEED_SCOPE_LOCK_SQL,
+} from "@/api/lib/db/aggregate-lock/pending-row-locks";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
@@ -232,20 +236,10 @@ const repairCursorPage = async (
           [ids.join(",")],
         );
       } else {
-        await connection.query(
-          `SELECT id FROM case_law_decisions WHERE id = ANY(string_to_array($1, ',')::uuid[])
-           ORDER BY id FOR NO KEY UPDATE`,
-          [ids.join(",")],
-        );
-        await connection.query(
-          `SELECT scope.country, scope.language
-           FROM case_law_provision_extraction_scopes scope
-           WHERE (scope.country, scope.language) IN
-             (SELECT country, language FROM case_law_decisions
-              WHERE id = ANY(string_to_array($1, ',')::uuid[]))
-           ORDER BY scope.country, scope.language FOR SHARE`,
-          [ids.join(",")],
-        );
+        await connection.query(PROVISION_SEED_DECISION_LOCK_SQL, [
+          ids.join(","),
+        ]);
+        await connection.query(PROVISION_SEED_SCOPE_LOCK_SQL, [ids.join(",")]);
         await connection.query(
           `SELECT ensure_case_law_provision_extraction_state(string_to_array($1, ',')::uuid[], 'seed')`,
           [ids.join(",")],

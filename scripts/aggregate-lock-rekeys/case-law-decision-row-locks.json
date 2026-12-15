@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/handlers/case-law/provisions/citation-count-repair.ts",
+    "from": "18d207522ac935b6639bbba78ec22d62d47bcf3c438ad3dcec88fd5d1aa61bfd",
+    "to": "590d73921f5a9099c114aeff6168b85af094d7194d204ce93772cd20f22b2259",
+    "reason": "The citation count repair locks its page of decisions through the aggregate owner; same transaction, one row lock fewer in it."
+  }
+]

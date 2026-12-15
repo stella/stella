@@ -73,6 +73,15 @@ export const backfillChatContentV3Batch = async ({
   size,
 }: BatchOptions) => {
   const { table, messageId } = CHAT_CONTENT_V3_SOURCES[source];
+  const limit = Math.min(size, CHAT_CONTENT_V3_BATCH_SIZE);
+  const page =
+    cursor === null
+      ? ({ filter: "", limit: "$1", params: [limit] } as const)
+      : ({
+          filter: "WHERE target.id > $1::uuid",
+          limit: "$2",
+          params: [cursor, limit],
+        } as const);
   const rows = await queryOrganizationFencedRepairBatch({
     connection: tx,
     // Fence organization deletion until its receipts commit; message deletion
@@ -83,11 +92,9 @@ export const backfillChatContentV3Batch = async ({
      ${source === "revision" ? "JOIN chat_messages AS message ON message.id = target.message_id" : ""}
      JOIN chat_threads AS thread ON thread.id = ${source === "revision" ? "message" : "target"}.thread_id
      JOIN organization AS tenant ON tenant.id = thread.organization_id
-     ${cursor === null ? "ORDER BY target.id LIMIT $1" : "WHERE target.id > $1::uuid ORDER BY target.id LIMIT $2"}`,
-    params:
-      cursor === null
-        ? [Math.min(size, CHAT_CONTENT_V3_BATCH_SIZE)]
-        : [cursor, Math.min(size, CHAT_CONTENT_V3_BATCH_SIZE)],
+     ${page.filter}`,
+    limit: page.limit,
+    params: page.params,
   });
   const receipts: ChatContentV3Receipt[] = [];
   const updates = [];

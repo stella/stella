@@ -106,6 +106,21 @@ export const pendingRowPickSql = ({
   )`;
 
 /**
+ * The provision state seed's locks over its page, the comma-joined decision
+ * ids bound as `$1`: the decisions in id order, then the extraction scopes
+ * they belong to in key order.
+ */
+export const PROVISION_SEED_DECISION_LOCK_SQL = `SELECT id FROM case_law_decisions
+   WHERE id = ANY(string_to_array($1, ',')::uuid[])
+   ORDER BY id FOR NO KEY UPDATE`;
+export const PROVISION_SEED_SCOPE_LOCK_SQL = `SELECT scope.country, scope.language
+   FROM case_law_provision_extraction_scopes scope
+   WHERE (scope.country, scope.language) IN
+     (SELECT country, language FROM case_law_decisions
+      WHERE id = ANY(string_to_array($1, ',')::uuid[]))
+   ORDER BY scope.country, scope.language FOR SHARE OF scope`;
+
+/**
  * The decision retirement repair's pick: up to `$1` aliased decisions that
  * carry no mark, in the alias table's key order after the id bound as `$2`,
  * each with its alias's registration time, locked through the batch's update.

@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 
 import { isPrintedCourtJurisdiction } from "@stll/api-contract/court-identity";
 import {
@@ -397,26 +398,34 @@ const findEcliIdentityCandidatesTx = async (
   if (ecli === undefined || decisionDate === undefined) {
     return { type: "none" };
   }
-  const rows = await tx
-    .select({ id: caseLawDecisions.id })
-    .from(caseLawDecisions)
-    .where(
-      and(
-        eq(caseLawDecisions.ecli, ecli),
-        eq(caseLawDecisions.sourceId, sourceId),
-        eq(caseLawDecisions.caseNumber, caseNumber),
-        eq(caseLawDecisions.decisionDate, decisionDate),
-        eq(caseLawDecisions.language, language),
-        isNotNull(caseLawDecisions.sourceDocumentId),
-        notInArray(
-          caseLawDecisions.sourceDocumentId,
-          exactSourceIdentityCandidates,
+  const matching = async (among?: SQL) =>
+    await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          among,
+          eq(caseLawDecisions.ecli, ecli),
+          eq(caseLawDecisions.sourceId, sourceId),
+          eq(caseLawDecisions.caseNumber, caseNumber),
+          eq(caseLawDecisions.decisionDate, decisionDate),
+          eq(caseLawDecisions.language, language),
+          isNotNull(caseLawDecisions.sourceDocumentId),
+          notInArray(
+            caseLawDecisions.sourceDocumentId,
+            exactSourceIdentityCandidates,
+          ),
         ),
-      ),
-    )
-    .orderBy(caseLawDecisions.id)
-    .for("update")
-    .limit(ECLI_IDENTITY_ADOPTABLE_ROWS + 1);
+      )
+      .orderBy(caseLawDecisions.id)
+      .limit(ECLI_IDENTITY_ADOPTABLE_ROWS + 1);
+  const found = (await matching()).map(({ id }) => id);
+  if (found.length === 0) {
+    return { type: "none" };
+  }
+  await lockCaseLawDecisionRows({ tx, decisionIds: found });
+  // A re-key that held one of them has committed: read them as they are now.
+  const rows = await matching(inArray(caseLawDecisions.id, found));
   if (rows.length > ECLI_IDENTITY_ADOPTABLE_ROWS) {
     return { type: "several" };
   }

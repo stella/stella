@@ -2,11 +2,13 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import baseline from "../scripts/aggregate-lock-baseline.json" with { type: "json" };
 import {
+  AGGREGATE_LOCK_OWNER_FILES,
   aggregateLockBaseline,
   aggregateLockBaselineProblems,
   aggregateLockSites,
   aggregateLockSourceIncluded,
   ownerOnlyRowLockProblems,
+  unorderedOwnerRowLockProblems,
 } from "./aggregate-lock-sites.ts";
 import { repoRelativeFilename } from "./utils.ts";
 
@@ -21,6 +23,7 @@ export default eslintCompatPlugin({
           unowned:
             "{{problem}}. Acquire aggregate locks through apps/api/src/lib/db/aggregate-lock.ts; remove migrated baseline rows.",
           ownerOnly: "{{problem}}.",
+          unordered: "{{problem}}.",
         },
       },
       createOnce(context) {
@@ -33,11 +36,27 @@ export default eslintCompatPlugin({
         };
         return {
           before() {
-            return aggregateLockSourceIncluded(resolvedFile());
+            const file = resolvedFile();
+            return (
+              aggregateLockSourceIncluded(file) ||
+              AGGREGATE_LOCK_OWNER_FILES.has(file)
+            );
           },
           Program(node) {
             const file = resolvedFile();
             const sites = aggregateLockSites(file, context.sourceCode.text);
+            if (AGGREGATE_LOCK_OWNER_FILES.has(file)) {
+              for (const site of sites) {
+                for (const problem of unorderedOwnerRowLockProblems([site])) {
+                  context.report({
+                    loc: { line: site.line, column: 1 },
+                    messageId: "unordered",
+                    data: { problem },
+                  });
+                }
+              }
+              return;
+            }
             for (const site of sites) {
               for (const problem of ownerOnlyRowLockProblems([site])) {
                 context.report({

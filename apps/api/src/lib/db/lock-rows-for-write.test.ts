@@ -13,6 +13,22 @@ import { lockRowsForWrite } from "./aggregate-lock";
 const database = drizzle(async () => await Promise.resolve({ rows: [] }));
 
 describe("locking rows for a write", () => {
+  test("locks the rows in primary key order", async () => {
+    const statements: string[] = [];
+    const recorded = drizzle(async (statement) => {
+      statements.push(statement);
+      return await Promise.resolve({ rows: [] });
+    });
+    await lockRowsForWrite({
+      table: timeEntries,
+      query: recorded.select({ id: timeEntries.id }).from(timeEntries),
+    });
+    expect(statements).toHaveLength(1);
+    expect(statements.at(0)).toEndWith(
+      'order by "time_entries"."id" asc for update of "time_entries"',
+    );
+  });
+
   test("accepts the locked table's own id and locks only what it read", async () => {
     const query = database
       .select({ id: timeEntries.id })

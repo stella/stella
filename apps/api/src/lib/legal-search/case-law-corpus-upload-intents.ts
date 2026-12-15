@@ -1,7 +1,6 @@
 import { panic, Result } from "better-result";
 import {
   and,
-  asc,
   eq,
   getColumnTable,
   inArray,
@@ -33,6 +32,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/citation-graph-transaction";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
+  claimCaseLawCorpusUploadIntentCleanups,
   lockActiveCaseLawCorpusUploadIntents,
   lockCaseLawCorpusUploadIntentRows,
   lockCaseLawCorpusUploadReservationsOf,
@@ -1080,12 +1080,12 @@ export const settleReservedCaseLawCorpusUpload = async <
       }
       throw sourceLock.error;
     }
+    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
     const decision = (
       await tx
         .select({ redactedAt: caseLawDecisions.redactedAt })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.id, decisionId))
-        .for("update")
         .limit(1)
     ).at(0);
     if (!decision || decision.redactedAt !== null) {
@@ -1111,20 +1111,20 @@ export const settleReservedCaseLawCorpusUpload = async <
       return { type: "redacted-or-missing" };
     }
 
-    const intent = (
-      await tx
-        .select({ status: caseLawCorpusUploadIntents.status })
-        .from(caseLawCorpusUploadIntents)
-        .where(
-          and(
-            eq(caseLawCorpusUploadIntents.id, intentId),
-            eq(caseLawCorpusUploadIntents.decisionId, decisionId),
-          ),
-        )
-        .for("update")
-        .limit(1)
-    ).at(0);
-    if (intent?.status !== CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE) {
+    const active = await lockCaseLawCorpusUploadIntentRows({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      where: and(
+        eq(caseLawCorpusUploadIntents.id, intentId),
+        eq(caseLawCorpusUploadIntents.decisionId, decisionId),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+        ),
+      ),
+      atMost: 1,
+    });
+    if (active.length === 0) {
       return { type: "intent-reclaimed" };
     }
 
@@ -1614,45 +1614,12 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
     return panic("Corpus upload cleanup limit must be a positive integer");
   }
   signal.throwIfAborted();
-  const now = new Date();
   const claimed = await scopedDb(async (tx) => {
-    const rows = await tx
-      .select({
-        id: caseLawCorpusUploadIntents.id,
-        decisionId: caseLawCorpusUploadIntents.decisionId,
-        textKey: caseLawCorpusUploadIntents.textS3Key,
-        sectionsKey: caseLawCorpusUploadIntents.normalizedS3Key,
-        astKey: caseLawCorpusUploadIntents.astS3Key,
-        packKey: caseLawCorpusUploadIntents.packKey,
-        cleanupAttemptCount: caseLawCorpusUploadIntents.cleanupAttemptCount,
-      })
-      .from(caseLawCorpusUploadIntents)
-      .where(
-        or(
-          and(
-            eq(
-              caseLawCorpusUploadIntents.status,
-              CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-            ),
-            lte(caseLawCorpusUploadIntents.nextCleanupAt, now),
-          ),
-          and(
-            eq(
-              caseLawCorpusUploadIntents.status,
-              CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-            ),
-            lte(caseLawCorpusUploadIntents.leaseExpiresAt, now),
-          ),
-        ),
-      )
-      .orderBy(
-        asc(
-          sql`COALESCE(${caseLawCorpusUploadIntents.nextCleanupAt}, ${caseLawCorpusUploadIntents.leaseExpiresAt})`,
-        ),
-        asc(caseLawCorpusUploadIntents.id),
-      )
-      .limit(limit)
-      .for("update", { skipLocked: true });
+    const rows = await claimCaseLawCorpusUploadIntentCleanups({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      limit,
+    });
 
     if (rows.length > 0) {
       const write = replayWrite(caseLawCorpusUploadIntents, {
