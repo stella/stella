@@ -378,6 +378,14 @@
       "reason": "Runs under package_checks_required in ci-checks-policy (Published package API reports); every change outside documentation selects that scope."
     },
     {
+      "path": "scripts/search-page-end-readers.test.ts",
+      "reason": "Runs as the search page-end readers root check in ci-checks-policy; its declared inputs in scripts/ci-root-check-inputs.json, which include this script, select it."
+    },
+    {
+      "path": "scripts/search-page-end-readers.ts",
+      "reason": "Runs as the search page-end readers root check in ci-checks-policy; its declared inputs in scripts/ci-root-check-inputs.json, which include this script, select it."
+    },
+    {
       "path": "scripts/source-fingerprint-baseline.test.ts",
       "reason": "Runs under package_checks_required in ci-checks-generated (source-fingerprint-guard); every change outside documentation selects that scope."
     },

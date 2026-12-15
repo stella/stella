@@ -1,316 +1,317 @@
-import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+import { repoRelativePath } from "@stll/portable-path";
+
 import {
-  type BindingPattern,
-  type Expression,
-  type IdentifierName,
-  parseSync,
-  type PrivateIdentifier,
-  Visitor,
-} from "oxc-parser";
+  openCheckedProject,
+  type PageEndRead,
+  permittedReadProblems,
+  scanPageEndReads,
+  SEARCH_CONTRACT_FILE,
+} from "./search-page-end-readers";
 
-// Whether a search page ended, stopped or continues is decided in one place
-// per side of the wire. A reader that compares an outcome's `type` or a
-// page's reach itself decides it again and can drift from the owner, so
-// every other reader asks an owner. The few files that read an outcome's
-// kind for another reason are listed below with why.
+const REPO_ROOT = path.resolve(import.meta.dir, "..");
+const FIXTURE_PARENT = path.join(REPO_ROOT, "apps/api/.cache");
 
-const ROOT = path.resolve(import.meta.dir, "..");
+const PAGE_MODULE = `
+import type {
+  CaseLawSearchPaginationOutcome,
+  SearchPageReach,
+} from "@stll/api-contract/search";
+
+export type Page = {
+  nextCursor: string | null;
+  paginationOutcome: CaseLawSearchPaginationOutcome;
+  pageReach: SearchPageReach;
+};
+
+/** A page typed off the wire, not by the contract. */
+export type WirePage = {
+  paginationOutcome:
+    | { type: "complete" }
+    | { type: "truncated"; reason: "scan_budget" };
+  pageReach: "reached" | "scan_budget";
+};
+
+export declare const page: Page;
+export declare const wire: WirePage;
+`;
+
+const REEXPORT_MODULE = `
+export {
+  SEARCH_PAGE_REACH as PLACES,
+  SEARCH_PAGINATION_COMPLETE as DONE,
+} from "@stll/api-contract/search";
+`;
+
+const PAGE_IMPORT = `import { page, type Page, wire } from "./page";\n`;
+const CONTRACT_IMPORT = `import {
+  SEARCH_PAGE_REACH,
+  SEARCH_PAGINATION_COMPLETE,
+  type SearchPageReach,
+  searchPageEnd,
+} from "@stll/api-contract/search";\n`;
 
 /**
- * Every file that may read an outcome's kind or a page's reach itself, with
- * how many such reads it holds and why. A new read in one of these files
- * changes its count and has to say why here.
+ * Every way a reader was shown to decide a page's end around the earlier
+ * syntax guard, plus the forms that guard already saw. Each is a module of
+ * its own, so each must be seen on its own.
  */
-const PERMITTED_READERS = {
-  "packages/api-contract/src/search.ts": {
-    reads: 5,
-    why: "owner: searchPageEnd and toolPageEnd, plus the outcome and phase folds they read",
-  },
-  "apps/api/src/lib/legal-search/merged-search-part.ts": {
-    reads: 3,
-    why: "owner: answeredPageOutcome folds a page's reach into the outcome the agent tools answer",
-  },
-  "packages/cli/src/page-end.ts": {
-    reads: 2,
-    why: "the published CLI cannot import the private contract; scripts/cli-page-end.test.ts binds it to searchPageEnd",
-  },
-  "apps/api/src/handlers/case-law/decisions/search-telemetry.ts": {
-    reads: 1,
-    why: "answeredSearchCallOutcome records a call as partial from an outcome answeredPageOutcome already folded",
-  },
-  "apps/api/src/handlers/case-law/decisions/search-interpretation.ts": {
-    reads: 1,
-    why: "whether the partial-match phase read everything: a phase, not a page",
-  },
-  "apps/api/src/lib/case-law/incomplete-answer-telemetry.ts": {
-    reads: 1,
-    why: "reads which budget stopped a scan to count it, not whether the page ended",
-  },
-  "apps/api/src/lib/search/pagination-outcome-projection.ts": {
-    reads: 1,
-    why: "projects an answered outcome into the hint an agent reads",
-  },
-} as const satisfies Record<string, { reads: number; why: string }>;
-
-const OUTCOME = "paginationOutcome";
-const REACH = "pageReach";
-const KIND = "type";
-const REACH_VALUES = "SEARCH_PAGE_REACH";
-const COMPLETE_OUTCOME = "SEARCH_PAGINATION_COMPLETE";
-const MENTIONS = [OUTCOME, REACH, REACH_VALUES, COMPLETE_OUTCOME];
-const EQUALITY_OPERATORS = new Set(["===", "!==", "==", "!="]);
-
-/** The expression under parentheses, chains, casts and non-null marks. */
-const bare = (node: Expression): Expression =>
-  node.type === "ParenthesizedExpression" ||
-  node.type === "ChainExpression" ||
-  node.type === "TSAsExpression" ||
-  node.type === "TSSatisfiesExpression" ||
-  node.type === "TSTypeAssertion" ||
-  node.type === "TSNonNullExpression"
-    ? bare(node.expression)
-    : node;
-
-/** The name a member read or a pattern key names, dotted or bracketed. */
-const keyName = (key: Expression | IdentifierName | PrivateIdentifier) => {
-  if (key.type === "Identifier") {
-    return key.name;
+const BYPASSES = {
+  "destructured-kind.ts": `const { type } = page.paginationOutcome;
+export const done = type === "complete";`,
+  "kind-destructured-with-page.ts": `const { paginationOutcome: { type: kind } } = page;
+export const done = kind === "complete";`,
+  "bracket-kind.ts": `export const done = page["paginationOutcome"]["type"] === "complete";`,
+  "aliased-outcome.ts": `const outcome = page.paginationOutcome;
+export const done = outcome?.type === "complete";`,
+  "aliased-reach.ts": `const { pageReach: reach } = page;
+export const placed = reach !== "reached";`,
+  "bracket-reach.ts": `export const placed = page["pageReach"] === "reached";`,
+  "switch-on-reach.ts": `export const label = (): string => {
+  switch (page.pageReach) {
+    case "reached":
+      return "placed";
+    default:
+      return "stopped";
   }
-  return key.type === "Literal" && typeof key.value === "string"
-    ? key.value
-    : null;
-};
-
-const memberName = (node: Expression): string | null => {
-  const read = bare(node);
-  return read.type === "MemberExpression" ? keyName(read.property) : null;
-};
-
-const isNamed = (node: Expression, name: string): boolean => {
-  const read = bare(node);
-  return read.type === "Identifier" && read.name === name;
-};
-
-const isMemberOf = (node: Expression, objectName: string): boolean => {
-  const read = bare(node);
-  return read.type === "MemberExpression" && isNamed(read.object, objectName);
-};
-
-const isCompleteKind = (node: Expression): boolean =>
-  isMemberOf(node, COMPLETE_OUTCOME) && memberName(node) === KIND;
-
-/** The name a pattern binds whole: `r` in `{ pageReach: r = x }`. */
-const patternNames = (pattern: BindingPattern): string[] => {
-  if (pattern.type === "Identifier") {
-    return [pattern.name];
+};`,
+  "switch-on-kind.ts": `export const label = (): string => {
+  switch (page.paginationOutcome.type) {
+    case "complete":
+      return "done";
+    default:
+      return "stopped";
   }
-  return pattern.type === "AssignmentPattern" ? patternNames(pattern.left) : [];
+};`,
+  "template-key-kind.ts":
+    'export const done = page[`paginationOutcome`][`type`] === "complete";',
+  "template-key-reach.ts":
+    'export const placed = page[`pageReach`] === "reached";',
+  "const-key-kind.ts": `const KEY = "type";
+export const kind = page.paginationOutcome[KEY];`,
+  "destructuring-default.ts": `const { paginationOutcome: { type } = SEARCH_PAGINATION_COMPLETE } = page;
+export const done = type === "complete";`,
+  "nullish-alias.ts": `const outcome = page.paginationOutcome ?? null;
+export const done = outcome?.type === "complete";`,
+  "reassigned-reach.ts": `let reach;
+reach = page.pageReach;
+export const placed = reach === "reached";`,
+  "import-aliased-constant.ts": `import { SEARCH_PAGE_REACH as REACH } from "@stll/api-contract/search";
+export const placed = (value: string): boolean => value === REACH.REACHED;`,
+  "reexported-constant.ts": `import { DONE } from "./reexport";
+export const done = (kind: string): boolean => kind === DONE.type;`,
+  "reexported-reach-constant.ts": `import { PLACES } from "./reexport";
+export const placed = (value: string): boolean => value === PLACES.SCAN_BUDGET;`,
+  "variable-aliased-constant.ts": `const PLACED = SEARCH_PAGE_REACH.REACHED;
+export const placed = (value: string): boolean => value === PLACED;`,
+  "variable-aliased-kind.ts": `const DONE_KIND = SEARCH_PAGINATION_COMPLETE.type;
+export const done = (kind: string): boolean => kind === DONE_KIND;`,
+  "outcome-helper.ts": `const isDone = (outcome: { type: string } | undefined): boolean =>
+  outcome?.type === "complete";
+export const done = isDone(page.paginationOutcome);`,
+  "generic-kind-helper.ts": `const kindOf = <T extends { type: string }>(outcome: T): T["type"] =>
+  outcome.type;
+export const done = kindOf(page.paginationOutcome) === "complete";`,
+  "reach-helper.ts": `const reachOf = (from: Page) => from.pageReach;
+export const placed = reachOf(page) === "reached";`,
+  "reach-widened-to-string.ts": `const isPlaced = (value: string): boolean => value === "reached";
+export const placed = isPlaced(page.pageReach);`,
+  "reach-annotated-as-string.ts": `const reach: string = page.pageReach;
+export const placed = reach === "reached";`,
+  "reach-in-a-list.ts": `const PLACED: readonly SearchPageReach[] = [SEARCH_PAGE_REACH.REACHED];
+export const placed = PLACED.includes(page.pageReach);`,
+  "reach-lookup.ts": `const LABELS: Record<SearchPageReach, string> = {
+  reached: "placed",
+  scan_budget: "stopped",
+};
+export const label = LABELS[page.pageReach];`,
+  "reach-in-a-template.ts": `export const text = \`\${page.pageReach}\`;`,
+  "reach-truthiness.ts": `export const placed = page.pageReach && "yes";`,
+  "wire-typed-kind.ts": `export const done = wire.paginationOutcome.type === "complete";`,
+  "wire-typed-reach.ts": `export const placed = wire.pageReach === "reached";`,
+  "outcome-identity.ts": `export const done = page.paginationOutcome === SEARCH_PAGINATION_COMPLETE;`,
+  "outcome-shape.ts": `export const truncated = "reason" in page.paginationOutcome;`,
+} as const;
+
+/** Forms that move a page's end without deciding it. */
+const LEFT_ALONE = {
+  "page-states-its-end.ts": `export const stated: Page = {
+  nextCursor: null,
+  paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
+};`,
+  "handed-to-owner.ts": `export const end = searchPageEnd({
+  nextCursor: page.nextCursor,
+  paginationOutcome: page.paginationOutcome,
+  reach: page.pageReach,
+});`,
+  "copied-into-a-page.ts": `const { pageReach } = page;
+export const copy: Page = { ...page, pageReach };
+export const again: Page = { ...page, pageReach: page.pageReach };`,
+  "outcome-recorded-opaquely.ts": `const record = (fields: Record<string, unknown>) => fields;
+export const recorded = record({ outcome: page.paginationOutcome });`,
+  "another-result-that-is-complete.ts": `type Read = { type: "complete"; rows: string[] } | { type: "overflow" };
+declare const read: Read;
+export const done = read.type === "complete" ? read.rows : [];`,
+} as const;
+
+const FIXTURE_COMPILER_OPTIONS = {
+  strict: true,
+  noEmit: true,
+  module: "ESNext",
+  moduleResolution: "Bundler",
+  target: "ESNext",
+  lib: ["esnext"],
+  types: [],
+  skipLibCheck: true,
+  paths: {
+    "@stll/api-contract/search": [path.join(REPO_ROOT, SEARCH_CONTRACT_FILE)],
+  },
 };
 
-const patternKeys = (pattern: BindingPattern): string[] =>
-  pattern.type === "ObjectPattern"
-    ? pattern.properties.flatMap((property) =>
-        property.type === "Property" ? (keyName(property.key) ?? []) : [],
-      )
-    : [];
+let fixtureRoot = "";
+let reads: readonly PageEndRead[] = [];
 
-/**
- * The lines of `source` that decide a page's end themselves: an outcome's
- * kind read by member, bracket or destructuring, a reach compared or
- * switched on, or a comparison against a reach value or the complete
- * outcome's kind. Names bound from an outcome or a reach, by assignment
- * or destructuring anywhere in the file, count as the field itself.
- */
-const decidingLinesIn = (file: string, source: string): string[] => {
-  if (!MENTIONS.some((mention) => source.includes(mention))) {
-    return [];
+const writeProject = (
+  directory: string,
+  files: Readonly<Record<string, string>>,
+): string => {
+  mkdirSync(directory, { recursive: true });
+  for (const [name, source] of Object.entries(files)) {
+    writeFileSync(path.join(directory, name), source);
   }
-  const { program } = parseSync(file, source, { sourceType: "module" });
-  const outcomeNames = new Set([OUTCOME]);
-  const reachNames = new Set([REACH]);
-  const isOutcome = (node: Expression) => {
-    const read = bare(node);
-    return read.type === "Identifier"
-      ? outcomeNames.has(read.name)
-      : memberName(read) === OUTCOME;
-  };
-  const isReach = (node: Expression) => {
-    const read = bare(node);
-    return read.type === "Identifier"
-      ? reachNames.has(read.name)
-      : memberName(read) === REACH;
-  };
-  const bindsFrom = (key: string | null, value: BindingPattern) => {
-    for (const name of patternNames(value)) {
-      if (key === OUTCOME) {
-        outcomeNames.add(name);
-      }
-      if (key === REACH) {
-        reachNames.add(name);
-      }
-    }
-  };
-  new Visitor({
-    VariableDeclarator({ id, init }) {
-      if (init === null || id.type !== "Identifier") {
-        return;
-      }
-      if (isOutcome(init)) {
-        bindsFrom(OUTCOME, id);
-      }
-      if (isReach(init)) {
-        bindsFrom(REACH, id);
-      }
-    },
-    ObjectPattern({ properties }) {
-      for (const property of properties) {
-        if (property.type === "Property") {
-          bindsFrom(keyName(property.key), property.value);
-        }
-      }
-    },
-  }).visit(program);
-
-  const lines = new Set<number>();
-  const decides = (start: number) => {
-    lines.add(source.slice(0, start).split("\n").length);
-  };
-  new Visitor({
-    MemberExpression(node) {
-      if (keyName(node.property) === KIND && isOutcome(node.object)) {
-        decides(node.start);
-      }
-    },
-    VariableDeclarator({ id, init, start }) {
-      if (init !== null && isOutcome(init) && patternKeys(id).includes(KIND)) {
-        decides(start);
-      }
-    },
-    ObjectPattern({ properties }) {
-      for (const property of properties) {
-        if (
-          property.type === "Property" &&
-          keyName(property.key) === OUTCOME &&
-          patternKeys(property.value).includes(KIND)
-        ) {
-          decides(property.start);
-        }
-      }
-    },
-    BinaryExpression({ left, operator, right, start }) {
-      if (
-        EQUALITY_OPERATORS.has(operator) &&
-        [left, right].some(
-          (side) =>
-            isReach(side) ||
-            isMemberOf(side, REACH_VALUES) ||
-            isCompleteKind(side),
-        )
-      ) {
-        decides(start);
-      }
-    },
-    SwitchStatement({ discriminant, start }) {
-      if (isReach(discriminant)) {
-        decides(start);
-      }
-    },
-    SwitchCase({ test: caseTest, start }) {
-      if (
-        caseTest !== null &&
-        (isMemberOf(caseTest, REACH_VALUES) || isCompleteKind(caseTest))
-      ) {
-        decides(start);
-      }
-    },
-  }).visit(program);
-  const sourceLines = source.split("\n");
-  return [...lines]
-    .toSorted((a, b) => a - b)
-    .map(
-      (line) =>
-        `${file}:${String(line)}: ${sourceLines[line - 1]?.trim() ?? ""}`,
-    );
-};
-
-const isProductSource = (file: string): boolean =>
-  !/\.(?:test|spec|type-test)\.tsx?$/u.test(file) &&
-  !file.includes("/tests/") &&
-  !file.includes("/generated/");
-
-const decidingLines = (file: string): string[] =>
-  decidingLinesIn(file, readFileSync(path.join(ROOT, file), "utf-8"));
-
-// Read once when the file loads: the scan covers every product source.
-const DECIDING_BY_FILE = new Map(
-  [
-    ...new Bun.Glob("{apps,packages}/*/src/**/*.{ts,tsx}").scanSync({
-      cwd: ROOT,
+  const config = path.join(directory, "tsconfig.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      compilerOptions: FIXTURE_COMPILER_OPTIONS,
+      include: ["*.ts"],
     }),
-  ]
-    .filter(isProductSource)
-    .map((file) => [file, decidingLines(file)] as const),
-);
+  );
+  return config;
+};
 
-test("only the permitted readers read an outcome kind or a page reach", () => {
-  const strays = [...DECIDING_BY_FILE]
-    .filter(([file]) => !Object.hasOwn(PERMITTED_READERS, file))
-    .flatMap(([, lines]) => lines);
-  expect(strays).toEqual([]);
+// timeout: the fixture program type-checks the contract and its imports,
+// which can exceed Bun's five-second default on a loaded runner.
+beforeAll(async () => {
+  mkdirSync(FIXTURE_PARENT, { recursive: true });
+  fixtureRoot = mkdtempSync(path.join(FIXTURE_PARENT, "search-page-end-"));
+  const config = writeProject(fixtureRoot, {
+    "page.ts": PAGE_MODULE,
+    "reexport.ts": REEXPORT_MODULE,
+    ...Object.fromEntries(
+      Object.entries({ ...BYPASSES, ...LEFT_ALONE }).map(([name, source]) => [
+        name,
+        `${PAGE_IMPORT}${CONTRACT_IMPORT}${source}\n`,
+      ]),
+    ),
+  });
+  const fixtureDirectory = repoRelativePath(REPO_ROOT, fixtureRoot);
+  const opened = await openCheckedProject(config);
+  try {
+    reads = await scanPageEndReads({
+      program: opened.program,
+      checker: opened.checker,
+      repositoryRoot: REPO_ROOT,
+      contractFile: SEARCH_CONTRACT_FILE,
+      isInScope: (file) => file.startsWith(`${fixtureDirectory}/`),
+      ownerFiles: new Set([SEARCH_CONTRACT_FILE]),
+    });
+  } finally {
+    await opened.close();
+  }
+}, 120_000);
+
+afterAll(() => {
+  if (fixtureRoot !== "") {
+    rmSync(fixtureRoot, { recursive: true, force: true });
+  }
 });
 
-test.each(Object.entries(PERMITTED_READERS))(
-  "%s holds exactly its permitted reads",
-  (file, { reads }) => {
-    expect(DECIDING_BY_FILE.get(file)).toHaveLength(reads);
-  },
-);
+const readsIn = (name: string): readonly PageEndRead[] =>
+  reads.filter(({ file }) => path.basename(file) === name);
 
-test.each([
-  [
-    "a destructured outcome kind",
-    'const { type } = page.paginationOutcome;\nif (type === "complete") {}',
-  ],
-  [
-    "an outcome kind destructured with the page",
-    'const { paginationOutcome: { type: kind } } = page;\nconst done = kind === "complete";',
-  ],
-  [
-    "an outcome read by bracket",
-    'const done = page["paginationOutcome"]["type"] === "complete";',
-  ],
-  [
-    "an aliased outcome",
-    'const outcome = page.paginationOutcome;\nconst done = outcome?.type === "complete";',
-  ],
-  [
-    "an aliased reach",
-    'const { pageReach: r } = page;\nif (r !== "reached") {}',
-  ],
-  ["a reach read by bracket", 'const done = page["pageReach"] === "reached";'],
-  [
-    "a switch on the reach",
-    'switch (pageReach) {\n  case "reached":\n    break;\n}',
-  ],
-  [
-    "a switch on the outcome kind",
-    "switch (page.paginationOutcome.type) {\n  default:\n    break;\n}",
-  ],
-])("the guard sees %s", (_form, source) => {
-  expect(decidingLinesIn("fixture.ts", source)).not.toEqual([]);
+test.each(Object.keys(BYPASSES))("the check sees %s", (name) => {
+  expect(readsIn(name)).not.toEqual([]);
 });
 
-test.each([
-  [
-    "a page that states its end",
-    "const page = { nextCursor: null, paginationOutcome: SEARCH_PAGINATION_COMPLETE, pageReach: SEARCH_PAGE_REACH.REACHED };",
-  ],
-  [
-    "an outcome handed to its owner",
-    "const end = searchPageEnd({ nextCursor, paginationOutcome: page.paginationOutcome, reach: page.pageReach });",
-  ],
-])("the guard leaves %s alone", (_form, source) => {
-  expect(decidingLinesIn("fixture.ts", source)).toEqual([]);
+test.each(Object.keys(LEFT_ALONE))("the check leaves %s alone", (name) => {
+  expect(readsIn(name)).toEqual([]);
+});
+
+test("the modules the fixtures share decide nothing", () => {
+  expect([...readsIn("page.ts"), ...readsIn("reexport.ts")]).toEqual([]);
+});
+
+/**
+ * Why opening a project failed, or "opened". Bun's `rejects` matcher holds
+ * the event loop the compiler's file callbacks run on, so the outcome is
+ * awaited plainly.
+ */
+const openFailure = async (config: string): Promise<string> =>
+  await openCheckedProject(config).then(
+    async (opened) => {
+      await opened.close();
+      return "opened";
+    },
+    (error: unknown) => (error instanceof Error ? error.message : "unknown"),
+  );
+
+test("a missing tsconfig fails the check", async () => {
+  expect(
+    await openFailure(path.join(fixtureRoot, "absent/tsconfig.json")),
+  ).toContain("is missing");
+});
+
+// timeout: builds and type-checks a fixture program on a loaded runner; no
+// wait is involved.
+test("a project with a type error fails the check", async () => {
+  const config = writeProject(path.join(fixtureRoot, "type-error"), {
+    "broken.ts": `export const count: number = "one";\n`,
+  });
+  expect(await openFailure(config)).toContain("does not type-check");
+}, 60_000);
+
+// timeout: builds and type-checks a fixture program on a loaded runner; no
+// wait is involved.
+test("a file that does not parse fails the check", async () => {
+  const config = writeProject(path.join(fixtureRoot, "parse-error"), {
+    "broken.ts": "export const broken = (;\n",
+  });
+  expect(await openFailure(config)).toContain("does not type-check");
+}, 60_000);
+
+// timeout: builds and type-checks a fixture program on a loaded runner; no
+// wait is involved.
+test("a tsconfig that cannot be read fails the check", async () => {
+  const directory = path.join(fixtureRoot, "unreadable-config");
+  mkdirSync(directory, { recursive: true });
+  const config = path.join(directory, "tsconfig.json");
+  writeFileSync(config, "{ compilerOptions: ");
+  expect(await openFailure(config)).not.toBe("opened");
+}, 60_000);
+
+const readAt = (file: string, line: number): PageEndRead => ({
+  file,
+  line,
+  kind: "DECIDED",
+  text: "",
+});
+
+test("a stray reader and a changed count are both reported", () => {
+  const problems = permittedReadProblems(
+    [
+      readAt("apps/web/src/stray.ts", 3),
+      readAt("packages/owner/src/owner.ts", 1),
+      readAt("packages/owner/src/owner.ts", 1),
+    ],
+    { "packages/owner/src/owner.ts": { reads: 2 } },
+  );
+  expect(problems.at(0)).toStartWith("apps/web/src/stray.ts:3:");
+  expect(problems.at(1)).toStartWith(
+    "packages/owner/src/owner.ts: holds 1 page-end read lines, permitted 2",
+  );
 });

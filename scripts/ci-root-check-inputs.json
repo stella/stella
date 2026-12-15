@@ -901,6 +901,15 @@
     "Web raw JSON API census": ["@stll/web", "scripts/**"],
     "Test subject reachability census": ["**"],
     "Deployment feature guard": ["**"],
+    "Search page-end readers": [
+      "@stll/api",
+      "@stll/api-contract",
+      "@stll/mcp-apps",
+      "@stll/mobile",
+      "@stll/web",
+      "scripts/search-page-end-readers.ts",
+      "scripts/search-page-end-readers.test.ts"
+    ],
     "Processed-field backlog guard": ["@stll/api", "@stll/case-law-parsers"],
     "GitHub API command ownership": ["**"],
     "Tracked file sizes": ["**"],

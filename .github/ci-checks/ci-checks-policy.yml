@@ -98,6 +98,18 @@ checks:
       bun apps/api/scripts/deployment-feature-guard.ts --self-test
       bun apps/api/scripts/deployment-feature-guard.ts --base "$RATCHET_BASE_REF"
 
+  - name: Search page-end readers
+    env:
+      CI_CHECK_KIND: STATIC
+      CI_CHECK_INPUTS: tracked-tree+generated-inputs
+    id: static_check_134
+    if: ${{ !cancelled() && steps.install.outcome == 'success' && (needs.ci-plan.outputs.package_checks_required == 'true') && (needs.ci-plan.outputs.root_checks == '' || contains(fromJSON(needs.ci-plan.outputs.root_checks || '[]'), 'ci-checks-policy/Search page-end readers')) && (github.event_name == 'merge_group' || steps.static_receipts.outputs.reuse_static_check_134 != 'true') }}
+    # Only the contract's owners decide whether a search page ended; the
+    # check resolves the reads on the type checker of each reading project.
+    run: |
+      bun test scripts/search-page-end-readers.test.ts
+      bun run check:search-page-end-readers
+
   - name: Processed-field backlog guard
     env:
       CI_CHECK_KIND: CONTEXTUAL

@@ -72,6 +72,11 @@
       "fullRangeSeconds": 50,
       "peakRssMiB": 1185
     },
+    "Search page-end readers": {
+      "minutes": 30,
+      "samples": 0,
+      "peakRssMiB": 4096
+    },
     "Processed-field backlog guard": {
       "minutes": 5,
       "samples": 10,
