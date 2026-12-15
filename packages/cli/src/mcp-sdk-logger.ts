@@ -5,6 +5,7 @@
 // CLI's other notices; debug notes are dropped.
 
 import type { SdkLogger } from "@modelcontextprotocol/client";
+import { Result } from "better-result";
 
 /** The minimal process surface the logger writes to. */
 export type McpSdkLogSink = { write: (text: string) => void };
@@ -16,20 +17,15 @@ const describe = (value: unknown): string => {
   if (value instanceof Error) {
     return value.message;
   }
-  try {
-    const json = JSON.stringify(value);
-    if (json !== undefined) {
-      return json;
-    }
-  } catch {
-    // Not serializable (a cycle, a BigInt): name it below instead.
+  // A value with no JSON form (a cycle, a BigInt) or no string form (a null
+  // prototype, a throwing toString) is still named rather than dropped.
+  const json = Result.try(() => JSON.stringify(value));
+  if (Result.isOk(json) && json.value !== undefined) {
+    return json.value;
   }
-  try {
-    return String(value);
-  } catch {
-    // No usable string form (a null prototype, a throwing toString).
-    return Object.prototype.toString.call(value);
-  }
+  return Result.try(() => String(value)).unwrapOr(
+    Object.prototype.toString.call(value),
+  );
 };
 
 export const createMcpSdkLogger = (sink: McpSdkLogSink): SdkLogger => ({
