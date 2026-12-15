@@ -285,9 +285,11 @@ const closeWorkWindowsTx = async (
       )
       .where(eq(legislationDocuments.id, sql`closes.id`));
   }
+  // As for the others, only a window a later version moved from where it was
+  // stated, and then only where the row does not hold that close already.
   const ownCloses =
     plan.own !== null &&
-    plan.own.closedBySuccessor &&
+    plan.own !== own &&
     plan.own.validTo !== (row?.versionValidTo ?? null)
       ? [plan.own]
       : [];

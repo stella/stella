@@ -2405,6 +2405,34 @@ describe("legislation writer identity", () => {
       expect(await windowCloseRuns()).toEqual(before);
     });
 
+    test("an end that arrives marked as a successor's start gets an audit row only once a write moves it", async () => {
+      const act = "2032/96";
+      const marked = {
+        ...version({
+          act,
+          validFrom: "2020-01-01",
+          end: { type: "exclusive", on: "2022-01-01" },
+        }),
+        metadata: { supersededOn: "2022-01-01" },
+      };
+      const { last } = endsOf(act);
+
+      // No successor is stored, then the one it names, then the same again.
+      for (const document of [marked, last, marked]) {
+        await store(document);
+        expect(await closeRunsOf(act)).toEqual([]);
+      }
+      expect(await chainOf(act)).toEqual([
+        ["2020-01-01", "2022-01-01"],
+        ["2022-01-01", null],
+      ]);
+
+      const between =
+        history(act).at(2) ?? panic("expected a version between them");
+      await store(between);
+      expect(await closeRunsOf(act)).toEqual([["2020-01-01", "2021-01-01"]]);
+    });
+
     test("a new text for an already replaced version leaves it closed", async () => {
       const act = "2032/90";
       const { first, last } = endsOf(act);
