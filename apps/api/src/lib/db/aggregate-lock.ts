@@ -259,10 +259,19 @@ export const advisoryLockLine = (
   {
     lock,
     line,
+    queueBehindTransactionsMs,
     retire,
   }: {
     lock: AdvisoryPairKey;
     line: AdvisoryPairKey;
+    /**
+     * For a lock that transactions also take, blocking in Postgres: how long
+     * the first in line may queue there when one of them holds it. Tries
+     * alone lose to overlapping transactions, which hand the lock to each
+     * other and leave no moment it is free. A holder outside a transaction
+     * may keep the lock for long, so nobody ever queues behind that one.
+     */
+    queueBehindTransactionsMs?: number;
     /** Ends `session` at once; its owner knows how (see `AdvisoryLockLine.retire`). */
     retire: () => Promise<void>;
   },
@@ -331,11 +340,27 @@ export const advisoryLockLine = (
       const ticketParam = `$${String(values.length)}`;
       values.push(String(pid));
       const pidParam = `$${String(values.length)}`;
+      // A session in a transaction holds its virtualxid. The timeout is local
+      // to this statement; nested CASE sets it before the lock is asked for.
+      let queueBranch = "";
+      if (queueBehindTransactionsMs !== undefined) {
+        const heldByHolder = pairLockedBy("h", lock, values);
+        values.push(`${String(queueBehindTransactionsMs)}ms`);
+        queueBranch = `WHEN EXISTS (
+                 SELECT 1 FROM held h
+                   JOIN held x ON x.pid = h.pid
+                  WHERE ${heldByHolder}
+                    AND x.locktype = 'virtualxid'
+                    AND x.granted)
+               THEN CASE WHEN set_config('lock_timeout', $${String(values.length)}::text, true) IS NULL
+                    THEN false
+                    ELSE pg_advisory_lock(${target}) IS NOT NULL
+                    END`;
+      }
       // One read of pg_locks; CASE tries the lock only from the backend that
       // joined, and only when nobody in this line holds a lower ticket.
-      const tried = v.parse(
-        lineTryRow,
-        firstSessionRow(
+      const answer = await Result.tryPromise(
+        async () =>
           await session.unsafe(
             `WITH held AS MATERIALIZED (
                  SELECT * FROM pg_catalog.pg_locks)
@@ -354,12 +379,22 @@ export const advisoryLockLine = (
                     AND t.objsubid = 1
                     AND t.objid::bigint < ${ticketParam}::bigint)
                THEN false
+               ${queueBranch}
                ELSE pg_try_advisory_lock(${target})
                END AS granted`,
             values,
           ),
-        ),
       );
+      if (answer.isErr()) {
+        const { cause } = answer.error;
+        // Its turn in Postgres's queue did not come in time; the waiter keeps
+        // its place in this line and tries again.
+        return queueBehindTransactionsMs !== undefined &&
+          getPgErrorCode(cause) === PG_ERROR.LOCK_NOT_AVAILABLE
+          ? false
+          : await Promise.reject(cause);
+      }
+      const tried = v.parse(lineTryRow, firstSessionRow(answer.value));
       return tried.same_backend ? tried.granted : await lineSessionReplaced();
     },
     enter: async () => {
@@ -2354,6 +2389,13 @@ const firstSessionRow = (rows: unknown): unknown => {
 };
 
 /**
+ * How long a waiting egress queues in Postgres behind writers' transactions
+ * per try. Those are short, so its turn comes well within this; a wait can
+ * outlast its budget by at most this much.
+ */
+const EGRESS_QUEUE_BEHIND_WRITERS_MS = 1000;
+
+/**
  * Hold the thread's stored-content egress fence on one physical session.
  * Transaction writers use the same key through `withAggregateLock`; holding
  * this session lock across provider I/O linearizes raw egress with a thread's
@@ -2370,7 +2412,9 @@ const firstSessionRow = (rows: unknown): unknown => {
  * session waiters: a later egress's first try is refused while one waits, and
  * cannot overtake it by arriving between two of its tries. Transaction
  * writers still block in `withAggregateLock`; they queue inside the server
- * and hold the key only for their transaction.
+ * and hold the key only for their transaction. While one of them holds it,
+ * the first egress in line queues there too, briefly, so writes that overlap
+ * without a gap cannot keep it out until its budget ends.
  */
 export const withChatStoredContentEgressSessionLock = async <T>({
   connection,
@@ -2419,6 +2463,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
       line: advisoryLockLine(connection, {
         lock: [{ integer: namespace }, { hashOf: key }],
         line: [{ integer: lineNamespace }, { hashOf: key }],
+        queueBehindTransactionsMs: EGRESS_QUEUE_BEHIND_WRITERS_MS,
         retire: async () => {
           session.retired = true;
           await terminateReserved(connection);
