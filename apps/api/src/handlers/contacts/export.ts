@@ -215,7 +215,7 @@ export default createSafeRootHandler(
       recordAuditEvent,
       scope: { type: "directory", format: query.format ?? "csv" },
     });
-    if (Result.isError(result)) {
+    if (result.status === "error") {
       return result;
     }
     return Result.ok(

@@ -193,18 +193,19 @@ const EMPTY_CONTACTS: ContactItem[] = [];
 
 const protectedRouteApi = getRouteApi("/_protected");
 
-const fetchContactsCsv = (selectedIds: readonly string[]) =>
-  Result.tryPromise(async () => {
+const fetchContactsCsv = async (selectedIds: readonly string[]) =>
+  await Result.tryPromise(async () => {
     if (selectedIds.length > 0) {
-      const { csv } = await invokeCapability(
-        "contacts.selection.export",
-        async (request) =>
+      const { csv } = v.parse(
+        v.object({ csv: v.string() }),
+        await invokeCapability("contacts.selection.export", async (request) =>
           unwrapApiResponse(
             await api.contacts.selection.export.post(
               { contactIds: [...selectedIds] },
               request,
             ),
           ),
+        ),
       );
       return new Blob([csv], { type: "text/csv;charset=utf-8" });
     }

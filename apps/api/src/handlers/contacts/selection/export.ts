@@ -40,7 +40,7 @@ export default createSafeRootHandler(
       recordAuditEvent,
       scope: { type: "selection", contactIds: body.contactIds },
     });
-    if (Result.isError(result)) {
+    if (result.status === "error") {
       return result;
     }
     markContentDeliveryIntent();

@@ -121,11 +121,11 @@ test("selected export includes only distinct owned rows and audits only complete
   const third = ids.find((row) => row.displayName === "Carol");
   const outsider = outsiders.at(0);
   if (!first || !third || !outsider) {
-    return panic("Missing imported contact");
+    panic("Missing imported contact");
   }
   let audits = 0;
-  const download = (contactIds: SafeId<"contact">[]) =>
-    Result.gen(() =>
+  const download = async (contactIds: SafeId<"contact">[]) =>
+    await Result.gen(() =>
       exportContacts({
         safeDb: tenant.safeDb,
         organizationId: tenant.organizationId,
@@ -141,8 +141,8 @@ test("selected export includes only distinct owned rows and audits only complete
   }
   expect(audits).toBe(0);
   const result = await download([third.id, first.id, first.id]);
-  if (Result.isError(result)) {
-    return panic("Export failed", { cause: result.error });
+  if (result.status === "error") {
+    panic("Export failed", { cause: result.error });
   }
   const rows = result.value.body.split("\n");
   expect(rows).toHaveLength(3);
