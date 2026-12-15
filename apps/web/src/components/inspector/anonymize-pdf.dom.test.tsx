@@ -2,7 +2,15 @@ import type { PropsWithChildren } from "react";
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic, Result } from "better-result";
-import { afterAll, afterEach, beforeEach, expect, mock, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeEach,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -15,7 +23,11 @@ const { act, cleanup, renderHook, waitFor } =
 const { useFileAnonymizationPipeline } = await import("./anonymize-pdf");
 const { useInspectorAnonymizationStore } =
   await import("./inspector-anonymization-store");
+const { downloadAnonymizedFile } = await import("./anonymized-file-download");
+const { getAnalytics } = await import("@/lib/analytics/provider");
 const { ClientOperationError } = await import("@/lib/errors/client");
+const { AnonymizedExportNoTextError } =
+  await import("@/lib/pdf/anonymized-export-errors");
 const { anonymizationTermsOptions } =
   await import("@/lib/workspaces/queries/anonymization-terms");
 const { anonymizationAllowlistOptions } =
@@ -66,7 +78,7 @@ for (const failedRead of ["terms", "allowlist", "both"]) {
     }
     const runPipeline = mock(async () => {
       await Promise.resolve();
-      return Result.ok(undefined);
+      return Result.ok("complete" as const);
     });
     const Wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -103,3 +115,111 @@ for (const failedRead of ["terms", "allowlist", "both"]) {
     client.clear();
   });
 }
+
+const WORKSPACE_ID = "019e7000-0000-7000-8000-000000000002";
+
+const servePrintPdf = (respond: () => Promise<Response>) =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(respond, { preconnect: () => undefined }),
+  );
+
+const serveScan = async () => {
+  const { PDF } = await import("@libpdf/core");
+  const pdf = PDF.create();
+  pdf.addPage({ size: "letter" });
+  const bytes = await pdf.save();
+  return servePrintPdf(async () => new Response(Uint8Array.from(bytes)));
+};
+
+const renderPipeline = (fieldId: string) => {
+  const client = new QueryClient();
+  client.setQueryData(anonymizationTermsOptions(WORKSPACE_ID).queryKey, {
+    entries: [],
+  });
+  client.setQueryData(
+    anonymizationAllowlistOptions({ workspaceId: WORKSPACE_ID, entityId: null })
+      .queryKey,
+    { entries: [] },
+  );
+  const hook = renderHook(
+    () =>
+      useFileAnonymizationPipeline({
+        enabled: true,
+        fieldId,
+        workspaceId: WORKSPACE_ID,
+        entityId: null,
+      }),
+    {
+      wrapper: ({ children }: PropsWithChildren) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  return {
+    status: () =>
+      useInspectorAnonymizationStore.getState()
+        .anonymizationPipelineStatusByFieldId[fieldId],
+    close: () => {
+      hook.unmount();
+      client.clear();
+    },
+  };
+};
+
+test("a PDF without text is a status of its own and is not reported", async () => {
+  const fetched = await serveScan();
+  const captureError = spyOn(getAnalytics(), "captureError");
+  useInspectorAnonymizationStore
+    .getState()
+    .publishAnonymizationMatches("scan", {
+      totalMatches: 1,
+      countByCanonical: new Map([["Earlier match", 1]]),
+      labelByCanonical: new Map(),
+    });
+  const pipeline = renderPipeline("scan");
+  try {
+    await waitFor(() => expect(pipeline.status()).toBe("no-text"));
+    expect(
+      useInspectorAnonymizationStore.getState().anonymizationMatchesByFieldId,
+    ).not.toHaveProperty("scan");
+    expect(captureError).not.toHaveBeenCalled();
+  } finally {
+    pipeline.close();
+    captureError.mockRestore();
+    fetched.mockRestore();
+  }
+});
+
+test("a PDF that cannot be read stays a reported failure", async () => {
+  const fetched = servePrintPdf(
+    async () => new Response("not a PDF", { status: 200 }),
+  );
+  const captureError = spyOn(getAnalytics(), "captureError");
+  const pipeline = renderPipeline("unreadable");
+  try {
+    await waitFor(() => expect(pipeline.status()).toBe("error"));
+    await waitFor(() => expect(captureError).toHaveBeenCalled());
+  } finally {
+    pipeline.close();
+    captureError.mockRestore();
+    fetched.mockRestore();
+  }
+});
+
+test("the anonymized copy of a PDF without text is refused as that", async () => {
+  const fetched = await serveScan();
+  try {
+    const download = await downloadAnonymizedFile({
+      workspaceId: WORKSPACE_ID,
+      fieldId: "scan",
+      entityId: null,
+      queryClient: new QueryClient(),
+      manualRedaction: null,
+    });
+    expect(
+      download.isErr() && AnonymizedExportNoTextError.is(download.error),
+    ).toBe(true);
+  } finally {
+    fetched.mockRestore();
+  }
+});

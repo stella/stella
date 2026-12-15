@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {# corrispondenza evidenziata} many {# corrispondenze evidenziate} other {# corrispondenze evidenziate}} in questo documento.",
       "matchedWorkspaceTermsHeading": "Termini della pratica corrispondenti ({count})",
       "noMatchesInDocument": "Nessuno dei termini della pratica compare in questo documento.",
+      "noText": "Questo documento non ha testo da anonimizzare. Se è una scansione, esegui prima il riconoscimento del testo.",
       "openFullViewHint": "Apri il file nella vista completa per vedere le evidenziazioni di anonimizzazione e il numero di corrispondenze per documento.",
       "restoreAction": "Ripristina in questo documento",
       "scanFailed": "La scansione non è riuscita. Riprova per rilevare le corrispondenze.",

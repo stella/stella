@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {V tomto dokumente je zvýraznený # údaj.} few {V tomto dokumente sú zvýraznené # údaje.} many {V tomto dokumente je zvýraznených # údajov.} other {V tomto dokumente je zvýraznených # údajov.}}",
       "matchedWorkspaceTermsHeading": "Zodpovedajúce výrazy pracovného priestoru ({count})",
       "noMatchesInDocument": "Žiadny z výrazov vášho pracovného priestoru sa v tomto dokumente nevyskytuje.",
+      "noText": "V tomto dokumente nie je text na anonymizáciu. Ak ide o sken, najprv na ňom spustite rozpoznávanie textu.",
       "openFullViewHint": "Otvorte súbor v plnom zobrazení, aby ste videli anonymizačné zvýraznenie a počty nájdených pojmov v dokumente.",
       "restoreAction": "Obnoviť v tomto dokumente",
       "scanFailed": "Kontrola zlyhala. Skúste ju znova a vyhľadajte zhody.",
