@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { createDetached } from "@stll/errors";
 import { settledWithin } from "@stll/test-kit";
 
-import { PROTOCOL_LOG_OFF } from "../protocol-log";
+import { PROTOCOL_LOG_OFF, type ProtocolChannel } from "../protocol-log";
 import {
   decodeStderrTail,
   startHarnessProcess,
@@ -20,6 +20,7 @@ afterEach(() => {
 const startShell = (
   script: string,
   handlers: {
+    channel?: ProtocolChannel;
     message?: (value: unknown) => void;
     violation?: (message: string) => void;
   } = {},
@@ -33,7 +34,7 @@ const startShell = (
     }),
     deadlines: { requestMs: 30_000, terminateMs: 300 },
     name: "fake-harness",
-    protocol: { channel: "codex", log: PROTOCOL_LOG_OFF },
+    protocol: { channel: handlers.channel ?? "codex", log: PROTOCOL_LOG_OFF },
     unanswered: (reason, message) => new Error(`${reason}: ${message}`),
     message: handlers.message ?? (() => undefined),
     violation: handlers.violation ?? (() => undefined),
@@ -45,6 +46,36 @@ const startShell = (
 };
 
 describe.skipIf(process.platform === "win32")("a harness process", () => {
+  test.each([
+    {
+      channel: "claude-code" as const,
+      messages: [{ kind: "complete" }],
+      violations: ["The harness wrote a message without a final newline."],
+    },
+    {
+      channel: "codex" as const,
+      messages: [{ kind: "complete" }, { kind: "trailing" }],
+      violations: [],
+    },
+  ])(
+    "applies $channel output framing when the process exits",
+    async (expected) => {
+      const messages: unknown[] = [];
+      const violations: string[] = [];
+      const harness = startShell(
+        `printf '%s\n%s' '{"kind":"complete"}' '{"kind":"trailing"}'`,
+        {
+          channel: expected.channel,
+          message: (value) => messages.push(value),
+          violation: (message) => violations.push(message),
+        },
+      );
+      expect(await harness.exited).toEqual({ exitCode: 0, signal: null });
+      expect(messages).toEqual(expected.messages);
+      expect(violations).toEqual(expected.violations);
+    },
+  );
+
   test("a message its handler throws on fails as a violation and ends the process", async () => {
     const violations: string[] = [];
     const harness = startShell('echo \'{"kind":"bad"}\'; exec sleep 30', {
