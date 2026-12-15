@@ -3,7 +3,6 @@
 // waiver on main in one proposal instead of leaving the date to whichever
 // change next touches the owner file. Every other kind, and any probe that
 // could not confirm absence, keeps its deadline.
-import { panic } from "better-result";
 
 import type { StringLiteral } from "../packages/scripts/src/syntax-tree";
 import type { FixEvidence } from "./dated-waiver-fix-task";
@@ -35,59 +34,27 @@ export type RenewalPlan = {
   dates: RenewalDates;
   renewed: DatedWaiver[];
   // Absent entries that cannot be renewed alone: their dates are shared with
-  // an entry that was not confirmed absent, or their dates are not literals.
+  // another entry, or their dates are not literals.
   held: DatedWaiver[];
   files: Record<string, string>;
   baseFiles: Record<string, string>;
 };
 
-const sharedDateGroups = (sites: readonly DocumentationSite[]) => {
-  const parents = new Map(sites.map((site) => [site, site]));
-  const root = (site: DocumentationSite): DocumentationSite => {
-    const parent = parents.get(site);
-    if (parent === undefined) {
-      return panic("Documentation date group missing");
-    }
-    if (parent === site) {
-      return site;
-    }
-    const owner = root(parent);
-    parents.set(site, owner);
-    return owner;
-  };
-  const literalOwners = new Map<number, DocumentationSite>();
-  for (const site of sites) {
-    for (const literal of [site.checkedAt, site.expiresAt]) {
+// A date written once for several entries could only move for all of them.
+const sharedDateLiterals = (
+  sites: readonly DocumentationSite[],
+): ReadonlySet<number> => {
+  const seen = new Set<number>();
+  const shared = new Set<number>();
+  for (const { checkedAt, expiresAt } of sites) {
+    for (const literal of [checkedAt, expiresAt]) {
       if (literal === undefined) {
         continue;
       }
-      const owner = literalOwners.get(literal.start);
-      if (owner === undefined) {
-        literalOwners.set(literal.start, site);
-        continue;
-      }
-      parents.set(root(site), root(owner));
+      (seen.has(literal.start) ? shared : seen).add(literal.start);
     }
   }
-  const groups = new Map<DocumentationSite, DocumentationSite[]>();
-  for (const site of sites) {
-    const owner = root(site);
-    const members = groups.get(owner);
-    if (members === undefined) {
-      groups.set(owner, [site]);
-      continue;
-    }
-    members.push(site);
-  }
-  return new Map(
-    sites.map((site) => {
-      const group = groups.get(root(site));
-      if (group === undefined) {
-        return panic("Documentation date group missing");
-      }
-      return [site, group] as const;
-    }),
-  );
+  return shared;
 };
 
 type PlanRenewalOptions = {
@@ -103,15 +70,14 @@ export const planDocRenewal = ({
 }: PlanRenewalOptions): RenewalPlan => {
   const dates = renewalDates(now);
   const { sites } = readDocumentationOwner(source);
-  const groups = sharedDateGroups(sites);
-  const candidates = new Map<
-    DatedWaiver,
-    {
-      site: DocumentationSite;
-      checkedAt: StringLiteral;
-      expiresAt: StringLiteral;
-    }
+  const shared = sharedDateLiterals(sites);
+  // Keyed by offset, so an entry reported twice is still edited once.
+  const replacements = new Map<
+    number,
+    { literal: StringLiteral; value: string }
   >();
+  const renewed: DatedWaiver[] = [];
+  const held: DatedWaiver[] = [];
   for (const entry of absent) {
     const matches = sites.filter(({ dependency }) => dependency === entry.id);
     const site = matches.at(0);
@@ -122,43 +88,19 @@ export const planDocRenewal = ({
       site?.checkedAt === undefined ||
       site.expiresAt === undefined ||
       site.expiresAt.value !== entry.expiresAt ||
-      site.checkedAt.value !== entry.checkedAt
+      site.checkedAt.value !== entry.checkedAt ||
+      shared.has(site.checkedAt.start) ||
+      shared.has(site.expiresAt.start)
     ) {
-      continue;
-    }
-    candidates.set(entry, {
-      site,
-      checkedAt: site.checkedAt,
-      expiresAt: site.expiresAt,
-    });
-  }
-  const eligible = new Set([...candidates.values()].map(({ site }) => site));
-  const replacements = new Map<
-    number,
-    { literal: StringLiteral; value: string }
-  >();
-  const renewed: DatedWaiver[] = [];
-  const held: DatedWaiver[] = [];
-  for (const entry of absent) {
-    const candidate = candidates.get(entry);
-    if (candidate === undefined) {
       held.push(entry);
       continue;
     }
-    const group = groups.get(candidate.site);
-    if (group === undefined) {
-      panic("Documentation date group missing");
-    }
-    if (!group.every((site) => eligible.has(site))) {
-      held.push(entry);
-      continue;
-    }
-    replacements.set(candidate.checkedAt.start, {
-      literal: candidate.checkedAt,
+    replacements.set(site.checkedAt.start, {
+      literal: site.checkedAt,
       value: dates.checkedAt,
     });
-    replacements.set(candidate.expiresAt.start, {
-      literal: candidate.expiresAt,
+    replacements.set(site.expiresAt.start, {
+      literal: site.expiresAt,
       value: dates.expiresAt,
     });
     renewed.push(entry);
