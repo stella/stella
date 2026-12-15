@@ -4,8 +4,10 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
   citingChanged,
+  groupChangesOf,
   holderChanged,
   identifiersChanged,
+  regroupedRulings,
   versionChanged,
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionState } from "@/api/lib/case-law/decision-resolution-write";
@@ -32,6 +34,8 @@ const stored = (
   retypeReads: [false],
   identifiers: [caseNumber, ecli],
   citationKey: "21cdo/5/2019",
+  languageGroupKey: "docket",
+  language: "cs",
   country: "CZE",
   decisionDate: "2019-01-01",
   ...change,
@@ -63,6 +67,36 @@ describe("decision resolution diff", () => {
     expect(versionChanged(stored(), stored())).toBe(false);
     // A row that comes or goes is a holder change already.
     expect(versionChanged(absent, listed)).toBe(false);
+  });
+
+  test("a group is regrouped when a second row of one language comes or goes", () => {
+    const regrouped = (
+      before: DecisionResolutionState,
+      after: DecisionResolutionState,
+      rowsAfter: Record<string, number>,
+    ) =>
+      regroupedRulings(
+        groupChangesOf([{ before, after }]),
+        new Map([["docket", new Map(Object.entries(rowsAfter))]]),
+      );
+    expect(regrouped(absent, stored(), { cs: 2, fr: 1 })).toEqual(["docket"]);
+    expect(regrouped(stored(), absent, { cs: 1, fr: 1 })).toEqual(["docket"]);
+    // A first row of a language, or a third, changes nothing.
+    expect(regrouped(absent, stored(), { cs: 1, fr: 1 })).toEqual([]);
+    expect(regrouped(absent, stored(), { cs: 3 })).toEqual([]);
+    // Nor does one where another language already showed it.
+    expect(regrouped(absent, stored(), { cs: 2, fr: 2 })).toEqual([]);
+    expect(regrouped(stored({ language: "fr" }), stored(), { cs: 2 })).toEqual([
+      "docket",
+    ]);
+    expect(groupChangesOf([{ before: stored(), after: stored() }]).size).toBe(
+      0,
+    );
+    expect(
+      groupChangesOf([
+        { before: absent, after: stored({ languageGroupKey: null }) },
+      ]).size,
+    ).toBe(0);
   });
 
   test("holder and citing inputs are told apart", () => {

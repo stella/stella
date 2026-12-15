@@ -19,6 +19,9 @@
  *   decided again. A decision with no other version held, or grouped with
  *   other rulings by its docket, has nothing to pick between: nothing is
  *   reopened, and no other judgment's citations ever are.
+ * - A language group began or ceased to hold several rulings, which decides
+ *   whether its links may open another version at all: every link into the
+ *   group is decided again, whatever the citing decision's date.
  * - The decision that cites changed (its country, date or language): its
  *   own citations are decided again.
  *
@@ -115,6 +118,8 @@ export type DecisionResolutionState =
       retypeReads: readonly boolean[];
       identifiers: readonly DecisionIdentifierState[];
       citationKey: string | null;
+      languageGroupKey: string | null;
+      language: string;
       country: string;
       decisionDate: string | null;
     };
@@ -189,6 +194,8 @@ export const decisionResolutionSnapshotSql = (
            ${inputsArraySql(decision, CITING_INPUTS)} AS citing,
            ${identifierRetypeReadsSql(decision)} AS retype_reads,
            d.citation_key,
+           d.language_group_key,
+           d.language,
            d.country,
            d.decision_date::text AS decision_date,
            COALESCE((
@@ -243,10 +250,14 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   }
   const country = row["country"];
   const citationKey = row["citation_key"];
+  const languageGroupKey = row["language_group_key"];
+  const language = row["language"];
   const decisionDate = row["decision_date"];
   const retypeReads = row["retype_reads"];
   if (
     typeof country !== "string" ||
+    typeof language !== "string" ||
+    !(languageGroupKey === null || typeof languageGroupKey === "string") ||
     !(citationKey === null || typeof citationKey === "string") ||
     !(decisionDate === null || typeof decisionDate === "string") ||
     !Array.isArray(retypeReads) ||
@@ -262,6 +273,8 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
     retypeReads,
     identifiers: identifierStates(row["identifiers"]),
     citationKey,
+    languageGroupKey,
+    language,
     country,
     decisionDate,
   };
@@ -457,12 +470,127 @@ const hostsWhoseLinksMayMove = async (
        AND other.redacted_at IS NULL
      WHERE NOT ${groupHoldsSeveralRulingsSql(sql.raw("held.language_group_key"))}`,
   );
-  return rows.map((row) =>
-    isRecord(row) && typeof row["id"] === "string"
-      ? brandPersistedCaseLawDecisionId(row["id"])
-      : panic("Invalid judgment version row"),
-  );
+  return rows.map(decisionIdOfRow);
 };
+
+/** How many more rows of each language each group holds after the write. */
+type GroupChanges = ReadonlyMap<string, ReadonlyMap<string, number>>;
+
+/** The language groups the write changed the rows of, by language. */
+export const groupChangesOf = (
+  states: readonly {
+    before: DecisionResolutionState;
+    after: DecisionResolutionState;
+  }[],
+): GroupChanges => {
+  const changes = new Map<string, Map<string, number>>();
+  const count = (state: DecisionResolutionState, by: number) => {
+    if (!state.present || state.languageGroupKey === null) {
+      return;
+    }
+    const { languageGroupKey, language } = state;
+    const group = changes.get(languageGroupKey) ?? new Map<string, number>();
+    changes.set(languageGroupKey, group);
+    const rows = (group.get(language) ?? 0) + by;
+    if (rows === 0) {
+      group.delete(language);
+    } else {
+      group.set(language, rows);
+    }
+  };
+  for (const { before, after } of states) {
+    count(after, 1);
+    count(before, -1);
+  }
+  return new Map([...changes].filter(([, group]) => group.size > 0));
+};
+
+/**
+ * The groups that hold several rulings on one side of the write alone, from
+ * the rows each language has after it.
+ */
+export const regroupedRulings = (
+  changes: GroupChanges,
+  rowsAfter: GroupChanges,
+): string[] =>
+  [...changes].flatMap(([group, changed]) => {
+    const after = rowsAfter.get(group) ?? new Map<string, number>();
+    const languages = [...new Set([...after.keys(), ...changed.keys()])];
+    const rowsOf = (language: string) => after.get(language) ?? 0;
+    const several = languages.some((language) => rowsOf(language) > 1);
+    const severalBefore = languages.some(
+      (language) => rowsOf(language) - (changed.get(language) ?? 0) > 1,
+    );
+    return several === severalBefore ? [] : [group];
+  });
+
+/**
+ * Every decision of a group that began or ceased to hold several rulings
+ * (`groupHoldsSeveralRulingsSql`). That decides for each link into the group
+ * whether it may open another version, whatever the date of the row that
+ * changed it, so an arrival, which no older citation answers to, does not
+ * cover it. Bounded by the groups' own rows.
+ */
+const hostsOfRegroupedRulings = async (
+  tx: CitationGraphTransaction,
+  states: readonly {
+    before: DecisionResolutionState;
+    after: DecisionResolutionState;
+  }[],
+): Promise<SafeId<"caseLawDecision">[]> => {
+  const changes = groupChangesOf(states);
+  if (changes.size === 0) {
+    return [];
+  }
+  const counted = await readDecisionRows(
+    tx,
+    sql`
+    SELECT ruling.language_group_key, ruling.language, count(*)::int AS held
+      FROM jsonb_array_elements_text(${JSON.stringify([
+        ...changes.keys(),
+      ])}::text::jsonb) AS changed(group_key)
+      JOIN ${caseLawDecisions} ruling
+        ON ruling.language_group_key = changed.group_key
+     GROUP BY ruling.language_group_key, ruling.language`,
+  );
+  const rowsAfter = new Map<string, Map<string, number>>();
+  for (const row of counted) {
+    if (
+      !isRecord(row) ||
+      typeof row["language_group_key"] !== "string" ||
+      typeof row["language"] !== "string" ||
+      typeof row["held"] !== "number"
+    ) {
+      return panic("Invalid language group count row");
+    }
+    const group =
+      rowsAfter.get(row["language_group_key"]) ?? new Map<string, number>();
+    rowsAfter.set(
+      row["language_group_key"],
+      group.set(row["language"], row["held"]),
+    );
+  }
+  const regrouped = regroupedRulings(changes, rowsAfter);
+  if (regrouped.length === 0) {
+    return [];
+  }
+  const rows = await readDecisionRows(
+    tx,
+    sql`
+    SELECT ruling.id::text AS id
+      FROM jsonb_array_elements_text(${JSON.stringify(
+        regrouped,
+      )}::text::jsonb) AS regrouped(group_key)
+      JOIN ${caseLawDecisions} ruling
+        ON ruling.language_group_key = regrouped.group_key`,
+  );
+  return rows.map(decisionIdOfRow);
+};
+
+const decisionIdOfRow = (row: unknown): SafeId<"caseLawDecision"> =>
+  isRecord(row) && typeof row["id"] === "string"
+    ? brandPersistedCaseLawDecisionId(row["id"])
+    : panic("Invalid decision id row");
 
 /**
  * Whether the decision's own citations could be answered differently. Only
@@ -633,8 +761,9 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
       versionChanged(before, after) ? [id] : [],
     ),
   );
+  const regrouped = await hostsOfRegroupedRulings(tx, states);
   let reopened = NOTHING_REOPENED;
-  if (movedHolders.length > 0 || versions.length > 0) {
+  if (movedHolders.length > 0 || versions.length > 0 || regrouped.length > 0) {
     // Retract before announcing: the edges resolved here were decided
     // against inputs this decision no longer has, and an arrival never
     // contests the arriving decision's own edges.
@@ -644,6 +773,7 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
           before.present && after.present ? [id] : [],
         ),
         ...versions,
+        ...regrouped,
       ]),
     ];
     const incoming =

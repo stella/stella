@@ -1998,8 +1998,17 @@ test("a changed decision announces each identifier it keeps once", async () => {
 const versionsArbitrary = fc.record({
   holders: fc.array(
     fc.record({
-      judgment: fc.constantFrom(null, "first", "second"),
+      // Mostly versions of one judgment, and mostly older than the citing
+      // decision: competing judgments leave the citation ambiguous, and a
+      // later one out of reach, so neither has a link to move.
+      judgment: fc.constantFrom("first", "first", "first", "second", null),
       language: fc.constantFrom("cs", "sk", "fr"),
+      decisionDate: fc.constantFrom(
+        "2019-01-01",
+        "2019-01-01",
+        "2019-01-01",
+        "2022-01-01",
+      ),
       decisionType: fc.constantFrom(null, "rozsudek", "usnesení", "nález"),
       isListingOnly: fc.boolean(),
     }),
@@ -2014,7 +2023,73 @@ const versionsArbitrary = fc.record({
     { minLength: 2, maxLength: 4 },
   ),
   flips: fc.array(fc.nat(), { minLength: 3, maxLength: 8 }),
+  regroupings: fc.array(
+    fc.record({
+      at: fc.nat(),
+      judgment: fc.constantFrom(null, "first", "second"),
+    }),
+    { minLength: 3, maxLength: 8 },
+  ),
 });
+
+/** The generated holders, and one 2021 decision citing their shared docket. */
+const storeVersions = async ({
+  holders,
+  hints,
+}: Pick<
+  typeof versionsArbitrary extends fc.Arbitrary<infer Value> ? Value : never,
+  "holders" | "hints"
+>) => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      ...holders.map(({ decisionDate }) => ({
+        jurisdiction: "CZE" as const,
+        decisionDate,
+        ...SHARED_KEY,
+      })),
+    ],
+    hints.map(() => ({
+      citing: 0,
+      citationKey: SHARED_KEY.citationKey,
+      identifier: SHARED_KEY.identifiers[0] ?? null,
+      status: CITATION_RESOLUTION_STATUS.PENDING,
+      cited: 1,
+    })),
+  );
+  const held = decisions.slice(1);
+  for (const [index, holder] of holders.entries()) {
+    const { id } = held[index] ?? fail("no holder");
+    // db-await-in-loop: each version is described on its own
+    await db
+      .update(caseLawDecisions)
+      .set({
+        language: holder.language,
+        languageGroupKey: holder.judgment ?? id,
+        decisionType: holder.decisionType,
+        metadata: holder.isListingOnly
+          ? metadataMarkedListingOnly(caseLawDecisions.metadata)
+          : {},
+      })
+      .where(eq(caseLawDecisions.id, id));
+  }
+  for (const [index, citedDecisionTypeHint] of hints.entries()) {
+    // db-await-in-loop: each citation is described on its own
+    await db
+      .update(caseLawCitations)
+      .set({ citedDecisionTypeHint })
+      .where(
+        eq(caseLawCitations.id, citationIds[index] ?? fail("no citation")),
+      );
+  }
+  return { held, citationIds };
+};
 
 type StoredLinks = Awaited<ReturnType<typeof linksOf>>;
 
@@ -2044,58 +2119,11 @@ test(
   async () => {
     let moved = 0;
     for (const { value, label } of drawPropertySamples(versionsArbitrary, {
-      numRuns: 15,
+      numRuns: 40,
       seed: 20_261_215,
     })) {
       // db-await-in-loop: one corpus at a time, through its whole history
-      const { decisions, citationIds } = await storeCorpus(
-        [
-          {
-            jurisdiction: "CZE",
-            caseNumber: "23 Cdo 1/2021",
-            citationKey: "23cdo/1/2021",
-            decisionDate: "2021-01-01",
-            identifiers: [],
-          },
-          ...value.holders.map(() => ({
-            jurisdiction: "CZE" as const,
-            decisionDate: "2019-01-01",
-            ...SHARED_KEY,
-          })),
-        ],
-        value.hints.map(() => ({
-          citing: 0,
-          citationKey: SHARED_KEY.citationKey,
-          identifier: SHARED_KEY.identifiers[0] ?? null,
-          status: CITATION_RESOLUTION_STATUS.PENDING,
-          cited: 1,
-        })),
-      );
-      const held = decisions.slice(1);
-      for (const [index, holder] of value.holders.entries()) {
-        const { id } = held[index] ?? fail("no holder");
-        // db-await-in-loop: each version is described on its own
-        await db
-          .update(caseLawDecisions)
-          .set({
-            language: holder.language,
-            languageGroupKey: holder.judgment ?? id,
-            decisionType: holder.decisionType,
-            metadata: holder.isListingOnly
-              ? metadataMarkedListingOnly(caseLawDecisions.metadata)
-              : {},
-          })
-          .where(eq(caseLawDecisions.id, id));
-      }
-      for (const [index, citedDecisionTypeHint] of value.hints.entries()) {
-        // db-await-in-loop: each citation is described on its own
-        await db
-          .update(caseLawCitations)
-          .set({ citedDecisionTypeHint })
-          .where(
-            eq(caseLawCitations.id, citationIds[index] ?? fail("no citation")),
-          );
-      }
+      const { held, citationIds } = await storeVersions(value);
       const listingOnly = value.holders.map(
         ({ isListingOnly }) => isListingOnly,
       );
@@ -2158,8 +2186,114 @@ test(
         links = stored;
       }
     }
-    // Not vacuous: the histories moved links between versions.
-    expect(moved).toBeGreaterThan(0);
+    // Not vacuous: the histories moved many links between versions.
+    expect(moved).toBeGreaterThan(10);
+  },
+  { timeout: 120_000 },
+);
+
+/** A resolution write that moves one decision to another language group. */
+const regroup = async (
+  id: SafeId<"caseLawDecision">,
+  languageGroupKey: string,
+) => {
+  const written = await resolutionWrite([id], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ languageGroupKey })
+      .where(eq(caseLawDecisions.id, id));
+  });
+  return written.reopened.reopened;
+};
+
+test("a ruling joining or leaving a group decides its links again whatever its date", async () => {
+  const docket = "first";
+  const version = { judgment: docket, decisionType: null } as const;
+  const { held, citationIds } = await storeVersions({
+    holders: [
+      {
+        ...version,
+        language: "cs",
+        decisionDate: "2019-01-01",
+        isListingOnly: true,
+      },
+      {
+        ...version,
+        language: "fr",
+        decisionDate: "2019-01-01",
+        isListingOnly: false,
+      },
+      // After the citing decision, so no arrival of it reaches the citation.
+      {
+        ...version,
+        judgment: null,
+        language: "cs",
+        decisionDate: "2022-01-01",
+        isListingOnly: false,
+      },
+    ],
+    hints: [null],
+  });
+  const listed = held[0] ?? fail("no listed version");
+  const published = held[1] ?? fail("no published version");
+  const later = held[2] ?? fail("no later ruling");
+  const linkedTo = ({ id }: StoredDecision) => [
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: id },
+  ];
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(published));
+
+  // Two rulings of one language: the docket's group holds no versions.
+  expect(await regroup(later.id, docket)).toBe(1);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(listed));
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(listed));
+
+  expect(await regroup(later.id, later.id)).toBe(1);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(published));
+
+  // A removed ruling is still one of the docket's, so its removal, written
+  // outside the resolution write, changes no link; its row's deletion does.
+  await regroup(later.id, docket);
+  await db
+    .update(caseLawDecisions)
+    .set({ redactedAt: new Date("2026-11-02T10:00:00.000Z"), fulltext: null })
+    .where(eq(caseLawDecisions.id, later.id));
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(listed));
+  await resolutionWrite([later.id], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, later.id));
+    await tx.delete(caseLawDecisions).where(eq(caseLawDecisions.id, later.id));
+  });
+  expect(await linksOf(citationIds)).toEqual(linkedTo(published));
+});
+
+// timeout: stores several generated corpora and resolves each after every step.
+test(
+  "stored links follow every regrouping as a fresh resolution would",
+  async () => {
+    let moved = 0;
+    for (const { value, label } of drawPropertySamples(versionsArbitrary, {
+      numRuns: 25,
+      seed: 20_261_216,
+    })) {
+      // db-await-in-loop: one corpus at a time, through its whole history
+      const { held, citationIds } = await storeVersions(value);
+      let links = await freshLinksOf(citationIds);
+      for (const { at, judgment } of value.regroupings) {
+        const { id } = held[at % held.length] ?? fail("no holder");
+        // db-await-in-loop: each step starts from the links the last one left
+        await regroup(id, judgment ?? id);
+        await drainCitationArrivals(db.transaction.bind(db));
+        await drainTestCitationKeyReopens(db);
+        await walk();
+        const stored = await linksOf(citationIds);
+        expect(stored, label).toEqual(await freshLinksOf(citationIds));
+        moved += movedBetween(links, stored);
+        links = stored;
+      }
+    }
+    // Not vacuous: regrouping moved many links.
+    expect(moved).toBeGreaterThan(10);
   },
   { timeout: 120_000 },
 );

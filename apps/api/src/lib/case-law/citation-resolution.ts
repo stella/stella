@@ -626,15 +626,17 @@ export const publishedHolderSql = (holder: SQL): SQL =>
  * Whether the group holds several rulings rather than versions of one: a
  * group keyed by its docket can, and two of its rows are then in one language
  * (`decision-work.ts`). Read over the whole group, since a citation's date or
- * reach may leave out the row that shows it. Such a group keeps every link on
- * its representative: a ruling's text says nothing about another ruling.
+ * reach may leave out the row that shows it, and a removed ruling counts: its
+ * removal makes no versions of the others. Such a group keeps every link on
+ * its representative: a ruling's text says nothing about another ruling. A
+ * write that changes the answer reopens the group's links
+ * (`hostsOfRegroupedRulings`).
  */
 export const groupHoldsSeveralRulingsSql = (languageGroupKey: SQL): SQL =>
   sql`EXISTS (
     SELECT 1
       FROM ${caseLawDecisions} ruling
      WHERE ruling.language_group_key = ${languageGroupKey}
-       AND ${resolvableHolderSql(sql.raw("ruling"))}
      GROUP BY ruling.language
     HAVING count(*) > 1
   )`;
