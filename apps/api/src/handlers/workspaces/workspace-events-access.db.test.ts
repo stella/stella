@@ -18,7 +18,6 @@ import { SSE_HEARTBEAT_FRAME } from "@stll/api-contract/sse-heartbeat";
 import { settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import { rlsDb } from "@/api/db/root";
-import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { createMembershipSafeDb } from "@/api/db/scoped";
 import { notificationsRoute } from "@/api/handlers/notifications/routes";
 import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
@@ -28,7 +27,6 @@ import { createHttpApp } from "@/api/http/app";
 import { createAuditRecorder } from "@/api/lib/audit-log";
 import { getAuth, realtimeAuthorizers } from "@/api/lib/auth";
 import { createSafeId } from "@/api/lib/branded-types";
-import type { SafeId } from "@/api/lib/branded-types";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import {
   brandActorSessionIdentity,
@@ -38,6 +36,7 @@ import {
 import { broadcast, broadcastToUser, startSse, stopSse } from "@/api/lib/sse";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
+import { createMatterWithMember } from "@/api/tests/helpers/matter-with-member";
 import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
@@ -182,71 +181,9 @@ const awaitStreamEnd = async (response: Response): Promise<StreamOutcome> => {
   }
 };
 
-type MatterFixture = {
-  owner: HumanBrowser;
-  member: HumanBrowser;
-  organizationId: string;
-  workspaceId: SafeId<"workspace">;
-};
-
-/** An organization owner and a plain member, both assigned to one matter. */
-const createMatterWithMember = async (): Promise<MatterFixture> => {
-  const auth = getAuth();
-  const owner = await signInHuman(
-    `matter-owner-${Bun.randomUUIDv7()}@stella.dev`,
-  );
-  const organization = await auth.api.createOrganization({
-    body: {
-      name: "Matter events",
-      slug: `matter-events-${Bun.randomUUIDv7()}`,
-    },
-    headers: owner.headers(),
-  });
-  await owner.setActiveOrganization(organization.id);
-
-  const member = await signInHuman(
-    `matter-member-${Bun.randomUUIDv7()}@stella.dev`,
-  );
-  const invitation = await auth.api.createInvitation({
-    body: {
-      email: member.email,
-      role: "member",
-      organizationId: organization.id,
-    },
-    headers: owner.headers(),
-  });
-  await auth.api.acceptInvitation({
-    body: { invitationId: invitation.id },
-    headers: member.headers(),
-  });
-  await member.setActiveOrganization(organization.id);
-
-  const workspaceId = createSafeId<"workspace">();
-  await testDb.insert(workspaces).values({
-    id: workspaceId,
-    organizationId: brandPersistedOrganizationId(organization.id),
-    name: "Matter events",
-    reference: `ME-${workspaceId.slice(-6)}`,
-    status: "active",
-  });
-  await testDb.insert(workspaceMembers).values([
-    {
-      id: createSafeId<"workspaceMember">(),
-      workspaceId,
-      userId: owner.userId,
-    },
-    {
-      id: createSafeId<"workspaceMember">(),
-      workspaceId,
-      userId: member.userId,
-    },
-  ]);
-  return { owner, member, organizationId: organization.id, workspaceId };
-};
-
 describe("a matter's event stream when a member is removed", () => {
   test("closes the removed member's open stream and refuses their reconnect as not found", async () => {
-    const { owner, member, workspaceId } = await createMatterWithMember();
+    const { owner, member, workspaceId } = await createMatterWithMember(testDb);
 
     const memberStream = await openEventStream(member, workspaceId);
     expect(memberStream.status).toBe(200);
@@ -280,7 +217,7 @@ describe("a matter's event stream when a member is removed", () => {
     // route's resource-set broadcast, so the stream can only close through
     // the removal's own revocation.
     const { owner, member, organizationId, workspaceId } =
-      await createMatterWithMember();
+      await createMatterWithMember(testDb);
     const memberStream = await openEventStream(member, workspaceId);
     expect(memberStream.status).toBe(200);
 
@@ -314,7 +251,7 @@ describe("a matter's event stream when a member is removed", () => {
 describe("event streams when their opening session ends", () => {
   test("stops workspace and user delivery only for the revoked session", async () => {
     const { member, organizationId, workspaceId } =
-      await createMatterWithMember();
+      await createMatterWithMember(testDb);
     const otherSession = await signInHuman(member.email);
     await otherSession.setActiveOrganization(organizationId);
 
