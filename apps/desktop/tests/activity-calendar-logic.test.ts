@@ -1646,7 +1646,7 @@ describe("an entry's billing", () => {
 
   test("the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise", () => {
     assertProperty(
-      "an entry's billing follows the member, then its draft, then its matter",
+      "the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise",
       fc.property(
         choices,
         fc.constantFrom("a", "b"),
@@ -1672,7 +1672,7 @@ describe("an entry's billing", () => {
 
   test("a draft never replaces the member's choice, and proposing nothing keeps the choice", () => {
     assertProperty(
-      "a draft's billing never replaces the member's",
+      "a draft never replaces the member's choice, and proposing nothing keeps the choice",
       fc.property(
         choices,
         fc.option(fc.boolean(), { nil: null }),
