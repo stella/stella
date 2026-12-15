@@ -16,12 +16,18 @@ import {
 import type { BulkLoadRunOptions } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import {
+  childCounts,
+  decisionChildren,
+} from "@/api/tests/helpers/case-law-decision-children";
+import {
+  type Corpus,
   corpusOf,
   editedCorpus,
   loadedSummary,
   openDoor,
   replaceLoader,
   type ReplaceLoadScope,
+  stated,
 } from "@/api/tests/helpers/case-law-replace-load";
 
 class ProcessGoneError extends TaggedError("ProcessGoneError")<{
@@ -128,20 +134,111 @@ const replacementCutOff = async (scope: ReplaceLoadScope) => {
   return { ...loader, part, left };
 };
 
+/** Each decision as first stored: with a dissent its replacement drops. */
+const DISSENTED: Corpus = new Map(
+  CUT_NUMBERS.map((n) => [n, stated(n, { dissenters: ["Souter"] })]),
+);
+
+/** What replaces them: another text, another reporter page, one judge. */
+const UNANIMOUS: Corpus = new Map(
+  CUT_NUMBERS.map((n) => [
+    n,
+    stated(n, {
+      paragraphs: [`Everything about matter ${n} changed.`],
+      page: 500 + n,
+    }),
+  ]),
+);
+
+/** How many rows each decision has in each table that refers to it. */
+type ChildCounts = ReturnType<typeof childCounts>;
+
+/** The children before and after a replacement nothing interrupted. */
+type UndisturbedChildren = { stored: ChildCounts; replaced: ChildCounts };
+
+const undisturbedReplacement = async (
+  scope: ReplaceLoadScope,
+): Promise<UndisturbedChildren> => {
+  const { insertAll, load, rowsByDocument, transform } = replaceLoader(scope);
+  const { scopedDb, sourceId } = scope;
+  await insertAll(DISSENTED);
+  const stored = childCounts(await decisionChildren(scopedDb, sourceId));
+  expect(
+    loadedSummary(
+      await load(await transform(UNANIMOUS, "run-replace"), "replace"),
+    ),
+  ).toEqual({
+    inserted: 0,
+    replaced: CUT_NUMBERS.length,
+    unchanged: 0,
+    excepted: 0,
+  });
+  const children = await decisionChildren(scopedDb, sourceId);
+  const replaced = childCounts(children);
+  // The counts tell a replaced decision from a stored one, and cover what
+  // the load writes beside a decision.
+  for (const counts of [stored, replaced]) {
+    expect(counts.size).toBe(CUT_NUMBERS.length);
+    for (const held of counts.values()) {
+      for (const table of [
+        "case_law_corpus_pack_refs",
+        "case_law_decision_identifiers",
+        "case_law_decision_source_identities",
+      ]) {
+        expect(held[`${table}.decision_id`]).toBeGreaterThan(0);
+      }
+      expect(held["case_law_decision_judges.decision_id"]).toBe(
+        counts === stored ? 2 : 1,
+      );
+    }
+  }
+
+  // The same content from a later transform run writes to no decision.
+  const rows = await rowsByDocument();
+  expect(
+    loadedSummary(
+      await load(await transform(UNANIMOUS, "run-again"), "replace"),
+    ),
+  ).toEqual({
+    inserted: 0,
+    replaced: 0,
+    unchanged: CUT_NUMBERS.length,
+    excepted: 0,
+  });
+  expect(await rowsByDocument()).toEqual(rows);
+  expect(await decisionChildren(scopedDb, sourceId)).toEqual(children);
+  return { stored, replaced };
+};
+
+const shardsOf = async (scopedDb: ScopedDb, runId: string) =>
+  await scopedDb(
+    async (tx) =>
+      await tx
+        .select()
+        .from(caseLawBulkLoadShards)
+        .where(eq(caseLawBulkLoadShards.runId, runId))
+        .orderBy(caseLawBulkLoadShards.shardId),
+  );
+
 /**
  * A replacement cut off at its nth transaction and started again: every
- * decision is replaced whole and written once. Answers whether the first
+ * decision is replaced whole, with the rows that hang off it, and written
+ * once, and a start after that changes nothing. Answers whether the first
  * start was cut off (one that made fewer transactions finished by itself)
  * and how many decisions it had replaced.
  */
 const replacedAfterCut = async (
   scope: ReplaceLoadScope,
   nth: number,
+  undisturbed: UndisturbedChildren,
 ): Promise<{ cutOff: boolean; replaced: number }> => {
   const { insertAll, load, rowsByDocument, transform } = replaceLoader(scope);
-  await insertAll(corpusOf(CUT_NUMBERS));
+  const children = async () =>
+    await decisionChildren(scope.scopedDb, scope.sourceId);
+  await insertAll(DISSENTED);
   const before = await rowsByDocument();
-  const part = await transform(editedCorpus(CUT_NUMBERS), "run-replace");
+  expect(childCounts(await children())).toEqual(undisturbed.stored);
+  const part = await transform(UNANIMOUS, "run-replace");
 
   const { doors, process } = dyingAtTransaction(scope.scopedDb, nth);
   const first = await Result.tryPromise({
@@ -149,6 +246,7 @@ const replacedAfterCut = async (
     catch: (cause) => cause,
   });
   const between = await rowsByDocument();
+  const childrenBetween = await children();
   if (process.alive) {
     expect(Result.isOk(first) && first.value.type).toBe("loaded");
   } else {
@@ -156,33 +254,41 @@ const replacedAfterCut = async (
   }
 
   const after = await rowsByDocument();
+  const childrenAfter = await children();
   expect(new Set(after.keys())).toEqual(new Set(before.keys()));
+  expect(childCounts(childrenAfter)).toEqual(undisturbed.replaced);
   let replaced = 0;
   for (const [document, row] of after) {
     const old = before.get(document) ?? panic("A row appeared");
     const left = between.get(document) ?? panic("A row went missing");
     expect(row.contentHash).not.toBe(old.contentHash);
     expect(row.textS3Key).not.toBe(old.textS3Key);
-    // What the first start had replaced, the next one did not write again.
-    if (left.writtenBy !== old.writtenBy) {
+    // What the first start had replaced, the next one did not write again,
+    // and a decision's rows were replaced with it or not at all.
+    const replacedAtCut = left.writtenBy !== old.writtenBy;
+    expect(childCounts(childrenBetween).get(document)).toEqual(
+      undisturbed[replacedAtCut ? "replaced" : "stored"].get(document),
+    );
+    if (replacedAtCut) {
       replaced += 1;
       expect(row).toEqual(left);
+      expect(childrenAfter.get(document)).toEqual(
+        childrenBetween.get(document),
+      );
     }
   }
-  const shards = await scope.scopedDb(
-    async (tx) =>
-      await tx
-        .select({
-          replaced: caseLawBulkLoadShards.replaced,
-          loadedAt: caseLawBulkLoadShards.loadedAt,
-        })
-        .from(caseLawBulkLoadShards)
-        .where(eq(caseLawBulkLoadShards.runId, "run-replace")),
-  );
+  const shards = await shardsOf(scope.scopedDb, "run-replace");
   expect(shards.every(({ loadedAt }) => loadedAt !== null)).toBe(true);
   expect(shards.reduce((sum, shard) => sum + shard.replaced, 0)).toBe(
     CUT_NUMBERS.length,
   );
+  expect(await reservations(scope.scopedDb)).toEqual([]);
+
+  // Started once more, the finished load has nothing left to write.
+  expect((await load(part, "replace")).type).toBe("loaded");
+  expect(await rowsByDocument()).toEqual(after);
+  expect(await children()).toEqual(childrenAfter);
+  expect(await shardsOf(scope.scopedDb, "run-replace")).toEqual(shards);
   expect(await reservations(scope.scopedDb)).toEqual([]);
   return { cutOff: !process.alive, replaced };
 };
@@ -284,6 +390,7 @@ export const registerReplaceInterruptionCases = ({
       // Every cut starts from the stored corpus again, so it falls after the
       // nth transaction of an undisturbed run.
       await runIn(async (fresh) => {
+        const undisturbed = await undisturbedReplacement(await fresh());
         const replacedAtCut = new Set<number>();
         let nth = 1;
         for (;;) {
@@ -291,6 +398,7 @@ export const registerReplaceInterruptionCases = ({
           const { cutOff, replaced } = await replacedAfterCut(
             await fresh(),
             nth,
+            undisturbed,
           );
           replacedAtCut.add(replaced);
           if (!cutOff) {
