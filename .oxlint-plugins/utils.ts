@@ -841,6 +841,71 @@ export const resolveImportedExpressionForEnforcement = (
   return null;
 };
 
+// Whether an export statement hands `module`'s namespace, default export or
+// one of `members` to other files: `export * from`, `export * as ns from`,
+// `export { member } from`, `export { local }` and `export const local = ...`
+// over a binding imported from `module`. A guard that checks each file's own
+// import of `module` cannot see a use in a file that imports the re-export, so
+// re-exporting is itself the defect.
+export const reexportsModuleMember = (
+  context: ScopeContext,
+  node: unknown,
+  module: string,
+  members: ReadonlySet<string>,
+): boolean => {
+  // A type-only export hands out no runtime value.
+  if (!isAstNode(node) || node.exportKind === "type") {
+    return false;
+  }
+  const exposes = (imported: string | null): boolean =>
+    imported === NAMESPACE_IMPORT ||
+    imported === "default" ||
+    (imported !== null && members.has(imported));
+  if (node.type === "ExportAllDeclaration") {
+    return isStringLiteral(node.source) && node.source.value === module;
+  }
+  if (node.type !== "ExportNamedDeclaration") {
+    return false;
+  }
+  const specifiers = Array.isArray(node.specifiers) ? node.specifiers : [];
+  if (isStringLiteral(node.source)) {
+    if (node.source.value !== module) {
+      return false;
+    }
+    return specifiers.some(
+      (specifier) =>
+        isAstNode(specifier) &&
+        (isIdentifier(specifier.local)
+          ? exposes(specifier.local.name)
+          : isStringLiteral(specifier.local) && exposes(specifier.local.value)),
+    );
+  }
+  const fromModule = (expression: unknown): boolean => {
+    const binding = resolveImportedExpressionForEnforcement(
+      context,
+      expression,
+    );
+    return binding?.source === module && exposes(binding.imported);
+  };
+  if (
+    specifiers.some(
+      (specifier) => isAstNode(specifier) && fromModule(specifier.local),
+    )
+  ) {
+    return true;
+  }
+  const declaration = node.declaration;
+  if (!isAstNode(declaration) || declaration.type !== "VariableDeclaration") {
+    return false;
+  }
+  const declarations = Array.isArray(declaration.declarations)
+    ? declaration.declarations
+    : [];
+  return declarations.some(
+    (declarator) => isAstNode(declarator) && fromModule(declarator.init),
+  );
+};
+
 // A module an import may come from: a bare package specifier or a repository
 // path without extension (`apps/api/src/lib/escape-like`), or a predicate over
 // the canonical id.

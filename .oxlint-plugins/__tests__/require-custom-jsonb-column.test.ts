@@ -57,3 +57,30 @@ test("does not exempt a columns basename elsewhere", async () => {
     ),
   ).toEqual([2]);
 });
+
+test("rejects a namespace jsonb call on drizzle-orm/pg-core", async () => {
+  expect(
+    await lintSingleRule(
+      "require-custom-jsonb-column",
+      'import * as p from "drizzle-orm/pg-core";\nexport const column = p.jsonb();',
+    ),
+  ).toEqual([2]);
+});
+
+test("rejects every re-export that would carry pg-core or its jsonb to another file", async () => {
+  expect(
+    await lintSingleRule(
+      "require-custom-jsonb-column",
+      'import * as p from "drizzle-orm/pg-core";\nimport { jsonb as stock, customType } from "drizzle-orm/pg-core";\nexport { p };\nexport { stock };\nexport const alias = p;\nexport * from "drizzle-orm/pg-core";\nexport * as pg from "drizzle-orm/pg-core";\nexport { jsonb as column } from "drizzle-orm/pg-core";\nexport { customType };',
+    ),
+  ).toEqual([3, 4, 5, 6, 7, 8, 9]);
+});
+
+test("accepts type-only re-exports and other pg-core members", async () => {
+  expect(
+    await lintSingleRule(
+      "require-custom-jsonb-column",
+      'import { text } from "drizzle-orm/pg-core";\nexport type { PgColumn } from "drizzle-orm/pg-core";\nexport { integer } from "drizzle-orm/pg-core";\nexport { text };',
+    ),
+  ).toEqual([]);
+});

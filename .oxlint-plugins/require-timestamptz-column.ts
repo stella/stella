@@ -29,6 +29,7 @@ import {
   isFileIn,
   isIdentifier,
   memberPropertyName,
+  reexportsModuleMember,
   resolveImportedExpressionForEnforcement,
   staticStringValue,
   unwrapExpression,
@@ -39,6 +40,13 @@ const PG_CORE_MODULE = "drizzle-orm/pg-core";
 // The file that legitimately defines the timestamptz helper and may call
 // pg-core's timestamp. Matched by suffix so it works from any cwd.
 const ALLOWLISTED_FILE = "apps/api/src/db/columns.ts";
+
+// What this guard checks at its call sites; a re-export would carry either to
+// a file whose own imports never name pg-core.
+const GUARDED_MEMBERS: ReadonlySet<string> = new Set([
+  "timestamp",
+  "customType",
+]);
 
 // A naive timestamp SQL type, with or without precision. `timestamptz` and
 // `timestamp with time zone` do not match. Case-insensitive with flexible
@@ -132,12 +140,42 @@ export default eslintCompatPlugin({
             "Do not hand-roll a naive timestamp customType outside " +
             "apps/api/src/db/columns.ts. Import `timestamptz` from " +
             "@/api/db/columns instead.",
+          pgCoreReexport:
+            "Do not re-export drizzle-orm/pg-core, its `timestamp` or its " +
+            "`customType`: this guard checks each file's own pg-core import, " +
+            "so a stock column behind a re-export goes unchecked. Import from " +
+            "drizzle-orm/pg-core where it is used, or `timestamptz` from " +
+            "@/api/db/columns.",
         },
       },
       createOnce(context) {
         return {
           before() {
             return !isFileIn(context, [ALLOWLISTED_FILE]);
+          },
+          ExportAllDeclaration(node) {
+            if (
+              reexportsModuleMember(
+                context,
+                node,
+                PG_CORE_MODULE,
+                GUARDED_MEMBERS,
+              )
+            ) {
+              context.report({ node, messageId: "pgCoreReexport" });
+            }
+          },
+          ExportNamedDeclaration(node) {
+            if (
+              reexportsModuleMember(
+                context,
+                node,
+                PG_CORE_MODULE,
+                GUARDED_MEMBERS,
+              )
+            ) {
+              context.report({ node, messageId: "pgCoreReexport" });
+            }
           },
           CallExpression(node) {
             let imported = resolveImportedExpressionForEnforcement(
