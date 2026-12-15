@@ -3464,13 +3464,52 @@ describe("OpenAI-compatible MCP tools", () => {
         ],
       });
       // The four budgets no cursor passes tell the model to narrow.
-      expect(JSON.stringify(statutes).includes("Narrow the search")).toBe(
+      expect(JSON.stringify(statutes).includes("Try a narrower search.")).toBe(
         end.paginationOutcome.type === "truncated" &&
           end.paginationOutcome.reason ===
             SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason,
       );
     },
   );
+
+  test("a phrasing that stopped beside one with more pages says both", async () => {
+    searchDecisionsHandlerMock.mockImplementation(
+      async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => ({
+        facets: null,
+        hits: [],
+        queryUsed: body.query,
+        warnings: [],
+        total: SEARCH_TOTAL_NOT_COUNTED,
+        ...(body.query === "contract"
+          ? {
+              nextCursor: null,
+              paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+              pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+            }
+          : {
+              nextCursor: "damages-next",
+              paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              pageReach: SEARCH_PAGE_REACH.REACHED,
+            }),
+      }),
+    );
+    const payload = parseToolPayload(
+      await handleMcpToolCall({
+        args: { country: "CZE", queries: ["contract", "damages"] },
+        context: createContext(),
+        toolName: "search_case_law",
+      }),
+    );
+    // The cursor pages the phrasing that has more; the hint says only what is
+    // true beside it: the stopped one may have missed results.
+    expect(payload).toMatchObject({
+      paginationOutcome: {
+        ...SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+        hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
+      },
+      nextCursor: expect.any(String),
+    });
+  });
 
   test("search_case_law returns a decision's version in the caller's reading order", async () => {
     const CZECH_VERSION_ID = "019dce0c-e98c-7000-a129-07b2b5486972";

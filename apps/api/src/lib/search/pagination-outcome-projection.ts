@@ -11,9 +11,12 @@ import {
 
 import { projectionBranch } from "../chat/projection-fields";
 
-/** What a model does about a scan that stopped: nothing it can page reads on. */
+/**
+ * What a model does about a scan that stopped: no cursor reaches the rest.
+ * Worded as the web's message for a stopped search, so both read the same.
+ */
 const SCAN_BUDGET_HINT =
-  "The search stopped before it read every match and no cursor reaches the rest. Narrow the search.";
+  "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.";
 
 type ToolSearchOutcome =
   | CaseLawSearchPaginationOutcome
