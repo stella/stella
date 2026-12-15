@@ -30,13 +30,12 @@ export const reportCaseLawSearchStops = (phases: CaseLawPagePhases): void => {
   reportCaseLawIncompleteAnswer({
     surface: "search",
     reason: "pagination_truncated",
-    count: Number(
-      reason === SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason,
-    ),
+    count:
+      reason === SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason ? 1 : 0,
   });
   reportCaseLawIncompleteAnswer({
     surface: "search",
     reason: "scan_budget_spent",
-    count: Number(reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason),
+    count: reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason ? 1 : 0,
   });
 };
