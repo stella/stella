@@ -18,6 +18,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { VerificationDecisionModelFrame } from "@/routes/_protected.settings/organization/-components/organization/verification-decision-model-card.pending";
 
 import { verificationDecisionModelSwitch } from "./verification-decision-model.logic";
+import type { VerificationDecisionModelDisabledBy } from "./verification-decision-model.logic";
 
 type VerificationDecisionModelCardProps = {
   setting: OrganizationAIConfig["verificationDecisionModel"];
@@ -88,6 +89,12 @@ type VerificationDecisionModelControlProps =
     onChange: (enabled: boolean) => void;
   };
 
+const DISABLED_REASON_KEYS = {
+  permission: "settings.organization.desktopAIActions.adminOnly",
+  saving: "common.saving",
+  unavailable: "settings.organization.verificationDecisionModel.unavailable",
+} as const satisfies Record<VerificationDecisionModelDisabledBy, string>;
+
 /** The switch with its title, description and why it cannot be turned on. */
 export const VerificationDecisionModelControl = ({
   setting,
@@ -104,7 +111,12 @@ export const VerificationDecisionModelControl = ({
         <Switch
           id={switchId}
           checked={view.checked}
-          disabled={view.disabled}
+          disabled={view.disabledBy !== null}
+          disabledReason={
+            view.disabledBy === null
+              ? undefined
+              : t(DISABLED_REASON_KEYS[view.disabledBy])
+          }
           onCheckedChange={onChange}
         />
       }
