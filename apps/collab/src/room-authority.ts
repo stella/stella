@@ -233,15 +233,16 @@ const keepLease = async ({
     room.deadline?.abort();
     const deadline = new AbortController();
     room.deadline = deadline;
-    void clock
-      .sleep(Math.max(0, validUntil - clock.monotonic()), {
+    void Promise.allSettled([
+      clock.sleep(Math.max(0, validUntil - clock.monotonic()), {
         signal: deadline.signal,
-      })
-      .then(
-        () => relay("room_authority_lease_expired"),
-        // A later grant or a stop superseded this deadline.
-        () => undefined,
-      );
+      }),
+    ]).then(([slept]) =>
+      slept.status === "fulfilled"
+        ? relay("room_authority_lease_expired")
+        : // A later grant or a stop superseded this deadline.
+          undefined,
+    );
   };
   const renew = async () => {
     // Every request for the lease leaves here. A retired room asks no more:
