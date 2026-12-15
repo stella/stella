@@ -26,6 +26,8 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { defaultConfig } from "@stll/db-load-gate/health";
+import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
+import type { ReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import { DAY_IN_MS } from "@stll/time";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -42,8 +44,6 @@ import {
   runReconciliationWorkUnit,
   textlessHeldRecheckSelection,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
-import { createReconciliationLoadGovernor } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
-import type { ReconciliationLoadGovernor } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
 import { getCaseLawIngestionMetadata } from "@/api/handlers/case-law/metadata";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";

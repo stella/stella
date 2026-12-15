@@ -1603,7 +1603,7 @@ test("owed batches keep listing order and close at the byte bound first, then th
   const sizeOf = (payload: unknown) =>
     Buffer.byteLength(JSON.stringify(payload));
   assertProperty(
-    "owed batches are ordered, bounded and closed only when the next item would not fit",
+    "owed batches keep listing order and close at the byte bound first, then the row bound",
     fc.property(
       fc.array(fc.string({ maxLength: 40 }), { maxLength: 60 }),
       fc.integer({ min: 1, max: 8 }),
@@ -1635,5 +1635,6 @@ test("owed batches keep listing order and close at the byte bound first, then th
         }
       },
     ),
+    { numRuns: 100 },
   );
 });

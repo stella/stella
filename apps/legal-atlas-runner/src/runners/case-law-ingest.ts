@@ -10,6 +10,7 @@ import {
   MAX_CYCLE_MS,
 } from "@stll/case-law-ingestion-core/case-law-consts";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
+import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import { handlerErrorContext } from "@stll/errors/exception-context";
 import { withExceptionScope } from "@stll/errors/exception-scope-context";
 /**
@@ -59,10 +60,10 @@ import {
   createReconciliationTurnHealth,
   expireReconciliationContinuations,
   leasedPublisherProceedingCheck,
+  reconciliationLoadGovernorInputs,
   runReconciliationWorkUnit,
   type SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
-import { createReconciliationLoadGovernorRuntime } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
 import {
   createSourceStoredTotalMaintenanceRuntime,
   readSourceReportedTotals,
@@ -1608,7 +1609,9 @@ export const runCaseLawIngest = async (
     // are serial, and the database they read and write is shared. A held
     // source's turns come back no later than the loop's longest idle sleep.
     const { admitOwedBatch, listingAdmission } =
-      createReconciliationLoadGovernorRuntime(ingestionDb);
+      createReconciliationLoadGovernor(
+        reconciliationLoadGovernorInputs(ingestionDb),
+      );
     let nextExpirySweep = 0;
     const expire = async () => {
       const at = new Date();

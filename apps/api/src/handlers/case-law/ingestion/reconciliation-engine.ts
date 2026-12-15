@@ -70,11 +70,16 @@ import {
   publisherPartHoldKey,
 } from "@stll/case-law-ingestion-core/ordered-document-hold";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import type {
+  AdmitOwedBatch,
+  ListingAdmission,
+} from "@stll/db-load-gate/reconciliation-governor";
 import { sanitizeQueryErrorText } from "@stll/errors";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
+import type { IngestionScopedDb, ScopedDb } from "@/api/db/safe-db-types";
 import {
   caseLawCoverageSlices,
   caseLawDecisions,
@@ -160,7 +165,6 @@ import {
   resumeReconciliationWalk,
   saveReconciliationWalkPage,
   settleReconciliationWalk,
-  type WalkExpiryHolds,
 } from "@/api/handlers/case-law/ingestion/reconciliation-walk-store";
 import {
   type ListedSlice,
@@ -211,7 +215,11 @@ import {
   reserveWholeSourceDocumentRequests,
 } from "@/api/lib/case-law/whole-source-request-ledger";
 import { lockUnleasedCaseLawSourceForReconciliation } from "@/api/lib/db/aggregate-lock";
-import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import {
+  type TimestampCasToken,
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import {
   errorFingerprint,
@@ -263,6 +271,7 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { pgErrorFields } from "@/api/lib/pg-error";
+import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { isRecord } from "@/api/lib/type-guards";
 
 const PUBLISHER_REFUSAL_REASON = "publisher-refusal";
@@ -450,39 +459,22 @@ const describeWalkError = (error: unknown): string => {
  */
 export type SliceRetrySchedule = Map<string, number>;
 
-/** The shared load governor's word on the next owed batch, retry or recheck. */
-export type OwedBatchAdmission =
-  { type: "run"; gapMs: number } | { type: "hold" };
-
-export type AdmitOwedBatch = (input: {
-  /** How long the previous batch of this turn took; null before the first. */
-  lastBatchMs: number | null;
-}) => Promise<OwedBatchAdmission>;
-
 /**
- * The shared load governor's word on a turn: every unit asks before it reads
- * a page, locks a row or asks the publisher, whether it reads a listing or
- * not. A hold lasts a growing, bounded time, during which a turn ends before
- * it plans, without asking the database again.
+ * What reconciliation's load governor (`createReconciliationLoadGovernor`)
+ * decides from: the database's load verdict read on the ingestion role, the
+ * scheduler backfills' floors, and the clock.
  */
-export type ListingAdmission = {
-  /** Whether a hold is in force at `nowMs`; answered from memory. */
-  holding: (nowMs: number) => boolean;
-  /**
-   * When the one continuous hold in force at `nowMs` began, or null when
-   * none is: a hold that lapsed is none, and the next starts afresh. A walk
-   * alive then and not resumed since is the hold's to keep, and its row
-   * records that time (`markReconciliationWalkHeld`).
-   */
-  holdStartedAt: (nowMs: number) => number | null;
-  /** One verdict before a unit; a verdict that holds starts a hold. */
-  admit: () => Promise<"run" | "hold">;
-  /**
-   * The governor's verdict, read now unless a hold is answered from memory:
-   * asked before every expiry sweep, so a restarted process learns of a hold
-   * in force before anything expires.
-   */
-  expiryHolds: () => Promise<WalkExpiryHolds>;
+export const reconciliationLoadGovernorInputs = (db: IngestionScopedDb) => {
+  const config = schedulerBackfillConfig();
+  const clock = () => Temporal.Now.instant().epochMilliseconds;
+  const readVerdict = createDatabaseLoadVerdictReader({
+    db: { transaction: db },
+    tableName: "case_law_reconciliation_items",
+    config,
+    clock,
+    warn: logger.warn,
+  });
+  return { readVerdict: async () => await readVerdict(), config, clock };
 };
 
 export type ReconciliationWorkUnitOptions = {
@@ -716,7 +708,9 @@ export const textlessHeldRecheckSelection = ({
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
       sourceRaw: caseLawDecisions.sourceRaw,
       updatedAt: caseLawDecisions.updatedAt,
-      recheckedAt: caseLawDecisions.textlessDetailRecheckedAt,
+      recheckToken: timestampCasToken(
+        caseLawDecisions.textlessDetailRecheckedAt,
+      ),
       updateToken: timestampCasToken(caseLawDecisions.updatedAt),
       ...decisionTextAvailabilitySelection(caseLawDecisions),
     })
@@ -774,45 +768,77 @@ const selectDueTextlessHeldRechecks = async ({
 };
 
 /**
+ * The one write of the recheck time. It keeps `updatedAt`, which says when the
+ * decision itself changed, and returns the time it wrote as an exact token.
+ */
+const writeTextlessRecheckTimes = async (
+  tx: Pick<Transaction, "update">,
+  { recheckedAt, where }: { recheckedAt: Date | SQL; where: SQL | undefined },
+) =>
+  // audit: skip - durable per-row scheduler backoff bookkeeping
+  await tx
+    .update(caseLawDecisions)
+    .set({
+      textlessDetailRecheckedAt: recheckedAt,
+      updatedAt: sql`${caseLawDecisions.updatedAt}`,
+    })
+    .where(where)
+    .returning({
+      id: caseLawDecisions.id,
+      recheckToken: timestampCasToken(
+        caseLawDecisions.textlessDetailRecheckedAt,
+      ),
+    });
+
+/** A decision with its recheck time, exact to the column's precision. */
+type TextlessRecheckTime = {
+  id: SafeId<"caseLawDecision">;
+  recheckToken: TimestampCasToken | null;
+};
+
+/**
  * Give claimed rows their previous recheck time back, so the ones a governor
- * hold left untried are due again at once.
+ * hold left untried are due again at once. A row that no longer carries its
+ * claim is left alone.
  */
 const releaseTextlessHeldRechecks = async ({
-  claimedAt,
+  claims,
   rows,
   scopedDb,
 }: {
-  claimedAt: Date;
-  rows: readonly { id: SafeId<"caseLawDecision">; recheckedAt: Date | null }[];
+  /** The claim each row carries, by decision. */
+  claims: ReadonlyMap<SafeId<"caseLawDecision">, TimestampCasToken | null>;
+  /** The rows to release, with the time each had before its claim. */
+  rows: readonly TextlessRecheckTime[];
   scopedDb: ScopedDb;
 }) => {
-  // Rows of one earlier page share its claim time, so few times differ.
-  const byTime = Map.groupBy(
-    rows,
-    ({ recheckedAt }) => recheckedAt?.getTime() ?? null,
+  if (rows.length === 0) {
+    return;
+  }
+  const previous = sql.join(
+    rows.map(
+      ({ id, recheckToken }) =>
+        sql`WHEN ${id}::uuid THEN ${recheckToken}::timestamptz`,
+    ),
+    sql` `,
   );
-  await scopedDb(async (tx) => {
-    for (const released of byTime.values()) {
-      // db-await-in-loop: one update per distinct recheck time of a bounded page
-      // audit: skip - durable per-row scheduler backoff bookkeeping
-      await tx
-        .update(caseLawDecisions)
-        .set({
-          textlessDetailRecheckedAt: released.at(0)?.recheckedAt ?? null,
-          updatedAt: sql`${caseLawDecisions.updatedAt}`,
-        })
-        .where(
-          and(
-            inArray(
-              caseLawDecisions.id,
-              released.map(({ id }) => id),
+  await scopedDb(
+    async (tx) =>
+      await writeTextlessRecheckTimes(tx, {
+        recheckedAt: sql`CASE ${caseLawDecisions.id} ${previous} END`,
+        where: or(
+          ...rows.map(({ id }) =>
+            and(
+              eq(caseLawDecisions.id, id),
+              timestampMatchesCasToken(
+                caseLawDecisions.textlessDetailRecheckedAt,
+                claims.get(id) ?? panic("Only a claimed row is released"),
+              ),
             ),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- the claim of this page wrote this same millisecond Date to the column
-            eq(caseLawDecisions.textlessDetailRecheckedAt, claimedAt),
           ),
-        );
-    }
-  });
+        ),
+      }),
+  );
 };
 
 type ClaimTextlessHeldRecheckOptions = TextlessHeldRecheckQueryOptions & {
@@ -827,30 +853,23 @@ const claimTextlessHeldRechecks = async ({
   decisionIds,
 }: ClaimTextlessHeldRecheckOptions) => {
   if (decisionIds.length === 0) {
-    return new Set(decisionIds);
+    return new Map<SafeId<"caseLawDecision">, TimestampCasToken | null>();
   }
   const before = textlessHeldRecheckCutoff(now, recheck);
   const claimed = await scopedDb(
     async (tx) =>
-      // audit: skip - durable per-row scheduler backoff bookkeeping
-      await tx
-        .update(caseLawDecisions)
-        .set({
-          textlessDetailRecheckedAt: now,
-          updatedAt: sql`${caseLawDecisions.updatedAt}`,
-        })
-        .where(
-          and(
-            sql`${caseLawDecisions.id} = ANY(ARRAY[${sql.join(
-              decisionIds.map((id) => sql`${id}`),
-              sql`, `,
-            )}]::uuid[])`,
-            textlessHeldDueWhere({ sourceId, before, recheck }),
-          ),
-        )
-        .returning({ id: caseLawDecisions.id }),
+      await writeTextlessRecheckTimes(tx, {
+        recheckedAt: now,
+        where: and(
+          sql`${caseLawDecisions.id} = ANY(ARRAY[${sql.join(
+            decisionIds.map((id) => sql`${id}`),
+            sql`, `,
+          )}]::uuid[])`,
+          textlessHeldDueWhere({ sourceId, before, recheck }),
+        ),
+      }),
   );
-  return new Set(claimed.map(({ id }) => id));
+  return new Map(claimed.map(({ id, recheckToken }) => [id, recheckToken]));
 };
 
 type HeldDocumentIdsOptions = {
@@ -2983,12 +3002,10 @@ const admitOwedWork = async ({
   signal: AbortSignal;
   sleep: (ms: number) => Promise<void>;
 }): Promise<"run" | "hold" | "ended"> => {
-  const admission: OwedBatchAdmission = (await admitOwedBatch?.({
-    lastBatchMs,
-  })) ?? {
-    type: "run",
-    gapMs: 0,
-  };
+  const admission =
+    admitOwedBatch === undefined
+      ? ({ type: "run", gapMs: 0 } as const)
+      : await admitOwedBatch({ lastBatchMs });
   if (admission.type === "hold") {
     return "hold";
   }
@@ -3084,6 +3101,7 @@ const writeOwedItems = async ({
     signal.aborted || now().getTime() >= turn.workEndsAtMs;
   let lastBatchMs: number | null = null;
   let rows = 0;
+  let held = false;
   for (const batch of owedReconciliationBatches(
     owed,
     owedBatchLimits ?? OWED_BATCH_LIMITS,
@@ -3091,7 +3109,6 @@ const writeOwedItems = async ({
     if (outOfTurn()) {
       return { type: "yielded" };
     }
-    // db-await-in-loop: the governor's verdict and gap before each batch
     const admission = await admitOwedWork({
       admitOwedBatch,
       lastBatchMs,
@@ -3100,20 +3117,13 @@ const writeOwedItems = async ({
       sleep,
     });
     if (admission === "hold") {
-      // The governor's hold ends the turn; its leased walk records when the
-      // hold began, under the lease.
-      const heldSince = holdStartOf(listingAdmission, now());
-      if (walkId !== undefined && heldSince !== null) {
-        // db-await-in-loop: the turn's last statement, after which it yields
-        await markReconciliationWalkHeld(lease.fencedDb, { walkId, heldSince });
-      }
-      return { type: "yielded" };
+      held = true;
+      break;
     }
     if (admission === "ended") {
       return { type: "yielded" };
     }
     turn.enter("lease-renewal", SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
-    // db-await-in-loop: one fenced transaction per bounded batch
     await lease.beforeDatabaseMark();
     turn.enter("marking", turn.databaseWindowMs);
     const startedAtMs = now().getTime();
@@ -3132,6 +3142,15 @@ const writeOwedItems = async ({
     );
     lastBatchMs = now().getTime() - startedAtMs;
     turn.progress();
+  }
+  if (held) {
+    // The governor's hold ends the turn; its leased walk records when the
+    // hold began, under the lease.
+    const heldSince = holdStartOf(listingAdmission, now());
+    if (walkId !== undefined && heldSince !== null) {
+      await markReconciliationWalkHeld(lease.fencedDb, { walkId, heldSince });
+    }
+    return { type: "yielded" };
   }
   return { type: "written", rows };
 };
@@ -3490,33 +3509,27 @@ const recheckTextlessHeldRows = async ({
   // Claim the page once before external I/O. If the run dies before reaching
   // a claimed row, that row retries after the seven-day backoff; this delay
   // is acceptable for a completeness sweep and prevents rapid retry loops.
-  const claimedAt = now();
-  const claimed = await claimTextlessHeldRechecks({
+  const claims = await claimTextlessHeldRechecks({
     scopedDb: lease.fencedDb,
     sourceId,
-    now: claimedAt,
+    now: now(),
     recheck,
     decisionIds: candidates.map(({ id }) => id),
   });
 
-  const rows = candidates.filter(({ id }) => claimed.has(id));
+  const rows = candidates.filter(({ id }) => claims.has(id));
+  /** The claimed rows a governor hold left untried. */
+  let untried: typeof rows = [];
   for (const [index, row] of rows.entries()) {
     turn.progress(index === 0 ? undefined : "item");
     signal.throwIfAborted();
     if (index > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
-    // db-await-in-loop: the governor's verdict and gap before each later row
     const admission = index === 0 ? "run" : await admitRow();
     if (admission === "hold") {
-      await lease.beforeDatabaseMark();
-      // db-await-in-loop: the page's last statement, after which the turn ends
-      await releaseTextlessHeldRechecks({
-        claimedAt,
-        rows: rows.slice(index),
-        scopedDb: lease.fencedDb,
-      });
-      summary.deferred += rows.length - index;
+      untried = rows.slice(index);
+      summary.deferred += untried.length;
       break;
     }
     const attemptedAt = now();
@@ -3633,6 +3646,14 @@ const recheckTextlessHeldRows = async ({
       summary.deferred += rows.length - index;
       break;
     }
+  }
+  if (untried.length > 0) {
+    await lease.beforeDatabaseMark();
+    await releaseTextlessHeldRechecks({
+      claims,
+      rows: untried,
+      scopedDb: lease.fencedDb,
+    });
   }
   if (rows.length > 0 && summary.deferred === 0) {
     turn.progress("item");
@@ -3988,14 +4009,12 @@ const runParkedRetryBatch = async ({
     // After the pause, for the reason given in `walkSlice`. Their backoff
     // already decides when each is asked again, so the ones this unit did not
     // reach simply stay due for the next.
-    // db-await-in-loop: the governor's verdict and gap before each item
     const admission = await admitItem();
     if (admission === "ended") {
       summary.deferred += outstanding.length - index;
       break;
     }
     if (admission === "hold") {
-      // db-await-in-loop: the batch's last statement, after which it ends
       return await holdRetry({
         continuation,
         lease,

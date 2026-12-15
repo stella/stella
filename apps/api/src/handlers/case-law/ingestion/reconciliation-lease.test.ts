@@ -103,7 +103,11 @@ const leaseFixture = (
   ) => {
     if (query.startsWith('insert into "system_audit_runs"')) {
       expect(fence).toBe(true);
-      expect(params.at(1)).toBe("system:case-law-reconciliation-continuation");
+      // The walk's own writes, and the items a proven listing owes.
+      expect([
+        "system:case-law-reconciliation-continuation",
+        "system:case-law-reconciliation-listing-write",
+      ]).toContain(String(params.at(1)));
       return { rows: [] };
     }
     if (query.startsWith("SELECT set_config('transaction_timeout'")) {

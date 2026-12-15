@@ -2,7 +2,8 @@
 
 Transport-free health decisions and adaptive throttling for database maintenance.
 
-Import explicit entry points: `/health`, `/indicators`, and `/slot`.
+Import explicit entry points: `/health`, `/indicators`, `/reconciliation-governor`
+and `/slot`.
 
 `combine` uses worst-wins severity: stop, unknown, degraded, normal. An explicitly
 disabled indicator reports `not_configured`, which remains in the logged signals

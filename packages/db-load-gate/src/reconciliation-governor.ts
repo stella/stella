@@ -6,18 +6,40 @@
  */
 import { panic } from "better-result";
 
-import { initialBatchState, nextBatch } from "@stll/db-load-gate/health";
-import type { HealthConfig, Verdict } from "@stll/db-load-gate/health";
-import { Temporal } from "@stll/time";
+import { initialBatchState, nextBatch } from "./health";
+import type { HealthConfig, Verdict } from "./health";
 
-import { createDatabaseLoadVerdictReader } from "@/api/db/backfill-runtime";
-import type { IngestionScopedDb } from "@/api/db/safe-db-types";
-import type {
-  AdmitOwedBatch,
-  ListingAdmission,
-} from "@/api/handlers/case-law/ingestion/reconciliation-engine";
-import { logger } from "@/api/lib/observability/logger";
-import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
+/** The governor's word on the next owed batch, retry or recheck. */
+export type AdmitOwedBatch = (input: {
+  /** How long the previous batch of this turn took; null before the first. */
+  lastBatchMs: number | null;
+}) => Promise<{ type: "run"; gapMs: number } | { type: "hold" }>;
+
+/**
+ * The governor's word on a turn: every unit asks before it reads a page,
+ * locks a row or asks the publisher, whether it reads a listing or not. A
+ * hold lasts a growing, bounded time, during which a turn ends before it
+ * plans, without asking the database again.
+ */
+export type ListingAdmission = {
+  /** Whether a hold is in force at `nowMs`; answered from memory. */
+  holding: (nowMs: number) => boolean;
+  /**
+   * When the one continuous hold in force at `nowMs` began, or null when
+   * none is: a hold that lapsed is none, and the next starts afresh. A walk
+   * alive then and not resumed since is the hold's to keep, and its row
+   * records that time.
+   */
+  holdStartedAt: (nowMs: number) => number | null;
+  /** One verdict before a unit; a verdict that holds starts a hold. */
+  admit: () => Promise<"run" | "hold">;
+  /**
+   * The governor's verdict, read now unless a hold is answered from memory:
+   * asked before every expiry sweep, so a restarted process learns of a hold
+   * in force before anything expires.
+   */
+  expiryHolds: () => Promise<{ holdStartedAt: Date | null }>;
+};
 
 export type ReconciliationLoadGovernor = {
   admitOwedBatch: AdmitOwedBatch;
@@ -41,7 +63,8 @@ type ListingHold =
  * state lives with the process, like every other governed loop.
  *
  * It also says when the hold in force began (`holdStartedAt`): a walk alive
- * then is not the hold's to expire (`reconciliationWalkExpired`).
+ * then does not expire while the hold keeps it. The caller supplies the
+ * verdict reader, the configuration and the clock.
  */
 export const createReconciliationLoadGovernor = ({
   readVerdict,
@@ -116,24 +139,4 @@ export const createReconciliationLoadGovernor = ({
       },
     },
   };
-};
-
-/** The governor on the ingestion role, with the scheduler backfills' floors. */
-export const createReconciliationLoadGovernorRuntime = (
-  db: IngestionScopedDb,
-): ReconciliationLoadGovernor => {
-  const config = schedulerBackfillConfig();
-  const clock = () => Temporal.Now.instant().epochMilliseconds;
-  const readVerdict = createDatabaseLoadVerdictReader({
-    db: { transaction: db },
-    tableName: "case_law_reconciliation_items",
-    config,
-    clock,
-    warn: logger.warn,
-  });
-  return createReconciliationLoadGovernor({
-    readVerdict: async () => await readVerdict(),
-    config,
-    clock,
-  });
 };

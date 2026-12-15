@@ -404,6 +404,7 @@
         "@stll/api": "workspace:*",
         "@stll/case-law-ingestion-core": "workspace:*",
         "@stll/concurrency": "workspace:*",
+        "@stll/db-load-gate": "workspace:*",
         "@stll/errors": "workspace:*",
         "@stll/legal-ast": "workspace:*",
         "@stll/legal-atlas": "workspace:*",

@@ -35,6 +35,7 @@ import { publisherSourceRefusalError } from "@stll/case-law-ingestion-core/publi
 import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/source-raw-envelope";
 import { toMetadataUrl } from "@stll/case-law-parsers/sanitize-url";
 import { defaultConfig } from "@stll/db-load-gate/health";
+import { createReconciliationLoadGovernor } from "@stll/db-load-gate/reconciliation-governor";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -56,6 +57,7 @@ import {
   caseLawWholeSourceRolloverCharges,
   RECONCILIATION_ITEM_STATUS,
   relations,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
@@ -95,7 +97,6 @@ import type {
   SliceRetrySchedule,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 import { ReconciliationRepeatedInternalFailure } from "@/api/handlers/case-law/ingestion/reconciliation-internal-failures";
-import { createReconciliationLoadGovernor } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
 import {
   RECONCILIATION_CANDIDATE,
   RECONCILIATION_FAILED_SLICE_RETRY_MS,
@@ -6183,6 +6184,25 @@ const activeWalk = async (sourceId: SafeId<"caseLawSource">) =>
       .limit(1)
   ).at(0);
 
+/** What every walk write so far has recorded in the system audit, added up. */
+const walkAuditTotals = async () => {
+  const totals = { started: 0, staged: 0, held: 0, resumed: 0, removed: 0 };
+  const runs = await db
+    .select({ counts: systemAuditRuns.counts })
+    .from(systemAuditRuns)
+    .where(
+      eq(systemAuditRuns.actor, "system:case-law-reconciliation-continuation"),
+    );
+  for (const { counts } of runs) {
+    totals.started += counts["started"] ?? 0;
+    totals.staged += counts["staged"] ?? 0;
+    totals.held += counts["held"] ?? 0;
+    totals.resumed += counts["resumed"] ?? 0;
+    totals.removed += counts["removed"] ?? 0;
+  }
+  return totals;
+};
+
 /**
  * The selection rule of the release before the owed stamp, which reads the
  * check time alone: a tip is due without a check or with one older than the
@@ -6682,7 +6702,7 @@ test(
   "owed rows survive a crash between any two batches and at the settlement: nothing twice, nothing lost",
   async () => {
     await assertProperty(
-      "a crash at any owed batch or at the settlement converges on the uncrashed state",
+      "owed rows survive a crash between any two batches and at the settlement: nothing twice, nothing lost",
       fc.asyncProperty(
         fc.integer({ min: 1, max: 40 }),
         fc.integer({ min: 1, max: 3 }),
@@ -7437,7 +7457,14 @@ test("an owed-batch hold with five minutes of the walk's day left does not end t
     clock.at = new Date(clock.at.getTime() + 1000);
     return await governor.admitOwedBatch(input);
   };
+  const auditedBefore = await walkAuditTotals();
   expect(await runWith(governor, askLater)).toMatchObject({ type: "yielded" });
+  // The turn's two walk writes, the resume and the hold, are each audited.
+  expect(await walkAuditTotals()).toEqual({
+    ...auditedBefore,
+    held: auditedBefore.held + 1,
+    resumed: auditedBefore.resumed + 1,
+  });
   expect((await itemStates(sourceId)).length).toBeLessThan(30);
   // The resume gave the walk back its day and cleared the first hold's
   // mark; this hold records its own start under the turn's lease.
@@ -8062,9 +8089,12 @@ test("a lease that ends between the sweep's mark and its expiry does not let the
   const kept = (await activeWalk(sourceId)) ?? panic("Expected the walk");
   expect(kept.heldAt).toBeNull();
   // The next sweep, the lease gone, records the hold from its start.
+  const auditedBefore = await walkAuditTotals();
   await sweepUntilSettled(second, clock.at);
   const marked = (await activeWalk(sourceId)) ?? panic("Expected the walk");
   expect(marked.heldAt?.getTime()).toBe(heldSince.getTime());
+  // Other tests' walks may be marked by the same sweep.
+  expect((await walkAuditTotals()).held).toBeGreaterThan(auditedBefore.held);
 });
 
 test("a walk created during a hold gets back on resume exactly the life it had when the hold reached it", async () => {
@@ -8247,7 +8277,7 @@ test(
       createdDuringHoldResumed: 0,
     };
     await assertProperty(
-      "two workers' hold, lapse, resume, sweep and restart sequences keep the walk expiry invariants",
+      "over two workers' random hold, lapse, resume, sweep and restart sequences no walk outlives its maximum age, none expires while held, and no expired walk resumes",
       fc.asyncProperty(holdSequence, async (steps) => {
         const sourceId = await seedSource();
         await settleAllButNewestTip(sourceId);
@@ -9036,13 +9066,11 @@ test("verification can paginate without losing the single-page owed order", asyn
   expect(builds).toEqual(LISTING_ITEMS);
 });
 
-const refusalProgress =
-  "publisher holds silence every request and leave reachable listed items within a bounded drain";
 test(
-  refusalProgress,
+  "publisher holds silence every request and leave reachable listed items within a bounded drain",
   async () => {
     await assertProperty(
-      refusalProgress,
+      "publisher holds silence every request and leave reachable listed items within a bounded drain",
       fc.asyncProperty(
         fc.array(
           fc.array(fc.constantFrom("ok", "missing", "once", "always", "slow"), {
@@ -9746,13 +9774,11 @@ const yielded = (): DrainCommand => ({
   publisher: { kind: "yielded" },
 });
 
-const fairDrain =
-  "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost";
 test(
-  fairDrain,
+  "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost",
   async () => {
     await assertProperty(
-      fairDrain,
+      "each owed candidate takes its turn, no request falls inside a hold and no owed work is lost",
       fc.asyncProperty(
         fc.integer({ min: 1, max: 3 }),
         // Listed items per day, from the oldest tip upward: days past the

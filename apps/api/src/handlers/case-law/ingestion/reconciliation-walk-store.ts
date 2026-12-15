@@ -39,6 +39,15 @@ type WalkDiscardReason =
   | "observation-superseded"
   | "settlement-refused";
 
+/** The audit counts of a write that changed no walk; each write sets its own. */
+const NO_WALK_CHANGE = {
+  started: 0,
+  staged: 0,
+  held: 0,
+  resumed: 0,
+  removed: 0,
+} as const;
+
 export const readReconciliationWalk = async (
   scopedDb: ScopedDb,
   sourceId: SafeId<"caseLawSource">,
@@ -78,7 +87,7 @@ export const beginReconciliationWalk = async (
       .returning();
     await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
       subject: createSafeId<"systemScriptRun">(),
-      counts: { started: walk === undefined ? 0 : 1, staged: 0, removed: 0 },
+      counts: { ...NO_WALK_CHANGE, started: walk === undefined ? 0 : 1 },
     });
     return walk;
   });
@@ -155,7 +164,7 @@ export const saveReconciliationWalkPage = async (
     });
     await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
       subject: createSafeId<"systemScriptRun">(),
-      counts: { started: 0, staged: changed, removed: 0 },
+      counts: { ...NO_WALK_CHANGE, staged: changed },
     });
     if (changed !== 1) {
       panic("Staging a page requires its live continuation");
@@ -185,7 +194,7 @@ const dropReconciliationWalk = async (
   });
   await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
     subject: createSafeId<"systemScriptRun">(),
-    counts: { started: 0, staged: 0, removed: removed === undefined ? 0 : 1 },
+    counts: { ...NO_WALK_CHANGE, removed: removed === undefined ? 0 : 1 },
   });
   return removed;
 };
@@ -208,7 +217,7 @@ export const settleReconciliationWalk = async (
 export const WALK_MAX_AGE_MS = 3 * DAY_IN_MS;
 
 /** What a walk's expiry must respect at one sweep. */
-export type WalkExpiryHolds = {
+type WalkExpiryHolds = {
   /** When the governor hold in force began; null when none is. */
   holdStartedAt: Date | null;
 };
@@ -278,12 +287,15 @@ export const markReconciliationWalkHeld = async (
   { walkId, heldSince }: { walkId: WalkId; heldSince: Date },
 ): Promise<Date | null> =>
   await fencedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
     const [row] = await tx
       .update(walks)
       .set({ heldAt: holdMark(heldSince) })
       .where(and(eq(walks.id, walkId), holdMarkGuard(heldSince)))
       .returning({ heldAt: walks.heldAt });
+    await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { ...NO_WALK_CHANGE, held: row === undefined ? 0 : 1 },
+    });
     return row?.heldAt ?? null;
   });
 
@@ -305,11 +317,15 @@ const markUnleasedWalksHeld = async (
   if (walkIds.length === 0) {
     return;
   }
-  // audit: skip — crawl bookkeeping, not a user action
-  await tx
+  const marked = await tx
     .update(walks)
     .set({ heldAt: holdMark(heldSince) })
-    .where(and(inArray(walks.id, walkIds), holdMarkGuard(heldSince)));
+    .where(and(inArray(walks.id, walkIds), holdMarkGuard(heldSince)))
+    .returning({ id: walks.id });
+  await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { ...NO_WALK_CHANGE, held: marked.length },
+  });
 };
 
 /**
@@ -324,7 +340,6 @@ export const resumeReconciliationWalk = async (
   { walkId, resumedAt }: { walkId: WalkId; resumedAt: Date },
 ): Promise<Date | undefined> =>
   await fencedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
     const [row] = await tx
       .update(walks)
       .set({
@@ -338,6 +353,10 @@ export const resumeReconciliationWalk = async (
       })
       .where(eq(walks.id, walkId))
       .returning({ expiresAt: walks.expiresAt });
+    await recordSystemAudit(tx, "system:case-law-reconciliation-continuation", {
+      subject: createSafeId<"systemScriptRun">(),
+      counts: { ...NO_WALK_CHANGE, resumed: row === undefined ? 0 : 1 },
+    });
     return row?.expiresAt;
   });
 

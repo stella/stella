@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { defaultConfig } from "@stll/db-load-gate/health";
-import type { Verdict } from "@stll/db-load-gate/health";
-
-import { createReconciliationLoadGovernor } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
+import { defaultConfig } from "./health";
+import type { Verdict } from "./health";
+import { createReconciliationLoadGovernor } from "./reconciliation-governor";
 
 const verdictOf = (kind: Verdict["kind"]): Verdict => ({ kind, signals: [] });
 

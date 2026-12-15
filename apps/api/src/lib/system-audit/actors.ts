@@ -101,6 +101,8 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-reconciliation-continuation": [
     "started",
     "staged",
+    "held",
+    "resumed",
     "removed",
   ],
   "system:case-law-reconciliation-rollover": ["reserved", "removed"],

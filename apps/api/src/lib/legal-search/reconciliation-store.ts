@@ -1229,7 +1229,6 @@ export const recordOwedReconciliationItems = async (
   if (first === undefined) {
     return 0;
   }
-  // audit: skip — ingestion bookkeeping for public source data
   const inserted = await tx
     .insert(caseLawReconciliationItems)
     .values([first, ...rest])
@@ -1240,6 +1239,10 @@ export const recordOwedReconciliationItems = async (
       ],
     })
     .returning({ id: caseLawReconciliationItems.id });
+  await recordSystemAudit(tx, "system:case-law-reconciliation-listing-write", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { writtenItems: inserted.length },
+  });
   return inserted.length;
 };
 
@@ -1262,7 +1265,7 @@ export const hasUntrackedListedItem = async (
   }: { sourceId: SafeId<"caseLawSource">; identityKeys: readonly string[] },
 ): Promise<boolean> => {
   for (const keys of chunkItems(identityKeys, SETTLEMENT_READ_KEYS)) {
-    // db-await-in-loop: one read unless a listing passes the bound above
+    // One read unless a listing passes the bound above.
     const result = await tx.execute(sql`
       SELECT EXISTS (
         SELECT 1

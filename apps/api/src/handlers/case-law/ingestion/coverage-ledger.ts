@@ -101,7 +101,6 @@ export const recordSliceCoverage = async (
   { sourceId, coverage, proofObservedAt, checkedAt }: RecordSliceCoverageInput,
 ): Promise<void> => {
   await scopedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
       reported: coverage.reported,
       collected: coverage.collected,
@@ -207,7 +206,6 @@ export const recordSliceWalkFailure = async (
       publicationAttempt?.wideListing === true
         ? PUBLICATION_WIDE_LISTING_FAILED
         : "needs-wider-budget";
-    // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
       walkError: sql`excluded.walk_error`,
       checkedAt: sql`excluded.checked_at`,
@@ -266,7 +264,6 @@ export const recordSliceUnfinished = async (
   { sourceId, slice }: { sourceId: SafeId<"caseLawSource">; slice: string },
 ): Promise<void> => {
   await scopedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
     const write = replayWrite(caseLawCoverageSlices, {
       walkError: SLICE_LISTING_UNFINISHED,
       checkedAt: SLICE_NEVER_READ_AT,
@@ -319,7 +316,6 @@ export const recordSlicesOwed = async (
     return;
   }
   await scopedDb(async (tx) => {
-    // audit: skip — crawl bookkeeping, not a user action
     await insertCoverageRows(tx, [first, ...rest]).onConflictDoNothing({
       target: [caseLawCoverageSlices.sourceId, caseLawCoverageSlices.slice],
     });
