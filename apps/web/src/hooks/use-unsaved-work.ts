@@ -1,3 +1,5 @@
+import { useState } from "react";
+
 import { useBlocker } from "@tanstack/react-router";
 import type { ShouldBlockFn } from "@tanstack/react-router";
 import { panic } from "better-result";
@@ -53,6 +55,9 @@ const registerUnsavedWork = (surface: UnsavedWorkSurface): (() => void) => {
 export const hasUnsavedWork = (): boolean =>
   Object.values(useUnsavedWorkStore.getState()).some((count) => count > 0);
 
+/** Saves or ends the work; resolves true when the navigation must not go on. */
+type SettleWork = () => Promise<boolean>;
+
 type UnsavedWorkGuard =
   // Only defers the silent stale-client reload; no prompt, no route block.
   | { guard: "silent-reload" }
@@ -63,8 +68,9 @@ type UnsavedWorkGuard =
   // time, for state a caller flips just before navigating away itself.
   | { guard: "confirm-navigation"; shouldBlockNavigation?: () => boolean }
   // Blocks in-app navigation when `shouldBlockNavigation` resolves true;
-  // the caller settles the work itself, with no resolver dialog.
-  | { guard: "decide-navigation"; shouldBlockNavigation: ShouldBlockFn };
+  // the caller settles the work itself, with no resolver dialog. It is not told
+  // the destination, because navigations that overlap share its answer.
+  | { guard: "decide-navigation"; shouldBlockNavigation: SettleWork };
 
 type UseUnsavedWorkOptions = UnsavedWorkGuard & {
   surface: UnsavedWorkSurface;
@@ -77,7 +83,32 @@ type UnsavedWorkBlocker =
 
 const IDLE_BLOCKER: UnsavedWorkBlocker = { status: "idle" };
 
-const shouldBlockFor = (options: UseUnsavedWorkOptions): ShouldBlockFn => {
+/**
+ * Navigations that overlap share one settlement and its answer. Refusing the
+ * later one instead would roll the browser's history back under the first.
+ */
+const createSharedSettlement = () => {
+  let inFlight: Promise<boolean> | undefined;
+
+  return (settleWork: SettleWork): SettleWork => {
+    const settle = async () => {
+      try {
+        return await settleWork();
+      } finally {
+        inFlight = undefined;
+      }
+    };
+    return async () => {
+      inFlight ??= settle();
+      return await inFlight;
+    };
+  };
+};
+
+const shouldBlockFor = (
+  options: UseUnsavedWorkOptions,
+  shareSettlement: (settleWork: SettleWork) => SettleWork,
+): ShouldBlockFn => {
   switch (options.guard) {
     case "silent-reload":
     case "unload":
@@ -87,7 +118,7 @@ const shouldBlockFor = (options: UseUnsavedWorkOptions): ShouldBlockFn => {
       return () => shouldBlockNavigation?.() ?? true;
     }
     case "decide-navigation":
-      return options.shouldBlockNavigation;
+      return shareSettlement(options.shouldBlockNavigation);
     default:
       options satisfies never;
       return panic(`Unhandled unsaved-work guard: ${String(options)}`);
@@ -98,6 +129,7 @@ export const useUnsavedWork = (
   options: UseUnsavedWorkOptions,
 ): UnsavedWorkBlocker => {
   const { surface, isDirty, guard } = options;
+  const [shareSettlement] = useState(createSharedSettlement);
 
   useExternalSyncEffect(() => {
     if (!isDirty) {
@@ -108,7 +140,7 @@ export const useUnsavedWork = (
 
   const guardsUnload = isDirty && guard !== "silent-reload";
   const blocker = useBlocker({
-    shouldBlockFn: shouldBlockFor(options),
+    shouldBlockFn: shouldBlockFor(options, shareSettlement),
     enableBeforeUnload: guardsUnload,
     disabled: !guardsUnload,
     withResolver: guard === "confirm-navigation",
