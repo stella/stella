@@ -185,6 +185,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
+import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
 import {
   isReadRefusal,
   isStoredReadUnavailable,
@@ -1805,6 +1806,7 @@ const noticeMetadata = (facts: EcjNoticeFacts) => ({
   form: facts.form,
   celexType: facts.celexType,
   recordVersion: facts.recordVersion,
+  [NOTICE_MODIFIED_AT_METADATA_KEY]: facts.modifiedAt,
   referringCountry: facts.referringCountry,
   // The language of the case, which an exact lookup answers in by default.
   [DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY]: facts.procedureLanguage,
@@ -4049,7 +4051,10 @@ const EU_ECJ_SOURCE_FIELDS = {
   "notice.WORK/ID_CELEX": RETAINED_NOTICE_FIELD,
   "notice.WORK/ID_SECTOR": RETAINED_NOTICE_FIELD,
   "notice.WORK/IS_ABOUT": RETAINED_NOTICE_FIELD,
-  "notice.WORK/LASTMODIFICATIONDATE": RETAINED_NOTICE_FIELD,
+  "notice.WORK/LASTMODIFICATIONDATE": {
+    disposition: "stored",
+    target: { type: "metadata", key: NOTICE_MODIFIED_AT_METADATA_KEY },
+  },
   "notice.WORK/PART_OF": RETAINED_NOTICE_FIELD,
   "notice.WORK/RESOURCE_LEGAL_DATE_REQUEST_OPINION": {
     disposition: "stored",

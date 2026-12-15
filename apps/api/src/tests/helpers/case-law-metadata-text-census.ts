@@ -366,6 +366,7 @@ export const METADATA_TEXT_DISPOSITIONS = {
   noticeCourtCodes: INSPECTED,
   noticeDecisionDates: INSPECTED,
   noticeEcli: INSPECTED,
+  noticeModifiedAt: INSPECTED,
   noticeTitle: INSPECTED,
   numDigAnt: INSPECTED,
   numeracaoAnterior: INSPECTED,

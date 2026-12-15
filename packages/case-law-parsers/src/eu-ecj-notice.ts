@@ -32,6 +32,7 @@ import * as slimdom from "slimdom";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import type { Element } from "@stll/html/nodes";
+import { Temporal } from "@stll/time";
 
 /**
  * Whether the notice is one whole branch notice: well-formed XML under the
@@ -101,6 +102,13 @@ export type EcjNoticeFacts = {
   form: readonly EcjNoticeConcept[];
   /** Whether the Office holds this record as definitive or as provisional. */
   recordVersion: readonly string[];
+  /**
+   * When the Office last changed the work's record, as a UTC instant with
+   * milliseconds. The notice prints it in Brussels time, whose offset changes
+   * over the year, so the printed texts do not sort by time. Undefined unless
+   * the work states exactly one valid instant.
+   */
+  modifiedAt: string | undefined;
   decisionDate: readonly string[];
   lodgedOn: readonly string[];
   /** Country the request originates in, as a label. */
@@ -292,6 +300,17 @@ const dataValues = (
     values.push(...textValues($, $(element)));
   }
   return values;
+};
+
+/** The one instant these values state, in UTC, or undefined. */
+const soleInstant = (values: readonly string[]): string | undefined => {
+  const [value] = values;
+  if (value === undefined || values.length !== 1) {
+    return undefined;
+  }
+  return Result.try(() =>
+    Temporal.Instant.from(value).toString({ fractionalSecondDigits: 3 }),
+  ).unwrapOr(undefined);
 };
 
 /** Labels of every `type="concept"` child with this tag. */
@@ -494,6 +513,7 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
     celexType: dataValues($, work, "RESOURCE_LEGAL_TYPE"),
     form: concepts($, work, "WORK_HAS_RESOURCE-TYPE"),
     recordVersion: dataValues($, work, "VERSION"),
+    modifiedAt: soleInstant(dataValues($, work, "LASTMODIFICATIONDATE")),
     decisionDate: dataValues($, work, "WORK_DATE_DOCUMENT"),
     lodgedOn: dataValues($, work, "RESOURCE_LEGAL_DATE_REQUEST_OPINION"),
     referringCountry: concepts($, work, "CASE-LAW_ORIGINATES_IN_COUNTRY"),

@@ -26,6 +26,7 @@ import {
   readDecisionReviewsWithin,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
+import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
 import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -752,18 +753,48 @@ const VERSION_RESULTS = [
   DecisionReviewLink["evidenceStatus"],
 ])[];
 type VersionResult = (typeof VERSION_RESULTS)[number];
+/** No date, or the notice of one of two moments. */
+const NOTICE_DATES = [
+  null,
+  "2025-08-21T21:30:18.794Z",
+  "2026-01-07T15:20:17.302Z",
+] as const;
+/** One stored version: its result and the date of the notice it was read from. */
+type StoredVersion = readonly [...VersionResult, (typeof NOTICE_DATES)[number]];
+const datedVersions = (results: readonly VersionResult[]): StoredVersion[] =>
+  results.flatMap((result) =>
+    NOTICE_DATES.map((date) => [...result, date] as const),
+  );
 
-/** Every sequence of `length` version results, so every order too. */
-const sequencesOf = (length: number): VersionResult[][] =>
+/** Every sequence of `length` versions, so every order too. */
+const sequencesOf = (
+  length: number,
+  versions: readonly StoredVersion[],
+): StoredVersion[][] =>
   length === 0
     ? [[]]
-    : sequencesOf(length - 1).flatMap((sequence) =>
-        VERSION_RESULTS.map((result) => [...sequence, result]),
+    : sequencesOf(length - 1, versions).flatMap((sequence) =>
+        versions.map((version) => [...sequence, version]),
       );
 
-// timeout: one PGlite schema boot and 84 works of up to three versions.
+const [SET_ASIDE, UPHELD, , CONFLICT] = VERSION_RESULTS;
+const VERSION_SEQUENCES = [
+  // Rows parsed before the notice date was kept: every result, no date.
+  ...[1, 2, 3].flatMap((length) =>
+    sequencesOf(
+      length,
+      VERSION_RESULTS.map((result) => [...result, null] as const),
+    ),
+  ),
+  ...[1, 2].flatMap((length) =>
+    sequencesOf(length, datedVersions([SET_ASIDE, UPHELD, CONFLICT])),
+  ),
+  ...sequencesOf(3, datedVersions([SET_ASIDE, UPHELD])),
+];
+
+// timeout: one PGlite schema boot and 390 works of up to three versions.
 test(
-  "stored versions that disagree read as unknown, in any order",
+  "the newest notice answers, and versions that still disagree read as unknown, in any order",
   async () => {
     await using client = await createTestPglite();
     const db = drizzle({ client });
@@ -783,27 +814,29 @@ test(
       languageGroupKey: "ECLI:EU:T:2026:35",
       metadata: { celex: "62025TJ0134" },
     });
-    const sequences = [1, 2, 3].flatMap(sequencesOf);
-    expect(sequences).toHaveLength(4 + 16 + 64);
+    expect(VERSION_SEQUENCES).toHaveLength(4 + 16 + 64 + (9 + 81) + 216);
     // Rows are created in sequence order, so ids follow it within a work.
-    const works = sequences.map((sequence, index) => {
+    const works = VERSION_SEQUENCES.map((sequence, index) => {
       const number = 100 + index;
       const celex = `62026CJ0${number}`;
       return {
         sequence,
-        rows: sequence.map(([outcome, evidenceClassification], position) => ({
-          id: createSafeId<"caseLawDecision">(),
-          language: EU_LANGUAGES[position] ?? panic("No language"),
-          celex,
-          caseNumber: `C-${number}/26 P`,
-          outcome,
-          evidenceClassification,
-        })),
+        rows: sequence.map(
+          ([outcome, evidenceClassification, modifiedAt], position) => ({
+            id: createSafeId<"caseLawDecision">(),
+            language: EU_LANGUAGES[position] ?? panic("No language"),
+            celex,
+            caseNumber: `C-${number}/26 P`,
+            outcome,
+            evidenceClassification,
+            modifiedAt,
+          }),
+        ),
       };
     });
     const rows = works.flatMap((work) => work.rows);
     await db.insert(caseLawDecisions).values(
-      rows.map(({ id, language, celex, caseNumber }) => ({
+      rows.map(({ id, language, celex, caseNumber, modifiedAt }) => ({
         id,
         country: "EU",
         sourceId,
@@ -812,7 +845,10 @@ test(
         language,
         ecli: null,
         languageGroupKey: `${sourceId}:${caseNumber}`,
-        metadata: { celex },
+        metadata:
+          modifiedAt === null
+            ? { celex }
+            : { celex, [NOTICE_MODIFIED_AT_METADATA_KEY]: modifiedAt },
       })),
     );
     await db.insert(caseLawDecisionReviews).values(
@@ -878,12 +914,20 @@ test(
           view: earlier,
         });
       }
-      // Versions agree only when they store the same outcome; an unknown
+      // The newest date decides, with the versions no date places in time.
+      const newest = NOTICE_DATES.findLast(
+        (date) =>
+          date !== null && sequence.some((version) => version[2] === date),
+      );
+      const deciding = sequence.filter(
+        (version) => version[2] === null || version[2] === newest,
+      );
+      // They agree only when they store the same outcome; an unknown
       // version beside a known one is a disagreement too.
-      const stored = new Set(sequence.map(([outcome]) => outcome));
+      const stored = new Set(deciding.map(([outcome]) => outcome));
       const disagree =
         stored.size > 1 ||
-        sequence.some(([, evidence]) => evidence === "conflict");
+        deciding.some(([, evidence]) => evidence === "conflict");
       const [only] = stored;
       const expected = disagree
         ? "unknown:conflict"
@@ -893,7 +937,12 @@ test(
         view: [`T-134/25:${expected}`],
       });
     }
-    expect(byMultiset.size).toBe(4 + 10 + 20);
+    // Multisets of the undated results, then of the dated ones, less the
+    // undated ones both lists hold.
+    const undated = 4 + 10 + 20;
+    const dated = 9 + 45 + 56;
+    const both = 3 + 6 + 4;
+    expect(byMultiset.size).toBe(undated + dated - both);
   },
   { timeout: 120_000 },
 );
