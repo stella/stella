@@ -872,6 +872,23 @@ const TYPE_SCOPED_KEYWORDS = new Set([
   "uniqueItems",
 ]);
 
+/**
+ * Keywords that describe a value without constraining it. Only these may sit
+ * beside an `anyOf` that folds: any other sibling applies to the whole value
+ * together with the branch, and merging them into one node would change what
+ * either accepts (`additionalProperties` beside a branch's `properties`).
+ */
+const ANNOTATION_KEYWORDS = new Set([
+  "$comment",
+  "default",
+  "deprecated",
+  "description",
+  "examples",
+  "readOnly",
+  "title",
+  "writeOnly",
+]);
+
 const isNullSchema = (schema: unknown): boolean =>
   isSchemaRecord(schema) &&
   schema["type"] === "null" &&
@@ -883,7 +900,8 @@ const isNullSchema = (schema: unknown): boolean =>
  * list already holds `null`: both accept `null`, and both
  * accept a `T` exactly when S does. A branch with `enum`, a combinator or any
  * other keyword that also constrains `null` keeps its `anyOf`, as does a node
- * whose own keywords would collide with S's. Runs after the depth widening,
+ * that carries any keyword beside the `anyOf` other than an annotation, or
+ * whose annotations would collide with S's. Runs after the depth widening,
  * which reads `type: "object"` literally.
  */
 const nullableAsTypeArray = (
@@ -930,6 +948,7 @@ const nullableAsTypeArray = (
   }
   const type = branch["type"];
   if (
+    !Object.keys(siblings).every((key) => ANNOTATION_KEYWORDS.has(key)) ||
     !Object.keys(branch).every(
       (key) =>
         (key === "type" || TYPE_SCOPED_KEYWORDS.has(key)) && !(key in siblings),
