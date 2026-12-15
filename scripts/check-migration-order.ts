@@ -45,6 +45,7 @@ export {
 
 type MigrationIdentityViolation =
   | { type: "invalid-name"; directory: string }
+  | { type: "non-migration-file"; file: string }
   | { type: "removed-base-migration"; directory: string }
   | { type: "stale-timestamp"; directory: string; newestBaseDirectory: string };
 
@@ -56,10 +57,17 @@ const SNAPSHOT_FILE = /^apps\/api\/drizzle\/[0-9]{14}_[^/]+\/snapshot\.json$/u;
 export const findMigrationIdentityViolation = ({
   addedDirectories,
   removedDirectories,
+  addedNonMigrationFiles,
 }: MigrationIdentityChanges): MigrationIdentityViolation | null => {
   const directory = removedDirectories.at(0);
   if (directory !== undefined) {
     return { type: "removed-base-migration", directory };
+  }
+  // A new migration is SQL only: no check compares a new snapshot file with
+  // the schema. Snapshots already on the base keep their format check below.
+  const file = addedNonMigrationFiles.at(0);
+  if (file !== undefined) {
+    return { type: "non-migration-file", file };
   }
   for (const addedDirectory of addedDirectories) {
     if (!MIGRATION_TIMESTAMP.test(addedDirectory)) {
@@ -485,6 +493,12 @@ if (import.meta.main) {
   if (violation?.type === "invalid-name") {
     panic(
       `New migration directory must start with a 14-digit timestamp: ${violation.directory}`,
+    );
+  }
+  if (violation?.type === "non-migration-file") {
+    panic(
+      `${violation.file} is not a migration.sql. A migration folder holds only ` +
+        `its migration.sql; new drizzle-kit snapshots are not kept. Delete the file.`,
     );
   }
   if (violation?.type === "removed-base-migration") {

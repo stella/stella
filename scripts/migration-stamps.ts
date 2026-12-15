@@ -13,6 +13,8 @@ export {
 export type MigrationIdentityChanges = {
   addedDirectories: readonly string[];
   removedDirectories: readonly string[];
+  /** Added files under the migration tree other than a `migration.sql`. */
+  addedNonMigrationFiles: readonly string[];
 };
 
 export type MigrationChanges = MigrationIdentityChanges & {
@@ -132,6 +134,7 @@ export const readMigrationChanges = ({
 }): MigrationChanges => {
   const addedDirectories: string[] = [];
   const removedDirectories: string[] = [];
+  const addedNonMigrationFiles: string[] = [];
   const modifiedFiles: string[] = [];
   const output = new TextDecoder().decode(
     runGit({
@@ -179,6 +182,9 @@ export const readMigrationChanges = ({
       continue;
     }
     if (!MIGRATION_FILE.test(filename)) {
+      if (status === "A") {
+        addedNonMigrationFiles.push(filename);
+      }
       continue;
     }
     const directory = filename.slice(0, -"/migration.sql".length);
@@ -191,6 +197,7 @@ export const readMigrationChanges = ({
   return {
     addedDirectories: [...new Set(addedDirectories)],
     removedDirectories,
+    addedNonMigrationFiles,
     modifiedFiles,
   };
 };

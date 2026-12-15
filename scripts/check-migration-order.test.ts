@@ -73,6 +73,7 @@ describe("migration identity", () => {
           migrationDirectory("20260801140000_second"),
         ],
         removedDirectories: [],
+        addedNonMigrationFiles: [],
       }),
     ).toBeNull();
   });
@@ -83,6 +84,7 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [directory],
         removedDirectories: [],
+        addedNonMigrationFiles: [],
       }),
     ).toEqual({ type: "invalid-name", directory });
   });
@@ -93,6 +95,7 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [],
         removedDirectories: [directory],
+        addedNonMigrationFiles: [],
       }),
     ).toEqual({ type: "removed-base-migration", directory });
   });
@@ -103,8 +106,21 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [migrationDirectory("20260801130000_renamed")],
         removedDirectories: [directory],
+        addedNonMigrationFiles: [],
       }),
     ).toEqual({ type: "removed-base-migration", directory });
+  });
+
+  test("rejects a snapshot file added beside a new migration", () => {
+    const directory = migrationDirectory("20260801130000_new");
+    const file = `${directory}/snapshot.json`;
+    expect(
+      findMigrationIdentityViolation({
+        addedDirectories: [directory],
+        removedDirectories: [],
+        addedNonMigrationFiles: [file],
+      }),
+    ).toEqual({ type: "non-migration-file", file });
   });
 
   test("accepts a pull request without migration changes", () => {
@@ -112,6 +128,7 @@ describe("migration identity", () => {
       findMigrationIdentityViolation({
         addedDirectories: [],
         removedDirectories: [],
+        addedNonMigrationFiles: [],
       }),
     ).toBeNull();
   });
@@ -155,6 +172,7 @@ describe("migration identity", () => {
       expect(readMigrationChanges({ baseRef: "main", cwd })).toEqual({
         addedDirectories: [renamed],
         removedDirectories: [original],
+        addedNonMigrationFiles: [],
         modifiedFiles: [],
       });
     } finally {
@@ -743,6 +761,8 @@ describe("migration immutability", () => {
       const addedFile = `${addedDirectory}/migration.sql`;
       mkdirSync(path.join(cwd, addedDirectory), { recursive: true });
       writeFileSync(path.join(cwd, addedFile), "SELECT 3;\n");
+      const addedSnapshot = `${addedDirectory}/snapshot.json`;
+      writeFileSync(path.join(cwd, addedSnapshot), "{}\n");
       runGit("add", ".");
       runGit("commit", "-m", "Add migration");
       writeFileSync(path.join(cwd, addedFile), "SELECT 4;\n");
@@ -752,6 +772,7 @@ describe("migration immutability", () => {
       expect(readMigrationChanges({ baseRef: "main", cwd })).toEqual({
         addedDirectories: [addedDirectory],
         removedDirectories: [],
+        addedNonMigrationFiles: [addedSnapshot],
         modifiedFiles: [FILE],
       });
     } finally {
