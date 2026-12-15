@@ -1,14 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import assert from "node:assert/strict";
 import PostalMime from "postal-mime";
 
+import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 import { INBOUND_MAIL_LIMITS } from "./limits";
 import type { InboundMessageError } from "./message";
-import { parseInboundMessage } from "./message";
+import { parseInboundMessage, parseOneMailbox } from "./message";
 
 const testState = createTestState({ file: import.meta.path, config: {} });
 
@@ -46,6 +48,54 @@ const baseHeaders = [
   "Date: Sat, 26 Sep 2026 12:00:00 +0000",
   "Message-ID: <wrapper@example.test>",
 ].join("\n");
+
+/** Headers dense in the marks an address list gives a meaning. */
+const addressHeader = fc.oneof(
+  fc.string(),
+  fc
+    .array(
+      fc.constantFrom(
+        ...Array.from('@":;<>()[]\\,. \té'),
+        "member",
+        "example.test",
+        "member@example.test",
+      ),
+      { maxLength: 14 },
+    )
+    .map((parts) => parts.join("")),
+);
+
+describe("single mailbox headers", () => {
+  test("a mailbox read from any header reads back as itself", () => {
+    assertProperty(
+      "inbound-mailbox.reads-back-as-itself",
+      fc.property(addressHeader, (header) => {
+        const mailbox = parseOneMailbox(header);
+        if (mailbox !== null) {
+          expect(parseOneMailbox(mailbox)).toBe(mailbox);
+        }
+      }),
+    );
+  });
+
+  test.each([
+    ["Member <MEMBER@Example.test>", "member@example.test"],
+    ['"Doe, Jan" <j.doe@example.test>', "j.doe@example.test"],
+    ['"a:b"@example.test', '"a:b"@example.test'],
+    ["žofie@příklad.test", "žofie@příklad.test"],
+    ["member@[192.0.2.1]", "member@[192.0.2.1]"],
+    ['Member <"j.doe"@example.test>', "j.doe@example.test"],
+    ['"Doe <home>" <j.doe@example.test>', "j.doe@example.test"],
+    ['@":', null],
+    ["<a@example.test> <b@example.test>", null],
+    ["a@example.test b@example.test", null],
+    ["b@example.test: a@example.test;", null],
+    ["a@example.test: ;", null],
+    ["a@example.test, b@example.test", null],
+  ])("reads %s", (header, mailbox) => {
+    expect(parseOneMailbox(header)).toBe(mailbox);
+  });
+});
 
 describe("inbound MIME normalization", () => {
   test.each(["attachment", "inline", "x-document"])(

@@ -169,11 +169,30 @@ const UNSAFE_ATTACHMENT_MIME_TYPES = new Set([
 const fail = (reason: InboundMessageErrorReason) =>
   Result.err(new InboundMessageError({ reason, message: reason }));
 
+/** The one mailbox a text reads as, or null for none, several or a group. */
+const readMailbox = (value: string): string | null => {
+  const [address, ...rest] = addressParser(value);
+  if (
+    rest.length > 0 ||
+    address === undefined ||
+    address.group ||
+    !address.address
+  ) {
+    return null;
+  }
+  return normalizeEmail(address.address);
+};
+
 const normalizeMailbox = (address: Address): string | null => {
   if (address.group || !address.address) {
     return null;
   }
-  const mailbox = normalizeEmail(address.address);
+  // Read once more as a bare address: quotes a local part does not need are
+  // gone (`"j.doe"@example.test`), and what is left must read as itself.
+  const mailbox = readMailbox(normalizeEmail(address.address));
+  if (mailbox === null || readMailbox(mailbox) !== mailbox) {
+    return null;
+  }
   const at = mailbox.lastIndexOf("@");
   if (
     at <= 0 ||
@@ -186,10 +205,26 @@ const normalizeMailbox = (address: Address): string | null => {
   return mailbox;
 };
 
+const QUOTED_OR_COMMENT = /"(?:[^"\\]|\\.)*"|\((?:[^()\\]|\\.)*\)/gu;
+
+/**
+ * Two addresses without a comma between them, in angle brackets or bare. The
+ * parser keeps one and names it by the other.
+ */
+const runsAddressesTogether = (value: string): boolean => {
+  const unquoted = value.replace(QUOTED_OR_COMMENT, "");
+  const angles = unquoted.split("<").length - 1;
+  return angles > 1 || (angles === 0 && unquoted.split("@").length > 2);
+};
+
 export const parseOneMailbox = (value: string): string | null => {
-  const addresses = addressParser(value, { flatten: true });
-  const address = addresses.at(0);
-  return addresses.length === 1 && address ? normalizeMailbox(address) : null;
+  if (runsAddressesTogether(value)) {
+    return null;
+  }
+  const [address, ...rest] = addressParser(value);
+  return rest.length === 0 && address !== undefined
+    ? normalizeMailbox(address)
+    : null;
 };
 
 const normalizeAddresses = (addresses: Address[] = []): string[] => {
