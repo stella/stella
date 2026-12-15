@@ -65,6 +65,16 @@
     "weekStartSaturday": "Samstag",
     "weekStartSunday": "Sonntag"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Melden Sie sich bei stella an, um Ihre E-Mail-Einstellungen zu ändern.",
+    "confirmAction": "E-Mails ausschalten",
+    "confirmBody": "Sie erhalten dann keine E-Mail mehr von stella, wenn Ihnen jemand eine Aufgabe zuweist. Sie können E-Mails in Ihren Einstellungen wieder einschalten.",
+    "confirmTitle": "E-Mail-Benachrichtigungen ausschalten?",
+    "doneBody": "Sie können sie in Ihren stella-Einstellungen wieder einschalten.",
+    "doneTitle": "E-Mail-Benachrichtigungen sind ausgeschaltet",
+    "expiredTitle": "Dieser Link ist abgelaufen",
+    "invalidTitle": "Dieser Link ist ungültig"
+  },
   "notifications": {
     "empty": "Noch keine Benachrichtigungen",
     "emptyUnread": "Keine ungelesenen Benachrichtigungen",
@@ -395,6 +405,8 @@
       "displayNameDescription": "So sehen Ihre Kolleginnen und Kollegen Sie in Akten, Kommentaren und Aktivitäten.",
       "displayNameRequired": "Geben Sie einen Anzeigenamen ein.",
       "displayNameSaved": "Anzeigename aktualisiert",
+      "emailNotifications": "E-Mail-Benachrichtigungen",
+      "emailNotificationsDescription": "Erhalten Sie eine E-Mail, wenn Ihnen jemand eine Aufgabe zuweist.",
       "enterOtp": "Bestätigungscode",
       "localePreferences": "Sprache und Region",
       "otpSentSuccess": "Bestätigungscode an Ihre E-Mail-Adresse gesendet.",

@@ -210,6 +210,12 @@ export const QUEUE_AUTHORITY = {
       "apps/api/src/lib/lists/verification/run-worker-inputs.integration.test.ts",
     reason: "A verification the requesting member started.",
   },
+  "notification-emails": {
+    authority: "org-automation",
+    worker: "apps/api/src/lib/email/notification-email-worker.ts",
+    reason:
+      "Emails a notification's recipient at their own account address; the job names only the notification, and the recipient's current membership and email setting decide whether anything is sent.",
+  },
   "organization-data-exports": {
     authority: "member-run",
     worker: "apps/api/src/handlers/data-exports/data-export-worker.ts",

@@ -65,6 +65,16 @@
     "weekStartSaturday": "Sestdiena",
     "weekStartSunday": "Svētdiena"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Piesakieties lietotnē stella, lai mainītu e-pasta iestatījumus.",
+    "confirmAction": "Izslēgt e-pastus",
+    "confirmBody": "Jūs vairs nesaņemsiet e-pastu no lietotnes stella, kad kāds Jums piešķirs uzdevumu. E-pastus varat atkal ieslēgt iestatījumos.",
+    "confirmTitle": "Vai izslēgt e-pasta paziņojumus?",
+    "doneBody": "Tos varat atkal ieslēgt lietotnes stella iestatījumos.",
+    "doneTitle": "E-pasta paziņojumi ir izslēgti",
+    "expiredTitle": "Šīs saites derīguma termiņš ir beidzies",
+    "invalidTitle": "Šī saite nav derīga"
+  },
   "notifications": {
     "empty": "Pagaidām nav paziņojumu",
     "emptyUnread": "Nav neizlasītu paziņojumu",
@@ -395,6 +405,8 @@
       "displayNameDescription": "Tā kolēģi jūs redz lietās, komentāros un aktivitātēs.",
       "displayNameRequired": "Ievadiet attēlojamo vārdu.",
       "displayNameSaved": "Attēlojamais vārds atjaunināts",
+      "emailNotifications": "E-pasta paziņojumi",
+      "emailNotificationsDescription": "Saņemiet e-pastu, kad kāds Jums piešķir uzdevumu.",
       "enterOtp": "Apstiprinājuma kods",
       "localePreferences": "Valoda un reģions",
       "otpSentSuccess": "Apstiprinājuma kods ir nosūtīts uz jūsu e-pastu.",

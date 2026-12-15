@@ -74,6 +74,8 @@ type ProfilePageShellProps = {
   localePreferences: ReactNode;
   /** The chat preference rows: notifications, technical details. */
   chatPreferences: ReactNode;
+  /** The account's notification rows: email notifications. */
+  notificationPreferences: ReactNode;
   /** The danger zone's action. */
   deleteAccount: ReactNode;
   /** What the page mounts beside its cards (the deletion dialog). */
@@ -87,6 +89,7 @@ export const ProfilePageShell = ({
   deleteAccount,
   displayName,
   localePreferences,
+  notificationPreferences,
   timeZone,
   wordEditIdentity,
 }: ProfilePageShellProps) => (
@@ -124,6 +127,10 @@ export const ProfilePageShell = ({
 
     <SettingsSectionPending title="navigation.chat">
       {chatPreferences}
+    </SettingsSectionPending>
+
+    <SettingsSectionPending title="notifications.title">
+      {notificationPreferences}
     </SettingsSectionPending>
 
     <SettingsSectionPending
@@ -172,6 +179,12 @@ const ProfilePendingView = () => (
             title="settings.account.chatTechnicalDetails"
           />
         </>
+      }
+      notificationPreferences={
+        <SettingsSwitchRowPending
+          description="settings.account.emailNotificationsDescription"
+          title="settings.account.emailNotifications"
+        />
       }
       deleteAccount={
         <ButtonFace size="default" variant="destructive">

@@ -65,6 +65,16 @@
     "weekStartSaturday": "Sabato",
     "weekStartSunday": "Domenica"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Accedi a stella per modificare le impostazioni delle email.",
+    "confirmAction": "Disattiva le email",
+    "confirmBody": "Non riceverai più un’email da stella quando qualcuno ti assegna un’attività. Puoi riattivare le email nelle impostazioni.",
+    "confirmTitle": "Disattivare le notifiche via email?",
+    "doneBody": "Puoi riattivarle nelle impostazioni di stella.",
+    "doneTitle": "Le notifiche via email sono disattivate",
+    "expiredTitle": "Questo link è scaduto",
+    "invalidTitle": "Questo link non è valido"
+  },
   "notifications": {
     "empty": "Nessuna notifica",
     "emptyUnread": "Nessuna notifica non letta",
@@ -395,6 +405,8 @@
       "displayNameDescription": "Come ti vedono i colleghi nelle pratiche, nei commenti e nelle attività.",
       "displayNameRequired": "Inserisci un nome visualizzato.",
       "displayNameSaved": "Nome visualizzato aggiornato",
+      "emailNotifications": "Notifiche via email",
+      "emailNotificationsDescription": "Ricevi un’email quando qualcuno ti assegna un’attività.",
       "enterOtp": "Codice di verifica",
       "localePreferences": "Lingua e area geografica",
       "otpSentSuccess": "Codice di verifica inviato alla tua email.",

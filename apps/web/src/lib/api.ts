@@ -143,6 +143,18 @@ export const invoiceLinkDownload = {
 } as const;
 
 /** Browser dispatches to mounted internal routes; the API authorizes each request. */
+/** An email's unsubscribe link: the signed token alone, outside any session. */
+export const emailUnsubscribe = {
+  route: INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe,
+  open: async (token: string) =>
+    unwrapApiResponse(
+      await api["email-unsubscribe"]({ token }).post(
+        {},
+        { fetch: { credentials: "omit" } },
+      ),
+    ),
+} as const;
+
 export const mcpConnectorConnection = {
   route: INTERNAL_UI_TRANSPORT_ROUTES.mcpConnectorConnect,
   start: async (slug: string) =>

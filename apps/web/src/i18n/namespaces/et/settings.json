@@ -65,6 +65,16 @@
     "weekStartSaturday": "Laupäev",
     "weekStartSunday": "Pühapäev"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "E-posti seadete muutmiseks logige rakendusse stella sisse.",
+    "confirmAction": "Lülita e-kirjad välja",
+    "confirmBody": "Te ei saa enam rakenduselt stella e-kirja, kui keegi teile ülesande määrab. E-kirjad saate seadetes uuesti sisse lülitada.",
+    "confirmTitle": "Kas lülitada e-posti teavitused välja?",
+    "doneBody": "Saate need rakenduse stella seadetes uuesti sisse lülitada.",
+    "doneTitle": "E-posti teavitused on välja lülitatud",
+    "expiredTitle": "See link on aegunud",
+    "invalidTitle": "See link ei kehti"
+  },
   "notifications": {
     "empty": "Teavitusi veel pole",
     "emptyUnread": "Lugemata teavitusi pole",
@@ -395,6 +405,8 @@
       "displayNameDescription": "Nii näevad kolleegid teid toimikutes, kommentaarides ja tegevustes.",
       "displayNameRequired": "Sisestage kuvatav nimi.",
       "displayNameSaved": "Kuvatav nimi uuendatud",
+      "emailNotifications": "E-posti teavitused",
+      "emailNotificationsDescription": "Saate e-kirja, kui keegi teile ülesande määrab.",
       "enterOtp": "Kinnituskood",
       "localePreferences": "Keel ja piirkond",
       "otpSentSuccess": "Kinnituskood on saadetud teie e-postile.",

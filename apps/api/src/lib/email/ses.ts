@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import * as v from "valibot";
 
 import { sendSignedAwsRequest } from "@/api/lib/aws/sigv4";
+import { listUnsubscribeHeaders } from "@/api/lib/email/transport";
 import type { EmailTransport, InlineImage } from "@/api/lib/email/transport";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 
@@ -19,6 +20,7 @@ export type SesSendEmailInput = {
         Html: { Data: string; Charset: string };
         Text: { Data: string; Charset: string };
       };
+      Headers?: { Name: string; Value: string }[];
     };
   };
 };
@@ -111,6 +113,7 @@ const buildRawInlineMessage = ({
   text,
   replyTo,
   inlineImages,
+  listUnsubscribeUrl,
 }: BuildRawInlineMessageOptions): Uint8Array => {
   const altBoundary = `----stella-alt-${randomBytes(16).toString("hex")}`;
   const relBoundary = `----stella-rel-${randomBytes(16).toString("hex")}`;
@@ -122,6 +125,9 @@ const buildRawInlineMessage = ({
       ? []
       : [`Reply-To: ${stripHeaderBreaks(replyTo)}`]),
     formatSubjectHeader(subject),
+    ...listUnsubscribeHeaders(listUnsubscribeUrl).map(
+      ({ name, value }) => `${name}: ${stripHeaderBreaks(value)}`,
+    ),
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
   ];
@@ -178,7 +184,17 @@ export const buildSesSendEmailInput = ({
   message,
   configurationSetName,
 }: BuildSesSendEmailInputOptions): SesSendEmailInput => {
-  const { from, to, subject, html, text, replyTo, inlineImages } = message;
+  const {
+    from,
+    to,
+    subject,
+    html,
+    text,
+    replyTo,
+    inlineImages,
+    listUnsubscribeUrl,
+  } = message;
+  const headers = listUnsubscribeHeaders(listUnsubscribeUrl);
   const hasInlineImages = inlineImages !== undefined && inlineImages.length > 0;
 
   if (hasInlineImages) {
@@ -194,6 +210,7 @@ export const buildSesSendEmailInput = ({
       text,
       ...(replyTo === undefined ? {} : { replyTo }),
       inlineImages,
+      ...(listUnsubscribeUrl === undefined ? {} : { listUnsubscribeUrl }),
     });
     return {
       FromEmailAddress: from,
@@ -223,6 +240,14 @@ export const buildSesSendEmailInput = ({
           Html: { Data: html, Charset: SES_CHARSET },
           Text: { Data: text, Charset: SES_CHARSET },
         },
+        ...(headers.length === 0
+          ? {}
+          : {
+              Headers: headers.map(({ name, value }) => ({
+                Name: name,
+                Value: value,
+              })),
+            }),
       },
     },
   };

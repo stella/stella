@@ -19,6 +19,9 @@ import { subject as productFeedbackSubject } from "@stll/transactional/emails/pr
 import * as ReportExportStatus from "@stll/transactional/emails/report-export-status";
 import type { ReportExportEmailStatus } from "@stll/transactional/emails/report-export-status";
 import { subject as reportExportStatusSubject } from "@stll/transactional/emails/report-export-status-subject";
+import * as TaskAssigned from "@stll/transactional/emails/task-assigned";
+import type { TaskAssignedEmailProps } from "@stll/transactional/emails/task-assigned";
+import { subject as taskAssignedSubject } from "@stll/transactional/emails/task-assigned-subject";
 import {
   LOCATION_MAP_CONTENT_TYPE,
   type MapPlace,
@@ -500,3 +503,32 @@ export const sendInvoiceLinkEmail = async ({
     text,
   });
 };
+
+/** The task assigned email, rendered: what {@link sendTaskAssignedEmail} sends. */
+export const renderTaskAssignedEmail = (props: TaskAssignedEmailProps) => {
+  const { html, text } = renderEmail(<TaskAssigned.Email {...props} />);
+  return {
+    html,
+    subject: taskAssignedSubject(props.lang, { actorName: props.actorName }),
+    text,
+  };
+};
+
+type SendTaskAssignedEmailOptions = TaskAssignedEmailProps & {
+  to: string;
+  /** The API address one click on a mail client's unsubscribe button posts to. */
+  oneClickUnsubscribeUrl: string;
+};
+
+/** "A colleague assigned you a task", with one-click unsubscribe headers. */
+export const sendTaskAssignedEmail = async ({
+  to,
+  oneClickUnsubscribeUrl,
+  ...props
+}: SendTaskAssignedEmailOptions) =>
+  await getTransport().send({
+    from: getTransactionalEmailFrom(),
+    to,
+    ...renderTaskAssignedEmail(props),
+    listUnsubscribeUrl: oneClickUnsubscribeUrl,
+  });

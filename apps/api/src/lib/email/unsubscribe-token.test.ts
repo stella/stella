@@ -5,7 +5,6 @@ import * as v from "valibot";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { createSafeId } from "@/api/lib/branded-types";
 import {
   checkEmailUnsubscribeToken,
   createEmailUnsubscribeToken,
@@ -13,11 +12,13 @@ import {
   EMAIL_UNSUBSCRIBE_TOKEN_MAX_LENGTH,
   emailUnsubscribeTokenParam,
 } from "@/api/lib/email/unsubscribe-token";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 
 const key = new Uint8Array(32).fill(7);
 const otherKey = new Uint8Array(32).fill(8);
 const now = Date.UTC(2026, 11, 15, 9, 0, 0);
-const userId = createSafeId<"user">();
+const userId = mintAuthProviderId<"user">();
 
 const issue = (at = now) =>
   createEmailUnsubscribeToken({
@@ -116,7 +117,7 @@ describe("email unsubscribe tokens", () => {
       key,
       now,
       setting: "email_notifications",
-      userId: createSafeId<"user">().padEnd(128, "x") as never,
+      userId: brandPersistedUserId("u".repeat(128)),
     });
     expect(token.length).toBeLessThanOrEqual(
       EMAIL_UNSUBSCRIBE_TOKEN_MAX_LENGTH,

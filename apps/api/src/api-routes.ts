@@ -50,6 +50,7 @@ import { documentTranslationsRoute } from "@/api/handlers/document-translations/
 import { documentTypesRoute } from "@/api/handlers/document-types/routes";
 import { documentsRoute } from "@/api/handlers/documents/routes";
 import { docxSuggestionsRoute } from "@/api/handlers/docx-suggestions/routes";
+import { emailUnsubscribeRoute } from "@/api/handlers/email-unsubscribe/route";
 import { desktopEditSessionsRoute } from "@/api/handlers/entities/desktop-edit-sessions-route";
 import { pdfSigningSessionsRoute } from "@/api/handlers/entities/pdf-signing-sessions-route";
 import { entitiesRoute } from "@/api/handlers/entities/routes";
@@ -248,12 +249,13 @@ export const apiRoutes = mount([
       notificationsRoute,
       feedbackRoute,
       pdfSigningSessionsRoute,
+      emailUnsubscribeRoute,
     ],
     {
       deployment: {
         type: "always-on",
         reason:
-          "User notifications, feedback, and PDF signing handoffs are available on every deployment",
+          "User notifications, email unsubscribe links, feedback, and PDF signing handoffs are available on every deployment",
       },
     },
   ),

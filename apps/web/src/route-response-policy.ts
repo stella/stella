@@ -130,6 +130,7 @@ export const ROUTE_CACHE_CLASSES = {
   "/tools": "private-no-store",
   "/agent-claim": "private-no-store",
   "/invoice-link": "private-no-store",
+  "/unsubscribe": "private-no-store",
   "/consent": "private-no-store",
   "/dev": "private-no-store",
   "/robots.txt": "public-anonymous",

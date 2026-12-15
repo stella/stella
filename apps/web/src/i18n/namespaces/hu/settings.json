@@ -65,6 +65,16 @@
     "weekStartSaturday": "Szombat",
     "weekStartSunday": "Vasárnap"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Jelentkezzen be a stella alkalmazásba az e-mail-beállítások módosításához.",
+    "confirmAction": "E-mailek kikapcsolása",
+    "confirmBody": "Nem kap többé e-mailt a stella alkalmazástól, amikor valaki feladatot rendel önhöz. Az e-maileket a beállításokban újra bekapcsolhatja.",
+    "confirmTitle": "Kikapcsolja az e-mail-értesítéseket?",
+    "doneBody": "A stella beállításaiban újra bekapcsolhatja őket.",
+    "doneTitle": "Az e-mail-értesítések ki vannak kapcsolva",
+    "expiredTitle": "Ez a hivatkozás lejárt",
+    "invalidTitle": "Ez a hivatkozás érvénytelen"
+  },
   "notifications": {
     "empty": "Még nincsenek értesítések",
     "emptyUnread": "Nincsenek olvasatlan értesítések",
@@ -395,6 +405,8 @@
       "displayNameDescription": "Így látják Önt a kollégái az ügyekben, a megjegyzésekben és a tevékenységeknél.",
       "displayNameRequired": "Adjon meg egy megjelenített nevet.",
       "displayNameSaved": "Megjelenített név frissítve",
+      "emailNotifications": "E-mail-értesítések",
+      "emailNotificationsDescription": "E-mailt kap, amikor valaki feladatot rendel önhöz.",
       "enterOtp": "Ellenőrző kód",
       "localePreferences": "Nyelv és régió",
       "otpSentSuccess": "Az ellenőrző kódot elküldtük az e-mail címére.",

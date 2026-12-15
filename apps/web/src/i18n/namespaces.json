@@ -24,6 +24,7 @@
   "correspondence": "workspaces",
   "docxReview": "templates",
   "eInvoice": "workspaces",
+  "emailUnsubscribe": "settings",
   "emailViewer": "workspaces",
   "errors": "core",
   "feedback": "core",

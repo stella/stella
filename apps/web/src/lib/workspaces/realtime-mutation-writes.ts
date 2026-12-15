@@ -266,6 +266,13 @@ export const RESOURCE_MUTATION_WRITES = {
       route: "/public/invoice-links/download",
     },
   ],
+  unsubscribeFromEmail: [
+    {
+      type: "handler-route",
+      method: "POST",
+      route: "/email-unsubscribe/:token",
+    },
+  ],
   updateTask: [
     {
       type: "handler-route",

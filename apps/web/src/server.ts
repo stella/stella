@@ -83,6 +83,12 @@ const reportSsrRouteFailure = createSsrRouteFailureReporter({
 // Work outside a render needs no slot, so nothing holds it.
 const holdNothing: HoldRenderWork = async (work) => await work;
 
+/** Pages a signed email link opens: their address never leaves as a referrer. */
+const TOKEN_LINK_PAGES: ReadonlySet<string> = new Set([
+  "/invoice-link",
+  "/unsubscribe",
+]);
+
 /**
  * What `serveRequest` answers with: a page from the start handler, rendered
  * while holding its admission slot, or a redirect decided before rendering.
@@ -279,7 +285,7 @@ const serveRequest = async (request: Request, served: ServedResponse) =>
           };
           const response = await servedResponse(served, fetchPageResponse);
           const headers = new Headers(response.headers);
-          if (new URL(request.url).pathname === "/invoice-link") {
+          if (TOKEN_LINK_PAGES.has(new URL(request.url).pathname)) {
             headers.set("Referrer-Policy", "no-referrer");
           }
           for (const [name, value] of Object.entries(

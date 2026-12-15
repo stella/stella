@@ -34,6 +34,48 @@ describe("buildSesSendEmailInput", () => {
     expect(input.Content.Raw).toBeUndefined();
   });
 
+  test("a notification email names its one-click unsubscribe address, and other mail none", () => {
+    const url = "https://api.stella.test/v1/email-unsubscribe/eu1.payload.sig";
+    const { html: _html, ...plain } = baseMessage;
+    const simple = buildSesSendEmailInput({
+      message: { ...plain, html: "<p>Task</p>", listUnsubscribeUrl: url },
+      configurationSetName: "transactional",
+    });
+    expect(simple.Content.Simple?.Headers).toEqual([
+      { Name: "List-Unsubscribe", Value: `<${url}>` },
+      { Name: "List-Unsubscribe-Post", Value: "List-Unsubscribe=One-Click" },
+    ]);
+
+    const raw = buildSesSendEmailInput({
+      message: {
+        ...baseMessage,
+        listUnsubscribeUrl: url,
+        inlineImages: [
+          {
+            contentId: "sign-in-location-map",
+            filename: "sign-in-location.png",
+            contentType: "image/png",
+            content: PNG_SIGNATURE,
+          },
+        ],
+      },
+      configurationSetName: "transactional",
+    });
+    const rawBytes = raw.Content.Raw?.Data;
+    const mime =
+      rawBytes instanceof Uint8Array ? new TextDecoder().decode(rawBytes) : "";
+    expect(mime).toContain(`List-Unsubscribe: <${url}>\r\n`);
+    expect(mime).toContain(
+      "List-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n",
+    );
+
+    const other = buildSesSendEmailInput({
+      message: baseMessage,
+      configurationSetName: "transactional",
+    });
+    expect(other.Content.Simple).not.toHaveProperty("Headers");
+  });
+
   test("uses Content.Raw with multipart/related, base64 encoding, and no multipart/mixed for inline images", () => {
     const input = buildSesSendEmailInput({
       message: {

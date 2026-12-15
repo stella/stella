@@ -65,6 +65,16 @@
     "weekStartSaturday": "Sobota",
     "weekStartSunday": "Niedziela"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Zaloguj się do aplikacji stella, aby zmienić ustawienia e-maili.",
+    "confirmAction": "Wyłącz e-maile",
+    "confirmBody": "Nie otrzymasz już e-maila z aplikacji stella, gdy ktoś przydzieli Ci zadanie. E-maile możesz ponownie włączyć w ustawieniach.",
+    "confirmTitle": "Wyłączyć powiadomienia e-mail?",
+    "doneBody": "Możesz je ponownie włączyć w ustawieniach aplikacji stella.",
+    "doneTitle": "Powiadomienia e-mail są wyłączone",
+    "expiredTitle": "Ten link wygasł",
+    "invalidTitle": "Ten link jest nieprawidłowy"
+  },
   "notifications": {
     "empty": "Brak powiadomień",
     "emptyUnread": "Brak nieprzeczytanych powiadomień",
@@ -395,6 +405,8 @@
       "displayNameDescription": "Tak widzą Cię współpracownicy w sprawach, komentarzach i aktywności.",
       "displayNameRequired": "Podaj nazwę wyświetlaną.",
       "displayNameSaved": "Zaktualizowano nazwę wyświetlaną",
+      "emailNotifications": "Powiadomienia e-mail",
+      "emailNotificationsDescription": "Otrzymuj e-mail, gdy ktoś przydzieli Ci zadanie.",
       "enterOtp": "Kod weryfikacyjny",
       "localePreferences": "Język i region",
       "otpSentSuccess": "Kod weryfikacyjny został wysłany na Twój adres e-mail.",

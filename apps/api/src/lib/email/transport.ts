@@ -23,7 +23,27 @@ type EmailMessage = {
    * the message so the mail client fetches nothing to display them.
    */
   inlineImages?: readonly InlineImage[];
+  /**
+   * Where one click turns these emails off (RFC 8058). Sent as
+   * `List-Unsubscribe` with `List-Unsubscribe-Post`, so a mail client can
+   * offer it without the person opening the email's own link.
+   */
+  listUnsubscribeUrl?: string;
 };
+
+/** A header a transport adds to the message as given. */
+export type EmailHeader = { name: string; value: string };
+
+/** The one-click unsubscribe headers for `url`; none without one. */
+export const listUnsubscribeHeaders = (
+  url: string | undefined,
+): EmailHeader[] =>
+  url === undefined
+    ? []
+    : [
+        { name: "List-Unsubscribe", value: `<${url}>` },
+        { name: "List-Unsubscribe-Post", value: "List-Unsubscribe=One-Click" },
+      ];
 
 export type InlineImage = {
   /** The id the HTML references as `cid:<contentId>`. */

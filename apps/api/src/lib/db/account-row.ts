@@ -437,3 +437,57 @@ export const readReaderAnswerLocale = async (
   const stored: unknown = rows.at(0)?.readerAnswerLanguage;
   return isUiLocale(stored) ? stored : undefined;
 };
+
+/** Where one person's notification emails go, and whether they take them. */
+export type NotificationEmailAccount = {
+  email: string;
+  /** Their UI language; undefined until they pick one. */
+  locale: UiLocale | undefined;
+  emailNotifications: boolean;
+};
+
+/**
+ * One person's notification-email settings, read live so a switch turned off
+ * a moment ago holds for the next email. A deleted account takes none.
+ */
+export const readNotificationEmailAccount = async (
+  database: Pick<Transaction, "select">,
+  userId: SafeId<"user">,
+): Promise<NotificationEmailAccount | undefined> => {
+  const rows = await database
+    .select({
+      email: user.email,
+      locale: user.locale,
+      emailNotifications: user.emailNotifications,
+    })
+    .from(user)
+    .where(and(eq(user.id, userId), isNull(user.deletedAt)))
+    .limit(1);
+  const row = rows.at(0);
+  if (row === undefined) {
+    return undefined;
+  }
+  const locale: unknown = row.locale;
+  return {
+    email: row.email,
+    locale: isUiLocale(locale) ? locale : undefined,
+    emailNotifications: row.emailNotifications,
+  };
+};
+
+/**
+ * Turns notification emails off for one person: what an email's unsubscribe
+ * link does, without a session. Repeating it changes nothing further; false
+ * when no such account exists.
+ */
+export const turnOffEmailNotifications = async (
+  userId: SafeId<"user">,
+  database: Pick<typeof rootDb, "update"> = rootDb,
+): Promise<boolean> => {
+  const rows = await database
+    .update(user)
+    .set({ emailNotifications: false, updatedAt: new Date() })
+    .where(and(eq(user.id, userId), isNull(user.deletedAt)))
+    .returning({ id: user.id });
+  return rows.length > 0;
+};

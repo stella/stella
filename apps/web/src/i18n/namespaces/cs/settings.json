@@ -65,6 +65,16 @@
     "weekStartSaturday": "Sobota",
     "weekStartSunday": "Neděle"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Přihlaste se do aplikace stella a změňte nastavení e-mailů.",
+    "confirmAction": "Vypnout e-maily",
+    "confirmBody": "Když vám někdo přidělí úkol, stella vám už nepošle e-mail. E-maily můžete znovu zapnout v nastavení.",
+    "confirmTitle": "Vypnout e-mailová oznámení?",
+    "doneBody": "Znovu je můžete zapnout v nastavení aplikace stella.",
+    "doneTitle": "E-mailová oznámení jsou vypnutá",
+    "expiredTitle": "Platnost odkazu vypršela",
+    "invalidTitle": "Tento odkaz není platný"
+  },
   "notifications": {
     "empty": "Zatím žádná oznámení",
     "emptyUnread": "Žádná nepřečtená oznámení",
@@ -395,6 +405,8 @@
       "displayNameDescription": "Takto vás vidí kolegové ve spisech, komentářích a aktivitě.",
       "displayNameRequired": "Zadejte zobrazované jméno.",
       "displayNameSaved": "Zobrazované jméno aktualizováno",
+      "emailNotifications": "E-mailová oznámení",
+      "emailNotificationsDescription": "Dostanete e-mail, když vám někdo přidělí úkol.",
       "enterOtp": "Ověřovací kód",
       "localePreferences": "Jazyk a oblast",
       "otpSentSuccess": "Ověřovací kód byl odeslán na váš e-mail.",

@@ -78,6 +78,7 @@ import { ChatNotificationsRow } from "@/routes/_protected.settings/-components/a
 import { ChatTechnicalDetailsRow } from "@/routes/_protected.settings/-components/account/chat-technical-details-row";
 import { DeletionTaskReassignments } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
 import type { DeletionTaskGroup } from "@/routes/_protected.settings/-components/account/deletion-task-reassignments";
+import { EmailNotificationsRow } from "@/routes/_protected.settings/-components/account/email-notifications-row";
 import { FormField } from "@/routes/_protected.settings/-components/settings-section.pending";
 
 import {
@@ -359,6 +360,7 @@ function ProfilePageBody() {
           <ChatTechnicalDetailsRow />
         </>
       }
+      notificationPreferences={<EmailNotificationsRow />}
       deleteAccount={
         <Button
           variant="destructive"

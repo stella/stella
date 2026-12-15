@@ -229,6 +229,11 @@ export const RESOURCE_MUTATION_CONTRACTS = {
   openInvoiceLinkFile: {
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  // An email's unsubscribe link: turns the account's notification emails off
+  // by a signed token, outside any member session.
+  unsubscribeFromEmail: {
+    resources: [RESOURCE_TYPE.USER],
+  },
   updateTask: {
     resources: [RESOURCE_TYPE.ENTITY],
     // Any change to a task, its status included. A task is an entity: its own

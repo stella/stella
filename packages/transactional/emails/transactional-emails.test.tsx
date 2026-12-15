@@ -577,7 +577,7 @@ describe("invoice link email", () => {
 
 describe("task assigned email", () => {
   const APP_URL = "https://app.stella.test/workspaces/w-1";
-  const UNSUBSCRIBE_URL = "https://app.stella.test/unsubscribe/eu1.payload.sig";
+  const UNSUBSCRIBE_URL = "https://app.stella.test/unsubscribe#eu1.payload.sig";
 
   test("every locale names the colleague and links the matter and the unsubscribe page", () => {
     for (const lang of LOCALES) {

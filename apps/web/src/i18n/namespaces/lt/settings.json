@@ -65,6 +65,16 @@
     "weekStartSaturday": "Šeštadienis",
     "weekStartSunday": "Sekmadienis"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Prisijunkite prie programos stella, kad pakeistumėte el. pašto nustatymus.",
+    "confirmAction": "Išjungti el. laiškus",
+    "confirmBody": "Nebegausite el. laiško iš programos stella, kai kas nors Jums priskirs užduotį. El. laiškus galite vėl įjungti nustatymuose.",
+    "confirmTitle": "Išjungti el. pašto pranešimus?",
+    "doneBody": "Juos galite vėl įjungti programos stella nustatymuose.",
+    "doneTitle": "El. pašto pranešimai išjungti",
+    "expiredTitle": "Ši nuoroda nebegalioja",
+    "invalidTitle": "Ši nuoroda negalioja"
+  },
   "notifications": {
     "empty": "Pranešimų kol kas nėra",
     "emptyUnread": "Neskaitytų pranešimų nėra",
@@ -395,6 +405,8 @@
       "displayNameDescription": "Taip jus mato kolegos bylose, komentaruose ir veiklos įrašuose.",
       "displayNameRequired": "Įveskite rodomą vardą.",
       "displayNameSaved": "Rodomas vardas atnaujintas",
+      "emailNotifications": "El. pašto pranešimai",
+      "emailNotificationsDescription": "Gaukite el. laišką, kai kas nors Jums priskiria užduotį.",
       "enterOtp": "Patvirtinimo kodas",
       "localePreferences": "Kalba ir regionas",
       "otpSentSuccess": "Patvirtinimo kodas išsiųstas į jūsų el. paštą.",

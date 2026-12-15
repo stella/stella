@@ -65,6 +65,16 @@
     "weekStartSaturday": "Saturday",
     "weekStartSunday": "Sunday"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Sign in to stella to change your email settings.",
+    "confirmAction": "Turn off emails",
+    "confirmBody": "You will no longer get an email from stella when someone assigns you a task. You can turn emails on again in your settings.",
+    "confirmTitle": "Turn off email notifications?",
+    "doneBody": "You can turn them on again in your stella settings.",
+    "doneTitle": "Email notifications are off",
+    "expiredTitle": "This link has expired",
+    "invalidTitle": "This link is not valid"
+  },
   "notifications": {
     "empty": "No notifications yet",
     "emptyUnread": "No unread notifications",
@@ -395,6 +405,8 @@
       "displayNameDescription": "How your colleagues see you across matters, comments, and activity.",
       "displayNameRequired": "Enter a display name.",
       "displayNameSaved": "Display name updated",
+      "emailNotifications": "Email notifications",
+      "emailNotificationsDescription": "Get an email when someone assigns you a task.",
       "enterOtp": "Verification code",
       "localePreferences": "Language and region",
       "otpSentSuccess": "Verification code sent to your email.",

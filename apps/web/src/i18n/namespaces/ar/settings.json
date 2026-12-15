@@ -65,6 +65,16 @@
     "weekStartSaturday": "السبت",
     "weekStartSunday": "الأحد"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "سجِّل الدخول إلى stella لتغيير إعدادات البريد الإلكتروني.",
+    "confirmAction": "إيقاف رسائل البريد الإلكتروني",
+    "confirmBody": "لن تتلقى بعد الآن رسالة بريد إلكتروني من stella عندما يُسند إليك أحد مهمة. يمكنك إعادة تشغيل رسائل البريد الإلكتروني من إعداداتك.",
+    "confirmTitle": "هل تريد إيقاف إشعارات البريد الإلكتروني؟",
+    "doneBody": "يمكنك إعادة تشغيلها من إعدادات stella.",
+    "doneTitle": "إشعارات البريد الإلكتروني متوقفة",
+    "expiredTitle": "انتهت صلاحية هذا الرابط",
+    "invalidTitle": "هذا الرابط غير صالح"
+  },
   "notifications": {
     "empty": "لا توجد إشعارات بعد",
     "emptyUnread": "لا توجد إشعارات غير مقروءة",
@@ -395,6 +405,8 @@
       "displayNameDescription": "هكذا يراك زملاؤك في الملفات القانونية والتعليقات والنشاط.",
       "displayNameRequired": "أدخل اسمًا ظاهرًا.",
       "displayNameSaved": "تم تحديث الاسم الظاهر",
+      "emailNotifications": "إشعارات البريد الإلكتروني",
+      "emailNotificationsDescription": "تلقَّ رسالة بريد إلكتروني عندما يُسند إليك أحد مهمة.",
       "enterOtp": "رمز التحقق",
       "localePreferences": "اللغة والمنطقة",
       "otpSentSuccess": "تم إرسال رمز التحقق إلى بريدك الإلكتروني.",

@@ -18,6 +18,10 @@ import { notifications, workspaceMembers } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
+import {
+  isEmailNotificationKind,
+  scheduleNotificationEmails,
+} from "@/api/lib/email/notification-email-queue";
 import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
 import { schedulePushDeliveries } from "@/api/lib/push/push-delivery-queue";
@@ -152,6 +156,11 @@ export type NotificationPing = {
    * replayed idempotency key adds none.
    */
   notificationIds: SafeId<"notification">[];
+  /**
+   * Rows this write inserted that also go out by email
+   * (`EMAIL_NOTIFICATION_KINDS`); the recipient's setting is read at send time.
+   */
+  emailNotificationIds: SafeId<"notification">[];
 };
 
 type NotificationInsertRow = {
@@ -214,10 +223,14 @@ const insertNotifications = async (
         userId: brandPersistedUserId(row.userId),
         organizationId: row.organizationId,
         notificationIds: [],
+        emailNotificationIds: [],
       } satisfies NotificationPing);
     pings.set(key, ping);
     if (isMobilePushKind(row.kind)) {
       ping.notificationIds.push(row.id);
+    }
+    if (isEmailNotificationKind(row.kind)) {
+      ping.emailNotificationIds.push(row.id);
     }
   }
   return [...pings.values()];
@@ -284,14 +297,18 @@ export const fanOutCrossUserNotifications = async (
  * authorized endpoint.
  *
  * The same moment queues an alert to each recipient's registered mobile
- * devices, one per notification. Queueing is detached and captured: a failure
- * there never reaches the write that filed the notification.
+ * devices and an email for the kinds that email, one per notification.
+ * Queueing is detached and captured: a failure there never reaches the write
+ * that filed the notification.
  */
 export const pingNotificationRecipients = (
   pings: readonly NotificationPing[],
   schedulePush: (
     notificationIds: readonly SafeId<"notification">[],
   ) => void = schedulePushDeliveries,
+  scheduleEmail: (
+    notificationIds: readonly SafeId<"notification">[],
+  ) => void = scheduleNotificationEmails,
 ): void => {
   // Called inside the filing transaction, the pings still wait for it.
   afterCommit(() => {
@@ -299,6 +316,9 @@ export const pingNotificationRecipients = (
       broadcastToUser(userId, organizationId, newNotificationRealtimeEvent());
     }
     schedulePush(pings.flatMap(({ notificationIds }) => notificationIds));
+    scheduleEmail(
+      pings.flatMap(({ emailNotificationIds }) => emailNotificationIds),
+    );
   });
 };
 

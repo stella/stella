@@ -360,6 +360,7 @@ export type StructuralApiRefusalCode =
   | "e_invoice_not_buildable"
   | "edit_session_open"
   | "email_unavailable"
+  | "email_unsubscribe_link_invalid"
   | "entity_check_cancelled"
   | "entity_limit_reached"
   | "entity_not_found"

@@ -65,6 +65,16 @@
     "weekStartSaturday": "Sábado",
     "weekStartSunday": "Domingo"
   },
+  "emailUnsubscribe": {
+    "changeInSettings": "Entre na stella para alterar suas configurações de e-mail.",
+    "confirmAction": "Desativar e-mails",
+    "confirmBody": "Você não receberá mais um e-mail da stella quando alguém atribuir uma tarefa a você. Você pode reativar os e-mails nas suas configurações.",
+    "confirmTitle": "Desativar as notificações por e-mail?",
+    "doneBody": "Você pode reativá-las nas configurações da stella.",
+    "doneTitle": "As notificações por e-mail estão desativadas",
+    "expiredTitle": "Este link expirou",
+    "invalidTitle": "Este link não é válido"
+  },
   "notifications": {
     "empty": "Nenhuma notificação ainda",
     "emptyUnread": "Nenhuma notificação não lida",
@@ -395,6 +405,8 @@
       "displayNameDescription": "É assim que seus colegas veem você nos casos, comentários e atividades.",
       "displayNameRequired": "Informe um nome de exibição.",
       "displayNameSaved": "Nome de exibição atualizado",
+      "emailNotifications": "Notificações por e-mail",
+      "emailNotificationsDescription": "Receba um e-mail quando alguém atribuir uma tarefa a você.",
       "enterOtp": "Código de verificação",
       "localePreferences": "Idioma e região",
       "otpSentSuccess": "Código de verificação enviado para o seu e-mail.",

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as v from "valibot";
 
+import { buildVersionedApiUrl } from "@stll/api-contract";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { SafeId } from "@/api/lib/branded-types";
@@ -91,7 +92,8 @@ export type EmailUnsubscribeTokenCheck =
       setting: EmailUnsubscribeSetting;
       userId: SafeId<"user">;
     }
-  | { status: "expired" | "invalid" };
+  | { status: "expired" }
+  | { status: "invalid" };
 
 /** Whether a token is one stella signed, for whom, and whether it still works. */
 export const checkEmailUnsubscribeToken = ({
@@ -138,3 +140,25 @@ export const checkEmailUnsubscribeToken = ({
     userId: brandPersistedUserId(parsed.output.userId),
   };
 };
+
+/**
+ * Where an email sends its reader to turn the setting off: the web page the
+ * email's own link opens, and the API address a mail client's one-click
+ * button posts to. The page carries the token in its fragment, which the
+ * browser never sends to a server or in a referrer.
+ */
+export const emailUnsubscribeLinks = ({
+  apiBaseUrl,
+  frontendUrl,
+  token,
+}: {
+  apiBaseUrl: string;
+  frontendUrl: string;
+  token: string;
+}): { pageUrl: string; oneClickUrl: string } => ({
+  pageUrl: new URL(`/unsubscribe#${token}`, frontendUrl).toString(),
+  oneClickUrl: buildVersionedApiUrl(
+    apiBaseUrl,
+    `/email-unsubscribe/${encodeURIComponent(token)}`,
+  ),
+});

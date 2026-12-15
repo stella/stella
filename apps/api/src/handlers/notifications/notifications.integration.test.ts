@@ -714,6 +714,7 @@ describe("push alerts for committed notifications", () => {
         userId: ids.userA1,
         organizationId: ids.orgA,
         notificationIds: filed,
+        emailNotificationIds: [],
       },
     ]);
     const stored = await testDb
@@ -739,7 +740,12 @@ describe("push alerts for committed notifications", () => {
 
     expect(written).toHaveLength(1);
     expect(pings).toEqual([
-      { userId: ids.userA1, organizationId: ids.orgA, notificationIds: [] },
+      {
+        userId: ids.userA1,
+        organizationId: ids.orgA,
+        notificationIds: [],
+        emailNotificationIds: [],
+      },
     ]);
   });
 
