@@ -227,7 +227,10 @@ export default eslintCompatPlugin({
           }
           const generator = call.callee.property.name;
           if (name === "max") {
-            if (generator !== "integer" || call.arguments.at(0) !== options) {
+            if (
+              (generator !== "integer" && generator !== "nat") ||
+              call.arguments.at(0) !== options
+            ) {
               return false;
             }
           } else if (
