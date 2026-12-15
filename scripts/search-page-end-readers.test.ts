@@ -201,6 +201,27 @@ export const placed = reach === "reached";`,
 export const placed = PLACED.includes(page.pageReach);`,
 } as const;
 
+/**
+ * Reads no rule reports yet: the check does not follow a value out of the
+ * contract's types, and no lint rule flags these forms. A rule that starts
+ * to see one fails its pin here, and the fixture moves to the bypasses.
+ */
+const NOT_SEEN_KNOWN = {
+  "own-keys-of-an-outcome.ts": `export const truncated = Object.hasOwn(page.paginationOutcome, "reason");
+export const named = Object.keys(page.paginationOutcome).includes("reason");`,
+  "reflected-kind.ts": `export const done = Reflect.get(page.paginationOutcome, "type") === "complete";`,
+  "unknown-guard.ts": `const isDone = (outcome: unknown): boolean =>
+  typeof outcome === "object" &&
+  outcome !== null &&
+  "type" in outcome &&
+  outcome.type === "complete";
+export const done = isDone(page.paginationOutcome);`,
+  "structural-copy.ts": `const copy: { paginationOutcome: { type: string } } = page;
+export const done = copy.paginationOutcome.type === "complete";`,
+  "asserted-to-a-looser-type.ts": `const loose = page.paginationOutcome as { type: string };
+export const done = loose.type === "complete";`,
+} as const;
+
 /** Forms that move a page's end without deciding it. */
 const LEFT_ALONE = {
   "reach-in-a-template.ts": `export const text = \`\${page.pageReach}\`;`,
@@ -296,6 +317,7 @@ beforeAll(async () => {
         ...LEFT_ALONE,
         ...NOT_YET_SEEN,
         ...WIDENED_BEFORE_THE_DECISION,
+        ...NOT_SEEN_KNOWN,
       }).map(([name, source]) => [
         name,
         `${PAGE_IMPORT}${CONTRACT_IMPORT}${source}\n`,
@@ -335,6 +357,13 @@ test.each(Object.keys(NOT_YET_SEEN))(
 
 test.each(Object.keys(WIDENED_BEFORE_THE_DECISION))(
   "a value widened before it is compared is not followed: %s",
+  (name) => {
+    expect(readsIn(name)).toEqual([]);
+  },
+);
+
+test.each(Object.keys(NOT_SEEN_KNOWN))(
+  "a read no rule reports yet is not seen: %s",
   (name) => {
     expect(readsIn(name)).toEqual([]);
   },
