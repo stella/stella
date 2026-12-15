@@ -587,9 +587,17 @@ export const SEARCH_PAGE_END = {
 export type SearchPageEnd =
   (typeof SEARCH_PAGE_END)[keyof typeof SEARCH_PAGE_END];
 
+/**
+ * A page-end value a newer server states that an older client does not
+ * know. A shipped app outlives the server it was built against, so it reads
+ * such a value as this and the page as stopped: an incomplete answer, never
+ * a failed one and never the end of the results.
+ */
+export const SEARCH_PAGE_END_UNRECOGNIZED = { type: "unrecognized" } as const;
+
 type SearchPageAnswer = {
   nextCursor: unknown;
-  reach: SearchPageReach;
+  reach: SearchPageReach | typeof SEARCH_PAGE_END_UNRECOGNIZED;
   paginationOutcome: { readonly type: string; readonly reason?: string };
 };
 

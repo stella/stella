@@ -145,6 +145,19 @@ describe("what follows a searched page", () => {
     },
   );
 
+  test("a reach a newer server states reads as an incomplete answer", async () => {
+    expect(
+      (
+        await page({
+          hits: [hit],
+          nextCursor: null,
+          paginationOutcome: { type: "complete" },
+          pageReach: "index_budget",
+        })
+      ).end,
+    ).toBe(SEARCH_PAGE_END.STOPPED);
+  });
+
   test("an outcome without a kind is refused", async () => {
     const read = await listDecisions({
       country: defaultCaseLawCountry("cs"),

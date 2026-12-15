@@ -18,7 +18,11 @@ import type {
   DecisionBodyUnavailableReason,
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
-import { SEARCH_PAGE_END, searchPageEnd } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_END_UNRECOGNIZED,
+  searchPageEnd,
+} from "@stll/api-contract/search";
 import type { SearchPageEnd } from "@stll/api-contract/search";
 import {
   CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
@@ -90,20 +94,21 @@ const listResponseSchema = v.object({
   nextCursor: v.nullish(v.string()),
 });
 
-/**
- * An outcome a newer server states that this build does not know. A shipped
- * app outlives the server version it was built against, so a new kind or
- * reason reads as an incomplete answer instead of failing the page.
- */
-const UNRECOGNIZED_PAGINATION_OUTCOME = {
-  type: "unrecognized",
-} as const;
-
+// A kind, reason or reach a newer server states and this build does not
+// know reads as an incomplete answer instead of failing the page.
 const paginationOutcomeSchema = v.union([
   CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
   v.pipe(
     v.object({ type: v.string(), reason: v.optional(v.string()) }),
-    v.transform(() => UNRECOGNIZED_PAGINATION_OUTCOME),
+    v.transform(() => SEARCH_PAGE_END_UNRECOGNIZED),
+  ),
+]);
+
+const pageReachSchema = v.union([
+  SEARCH_PAGE_REACH_SCHEMA,
+  v.pipe(
+    v.string(),
+    v.transform(() => SEARCH_PAGE_END_UNRECOGNIZED),
   ),
 ]);
 
@@ -118,7 +123,7 @@ const searchResponseSchema = v.object({
   // What follows the page: a search that stopped on a budget ends without a
   // cursor too, and must not read as the end of the results.
   paginationOutcome: paginationOutcomeSchema,
-  pageReach: SEARCH_PAGE_REACH_SCHEMA,
+  pageReach: pageReachSchema,
 });
 
 export type DecisionSummary = {
