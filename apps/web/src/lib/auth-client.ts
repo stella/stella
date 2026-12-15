@@ -365,4 +365,6 @@ export const isTwoFactorEnabledUser = (user: unknown): boolean => {
   return "twoFactorEnabled" in user && user.twoFactorEnabled === true;
 };
 
+export type AuthClient = typeof authClient;
+
 export type Role = keyof typeof roles;

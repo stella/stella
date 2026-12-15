@@ -1,5 +1,6 @@
 import {
   type QueryClient,
+  type QueryFunctionContext,
   queryOptions,
   skipToken,
 } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import {
   bindAuthQueryOwner,
   isAuthBootstrapQuery,
 } from "@/lib/account/auth-query-owner";
+import type { AuthClient } from "@/lib/auth-client";
 import { rootKeys, sessionOptions } from "@/lib/auth-query-options";
 import { STALE_TIME } from "@/lib/consts";
 import type { toAuthClientError } from "@/lib/errors/auth";
@@ -75,26 +77,65 @@ export const accountSessionOptions = resourceQueryOptions(
   { type: "independent" },
 );
 
+/** The refusal of a member read whose session has no active organization. */
+const NO_ACTIVE_ORGANIZATION_CODE = "NO_ACTIVE_ORGANIZATION";
+
+type ActiveOrganizationReadOptions<T> = Pick<
+  QueryFunctionContext,
+  "client" | "queryKey" | "signal"
+> & {
+  request: (authClient: AuthClient) => Promise<AuthClientResult<T>>;
+};
+
+/**
+ * Reads what the session's active organization says about the signed-in
+ * member. A session without an organization has nothing to read, and the
+ * server's session can lose its organization before this tab's copy does
+ * (leaving it, or another tab): the session is read again then, and the read
+ * ends as cancelled because what it asked about is no longer there. An answer
+ * the fresh session still contradicts stays the failure it is.
+ */
+const readActiveOrganization = async <T>({
+  client,
+  queryKey,
+  signal,
+  request,
+}: ActiveOrganizationReadOptions<T>): Promise<T> => {
+  const owner = readQueryResult(
+    bindAuthQueryOwner({ queryClient: client, queryKey, signal }),
+  );
+  const { authClient } = await import("@/lib/auth-client");
+  readQueryResult(owner.assertCurrent());
+  const result = await request(authClient);
+  if (result.error?.code === NO_ACTIVE_ORGANIZATION_CODE) {
+    readQueryResult(owner.assertCurrent());
+    await client.query(
+      resourceQueryOptions(
+        { ...sessionOptions, staleTime: 0 },
+        { type: "independent" },
+      ),
+    );
+    readQueryResult(owner.assertCurrent());
+  }
+  const data = await authClientData(result);
+  readQueryResult(owner.accept());
+  return data;
+};
+
 export const roleOptions = resourceQueryOptions(
   queryOptions({
     retry: BOOT_QUERY_RETRY,
     queryKey: rootKeys.role,
     queryFn: async ({ client, queryKey, signal }) => {
-      const owner = readQueryResult(
-        bindAuthQueryOwner({
-          queryClient: client,
-          queryKey,
-          signal,
-        }),
-      );
-      const { authClient } = await import("@/lib/auth-client");
-      readQueryResult(owner.assertCurrent());
-      const { role } = await authClientData(
-        await authClient.organization.getActiveMemberRole({
-          fetchOptions: { signal },
-        }),
-      );
-      readQueryResult(owner.accept());
+      const { role } = await readActiveOrganization({
+        client,
+        queryKey,
+        signal,
+        request: async (authClient) =>
+          await authClient.organization.getActiveMemberRole({
+            fetchOptions: { signal },
+          }),
+      });
       return role;
     },
     staleTime: STALE_TIME.FIVE.MINUTES,
@@ -110,24 +151,16 @@ export const activeMemberOptions = resourceQueryOptions(
   queryOptions({
     queryKey: rootKeys.activeMember,
     retry: BOOT_QUERY_RETRY,
-    queryFn: async ({ client, queryKey, signal }) => {
-      const owner = readQueryResult(
-        bindAuthQueryOwner({
-          queryClient: client,
-          queryKey,
-          signal,
-        }),
-      );
-      const { authClient } = await import("@/lib/auth-client");
-      readQueryResult(owner.assertCurrent());
-      const member = await authClientData(
-        await authClient.organization.getActiveMember({
-          fetchOptions: { signal },
-        }),
-      );
-      readQueryResult(owner.accept());
-      return member;
-    },
+    queryFn: async ({ client, queryKey, signal }) =>
+      await readActiveOrganization({
+        client,
+        queryKey,
+        signal,
+        request: async (authClient) =>
+          await authClient.organization.getActiveMember({
+            fetchOptions: { signal },
+          }),
+      }),
     staleTime: STALE_TIME.FIVE.MINUTES,
   }),
   {
