@@ -13,7 +13,6 @@ import type {
 
 const preparedInput = {
   country: "CZE",
-  published: true,
   redistributable: true,
   textRevisionFingerprint: "prepared-revision",
   documentUrl: "https://example.test/prepared-document",
@@ -33,11 +32,6 @@ const completionCases = [
     state: "published, licensed, current text",
     current: preparedInput,
     expected: { type: "eligible" },
-  },
-  {
-    state: "publication unavailable",
-    current: { ...preparedInput, published: false },
-    expected: { type: "incomplete", reason: "missing_text" },
   },
   {
     state: "country changed within an admitted surface",
@@ -63,7 +57,7 @@ const completionCases = [
   {
     state: "redistribution withdrawn",
     current: { ...preparedInput, redistributable: false },
-    expected: { type: "incomplete", reason: "missing_text" },
+    expected: { type: "incomplete", reason: "redistribution_withheld" },
   },
   {
     state: "derived-text use withdrawn despite a changed revision",
@@ -100,12 +94,14 @@ test("completion reads require the admitted countries at every boundary", () => 
   expectTypeOf<Omit<Batch, "countries">>().not.toExtend<Batch>();
 });
 
+// The published view leaves out an unpublished, redacted or deleted row, so
+// only those reach completion without a snapshot.
 test("a disappeared completion snapshot cannot return prepared text", () => {
   const prepared = decisionTextCompletionOf(preparedInput);
   expect(
     checkDecisionTextCompletion(prepared.textEligibilityFingerprint, undefined),
   ).toEqual({
     type: "incomplete",
-    reason: "missing_text",
+    reason: "not_published",
   });
 });

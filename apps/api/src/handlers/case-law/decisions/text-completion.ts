@@ -49,7 +49,6 @@ export const readDecisionTextCompletionSafely = async <T>(
 
 type DecisionTextCompletionInput = {
   country: string;
-  published: boolean;
   redistributable: boolean;
   textRevisionFingerprint: string;
   documentUrl: string | null;
@@ -59,7 +58,6 @@ type DecisionTextCompletionInput = {
 /** Both phases bind country, document identity and source disposition to the publication gate. */
 export const decisionTextCompletionOf = ({
   country,
-  published,
   redistributable,
   textRevisionFingerprint,
   documentUrl,
@@ -68,21 +66,22 @@ export const decisionTextCompletionOf = ({
   textRevisionFingerprint,
   textEligibilityFingerprint: JSON.stringify([
     country,
-    published,
     textRevisionFingerprint,
     documentUrl,
     redistributable,
     decisionTextWithheldReason(descriptor),
   ]),
   textWithheldReason: decisionTextWithheldReason(descriptor),
-  textIncompleteReason:
-    !published || !redistributable ? ("missing_text" as const) : null,
+  textIncompleteReason: redistributable
+    ? null
+    : ("redistribution_withheld" as const),
 });
 
-// Publication is enforced by the view; a revoked row is absent at completion.
+// The view enforces publication, so an unpublished or deleted row is absent
+// at completion; a row whose source withdrew redistribution is still read,
+// and says so.
 export const decisionTextCompletionColumns = {
   country: publishedCaseLawDecisions.country,
-  published: sql<boolean>`true`,
   redistributable: sql<boolean>`${redistributableCaseLawSourceFor(caseLawSources.descriptor)}`,
   documentUrl: publishedCaseLawDecisions.documentUrl,
   textRevisionFingerprint: citationTextRevisionFingerprintSql({
@@ -113,8 +112,11 @@ export const checkDecisionTextCompletion = (
   expectedFingerprint: string,
   current: DecisionTextCompletionSnapshot | undefined,
 ): DecisionTextCompletionCheck => {
-  if (current === undefined || current.textIncompleteReason !== null) {
-    return { type: "incomplete", reason: "missing_text" };
+  if (current === undefined) {
+    return { type: "incomplete", reason: "not_published" };
+  }
+  if (current.textIncompleteReason !== null) {
+    return { type: "incomplete", reason: current.textIncompleteReason };
   }
   if (current.textWithheldReason !== null) {
     return { type: "withheld", reason: current.textWithheldReason };

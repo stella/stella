@@ -33,6 +33,8 @@ type DecisionPageLabels = {
   readonly textUnavailable: string;
   readonly textPending?: string | undefined;
   readonly textReadFailed?: string | undefined;
+  readonly textWithheld?: string | undefined;
+  readonly textLeftCorpus?: string | undefined;
   readonly openSource: string;
 };
 
@@ -103,6 +105,8 @@ const UNAVAILABLE_LABEL = {
   readFailed: "textReadFailed",
   unavailable: "textUnavailable",
   emptyPayload: "textUnavailable",
+  withheld: "textWithheld",
+  leftCorpus: "textLeftCorpus",
 } as const satisfies Record<
   DecisionBodyUnavailableReason,
   keyof DecisionPageLabels
