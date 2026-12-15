@@ -66,7 +66,7 @@ const withTestStoredContentEgress = async <T>({
   signal: AbortSignal;
   threadId: SafeId<"chatThread">;
   work: () => Promise<T>;
-}): Promise<T> => await work();
+}): Promise<Result<T, never>> => Result.ok(await work());
 const compactChatThreads = createChatThreadCompactor({
   database: asTestRaw<RlsDatabase<Transaction>>(testDb),
   withStoredContentEgress: withTestStoredContentEgress,
@@ -522,7 +522,7 @@ describe("chat thread compactor", () => {
       withStoredContentEgress: async ({ signal, work }) => {
         const value = await work();
         signal.throwIfAborted();
-        return value;
+        return Result.ok(value);
       },
     });
 
@@ -556,7 +556,7 @@ describe("chat thread compactor", () => {
       withStoredContentEgress: async ({ signal, work }) => {
         const value = await work();
         signal.throwIfAborted();
-        return value;
+        return Result.ok(value);
       },
     });
 

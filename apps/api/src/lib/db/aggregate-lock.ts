@@ -1971,7 +1971,7 @@ const firstSessionRow = (rows: unknown): unknown => {
  * process between them, so its session stays idle. Owner key first, then the
  * thread's, as every holder takes them; each key gets its own `waitMs`, as
  * the blocking form's `lock_timeout` gave each statement, and past it the
- * wait refuses with `AggregateLockBusy`.
+ * wait returns `AggregateLockBusy` without running `work`.
  *
  * Polling gives up the server's arrival order, so each key keeps a line of
  * session waiters: a later egress's first try is refused while one waits, and
@@ -2003,7 +2003,7 @@ export const withChatStoredContentEgressSessionLock = async <T>({
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   work: () => Promise<T>;
-}): Promise<T> => {
+}): Promise<Result<T, AggregateLockBusy>> => {
   const ownerKey = chatOwnerStoredContentEgressKey({ organizationId, userId });
   const granted = async (statement: string, params: unknown[]) =>
     v.parse(
@@ -2058,31 +2058,39 @@ export const withChatStoredContentEgressSessionLock = async <T>({
         },
       },
     });
-    if (outcome.status === "timed-out") {
-      throw new AggregateLockBusy({
-        aggregate,
-        message: `Chat stored-content egress fence stayed held for ${String(outcome.waitedMs)} ms`,
-      });
-    }
+    return outcome.status === "timed-out"
+      ? Result.err(
+          new AggregateLockBusy({
+            aggregate,
+            message: `Chat stored-content egress fence stayed held for ${String(outcome.waitedMs)} ms`,
+          }),
+        )
+      : Result.ok(undefined);
   };
   let ownerAcquired = false;
   let threadAcquired = false;
   try {
-    await hold(
+    const owner = await hold(
       "chatOwnerStoredContentEgress",
       CHAT_OWNER_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
       CHAT_OWNER_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
       ownerKey,
     );
+    if (owner.isErr()) {
+      return Result.err(owner.error);
+    }
     ownerAcquired = true;
-    await hold(
+    const thread = await hold(
       "chatStoredContentEgress",
       CHAT_STORED_CONTENT_EGRESS_LOCK_NAMESPACE,
       CHAT_STORED_CONTENT_EGRESS_LINE_NAMESPACE,
       threadId,
     );
+    if (thread.isErr()) {
+      return Result.err(thread.error);
+    }
     threadAcquired = true;
-    return await work();
+    return Result.ok(await work());
   } finally {
     if (threadAcquired) {
       const rows = await connection.unsafe(

@@ -244,7 +244,7 @@ if (!databaseUrl || !runPostgresTests) {
         }: FencedTransitionOptions) => {
           const releaseProvider = deferred();
           const providerEntered = deferred();
-          let dispatch: Promise<void> | undefined;
+          let dispatch: Promise<Result<void, AggregateLockBusy>> | undefined;
           let mutation: Promise<unknown> | undefined;
           try {
             dispatch = withChatStoredContentEgressSessionLock({
@@ -273,7 +273,7 @@ if (!databaseUrl || !runPostgresTests) {
             });
             await assertUnchanged();
             releaseProvider.resolve();
-            await dispatch;
+            expect((await dispatch).isOk()).toBe(true);
             await mutation;
           } finally {
             releaseProvider.resolve();
@@ -413,7 +413,7 @@ if (!databaseUrl || !runPostgresTests) {
         const reserved = await egress.sql.reserve();
         const releaseProvider = deferred();
         const providerEntered = deferred();
-        let dispatch: Promise<void> | undefined;
+        let dispatch: Promise<Result<void, AggregateLockBusy>> | undefined;
         const membershipCount = async () =>
           await observer.db.$count(
             workspaceMembers,
@@ -448,7 +448,7 @@ if (!databaseUrl || !runPostgresTests) {
             ),
           ).toBe(1);
           releaseProvider.resolve();
-          await dispatch;
+          expect((await dispatch).isOk()).toBe(true);
 
           await writer.db
             .delete(workspaces)
@@ -458,7 +458,8 @@ if (!databaseUrl || !runPostgresTests) {
           releaseProvider.resolve();
           await Promise.allSettled(
             [dispatch].filter(
-              (pending): pending is Promise<void> => pending !== undefined,
+              (pending): pending is Promise<Result<void, AggregateLockBusy>> =>
+                pending !== undefined,
             ),
           );
           await reserved.release();
@@ -479,7 +480,7 @@ if (!databaseUrl || !runPostgresTests) {
         const reserved = await egress.sql.reserve();
         const releaseProvider = deferred();
         const providerEntered = deferred();
-        let dispatch: Promise<void> | undefined;
+        let dispatch: Promise<Result<void, AggregateLockBusy>> | undefined;
         try {
           dispatch = withChatStoredContentEgressSessionLock({
             connection: reserved,
@@ -511,7 +512,7 @@ if (!databaseUrl || !runPostgresTests) {
             await observer.db.$count(member, eq(member.id, memberId)),
           ).toBe(1);
           releaseProvider.resolve();
-          await dispatch;
+          expect((await dispatch).isOk()).toBe(true);
 
           await writer.db.transaction(async (tx) => {
             await tryLockAccountMemberCleanup(tx, userId);
@@ -520,7 +521,8 @@ if (!databaseUrl || !runPostgresTests) {
           releaseProvider.resolve();
           await Promise.allSettled(
             [dispatch].filter(
-              (pending): pending is Promise<void> => pending !== undefined,
+              (pending): pending is Promise<Result<void, AggregateLockBusy>> =>
+                pending !== undefined,
             ),
           );
           await reserved.release();
@@ -733,8 +735,10 @@ if (!databaseUrl || !runPostgresTests) {
               return samples >= 5;
             },
           });
-          const refusal = await rejectionOf(waiting);
-          expect(refusal).toBeInstanceOf(AggregateLockBusy);
+          const refused = await waiting;
+          expect(refused.isErr() ? refused.error : null).toBeInstanceOf(
+            AggregateLockBusy,
+          );
           expect(secondRan).toBe(false);
         } finally {
           releaseProvider.resolve();
@@ -782,16 +786,15 @@ if (!databaseUrl || !runPostgresTests) {
         try {
           await transitionLocked.promise;
           let ran = false;
-          const refusal = await rejectionOf(
-            withChatStoredContentEgressSessionLock({
-              connection: waiter,
-              ...fence,
-              waitMs: 1500,
-              work: async () => {
-                ran = true;
-              },
-            }),
-          );
+          const refused = await withChatStoredContentEgressSessionLock({
+            connection: waiter,
+            ...fence,
+            waitMs: 1500,
+            work: async () => {
+              ran = true;
+            },
+          });
+          const refusal = refused.isErr() ? refused.error : null;
           expect(refusal).toBeInstanceOf(AggregateLockBusy);
           expect(refusal).toMatchObject({
             aggregate: "chatStoredContentEgress",

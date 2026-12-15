@@ -15,8 +15,10 @@
  * maintenance lane keeps a line of waiters next to its lock).
  */
 
+import { Result, type UnhandledException } from "better-result";
+
 /** The base pause between two tries; each pause is jittered around it. */
-export const ADVISORY_LOCK_POLL_INTERVAL_MS = 1000;
+const ADVISORY_LOCK_POLL_INTERVAL_MS = 1000;
 
 /**
  * One pause between tries: within a quarter of the interval either side, so
@@ -117,9 +119,9 @@ export const pollAdvisoryLockInLine = async ({
   ...poll
 }: AdvisoryLockLinePollOptions): Promise<AdvisoryLockPollOutcome> => {
   // Set from inside the tries, so it is a holder, not a narrowed local.
-  const state = { joined: false, failed: false };
+  const state = { joined: false, settled: false };
   try {
-    return await pollAdvisoryLock({
+    const outcome = await pollAdvisoryLock({
       ...poll,
       tryLock: async (attempt) => {
         if (attempt > 0) {
@@ -133,20 +135,24 @@ export const pollAdvisoryLockInLine = async ({
         return false;
       },
     });
-  } catch (error) {
-    state.failed = true;
-    throw error;
+    state.settled = true;
+    return outcome;
   } finally {
     if (state.joined) {
-      if (state.failed) {
-        try {
-          await line.leave();
-        } catch {
-          // The wait's own error is already on its way to the caller.
-        }
-      } else {
-        await line.leave();
-      }
+      await (state.settled ? line.leave() : leaveAfterFailedWait(line));
     }
   }
 };
+
+/**
+ * Leaves the line after the wait itself failed. The wait's own error is
+ * already on its way to the caller, so a failure to leave stays a value
+ * here instead of replacing it: the session that holds the line is the one
+ * its owner now ends, and Postgres drops the line key with it.
+ */
+const leaveAfterFailedWait = async (
+  line: AdvisoryLockLine,
+): Promise<Result<void, UnhandledException>> =>
+  await Result.tryPromise(async () => {
+    await line.leave();
+  });
