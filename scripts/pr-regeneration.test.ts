@@ -897,9 +897,9 @@ test("manual regeneration uses the existing App only after target and output che
   }
   const services =
     "services" in job &&
-    typeof job["services"] === "object" &&
-    job["services"] !== null
-      ? Object.keys(job["services"])
+    typeof job.services === "object" &&
+    job.services !== null
+      ? Object.keys(job.services)
       : [];
   for (const generator of Object.values(PR_GENERATORS)) {
     expect(services).toEqual([...generator.services]);

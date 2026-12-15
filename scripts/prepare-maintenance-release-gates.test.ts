@@ -263,10 +263,9 @@ const runCut = async (
     },
   };
   // The refusal is the outcome under test: every caller asserts on it.
-  const refusal: unknown = await cutMaintenanceRelease(args, effects).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const refusal: unknown = await cutMaintenanceRelease(args, effects)
+    .then(() => null)
+    .catch((error: unknown) => error);
   return {
     error: refusal,
     gatesRun,

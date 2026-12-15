@@ -624,7 +624,7 @@ test("a run input, a fixture page or an unreadable closure selects every spec of
   expect(
     changedBrowserSuiteSpecs([browserSuiteConfig(extension, ROOT)], {
       root: ROOT,
-    })["extension"],
+    }).extension,
   ).toEqual([...browserSuiteSpecs(extension, ROOT)]);
   // The API specs read files, so a helper beside them selects them all.
   expect(
@@ -640,9 +640,8 @@ test("a run input, a fixture page or an unreadable closure selects every spec of
   ).toEqual([...browserSuiteSpecs(api, ROOT)]);
   // The install-free planner sees direct changes the same way.
   expect(
-    directlyChangedSuiteSpecs(["apps/extension/src/entrypoints/x.ts"], ROOT)[
-      "extension"
-    ],
+    directlyChangedSuiteSpecs(["apps/extension/src/entrypoints/x.ts"], ROOT)
+      .extension,
   ).toEqual([...browserSuiteSpecs(extension, ROOT)]);
 });
 

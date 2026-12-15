@@ -1808,16 +1808,16 @@ if [[ "$1 $2" == 's3 cp' ]]; then cp latest.json "$TEST_ROOT/updater"; fi
       expect(fixture.read("latest")).toBe(previous);
 
       const output = fixture.decide("workflow_dispatch");
-      expect(output["should_build"]).toBe("true");
+      expect(output.should_build).toBe("true");
       expect(
         evaluate(conditionOf(job("build")), {
           values: {
-            "needs.resolve.outputs.should_build": output["should_build"],
+            "needs.resolve.outputs.should_build": output.should_build,
           },
         }),
       ).toBe(true);
       const publicationValues = {
-        "needs.resolve.outputs.should_build": output["should_build"],
+        "needs.resolve.outputs.should_build": output.should_build,
         "needs.resolve.outputs.channel": "prod",
         "needs.build.result": "success",
         "needs.verify-production.result": "success",
@@ -1869,19 +1869,19 @@ if [[ "$1 $2" == 's3 cp' ]]; then cp latest.json "$TEST_ROOT/updater"; fi
       );
       expect(fixture.read("latest")).toBe(previous);
       const output = fixture.decide("workflow_run");
-      expect(output["should_build"]).toBe("false");
-      expect(output["previous_tag"]).toBe(previous);
+      expect(output.should_build).toBe("false");
+      expect(output.previous_tag).toBe(previous);
       expect(
         evaluate(conditionOf(job("carry-forward")), {
           values: {
-            "needs.resolve.outputs.should_build": output["should_build"],
+            "needs.resolve.outputs.should_build": output.should_build,
             "needs.resolve.outputs.channel": "prod",
           },
         }),
       ).toBe(true);
       const copied = fixture.run(
         stepRun("carry-forward", "Copy previous stable desktop assets forward"),
-        { PREVIOUS_TAG: output["previous_tag"] },
+        { PREVIOUS_TAG: output.previous_tag },
       );
       expect(copied.exitCode, copied.stderr.toString()).toBe(0);
       expect(fixture.read("uploads")).toContain(

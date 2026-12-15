@@ -1262,16 +1262,16 @@ const writeRefreshedFiles = async (
 const refreshInputs = async (exportPath: string): Promise<void> => {
   const compressed = new Uint8Array(await readFile(exportPath));
   if (sha256(compressed) !== COURTLISTENER_EXPORT.sha256) {
-    return panic(`${exportPath} is not ${COURTLISTENER_EXPORT.object}`);
+    panic(`${exportPath} is not ${COURTLISTENER_EXPORT.object}`);
   }
   const decompressed = Bun.spawnSync(["bunzip2", "-c", exportPath], {
     stderr: "inherit",
   });
   if (decompressed.exitCode !== 0) {
-    return panic("bunzip2 failed on the export");
+    panic("bunzip2 failed on the export");
   }
   if (sha256(decompressed.stdout) !== COURTLISTENER_EXPORT.decompressedSha256) {
-    return panic("the decompressed export does not match its pinned digest");
+    panic("the decompressed export does not match its pinned digest");
   }
   const [header, ...records] = parseExportCsv(
     decompressed.stdout.toString("utf-8"),

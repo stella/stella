@@ -210,7 +210,7 @@ const refreshInputs = async (
   exportedOn: string,
 ): Promise<void> => {
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(exportedOn)) {
-    return panic("--refresh-inputs takes the export date as YYYY-MM-DD");
+    panic("--refresh-inputs takes the export date as YYYY-MM-DD");
   }
   const projections: Record<SubjectTitleJurisdiction, string> = {
     CZE: projectExport("CZE", await readExport(czePath)),

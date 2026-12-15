@@ -294,7 +294,7 @@ const materializeAtRevision = (
     }
     const source = git(["show", `${revision}:${file}`]);
     if (source === undefined) {
-      return panic(`cannot read ${file} at ${revision}`);
+      panic(`cannot read ${file} at ${revision}`);
     }
     const target = path.join(directory, file);
     mkdirSync(path.dirname(target), { recursive: true });

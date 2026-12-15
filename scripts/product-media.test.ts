@@ -86,10 +86,9 @@ const MANIFEST = {
 
 /** What a refused operation reports; empty when it was not refused. */
 const failureMessage = async (operation: Promise<void>): Promise<string> =>
-  await operation.then(
-    () => "",
-    (error: unknown) => (error instanceof Error ? error.message : ""),
-  );
+  await operation
+    .then(() => "")
+    .catch((error: unknown) => (error instanceof Error ? error.message : ""));
 
 describe("product media manifest", () => {
   test("derives immutable object keys and URLs from content hashes", () => {

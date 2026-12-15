@@ -664,10 +664,7 @@ const lastOutput = (run: ReturnType<typeof fixture>, name?: string) => {
 // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
 // type-aware lint; capture the rejection explicitly instead.
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    () => "resolved",
-    (error: unknown) => error,
-  );
+  await promise.then(() => "resolved").catch((error: unknown) => error);
 
 describe("contributor signature workflow", () => {
   test.each(["signed", "member"])(

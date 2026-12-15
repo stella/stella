@@ -236,9 +236,9 @@ test("env and self-host generation never reads the process environment", () => {
     ["env:generate", "scripts/env-tool.ts generate"],
     ["selfhost:generate", "scripts/selfhost-tool.ts generate"],
   ] as const) {
-    const scripts: unknown = JSON.parse(readFileSync("package.json", "utf-8"))[
-      "scripts"
-    ];
+    const scripts: unknown = JSON.parse(
+      readFileSync("package.json", "utf-8"),
+    ).scripts;
     expect(
       typeof scripts === "object" && scripts !== null
         ? Reflect.get(scripts, script)

@@ -2451,10 +2451,9 @@ describe("pinned image pull policy", () => {
       async () => ({ kind: "pulled" }),
       async () => {},
       { attemptTimeoutsMs: [1000, 2000], backoffMs: [] },
-    ).then(
-      () => undefined,
-      (error_: unknown) => error_,
-    );
+    )
+      .then(() => undefined)
+      .catch((error_: unknown) => error_);
     expect(String(error)).toContain(
       "A pull schedule waits once between each pair of attempts",
     );
