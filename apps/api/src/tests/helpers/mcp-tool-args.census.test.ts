@@ -1,7 +1,17 @@
 import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import ts from "typescript6";
+
+import {
+  identifierKeyName,
+  isKeyValueProperty,
+  type Node,
+  parseSource,
+  templateElementText,
+  type TSImportType,
+  type TSTypeReference,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 // `handleMcpToolCall` takes a registered tool's name with exactly the input
 // it advertises, or an `UncheckedMcpToolName`; a plain string fails
@@ -392,105 +402,149 @@ const ALLOWED: readonly Allowance[] = [
 
 type SourceFile = { readonly path: string; readonly source: string };
 
-const parse = ({ path, source }: SourceFile) =>
-  ts.createSourceFile(
-    path,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    path.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+const parse = ({ path, source }: SourceFile) => parseSource(path, source);
 
-const isExported = (statement: ts.Statement) =>
-  ts.canHaveModifiers(statement) &&
-  ts
-    .getModifiers(statement)
-    ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ===
-    true;
+const exportName = (name: Node) =>
+  name.type === "Literal" ? String(name.value) : textName(name);
+
+const textName = (node: Node): string =>
+  node.type === "Identifier" || node.type === "JSXIdentifier" ? node.name : "";
 
 /** Every `*_TOOL_HANDLERS` name a module exports, declared or re-exported. */
 const exportedHandlerMapNames = (file: SourceFile): readonly string[] =>
-  parse(file).statements.flatMap((statement) => {
-    if (ts.isVariableStatement(statement) && isExported(statement)) {
-      return statement.declarationList.declarations.flatMap((declaration) =>
-        ts.isIdentifier(declaration.name) &&
-        declaration.name.text.endsWith(HANDLER_MAP_SUFFIX)
-          ? [declaration.name.text]
+  parse(file).program.body.flatMap((statement) => {
+    if (statement.type !== "ExportNamedDeclaration") {
+      return [];
+    }
+    const { declaration } = statement;
+    if (declaration?.type === "VariableDeclaration") {
+      return declaration.declarations.flatMap(({ id }) =>
+        id.type === "Identifier" && id.name.endsWith(HANDLER_MAP_SUFFIX)
+          ? [id.name]
           : [],
       );
     }
-    if (
-      ts.isExportDeclaration(statement) &&
-      statement.exportClause !== undefined &&
-      ts.isNamedExports(statement.exportClause)
-    ) {
-      return statement.exportClause.elements.flatMap(({ name }) =>
-        name.text.endsWith(HANDLER_MAP_SUFFIX) ? [name.text] : [],
-      );
-    }
-    return [];
+    return statement.specifiers
+      .map(({ exported }) => exportName(exported))
+      .filter((name) => name.endsWith(HANDLER_MAP_SUFFIX));
   });
+
+/** The value of a string literal or a template without substitutions. */
+const stringLike = (node: Node | null | undefined): string | undefined => {
+  if (node?.type === "Literal") {
+    return typeof node.value === "string" ? node.value : undefined;
+  }
+  return node?.type === "TemplateLiteral" && node.expressions.length === 0
+    ? node.quasis.map(templateElementText).join("")
+    : undefined;
+};
 
 /** The string array under `key` in an ownership row's source. */
 const rowStrings = (file: SourceFile, key: string): readonly string[] => {
   const found: string[] = [];
-  const visit = (node: ts.Node): void => {
+  walk(parse(file).program, (node, ancestors) => {
     if (
-      ts.isPropertyAssignment(node) &&
-      ts.isIdentifier(node.name) &&
-      node.name.text === key &&
-      ts.isArrayLiteralExpression(node.initializer)
+      isKeyValueProperty(node, ancestors.at(-1)) &&
+      identifierKeyName(node) === key &&
+      node.value.type === "ArrayExpression"
     ) {
-      for (const element of node.initializer.elements) {
-        if (ts.isStringLiteralLike(element)) {
-          found.push(element.text);
+      for (const element of node.value.elements) {
+        const text = stringLike(element);
+        if (text !== undefined) {
+          found.push(text);
         }
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(parse(file));
+  });
   return found;
 };
 
-const calleeName = ({ expression }: ts.CallExpression) => {
-  if (ts.isIdentifier(expression)) {
-    return expression.text;
+const calleeName = (callee: Node) => {
+  if (callee.type === "Identifier") {
+    return callee.name;
   }
-  return ts.isPropertyAccessExpression(expression)
-    ? expression.name.text
-    : undefined;
+  if (callee.type !== "MemberExpression" || callee.computed) {
+    return undefined;
+  }
+  return callee.property.type === "PrivateIdentifier"
+    ? `#${callee.property.name}`
+    : callee.property.name;
 };
 
-const isLiteralReason = (node: ts.Expression | undefined) =>
-  node !== undefined &&
-  (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
-  node.text.trim() !== "";
+const isLiteralReason = (node: Node | undefined) => {
+  const text = stringLike(node);
+  return text !== undefined && text.trim() !== "";
+};
 
 type Use = { readonly rule: Rule; readonly line: number };
 
+/** The last name of a type name or an import type qualifier: `X` in `m.X`. */
+const lastName = (name: Node): string =>
+  name.type === "TSQualifiedName" ? lastName(name.right) : textName(name);
+
 /** The name a type reference resolves by: `X`, or `X` in `module.X`. */
-const typeReferenceName = ({ typeName }: ts.TypeReferenceNode) =>
-  (ts.isIdentifier(typeName) ? typeName : typeName.right).text;
+const typeReferenceName = ({ typeName }: TSTypeReference) => lastName(typeName);
+
+const importTypeName = ({ qualifier }: TSImportType) =>
+  qualifier === null ? undefined : lastName(qualifier);
+
+/** `typeof import(…)` is one type in TypeScript, starting at `typeof`. */
+const importTypeSite = (node: TSImportType, parent: Node | undefined): Node =>
+  parent?.type === "TSTypeQuery" && parent.exprName === node ? parent : node;
 
 /**
  * Whether naming a counted helper here is a call to it or a plain import of
  * it. An alias, a re-export, a type query, or the bare function passed or
  * bound as a value would let its calls go uncounted.
  */
-const isCallOrImport = (node: ts.Identifier) => {
-  const { parent } = node;
-  if (ts.isImportSpecifier(parent)) {
-    return parent.propertyName === undefined;
+const isCallOrImport = (node: Node, ancestors: readonly Node[]) => {
+  const parent = ancestors.at(-1);
+  if (parent?.type === "ImportSpecifier") {
+    // `import { helper }`, not `import { helper as alias }`.
+    return parent.imported.start === parent.local.start;
   }
   // `helpers.uncheckedMcpToolName(...)` is a call through a namespace.
-  const callee =
-    ts.isPropertyAccessExpression(parent) && parent.name === node
-      ? parent
-      : node;
-  return (
-    ts.isCallExpression(callee.parent) && callee.parent.expression === callee
-  );
+  const viaNamespace =
+    parent?.type === "MemberExpression" &&
+    !parent.computed &&
+    parent.property === node;
+  const callee = viaNamespace ? parent : node;
+  const call = ancestors.at(viaNamespace ? -2 : -1);
+  return call?.type === "CallExpression" && call.callee === callee;
+};
+
+/**
+ * Whether an object pattern binds names (`const { a } = o`, a parameter), as
+ * TypeScript's binding patterns do, rather than assigning to them
+ * (`({ a } = o)`), which TypeScript reads as an object literal.
+ */
+const isBindingPattern = (ancestors: readonly Node[]): boolean => {
+  let child: Node | undefined;
+  for (let index = ancestors.length - 1; index >= 0; index -= 1) {
+    const ancestor = ancestors[index];
+    if (ancestor === undefined) {
+      break;
+    }
+    if (
+      (ancestor.type === "AssignmentExpression" && ancestor.left === child) ||
+      ((ancestor.type === "ForOfStatement" ||
+        ancestor.type === "ForInStatement") &&
+        ancestor.left === child)
+    ) {
+      return false;
+    }
+    if (
+      ancestor.type !== "ObjectPattern" &&
+      ancestor.type !== "ArrayPattern" &&
+      ancestor.type !== "Property" &&
+      ancestor.type !== "AssignmentPattern" &&
+      ancestor.type !== "RestElement"
+    ) {
+      return true;
+    }
+    child = ancestor;
+  }
+  return true;
 };
 
 const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
@@ -502,71 +556,80 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
   ) {
     return uses;
   }
-  const sourceFile = parse(file);
-  const record = (rule: Rule, node: ts.Node) =>
-    uses.push({
-      rule,
-      line:
-        sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
-          .line + 1,
-    });
-  const visit = (node: ts.Node): void => {
-    if (ts.isIdentifier(node)) {
-      if (mapNames.has(node.text)) {
+  const { program, locate, sourceText } = parse(file);
+  const record = (rule: Rule, node: Node) =>
+    uses.push({ rule, line: locate(node.start).line });
+  // A shorthand property or an `import { name }` holds one name in two nodes.
+  let previousIdentifier = -1;
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+      if (
+        node.start === previousIdentifier ||
+        (parent?.type === "MetaProperty" && parent.meta === node)
+      ) {
+        return undefined;
+      }
+      previousIdentifier = node.start;
+      if (mapNames.has(node.name)) {
         record("handler-map", node);
-      } else if (COUNTED_HELPERS.has(node.text) && !isCallOrImport(node)) {
+      } else if (
+        COUNTED_HELPERS.has(node.name) &&
+        !isCallOrImport(node, ancestors)
+      ) {
         record("helper-reference", node);
       }
     } else if (
-      ts.isImportSpecifier(node) &&
-      NAME_TYPES.has((node.propertyName ?? node.name).text)
+      node.type === "ImportSpecifier" &&
+      NAME_TYPES.has(exportName(node.imported))
     ) {
       record("tool-name-type-import", node);
+    } else if (node.type === "TSImportType") {
+      const name = importTypeName(node);
+      if (name !== undefined && NAME_TYPES.has(name)) {
+        record("tool-name-type-import", importTypeSite(node, parent));
+      }
+    } else if (node.type === "TSTypeReference") {
+      if (
+        typeReferenceName(node) === CALL_NAME_TYPE &&
+        !(parent?.type === "TSTypeParameter" && parent.constraint === node)
+      ) {
+        record("call-name-annotation", node);
+      }
     } else if (
-      ts.isImportTypeNode(node) &&
-      node.qualifier !== undefined &&
-      NAME_TYPES.has(
-        (ts.isIdentifier(node.qualifier)
-          ? node.qualifier
-          : node.qualifier.right
-        ).text,
-      )
-    ) {
-      record("tool-name-type-import", node);
-    } else if (
-      ts.isTypeReferenceNode(node) &&
-      typeReferenceName(node) === CALL_NAME_TYPE &&
-      !(
-        ts.isTypeParameterDeclaration(node.parent) &&
-        node.parent.constraint === node
-      )
-    ) {
-      record("call-name-annotation", node);
-    } else if (
-      ts.isBindingElement(node) &&
-      ts.isObjectBindingPattern(node.parent) &&
-      (node.propertyName ?? node.name).getText(sourceFile) === "handlers"
+      node.type === "Property" &&
+      parent?.type === "ObjectPattern" &&
+      !node.computed &&
+      sourceText.slice(node.key.start, node.key.end) === "handlers" &&
+      isBindingPattern(ancestors)
     ) {
       // `const { handlers } = set`: whatever the initializer, a tool set's
       // raw handler map is bound by this name.
       record("handlers-access", node);
     } else if (
-      ts.isElementAccessExpression(node) &&
-      ts.isStringLiteralLike(node.argumentExpression)
+      node.type === "RestElement" &&
+      parent?.type === "ObjectPattern" &&
+      node.argument.type === "Identifier" &&
+      node.argument.name === "handlers" &&
+      isBindingPattern(ancestors)
     ) {
-      if (mapNames.has(node.argumentExpression.text)) {
+      record("handlers-access", node);
+    } else if (node.type === "MemberExpression" && node.computed) {
+      const key = stringLike(node.property);
+      if (key !== undefined && mapNames.has(key)) {
         record("handler-map", node);
-      } else if (node.argumentExpression.text === "handlers") {
+      } else if (key === "handlers") {
         record("handlers-access", node);
       }
     } else if (
-      (ts.isPropertyAccessExpression(node) || ts.isQualifiedName(node)) &&
-      (ts.isPropertyAccessExpression(node) ? node.name : node.right).text ===
-        "handlers"
+      ((node.type === "MemberExpression" ||
+        node.type === "JSXMemberExpression") &&
+        textName(node.property) === "handlers") ||
+      (node.type === "TSQualifiedName" && textName(node.right) === "handlers")
     ) {
       record("handlers-access", node);
-    } else if (ts.isCallExpression(node)) {
-      const callee = calleeName(node);
+    } else if (node.type === "CallExpression") {
+      const callee = calleeName(node.callee);
       if (callee === "getStaticMcpToolHandler") {
         record("static-handler-lookup", node);
       } else if (callee === "uncheckedMcpToolName") {
@@ -583,23 +646,24 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
         record("resolve-tool-name", node);
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+    return undefined;
+  });
   return uses;
 };
 
 /** Whether `type` names a tool name type anywhere, as in `X | undefined`. */
-const namesToolNameType = (type: ts.Node): boolean =>
-  (ts.isTypeReferenceNode(type) && NAME_TYPES.has(typeReferenceName(type))) ||
-  (ts.isImportTypeNode(type) &&
-    type.qualifier !== undefined &&
-    NAME_TYPES.has(
-      (ts.isIdentifier(type.qualifier) ? type.qualifier : type.qualifier.right)
-        .text,
-    )) ||
-  (ts.forEachChild(type, (child) => namesToolNameType(child) || undefined) ??
-    false);
+const namesToolNameType = (type: Node): boolean => {
+  let found = false;
+  walk(type, (node) => {
+    found ||=
+      (node.type === "TSTypeReference" &&
+        NAME_TYPES.has(typeReferenceName(node))) ||
+      (node.type === "TSImportType" &&
+        NAME_TYPES.has(importTypeName(node) ?? ""));
+    return found ? "skip-children" : undefined;
+  });
+  return found;
+};
 
 /**
  * Each place `file` mints a tool name type: an `as` or `<...>` cast to one,
@@ -609,29 +673,22 @@ const nameTypeCastsIn = (file: SourceFile): readonly Use[] => {
   if (![...NAME_TYPES].some((name) => file.source.includes(name))) {
     return [];
   }
-  const sourceFile = parse(file);
+  const { program, locate } = parse(file);
   const casts: Use[] = [];
-  const visit = (node: ts.Node): void => {
+  walk(program, (node) => {
     if (
-      ((ts.isAsExpression(node) || ts.isTypeAssertionExpression(node)) &&
-        namesToolNameType(node.type)) ||
-      (ts.isTypePredicateNode(node) &&
-        node.type !== undefined &&
-        namesToolNameType(node.type)) ||
+      ((node.type === "TSAsExpression" || node.type === "TSTypeAssertion") &&
+        namesToolNameType(node.typeAnnotation)) ||
+      (node.type === "TSTypePredicate" &&
+        node.typeAnnotation !== null &&
+        namesToolNameType(node.typeAnnotation)) ||
       // `asTestRaw<UncheckedMcpToolName>(name)`: a type argument mints too.
-      ((ts.isCallExpression(node) || ts.isNewExpression(node)) &&
-        node.typeArguments?.some(namesToolNameType) === true)
+      ((node.type === "CallExpression" || node.type === "NewExpression") &&
+        node.typeArguments?.params.some(namesToolNameType) === true)
     ) {
-      casts.push({
-        rule: "tool-name-cast",
-        line:
-          sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile))
-            .line + 1,
-      });
+      casts.push({ rule: "tool-name-cast", line: locate(node.start).line });
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(sourceFile);
+  });
   return casts;
 };
 

@@ -1,12 +1,18 @@
 import { expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
-import ts from "typescript6";
 import * as v from "valibot";
 
 import {
   legalResolveResponseSchema,
   WORDING_MISS,
 } from "@stll/api-contract/legal-resolve";
+import {
+  locator,
+  type Node,
+  type ObjectExpression,
+  parseSource,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 import { LEGAL_RESOLVE_PROJECTION } from "@/api/lib/chat/legal-verification-projections";
 import { READ_STATUTE_PROVISIONS_PROJECTION } from "@/api/lib/chat/legislation-result-projections";
@@ -92,49 +98,65 @@ test("original and undated texts never certify a dated wording", () => {
 // The general HTTP and MCP transports also carry unrelated resource errors.
 // Check their use at legal call sites, including newly added handlers.
 const missingBasis = (path: string, source: string) => {
-  const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true);
+  const { program } = parseSource(path, source);
+  const locate = locator(source);
+  const textOf = (node: Node) => source.slice(node.start, node.end);
+  // A computed key reads with its brackets, so it never matches a plain name.
+  const keyText = (property: ObjectExpression["properties"][number]) => {
+    if (property.type === "SpreadElement") {
+      return undefined;
+    }
+    return property.computed
+      ? `[${textOf(property.key)}]`
+      : textOf(property.key);
+  };
   const violations: string[] = [];
-  const report = (node: ts.Node) =>
-    violations.push(
-      `${path}:${String(file.getLineAndCharacterOfPosition(node.getStart()).line + 1)}`,
-    );
-  const visit = (node: ts.Node) => {
-    if (ts.isCallExpression(node)) {
-      const call = node.expression.getText(file);
+  const report = (node: Node) =>
+    violations.push(`${path}:${String(locate(node.start).line)}`);
+  walk(program, (node) => {
+    if (node.type === "CallExpression") {
+      const call = textOf(node.callee);
       if (call === "notFoundResult") {
         report(node);
       }
-      if (call === "status" && node.arguments.at(0)?.getText(file) === "404") {
-        const body = node.arguments.at(1);
+      const status = node.arguments.at(0);
+      if (call === "status" && status && textOf(status) === "404") {
+        const argument = node.arguments.at(1);
+        const body =
+          argument?.type === "ChainExpression" ? argument.expression : argument;
         if (
           !body ||
           (!(
-            ts.isCallExpression(body) &&
+            body.type === "CallExpression" &&
             ["statuteRefusal", "documentMiss", "structureMiss"].includes(
-              body.expression.getText(file),
+              textOf(body.callee),
             )
           ) &&
             !(
-              ts.isObjectLiteralExpression(body) &&
-              body.properties.some((p) => p.name?.getText(file) === "basis")
+              body.type === "ObjectExpression" &&
+              body.properties.some((p) => keyText(p) === "basis")
             ))
         ) {
           report(node);
         }
       }
     }
-    if (ts.isObjectLiteralExpression(node)) {
-      const keys = new Set(node.properties.map((p) => p.name?.getText(file)));
+    if (node.type === "ObjectExpression") {
+      const keys = new Set(node.properties.map(keyText));
       for (const property of node.properties) {
         if (
-          !ts.isPropertyAssignment(property) ||
-          !ts.isStringLiteral(property.initializer)
+          property.type !== "Property" ||
+          property.kind !== "init" ||
+          property.method ||
+          property.shorthand ||
+          property.value.type !== "Literal" ||
+          typeof property.value.value !== "string"
         ) {
           continue;
         }
-        const key = property.name.getText(file);
+        const key = keyText(property);
         if (
-          property.initializer.text === "not_found" &&
+          property.value.value === "not_found" &&
           (key === "code" || key === "status" || key === "type") &&
           !keys.has(key === "status" ? "basis" : "legalAnswer")
         ) {
@@ -142,9 +164,7 @@ const missingBasis = (path: string, source: string) => {
         }
       }
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(file);
+  });
   return violations;
 };
 

@@ -214,7 +214,16 @@ export const TS_TYPE_NODES = {
   TSJSDocUnknownType: true,
 } as const satisfies Record<TSType["type"], true>;
 
-const TYPE_SYNTAX: Record<
+const TYPE_SYNTAX = {
+  ...TS_TYPE_NODES,
+  TSOptionalType: true,
+  TSRestType: true,
+  TSTypeAnnotation: true,
+  TSTypeParameterInstantiation: true,
+  TSTypeAliasDeclaration: true,
+  TSClassImplements: true,
+  TSInterfaceHeritage: true,
+} as const satisfies Record<
   | TSType["type"]
   | "TSOptionalType"
   | "TSRestType"
@@ -224,16 +233,7 @@ const TYPE_SYNTAX: Record<
   | "TSClassImplements"
   | "TSInterfaceHeritage",
   true
-> = {
-  ...TS_TYPE_NODES,
-  TSOptionalType: true,
-  TSRestType: true,
-  TSTypeAnnotation: true,
-  TSTypeParameterInstantiation: true,
-  TSTypeAliasDeclaration: true,
-  TSClassImplements: true,
-  TSInterfaceHeritage: true,
-};
+>;
 
 /**
  * Syntax that only names types, as TypeScript's `isTypeNode` and type
