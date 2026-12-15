@@ -357,15 +357,15 @@ const extractFilenameSignals = (filename: string) => {
       ? normalizeWhitespace(sectionMatch[0])
       : (volumeLabel ?? readable);
 
-  const stripped = readable
-    .replace(VOLUME_PATTERN, "")
-    .replace(SECTION_RANGE_PATTERN, "")
-    .replace(
-      /(?:^| )(?:(?:kapitola|kap|chapter|ch|part|par|§) )?\d{1,4}\b/giu,
-      "",
-    )
-    .replaceAll(/\s*[–—-]\s*[–—-]\s*/gu, " – ")
-    .trim();
+  const stripped = normalizeWhitespace(
+    readable
+      .replace(VOLUME_PATTERN, "")
+      .replace(SECTION_RANGE_PATTERN, "")
+      .replace(
+        /(?:^| )(?:(?:kapitola|kap|chapter|ch|part|par|§) )?\d{1,4}\b/giu,
+        "",
+      ),
+  ).replaceAll(/[–—-](?: [–—-])+/gu, "–");
   const isEdgePunctuation = (ch: string | undefined): boolean =>
     ch === "-" ||
     ch === "–" ||
