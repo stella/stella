@@ -264,7 +264,9 @@ const readReviewRows = async (
             reviewingCourt: higher.court,
           },
           visible: sql<boolean>`${higherSource.id} IS NOT NULL`,
-          pendingReplay: sql<boolean>`(EXISTS ${unreplayed.sameCelex} OR EXISTS ${unreplayed.sameEcli})`,
+          // Arrays, not EXISTS: that one may be answered by first collecting
+          // every version not yet replayed, which is the corpus at the start.
+          pendingReplay: sql<boolean>`cardinality(ARRAY${unreplayed.sameCelex} || ARRAY${unreplayed.sameEcli}) > 0`,
           link: {
             // A public header can name an unavailable target; its private id cannot escape.
             reviewedDecisionId: sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${lowerSource.id} IS NOT NULL THEN ${lower.id} ELSE NULL END`,
