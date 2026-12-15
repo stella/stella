@@ -280,7 +280,7 @@ describe("workflow quarantine ownership", () => {
 });
 
 // A shell `${...}` or GitHub `${{ ... }}` around `body`.
-const dollarBraces = (body: string) => `$${"{"}${body}}`;
+const dollarBraces = (body: string) => ["$", "{", body, "}"].join("");
 
 describe("chained Bun test commands", () => {
   test.each([
