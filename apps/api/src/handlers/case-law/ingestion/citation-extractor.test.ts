@@ -1626,6 +1626,44 @@ describe("extractCitations", () => {
     expect(citations[0]?.citationText).toBe("ECLI:EU:C:2020:123");
   });
 
+  test("extracts the short ECLI a judgment cites the Court of Human Rights by", () => {
+    const ecli = "CE:ECHR:2018:0405JUD004016012";
+    const citations = extractCitations([
+      {
+        index: 0,
+        text: `ECtHR, 5 April 2018, Zubac v. Croatia, ${ecli}, § 78, and ${ecli}.`,
+      },
+    ]);
+    expect(
+      citations.map(({ citationText, identifierType }) => ({
+        citationText,
+        identifierType,
+      })),
+    ).toEqual([
+      { citationText: ecli, identifierType: DECISION_IDENTIFIER_TYPES.ECLI },
+    ]);
+  });
+
+  test("a short Court of Human Rights ECLI is read whole or not at all", () => {
+    const shortEclisIn = (text: string) =>
+      extractCitations([{ index: 0, text }]).flatMap(({ citationText }) =>
+        citationText.startsWith("CE:") ? [citationText] : [],
+      );
+    expect(shortEclisIn("see CE:ECHR:2018:0405JUD 004016012")).toEqual([]);
+    expect(shortEclisIn("see CE:ECHR:2018:0405JUD004016012.A further")).toEqual(
+      ["CE:ECHR:2018:0405JUD004016012"],
+    );
+  });
+
+  test("reads a Court of Human Rights ECLI once, under one key in either spelling", () => {
+    const short = "CE:ECHR:2018:0405JUD004016012";
+    const citations = extractCitations([
+      { index: 0, text: `rozsudek ECLI:${short}, dále jen ${short}` },
+    ]);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]?.citationText).toBe(`ECLI:${short}`);
+  });
+
   test("extracts an ECLI whose court code carries a court number", () => {
     // Verbatim from a prod Slovak decision header, minus the judge field.
     // Slovak cities with several courts of one kind number them, and the

@@ -1132,6 +1132,13 @@ const CITATION_PATTERNS: RegExp[] = [
   // identifier.
   /(?<!ECLI:)\bEU:[CTF]:\d{4}:\d+\b/gu,
 
+  // The same habit for the European Court of Human Rights: the Court of
+  // Justice cites it as "CE:ECHR:2018:0405JUD004016012". The ordinal is the
+  // Court's own (month and day, document type, nine-digit application
+  // number) and is read whole or not at all: cut short, it would name every
+  // judgment of that day.
+  /(?<!ECLI:)\bCE:ECHR:\d{4}:\d{4}[A-Z]{3}\d{9}\b/gu,
+
   // Pre-1989 CJEU case numbers carry no C-/T- prefix (the Court introduced
   // it in 1989): "60/81", or joined as "169/83 e 136/84" / "15/76 and
   // 16/76". A bare number/year pair is too collision-prone on its own (it
@@ -1979,7 +1986,7 @@ export const isSelfCitation = (
 export const decisionIdentifierTypeOfCitation = (
   citationText: string,
 ): DecisionIdentifierType => {
-  if (/^(?:ECLI:|EU:[CTF]:)/u.test(citationText)) {
+  if (/^(?:ECLI:|EU:[CTF]:|CE:ECHR:)/u.test(citationText)) {
     return DECISION_IDENTIFIER_TYPES.ECLI;
   }
   if (/^\[\d{4}\]/u.test(citationText)) {

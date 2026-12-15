@@ -80,6 +80,7 @@ export const identifierRetypeOutstandingSql = (
   const { adapterKey, sinceParserVersion, from, toValuePattern } = retype;
   const citingJurisdictions = citingJurisdictionsReaching(
     retypedJurisdiction(retype),
+    from,
   );
   return sql`
   SELECT
