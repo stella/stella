@@ -2014,12 +2014,6 @@
     "reason": "Existing processing-run identity is discovered under source locks and uses UPDATE; retained as automatic request coordination."
   },
   {
-    "file": "apps/api/src/lib/document-processing-queue.ts",
-    "fingerprint": "ce70ea606611387780f4bd6f8fe2a17e84c8c36106321e3fcaf7def64fe822ec",
-    "count": 1,
-    "reason": "Organization settings use UPDATE after workspace and entity acquisition; retained as OCR policy coordination."
-  },
-  {
     "file": "apps/api/src/lib/document-review/suggestion-finding-sync.ts",
     "fingerprint": "dacd7309045b46aa4f7d0a0b33540bb37fb33ce3403b0f90954894e68dd9269d",
     "count": 1,

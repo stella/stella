@@ -44,7 +44,6 @@ import {
   entityVersions,
   extractedContent,
   fields,
-  organizationSettings,
   SCOUT_RUN_STATUS,
   scoutRuns,
   workspaces,
@@ -1282,6 +1281,20 @@ const runNativeExtractionAttempt = async ({
   return;
 };
 
+/** Hold the preference through the claim. Only a positive decision enables automatic OCR. */
+export const lockOcrPreference = async (
+  tx: RootTransaction,
+  runId: SafeId<"documentProcessingRun">,
+  organizationId: SafeId<"organization">,
+): Promise<boolean | null> => {
+  const rows = await tx.execute<{ enabled: boolean | null }>(sql`
+    SELECT public.stella_lock_ocr_preference(
+      ${runId}::uuid, ${organizationId}::text
+    ) AS enabled
+  `);
+  return rows.at(0)?.enabled ?? null;
+};
+
 export const processDocumentProcessingRun = async (
   database: typeof rootDb,
   runId: SafeId<"documentProcessingRun">,
@@ -1406,20 +1419,15 @@ export const processDocumentProcessingRun = async (
     // claiming, or the worker wins and opt-out refuses until this dispatch is
     // terminal; neither path can acknowledge opt-out while it sends a file.
     if (runContext.kind === "ocr") {
-      const settingsRows = await tx
-        .select({
-          documentProcessingMode: organizationSettings.documentProcessingMode,
-        })
-        .from(organizationSettings)
-        .where(
-          eq(organizationSettings.organizationId, runContext.organizationId),
-        )
-        .limit(1)
-        .for("update");
-      if (
-        requiresOcrPolicy(runContext.requestSource) &&
-        settingsRows.at(0)?.documentProcessingMode !== "searchable-text"
-      ) {
+      const enabled = await lockOcrPreference(
+        tx,
+        runId,
+        runContext.organizationId,
+      );
+      if (enabled === null) {
+        return null;
+      }
+      if (requiresOcrPolicy(runContext.requestSource) && !enabled) {
         await tx
           .update(documentProcessingRuns)
           .set({
@@ -1432,7 +1440,7 @@ export const processDocumentProcessingRun = async (
           .where(
             and(
               eq(documentProcessingRuns.id, runId),
-              inArray(documentProcessingRuns.status, ["queued", "failed"]),
+              eq(documentProcessingRuns.status, "queued"),
             ),
           );
         return null;
