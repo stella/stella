@@ -214,6 +214,7 @@ export const planFastPreflightSteps = (
   const hasRatchetChange = normalized.some(
     (file) =>
       PACKAGE_MANIFEST_RE.test(file) ||
+      file === "packages/scripts/src/tree-base-revision.ts" ||
       file.startsWith("scripts/ratchet") ||
       TOP_LEVEL_API_LIB_RE.test(file),
   );
