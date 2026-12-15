@@ -259,9 +259,8 @@ export const createSearchMemoryTool = ({
         return Result.ok({ query: trimmedQuery, results });
       })();
 
-      if (Result.isError(outcome)) {
-        raiseChatToolError(outcome.error);
-      }
-      return outcome.value;
+      return Result.isError(outcome)
+        ? raiseChatToolError(outcome.error)
+        : outcome.value;
     },
   );
