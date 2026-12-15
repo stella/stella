@@ -82,20 +82,6 @@ const ignorePolicies = {
   "react-native-svg": {
     type: "expo_sdk",
   },
-  "oxlint-tsgolint": {
-    reason:
-      "Stays on the release that pairs with oxlint 1.90 while oxlint is held.",
-    type: "documented_policy",
-  },
-  oxlint: {
-    reason:
-      "1.93 makes the root-script type-aware lint about 3x slower; held at 1.90.",
-    type: "documented_policy",
-  },
-  "@oxlint/plugins": {
-    reason: "Moves with oxlint, which is held at 1.90.",
-    type: "documented_policy",
-  },
   turbo: {
     reason:
       "2.11.11 re-runs cached API typecheck tasks whose inputs did not change.",

@@ -393,19 +393,6 @@ updates:
       - dependency-name: "react-native-svg"
         versions:
           - ">15.16.0"
-      # oxlint 1.93 makes the root-script type-aware lint in
-      # scripts/code-check-affected.test.ts about 3x slower (7-11 s to 28-30 s
-      # on CI). oxlint, @oxlint/plugins and oxlint-tsgolint stay on the
-      # versions that pair with oxlint 1.90 until that is fixed.
-      - dependency-name: "oxlint"
-        versions:
-          - ">1.90.0"
-      - dependency-name: "@oxlint/plugins"
-        versions:
-          - ">1.90.0"
-      - dependency-name: "oxlint-tsgolint"
-        versions:
-          - ">7.0.2005"
       # prosemirror-inputrules 1.6.0 and 1.7.0 import prosemirror-model
       # without declaring it, which the isolated linker cannot resolve. Remove
       # this when a release declares the dependency.
