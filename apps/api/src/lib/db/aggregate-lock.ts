@@ -5080,27 +5080,47 @@ export const caseLawWalkHoldKeeps = (heldSince: Date) => {
   return sql`(${caseLawReconciliationWalks.expiresAt} > ${since} AND (${caseLawReconciliationWalks.resumedAt} IS NULL OR ${caseLawReconciliationWalks.resumedAt} < ${since}))`;
 };
 
+type CaseLawWalkExpiry = {
+  cutoff: Date;
+  maxAgeMs: number;
+  /** When the governor hold in force began; null when none is. */
+  holdStartedAt: Date | null;
+};
+
 /**
- * Select one expired continuation while excluding a live source owner. A
- * walk whose row records a hold (`held_at`), or that the hold in force
- * keeps (`holdStartedAt`, `caseLawWalkHoldKeeps`), expires only `maxAgeMs`
- * after its observation (`reconciliationWalkExpired`). The second refusal
- * holds even for a walk the sweep could not mark because its lease ended
- * only after the mark.
+ * Whether a walk has expired by `cutoff`: the one SQL form of
+ * `reconciliationWalkExpired`, shared by the sweep's select and its delete.
+ * A walk whose row records a hold (`held_at`), or that the hold in force
+ * keeps (`caseLawWalkHoldKeeps`), expires only `maxAgeMs` after its
+ * observation. The second refusal holds even for a walk the sweep could not
+ * mark because its lease ended only after the mark.
+ */
+export const caseLawWalkExpired = ({
+  cutoff,
+  maxAgeMs,
+  holdStartedAt,
+}: CaseLawWalkExpiry) => {
+  const at = sql`${cutoff.toISOString()}::timestamptz`;
+  const unmarked = sql`${caseLawReconciliationWalks.heldAt} IS NULL`;
+  const unheld =
+    holdStartedAt === null
+      ? unmarked
+      : sql`(${unmarked} AND NOT ${caseLawWalkHoldKeeps(holdStartedAt)})`;
+  const pastMaxAge = sql`${caseLawReconciliationWalks.observedAt} + make_interval(secs => ${maxAgeMs / 1000}) <= ${at}`;
+  return sql`(${caseLawReconciliationWalks.expiresAt} <= ${at} AND (${unheld} OR ${pastMaxAge}))`;
+};
+
+/**
+ * Pick one expired continuation (`caseLawWalkExpired`) and lock its source,
+ * excluding a live source owner. Only the source is locked: the walk may
+ * have changed between this statement's snapshot and that lock, so the
+ * caller deletes it with the same predicate, never by id alone. With the
+ * source locked, no owner or sweep changes the walk before the delete.
  */
 export const lockExpiredCaseLawReconciliationWalk = async (
   tx: Transaction,
-  cutoff: Date,
-  { maxAgeMs, holdStartedAt }: { maxAgeMs: number; holdStartedAt: Date | null },
+  expiry: CaseLawWalkExpiry,
 ) => {
-  const pastMaxAge = sql`${caseLawReconciliationWalks.observedAt} + make_interval(secs => ${maxAgeMs / 1000}) <= ${cutoff.toISOString()}::timestamptz`;
-  const unheld = and(
-    isNull(caseLawReconciliationWalks.heldAt),
-    holdStartedAt === null
-      ? undefined
-      : sql`NOT ${caseLawWalkHoldKeeps(holdStartedAt)}`,
-  );
-  const heldKept = or(unheld, pastMaxAge);
   const walk = (
     await tx
       .select({
@@ -5114,8 +5134,7 @@ export const lockExpiredCaseLawReconciliationWalk = async (
       )
       .where(
         and(
-          sql`${caseLawReconciliationWalks.expiresAt} <= ${cutoff.toISOString()}::timestamptz`,
-          heldKept,
+          caseLawWalkExpired(expiry),
           sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
         ),
       )

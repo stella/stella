@@ -13,6 +13,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
+  caseLawWalkExpired,
   caseLawWalkHoldKeeps,
   lockCaseLawReconciliationWalksForHoldMark,
   lockExpiredCaseLawReconciliationWalk,
@@ -408,8 +409,10 @@ export const reportStoppedReconciliationWalk = (
  * unleased walk it keeps first records it (`markUnleasedWalksHeld`), so the
  * row alone decides and the hold outlives a restart; then the expiry query
  * refuses a walk the row or the hold in force keeps, so a walk whose lease
- * ended between the two is kept too. A leased walk is neither marked nor
- * expired here: its own turn decides.
+ * ended between the two is kept too. The delete repeats the expiry rule on
+ * the row as it is then (`caseLawWalkExpired`): a walk another session
+ * marked or resumed since the query read it stays. A leased walk is neither
+ * marked nor expired here: its own turn decides.
  */
 export const discardExpiredReconciliationWalk = async (
   scopedDb: ScopedDb,
@@ -420,14 +423,15 @@ export const discardExpiredReconciliationWalk = async (
     if (holdStartedAt !== null) {
       await markUnleasedWalksHeld(tx, holdStartedAt);
     }
-    const expired = await lockExpiredCaseLawReconciliationWalk(tx, now, {
-      maxAgeMs: WALK_MAX_AGE_MS,
-      holdStartedAt,
-    });
+    const expiry = { cutoff: now, maxAgeMs: WALK_MAX_AGE_MS, holdStartedAt };
+    const expired = await lockExpiredCaseLawReconciliationWalk(tx, expiry);
     if (expired === undefined) {
       return undefined;
     }
-    return await dropReconciliationWalk(tx, eq(walks.id, expired));
+    return await dropReconciliationWalk(
+      tx,
+      sql`${walks.id} = ${expired} AND ${caseLawWalkExpired(expiry)}`,
+    );
   });
   if (removed !== undefined) {
     reportDiscard(removed, "expired");

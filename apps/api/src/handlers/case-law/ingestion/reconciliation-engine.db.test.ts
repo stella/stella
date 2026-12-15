@@ -7913,8 +7913,9 @@ const holdSequenceStep: fc.Arbitrary<HoldSequenceStep> = fc.record({
 });
 
 /**
- * Runs of steps that independent random steps reach too rarely, all inside
- * one hold of `holder`, with the other worker's turns between its steps.
+ * One run of steps for each case the property must reach, which independent
+ * random steps may miss: each is an example of its own, and the random
+ * sequences mix them in. `holder` is the worker that holds.
  */
 const holdSequenceRuns = (
   holder: 0 | 1,
@@ -7922,6 +7923,20 @@ const holdSequenceRuns = (
   const other = holder === 0 ? 1 : 0;
   const minute = 60_000;
   return {
+    // A held walk outlives its day through a sweep, then resumes.
+    heldPastDayResumed: [
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "hold", worker: holder, advanceMs: 22 * 60 * minute },
+      { op: "sweep", worker: holder, advanceMs: 3 * 60 * minute },
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "turn", worker: other, advanceMs: minute },
+    ],
+    // A walk past its day before the hold begins is not the hold's to keep.
+    expiredBeforeHold: [
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "hold", worker: holder, advanceMs: 25 * 60 * minute },
+      { op: "sweep", worker: holder, advanceMs: minute },
+    ],
     // A walk resumed after the hold began meets the holder's sweep.
     sweepAfterResume: [
       { op: "turn", worker: other, advanceMs: minute },
@@ -8206,7 +8221,11 @@ test(
           .delete(caseLawReconciliationWalks)
           .where(eq(caseLawReconciliationWalks.sourceId, sourceId));
       }),
-      { numRuns: 200 },
+      {
+        // The examples alone reach every count below, whatever the seed.
+        examples: Object.values(holdSequenceRuns(0)).map((run) => [[...run]]),
+        numRuns: 200,
+      },
     );
     expect(reached.heldResumed).toBeGreaterThan(0);
     expect(reached.heldKept).toBeGreaterThan(0);
