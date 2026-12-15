@@ -1,5 +1,4 @@
-/** The one corpus whose decisions carry procedural review evidence. */
-export const APPEAL_REVIEWS_COUNTRY = "CZE";
+export const APPEAL_REVIEWS_COUNTRIES = ["CZE", "EU"];
 
 /** The review section, its heading row and the heading. */
 export const DECISION_REVIEWS_CLASS_NAMES = {

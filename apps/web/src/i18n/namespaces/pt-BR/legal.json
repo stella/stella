@@ -372,10 +372,12 @@
       "abstract": "Resumo",
       "appealReviews": {
         "conflict": "As informações sobre a revisão estão incompletas ou são contraditórias. O resultado precisa ser verificado.",
+        "noneRecorded": "Nenhum recurso consta registrado nos dados do Tribunal de Justiça de que dispomos",
         "overturned": "Anulada ou reformada",
         "partly": "Parcialmente anulada",
         "reviewedBy": "Decisões revisoras",
         "reviews": "Decisões revisadas",
+        "setAsideInWholeOrPart": "Anulada total ou parcialmente",
         "sourceHistory": "Histórico processual",
         "sourceMetadata": "Metadados do editor",
         "sourceOpening": "Parágrafo inicial",

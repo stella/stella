@@ -372,10 +372,12 @@
       "abstract": "Kopsavilkums",
       "appealReviews": {
         "conflict": "Dati par pārskatīšanu ir nepilnīgi vai pretrunīgi. Pārskatīšanas rezultāts ir jāpārbauda.",
+        "noneRecorded": "Mūsu rīcībā esošajos Tiesas datos apelācijas sūdzība nav reģistrēta",
         "overturned": "Atcelts vai grozīts",
         "partly": "Daļēji atcelts",
         "reviewedBy": "Pārskatīšanas nolēmumi",
         "reviews": "Pārskatītie nolēmumi",
+        "setAsideInWholeOrPart": "Atcelts pilnībā vai daļēji",
         "sourceHistory": "Procesa vēsture",
         "sourceMetadata": "Izdevēja metadati",
         "sourceOpening": "Ievada rindkopa",

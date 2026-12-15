@@ -1503,9 +1503,11 @@ const readGzipText = async (url: URL): Promise<string> =>
  * publisher's five-hundred-millisecond gate out of every run.
  */
 export const euEcjFixture = ({
+  workRelations = "",
   documentUrl = new URL(`${EU_ECJ_CELEX}.en.html.gz`, EU_ECJ_PARSER_FIXTURES),
   allowPendingPart = false,
 }: {
+  workRelations?: string;
   documentUrl?: URL;
   allowPendingPart?: boolean;
 } = {}): EnrolledAdapterFixture => {
@@ -1514,9 +1516,11 @@ export const euEcjFixture = ({
     rawFieldValues,
     buildDecision: async () => {
       const html = await readGzipText(documentUrl);
-      const notice = await readGzipText(
-        new URL("eu-ecj-notice-en.xml.gz", EU_ECJ_ADAPTER_FIXTURES),
-      );
+      const notice = (
+        await readGzipText(
+          new URL("eu-ecj-notice-en.xml.gz", EU_ECJ_ADAPTER_FIXTURES),
+        )
+      ).replace("<WORK>", () => `<WORK>${workRelations}`);
       const formex = await readGzipText(
         new URL(`${EU_ECJ_CELEX}.en.fmx.xml.gz`, EU_ECJ_PARSER_FIXTURES),
       );

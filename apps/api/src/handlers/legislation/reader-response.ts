@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { keyedVariant } from "@stll/api-contract/keyed-variant";
 import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import {
   LEGISLATION_EXPRESSION_KINDS,
@@ -22,8 +23,8 @@ import type { provisionPreviewOutput } from "@/api/lib/chat/decision-reader-proj
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import {
+  LEGISLATION_AMENDMENT_EFFECT_BRANCHES,
   type LegislationAmendmentEffect,
-  legislationAmendmentEffectSchema,
 } from "@/api/lib/legal-search/legislation-amendment-effect";
 import {
   LEGISLATION_AMENDMENT_CHANNEL_LIMIT,
@@ -83,14 +84,17 @@ const windowFields = {
   versionValidTo: nullableBoundedString(readerTextBytes.versionValidTo),
   ...labelFields,
 };
-const amendmentEffectResponseSchema = v.variant("type", [
-  legislationAmendmentEffectSchema.options[0],
-  v.object({
-    ...legislationAmendmentEffectSchema.options[1].entries,
+const amendmentEffectResponseSchema = keyedVariant("type", {
+  date: LEGISLATION_AMENDMENT_EFFECT_BRANCHES.date,
+  "not-stated": v.object({
+    ...LEGISLATION_AMENDMENT_EFFECT_BRANCHES["not-stated"].entries,
     text: nullableBoundedString(8192),
   }),
-  legislationAmendmentEffectSchema.options[2],
-]);
+  conditional: LEGISLATION_AMENDMENT_EFFECT_BRANCHES.conditional,
+} satisfies Record<
+  keyof typeof LEGISLATION_AMENDMENT_EFFECT_BRANCHES,
+  unknown
+>);
 const amendmentRelationResponseSchema = v.object({
   publisherId: boundedString(8192),
   amendingEli: boundedString(readerTextBytes.eli),
@@ -148,15 +152,22 @@ const resolvedAmendmentEffectSchema = v.union([
   v.object({ type: v.literal("conflicting") }),
 ]);
 
-const amendmentCoverageSchema = v.union([
-  v.object({ type: v.literal("complete") }),
-  v.object({
+const AMENDMENT_COVERAGE_BRANCHES = {
+  complete: v.object({ type: v.literal("complete") }),
+  partial: v.object({
     type: v.literal("partial"),
     unlocatedRelations: v.number(),
     reason: boundedString(8192),
   }),
-  v.object({ type: v.literal("not-stated"), reason: boundedString(8192) }),
-]);
+  "not-stated": v.object({
+    type: v.literal("not-stated"),
+    reason: boundedString(8192),
+  }),
+} as const;
+const amendmentCoverageSchema = keyedVariant(
+  "type",
+  AMENDMENT_COVERAGE_BRANCHES,
+);
 const amendmentCoverageAggregationSchema = v.object({
   representativeChannel: boundedString(LEGISLATION_AMENDMENT_CHANNEL_MAX_BYTES),
   channels: v.pipe(
@@ -202,20 +213,20 @@ const statuteAmendmentPageSchema = v.object({
     v.maxLength(LEGISLATION_AMENDMENT_PAGE_MAX),
   ),
   observedAt: boundedString(32),
-  coverage: v.union([
-    v.object({
-      ...amendmentCoverageSchema.options[0].entries,
+  coverage: keyedVariant("type", {
+    complete: v.object({
+      ...AMENDMENT_COVERAGE_BRANCHES.complete.entries,
       aggregation: v.optional(amendmentCoverageAggregationSchema),
     }),
-    v.object({
-      ...amendmentCoverageSchema.options[1].entries,
+    partial: v.object({
+      ...AMENDMENT_COVERAGE_BRANCHES.partial.entries,
       aggregation: v.optional(amendmentCoverageAggregationSchema),
     }),
-    v.object({
-      ...amendmentCoverageSchema.options[2].entries,
+    "not-stated": v.object({
+      ...AMENDMENT_COVERAGE_BRANCHES["not-stated"].entries,
       aggregation: v.optional(amendmentCoverageAggregationSchema),
     }),
-  ]),
+  } satisfies Record<keyof typeof AMENDMENT_COVERAGE_BRANCHES, unknown>),
   truncated: v.boolean(),
 });
 

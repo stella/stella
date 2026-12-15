@@ -22,6 +22,7 @@ import {
   DECISION_TEXT_WITHHELD_REASON,
   type DecisionTextFieldKey,
 } from "@stll/api-contract/case-law-text-field";
+import { keyedVariant } from "@stll/api-contract/keyed-variant";
 import {
   READER_ANNOTATION_COLORS,
   READER_ANNOTATION_KINDS,
@@ -91,7 +92,7 @@ import {
 import { fileDeliverySchema } from "@/api/lib/file-delivery/delivery";
 import { fileDeliveryOutputAliases } from "@/api/lib/file-delivery/output-aliases";
 import { fileDeliveryTextSchema } from "@/api/lib/file-delivery/text";
-import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
+import { LEGISLATION_AMENDMENT_EFFECT_BRANCHES } from "@/api/lib/legal-search/legislation-amendment-effect";
 import { LEGISLATION_AMENDMENT_CHANGE_KINDS } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { LegislationAmendmentCoverage } from "@/api/lib/legal-search/legislation-ingestion-types";
 import {
@@ -2183,22 +2184,24 @@ const amendmentWireDateProjection = v.pipe(
   v.maxLength(10),
   v.regex(/^\d{4}-\d{2}-\d{2}$/u),
 );
-const amendmentEffectBranches = [
-  projectionBranch(
+// Keyed by every effect type the admission schema knows, so a type it adds
+// and this projection lacks does not compile.
+const amendmentEffectBranches = {
+  date: projectionBranch(
     v.strictObject({
-      ...legislationAmendmentEffectSchema.options[0].entries,
+      ...LEGISLATION_AMENDMENT_EFFECT_BRANCHES.date.entries,
       on: amendmentWireDateProjection,
     }),
   ),
-  projectionBranch(
+  "not-stated": projectionBranch(
     v.strictObject({
-      ...legislationAmendmentEffectSchema.options[1].entries,
+      ...LEGISLATION_AMENDMENT_EFFECT_BRANCHES["not-stated"].entries,
       text: v.nullable(contentText()),
     }),
   ),
-  projectionBranch(
+  conditional: projectionBranch(
     v.strictObject({
-      ...legislationAmendmentEffectSchema.options[2].entries,
+      ...LEGISLATION_AMENDMENT_EFFECT_BRANCHES.conditional.entries,
       condition: v.strictObject({
         text: contentText(),
         label: v.nullable(contentText()),
@@ -2207,15 +2210,17 @@ const amendmentEffectBranches = [
       actualDate: v.nullable(amendmentWireDateProjection),
     }),
   ),
-] as const;
-const amendmentInputEffectProjection = v.variant(
+} satisfies Record<keyof typeof LEGISLATION_AMENDMENT_EFFECT_BRANCHES, unknown>;
+const amendmentInputEffectProjection = keyedVariant(
   "type",
   amendmentEffectBranches,
 );
-const amendmentResolvedEffectProjection = v.variant("type", [
+const amendmentResolvedEffectProjection = keyedVariant("type", {
   ...amendmentEffectBranches,
-  projectionBranch(v.strictObject({ type: v.literal("conflicting") })),
-]);
+  conflicting: projectionBranch(
+    v.strictObject({ type: v.literal("conflicting") }),
+  ),
+});
 const amendmentRelationProjection = v.strictObject({
   publisherId: v.string(),
   amendingEli: v.string(),

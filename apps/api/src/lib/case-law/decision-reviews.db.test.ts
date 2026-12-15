@@ -5,21 +5,30 @@ import * as v from "valibot";
 
 import {
   DECISION_REVIEW_LINK_LIMIT,
+  type DecisionReviewLink,
+  type DecisionReviews,
   decisionReviewsSchema,
 } from "@stll/api-contract/case-law-reviews";
+import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
+import { noticeTitleLabel } from "@stll/case-law-parsers/eu-ecj-notice";
 
 import {
   caseLawDecisionReviews,
   caseLawDecisions,
   caseLawSources,
 } from "@/api/db/schema";
-import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { writeDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   decisionReviewStatus,
   readDecisionReviewsWithin,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
+import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -155,7 +164,10 @@ test("public appeal evidence is bounded, publication gated and independent of un
   });
   expect(
     v.parse(decisionReviewsSchema, requireDecisionReviews(page, emptyId)),
-  ).toMatchObject({ status: "none_found", reason: "no_link_in_corpus" });
+  ).toMatchObject({
+    status: "none_found",
+    reason: "no_link_in_corpus",
+  });
   expect(decisionReviewStatus(evidence.reviewedBy)).toBe("upheld");
   const first =
     evidence.reviewedBy.at(0) ?? panic("Review fixture has no evidence");
@@ -215,3 +227,673 @@ test("public appeal evidence is bounded, publication gated and independent of un
     reviewedByTruncated: true,
   });
 });
+
+test("one EU edge serves each translation in both directions and repeated evidence collapses", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-ecj" }));
+  const versions = (caseNumber: string, ecli: string) =>
+    ["fr", "pl", "en"].map((language) => ({
+      id: createSafeId<"caseLawDecision">(),
+      country: "EU",
+      sourceId,
+      caseNumber,
+      language,
+      ecli,
+      languageGroupKey: ecli,
+      court: caseNumber.startsWith("C") ? "Court of Justice" : "General Court",
+    }));
+  const lower = versions("T-134/25", "ECLI:EU:T:2026:35");
+  const higher = versions("C-108/26 RX", "ECLI:EU:C:2026:838");
+  const unrelated =
+    versions("T-134/25", "ECLI:EU:T:2026:36").at(0) ?? panic("Missing order");
+  unrelated.language = "cs";
+  const target = lower.at(0) ?? panic("Missing judgment");
+  await db.insert(caseLawDecisions).values([...lower, ...higher, unrelated]);
+  // The second version stores the same answer, so the two collapse.
+  const outcome = "set_aside_in_whole_or_part";
+  for (const reviewer of higher.slice(0, 2)) {
+    await db.insert(caseLawDecisionReviews).values({
+      reviewingDecisionId: reviewer.id,
+      reviewedDecisionId: target.id,
+      reviewedCaseNumber: target.caseNumber,
+      reviewedCourt: target.court,
+      reviewedCitationKey: target.ecli,
+      reviewedDocketFamilyKey: "t134/25",
+      source: "metadata",
+      evidenceClassification: "metadata_only",
+      outcome,
+      openingEvidence: [],
+      parserVersion: 3,
+    });
+    const map = await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readDecisionReviewsWithin({
+          decisionIds: [...higher, ...lower, unrelated].map(({ id }) => id),
+          countries: ["EU"],
+          tx,
+        }),
+    );
+    for (const { id } of lower) {
+      expect(requireDecisionReviews(map, id).status).toBe(outcome);
+      expect(requireDecisionReviews(map, id).reviewedBy).toEqual([
+        expect.objectContaining({
+          reviewedDecisionId: id,
+          reviewingCaseNumber: "C-108/26 RX",
+          outcome,
+        }),
+      ]);
+    }
+    // The Court of Justice says nothing about appeals against it and still
+    // names the ruling it reviewed; the General Court's silence stays unread.
+    for (const { id } of higher) {
+      expect(requireDecisionReviews(map, id)).toMatchObject({
+        status: "not_applicable",
+        reason: "no_appeal_lies_against_this_court",
+      });
+      expect(requireDecisionReviews(map, id).reviews).toEqual([
+        expect.objectContaining({
+          reviewingDecisionId: id,
+          reviewedDecisionId: target.id,
+        }),
+      ]);
+    }
+    expect(requireDecisionReviews(map, unrelated.id).status).toBe("not_read");
+    expect(requireDecisionReviews(map, unrelated.id).reviewedBy).toEqual([]);
+  }
+});
+
+const shuffled = <T>(items: readonly T[], seed: number): T[] => {
+  let state = seed;
+  const random = () => {
+    state = (state * 1_103_515_245 + 12_345) % 2_147_483_648;
+    return state / 2_147_483_648;
+  };
+  const copy = [...items];
+  for (let index = copy.length - 1; index > 0; index -= 1) {
+    const other = Math.floor(random() * (index + 1));
+    [copy[index], copy[other]] = [
+      copy[other] ?? panic("Shuffle index out of range"),
+      copy[index] ?? panic("Shuffle index out of range"),
+    ];
+  }
+  return copy;
+};
+
+const EU_LANGUAGES = ["bg", "cs", "da", "de", "el", "en", "es", "et"] as const;
+
+type ProceedingsCase = {
+  proceedings: number;
+  languages: number;
+  targetEcli: "all" | "one_missing" | "none";
+  seed: number;
+};
+
+/**
+ * What a reader shows of one subject, independent of which row stood for a
+ * work. Each corpus has its own source, so earlier corpora in the same
+ * database share no language versions with it.
+ */
+const shownProceedings = async (
+  db: ReturnType<typeof drizzle>,
+  { proceedings, languages, targetEcli, seed }: ProceedingsCase,
+) => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db.insert(caseLawSources).values(
+    caseLawSourceRow({
+      id: sourceId,
+      adapterKey: `eu-reviews-${seed}-${languages}`,
+    }),
+  );
+  const rowsOf = (
+    work: { celex: string; caseNumber: string; ecli: string; court: string },
+    count: number,
+    ecliOf: (index: number) => string | null,
+  ) =>
+    EU_LANGUAGES.slice(0, count).map((language, index) => {
+      const ecli = ecliOf(index);
+      return {
+        id: createSafeId<"caseLawDecision">(),
+        country: "EU",
+        sourceId,
+        court: work.court,
+        caseNumber: work.caseNumber,
+        language,
+        ecli,
+        languageGroupKey: ecli ?? `${sourceId}:${work.caseNumber}`,
+        metadata: { celex: work.celex },
+      };
+    });
+  const targetWork = {
+    celex: "62025TJ0134",
+    caseNumber: "T-134/25",
+    ecli: "ECLI:EU:T:2026:35",
+    court: "General Court",
+  };
+  const targets = rowsOf(targetWork, 4, (index) =>
+    targetEcli === "none" || (targetEcli === "one_missing" && index === 1)
+      ? null
+      : targetWork.ecli,
+  );
+  // Proceeding 0 overturns and sorts last by docket, where an id cap cut it.
+  const outcomes = ["overturned", "upheld", "pending", "partly"] as const;
+  const reviewerWorks = Array.from({ length: proceedings }, (_, index) => {
+    const number = String(900 - index).padStart(4, "0");
+    return {
+      celex: `62026CJ${number}`,
+      caseNumber: `C-${900 - index}/26 P`,
+      ecli: `ECLI:EU:C:2026:${900 - index}`,
+      court: "Court of Justice",
+      outcome: outcomes[index % outcomes.length] ?? panic("No outcome"),
+    };
+  });
+  const reviewers = reviewerWorks.map((work) => ({
+    work,
+    rows: rowsOf(work, languages, () => work.ecli),
+  }));
+  const allRows = [...targets, ...reviewers.flatMap(({ rows }) => rows)];
+  // Assign the generated ids in a shuffled order, so no id order favours a work.
+  const ids = shuffled(
+    allRows.map(({ id }) => id),
+    seed,
+  );
+  for (const [index, row] of allRows.entries()) {
+    row.id = ids[index] ?? panic("Missing shuffled id");
+  }
+  await db.insert(caseLawDecisions).values(allRows);
+  const representative =
+    shuffled(targets, seed + 1).at(0) ?? panic("No target");
+  const edges = reviewers.flatMap(({ work, rows }) =>
+    rows.flatMap((row) => [
+      {
+        reviewingDecisionId: row.id,
+        reviewedDecisionId: representative.id,
+        reviewedCaseNumber: targetWork.caseNumber,
+        reviewedCourt: targetWork.court,
+        reviewedCitationKey: targetWork.celex,
+        reviewedDocketFamilyKey: "t134/25",
+        source: "metadata" as const,
+        evidenceClassification: "metadata_only" as const,
+        // Every translation stores the answer of the work's one notice.
+        outcome: work.outcome,
+        openingEvidence: [],
+        parserVersion: 1,
+      },
+      // The first proceeding is a joined appeal against a second ruling.
+      ...(work === reviewerWorks.at(0)
+        ? [
+            {
+              reviewingDecisionId: row.id,
+              reviewedDecisionId: null,
+              reviewedCaseNumber: "T-200/25",
+              reviewedCourt: targetWork.court,
+              reviewedCitationKey: "62025TJ0200",
+              reviewedDocketFamilyKey: "t200/25",
+              source: "metadata" as const,
+              evidenceClassification: "metadata_only" as const,
+              outcome: "unknown" as const,
+              openingEvidence: [],
+              parserVersion: 1,
+            },
+          ]
+        : []),
+    ]),
+  );
+  await db.insert(caseLawDecisionReviews).values(shuffled(edges, seed + 2));
+  const subjectIds = [
+    ...targets.map(({ id }) => id),
+    ...reviewers.flatMap(({ rows }) => rows.map(({ id }) => id)),
+  ];
+  const map = new Map<SafeId<"caseLawDecision">, DecisionReviews>();
+  for (
+    let start = 0;
+    start < subjectIds.length;
+    start += LIMITS.caseLawSearchPageSizeMax
+  ) {
+    const page = await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readDecisionReviewsWithin({
+          decisionIds: subjectIds.slice(
+            start,
+            start + LIMITS.caseLawSearchPageSizeMax,
+          ),
+          countries: ["EU"],
+          tx,
+        }),
+    );
+    for (const [id, read] of page) {
+      map.set(id, read);
+    }
+  }
+  const incoming = targets.map(({ id }) => {
+    const read = requireDecisionReviews(map, id);
+    return {
+      status: read.status,
+      truncated: read.reviewedByTruncated,
+      links: read.reviewedBy
+        .map(
+          ({ reviewingCaseNumber, outcome, reviewedDecisionId }) =>
+            `${reviewingCaseNumber}:${outcome}:${reviewedDecisionId === id}`,
+        )
+        .toSorted(),
+    };
+  });
+  const outgoing = reviewers.flatMap(({ work, rows }) =>
+    rows.map(({ id }) => {
+      const read = requireDecisionReviews(map, id);
+      return {
+        work: work.caseNumber,
+        truncated: read.reviewsTruncated,
+        links: read.reviews
+          .map(
+            ({ reviewedCaseNumber, outcome }) =>
+              `${reviewedCaseNumber}:${outcome}`,
+          )
+          .toSorted(),
+      };
+    }),
+  );
+  return { incoming, outgoing };
+};
+
+// timeout: one PGlite schema boot, then fifteen corpora of up to 268 language rows.
+test(
+  "translations never count against the review cap: proceedings shown match one language alone",
+  async () => {
+    await using client = await createTestPglite();
+    const db = drizzle({ client });
+    const cases: Omit<ProceedingsCase, "languages">[] = [
+      { proceedings: 1, targetEcli: "all", seed: 1 },
+      { proceedings: 5, targetEcli: "all", seed: 5 },
+      { proceedings: 2, targetEcli: "one_missing", seed: 2 },
+      { proceedings: 5, targetEcli: "none", seed: 3 },
+      {
+        proceedings: DECISION_REVIEW_LINK_LIMIT + 1,
+        targetEcli: "one_missing",
+        seed: 4,
+      },
+    ];
+    for (const scenario of cases) {
+      const baseline = await shownProceedings(db, {
+        ...scenario,
+        languages: 1,
+      });
+      const capped = scenario.proceedings > DECISION_REVIEW_LINK_LIMIT;
+      for (const view of baseline.incoming) {
+        // Every target translation, with or without an ECLI, shows the work's links.
+        expect(view).toEqual(
+          baseline.incoming.at(0) ?? panic("No target view"),
+        );
+        expect(view.truncated).toBe(capped);
+        expect(view.links).toHaveLength(
+          Math.min(scenario.proceedings, DECISION_REVIEW_LINK_LIMIT),
+        );
+        expect(view.links).toContain("C-900/26 P:overturned:true");
+      }
+      expect(baseline.outgoing.at(0)?.links).toEqual([
+        "T-134/25:overturned",
+        "T-200/25:unknown",
+      ]);
+      for (const languages of [3, EU_LANGUAGES.length]) {
+        const translated = await shownProceedings(db, {
+          ...scenario,
+          languages,
+        });
+        expect(translated.incoming).toEqual(baseline.incoming);
+        const byWork = new Map(
+          baseline.outgoing.map(({ work, ...view }) => [work, view]),
+        );
+        for (const { work, ...view } of translated.outgoing) {
+          expect(view).toEqual(byWork.get(work) ?? panic("Unknown work"));
+        }
+      }
+    }
+  },
+  { timeout: 120_000 },
+);
+
+/** What a reader shows of one link: its docket, outcome and evidence. */
+const shownLink = (link: DecisionReviewLink, docket: string) =>
+  `${docket}:${link.outcome}:${link.evidenceStatus}`;
+
+/** The notices of five rulings, as the Court's data states them. */
+const EU_NOTICES = [
+  {
+    celex: "62026CJ0108",
+    caseNumber: "C-108/26 RX",
+    target: {
+      celex: "62025TJ0134",
+      caseNumber: "T-134/25",
+      ecli: "ECLI:EU:T:2026:35",
+    },
+    relation: null,
+    codes: ["PREJ", "REEX"],
+    title: [
+      "Judgment of the Court.#Review of the judgment of the General Court of 21 January 2026 (T‑134/25, EU:T:2026:35)#Case C-108/26 RX.",
+    ],
+    outcome: "unknown",
+  },
+  {
+    celex: "62022CJ0611",
+    caseNumber: "C-611/22 P",
+    target: {
+      celex: "62021TJ0227",
+      caseNumber: "T-227/21",
+      ecli: "ECLI:EU:T:2022:447",
+    },
+    relation: "declaresVoid",
+    codes: ["ANNU=RF", "ANNU=OB", "ANNU=RI", "PVOI=OB"],
+    title: [],
+    outcome: "set_aside_in_whole_or_part",
+  },
+  {
+    celex: "62019CJ0883",
+    caseNumber: "C-883/19 P",
+    target: {
+      celex: "62017TJ0105",
+      caseNumber: "T-105/17",
+      ecli: "ECLI:EU:T:2019:675",
+    },
+    relation: "declaresVoid",
+    codes: ["ANNU", "PVOI=RF", "PVOI=RI", "PVOI=OB"],
+    title: [],
+    outcome: "set_aside_in_whole_or_part",
+  },
+  {
+    celex: "62019CJ0362",
+    caseNumber: "C-362/19 P",
+    target: {
+      celex: "62016TJ0865",
+      caseNumber: "T-865/16",
+      ecli: "ECLI:EU:T:2019:113",
+    },
+    relation: "declaresVoid",
+    codes: ["ANNU", "PVOI=OB"],
+    title: [],
+    outcome: "set_aside_in_whole_or_part",
+  },
+  {
+    celex: "62023CJ0540",
+    caseNumber: "C-540/23 P",
+    target: {
+      celex: "62021TJ0201",
+      caseNumber: "T-201/21",
+      ecli: "ECLI:EU:T:2023:333",
+    },
+    relation: "confirms",
+    codes: ["ANNU", "PVOI=RF"],
+    title: [],
+    outcome: "upheld",
+  },
+] as const;
+
+test("every language version of a work stores and shows the one answer its notice gives", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-appeals" }));
+  for (const notice of EU_NOTICES) {
+    const metadata = {
+      celex: notice.celex,
+      reviewRelations: {
+        work: [notice.celex],
+        confirms: notice.relation === "confirms" ? [notice.target.celex] : [],
+        declaresVoid:
+          notice.relation === "declaresVoid" ? [notice.target.celex] : [],
+        amends: [],
+      },
+      procedureType: notice.codes.map((code) => ({ code })),
+      title: notice.title.flatMap((record) => noticeTitleLabel(record) ?? []),
+      noticeTitle: [...notice.title],
+      caseIdentifier: [notice.caseNumber],
+    };
+    const targetId = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id: targetId,
+      country: "EU",
+      sourceId,
+      court: "General Court",
+      caseNumber: notice.target.caseNumber,
+      docketFamilyKey: docketFamilyKeyOf(notice.target.caseNumber, "EU"),
+      language: "en",
+      ecli: notice.target.ecli,
+      languageGroupKey: notice.target.ecli,
+      metadata: { celex: notice.target.celex },
+    });
+    const rows = ["en", "fr", "cs"].map((language) => ({
+      id: createSafeId<"caseLawDecision">(),
+      language,
+    }));
+    await db.insert(caseLawDecisions).values(
+      rows.map(({ id, language }) => ({
+        id,
+        country: "EU",
+        sourceId,
+        court: "Court of Justice",
+        caseNumber: notice.caseNumber,
+        language,
+        ecli: null,
+        languageGroupKey: `${sourceId}:${notice.caseNumber}`,
+        metadata,
+      })),
+    );
+    for (const { id, language } of rows) {
+      // Each version is planned with text of its own, which nothing reads.
+      const reviews = planDecisionReviews({
+        country: "EU",
+        sections: [
+          {
+            type: "ruling",
+            index: 0,
+            title: null,
+            text: `${language}: Sets aside the judgment. Dismisses the appeal.`,
+          },
+        ],
+        metadata,
+      });
+      await runCitationGraphTransaction(
+        async (run) => await db.transaction(run),
+        async (tx) =>
+          await writeDecisionReviews(
+            asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
+            { decisionId: id, country: "EU", previousIdentity: null, reviews },
+          ),
+      );
+    }
+    const read = await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readDecisionReviewsWithin({
+          decisionIds: [targetId, ...rows.map(({ id }) => id)],
+          countries: ["EU"],
+          tx,
+        }),
+    );
+    const incoming = requireDecisionReviews(read, targetId);
+    expect({
+      celex: notice.celex,
+      status: incoming.status,
+      links: incoming.reviewedBy.map(
+        (link) =>
+          `${shownLink(link, link.reviewingCaseNumber)}:${link.reviewedDecisionId === targetId}`,
+      ),
+    }).toEqual({
+      celex: notice.celex,
+      status: notice.outcome,
+      links: [`${notice.caseNumber}:${notice.outcome}:metadata_only:true`],
+    });
+    for (const { id } of rows) {
+      expect(
+        requireDecisionReviews(read, id).reviews.map((link) =>
+          shownLink(link, link.reviewedCaseNumber),
+        ),
+      ).toEqual([
+        `${notice.target.caseNumber}:${notice.outcome}:metadata_only`,
+      ]);
+    }
+  }
+});
+
+/** Every stored result an EU language version can carry. */
+const VERSION_RESULTS = [
+  ["set_aside_in_whole_or_part", "metadata_only"],
+  ["upheld", "metadata_only"],
+  ["unknown", "metadata_only"],
+  ["unknown", "conflict"],
+] as const satisfies readonly (readonly [
+  DecisionReviewLink["outcome"],
+  DecisionReviewLink["evidenceStatus"],
+])[];
+type VersionResult = (typeof VERSION_RESULTS)[number];
+
+/** Every sequence of `length` version results, so every order too. */
+const sequencesOf = (length: number): VersionResult[][] =>
+  length === 0
+    ? [[]]
+    : sequencesOf(length - 1).flatMap((sequence) =>
+        VERSION_RESULTS.map((result) => [...sequence, result]),
+      );
+
+// timeout: one PGlite schema boot and 84 works of up to three versions.
+test(
+  "stored versions that disagree read as unknown, in any order",
+  async () => {
+    await using client = await createTestPglite();
+    const db = drizzle({ client });
+    const sourceId = createSafeId<"caseLawSource">();
+    await db
+      .insert(caseLawSources)
+      .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-orders" }));
+    const targetId = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id: targetId,
+      country: "EU",
+      sourceId,
+      court: "General Court",
+      caseNumber: "T-134/25",
+      language: "en",
+      ecli: "ECLI:EU:T:2026:35",
+      languageGroupKey: "ECLI:EU:T:2026:35",
+      metadata: { celex: "62025TJ0134" },
+    });
+    const sequences = [1, 2, 3].flatMap(sequencesOf);
+    expect(sequences).toHaveLength(4 + 16 + 64);
+    // Rows are created in sequence order, so ids follow it within a work.
+    const works = sequences.map((sequence, index) => {
+      const number = 100 + index;
+      const celex = `62026CJ0${number}`;
+      return {
+        sequence,
+        rows: sequence.map(([outcome, evidenceClassification], position) => ({
+          id: createSafeId<"caseLawDecision">(),
+          language: EU_LANGUAGES[position] ?? panic("No language"),
+          celex,
+          caseNumber: `C-${number}/26 P`,
+          outcome,
+          evidenceClassification,
+        })),
+      };
+    });
+    const rows = works.flatMap((work) => work.rows);
+    await db.insert(caseLawDecisions).values(
+      rows.map(({ id, language, celex, caseNumber }) => ({
+        id,
+        country: "EU",
+        sourceId,
+        court: "Court of Justice",
+        caseNumber,
+        language,
+        ecli: null,
+        languageGroupKey: `${sourceId}:${caseNumber}`,
+        metadata: { celex },
+      })),
+    );
+    await db.insert(caseLawDecisionReviews).values(
+      rows.map(
+        ({ id, outcome, evidenceClassification }) =>
+          ({
+            reviewingDecisionId: id,
+            reviewedDecisionId: targetId,
+            reviewedCaseNumber: "T-134/25",
+            reviewedCourt: "General Court",
+            reviewedCitationKey: "ECLI:EU:T:2026:35",
+            reviewedDocketFamilyKey: "t134/25",
+            source: "metadata",
+            evidenceClassification,
+            outcome,
+            openingEvidence: [],
+            parserVersion: 1,
+          }) satisfies typeof caseLawDecisionReviews.$inferInsert,
+      ),
+    );
+    const read = new Map<SafeId<"caseLawDecision">, DecisionReviews>();
+    for (
+      let start = 0;
+      start < rows.length;
+      start += LIMITS.caseLawSearchPageSizeMax
+    ) {
+      const page = await withPublicLawReaderRole(
+        db,
+        async (tx) =>
+          await readDecisionReviewsWithin({
+            decisionIds: rows
+              .slice(start, start + LIMITS.caseLawSearchPageSizeMax)
+              .map(({ id }) => id),
+            countries: ["EU"],
+            tx,
+          }),
+      );
+      for (const [id, view] of page) {
+        read.set(id, view);
+      }
+    }
+    const byMultiset = new Map<string, string>();
+    for (const { sequence, rows: versions } of works) {
+      const views = versions.map(({ id }) =>
+        requireDecisionReviews(read, id).reviews.map((link) =>
+          shownLink(link, link.reviewedCaseNumber),
+        ),
+      );
+      const view = views.at(0) ?? panic("No view");
+      // Every translation shows its work the same way.
+      for (const other of views) {
+        expect(other).toEqual(view);
+      }
+      // The same versions in another order show the same.
+      const multiset = sequence.map((result) => result.join("/")).toSorted();
+      const key = multiset.join(",");
+      const earlier = byMultiset.get(key);
+      if (earlier === undefined) {
+        byMultiset.set(key, view.join(","));
+      } else {
+        expect({ multiset, view: view.join(",") }).toEqual({
+          multiset,
+          view: earlier,
+        });
+      }
+      // Versions agree only when they store the same outcome; an unknown
+      // version beside a known one is a disagreement too.
+      const stored = new Set(sequence.map(([outcome]) => outcome));
+      const disagree =
+        stored.size > 1 ||
+        sequence.some(([, evidence]) => evidence === "conflict");
+      const [only] = stored;
+      const expected = disagree
+        ? "unknown:conflict"
+        : `${only ?? panic("No version")}:metadata_only`;
+      expect({ sequence, view }).toEqual({
+        sequence,
+        view: [`T-134/25:${expected}`],
+      });
+    }
+    expect(byMultiset.size).toBe(4 + 10 + 20);
+  },
+  { timeout: 120_000 },
+);

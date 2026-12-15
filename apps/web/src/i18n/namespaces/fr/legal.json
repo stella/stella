@@ -372,10 +372,12 @@
       "abstract": "Résumé",
       "appealReviews": {
         "conflict": "Les informations sur le recours sont incomplètes ou contradictoires. Son issue doit être vérifiée.",
+        "noneRecorded": "Aucun pourvoi n’est enregistré dans les données de la Cour dont nous disposons",
         "overturned": "Annulée ou réformée",
         "partly": "Partiellement annulée",
         "reviewedBy": "Décisions de réexamen",
         "reviews": "Décisions réexaminées",
+        "setAsideInWholeOrPart": "Annulée en tout ou en partie",
         "sourceHistory": "Historique de la procédure",
         "sourceMetadata": "Métadonnées de l’éditeur",
         "sourceOpening": "Paragraphe introductif",

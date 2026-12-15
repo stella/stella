@@ -372,10 +372,12 @@
       "abstract": "Abstract",
       "appealReviews": {
         "conflict": "The review evidence is incomplete or conflicting. The review outcome requires verification.",
+        "noneRecorded": "No appeal recorded in the Court's data we hold",
         "overturned": "Overturned",
         "partly": "Partly overturned",
         "reviewedBy": "Reviewing decisions",
         "reviews": "Reviewed decisions",
+        "setAsideInWholeOrPart": "Set aside in whole or in part",
         "sourceHistory": "Case history",
         "sourceMetadata": "Publisher metadata",
         "sourceOpening": "Opening paragraph",
