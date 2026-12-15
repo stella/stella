@@ -132,9 +132,10 @@ test("current sources stay available when a document's text cannot be decrypted"
       expect(sources.at(0)).not.toHaveProperty("text");
       expect(sources.at(0)).not.toHaveProperty("ciphertext");
       expect(
-        await loadCurrentExtractedContents(tx, options).then(
-          () => "read",
-          () => "refused",
+        await Promise.allSettled([
+          loadCurrentExtractedContents(tx, options),
+        ]).then(([settlement]) =>
+          settlement.status === "fulfilled" ? "read" : "refused",
         ),
       ).toBe("refused");
     });

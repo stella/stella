@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -326,11 +328,8 @@ test("does not advance matter activity when a stale projection is rejected", asy
 test("propagates workspace activity failures from the projection transaction", async () => {
   const activityFailure = new Error("workspace activity unavailable");
   syncWorkspaceSearchActivityMock.mockRejectedValueOnce(activityFailure);
-  const rejection: unknown = await upsertSearchDocument(
-    toSafeId<"entity">("entity_1"),
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  const rejection: unknown = await rejectionOf(
+    upsertSearchDocument(toSafeId<"entity">("entity_1")),
   );
 
   expect(rejection).toBe(activityFailure);
@@ -363,11 +362,8 @@ test("keeps the last complete projection when extracted content cannot decrypt",
       sourceSha256Hex: currentFileField.content.sha256Hex,
     },
   });
-  const rejection: unknown = await upsertSearchDocument(
-    toSafeId<"entity">("entity_1"),
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  const rejection: unknown = await rejectionOf(
+    upsertSearchDocument(toSafeId<"entity">("entity_1")),
   );
 
   expect(rejection).toBeInstanceOf(DOMException);

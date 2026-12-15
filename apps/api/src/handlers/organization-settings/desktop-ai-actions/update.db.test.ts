@@ -181,14 +181,14 @@ describe("where the organization's AI actions run", () => {
   });
 
   test("the database refuses a policy outside the two", async () => {
-    const refused = await testDb
-      .update(organizationSettings)
-      .set({ desktopAIActions: asTestRaw<"off">("allowed") })
-      .where(eq(organizationSettings.organizationId, ids.orgA))
-      .then(
-        () => "stored",
-        () => "refused",
-      );
+    const refused = await Promise.allSettled([
+      testDb
+        .update(organizationSettings)
+        .set({ desktopAIActions: asTestRaw<"off">("allowed") })
+        .where(eq(organizationSettings.organizationId, ids.orgA)),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "stored" : "refused",
+    );
     expect(refused).toBe("refused");
   });
 });

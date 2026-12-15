@@ -628,7 +628,7 @@ describeLocks("matter creation against organization removal (postgres)", () => {
                 new Error("Matter creation settled before it held its locks"),
               );
             };
-            void creation.then(notHolding, notHolding);
+            void Promise.allSettled([creation.finally(notHolding)]);
             const holder = await creationHolding.promise;
             removal = heldRemoval(removalDb, data);
             await waitUntilHolding(db, holder);

@@ -172,10 +172,11 @@ test("the Valkey store fails a command when its connection is down", async () =>
     commandTimeoutMs: 50,
   });
   const failed = async (command: Promise<unknown>) =>
-    await command.then(
-      () => "answered",
-      (error: unknown) => (error instanceof Error ? error.message : "failed"),
-    );
+    await command
+      .then(() => "answered")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "failed",
+      );
   expect(await failed(store.read("slot"))).toBe("connection refused");
   expect(await failed(store.write("slot", "sealed", 1000))).toBe(
     "connection refused",

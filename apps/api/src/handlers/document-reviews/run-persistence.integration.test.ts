@@ -153,9 +153,8 @@ const referenceBasis: DocumentReviewRunBasis = {
 /** bun-types declares `.rejects.toThrow` as void, so awaiting it trips
  *  type-aware lint; capture the rejection explicitly instead. */
 const rejectionOf = async (operation: Promise<unknown>): Promise<unknown> =>
-  await operation.then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([operation]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

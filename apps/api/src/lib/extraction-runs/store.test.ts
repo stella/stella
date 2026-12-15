@@ -8,6 +8,8 @@ import {
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { organization, user } from "@/api/db/auth-schema";
 import { extractionRuns, workspaces } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -157,21 +159,19 @@ describe("extraction run store contract", () => {
   test("rejects invalid counters before issuing a database mutation", async () => {
     const key = await createRun();
 
-    const invalidTotal: unknown = await store.start({ ...key, total: -1 }).then(
-      () => null,
-      (error: unknown) => error,
+    const invalidTotal: unknown = await rejectionOf(
+      store.start({ ...key, total: -1 }),
     );
     expect(invalidTotal).toBeInstanceOf(Error);
     expect(invalidTotal instanceof Error ? invalidTotal.message : "").toBe(
       "total must be a nonnegative safe integer",
     );
     await store.start({ ...key, total: 2 });
-    const invalidCompleted: unknown = await store
-      .syncProgress({ ...key, completed: Number.NaN, total: 2 })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const invalidCompleted: unknown = await Promise.allSettled([
+      store.syncProgress({ ...key, completed: Number.NaN, total: 2 }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
+    );
     expect(invalidCompleted).toBeInstanceOf(Error);
     expect(
       invalidCompleted instanceof Error ? invalidCompleted.message : "",
@@ -304,17 +304,18 @@ describe("extraction run store contract", () => {
 
     const runId = createSafeId<"extractionRun">();
 
-    const rejection: unknown = await scopedDb(async (tx) => {
-      await tx.insert(extractionRuns).values({
-        id: runId,
-        organizationId,
-        workspaceId,
-        requestedBy: userId,
-        scope: "workspace",
-      });
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      scopedDb(async (tx) => {
+        await tx.insert(extractionRuns).values({
+          id: runId,
+          organizationId,
+          workspaceId,
+          requestedBy: userId,
+          scope: "workspace",
+        });
+      }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBeInstanceOf(Error);

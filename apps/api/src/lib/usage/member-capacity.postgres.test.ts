@@ -140,10 +140,8 @@ if (!databaseUrl || !runPostgresTests) {
                 VALUES (${mintAuthProviderIdValue()}, ${organizationId}, ${secondUserId}, 'member', now())
               `;
             })
-            .then(
-              () => ({ refused: false as const, error: null }),
-              (error: unknown) => ({ refused: true as const, error }),
-            );
+            .then(() => ({ refused: false as const, error: null }))
+            .catch((error: unknown) => ({ refused: true as const, error }));
 
           await waitForExternalState({
             description: "the second addition waits on the first",

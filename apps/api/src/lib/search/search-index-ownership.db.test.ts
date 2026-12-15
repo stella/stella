@@ -212,15 +212,14 @@ test("every copy's mark shares the fate of the duplicate transaction", async () 
 
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
-  const rejection: unknown = await db
-    .transaction(async (tx) => {
+  const rejection: unknown = await Promise.allSettled([
+    db.transaction(async (tx) => {
       await enqueueEntitySearchRepairs(testTransaction(tx), marked);
       throw new Error("duplicate failed after the copies were written");
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
 
   expect(rejection).toBeInstanceOf(Error);
   expect(await queuedSourceIds()).toEqual([]);

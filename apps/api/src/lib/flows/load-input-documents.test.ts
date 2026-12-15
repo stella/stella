@@ -1,11 +1,3 @@
-/**
- * An `ai` step with `includeDocuments` must not silently proceed when a selected
- * input has no extracted content (extraction pending/failed, or a non-extraction
- * entity surfaced by the summaries picker). Producing legal output from an
- * incomplete document set is not acceptable, so the step fails and names the
- * unavailable inputs. Driven against a real (PGlite) database under RLS.
- */
-
 import {
   afterAll,
   beforeAll,
@@ -14,9 +6,17 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
+/**
+ * An `ai` step with `includeDocuments` must not silently proceed when a selected
+ * input has no extracted content (extraction pending/failed, or a non-extraction
+ * entity surfaced by the summaries picker). Producing legal output from an
+ * incomplete document set is not acceptable, so the step fails and names the
+ * unavailable inputs. Driven against a real (PGlite) database under RLS.
+ */
 import { eq } from "drizzle-orm";
 
 import { DATA_BOX_MESSAGE_MIME_TYPE } from "@stll/api-contract/data-box";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization, user } from "@/api/db/auth-schema";
 import {
@@ -215,14 +215,13 @@ describe("loadInputDocuments", () => {
         })
       ).unwrap(),
     );
-    const caught = await loadInputDocuments({
-      scopedDb: scopedDb(),
-      organizationId,
-      workspaceIds,
-      entityIds: [extractedEntityId, pendingEntityId],
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      loadInputDocuments({
+        scopedDb: scopedDb(),
+        organizationId,
+        workspaceIds,
+        entityIds: [extractedEntityId, pendingEntityId],
+      }),
     );
 
     expect(caught).toBeInstanceOf(FlowStepError);
@@ -255,14 +254,13 @@ describe("loadInputDocuments", () => {
           })
         ).unwrap(),
       );
-      const caught = await loadInputDocuments({
-        scopedDb: scopedDb(),
-        organizationId,
-        workspaceIds,
-        entityIds: [extractedEntityId, pendingEntityId],
-      }).then(
-        () => null,
-        (error: unknown) => error,
+      const caught = await rejectionOf(
+        loadInputDocuments({
+          scopedDb: scopedDb(),
+          organizationId,
+          workspaceIds,
+          entityIds: [extractedEntityId, pendingEntityId],
+        }),
       );
       expect(caught).toBeInstanceOf(FlowStepError);
       if (caught instanceof FlowStepError) {
@@ -298,14 +296,13 @@ describe("loadInputDocuments", () => {
             workspaceIds: [workspaceId],
           })
         ).unwrap();
-        const caught = await loadInputDocuments({
-          scopedDb: scoped,
-          organizationId,
-          workspaceIds,
-          entityIds: [extractedEntityId],
-        }).then(
-          () => null,
-          (error: unknown) => error,
+        const caught = await rejectionOf(
+          loadInputDocuments({
+            scopedDb: scoped,
+            organizationId,
+            workspaceIds,
+            entityIds: [extractedEntityId],
+          }),
         );
         expect(caught).toBeInstanceOf(FlowStepError);
         if (caught instanceof FlowStepError) {
@@ -364,14 +361,13 @@ describe("loadInputDocuments", () => {
             workspaceIds: [workspaceId],
           })
         ).unwrap();
-        const caught = await loadInputDocuments({
-          scopedDb: scoped,
-          organizationId,
-          workspaceIds: unreadableIds,
-          entityIds: [extractedEntityId],
-        }).then(
-          () => null,
-          (error: unknown) => error,
+        const caught = await rejectionOf(
+          loadInputDocuments({
+            scopedDb: scoped,
+            organizationId,
+            workspaceIds: unreadableIds,
+            entityIds: [extractedEntityId],
+          }),
         );
         expect(caught).toBeInstanceOf(FlowStepError);
         if (caught instanceof FlowStepError) {

@@ -331,13 +331,11 @@ test("a withdrawal names its version by id only, in bounded batches", async () =
   expect(await stateOf(stored.id)).toEqual(listed);
   // Bun's matcher type declares `.rejects.toThrow` as void; capture the
   // rejection explicitly so type-aware lint and the runtime agree.
-  const rejection: unknown = await withdrawLegislationVersions(
-    oversized,
-    scopedDb,
-    await allocateLegislationObservation(SOURCE_ID, scopedDb),
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  const observation = await allocateLegislationObservation(SOURCE_ID, scopedDb);
+  const rejection: unknown = await Promise.allSettled([
+    withdrawLegislationVersions(oversized, scopedDb, observation),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejection).toBeInstanceOf(Error);
   expect(rejection).toMatchObject({

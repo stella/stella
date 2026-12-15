@@ -159,10 +159,8 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 }),
               ]);
             })
-            .then(
-              (written) => ({ type: "written" as const, written }),
-              (error: unknown) => ({ type: "locked" as const, error }),
-            );
+            .then((written) => ({ type: "written" as const, written }))
+            .catch((error: unknown) => ({ type: "locked" as const, error }));
           expect(outcome.type).toBe("locked");
           if (outcome.type === "locked") {
             const messages: string[] = [];

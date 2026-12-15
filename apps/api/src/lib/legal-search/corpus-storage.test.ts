@@ -6,6 +6,7 @@ import * as v from "valibot";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { persistedDocumentAstSchema } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { CASE_LAW_CORPUS_MIRROR_STATUS } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -195,20 +196,21 @@ describe("readCorpusText bounded corpus read", () => {
 
   test("a corrupt text frame without a Postgres copy is a lasting read failure", async () => {
     const key = "legal-corpus/corrupt/text.zst";
-    const rejection: unknown = await readCorpusPayloadOrFallback({
-      documentId: "d1",
-      key,
-      step: "read-text",
-      read: async () =>
-        await readCorpusText(key, {
-          readObject: async () =>
-            await Promise.resolve(new TextEncoder().encode("not a zstd frame")),
-          readTombstones: noTombstones,
-        }),
-      fallback: () => null,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusPayloadOrFallback({
+        documentId: "d1",
+        key,
+        step: "read-text",
+        read: async () =>
+          await readCorpusText(key, {
+            readObject: async () =>
+              await Promise.resolve(
+                new TextEncoder().encode("not a zstd frame"),
+              ),
+            readTombstones: noTombstones,
+          }),
+        fallback: () => null,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
@@ -283,16 +285,15 @@ describe("authoritative corpus pointer reread", () => {
   test("preserves the first absence when authority is unchanged", async () => {
     const first = missing("legal-corpus/current.zst");
     let rereads = 0;
-    const rejection: unknown = await readCorpusAtAuthoritativePointer({
-      storedKey: first.key,
-      read: async () => await Promise.reject(first),
-      rereadStoredKey: async () => {
-        rereads += 1;
-        return first.key;
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusAtAuthoritativePointer({
+        storedKey: first.key,
+        read: async () => await Promise.reject(first),
+        rereadStoredKey: async () => {
+          rereads += 1;
+          return first.key;
+        },
+      }),
     );
 
     expect(rejection).toBe(first);
@@ -302,16 +303,15 @@ describe("authoritative corpus pointer reread", () => {
   test("does not reread authority for another storage failure", async () => {
     const failure = new Error("authorization failed");
     let rereads = 0;
-    const rejection: unknown = await readCorpusAtAuthoritativePointer({
-      storedKey: "legal-corpus/current.zst",
-      read: async () => await Promise.reject(failure),
-      rereadStoredKey: async () => {
-        rereads += 1;
-        return "legal-corpus/replacement.zst";
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusAtAuthoritativePointer({
+        storedKey: "legal-corpus/current.zst",
+        read: async () => await Promise.reject(failure),
+        rereadStoredKey: async () => {
+          rereads += 1;
+          return "legal-corpus/replacement.zst";
+        },
+      }),
     );
 
     expect(rejection).toBe(failure);
@@ -544,15 +544,16 @@ describe("readCorpusPayloadOrFallback", () => {
   test("throws when the row has no Postgres copy to degrade to", async () => {
     // bun-types declares `.rejects.toBeInstanceOf` as void, so awaiting it
     // trips type-aware lint; capture the rejection explicitly instead.
-    const rejection: unknown = await readCorpusPayloadOrFallback({
-      documentId: "d1",
-      key: "corpus/text.zst",
-      step: "test",
-      read: unreadable,
-      fallback: () => null,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      readCorpusPayloadOrFallback({
+        documentId: "d1",
+        key: "corpus/text.zst",
+        step: "test",
+        read: unreadable,
+        fallback: () => null,
+      }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
@@ -615,10 +616,9 @@ describe("readCorpusPayloadOrFallback", () => {
         step: "test",
         read: unserved,
         fallback,
-      }).then(
-        (payload) => payload,
-        (error: unknown) => error,
-      );
+      })
+        .then((payload) => payload)
+        .catch((error: unknown) => error);
 
       expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
       expect(classifyCorpusReadFailure(rejection).kind).toBe("unserved");
@@ -1135,19 +1135,18 @@ describe("readCorpusBytesAt", () => {
 
   test("a packed address whose length exceeds the ceiling is refused before any read", async () => {
     let ranges = 0;
-    const rejection: unknown = await readCorpusBytesAt({
-      location: { ...packedAt(0, 1), length: 1025 },
-      maxBytes: 1024,
-      signal: new AbortController().signal,
-      readObject: neverObject,
-      readRange: async (options) => {
-        ranges += 1;
-        return await fakeRange(options);
-      },
-      readTombstones: noTombstones,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusBytesAt({
+        location: { ...packedAt(0, 1), length: 1025 },
+        maxBytes: 1024,
+        signal: new AbortController().signal,
+        readObject: neverObject,
+        readRange: async (options) => {
+          ranges += 1;
+          return await fakeRange(options);
+        },
+        readTombstones: noTombstones,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(PayloadBudgetError);
@@ -1161,22 +1160,21 @@ describe("readCorpusBytesAt", () => {
     const address = formatCorpusLocation(location);
     const asked: (readonly string[])[] = [];
     let ranges = 0;
-    const rejection: unknown = await readCorpusBytesAt({
-      location,
-      maxBytes: 1024,
-      signal: new AbortController().signal,
-      readObject: neverObject,
-      readRange: async (options) => {
-        ranges += 1;
-        return await fakeRange(options);
-      },
-      readTombstones: async (locations) => {
-        asked.push(locations);
-        return await Promise.resolve(new Set([address]));
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusBytesAt({
+        location,
+        maxBytes: 1024,
+        signal: new AbortController().signal,
+        readObject: neverObject,
+        readRange: async (options) => {
+          ranges += 1;
+          return await fakeRange(options);
+        },
+        readTombstones: async (locations) => {
+          asked.push(locations);
+          return await Promise.resolve(new Set([address]));
+        },
+      }),
     );
 
     expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
@@ -1193,19 +1191,18 @@ describe("readCorpusBytesAt", () => {
     test("is refused without asking the store for its bytes", async () => {
       const location = packedAt(10, 5);
       let ranges = 0;
-      const rejection: unknown = await readCorpusBytesAt({
-        location,
-        maxBytes: 1024,
-        signal: new AbortController().signal,
-        readObject: neverObject,
-        readRange: async (options) => {
-          ranges += 1;
-          return await fakeRange(options);
-        },
-        readTombstones: failedLookup,
-      }).then(
-        () => null,
-        (error: unknown) => error,
+      const rejection: unknown = await rejectionOf(
+        readCorpusBytesAt({
+          location,
+          maxBytes: 1024,
+          signal: new AbortController().signal,
+          readObject: neverObject,
+          readRange: async (options) => {
+            ranges += 1;
+            return await fakeRange(options);
+          },
+          readTombstones: failedLookup,
+        }),
       );
 
       expect(rejection).toBeInstanceOf(CorpusMemberTombstonedError);
@@ -1237,10 +1234,9 @@ describe("readCorpusBytesAt", () => {
           fallbacks += 1;
           return new Uint8Array([1]);
         },
-      }).then(
-        (payload) => payload,
-        (error: unknown) => error,
-      );
+      })
+        .then((payload) => payload)
+        .catch((error: unknown) => error);
 
       expect(rejection).toBeInstanceOf(CorpusPayloadUnavailableError);
       expect(classifyCorpusReadFailure(rejection).kind).toBe("unserved");
@@ -1252,19 +1248,18 @@ describe("readCorpusBytesAt", () => {
     // A range read that returns the requested byte count still proves
     // nothing about which bytes came back.
     const location = packedAt(10, 5);
-    const rejection: unknown = await readCorpusBytesAt({
-      location,
-      maxBytes: 1024,
-      signal: new AbortController().signal,
-      readObject: neverObject,
-      // The pack was rewritten under the same key: the range is served, but
-      // it now holds a different member's bytes.
-      readRange: async ({ offset, length }) =>
-        await Promise.resolve(pack.subarray(offset + 1, offset + 1 + length)),
-      readTombstones: noTombstones,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusBytesAt({
+        location,
+        maxBytes: 1024,
+        signal: new AbortController().signal,
+        readObject: neverObject,
+        // The pack was rewritten under the same key: the range is served, but
+        // it now holds a different member's bytes.
+        readRange: async ({ offset, length }) =>
+          await Promise.resolve(pack.subarray(offset + 1, offset + 1 + length)),
+        readTombstones: noTombstones,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(CorpusMemberDigestMismatchError);
@@ -1382,13 +1377,12 @@ describe("readCorpusBytesAt", () => {
       readRange,
       readTombstones: noTombstones,
     });
-    const rejection: unknown = await readCorpusText(pastBound, {
-      readObject: neverObject,
-      readRange,
-      readTombstones: noTombstones,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusText(pastBound, {
+        readObject: neverObject,
+        readRange,
+        readTombstones: noTombstones,
+      }),
     );
 
     expect(seen).toEqual([CORPUS_TRANSFER_MAX_BYTES]);

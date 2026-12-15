@@ -774,8 +774,8 @@ describe("a resumed tool-use turn whose reasoning cannot be replayed", () => {
   test("Anthropic structured output continues it with thinking disabled and the call still answered", async () => {
     const { bodies, fetch } = recordingFetch(refused);
     const adapter = reasoningAdapter("anthropic", fetch);
-    const refusal: unknown = await adapter
-      .structuredOutput({
+    const refusal: unknown = await rejectionOf(
+      adapter.structuredOutput({
         chatOptions: {
           threadId: "provider-stream-contract-thread",
           logger: resolveDebugOption(false),
@@ -784,11 +784,8 @@ describe("a resumed tool-use turn whose reasoning cannot be replayed", () => {
           modelOptions: anthropicThinking,
         },
         outputSchema,
-      })
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      }),
+    );
     // The recorded answer refuses; only the request matters here.
     expect(refusal).toBeInstanceOf(Error);
     expectAnthropicContinuationWithoutThinking(onlyBody(bodies));

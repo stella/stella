@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 
 import {
@@ -204,14 +205,13 @@ describe("migration history invariant", () => {
   });
 
   test("reports the intended error when the migrations directory is absent", async () => {
-    const rejection: unknown = await assertMigrationHistory({
-      context: "migrate",
-      migrationsDir: nodePath.join(import.meta.dir, "missing-migrations"),
-      queryAppliedRows: async () => [],
-      remedy: "No remedy.",
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      assertMigrationHistory({
+        context: "migrate",
+        migrationsDir: nodePath.join(import.meta.dir, "missing-migrations"),
+        queryAppliedRows: async () => [],
+        remedy: "No remedy.",
+      }),
     );
 
     expect(rejection).toBeInstanceOf(Error);

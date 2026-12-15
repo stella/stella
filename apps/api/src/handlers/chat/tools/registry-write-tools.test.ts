@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { getChatTools } from "@/api/handlers/chat/tools/chat-tools";
@@ -125,11 +127,10 @@ describe("chat write tools and the caller's matter count", () => {
     if (saveTask?.execute === undefined) {
       throw new Error("save_task must be executable in an empty organization");
     }
-    const failure = await Promise.resolve(
-      saveTask.execute({ name: "Draft the NDA" }),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const failure = await Promise.allSettled([
+      Promise.resolve(saveTask.execute({ name: "Draft the NDA" })),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(failure).toBeInstanceOf(ChatToolError);
     if (failure instanceof ChatToolError) {
@@ -148,11 +149,8 @@ describe("chat write tools and the caller's matter count", () => {
     if (saveTask?.execute === undefined) {
       throw new Error("save_task must be executable before access changes");
     }
-    const failure = await Promise.resolve(
-      saveTask.execute({ name: "Draft the NDA" }),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      Promise.resolve(saveTask.execute({ name: "Draft the NDA" })),
     );
     expect(failure).toBeInstanceOf(ChatToolError);
     if (failure instanceof ChatToolError) {

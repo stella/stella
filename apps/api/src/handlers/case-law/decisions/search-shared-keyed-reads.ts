@@ -109,9 +109,12 @@ export const createSharedKeyedReads = <
       register(
         entries,
         missing,
-        ownRead.then(
-          (ownValues): OwnRead<Value> => ({ ok: true, values: ownValues }),
-          (error: unknown): OwnRead<Value> => {
+        ownRead
+          .then((ownValues): OwnRead<Value> => ({
+            ok: true,
+            values: ownValues,
+          }))
+          .catch((error: unknown): OwnRead<Value> => {
             // Only this read's entries leave: a later caller may have
             // registered its own read of a key already.
             for (const [key, entry] of registered) {
@@ -120,8 +123,7 @@ export const createSharedKeyedReads = <
               }
             }
             return { ok: false, error };
-          },
-        ),
+          }),
         registered,
       );
       // Rejects with this caller's own failure, as its read alone would.

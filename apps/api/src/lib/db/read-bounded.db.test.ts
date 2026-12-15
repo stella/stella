@@ -2,6 +2,8 @@ import { Panic, panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, gt } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { organization } from "@/api/db/auth-schema";
 import { anonymizationBlacklistEntries } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
@@ -157,19 +159,19 @@ describe("complete bounded reads", () => {
 
     // bun-types declares `.rejects.toBeInstanceOf` as void, so awaiting it
     // trips type-aware lint; capture the rejection explicitly instead.
-    const rejection: unknown = await readBounded(query, cap).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      readBounded(query, cap),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBeInstanceOf(Panic);
     expect(queried).toBe(false);
-    const pageRejection: unknown = await readCursorPage(query, {
-      limit: cap,
-      cursorForItem: () => "unused",
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const pageRejection: unknown = await rejectionOf(
+      readCursorPage(query, {
+        limit: cap,
+        cursorForItem: () => "unused",
+      }),
     );
     expect(pageRejection).toBeInstanceOf(Panic);
     expect(queried).toBe(false);
@@ -178,17 +180,16 @@ describe("complete bounded reads", () => {
 
 test("cursor pages reject a zero limit before querying", async () => {
   let queried = false;
-  const rejection: unknown = await readCursorPage(
-    {
-      limit: async () => {
-        queried = true;
-        return [];
+  const rejection: unknown = await rejectionOf(
+    readCursorPage(
+      {
+        limit: async () => {
+          queried = true;
+          return [];
+        },
       },
-    },
-    { limit: 0, cursorForItem: () => "unused" },
-  ).then(
-    () => null,
-    (error: unknown) => error,
+      { limit: 0, cursorForItem: () => "unused" },
+    ),
   );
   expect(rejection).toBeInstanceOf(Panic);
   expect(queried).toBe(false);

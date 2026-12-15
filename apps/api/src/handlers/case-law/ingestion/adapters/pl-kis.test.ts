@@ -1463,12 +1463,14 @@ describe("records with no issue date", () => {
       return json({ results: [rowFor(500_000), UNDATED_ROW], totalHits: 2 });
     });
     try {
-      const listed = await plKisAdapter.reconciliation
-        .listSlicePage({ slice: PL_KIS_UNDATED_SLICE, page: 0 })
-        .then(
-          () => "listed",
-          () => "refused",
-        );
+      const listed = await Promise.allSettled([
+        plKisAdapter.reconciliation.listSlicePage({
+          slice: PL_KIS_UNDATED_SLICE,
+          page: 0,
+        }),
+      ]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? "listed" : "refused",
+      );
       expect(listed).toBe("refused");
     } finally {
       stub.restore();

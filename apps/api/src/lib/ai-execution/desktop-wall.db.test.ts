@@ -1454,16 +1454,9 @@ describe("every owned completion kind runs on the member's computer", () => {
         bell,
       );
       const { cloud, deps } = proofDeps(runBell, bell);
-      const result = await OWNED_KIND_DRIVERS[kind](deps).then(
-        async (value) => {
-          await computer.stop();
-          return value;
-        },
-        async (error: unknown) => {
-          await computer.stop();
-          throw error;
-        },
-      );
+      const result = await OWNED_KIND_DRIVERS[kind](deps).finally(async () => {
+        await computer.stop();
+      });
       expect(computer.received).toHaveLength(1);
       expect(computer.received[0]).toMatchObject({
         type: "run.start",
@@ -1509,14 +1502,9 @@ describe("every owned completion kind runs on the member's computer", () => {
         const bell = createComputerBell();
         const computer = serveComputer(binding, behaviour, runBell, bell);
         const { cloud, deps } = proofDeps(runBell, bell);
-        const result = await OWNED_KIND_DRIVERS[kind](deps).then(
-          async (value) => {
+        const result = await OWNED_KIND_DRIVERS[kind](deps).finally(
+          async () => {
             await computer.stop();
-            return value;
-          },
-          async (error: unknown) => {
-            await computer.stop();
-            throw error;
           },
         );
         expect({ policy, behaviour, starts: computer.received.length }).toEqual(
@@ -1719,16 +1707,9 @@ describe("where a stored result ran lives as long as the result", () => {
       handler: createGetThreadRecap(deps),
       input: { params: { threadId }, query: {} },
       read: (response) => response["recap"],
-    }).then(
-      async (value) => {
-        await computer.stop();
-        return value;
-      },
-      async (error: unknown) => {
-        await computer.stop();
-        throw error;
-      },
-    );
+    }).finally(async () => {
+      await computer.stop();
+    });
 
     expect(answered).toEqual({
       text: "You agreed to sign the lease on 5 May.",

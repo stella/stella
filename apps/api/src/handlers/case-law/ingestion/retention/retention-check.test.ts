@@ -50,9 +50,8 @@ const paragraph = (text: string): Block => ({
 });
 
 const completionOf = async (promise: Promise<void>) =>
-  await promise.then(
-    () => "resolved",
-    () => "rejected",
+  await Promise.allSettled([promise]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? "resolved" : "rejected",
   );
 
 const documentAst = (blocks: Block[]): DocumentAst => ({

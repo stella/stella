@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, setSystemTime, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -324,8 +325,8 @@ const readLaneBudgets = async ({
 }: ReadLaneBudgetsOptions) => {
   setSystemTime(asOf);
   let enabled = false;
-  await tx
-    .transaction(async (nested) => {
+  await rejectionOf(
+    tx.transaction(async (nested) => {
       const context = createTestHandlerContext<
         Parameters<typeof getLane.handler>[0]
       >({
@@ -346,15 +347,13 @@ const readLaneBudgets = async ({
       }
       enabled = response.budgets !== null;
       nested.rollback();
-    })
-    .then(
-      () => panic("Read fixture unexpectedly committed"),
-      (error: unknown) => {
-        if (!(error instanceof TransactionRollbackError)) {
-          throw error;
-        }
-      },
-    );
+    }),
+  ).then((error: unknown) => {
+    if (!(error instanceof TransactionRollbackError)) {
+      throw error;
+    }
+    return undefined;
+  });
   return enabled;
 };
 
@@ -648,8 +647,8 @@ describe.skipIf(!runPostgresTests)(
           organizationId: typeof fixture.organizationId,
           expected: Awaited<ReturnType<typeof getAccess.handler>>,
         ) => {
-          await tx
-            .transaction(async (nested) => {
+          await rejectionOf(
+            tx.transaction(async (nested) => {
               const context = createTestHandlerContext<
                 Parameters<typeof getAccess.handler>[0]
               >({
@@ -668,15 +667,13 @@ describe.skipIf(!runPostgresTests)(
               // Scope SET LOCAL values must roll back with the savepoint before
               // the fixture's owner connection writes its next provider event.
               nested.rollback();
-            })
-            .then(
-              () => panic("Read fixture unexpectedly committed"),
-              (error: unknown) => {
-                if (!(error instanceof TransactionRollbackError)) {
-                  throw error;
-                }
-              },
-            );
+            }),
+          ).then((error: unknown) => {
+            if (!(error instanceof TransactionRollbackError)) {
+              throw error;
+            }
+            return undefined;
+          });
         };
         const deadline = at(100 + RETRY_MS);
         setSystemTime(new Date(deadline.getTime() - 1));
@@ -1361,15 +1358,13 @@ describe.skipIf(!runPostgresTests)(
             ).toBe("active");
             nested.rollback();
           })
-          .then(
-            () => "committed",
-            (error: unknown) => {
-              if (!(error instanceof TransactionRollbackError)) {
-                throw error;
-              }
-              return "rolled_back";
-            },
-          );
+          .then(() => "committed")
+          .catch((error: unknown) => {
+            if (!(error instanceof TransactionRollbackError)) {
+              throw error;
+            }
+            return "rolled_back";
+          });
         expect(result).toBe("rolled_back");
         expect(
           (await readAccess(tx, fixture.organizationId)).row,
@@ -1494,8 +1489,8 @@ describe.skipIf(!runPostgresTests)(
         const beforeB = (await readAccess(tx, other.organizationId)).row;
         expect(beforeA).toBeDefined();
         expect(beforeB).toBeDefined();
-        await tx
-          .transaction(async (nested) => {
+        await rejectionOf(
+          tx.transaction(async (nested) => {
             await nested.execute(sql`SELECT
         set_config('role', ${stella.name}, true),
         set_config(${SETTING_ORGANIZATION_ID}, ${fixture.organizationId}, true)`);
@@ -1545,8 +1540,8 @@ describe.skipIf(!runPostgresTests)(
                 )
                 .returning(),
             ).toEqual([]);
-            const rejected = await nested
-              .transaction(async (write) => {
+            const rejected = await rejectionOf(
+              nested.transaction(async (write) => {
                 await write.insert(organizationConfiguredAccess).values({
                   organizationId: fixture.organizationId,
                   sourceSignature: "null",
@@ -1555,25 +1550,20 @@ describe.skipIf(!runPostgresTests)(
                   sourceCancelAtPeriodEnd: false,
                   configuredAccessStatus: "disabled",
                 });
-              })
-              .then(
-                () => null,
-                (error: unknown) => error,
-              );
+              }),
+            );
             // RLS rejects before the duplicate primary key; savepoint restores scope.
             expect(getPgErrorCode(rejected)).toBe(
               PG_ERROR.INSUFFICIENT_PRIVILEGE,
             );
             nested.rollback();
-          })
-          .then(
-            () => panic("Read fixture unexpectedly committed"),
-            (error: unknown) => {
-              if (!(error instanceof TransactionRollbackError)) {
-                throw error;
-              }
-            },
-          );
+          }),
+        ).then((error: unknown) => {
+          if (!(error instanceof TransactionRollbackError)) {
+            throw error;
+          }
+          return undefined;
+        });
         expect((await readAccess(tx, fixture.organizationId)).row).toEqual(
           beforeA,
         );

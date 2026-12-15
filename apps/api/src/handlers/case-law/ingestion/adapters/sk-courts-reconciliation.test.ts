@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+
+import {
+  DECISION_TEXT_ABSENCE_METADATA_KEY,
+  parseDecisionTextAbsence,
+} from "@stll/api-contract/case-law-text-field";
 /**
  * The sk-courts listing reconciliation capability.
  *
@@ -15,15 +20,11 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
  * record, and the document walk finds its work by that column, so writing the
  * listing half alone makes the identity held and the text unreachable at once.
  */
-
-import {
-  DECISION_TEXT_ABSENCE_METADATA_KEY,
-  parseDecisionTextAbsence,
-} from "@stll/api-contract/case-law-text-field";
 import {
   listingIdentityKey,
   parseListingIdentityKey,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SkApiItem } from "@/api/handlers/case-law/ingestion/adapters/sk-courts";
 import {
@@ -156,9 +157,10 @@ const listBody = (items: readonly unknown[], numFound: number): string =>
  * type-aware lint; capture the rejection explicitly instead.
  */
 const sliceRejection = async (slice: string): Promise<unknown> =>
-  await reconciliation.listSlicePage({ slice, page: 0 }).then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([
+    reconciliation.listSlicePage({ slice, page: 0 }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 afterEach(() => {
@@ -406,12 +408,9 @@ describe("sk-courts listSlicePage", () => {
     // would write that page's decisions out of the date's ledger row.
     mockJustice({ list: { body: listBody([], 2559) } });
 
-    const rejection = await reconciliation
-      .listSlicePage({ slice: SLICE, page: 1 })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const rejection = await rejectionOf(
+      reconciliation.listSlicePage({ slice: SLICE, page: 1 }),
+    );
 
     expect(rejection).toBeInstanceOf(AdapterFetchError);
   });

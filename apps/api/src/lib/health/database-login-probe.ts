@@ -86,10 +86,9 @@ const settle = async (
   }, DATABASE_LOGIN_ATTEMPT_DEADLINE_MS);
   try {
     return await Promise.race([
-      query.then(
-        (): AttemptOutcome => ({ kind: "succeeded" }),
-        (error: unknown): AttemptOutcome => ({ kind: "failed", error }),
-      ),
+      query
+        .then((): AttemptOutcome => ({ kind: "succeeded" }))
+        .catch((error: unknown): AttemptOutcome => ({ kind: "failed", error })),
       stopped.promise,
     ]);
   } finally {

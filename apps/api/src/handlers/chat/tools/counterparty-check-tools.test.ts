@@ -9,6 +9,7 @@ import type {
   EntityCheckResult,
   runEntityCheck,
 } from "@stll/business-registries/entity-checks";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import type {
@@ -92,12 +93,11 @@ describe("counterparty_check chat tool", () => {
         }),
       ),
     );
-    const failure = await execute({
-      check: "cz-insolvency",
-      subject: { type: "company-id", company_id: "26863155" },
-    }).then(
-      () => panic("Expected the tool to fail"),
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      execute({
+        check: "cz-insolvency",
+        subject: { type: "company-id", company_id: "26863155" },
+      }),
     );
     expect(ChatToolError.is(failure) && failure.kind).toBe("invalid-input");
   });
@@ -237,24 +237,22 @@ describe("counterparty_check chat tool", () => {
 
   test("names a country it cannot read and asks for a fix", async () => {
     const execute = executeWith(async () => panic("Nothing may be checked"));
-    const failure = await execute({
-      check: "sanctions",
-      subject: { type: "company-id", company_id: "99300516", country: "PL" },
-    }).then(
-      () => panic("Expected the tool to fail"),
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      execute({
+        check: "sanctions",
+        subject: { type: "company-id", company_id: "99300516", country: "PL" },
+      }),
     );
     expect(ChatToolError.is(failure) && failure.kind).toBe("invalid-input");
   });
 
   test("passes the check's own next step to the model with a refusal", async () => {
     const execute = executeWith(async () => panic("Nothing may be checked"));
-    const failure = await execute({
-      check: "sanctions",
-      subject: { type: "tax-id", tax_id: "CZ89644255" },
-    }).then(
-      () => panic("Expected the tool to fail"),
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      execute({
+        check: "sanctions",
+        subject: { type: "tax-id", tax_id: "CZ89644255" },
+      }),
     );
     expect(ChatToolError.is(failure) && failure.message).toContain(
       "company-id",

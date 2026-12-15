@@ -202,17 +202,17 @@ describe("the organization's network policy for local runs", () => {
 
   test("the database keeps hosts with an allowlist or an ask network and only with them", async () => {
     const attempt = async (mode: string, domains: readonly string[]) =>
-      await testDb
-        .update(organizationSettings)
-        .set({
-          localRunNetworkMode: asTestRaw<"open">(mode),
-          localRunNetworkDomains: [...domains],
-        })
-        .where(eq(organizationSettings.organizationId, ids.orgA))
-        .then(
-          () => "stored",
-          () => "refused",
-        );
+      await Promise.allSettled([
+        testDb
+          .update(organizationSettings)
+          .set({
+            localRunNetworkMode: asTestRaw<"open">(mode),
+            localRunNetworkDomains: [...domains],
+          })
+          .where(eq(organizationSettings.organizationId, ids.orgA)),
+      ]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? "stored" : "refused",
+      );
     expect(await attempt("prompt", [])).toBe("refused");
     expect(await attempt("allowlist", [])).toBe("refused");
     expect(await attempt("closed", ["example.com"])).toBe("refused");

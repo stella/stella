@@ -121,18 +121,17 @@ test("generation registration fails closed on a drifted binding", async () => {
 
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
-  const rejection: unknown = await db
-    .transaction(
+  const rejection: unknown = await Promise.allSettled([
+    db.transaction(
       async (tx) =>
         await registerCorpusIndexGenerationTx(
           testTransaction(tx),
           LEGISLATION_TARGET,
         ),
-    )
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    ),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
   expect(rejection).toMatchObject({
     message: "Corpus generation contract mismatch: legislation/legislation_v2",
   });
@@ -161,8 +160,8 @@ test("a family nothing has been promoted in reads as absent, not as a defect", a
 test("two serving generations of one family break the activation invariant", async () => {
   // The serving index admits one row per family, so the broken state is
   // reachable only with it dropped; the panic rolls the drop back.
-  const rejection: unknown = await db
-    .transaction(async (tx) => {
+  const rejection: unknown = await Promise.allSettled([
+    db.transaction(async (tx) => {
       await registerCorpusIndexGenerationTx(
         testTransaction(tx),
         CASE_LAW_TARGET,
@@ -182,11 +181,10 @@ test("two serving generations of one family break the activation invariant", asy
         testTransaction(tx),
         "case_law",
       );
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
   expect(rejection).toMatchObject({
     message: "Expected one serving corpus generation: case_law",
   });

@@ -1,6 +1,8 @@
 import { SQL } from "bun";
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { FreshLoginClient } from "@/api/lib/health/database-login-probe";
 import {
   attemptFreshLogin,
@@ -322,10 +324,7 @@ describe("the dedicated login client", () => {
       const client = openFreshLoginClient(
         `postgres://app:unused@127.0.0.1:${String(server.port)}/app`,
       );
-      const query = client.selectOne().then(
-        () => "answered",
-        (error: unknown) => error,
-      );
+      const query = rejectionOf(client.selectOne());
       await queryReceived;
 
       await client.close();

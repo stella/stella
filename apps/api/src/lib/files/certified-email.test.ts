@@ -140,9 +140,10 @@ describe("a PEC transport envelope", () => {
     );
     const bytes = await pecMessage({ original });
     // Without the certified reading the file does not parse at all.
-    const inline = await new PostalMime().parse(bytes.slice().buffer).then(
-      () => "parsed",
-      () => "refused",
+    const inline = await Promise.allSettled([
+      new PostalMime().parse(bytes.slice().buffer),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "parsed" : "refused",
     );
     expect(inline).toBe("refused");
     const parsed = await parse(bytes);

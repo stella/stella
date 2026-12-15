@@ -404,7 +404,7 @@ describe("importing a SharePoint file into a matter (database)", () => {
       // so the first to end, however it ends, is the older one.
       const release = () => olderImported.resolve(undefined);
       const settled = settleAtBarrier(barrier, imports);
-      await Promise.race(imports).then(release, release);
+      await Promise.allSettled([Promise.race(imports).finally(release)]);
       await settled;
       return await Promise.all(imports);
     });

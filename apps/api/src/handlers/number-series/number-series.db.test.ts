@@ -8,6 +8,8 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { organization } from "@/api/db/auth-schema";
 import {
   numberSeries,
@@ -289,14 +291,12 @@ describe("number series allocation", () => {
     });
 
     try {
-      const deletionError = await testDb
-        .delete(sellerProfiles)
-        .where(eq(sellerProfiles.id, sellerProfileId))
-        .execute()
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const deletionError = await rejectionOf(
+        testDb
+          .delete(sellerProfiles)
+          .where(eq(sellerProfiles.id, sellerProfileId))
+          .execute(),
+      );
       expect(deletionError).toMatchObject({ cause: { code: "23503" } });
       await deleteOrganizationsForTest(testDb, [organizationId]);
     } finally {
@@ -317,12 +317,11 @@ describe("number series allocation", () => {
     }
 
     expect(defaults).toHaveLength(3);
-    const duplicateError = await createSeries(ids.orgA, {
-      documentType: "invoice",
-      isDefault: true,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const duplicateError = await rejectionOf(
+      createSeries(ids.orgA, {
+        documentType: "invoice",
+        isDefault: true,
+      }),
     );
     expect(duplicateError).toMatchObject({
       cause: {

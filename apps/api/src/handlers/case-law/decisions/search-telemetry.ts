@@ -448,12 +448,12 @@ export const awaitBesideInOrder = async <TFirst, TSecond>(
   startSecond: (stopped: AbortSignal) => Promise<TSecond>,
 ): Promise<[TFirst, TSecond]> => {
   const stop = new AbortController();
-  const stopOnFailure = first.then(
-    () => undefined,
-    (error: unknown) => {
-      stop.abort(error);
-    },
-  );
+  const stopOnFailure = Promise.allSettled([first]).then(([settlement]) => {
+    if (settlement.status === "rejected") {
+      stop.abort(settlement.reason);
+    }
+    return undefined;
+  });
   const second = startSecond(stop.signal);
   await Promise.allSettled([first, second, stopOnFailure]);
   // Both have settled: read in order, they answer the first one's failure

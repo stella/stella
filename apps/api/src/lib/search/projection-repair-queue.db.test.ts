@@ -173,15 +173,14 @@ test("the dirty mark rolls back with the mutation that wrote it", async () => {
 
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
-  const rejection: unknown = await db
-    .transaction(async (tx) => {
+  const rejection: unknown = await Promise.allSettled([
+    db.transaction(async (tx) => {
       await enqueueEntitySearchRepairs(testTransaction(tx), [document]);
       throw new Error("mutation failed after enqueue");
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
 
   expect(rejection).toBeInstanceOf(Error);
   expect(rejection).toMatchObject({ message: "mutation failed after enqueue" });

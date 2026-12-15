@@ -219,10 +219,9 @@ const readPage = async (scanTransport: CorpusIndexScanTransport) =>
 const scanFailure = async (
   scanTransport: CorpusIndexScanTransport = NATIVE_SCAN_TRANSPORT,
 ): Promise<unknown> => {
-  const outcome = await readPage(scanTransport).then(
-    () => null,
-    (error: unknown) => ({ error }),
-  );
+  const outcome = await readPage(scanTransport)
+    .then(() => null)
+    .catch((error: unknown) => ({ error }));
   if (outcome === null) {
     throw new Error("the scan succeeded against a failing engine");
   }

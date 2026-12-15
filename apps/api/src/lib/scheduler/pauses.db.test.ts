@@ -81,10 +81,9 @@ if (!databaseUrl || !runPostgresTests) {
           SET paused_until = 'infinity'::timestamptz, paused_by = ${PAUSED_BY}, pause_reason = ${PAUSE_REASON}
           WHERE id = ${jobId}`
           .execute()
-          .then(
-            () => "accepted",
-            (error: unknown) =>
-              error instanceof Error ? error.message : String(error),
+          .then(() => "accepted")
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : String(error),
           );
         expect(rejectedInfinity).not.toBe("accepted");
 
@@ -92,10 +91,9 @@ if (!databaseUrl || !runPostgresTests) {
           SET paused_until = now() + interval '72 hours 1 minute', paused_by = ${PAUSED_BY}, pause_reason = ${PAUSE_REASON}
           WHERE id = ${jobId}`
           .execute()
-          .then(
-            () => "accepted",
-            (error: unknown) =>
-              error instanceof Error ? error.message : String(error),
+          .then(() => "accepted")
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : String(error),
           );
         expect(rejectedLongPause).toContain("72-hour maximum");
 
@@ -162,10 +160,9 @@ if (!databaseUrl || !runPostgresTests) {
           ON CONFLICT (id) DO UPDATE SET paused_until = EXCLUDED.paused_until,
             paused_by = EXCLUDED.paused_by, pause_reason = EXCLUDED.pause_reason`
           .execute()
-          .then(
-            () => "accepted",
-            (error: unknown) =>
-              error instanceof Error ? error.message : String(error),
+          .then(() => "accepted")
+          .catch((error: unknown) =>
+            error instanceof Error ? error.message : String(error),
           );
         expect(pausedAudit).toContain(
           "scheduler_jobs_pause_audit_unpausable_check",
@@ -272,10 +269,9 @@ if (!databaseUrl || !runPostgresTests) {
               SET paused_until = ${pausedUntil}, paused_by = ${attribution.pausedBy}, pause_reason = ${attribution.pauseReason}
               WHERE id = ${jobId}`
               .execute()
-              .then(
-                () => "accepted",
-                (error: unknown) =>
-                  error instanceof Error ? error.message : String(error),
+              .then(() => "accepted")
+              .catch((error: unknown) =>
+                error instanceof Error ? error.message : String(error),
               );
             expect(refusal).toContain("scheduler_jobs_pause_attribution_check");
           }

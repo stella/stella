@@ -148,16 +148,14 @@ const fillOverChat: Transport["fill"] = async ({
           { emitCustomEvent: () => undefined },
         ),
     )
-    .then(
-      (output: unknown): FillOutcome => ({
-        type: "returned",
-        text:
-          typeof output === "object" && output !== null && "text" in output
-            ? output.text
-            : undefined,
-      }),
-      (error: unknown): FillOutcome => ({ type: "failed", error }),
-    );
+    .then((output: unknown): FillOutcome => ({
+      type: "returned",
+      text:
+        typeof output === "object" && output !== null && "text" in output
+          ? output.text
+          : undefined,
+    }))
+    .catch((error: unknown): FillOutcome => ({ type: "failed", error }));
 };
 
 const fillOverMcp: Transport["fill"] = async ({

@@ -1101,9 +1101,9 @@ describe("the year census", () => {
         );
       }
     };
-    const outcome = await listSlice("2011").then(
-      () => "listed",
-      () => "refused",
+    const outcome = await Promise.allSettled([listSlice("2011")]).then(
+      ([settlement]) =>
+        settlement.status === "fulfilled" ? "listed" : "refused",
     );
     expect(outcome).toBe("refused");
   });

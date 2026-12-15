@@ -686,18 +686,19 @@ const startRoleValidation = async (
       await resource.close();
     }
   });
-  const promise = validation
-    .then(() => {
-      external.roleValidation = { status: "validated" };
-      return undefined;
-    })
-    // Reset the cache so the next caller retries from `idle`, then rethrow
-    // the attempt's own failure. Every awaiter of the shared promise sees
-    // the original failure, unwrapped and unreclassified.
-    .catch((error: unknown) => {
+  const promise = Promise.allSettled([validation]).then(
+    async ([settlement]) => {
+      if (settlement.status === "fulfilled") {
+        external.roleValidation = { status: "validated" };
+        return undefined;
+      }
+      // Reset the cache so the next caller retries from `idle`, then hand
+      // back the rejected attempt itself. Every awaiter of the shared promise
+      // sees the original failure, unwrapped and unreclassified.
       external.roleValidation = { status: "idle" };
-      throw error;
-    });
+      return await validation;
+    },
+  );
   external.roleValidation = { status: "pending", promise };
   await promise;
 };

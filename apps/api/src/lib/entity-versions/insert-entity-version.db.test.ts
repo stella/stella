@@ -168,8 +168,8 @@ test("a code that can never be redrawn fails loudly rather than looping", async 
   // attempt hits the same taken code, and the writer gives up at its bound
   // instead of retrying forever or writing a duplicate.
   const takenCode = "yyyyyyyyyy";
-  const failure: unknown = await testDb
-    .transaction(async (tx) => {
+  const failure: unknown = await Promise.allSettled([
+    testDb.transaction(async (tx) => {
       await resetRole(tx);
       await tx.insert(entityVersions).values({
         id: createSafeId<"entityVersion">(),
@@ -187,11 +187,10 @@ test("a code that can never be redrawn fails loudly rather than looping", async 
         versionNumber: 6,
         stamp: "2026/001/001.v6",
       });
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
 
   expect(failure).toBeInstanceOf(Error);
   expect(String(failure)).toContain("Verification code collided");
@@ -230,16 +229,15 @@ test("a unique violation on any other constraint is not retried", async () => {
     stamp: "2026/001/001.v4",
   };
 
-  const failure: unknown = await testDb
-    .transaction(async (tx) => {
+  const failure: unknown = await Promise.allSettled([
+    testDb.transaction(async (tx) => {
       await resetRole(tx);
       await insertEntityVersion(testTransaction(tx), values);
       await insertEntityVersion(testTransaction(tx), values);
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
 
   expect(failure).not.toBeNull();
   expect(isPgError(failure, PG_ERROR.UNIQUE_VIOLATION)).toBe(true);

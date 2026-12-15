@@ -595,21 +595,20 @@ describe("processExtraction", () => {
     const lifecycleSignal = new AbortController().signal;
     const key = seedSource("pdf");
 
-    const rejection: unknown = await executeNativeExtraction({
-      fileField: fileContent,
-      lifecycleSignal,
-      run: {
-        entityId,
-        entityVersionId,
-        fieldId,
-        organizationId,
-        sourceFileId: fileContent.id,
-        sourceSha256Hex: fileContent.sha256Hex,
-        workspaceId,
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      executeNativeExtraction({
+        fileField: fileContent,
+        lifecycleSignal,
+        run: {
+          entityId,
+          entityVersionId,
+          fieldId,
+          organizationId,
+          sourceFileId: fileContent.id,
+          sourceSha256Hex: fileContent.sha256Hex,
+          workspaceId,
+        },
+      }),
     );
 
     expect(rejection).toBe(workerError);
@@ -859,9 +858,9 @@ describe("processExtraction", () => {
     });
     await started.promise;
     controller.abort("test cancellation");
-    const rejection = await extraction.then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await Promise.allSettled([extraction]).then(
+      ([settlement]) =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(observedSignals).toHaveLength(1);

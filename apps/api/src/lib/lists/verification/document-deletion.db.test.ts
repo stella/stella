@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   legalGraphEdges,
   legalListClaimCarryOutcomes,
@@ -266,12 +268,8 @@ describe.skipIf(!enabled)("document-owned verification history", () => {
           WHERE conname = 'legal_list_verification_runs_entity_fk'
             AND conrelid = ${`${schema}.legal_list_verification_runs`}::regclass`;
         expect([...constraints]).toEqual([{ validated: true }]);
-        const missingDocumentError = await seedRun(
-          createSafeId<"entity">(),
-          "completed",
-        ).then(
-          () => null,
-          (error: unknown) => error,
+        const missingDocumentError = await rejectionOf(
+          seedRun(createSafeId<"entity">(), "completed"),
         );
         expect(missingDocumentError).toMatchObject({
           cause: {

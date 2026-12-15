@@ -335,11 +335,11 @@ const failingRecorder: AuditRecorder = async () =>
 const rejectionMessage = async (
   promise: Promise<unknown>,
 ): Promise<string | null> =>
-  await promise.then(
-    () => null,
-    (error: unknown) =>
+  await promise
+    .then(() => null)
+    .catch((error: unknown) =>
       error instanceof Error ? error.message : String(error),
-  );
+    );
 
 const auditRowsFor = async (entityId: SafeId<"entity">) =>
   await testDb

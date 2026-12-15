@@ -11,6 +11,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
 import { DESKTOP_HANDOFF_FAILURE } from "@stll/api-contract/desktop-handoff";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member } from "@/api/db/auth-schema";
 import type { rootDb, Transaction } from "@/api/db/root";
@@ -1225,9 +1226,8 @@ describe("pdf signing session row security", () => {
       expect(deleted).toHaveLength(1);
 
       const handoffExpiresAt = new Date(Date.now() + MINUTE_MS);
-      const inserted = await tx
-        .insert(pdfSigningSessions)
-        .values({
+      const inserted = await rejectionOf(
+        tx.insert(pdfSigningSessions).values({
           baseVersionId: ids.entityVersionA1,
           createdBy: ids.userA1,
           entityId: ids.entityA1,
@@ -1239,11 +1239,8 @@ describe("pdf signing session row security", () => {
           propertyId: ids.filePropertyA1,
           tokenExpiresAt: handoffExpiresAt,
           workspaceId: ids.wsA1,
-        })
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        }),
+      );
       expect(inserted).toBeInstanceOf(Error);
       expect(
         String(inserted instanceof Error ? inserted.cause : inserted),

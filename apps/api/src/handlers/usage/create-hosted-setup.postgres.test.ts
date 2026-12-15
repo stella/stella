@@ -5,6 +5,7 @@ import fc from "fast-check";
 
 import { HOSTED_CHECKOUT_REFUSAL_CODE } from "@stll/api-contract/hosted-checkout";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -253,19 +254,17 @@ const withRolledBackFixture = async (
   await withHostedEnv(async () => {
     await withGatedTestClients(url, async ({ openClient }) => {
       const { db } = openClient();
-      await db
-        .transaction(async (tx) => {
+      await rejectionOf(
+        db.transaction(async (tx) => {
           await fn(tx, await seedFixture(tx));
           tx.rollback();
-        })
-        .then(
-          () => panic("Hosted checkout fixture unexpectedly committed"),
-          (error: unknown) => {
-            if (!(error instanceof TransactionRollbackError)) {
-              throw error;
-            }
-          },
-        );
+        }),
+      ).then((error: unknown) => {
+        if (!(error instanceof TransactionRollbackError)) {
+          throw error;
+        }
+        return undefined;
+      });
     });
   });
 };

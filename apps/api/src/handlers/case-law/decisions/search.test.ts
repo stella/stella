@@ -7,6 +7,7 @@ import {
   caseLawHitGroup,
 } from "@stll/api-contract/search";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { envBase } from "@/api/env-base";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
@@ -217,29 +218,28 @@ describe("a search against a serving cluster that holds no index", () => {
         caseLawPublicReadDb,
       );
 
-      const outcome = await searchCorpusIndexDecisions({
-        body: {
-          query: "smlouva",
-          country: "CZE",
-          limit: 1,
-          sort,
-          strict: true,
-        },
-        caseLawDb: unreadableDb,
-        observer: "unobserved",
-        dependencies: {
-          loadCourtWeights: async () =>
-            await Promise.resolve(courtWeightMapFromSeed()),
-          readServingTarget: async () =>
-            await Promise.resolve(Result.ok(target)),
-          readSourceRegistry: async () =>
-            await Promise.resolve(
-              Result.ok({ excludedSourceIds: [], nameById: new Map() }),
-            ),
-        },
-      }).then(
-        () => panic("Expected the search to fail against a missing index"),
-        (error: unknown) => error,
+      const outcome = await rejectionOf(
+        searchCorpusIndexDecisions({
+          body: {
+            query: "smlouva",
+            country: "CZE",
+            limit: 1,
+            sort,
+            strict: true,
+          },
+          caseLawDb: unreadableDb,
+          observer: "unobserved",
+          dependencies: {
+            loadCourtWeights: async () =>
+              await Promise.resolve(courtWeightMapFromSeed()),
+            readServingTarget: async () =>
+              await Promise.resolve(Result.ok(target)),
+            readSourceRegistry: async () =>
+              await Promise.resolve(
+                Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+              ),
+          },
+        }),
       );
 
       expect(requested.length).toBeGreaterThan(0);
@@ -409,39 +409,40 @@ describe("a result set is described only when the request names its facets", () 
         caseLawPublicReadDb,
       );
 
-      const answer = await searchCorpusIndexDecisions({
-        body: {
-          // A query no other test caches an aggregation for.
-          query: `describe result set ${label}`,
-          country: "CZE",
-          limit: 1,
-          strict: true,
-          ...(facets === undefined ? {} : { facets: [...facets] }),
-          ...(describeOnly ? { describeOnly: true } : {}),
-        },
-        caseLawDb: unreadableDb,
-        observer: "unobserved",
-        dependencies: {
-          loadCourtWeights: async () =>
-            await Promise.resolve(courtWeightMapFromSeed()),
-          readServingTarget: async () =>
-            await Promise.resolve(Result.ok(target)),
-          readSourceRegistry: async () => {
-            registryReads += 1;
-            return await Promise.resolve(
-              Result.ok({ excludedSourceIds: [], nameById: new Map() }),
-            );
+      const [settlement] = await Promise.allSettled([
+        searchCorpusIndexDecisions({
+          body: {
+            // A query no other test caches an aggregation for.
+            query: `describe result set ${label}`,
+            country: "CZE",
+            limit: 1,
+            strict: true,
+            ...(facets === undefined ? {} : { facets: [...facets] }),
+            ...(describeOnly ? { describeOnly: true } : {}),
           },
-        },
-      }).then(
-        (settled) => {
-          if (!describeOnly) {
-            panic("Expected the search to fail against a missing index");
-          }
-          return settled;
-        },
-        (error: unknown) => error,
-      );
+          caseLawDb: unreadableDb,
+          observer: "unobserved",
+          dependencies: {
+            loadCourtWeights: async () =>
+              await Promise.resolve(courtWeightMapFromSeed()),
+            readServingTarget: async () =>
+              await Promise.resolve(Result.ok(target)),
+            readSourceRegistry: async () => {
+              registryReads += 1;
+              return await Promise.resolve(
+                Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+              );
+            },
+          },
+        }),
+      ]);
+      if (settlement.status === "fulfilled" && !describeOnly) {
+        panic("Expected the search to fail against a missing index");
+      }
+      const answer =
+        settlement.status === "fulfilled"
+          ? settlement.value
+          : settlement.reason;
 
       expect(bodies.filter((body) => body["aggs"] !== undefined)).toHaveLength(
         aggregations,

@@ -9,6 +9,7 @@ import {
   extractStatuteDocumentIdFromRouteParam,
   parseStatutePath,
 } from "@stll/api-contract/statute-route";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -1717,11 +1718,10 @@ describe("legislation writer identity", () => {
       }),
     );
 
-    const conflict = await store(
-      version({ act: "2016/93", validFrom: "2023-01-01", title: "Intruder" }),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const conflict = await rejectionOf(
+      store(
+        version({ act: "2016/93", validFrom: "2023-01-01", title: "Intruder" }),
+      ),
     );
 
     expect(conflict).toBeInstanceOf(Error);
@@ -1788,12 +1788,13 @@ describe("legislation writer identity", () => {
 
   test("an id outside the source's namespace is refused", async () => {
     const input = version({ act: "2018/95", validFrom: "2019-01-01" });
-    const refused = await store({
-      ...input,
-      expression: { publisherId: `slovlex:${iriOf("2018/95", "2019-01-01")}` },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const refused = await rejectionOf(
+      store({
+        ...input,
+        expression: {
+          publisherId: `slovlex:${iriOf("2018/95", "2019-01-01")}`,
+        },
+      }),
     );
 
     expect(refused).toBeInstanceOf(Error);
@@ -1825,14 +1826,12 @@ describe("legislation writer identity", () => {
       await store(version({ act, validFrom: "2020-06-01" }));
       expect(await rowsOf(act)).toHaveLength(2);
 
-      const undeclared = await db
-        .update(legislationDocuments)
-        .set({ sourceHash: "0".repeat(64) })
-        .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`))
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const undeclared = await rejectionOf(
+        db
+          .update(legislationDocuments)
+          .set({ sourceHash: "0".repeat(64) })
+          .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`)),
+      );
       expect(undeclared).toBeInstanceOf(Error);
     } finally {
       await db.execute(
@@ -1921,9 +1920,8 @@ describe("legislation writer identity", () => {
     const act = "2013/90-refused";
     const input = version({ act, validFrom: "2014-01-01" });
     const refusal = async (refused: LegislationDocumentInput) =>
-      await store(refused).then(
-        () => null,
-        (error: unknown) => error,
+      await Promise.allSettled([store(refused)]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
       );
 
     const withoutId = await refusal({
@@ -2074,10 +2072,7 @@ describe("legislation writer identity", () => {
     // version replaced the day it opened shares its start with its successor,
     // and a work holds one version without a start.
     const uniqueViolation = async (input: LegislationDocumentInput) => {
-      const outcome = await store(input).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const outcome = await rejectionOf(store(input));
       let cause: unknown = outcome;
       while (isRecord(cause) && typeof cause["code"] !== "string") {
         cause = cause["cause"];

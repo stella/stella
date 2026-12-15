@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { zstdCompress, zstdDecompressToString } from "@/api/lib/compression";
 import { CorpusMemberDigestMismatchError } from "@/api/lib/errors/tagged-errors";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
@@ -226,9 +228,8 @@ describe("corpus pack round-trip", () => {
       ),
     ).not.toBe(member.sha256);
 
-    const rejection: unknown = await readMember(corrupt, member, packKey).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readMember(corrupt, member, packKey),
     );
 
     expect(rejection).toBeInstanceOf(CorpusMemberDigestMismatchError);
@@ -257,12 +258,11 @@ describe("corpus pack round-trip", () => {
     if (first === undefined) {
       throw new Error("fixture has no members");
     }
-    const captured: unknown = await encodePack({
-      jurisdiction: JURISDICTION,
-      members: [first, { ...first, kind: "ast", bytes: new Uint8Array() }],
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const captured: unknown = await rejectionOf(
+      encodePack({
+        jurisdiction: JURISDICTION,
+        members: [first, { ...first, kind: "ast", bytes: new Uint8Array() }],
+      }),
     );
     expect(captured).toBeInstanceOf(Error);
     expect(captured).toMatchObject({

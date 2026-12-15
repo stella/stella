@@ -17,6 +17,7 @@ import {
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex as hashContent } from "@stll/sha256/node";
 
 import {
@@ -2947,10 +2948,7 @@ describe("a failed or refused NALUS read", () => {
         ),
       );
 
-      const rejection: unknown = await openNalusSession().then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const rejection: unknown = await rejectionOf(openNalusSession());
 
       expect(rejection).toBeInstanceOf(AdapterFetchError);
       expect(rejection).toMatchObject({ stopKind: "publisher_refusal" });

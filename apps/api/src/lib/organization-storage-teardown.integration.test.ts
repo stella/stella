@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -841,8 +842,8 @@ describe("organization deletion storage teardown", () => {
       userId: fixture.userId,
       organizationId: fixture.otherOrganizationId,
     });
-    const attempt = await testDb
-      .transaction(
+    const attempt = await rejectionOf(
+      testDb.transaction(
         async (tx) =>
           await completeOrganizationDeletion({
             deletedBy: fixture.userId,
@@ -850,11 +851,8 @@ describe("organization deletion storage teardown", () => {
             pagesMax: 1,
             tx: testTransaction(tx),
           }),
-      )
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      ),
+    );
 
     expect(attempt).toBeInstanceOf(OrganizationStorageTeardownBoundError);
     // Nothing was recorded and nothing was deleted: the rejection rolled the

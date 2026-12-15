@@ -152,12 +152,13 @@ describe("maybeSkillTools", () => {
     expect(
       await loadSkillBody({ slug: enabledSlug, tools: result.value }),
     ).toBe("Enabled methodology");
-    const disabledLoad: unknown = await loadSkillBody({
-      slug: disabledSlug,
-      tools: result.value,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const disabledLoad: unknown = await Promise.allSettled([
+      loadSkillBody({
+        slug: disabledSlug,
+        tools: result.value,
+      }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(disabledLoad).toBeInstanceOf(Error);
     expect(String(disabledLoad)).toMatch(/No skill named/u);

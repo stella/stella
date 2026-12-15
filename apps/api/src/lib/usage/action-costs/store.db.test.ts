@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 import { getTableConfig, PgDialect } from "drizzle-orm/pg-core";
 import { readFileSync } from "node:fs";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { actionCostCalls, actionCostRecords } from "@/api/db/schema";
 import { createMockDatabase } from "@/api/db/sql-client";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -159,14 +161,11 @@ test("tenant role cannot read or write operator observations and schema indexes 
     expect((await db.query("select * from action_cost_calls")).rows).toEqual(
       [],
     );
-    const denied = await db
-      .query(
+    const denied = await rejectionOf(
+      db.query(
         "insert into action_cost_calls (organization_id, action_kind, logical_phase_id, call_id, kind, occurred_at) values ('other-org','fixture','phase','call','fixture',now())",
-      )
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      ),
+    );
     expect(denied).toMatchObject({
       message: expect.stringContaining("row-level security"),
     });

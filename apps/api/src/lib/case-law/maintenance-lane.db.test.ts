@@ -157,10 +157,9 @@ if (!databaseUrl || !runPostgresTests) {
               ),
           ),
       ]) {
-        await run().then(
-          () => codes.push(undefined),
-          (error: unknown) => codes.push(getPgErrorCode(error)),
-        );
+        await run()
+          .then(() => codes.push(undefined))
+          .catch((error: unknown) => codes.push(getPgErrorCode(error)));
       }
       expect(codes).toEqual([
         PG_ERROR.READ_ONLY_SQL_TRANSACTION,

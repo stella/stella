@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { TimeoutError } from "@stll/concurrency/with-timeout";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   runWithPublicReadScope,
@@ -133,18 +134,15 @@ describe("createS3CredentialGuard", () => {
     const failures: Error[] = [];
     let attempts = 0;
 
-    const rejection = await guard
-      .run(async () => {
+    const rejection = await rejectionOf(
+      guard.run(async () => {
         attempts += 1;
         await Promise.resolve();
         const failure = expiredTokenError();
         failures.push(failure);
         throw failure;
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    );
 
     // Retrying past this would spin against a credential source that is not
     // the problem; the caller has to hear about the replay's own failure.
@@ -161,16 +159,13 @@ describe("createS3CredentialGuard", () => {
     });
     let attempts = 0;
 
-    const rejection = await guard
-      .run(async () => {
+    const rejection = await rejectionOf(
+      guard.run(async () => {
         attempts += 1;
         await Promise.resolve();
         throw refused;
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    );
 
     // The store's own error object, not a copy of it: callers downstream match
     // on the SDK's error name to tell an absent object from an unreachable one.
@@ -235,10 +230,7 @@ describe("createS3CredentialGuard", () => {
       },
     });
 
-    const rejection = await guard.refreshStale().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection = await rejectionOf(guard.refreshStale());
     expect(rejection).toBeInstanceOf(Error);
 
     // A cached rejection would replay one transient endpoint failure to every

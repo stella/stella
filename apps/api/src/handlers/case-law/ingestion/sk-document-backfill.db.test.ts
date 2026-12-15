@@ -79,10 +79,9 @@ const onlyThese = (
  * void, so awaiting it trips type-aware lint; capture the rejection instead.
  */
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    (value: unknown) => ({ resolved: value }),
-    (error: unknown) => error,
-  );
+  await promise
+    .then((value: unknown) => ({ resolved: value }))
+    .catch((error: unknown) => error);
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -1132,10 +1131,9 @@ if (!databaseUrl || !runPostgresTests) {
             await Promise.resolve(
               new Response(oversizedBody("<!doctype html><title>error")),
             ),
-        ).then(
-          (value: unknown) => ({ resolved: value }),
-          (error: unknown) => error,
-        );
+        )
+          .then((value: unknown) => ({ resolved: value }))
+          .catch((error: unknown) => error);
 
         expect(outcome).toBeInstanceOf(SkDocumentNonPdfError);
         const row = await readFetchState(id);

@@ -299,21 +299,21 @@ test("a loop the pre-check misses is refused by the database with the same 400",
 test("the database refuses a category that names itself as parent, on insert and on update", async () => {
   const selfParent = createSafeId<"templateCategory">();
   const refusals = await Promise.all([
-    testDb
-      .insert(templateCategories)
-      .values(category(selfParent, "Self", selfParent))
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      ),
-    testDb
-      .update(templateCategories)
-      .set({ parentId: sibling })
-      .where(eq(templateCategories.id, sibling))
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      ),
+    Promise.allSettled([
+      testDb
+        .insert(templateCategories)
+        .values(category(selfParent, "Self", selfParent)),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? undefined : settlement.reason,
+    ),
+    Promise.allSettled([
+      testDb
+        .update(templateCategories)
+        .set({ parentId: sibling })
+        .where(eq(templateCategories.id, sibling)),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? undefined : settlement.reason,
+    ),
   ]);
 
   for (const refusal of refusals) {

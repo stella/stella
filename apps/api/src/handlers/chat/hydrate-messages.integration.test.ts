@@ -373,10 +373,9 @@ describe("chat attachment hydration provenance", () => {
   test("another user's file id hydrates nothing", async () => {
     const rejection = await hydrate(
       attachmentMessage(foreignFileId, "other-tenant-brief.txt"),
-    ).then(
-      (value) => value,
-      (error: unknown) => error,
-    );
+    )
+      .then((value) => value)
+      .catch((error: unknown) => error);
 
     expect(causeChainMessages(rejection)).toContain(
       "Persisted chat file reference missing user_files row",

@@ -484,24 +484,24 @@ describe("folio collaboration room ownership", () => {
     for (const { baseVersionId, sourceVersionId } of variants) {
       const roomId = createSafeId<"folioCollabRoom">();
       roomIds.push(roomId);
-      const rejection = await testDb
-        .insert(folioCollabRooms)
-        .values({
-          baseVersionId,
-          sourceVersionId,
-          docxCheckpointFileId: createSafeId<"userFile">(),
-          entityId: ids.entityA1,
-          fileName: "contract.docx",
-          id: roomId,
-          propertyId: ids.filePropertyA1,
-          workspaceId: ids.wsA1,
-          yjsSnapshotFileId: createSafeId<"userFile">(),
-        })
-        .execute()
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const rejection = await Promise.allSettled([
+        testDb
+          .insert(folioCollabRooms)
+          .values({
+            baseVersionId,
+            sourceVersionId,
+            docxCheckpointFileId: createSafeId<"userFile">(),
+            entityId: ids.entityA1,
+            fileName: "contract.docx",
+            id: roomId,
+            propertyId: ids.filePropertyA1,
+            workspaceId: ids.wsA1,
+            yjsSnapshotFileId: createSafeId<"userFile">(),
+          })
+          .execute(),
+      ]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
+      );
 
       expect(rejection).toBeInstanceOf(Error);
       expect(String(rejection)).toContain(

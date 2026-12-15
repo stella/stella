@@ -781,13 +781,14 @@ describe("the statement log", () => {
     });
     expect(log.statements).toEqual(["select 1 as counted"]);
     // Awaited directly: a Bun SQL query is a lazy thenable.
-    const refusal = await rootDb.execute(sql`select 1 as refused`).then(
-      () => "answered",
-      (error: unknown) =>
+    const refusal = await rootDb
+      .execute(sql`select 1 as refused`)
+      .then(() => "answered")
+      .catch((error: unknown) =>
         error instanceof Error && error.cause instanceof Error
           ? error.cause.message
           : String(error),
-    );
+      );
     expect(refusal).toContain(ROOT_POOL_SENTINEL_MESSAGE);
   });
 });

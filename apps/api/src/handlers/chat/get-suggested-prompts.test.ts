@@ -314,10 +314,9 @@ describe("suggested prompts from a provider run", () => {
   ];
 
   test("a run cut at the output ceiling yields no prompt, not a cut one", async () => {
-    const caught = await generateFrom(providerRun(lines, "length")).then(
-      (prompts) => prompts,
-      (error: unknown) => error,
-    );
+    const caught = await generateFrom(providerRun(lines, "length"))
+      .then((prompts) => prompts)
+      .catch((error: unknown) => error);
 
     expect(caught).toBeInstanceOf(ModelOutputIncompleteError);
   });

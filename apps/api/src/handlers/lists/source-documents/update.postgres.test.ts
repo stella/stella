@@ -328,14 +328,13 @@ if (!databaseUrl || !runPostgres) {
         // The table holds only the closed kinds, one row per document per
         // list, and goes with its list.
         const insertKind = async (kind: string) =>
-          await db
-            .execute(
+          await Promise.allSettled([
+            db.execute(
               sql`INSERT INTO ${legalListSourceDocuments} (workspace_id, list_id, document_entity_id, source_kind, entity_feature_gate) VALUES (${workspaceId}, ${listId}, ${minutesId}, ${kind}, 'open')`,
-            )
-            .then(
-              () => "stored",
-              () => "rejected",
-            );
+            ),
+          ]).then(([settlement]) =>
+            settlement.status === "fulfilled" ? "stored" : "rejected",
+          );
         expect(await insertKind("hearsay")).toBe("rejected");
         expect(await insertKind("testimony")).toBe("stored");
         expect(await insertKind("document")).toBe("rejected");

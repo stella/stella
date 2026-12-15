@@ -87,10 +87,9 @@ const download = async (
  * void, so awaiting it trips type-aware lint; capture the rejection instead.
  */
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    (value: unknown) => ({ resolved: value }),
-    (error: unknown) => error,
-  );
+  await promise
+    .then((value: unknown) => ({ resolved: value }))
+    .catch((error: unknown) => error);
 
 /** A network failure as Bun reports it: a `TypeError` carrying a code. */
 const bunNetworkError = (code: string): TypeError =>

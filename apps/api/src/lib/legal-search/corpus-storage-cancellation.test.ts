@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { settledWithin } from "@stll/test-kit";
 
 import { envBase } from "@/api/env-base";
@@ -63,12 +64,13 @@ const writtenKeys = corpusKeys({
 });
 
 const writeRejection = async (signal: AbortSignal): Promise<unknown> =>
-  await writeCorpusDocument(
-    { documentId, jurisdiction, ...payload, stored: null },
-    { signal },
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([
+    writeCorpusDocument(
+      { documentId, jurisdiction, ...payload, stored: null },
+      { signal },
+    ),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 const deletedKeys = {
@@ -173,12 +175,11 @@ describe("corpus object cancellation", () => {
     }
     const holds = holdKeys(fake, "DELETE", Object.values(deletedKeys));
     const controller = new AbortController();
-    const pending = deleteCorpusDocument(deletedKeys, {
-      ...erasure,
-      signal: controller.signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const pending = rejectionOf(
+      deleteCorpusDocument(deletedKeys, {
+        ...erasure,
+        signal: controller.signal,
+      }),
     );
 
     await Promise.all(holds.map(async (hold) => await hold.reached));
@@ -211,9 +212,8 @@ describe("corpus object cancellation", () => {
       key: deletedKeys.textKey,
     });
 
-    const rejection = await deleteCorpusDocument(deletedKeys, erasure).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      deleteCorpusDocument(deletedKeys, erasure),
     );
 
     expect(errorName(rejection)).toBe("AccessDenied");

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { docxToMarkdown } from "@stll/folio-core/server";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   bufferObjectCleanupIntents,
@@ -263,14 +264,15 @@ describe("createCreateWorkspaceDocumentTools", () => {
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection = await Promise.resolve(
-      execute(
-        { title: "Loan Agreement", markdown },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
+    const rejection = await Promise.allSettled([
+      Promise.resolve(
+        execute(
+          { title: "Loan Agreement", markdown },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
       ),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
     expect(rejection instanceof Error ? rejection.message : "").toMatch(
@@ -304,14 +306,13 @@ describe("createCreateWorkspaceDocumentTools", () => {
       if (!execute) {
         return;
       }
-      const rejection = await Promise.resolve(
-        execute(
-          { title: "Loan Agreement", markdown },
-          asTestRaw<Parameters<typeof execute>[1]>({}),
+      const rejection = await rejectionOf(
+        Promise.resolve(
+          execute(
+            { title: "Loan Agreement", markdown },
+            asTestRaw<Parameters<typeof execute>[1]>({}),
+          ),
         ),
-      ).then(
-        () => null,
-        (error: unknown) => error,
       );
       expect(rejection).toBeInstanceOf(ChatToolError);
       expect(rejection).toMatchObject({

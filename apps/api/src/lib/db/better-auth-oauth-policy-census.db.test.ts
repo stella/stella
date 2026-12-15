@@ -51,9 +51,8 @@ afterAll(async () => {
 const captureCensusRejection = async (
   operation: Promise<void>,
 ): Promise<unknown> =>
-  await operation.then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([operation]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 test("startup initializes only a pristine Better Auth database", async () => {

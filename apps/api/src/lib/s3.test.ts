@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { envBase } from "@/api/env-base";
 import { runWithPublicReadStatementTimeout } from "@/api/lib/legal-search/public-read-timeout-context";
 import {
@@ -105,13 +107,12 @@ describe("readCorpusS3BytesBounded", () => {
       }),
     );
 
-    const rejection = await readCorpusS3BytesBounded({
-      key: "legal-corpus/oversized.zst",
-      maxBytes: 4,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      readCorpusS3BytesBounded({
+        key: "legal-corpus/oversized.zst",
+        maxBytes: 4,
+        signal: new AbortController().signal,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(S3ObjectBudgetError);
@@ -668,13 +669,14 @@ describe("writeS3ObjectWithRetry", () => {
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection = await writeS3ObjectWithRetry(
-      object,
-      { type: "fixture" },
-      failingWriter(attempts, Number.POSITIVE_INFINITY),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await Promise.allSettled([
+      writeS3ObjectWithRetry(
+        object,
+        { type: "fixture" },
+        failingWriter(attempts, Number.POSITIVE_INFINITY),
+      ),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBeInstanceOf(Error);
@@ -696,13 +698,8 @@ describe("writeS3ObjectWithRetry", () => {
       throw failure;
     };
 
-    const rejection = await writeS3ObjectWithRetry(
-      object,
-      { type: "fixture" },
-      write,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      writeS3ObjectWithRetry(object, { type: "fixture" }, write),
     );
 
     expect(attempts.count).toBe(3);
@@ -840,14 +837,15 @@ describe("readCorpusS3Range", () => {
       return full;
     });
 
-    const rejection: unknown = await readCorpusS3Range({
-      key: "legal-corpus/packs/jurisdiction=SVK/p.pack",
-      offset: 0,
-      length: 8,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      readCorpusS3Range({
+        key: "legal-corpus/packs/jurisdiction=SVK/p.pack",
+        offset: 0,
+        length: 8,
+        signal: new AbortController().signal,
+      }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toMatchObject({
@@ -868,14 +866,15 @@ describe("readCorpusS3Range", () => {
             }),
           ),
       );
-      return await readCorpusS3Range({
-        key: "legal-corpus/packs/jurisdiction=SVK/missing.pack",
-        offset: 0,
-        length: 8,
-        signal: new AbortController().signal,
-      }).then(
-        () => null,
-        (error: unknown) => error,
+      return await Promise.allSettled([
+        readCorpusS3Range({
+          key: "legal-corpus/packs/jurisdiction=SVK/missing.pack",
+          offset: 0,
+          length: 8,
+          signal: new AbortController().signal,
+        }),
+      ]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
       );
     };
 
@@ -910,14 +909,13 @@ describe("readCorpusS3Range", () => {
         ),
     );
 
-    const rejection: unknown = await readCorpusS3Range({
-      key: "legal-corpus/packs/jurisdiction=SVK/p.pack",
-      offset: 0,
-      length: 8,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusS3Range({
+        key: "legal-corpus/packs/jurisdiction=SVK/p.pack",
+        offset: 0,
+        length: 8,
+        signal: new AbortController().signal,
+      }),
     );
 
     expect(rejection).toMatchObject({
@@ -939,14 +937,15 @@ describe("readCorpusS3Range", () => {
         ),
     );
 
-    const rejection: unknown = await readCorpusS3Range({
-      key: "legal-corpus/packs/jurisdiction=SVK/p.pack",
-      offset: 0,
-      length: 8,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      readCorpusS3Range({
+        key: "legal-corpus/packs/jurisdiction=SVK/p.pack",
+        offset: 0,
+        length: 8,
+        signal: new AbortController().signal,
+      }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toMatchObject({
@@ -1018,17 +1017,16 @@ describe("readCorpusS3Range over the fake store", () => {
   test("refuses a range running past the end instead of taking the short read", async () => {
     const offset = memberOffset(2);
 
-    const rejection: unknown = await readCorpusS3Range({
-      key,
-      offset,
-      // Past the last byte: S3 clamps such a range to the object and answers
-      // 206 over the shorter span, so the caller only learns the difference
-      // from `Content-Range`.
-      length: pack.byteLength - offset + 16,
-      signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusS3Range({
+        key,
+        offset,
+        // Past the last byte: S3 clamps such a range to the object and answers
+        // 206 over the shorter span, so the caller only learns the difference
+        // from `Content-Range`.
+        length: pack.byteLength - offset + 16,
+        signal,
+      }),
     );
 
     expect(rejection).toMatchObject({
@@ -1037,14 +1035,13 @@ describe("readCorpusS3Range over the fake store", () => {
   });
 
   test("refuses a range starting past the end", async () => {
-    const rejection: unknown = await readCorpusS3Range({
-      key,
-      offset: pack.byteLength,
-      length: 4,
-      signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusS3Range({
+        key,
+        offset: pack.byteLength,
+        length: 4,
+        signal,
+      }),
     );
 
     // Unsatisfiable, so the store answers 416 rather than a body, and the
@@ -1067,14 +1064,13 @@ describe("readCorpusS3Range over the fake store", () => {
       }),
     );
 
-    const rejection: unknown = await readCorpusS3Range({
-      key,
-      offset: memberOffset(1),
-      length: memberAt(1).byteLength,
-      signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readCorpusS3Range({
+        key,
+        offset: memberOffset(1),
+        length: memberAt(1).byteLength,
+        signal,
+      }),
     );
 
     expect(rejection).toMatchObject({
@@ -1163,12 +1159,11 @@ describe("presigned reads and expired credentials", () => {
   test("the code survives onto the error when the replay also fails", async () => {
     installFetch(async () => await Promise.resolve(expiredTokenResponse()));
 
-    const rejection = await readCorpusS3Bytes(
-      "legal-corpus/rotated.zst",
-      new AbortController().signal,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      readCorpusS3Bytes(
+        "legal-corpus/rotated.zst",
+        new AbortController().signal,
+      ),
     );
 
     // Without the code the guard cannot tell this from any other 400, and the
@@ -1189,12 +1184,11 @@ describe("presigned reads and expired credentials", () => {
       );
     });
 
-    const rejection = await readCorpusS3Bytes(
-      "legal-corpus/bad-request.zst",
-      new AbortController().signal,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      readCorpusS3Bytes(
+        "legal-corpus/bad-request.zst",
+        new AbortController().signal,
+      ),
     );
 
     expect(reads).toBe(1);
@@ -1214,12 +1208,11 @@ describe("presigned reads and expired credentials", () => {
         ),
     );
 
-    const rejection = await readCorpusS3Bytes(
-      "legal-corpus/forbidden.zst",
-      new AbortController().signal,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      readCorpusS3Bytes(
+        "legal-corpus/forbidden.zst",
+        new AbortController().signal,
+      ),
     );
 
     expect(isMissingCorpusObjectError(rejection)).toBe(false);

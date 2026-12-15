@@ -107,13 +107,11 @@ const readAssertedDates = async () => {
 };
 
 const stores = async (values: typeof legalListClaims.$inferInsert) =>
-  await testDb
-    .insert(legalListClaims)
-    .values(values)
-    .then(
-      () => "stored",
-      () => "rejected",
-    );
+  await Promise.allSettled([
+    testDb.insert(legalListClaims).values(values),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? "stored" : "rejected",
+  );
 
 describe("claim asserted dates", () => {
   test("every date the engine writes reads back as written", async () => {

@@ -162,13 +162,14 @@ test("rejects a writer reservation after workspace deletion seals", async () => 
     }),
   });
 
-  const rejection: unknown = await lockActiveWorkspaceForBufferIntent({
-    tx,
-    workspaceId,
-    mode: "share",
-  }).then(
-    () => null,
-    (error: unknown) => error,
+  const rejection: unknown = await Promise.allSettled([
+    lockActiveWorkspaceForBufferIntent({
+      tx,
+      workspaceId,
+      mode: "share",
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
   expect(rejection).toMatchObject({
@@ -425,6 +426,7 @@ test("reserves chat ownership for archived scope while deletion stays fenced", a
   });
 
   expect(Result.isOk(result)).toBe(true);
+  expect(lockQueries).toBe(0);
   expect(insertedRows).toEqual([
     expect.objectContaining({
       status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING,
@@ -774,10 +776,7 @@ test("stops an in-flight object cleanup when the scheduler aborts", async () => 
   await started;
   controller.abort();
 
-  const rejection: unknown = await reconciliation.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejection: unknown = await rejectionOf(reconciliation);
   expect(rejection).toMatchObject({
     message: "The operation was aborted.",
     name: "AbortError",

@@ -290,16 +290,15 @@ test("a page that rolls back leaves neither its states nor its cursor", async ()
   await inTx(async (tx) => await insertDecisions(tx, [1, 2, 3]));
   await register("case_law_v5", "building");
 
-  const rolledBack = await db
-    .transaction(async (raw) => {
+  const rolledBack = await Promise.allSettled([
+    db.transaction(async (raw) => {
       const tx = testTransaction(raw);
       await advanceCorpusIndexGenerationSeedingTx(tx, CASE_LAW, { limit: 2 });
       throw new Error("abort after the page");
-    })
-    .then(
-      () => "committed",
-      () => "rolled back",
-    );
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? "committed" : "rolled back",
+  );
   expect(rolledBack).toBe("rolled back");
   expect(await statesOf(CASE_LAW)).toEqual([]);
   expect(
@@ -549,9 +548,9 @@ test("a rebuild takes the generation out of the active set and forgets its seedi
 
 test("the seeding guard fails a commit that leaves a canonical row unseeded in an active generation", async () => {
   await register("case_law_v5", "building");
-  const unseeded = await inTx(
-    async (tx) => await insertDecisions(tx, [7]),
-  ).then(() => "committed", String);
+  const unseeded = await inTx(async (tx) => await insertDecisions(tx, [7]))
+    .then(() => "committed")
+    .catch(String);
   expect(unseeded).toContain(
     "no desired state in active generation case_law_v5",
   );
@@ -576,7 +575,8 @@ test("the seeding guard fails a commit that leaves a canonical row unseeded in a
         .set({ projectionEpoch: 5n })
         .where(eq(caseLawDecisions.id, decisionId(7)));
     })
-    .then(() => "committed", String);
+    .then(() => "committed")
+    .catch(String);
   expect(bumped).toContain("no desired state in active generation");
 });
 
@@ -697,7 +697,8 @@ test("a decision that settles behind the cursor is seeded in every generation by
         .set({ corpusMirrorStatus: "settled" })
         .where(eq(caseLawDecisions.id, decisionId(1)));
     })
-    .then(() => "committed", String);
+    .then(() => "committed")
+    .catch(String);
   expect(unprojected).toContain("no desired state in active generation");
 
   await inTx(async (tx) => await settleDecision(tx, 1));
@@ -821,15 +822,13 @@ const asOrdinaryOwner = async (work: (tx: PgliteTx) => Promise<void>) => {
       await work(tx);
       throw new Error(OWNERSHIP_ROLLED_BACK);
     })
-    .then(
-      () => "committed",
-      (error: unknown) => {
-        if (error instanceof Error && error.message === OWNERSHIP_ROLLED_BACK) {
-          return "rolled back";
-        }
-        throw error;
-      },
-    );
+    .then(() => "committed")
+    .catch((error: unknown) => {
+      if (error instanceof Error && error.message === OWNERSHIP_ROLLED_BACK) {
+        return "rolled back";
+      }
+      throw error;
+    });
   expect(outcome).toBe("rolled back");
 };
 

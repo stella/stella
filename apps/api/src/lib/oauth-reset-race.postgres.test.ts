@@ -9,6 +9,8 @@ import {
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   member,
   oauthAccessToken,
@@ -324,14 +326,13 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         }
         return await originalCreate(args);
       };
-      const exchanged = await consentAndExchange({
-        browser,
-        client,
-        codeVerifier,
-        consentPage: redirect,
-      }).then(
-        () => panic("A code exchanged across a reset must not issue tokens"),
-        (error: unknown) => error,
+      const exchanged = await rejectionOf(
+        consentAndExchange({
+          browser,
+          client,
+          codeVerifier,
+          consentPage: redirect,
+        }),
       );
       expect(reset).toBe(true);
       expect(String(exchanged)).toContain("OAuth step failed with 400");

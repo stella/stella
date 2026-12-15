@@ -302,13 +302,12 @@ describe.skipIf(!runPostgresTests)("concurrent duplication", () => {
             const myPid = pids.at(index) ?? panic("Worker pid missing");
             await Promise.race([
               locked[other]?.promise,
-              waitForBlockedPid(scene.observer, {
-                waitingPid: otherPid,
-                holdingPid: myPid,
-              }).then(
-                () => undefined,
-                () => undefined,
-              ),
+              Promise.allSettled([
+                waitForBlockedPid(scene.observer, {
+                  waitingPid: otherPid,
+                  holdingPid: myPid,
+                }),
+              ]).then(() => undefined),
             ]);
           },
           fileUsage: scene.setup,

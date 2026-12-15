@@ -185,9 +185,9 @@ const RUN_ID = createSafeId<"schedulerJobRun">();
 /** Every message in a refusal's cause chain: the driver's error is the cause
  *  of the query builder's. */
 const refusalOf = async (run: Promise<unknown>): Promise<string> =>
-  await run.then(
-    () => "no refusal",
-    (error: unknown) => {
+  await run
+    .then(() => "no refusal")
+    .catch((error: unknown) => {
       const messages: string[] = [];
       let current: unknown = error;
       while (current instanceof Error) {
@@ -195,8 +195,7 @@ const refusalOf = async (run: Promise<unknown>): Promise<string> =>
         current = current.cause;
       }
       return messages.join(" | ");
-    },
-  );
+    });
 
 /** A private skill of `owner` in `org`, written past row security. */
 const insertPrivateSkill = async (

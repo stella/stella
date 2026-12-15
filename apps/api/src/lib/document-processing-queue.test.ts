@@ -441,12 +441,8 @@ describe("lease heartbeat", () => {
 
 describe("repair cursor Redis deadlines", () => {
   test("bounds a stalled cursor read", async () => {
-    const rejection: unknown = await readRepairScanCursor(
-      async () => await new Promise<null>(() => {}),
-      5,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readRepairScanCursor(async () => await new Promise<null>(() => {}), 5),
     );
 
     expect(rejection).toBeInstanceOf(TimeoutError);
@@ -457,14 +453,13 @@ describe("repair cursor Redis deadlines", () => {
   });
 
   test("bounds a stalled cursor compare-and-set write", async () => {
-    const rejection: unknown = await writeRepairScanCursor({
-      expectedCursor: null,
-      nextCursor: run.fieldId,
-      sendCommand: async () => await new Promise<number>(() => {}),
-      timeoutMs: 5, // timeout under test
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      writeRepairScanCursor({
+        expectedCursor: null,
+        nextCursor: run.fieldId,
+        sendCommand: async () => await new Promise<number>(() => {}),
+        timeoutMs: 5, // timeout under test
+      }),
     );
 
     expect(rejection).toBeInstanceOf(TimeoutError);
@@ -1037,26 +1032,25 @@ describe("bounded search-index replay", () => {
     await Promise.all(
       (["failure", "success"] as const).map(async (transition) => {
         const indexError = new Error("index unavailable");
-        const rejection: unknown = await runSearchIndexReplayAttempt({
-          indexEntity: async () => {
-            if (transition === "failure") {
-              throw indexError;
-            }
-          },
-          onFailure: async () => {
-            if (transition === "failure") {
+        const rejection: unknown = await rejectionOf(
+          runSearchIndexReplayAttempt({
+            indexEntity: async () => {
+              if (transition === "failure") {
+                throw indexError;
+              }
+            },
+            onFailure: async () => {
+              if (transition === "failure") {
+                await new Promise<void>(() => {});
+              }
+            },
+            onSuccess: async () => {
               await new Promise<void>(() => {});
-            }
-          },
-          onSuccess: async () => {
-            await new Promise<void>(() => {});
-            return true;
-          },
-          timeoutMs: 5, // timeout under test
-          transitionTimeoutMs: 5,
-        }).then(
-          () => null,
-          (error: unknown) => error,
+              return true;
+            },
+            timeoutMs: 5, // timeout under test
+            transitionTimeoutMs: 5,
+          }),
         );
 
         expect(rejection).toBeInstanceOf(TimeoutError);
@@ -1694,10 +1688,7 @@ describe("repair sweep rest", () => {
     sweep.setPageSize(3);
     sweep.failReady(true);
 
-    const rejection: unknown = await sweep.run().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection: unknown = await rejectionOf(sweep.run());
     expect(rejection).toBeInstanceOf(Error);
 
     sweep.failReady(false);
@@ -2029,14 +2020,11 @@ describe("createReconciliationProgress", () => {
     const progress = createReconciliationProgress();
     await progress.runTick(async () => []);
 
-    const rejection: unknown = await progress
-      .runTick(async () => {
+    const rejection: unknown = await rejectionOf(
+      progress.runTick(async () => {
         throw new Error("reconcile unavailable");
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    );
 
     expect(rejection).toBeInstanceOf(Error);
     expect(await progress.hasUnfinishedWork()).toBe(true);

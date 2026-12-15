@@ -11,6 +11,7 @@ import * as v from "valibot";
 
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { stemCorpusText } from "@stll/legal-morphology/stem-text";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { envBase } from "@/api/env-base";
 import {
@@ -671,10 +672,12 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
   });
 
   test("multi-search rejects malformed query bodies for the whole batch", async () => {
-    const rejection = await multiSearch([
-      { query: { query_string: { query: "decision_key:40" } } },
-      { query: { bool: "invalid" } },
-    ]).then(() => panic("multi-search accepted a malformed body"), rejected);
+    const rejection = await rejectionOf(
+      multiSearch([
+        { query: { query_string: { query: "decision_key:40" } } },
+        { query: { bool: "invalid" } },
+      ]),
+    ).then(rejected);
     expect(rejection).toMatchObject({
       status: 400,
       message: expect.stringContaining("failed to parse request body"),
@@ -682,17 +685,16 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
   });
 
   test("multi-search rejects payloads above the stock one-MiB limit", async () => {
-    const rejection = await request(
-      `${searchBase()}/api/v1/_elastic/_msearch`,
-      {
+    const rejection = await rejectionOf(
+      request(`${searchBase()}/api/v1/_elastic/_msearch`, {
         method: "POST",
         headers: { "content-type": "application/x-ndjson" },
         body: " ".repeat(1024 * 1024 + 1),
         // The engine answers 413 before reading the body; a pooled socket
         // would hand the next request a connection the engine resets.
         keepalive: false,
-      },
-    ).then(() => panic("multi-search accepted an oversized payload"), rejected);
+      }),
+    ).then(rejected);
     expect(rejection).toMatchObject({ status: 413 });
   });
 

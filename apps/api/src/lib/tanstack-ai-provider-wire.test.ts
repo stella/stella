@@ -592,8 +592,8 @@ test("a cancelled structured Bedrock request never reaches the provider", async 
   })(model);
   const controller = new AbortController();
   controller.abort();
-  const outcome = await adapter
-    .structuredOutput({
+  const outcome = await Promise.allSettled([
+    adapter.structuredOutput({
       chatOptions: {
         threadId: "tanstack-ai-provider-wire-thread",
         logger: resolveDebugOption(false),
@@ -606,11 +606,10 @@ test("a cancelled structured Bedrock request never reaches the provider", async 
         required: ["answer"],
         type: "object",
       },
-    })
-    .then(
-      () => "answered",
-      () => "rejected",
-    );
+    }),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? "answered" : "rejected",
+  );
   expect(outcome).toBe("rejected");
   expect(replay.takeFindings().unexpected).toEqual([]);
 });

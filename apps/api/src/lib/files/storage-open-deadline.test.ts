@@ -98,11 +98,11 @@ describe("storage open deadline", () => {
     });
     clock.fire();
     expect(
-      await opening.then(
-        () => "opened",
-        (error: unknown) =>
+      await opening
+        .then(() => "opened")
+        .catch((error: unknown) =>
           error instanceof DOMException ? error.name : "other",
-      ),
+        ),
     ).toBe("TimeoutError");
   });
 
@@ -117,9 +117,9 @@ describe("storage open deadline", () => {
       timeoutMs: 30_000,
       schedule: clock.schedule,
     });
-    const delivered = readAll(body).then(
-      () => "delivered",
-      () => "stopped",
+    const delivered = Promise.allSettled([readAll(body)]).then(
+      ([settlement]) =>
+        settlement.status === "fulfilled" ? "delivered" : "stopped",
     );
     client.abort();
     release.resolve(undefined);

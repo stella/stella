@@ -116,9 +116,8 @@ const violationText = (error: unknown): string => {
 };
 
 const rejectionOf = async (operation: Promise<unknown>): Promise<unknown> =>
-  await operation.then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([operation]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 const gradedPosition: Position = {

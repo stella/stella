@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { organization } from "@/api/db/auth-schema";
 import { matterInboundAddresses, workspaces } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
@@ -232,10 +234,7 @@ describe("inbound token owner lookup policy", () => {
   });
 
   test("the token lookup grants no owner write capability", async () => {
-    const insertFailure = await ownerWrite("insert").then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const insertFailure = await rejectionOf(ownerWrite("insert"));
     expect(errorMessageChain(insertFailure)).toMatch(/row-level security/u);
     expect(await ownerWrite("update")).toBe(0);
     expect(await ownerWrite("delete")).toBe(0);

@@ -8,6 +8,8 @@ import {
 } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { organization, user } from "@/api/db/auth-schema";
 import {
   HOSTED_CUSTOMER_ERASURE_MAX_ATTEMPTS,
@@ -439,19 +441,16 @@ describe("organization deletion erasure intent", () => {
     ).toEqual([]);
 
     const rollbackId = await seedOrganization(true);
-    const rollbackError = await db
-      .transaction(async (tx) => {
+    const rollbackError = await rejectionOf(
+      db.transaction(async (tx) => {
         await completeOrganizationDeletion({
           deletedBy: ownerId,
           organizationId: rollbackId,
           tx: testTransaction(tx),
         });
         tx.rollback();
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    );
     expect(rollbackError).toBeInstanceOf(TransactionRollbackError);
     expect(
       await db

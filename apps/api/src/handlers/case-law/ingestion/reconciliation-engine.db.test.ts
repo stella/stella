@@ -2275,12 +2275,13 @@ test("a slice budget outside 1..MAX is refused before any work", async () => {
   for (const sliceIngestBudget of [0, MAX_SLICE_INGEST_BUDGET + 1, 1.5]) {
     // Bun's matcher type declares `.rejects.toThrow` as void; capture the
     // rejection explicitly so type-aware lint and the runtime agree.
-    const rejection: unknown = await runUnitWith({
-      sourceId,
-      sliceIngestBudget,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      runUnitWith({
+        sourceId,
+        sliceIngestBudget,
+      }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
     expect(rejection).toMatchObject({
@@ -3060,9 +3061,9 @@ test("a publisher claiming an absurd page count is refused, not walked", async (
   listing.totalPages = Number.MAX_SAFE_INTEGER;
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
-  const rejection = await runUnit(sourceId).then(
-    () => null,
-    (error: unknown) => error,
+  const rejection = await Promise.allSettled([runUnit(sourceId)]).then(
+    ([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejection).toBeInstanceOf(AdapterFetchError);
 
@@ -3111,10 +3112,7 @@ test("a slice the publisher will not serve does not hold the ones behind it", as
     sliceRetries,
   };
 
-  const rejection = await runUnitWith(options).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejection = await rejectionOf(runUnitWith(options));
   expect(rejection).toBeInstanceOf(AdapterFetchError);
   expect(listed.map(({ slice }) => slice)).toEqual([OWED_SLICE]);
 
@@ -3157,10 +3155,7 @@ test("a slice the publisher will not list is recorded, and the sweep moves past 
     sliceRetries: new Map(),
   };
 
-  const rejection = await runUnitWith(options).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejection = await rejectionOf(runUnitWith(options));
   expect(rejection).toBeInstanceOf(AdapterFetchError);
   expect(await ledgerRow(sourceId, refused)).toEqual({
     reported: null,
@@ -3361,12 +3356,11 @@ test("a failed walk of a counted slice keeps its counts and marks it failed", as
   // The days between it and the tip window owe nothing.
   await settleHistory(sourceId);
 
-  const rejection = await runUnitWith({
-    sourceId,
-    reconciliation: unwalkableSliceStub,
-  }).then(
-    () => null,
-    (error: unknown) => error,
+  const rejection = await rejectionOf(
+    runUnitWith({
+      sourceId,
+      reconciliation: unwalkableSliceStub,
+    }),
   );
   expect(rejection).toBeInstanceOf(AdapterFetchError);
   expect(await ledgerRow(sourceId, OWED_SLICE)).toEqual({

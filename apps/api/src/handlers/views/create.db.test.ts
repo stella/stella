@@ -9,6 +9,8 @@ import {
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   WORKSPACE_VIEWS_CORRESPONDENCE_INDEX,
@@ -131,13 +133,9 @@ describe("one correspondence view per matter", () => {
     const first = correspondenceRow();
     await testDb.insert(workspaceViews).values(first);
 
-    const refusal = await testDb
-      .insert(workspaceViews)
-      .values(correspondenceRow())
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const refusal = await rejectionOf(
+      testDb.insert(workspaceViews).values(correspondenceRow()),
+    );
 
     expect(
       isPgConstraintError(

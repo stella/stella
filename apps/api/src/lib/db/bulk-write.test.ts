@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { insertInChunks } from "@/api/lib/db/bulk-write";
 
 /**
@@ -39,14 +41,13 @@ describe("insertInChunks", () => {
     const rows = Array.from({ length: 1200 }, (_, index) => index);
     const seen: number[][] = [];
 
-    const failure = await insertInChunks(rows, async (batch) => {
-      seen.push(batch);
-      if (seen.length === 2) {
-        throw new TypeError("insert failed");
-      }
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      insertInChunks(rows, async (batch) => {
+        seen.push(batch);
+        if (seen.length === 2) {
+          throw new TypeError("insert failed");
+        }
+      }),
     );
 
     expect(failure).toBeInstanceOf(TypeError);

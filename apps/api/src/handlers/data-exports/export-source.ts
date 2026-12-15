@@ -1275,9 +1275,9 @@ const loadOrganizationRecords = async (
 };
 
 const openKey = async (key: string, signal: AbortSignal): Promise<FileRead> => {
-  const opened = await openS3ObjectStream({ key, signal }).then(
-    (stream) => ({ type: "opened", stream }) as const,
-    (error: unknown) => {
+  const opened = await openS3ObjectStream({ key, signal })
+    .then((stream) => ({ type: "opened", stream }) as const)
+    .catch((error: unknown) => {
       // The requester sees the file under the manifest's problems; the
       // object key stays out of telemetry.
       observeFailure(error, {
@@ -1285,8 +1285,7 @@ const openKey = async (key: string, signal: AbortSignal): Promise<FileRead> => {
         ctx: { operation: "data_export.read_file" },
       });
       return { type: "failed" } as const;
-    },
-  );
+    });
   if (opened.type === "failed") {
     return { type: "failed" };
   }

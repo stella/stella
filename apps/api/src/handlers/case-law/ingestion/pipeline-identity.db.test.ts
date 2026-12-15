@@ -432,10 +432,12 @@ if (!databaseUrl || !runPostgresTests) {
               VALUES (${retiredId}::uuid, ${sourceId}::uuid, 'SVK',
                 'Concurrent retirement court', 'sk', ${retiredId})`;
           });
-          const staleOutcome = staleInsert.then(
-            () => ({ status: "fulfilled" as const }),
-            (error: unknown) => ({ status: "rejected" as const, error }),
-          );
+          const staleOutcome = staleInsert
+            .then(() => ({ status: "fulfilled" as const }))
+            .catch((error: unknown) => ({
+              status: "rejected" as const,
+              error,
+            }));
           await Promise.race([lockObserved.promise, retirement]);
           releaseRetirement.resolve(undefined);
           await retirement;
@@ -2646,11 +2648,11 @@ if (!databaseUrl || !runPostgresTests) {
         scopedDb: firstScopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       }).then((outcome) => outcome.unwrap());
-      const firstWriteSettled = firstWrite.then(releaseFirstWrite, () => {
-        // Release the second writer either way; `firstWrite` below reports
-        // the failure, and leaving the latch closed would hang the suite.
-        releaseFirstWrite();
-      });
+      // Release the second writer either way; `firstWrite` below reports
+      // the failure, and leaving the latch closed would hang the suite.
+      const firstWriteSettled = Promise.allSettled([
+        firstWrite.finally(releaseFirstWrite),
+      ]);
 
       await Promise.all([
         firstWrite,

@@ -220,10 +220,8 @@ const writeOverChat = async ({
           { emitCustomEvent: () => undefined },
         ),
     )
-    .then(
-      (output: unknown) => output,
-      (error: unknown) => error,
-    );
+    .then((output: unknown) => output)
+    .catch((error: unknown) => error);
 };
 
 const cellState = async (propertyId: SafeId<"property">) => {

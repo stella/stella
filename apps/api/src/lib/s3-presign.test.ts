@@ -635,13 +635,12 @@ describe("scoped object operations", () => {
 
   test("rejects a cross-workspace size read before resolving credentials", async () => {
     const hooks = installHooks();
-    const rejection = await readTenantS3ObjectSize({
-      key: "org_1/ws_2/file.pdf",
-      scope,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      readTenantS3ObjectSize({
+        key: "org_1/ws_2/file.pdf",
+        scope,
+        signal: new AbortController().signal,
+      }),
     );
 
     expect(rejection).toMatchObject({
@@ -677,13 +676,12 @@ describe("scoped object operations", () => {
 
   test("rejects a cross-workspace read before resolving credentials", async () => {
     const hooks = installHooks();
-    const rejection = await readTenantS3ArrayBuffer({
-      key: "org_1/ws_2/file.pdf",
-      scope,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      readTenantS3ArrayBuffer({
+        key: "org_1/ws_2/file.pdf",
+        scope,
+        signal: new AbortController().signal,
+      }),
     );
 
     expect(rejection).toMatchObject({
@@ -694,15 +692,14 @@ describe("scoped object operations", () => {
 
   test("rejects a cross-workspace write before resolving credentials", async () => {
     const hooks = installHooks();
-    const rejection = await writeTenantS3Object({
-      contentType: "application/pdf",
-      data: new Uint8Array(),
-      key: "org_2/ws_1/derivative.pdf",
-      scope,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      writeTenantS3Object({
+        contentType: "application/pdf",
+        data: new Uint8Array(),
+        key: "org_2/ws_1/derivative.pdf",
+        scope,
+        signal: new AbortController().signal,
+      }),
     );
 
     expect(rejection).toMatchObject({
@@ -800,15 +797,14 @@ describe("tenant operations on expired credentials", () => {
       },
     });
 
-    const rejection = await writeTenantS3Object({
-      contentType: "application/pdf",
-      data: HELLO_BYTES,
-      key,
-      scope,
-      signal: new AbortController().signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      writeTenantS3Object({
+        contentType: "application/pdf",
+        data: HELLO_BYTES,
+        key,
+        scope,
+        signal: new AbortController().signal,
+      }),
     );
 
     expect(writes).toBe(2);
@@ -830,13 +826,12 @@ describe("tenant operations on expired credentials", () => {
       },
     });
 
-    const rejection = await readTenantS3ObjectSize({
-      key,
-      scope,
-      signal: controller.signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      readTenantS3ObjectSize({
+        key,
+        scope,
+        signal: controller.signal,
+      }),
     );
 
     expect(rejection).toBe(reason);

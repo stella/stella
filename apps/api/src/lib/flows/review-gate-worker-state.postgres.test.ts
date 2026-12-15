@@ -790,10 +790,12 @@ if (enabled && databaseUrl) {
               flushSearchRepairs: async () => ({ failed: 0, repaired: 0 }),
               taskFeatures: { governedWorkflow: false, legalLists: false },
             },
-          ).then(
-            () => ({ type: "ok" as const }),
-            (error: unknown) => ({ type: "error" as const, cause: error }),
-          );
+          )
+            .then(() => ({ type: "ok" as const }))
+            .catch((error: unknown) => ({
+              type: "error" as const,
+              cause: error,
+            }));
           const entityId = await settledWithin(
             Promise.race([
               reached.promise,

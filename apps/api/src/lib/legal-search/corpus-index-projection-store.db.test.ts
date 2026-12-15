@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/root";
@@ -596,8 +597,8 @@ test("a reservation that loses the append-epoch election returns no lease", asyn
 test("an unregistered route fails before reservation mutates state", async () => {
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
-  const rejection: unknown = await db
-    .transaction(async (tx) =>
+  const rejection: unknown = await Promise.allSettled([
+    db.transaction(async (tx) =>
       reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
@@ -605,11 +606,10 @@ test("an unregistered route fails before reservation mutates state", async () =>
         limit: 10,
         leaseMs: LEASE_MS,
       }),
-    )
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    ),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
   expect(rejection).toMatchObject({
     message:
       "Corpus index id is not a manifest route: case_law_v5/case_law_v5_rou",
@@ -1931,10 +1931,7 @@ test("operator unpark resets one blocked revision after cleanup", async () => {
         }),
     );
   try {
-    const invalidReason = await unpark("  ").then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const invalidReason = await rejectionOf(unpark("  "));
     expect(invalidReason).toMatchObject({
       message: "Corpus projection unpark reason must contain 1-256 characters",
     });
@@ -3943,35 +3940,31 @@ test("an erasure outlives the deletion of its canonical row", async () => {
 
   // Without a canonical row nothing may change what the state desires, and
   // no state may be created for it.
-  const revived: unknown = await db
-    .update(corpusIndexProjectionStates)
-    .set({
-      desiredAction: "upsert",
-      desiredEpoch: 3n,
-      desiredFingerprint: SECOND_FINGERPRINT,
-      desiredIndexId: INDEX_ID,
-    })
-    .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID))
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  const revived: unknown = await Promise.allSettled([
+    db
+      .update(corpusIndexProjectionStates)
+      .set({
+        desiredAction: "upsert",
+        desiredEpoch: 3n,
+        desiredFingerprint: SECOND_FINGERPRINT,
+        desiredIndexId: INDEX_ID,
+      })
+      .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID)),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
   expect(rejectionMessages(revived)).toContain(
     "corpus index desired epoch must match the canonical row",
   );
-  const inserted: unknown = await db
-    .insert(corpusIndexProjectionStates)
-    .values({
+  const inserted: unknown = await rejectionOf(
+    db.insert(corpusIndexProjectionStates).values({
       family: "case_law",
       generation: "case_law_v5",
       entityId: ERASE_DECISION_ID,
       desiredAction: "erase",
       desiredEpoch: 1n,
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  );
   expect(rejectionMessages(inserted)).toContain(
     "corpus index desired epoch must match the canonical row",
   );
@@ -4046,14 +4039,12 @@ test("a legislation erasure outlives the deletion of its canonical row", async (
       .where(eq(corpusIndexProjectionStates.entityId, LEGISLATION_DOCUMENT_ID)),
   ).toEqual([{ action: "erase", epoch: 2n, updatedAt: erasureNow }]);
 
-  const revived: unknown = await db
-    .update(corpusIndexProjectionStates)
-    .set({ desiredAction: "upsert", desiredEpoch: 3n })
-    .where(eq(corpusIndexProjectionStates.entityId, LEGISLATION_DOCUMENT_ID))
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  const revived: unknown = await rejectionOf(
+    db
+      .update(corpusIndexProjectionStates)
+      .set({ desiredAction: "upsert", desiredEpoch: 3n })
+      .where(eq(corpusIndexProjectionStates.entityId, LEGISLATION_DOCUMENT_ID)),
+  );
   expect(rejectionMessages(revived)).toContain(
     "corpus index desired epoch must match the canonical row",
   );
@@ -4062,14 +4053,12 @@ test("a legislation erasure outlives the deletion of its canonical row", async (
 test("an orphaned erasure cannot move its desired epoch alone", async () => {
   await orphanErasedDecision();
 
-  const bumped: unknown = await db
-    .update(corpusIndexProjectionStates)
-    .set({ desiredEpoch: 3n })
-    .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID))
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  const bumped: unknown = await rejectionOf(
+    db
+      .update(corpusIndexProjectionStates)
+      .set({ desiredEpoch: 3n })
+      .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID)),
+  );
   expect(rejectionMessages(bumped)).toContain(
     "corpus index desired epoch must match the canonical row",
   );
@@ -4125,20 +4114,20 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
   await orphanErasedDecision();
 
   const markErased = async (): Promise<unknown> =>
-    await db
-      .update(corpusIndexProjectionStates)
-      .set({
-        appliedAction: "erase",
-        appliedEpoch: 2n,
-        appliedRevision: null,
-        appliedFingerprint: null,
-        appliedIndexId: null,
-      })
-      .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID))
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    await Promise.allSettled([
+      db
+        .update(corpusIndexProjectionStates)
+        .set({
+          appliedAction: "erase",
+          appliedEpoch: 2n,
+          appliedRevision: null,
+          appliedFingerprint: null,
+          appliedIndexId: null,
+        })
+        .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID)),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
+    );
   expect(rejectionMessages(await markErased())).toContain(
     "erased corpus index state requires every prior revision settled",
   );

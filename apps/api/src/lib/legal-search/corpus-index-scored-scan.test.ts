@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -556,13 +557,8 @@ describe("the scored transport", () => {
   test("a hit without its stored fields fails the read rather than shortening the page", async () => {
     sourcelessRank = 3;
 
-    const refused: unknown = await readFixturePage(
-      fixture(),
-      null,
-      SCORED,
-    ).then(
-      () => undefined,
-      (error: unknown) => error,
+    const refused: unknown = await rejectionOf(
+      readFixturePage(fixture(), null, SCORED),
     );
 
     // The same answer as any other malformed engine response: retryable, and
@@ -572,12 +568,11 @@ describe("the scored transport", () => {
   });
 
   test("a date order cannot be read through it", async () => {
-    const refused: unknown = await readFixturePage(fixture(), null, SCORED, {
-      type: "newest",
-      timestampField: "decision_date_ts",
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const refused: unknown = await rejectionOf(
+      readFixturePage(fixture(), null, SCORED, {
+        type: "newest",
+        timestampField: "decision_date_ts",
+      }),
     );
     expect(refused).toMatchObject({
       message: expect.stringContaining(

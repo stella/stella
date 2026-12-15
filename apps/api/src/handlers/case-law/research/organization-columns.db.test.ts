@@ -732,16 +732,13 @@ describe("a run answers only the cells that need it", () => {
     // Everything but the answer is the same valid row each time, so the
     // content check is the only thing that can refuse one.
     const storeAnswer = async (answer: string): Promise<"stored" | "refused"> =>
-      await testDb
-        .execute(
-          sql`INSERT INTO case_law_research_answers
+      await Promise.allSettled([
+        testDb.execute(sql`INSERT INTO case_law_research_answers
             (column_id, organization_id, decision_id, state, answer)
-            VALUES (${columnId}, ${ids.orgA}, ${decisionOne}, 'answered', ${answer}::text::jsonb)`,
-        )
-        .then(
-          (): "stored" => "stored",
-          (): "refused" => "refused",
-        );
+            VALUES (${columnId}, ${ids.orgA}, ${decisionOne}, 'answered', ${answer}::text::jsonb)`),
+      ]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? "stored" : "refused",
+      );
 
     // A document without `type` leaves the kind test unknown, and a CHECK that
     // evaluates to unknown is satisfied; the guard has to reject it outright.

@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { TimeoutError } from "@stll/concurrency/with-timeout";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import { envBase } from "@/api/env-base";
@@ -147,10 +148,7 @@ describe("API dependency readiness", () => {
     });
     const signal = new AbortController().signal;
 
-    const refused = await probe(signal).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const refused = await rejectionOf(probe(signal));
     expect(refused).toMatchObject({ message: "Access denied" });
     mayDelete = true;
     await probe(signal);

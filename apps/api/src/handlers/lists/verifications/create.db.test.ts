@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { VERIFICATION_SCOPE_REFUSALS } from "@stll/api-contract/verification-scope";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import { user } from "@/api/db/auth-schema";
@@ -302,9 +303,8 @@ describe("a verification limited to a paragraph range", () => {
     { name: "a null numbering", patch: { numbering: null } },
     { name: "a range without its edges", patch: { start: null } },
   ])("the database refuses $name", async ({ patch }) => {
-    const refused = await testDb
-      .insert(legalListVerificationRuns)
-      .values({
+    const refused = await rejectionOf(
+      testDb.insert(legalListVerificationRuns).values({
         id: createSafeId<"legalListVerificationRun">(),
         organizationId: ids.orgA,
         workspaceId: ids.wsA1,
@@ -325,11 +325,8 @@ describe("a verification limited to a paragraph range", () => {
         status: "failed",
         errorCode: "internal",
         requestedBy: ids.userA1,
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    );
     expect(refused).toMatchObject({
       cause: { constraint: "legal_list_verification_runs_scope_check" },
     });

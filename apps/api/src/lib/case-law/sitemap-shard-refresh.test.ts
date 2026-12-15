@@ -9,6 +9,7 @@ import fc from "fast-check";
 
 import { compareCodeUnit } from "@stll/collation";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   CORPUS_SCHEMA_LANE_RETRY_MS,
@@ -1132,11 +1133,10 @@ test(
     await insertOne({ decisionDate: "2014-01-01" });
     const aborted = new AbortController();
     aborted.abort();
-    const failure = await refreshCaseLawSitemapShards(refreshDb, {
-      signal: aborted.signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      refreshCaseLawSitemapShards(refreshDb, {
+        signal: aborted.signal,
+      }),
     );
     expect(String(failure)).toContain("SchedulerAborted");
     expect(await snapshot()).toEqual(before);
@@ -1200,11 +1200,10 @@ test(
         lease.abort();
       }
     });
-    const failure = await refreshCaseLawSitemapShards(recorded.db, {
-      signal: lease.signal,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      refreshCaseLawSitemapShards(recorded.db, {
+        signal: lease.signal,
+      }),
     );
     expect(String(failure)).toContain("SchedulerAborted");
     expect(await snapshot()).toEqual(before);
@@ -1256,13 +1255,12 @@ test(
         : undefined,
     );
     const sleeps: number[] = [];
-    const rejection: unknown = await refreshCaseLawSitemapShards(refused.db, {
-      laneSleep: async (ms) => {
-        sleeps.push(ms);
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      refreshCaseLawSitemapShards(refused.db, {
+        laneSleep: async (ms) => {
+          sleeps.push(ms);
+        },
+      }),
     );
     // Its task reads this refusal as a delayed continuation.
     expect(CorpusSchemaLaneUnavailableError.is(rejection)).toBe(true);

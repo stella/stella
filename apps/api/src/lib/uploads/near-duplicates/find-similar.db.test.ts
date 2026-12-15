@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization, user } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
@@ -331,20 +332,21 @@ test("a failed band write keeps the version's previous signature and band keys",
           ),
       ),
   };
-  const failure = await recordNearDuplicateSignature(
-    asTestRaw<Parameters<typeof recordNearDuplicateSignature>[0]>(
-      failingBandWrites,
+  const failure = await Promise.allSettled([
+    recordNearDuplicateSignature(
+      asTestRaw<Parameters<typeof recordNearDuplicateSignature>[0]>(
+        failingBandWrites,
+      ),
+      {
+        entityId: keptId,
+        entityVersionId,
+        organizationId,
+        workspaceId: matterId,
+        text: UNRELATED,
+      },
     ),
-    {
-      entityId: keptId,
-      entityVersionId,
-      organizationId,
-      workspaceId: matterId,
-      text: UNRELATED,
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(failure).not.toBeNull();
   expect(await storedSignatureOf(entityVersionId)).toEqual(before);
@@ -360,10 +362,7 @@ test("a signature must name the entity that owns its version", async () => {
     workspaceId: matterId,
     signature: Buffer.alloc(SIGNATURE_LENGTH * 4),
   });
-  const failure = await insertion.execute().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const failure = await rejectionOf(insertion.execute());
   expect(
     isPgConstraintError(
       failure,

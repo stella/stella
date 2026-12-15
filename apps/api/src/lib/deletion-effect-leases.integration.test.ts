@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { user } from "@/api/db/auth-schema";
 import {
   accountDeletionEffectChunks,
@@ -644,12 +646,8 @@ describe("destructive-effect lease fencing", () => {
       .set({ payloadHash: "0".repeat(64) })
       .where(eq(entityDeletionEffectChunks.requestId, driftedRequestId));
 
-    const rejection: unknown = await claimNextEntityDeletionEffectChunk(
-      driftedRequestId,
-      effectDb(),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      claimNextEntityDeletionEffectChunk(driftedRequestId, effectDb()),
     );
     expect(rejection).toMatchObject({
       message: expect.stringContaining("payload hash"),

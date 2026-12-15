@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   corpusChangeLog,
@@ -182,18 +183,15 @@ test("the prune deletes every row below the live routes' horizon, and nothing at
 
 test("the ingestion role cannot append to the change log", async () => {
   await reset();
-  const failure = await db
-    .transaction(async (tx) => {
+  const failure = await rejectionOf(
+    db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
       await tx.execute(sql`
         INSERT INTO ${corpusChangeLog} (decision_id, family, epoch, op)
         VALUES (${DECISION}::uuid, 'case_law', 1, 'upsert')
       `);
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  );
   expect(isPgError(failure, PG_ERROR.INSUFFICIENT_PRIVILEGE)).toBe(true);
 });
 
@@ -201,27 +199,22 @@ test("a route starts unproved: an insert with a proved position is refused", asy
   await reset();
   await seed({ changes: [], retired: [false, false, false], routes: [] });
   for (const proved of [{ provedXid: "5" }, { provedThrough: 5 }]) {
-    const failure = await db
-      .insert(corpusGenerationRoutes)
-      .values({
+    const failure = await rejectionOf(
+      db.insert(corpusGenerationRoutes).values({
         family: "case_law",
         generation: GENERATIONS[0],
         route: "proved-at-insert",
         ...proved,
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    );
     expect(isPgError(failure, PG_ERROR.CHECK_VIOLATION)).toBe(true);
   }
   expect(await db.select().from(corpusGenerationRoutes)).toEqual([]);
 });
 
 const failureOf = async (write: () => Promise<unknown>) =>
-  await write().then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([write()]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 const proveRoute = async (route: string, provedXid: string | null) =>

@@ -1,3 +1,4 @@
+import { panic, Result } from "better-result";
 /**
  * What this adapter makes of the payloads rozhodnuti.justice.cz actually
  * serves.
@@ -9,8 +10,6 @@
  * complement — it fills every field so the conformance suites can exercise
  * every disposition, which no single real decision does.
  */
-
-import { panic, Result } from "better-result";
 import {
   afterEach,
   beforeEach,
@@ -38,6 +37,7 @@ import type {
   IngestionResult,
   StoredRawReparseInput,
 } from "@stll/case-law-ingestion-core/ingestion-types";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   assembleCzRegionalDecision,
@@ -866,10 +866,7 @@ describe("document metadata the publisher sends null or reshaped", () => {
     overrides: Record<string, unknown>,
     field: UnpersistableDecisionField,
   ): Promise<void> => {
-    const thrown = await assembleWith(overrides).then(
-      () => panic("expected the build to be refused"),
-      (error: unknown) => error,
-    );
+    const thrown = await rejectionOf(assembleWith(overrides));
     expect(thrown).toBeInstanceOf(UnpersistableDecisionFieldError);
     expect(errorTag(thrown)).toBe("UnpersistableDecisionFieldError");
     expect(
@@ -1054,12 +1051,12 @@ describe("the crawl keeps a refused row as its listing", () => {
     if (result.isErr()) {
       expect(result.error).toBeInstanceOf(PublisherPageError);
     }
-    const rejection: unknown = await czRegionalAdapter.reconciliation
-      .listSlicePage({ slice: "2025-06-11", page: 0 })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const rejection: unknown = await rejectionOf(
+      czRegionalAdapter.reconciliation.listSlicePage({
+        slice: "2025-06-11",
+        page: 0,
+      }),
+    );
     expect(rejection).toBeInstanceOf(PublisherPageError);
   });
 
@@ -1423,15 +1420,17 @@ describe("the crawl keeps a refused row as its listing", () => {
       }),
     );
 
-    const outcome = await czRegionalAdapter
-      .fetchPage("2025-06-11:0", {}, controller.signal)
-      .then(
-        (result) =>
-          result.isErr() && result.error.cause instanceof DOMException
-            ? result.error.cause.name
-            : "completed",
-        () => "rejected",
-      );
+    const [fetched] = await Promise.allSettled([
+      czRegionalAdapter.fetchPage("2025-06-11:0", {}, controller.signal),
+    ]);
+    const cancelled =
+      fetched.status === "fulfilled" &&
+      fetched.value.isErr() &&
+      fetched.value.error.cause instanceof DOMException
+        ? fetched.value.error.cause.name
+        : undefined;
+    const outcome =
+      cancelled ?? (fetched.status === "rejected" ? "rejected" : "completed");
 
     // The page reports the caller's cancellation, as a cancelled listing
     // request does, and stores no row.
@@ -1967,12 +1966,12 @@ describe("a failed publisher read is never built", () => {
       });
       const page = await czRegionalAdapter.fetchPage("2025-06-11:0", {});
       expect(page.isErr()).toBe(true);
-      const rejection: unknown = await czRegionalAdapter.reconciliation
-        .listSlicePage({ slice: "2025-06-11", page: 0 })
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const rejection: unknown = await rejectionOf(
+        czRegionalAdapter.reconciliation.listSlicePage({
+          slice: "2025-06-11",
+          page: 0,
+        }),
+      );
       expect(rejection).toBeInstanceOf(AdapterFetchError);
     },
   );

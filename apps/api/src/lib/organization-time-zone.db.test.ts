@@ -125,9 +125,10 @@ describe("reading an organization's time zone", () => {
       sql`UPDATE organization_settings SET time_zone = 'Mars/Olympus_Mons' WHERE organization_id = ${ORGANIZATIONS.germanDefault}`,
     );
     // bun-types declares `.rejects.toThrow` as void; capture the rejection.
-    const failure = await readZone(ORGANIZATIONS.germanDefault).then(
-      () => null,
-      (error: unknown) => error,
+    const failure = await Promise.allSettled([
+      readZone(ORGANIZATIONS.germanDefault),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(failure).toMatchObject({
       message: expect.stringContaining("Mars/Olympus_Mons is unknown"),
