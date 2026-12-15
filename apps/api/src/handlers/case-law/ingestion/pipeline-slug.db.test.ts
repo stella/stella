@@ -19,8 +19,10 @@ import {
 } from "@/api/db/schema";
 import { CITATION_ARRIVAL_DRAIN_OWNER } from "@/api/handlers/case-law/citation-arrivals";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
+import { CaseLawSlugsExhaustedError } from "@/api/handlers/case-law/decisions/retired-slugs";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
+  type CaseLawDecisionSlugAllocationAttempt,
   createCaseLawDecisionSlugCandidate,
 } from "@/api/handlers/case-law/decisions/slug";
 import { backfillCaseLawSlugs } from "@/api/handlers/case-law/decisions/slug-backfill";
@@ -454,6 +456,12 @@ describe("case-law decision slug allocation", () => {
             "case_law_decisions_slug_uidx",
           ),
       ).toBe(true);
+      expect(
+        outcome.settled === "rejected" &&
+          outcome.error instanceof Error &&
+          CaseLawSlugsExhaustedError.is(outcome.error.cause),
+      ).toBe(true);
+      expect(log.failures).toHaveLength(1);
       expect(await slugOfDocument("exhausted")).toBeUndefined();
 
       const exhausted = warn.mock.calls.filter(
@@ -468,5 +476,118 @@ describe("case-law decision slug allocation", () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  /**
+   * Hold a ladder: each candidate but the last as another decision's current
+   * slug, the last as a slug another decision gave up.
+   */
+  const holdLadder = async (
+    label: string,
+    candidate: (attempt: CaseLawDecisionSlugAllocationAttempt) => string,
+  ) => {
+    const last =
+      CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.at(-1) ??
+      panic("A slug ladder has candidates");
+    const occupant = (attempt: CaseLawDecisionSlugAllocationAttempt) =>
+      `${label}-occupant-${String(attempt)}`;
+    const setSlug = async (
+      attempt: CaseLawDecisionSlugAllocationAttempt,
+      slug: string,
+    ) =>
+      await db
+        .update(caseLawDecisions)
+        .set({ slug })
+        .where(
+          and(
+            eq(caseLawDecisions.sourceId, sourceId),
+            eq(caseLawDecisions.sourceDocumentId, occupant(attempt)),
+          ),
+        );
+    await Promise.all(
+      CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.map(async (attempt) => {
+        await ingest(
+          decisionAt(`occupant/${occupant(attempt)}`, occupant(attempt)),
+        );
+        await setSlug(attempt, candidate(attempt));
+      }),
+    );
+    // The last occupant moves on; the trigger keeps its slug as retired.
+    await setSlug(last, `${label}-moved-on`);
+    expect(
+      await db
+        .select({ slug: caseLawDecisionRetiredSlugs.slug })
+        .from(caseLawDecisionRetiredSlugs)
+        .where(eq(caseLawDecisionRetiredSlugs.slug, candidate(last))),
+    ).toEqual([{ slug: candidate(last) }]);
+  };
+
+  const exhaustedOnce = (
+    outcome: Awaited<ReturnType<typeof processDecision>>,
+    log: TransactionLog,
+  ) => {
+    expect(
+      outcome.isErr() && CaseLawSlugsExhaustedError.is(outcome.error),
+    ).toBe(true);
+    // Terminal on the first attempt: contention would retry the write.
+    expect(log.failures).toHaveLength(1);
+    expect(CaseLawSlugsExhaustedError.is(log.failures.at(0))).toBe(true);
+  };
+
+  test("a new decision whose candidates are held, the last one retired, ends as exhaustion", async () => {
+    const caseNumber = "7Cdo/1/2024";
+    const baseSlug = createCaseLawDecisionSlug(caseNumber);
+    await holdLadder("fresh", (attempt) =>
+      createCaseLawDecisionSlugCandidate({
+        baseSlug,
+        identity: `${sourceId}\u0000document\u0000fresh-held`,
+        attempt,
+      }),
+    );
+
+    const log = newLog();
+    const outcome = await processDecision({
+      input: decisionAt(caseNumber, "fresh-held"),
+      observationOrder: 1n,
+      sourceId,
+      scopedDb: recordingDb(log),
+      observedAt: new Date("2026-07-31T12:00:00.000Z"),
+    });
+
+    exhaustedOnce(outcome, log);
+    expect(await slugOfDocument("fresh-held")).toBeUndefined();
+  });
+
+  test("a docket move whose candidates are held, the last one retired, ends as exhaustion", async () => {
+    await ingest(decisionAt("8Cdo/1/2024", "moving-held"));
+    const moving =
+      (
+        await db
+          .select({ id: caseLawDecisions.id, slug: caseLawDecisions.slug })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.sourceDocumentId, "moving-held"))
+      ).at(0) ?? panic("Missing the decision whose docket moves");
+    const movedTo = "8Cdo/2/2024";
+    const baseSlug = createCaseLawDecisionSlug(movedTo);
+    // The refresh draws its ladder from the stored decision's id.
+    await holdLadder("moving", (attempt) =>
+      createCaseLawDecisionSlugCandidate({
+        baseSlug,
+        identity: moving.id,
+        attempt,
+      }),
+    );
+
+    const log = newLog();
+    const outcome = await processDecision({
+      input: decisionAt(movedTo, "moving-held"),
+      observationOrder: 2n,
+      sourceId,
+      scopedDb: recordingDb(log),
+      observedAt: new Date("2026-07-31T12:01:00.000Z"),
+    });
+
+    exhaustedOnce(outcome, log);
+    expect(await slugOfDocument("moving-held")).toBe(moving.slug);
   });
 });

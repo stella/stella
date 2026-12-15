@@ -1,3 +1,4 @@
+import { TaggedError } from "better-result";
 import { inArray } from "drizzle-orm";
 
 import { caseLawDecisionRetiredSlugs } from "@/api/db/schema";
@@ -11,6 +12,16 @@ import type { Transaction } from "@/api/db/types";
  */
 export const CASE_LAW_DECISION_RETIRED_SLUGS_PKEY =
   "case_law_decision_retired_slugs_pkey";
+
+/**
+ * Every candidate of a decision's slug ladder is held, by another decision's
+ * current slug or one it gave up. Terminal: a retry meets the same ladder, so
+ * it is never contention. `cause` is the last candidate's refusal, if a write
+ * met one.
+ */
+export class CaseLawSlugsExhaustedError extends TaggedError(
+  "CaseLawSlugsExhaustedError",
+)<{ message: string; cause?: unknown }> {}
 
 /**
  * Which of these candidate slugs a decision gave up, read in the writing

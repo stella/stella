@@ -17,6 +17,7 @@ import type { Transaction } from "@/api/db/types";
 import { refreshHostDecisionIdentifiersTx } from "@/api/handlers/case-law/decision-identifier-claims-persistence";
 import {
   CASE_LAW_DECISION_RETIRED_SLUGS_PKEY,
+  CaseLawSlugsExhaustedError,
   retiredCaseLawSlugsTx,
 } from "@/api/handlers/case-law/decisions/retired-slugs";
 import {
@@ -251,8 +252,10 @@ type DecisionSlugLadder = (attempt: SlugAllocationAttempt) => string;
  * transaction moves on to the next candidate instead of aborting. A conflict
  * on any other unique index, such as the row id or the publisher identity,
  * still raises. The last candidate is inserted without the clause, so a
- * ladder with every candidate taken fails with the slug index's own unique
- * violation, as it did when each candidate was a transaction of its own.
+ * ladder with every candidate held ends in `CaseLawSlugsExhaustedError`,
+ * terminal. The trigger refusing a slug retired after the read is a race,
+ * left to the caller's retry: that retry reads the slug as retired, and
+ * succeeds or meets the exhaustion.
  */
 const insertDecisionRowTx = async (
   tx: DecisionResolutionWriteTransaction<CitationGraphTransaction<Transaction>>,
@@ -267,13 +270,12 @@ const insertDecisionRowTx = async (
   const open = CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.filter(
     (attempt) => !retired.has(slugLadder(attempt)),
   );
-  // Candidates past the base are digests of this decision's identity, so
-  // only a digest collision can leave none open.
   const finalAttempt = open.at(-1);
   if (finalAttempt === undefined) {
-    return panic(
-      "Every slug candidate of a new case-law decision is retired by another decision",
-    );
+    throw new CaseLawSlugsExhaustedError({
+      message:
+        "Every slug candidate of a new case-law decision is retired by another decision",
+    });
   }
   for (const attempt of open) {
     if (attempt === finalAttempt) {
@@ -299,7 +301,23 @@ const insertDecisionRowTx = async (
   const [decisionRow] = await tx
     .insert(caseLawDecisions)
     .values(insertedRowValues(write, slugLadder(finalAttempt)))
-    .returning({ id: caseLawDecisions.id });
+    .returning({ id: caseLawDecisions.id })
+    .catch((error: unknown) => {
+      // A slug retired after the read above is a race the retry reads.
+      if (
+        isPgConstraintError(
+          error,
+          PG_ERROR.UNIQUE_VIOLATION,
+          CASE_LAW_DECISIONS_SLUG_UIDX,
+        )
+      ) {
+        throw new CaseLawSlugsExhaustedError({
+          message: "Every slug candidate of a new case-law decision is held",
+          cause: error,
+        });
+      }
+      throw error;
+    });
   if (!decisionRow) {
     panic("Failed to insert decision: no row returned");
   }
@@ -902,13 +920,8 @@ export const writeDecisionRowWithSlug = async (
   });
   if (
     Result.isError(rowWrite) &&
-    isPgConstraintError(
-      rowWrite.error,
-      PG_ERROR.UNIQUE_VIOLATION,
-      CASE_LAW_DECISIONS_SLUG_UIDX,
-    )
+    CaseLawSlugsExhaustedError.is(rowWrite.error)
   ) {
-    // Only the ladder's last candidate can raise on the slug index.
     logger.warn("case_law.ingestion.slug_candidates_exhausted", {
       sourceId,
       baseSlug,
@@ -923,9 +936,12 @@ export const writeDecisionRowWithSlug = async (
  * fallback identity or fallback content, or chose a slug another decision
  * gave up while it ran. The contract release relies on the fallback unique
  * indexes the expansion validated online. A retry reads the slug as retired
- * and skips it.
+ * and skips it; a ladder left with no free candidate then ends in
+ * `CaseLawSlugsExhaustedError`, which is never contention.
  */
 export const isConcurrentIdentityInsert = (error: unknown): boolean =>
+  // Exhaustion carries the last candidate's refusal as its cause.
+  !CaseLawSlugsExhaustedError.is(error) &&
   [
     CASE_LAW_DECISIONS_SOURCE_DOCUMENT_IDX,
     "case_law_decisions_pkey",

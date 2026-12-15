@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
 import { FALLBACK_DECISION_UNIQUE_INDEXES } from "@/api/db/online-unique-indexes";
-import { CASE_LAW_DECISION_RETIRED_SLUGS_PKEY } from "@/api/handlers/case-law/decisions/retired-slugs";
+import {
+  CASE_LAW_DECISION_RETIRED_SLUGS_PKEY,
+  CaseLawSlugsExhaustedError,
+} from "@/api/handlers/case-law/decisions/retired-slugs";
 import { isConcurrentIdentityInsert } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
 import { PG_ERROR } from "@/api/lib/pg-error";
 
@@ -25,6 +28,17 @@ describe("isConcurrentIdentityInsert", () => {
         uniqueViolation(CASE_LAW_DECISION_RETIRED_SLUGS_PKEY),
       ),
     ).toBe(true);
+  });
+
+  test("never treats an exhausted ladder as contention, whichever refusal ended it", () => {
+    expect(
+      isConcurrentIdentityInsert(
+        new CaseLawSlugsExhaustedError({
+          message: "every candidate held",
+          cause: uniqueViolation(CASE_LAW_DECISION_RETIRED_SLUGS_PKEY),
+        }),
+      ),
+    ).toBe(false);
   });
 
   test("leaves an unrelated unique violation to the caller", () => {

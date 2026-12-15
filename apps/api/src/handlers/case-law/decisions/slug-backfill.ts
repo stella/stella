@@ -8,7 +8,10 @@ import { CASE_LAW_DECISIONS_SLUG_UIDX } from "@/api/db/online-unique-indexes";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
-import { CASE_LAW_DECISION_RETIRED_SLUGS_PKEY } from "@/api/handlers/case-law/decisions/retired-slugs";
+import {
+  CASE_LAW_DECISION_RETIRED_SLUGS_PKEY,
+  CaseLawSlugsExhaustedError,
+} from "@/api/handlers/case-law/decisions/retired-slugs";
 import {
   CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS,
   caseLawDecisionSlugNeedsRefresh,
@@ -93,13 +96,21 @@ const writeCaseLawDecisionSlug = async (
 
       return updated.length > 0;
     } catch (error) {
-      if (
-        isSlugUniqueViolation(error) &&
-        attemptIndex < CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.length - 1
-      ) {
-        continue;
+      if (!isSlugUniqueViolation(error)) {
+        throw error;
       }
-      throw error;
+      // Each candidate is tried in its own savepoint, so a refused one is
+      // held when the next is tried: by a current slug, or by a committed
+      // retired slug the trigger saw after waiting on the slug index.
+      if (
+        attemptIndex ===
+        CASE_LAW_DECISION_SLUG_ALLOCATION_ATTEMPTS.length - 1
+      ) {
+        throw new CaseLawSlugsExhaustedError({
+          message: "Every slug candidate of a case-law decision is held",
+          cause: error,
+        });
+      }
     }
   }
 
