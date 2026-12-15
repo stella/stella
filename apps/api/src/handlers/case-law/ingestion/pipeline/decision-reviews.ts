@@ -198,17 +198,19 @@ export const writeDecisionReviews = async (
           -- An unpinned General Court docket names a judgment. It must not
           -- settle on an order (interim relief, costs) while the judgment is
           -- absent. A remedy's Court of Justice docket names the ruling the
-          -- remedy is against: a principal judgment or order, never an act
-          -- numbered beside it (01), (R), nor the remedy's own work.
+          -- remedy is against: a principal judgment or order on the docket
+          -- family matched above (its own docket carries its form, C-180/16
+          -- P), never an act numbered beside it (01), (R), nor the remedy's
+          -- own work.
           AND (decision.country <> 'EU'
             OR decision.metadata->>'celex' = review.reviewed_citation_key
             OR decision.ecli = review.reviewed_citation_key
-            OR (${caseNumberKeysMatchSql(sql`decision.citation_key`, sql`review.reviewed_citation_key`)}
-              AND CASE WHEN review.reviewed_court = ${EU_ECLI_COURT_REGISTRY.C.name}
-                THEN decision.metadata->>'celex' ~ '^6[0-9]{4}C[JO][0-9]{4}$'
-                  AND decision.metadata->>'celex' IS DISTINCT FROM (SELECT reviewer.metadata->>'celex'
-                    FROM ${caseLawDecisions} reviewer WHERE reviewer.id = review.reviewing_decision_id)
-                ELSE decision.metadata->>'celex' ~ '^6[0-9]{4}[CTF]J' END))
+            OR CASE WHEN review.reviewed_court = ${EU_ECLI_COURT_REGISTRY.C.name}
+              THEN decision.metadata->>'celex' ~ '^6[0-9]{4}C[JO][0-9]{4}$'
+                AND decision.metadata->>'celex' IS DISTINCT FROM (SELECT reviewer.metadata->>'celex'
+                  FROM ${caseLawDecisions} reviewer WHERE reviewer.id = review.reviewing_decision_id)
+              ELSE ${caseNumberKeysMatchSql(sql`decision.citation_key`, sql`review.reviewed_citation_key`)}
+                AND decision.metadata->>'celex' ~ '^6[0-9]{4}[CTF]J' END)
           AND decision.id <> review.reviewing_decision_id
           AND decision.redacted_at IS NULL
           AND jsonb_extract_path_text(decision.metadata, '_stellaPartialObservation', 'isListingOnly') IS DISTINCT FROM 'true'
