@@ -54,22 +54,20 @@ rather than raw colour values.
 Users notice the little things. Every interaction should feel smooth, good UX
 is invisible, and minimum clutter keeps users in the flow.
 
-- **Make the next action obvious.** Someone new to the product should be
-  able to name the action and predict its result in everyday language.
-  Keep frequent actions visible. Reveal secondary actions when they apply.
-  For example, selecting rows brings up a floating action bar with the
-  count and available actions. The rows stay put. [review]
-- **Show consequences before commitment.** Make the affected items,
-  audience or cost clear when an action changes data, shares work or
-  spends credits. For AI, show which sources are in scope and where the
-  request will run. Reuse the current selection and controls to show this
-  without adding a separate confirmation step for routine actions. [review]
+A first-time user should be able to tell what to do next and predict
+what will happen. Keep frequent actions visible. Reveal extra controls
+when they apply. Selecting rows, for example, brings up a floating bar
+with the count and available actions while the rows stay put.
+
+Before someone shares work, changes data or spends credits, show who
+or what is affected and any cost. Use existing chat controls to show which
+sources are in scope and where the request will run.
 
 ## Micro-interactions
 
 **Let small details teach.** A brief preview in the matter view picker
 can show the same items becoming a board or a table. Keep the choice
-clear in a still frame and let people choose immediately. [review]
+clear in a still frame and let people choose immediately.
 
 Small, almost invisible touches. Linear is a good reference. Number and count
 changes get a subtle fade (~200ms), never a slot-machine animation. State
@@ -118,14 +116,15 @@ through Folio gains one it does not have.
 ## Reduce Visual Noise
 
 Keep names and primary content readable before making room for counts,
-avatars or other metadata. Offer optional detail on focus or hover and
-provide a touch equivalent. [review]
+avatars or other metadata. Keep secondary information subtle. Reveal
+optional details on focus or hover with a short fade and provide a
+touch equivalent.
 
 **Start with the label alone.** Remove any sentence that repeats a heading,
 button or visible state. If someone still needs a fact to choose safely,
 put one short line beside the choice. Keep further explanation in
 on-demand help. Prefer a clear label over an unfamiliar icon that needs
-a tooltip to make sense. [review]
+a tooltip to make sense.
 
 ## Typography Polish
 
@@ -373,7 +372,8 @@ Make each pass on its own:
    or a removed element.
 5. **Accent.** Name where the accent appears. On the primary action
    and perhaps one other thing it means "here"; in ten places it means
-   nothing.
+   nothing. Try removing each badge, repeated label or decorative icon.
+   If the next action and its consequences stay clear, leave it out.
 6. **States.** Empty, loading, error, long content and many items:
    each one shot, each one designed (see Empty States, Loading States).
 7. **Collisions.** Nothing overlaps text or a control, nothing is
@@ -405,14 +405,18 @@ ornament.
   status colours instead. [review]
 - **No "AI aesthetic" chrome:** purple/blue neon glows, pulsing
   gradient borders, holographic effects. Stella's AI features
-  should feel like native tools, not a tech demo. [review]
+  should feel like native tools, not a tech demo. Reserve badges for
+  states that change a decision, such as an overdue deadline. Keep
+  matter numbers and dates as plain text. Avoid repeating a status with a dot, icon and label.
+  Keep essential labels and accessible names. [review]
 - **No centred hero sections** in application views. Heroes
   belong on marketing pages; app screens use content-first
   layouts. [review]
 - **No generic three-equal-cards grids.** If content genuinely
   comes in threes, fine; but don't default to `grid-cols-3` as
   the go-to layout. Prefer asymmetric grids, two-column splits,
-  or list views that match the data shape. [review]
+  or list views that match the data shape. Group related fields with
+  spacing before adding a card around each field. [review]
 - **No filler copy.** Never use "Lorem ipsum", "John Doe",
   "Acme Corp", "99.99%", or similar placeholder text in
   committed UI. Use realistic legal-domain examples (matter
