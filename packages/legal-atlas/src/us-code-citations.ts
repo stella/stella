@@ -973,6 +973,25 @@ const sharesNumber = (code: UsCode, left: string, right: string): boolean =>
   leadNumber(left) === leadNumber(right) &&
   (code === "cfr" || /^\d+[a-zA-Z-]/u.test(right));
 
+/**
+ * `§§ 300gg-91,111-12`: after a dashed section a plain number may be the tail
+ * of another one under the same number, which the list then has.
+ */
+const tailsDashed = (
+  { code, title }: SectionPlace,
+  last: string,
+  next: string,
+): boolean => {
+  const dash = last.lastIndexOf("-");
+  if (dash === -1 || !/^\d+[a-zA-Z]*$/u.test(next)) {
+    return false;
+  }
+  const dashed = `${last.slice(0, dash)}-${next}`;
+  return code === "usc"
+    ? US_CODE_SECTION_LIST.names(title, dashed)
+    : dashedSectionInForce(title, dashed) !== "none";
+};
+
 /** Whether a number reads on as prose or a docket number. */
 const readsOn = (text: string, number: Pick<Element, "end">): boolean =>
   matchAt(PROSE_AFTER, text, number.end) !== null ||
@@ -1184,6 +1203,9 @@ const readListed = (
       : NO_CONTINUATION;
   }
   const next = read.element;
+  if (tailsDashed(place, last.section, next.section)) {
+    return UNPROVEN;
+  }
   if (matchAt(NEXT_CITATION, text, next.end) !== null) {
     return NO_CONTINUATION;
   }

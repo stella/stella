@@ -661,6 +661,9 @@ describe("sections announced", () => {
       // A list goes on past `et seq.`, and past a number that is left out.
       ["29 U.S.C. §§ 1001 et seq., and 1132(a)", "1001 1132(a)", 0],
       ["29 U.S.C. §§ 1001 et seq., and 1132", "1001", 1],
+      // A plain number after a dashed section may be its neighbour's tail.
+      ["42 U.S.C. §§ 300gg-91,111-12.", "300gg-91", 1],
+      ["42 U.S.C. §§ 2000e-2, 3.", "2000e-2", 1],
       // A dash and one letter: another code's section, or a scanned `1`.
       ["29 U.S.C. § 1001 et seq., and § 198-c of the Labor Law", "1001", 1],
       ["42 U.S.C. § 2000d-l (relating to race)", "", 1],
