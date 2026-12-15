@@ -162,7 +162,7 @@
     "micromark-extension-gfm": "3.0.0",
     "pdfjs-dist": "^6.5.438",
     "pele": "^1.13.0",
-    "posthog-js": "^1.458.1",
+    "posthog-js": "^1.458.3",
     "prism-react-renderer": "^2.4.1",
     "prosemirror-commands": "catalog:",
     "prosemirror-dropcursor": "catalog:",
