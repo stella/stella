@@ -7,12 +7,17 @@ import { formattedAtRepositoryPath } from "../packages/scripts/src/generated-art
 import { parseSource } from "../packages/scripts/src/syntax-tree";
 import {
   AUTOMATIC_REMOVAL_ALLOWED,
+  createDocumentationPhase,
   createProbeBudget,
+  DOC_PHASE_BUDGET_MS,
+  DOC_PROBE_TIMEOUT_MS,
   PROBE_PHASE_BUDGET_MS,
   PROBE_TIMEOUT_MS,
   probeDocUrl,
+  type ProbeResult,
   removeWaiver,
   runWaiverProbe,
+  timedOutSample,
 } from "./dated-waiver-probes";
 import {
   type DatedWaiver,
@@ -218,7 +223,7 @@ test("removing a test quarantine unmasks only its exact dated test and removes i
   expect(changed).not.toMatch(/\d{4}-\d{2}-\d{2}/u);
 });
 
-test("command launch failures become private red evidence for all N samples", async () => {
+test("command launch failures answer nothing for all N samples", async () => {
   let launches = 0;
   const evidence = await runWaiverProbe(
     waiver("dependency-audit", "baseline.json"),
@@ -230,7 +235,7 @@ test("command launch failures become private red evidence for all N samples", as
     },
   );
   expect(launches).toBe(3);
-  expect(evidence.status).toBe("red");
+  expect(evidence.status).toBe("unanswered");
   expect(evidence.passed).toBe(0);
   expect(evidence.output).toContain("Failed to execute probe command.");
   expect(evidence.output).not.toContain("private details");
@@ -457,7 +462,7 @@ test("suppression removal reads only listed relative paths", () => {
   expect(changes.map(({ source }) => source)).toEqual([...files.keys()]);
 });
 
-test("twenty sequential command timeouts fit one global phase deadline", async () => {
+test("twenty sequential command timeouts fit one global phase deadline and answer nothing", async () => {
   let elapsed = 0;
   const budget = createProbeBudget({ attempts: 20, now: () => elapsed });
   const timeouts: number[] = [];
@@ -477,7 +482,7 @@ test("twenty sequential command timeouts fit one global phase deadline", async (
       }),
   });
   expect(timeouts).toHaveLength(20);
-  expect(evidence.status).toBe("red");
+  expect(evidence.status).toBe("unanswered");
   expect(evidence.attempts).toBe(20);
   expect(evidence.passed).toBe(0);
   expect(evidence.output).toContain("Probe timed out");
@@ -499,7 +504,7 @@ test("an exhausted shared phase records every later sample without launching com
       waiver("dependency-audit", "baseline.json", id),
       { run: async (command) => budget.run(command, execute) },
     );
-    expect(evidence.status).toBe("red");
+    expect(evidence.status).toBe("unanswered");
     expect(evidence.attempts).toBe(3);
     expect(evidence.passed).toBe(0);
     expect(
@@ -536,6 +541,7 @@ test("preparation consumes the existing deadline and fast probes release time to
   const exhausted = await budget.run(["bun", "probe"], execute);
   expect(exhausted).toEqual({
     passed: false,
+    answered: false,
     output: "Probe phase budget exhausted; no command was launched.",
   });
   expect(timeouts).toHaveLength(2);
@@ -556,6 +562,60 @@ test("individual commands keep the ten minute ceiling and attempt inventory cann
       "nonnegative integer attempt count",
     );
   }
+});
+
+test("a command past the ceiling failed; one cut off before it did not answer", () => {
+  expect(timedOutSample(PROBE_TIMEOUT_MS, "slow")).toEqual({
+    passed: false,
+    output: "slow",
+  });
+  expect(timedOutSample(PROBE_TIMEOUT_MS - 1, "cut")).toEqual({
+    passed: false,
+    answered: false,
+    output: "cut",
+  });
+});
+
+test("the documentation phase ends however many probes hang", async () => {
+  let clock = 0;
+  const phase = createDocumentationPhase({ now: () => clock });
+  const timeouts: number[] = [];
+  const samples: ProbeResult[] = [];
+  const hang = async ({ timeoutMs }: { timeoutMs: number }) => {
+    timeouts.push(timeoutMs);
+    clock += timeoutMs;
+    return { passed: false, output: "slow" };
+  };
+  for (let index = 0; index < 150; index += 1) {
+    samples.push(await phase.run(["bun", "probe"], hang));
+  }
+  expect(clock).toBe(DOC_PHASE_BUDGET_MS);
+  expect(Math.max(...timeouts)).toBe(DOC_PROBE_TIMEOUT_MS);
+  expect(samples.slice(timeouts.length)).toEqual(
+    Array.from({ length: samples.length - timeouts.length }, () => ({
+      passed: false,
+      answered: false,
+      output: "Probe phase budget exhausted; no command was launched.",
+    })),
+  );
+});
+
+test("one failed sample outweighs any number that did not answer", async () => {
+  const samples: ProbeResult[] = [
+    { passed: true, output: "" },
+    { passed: false, answered: false, output: "cut" },
+    { passed: false, output: "failed" },
+  ];
+  const probe = async (order: readonly number[]) => {
+    const results = order.flatMap((index) => samples[index] ?? []);
+    return await runWaiverProbe(waiver("dependency-audit", "baseline.json"), {
+      run: async () => results.shift() ?? { passed: true, output: "" },
+    });
+  };
+  expect((await probe([0, 1, 2])).status).toBe("red");
+  expect((await probe([2, 1, 1])).status).toBe("red");
+  expect((await probe([0, 1, 0])).status).toBe("unanswered");
+  expect((await probe([0, 0, 0])).status).toBe("green");
 });
 
 test("a completed command cannot report green after consuming its entire allocation", async () => {

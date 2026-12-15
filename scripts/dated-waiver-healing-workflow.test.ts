@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import * as v from "valibot";
 
-import { PROBE_PHASE_BUDGET_MS } from "./dated-waiver-probes";
+import {
+  DOC_PHASE_BUDGET_MS,
+  DOC_PROBE_TIMEOUT_MS,
+  PROBE_PHASE_BUDGET_MS,
+} from "./dated-waiver-probes";
 import { evaluate } from "./github-expression";
 import { workflowCiInstallFlags } from "./workflow-steps";
 
@@ -131,7 +135,10 @@ test("the shared probe deadline preserves a separate publication budget", () => 
     requiredStep("Publish healing results")["timeout-minutes"],
   );
   expect(PROBE_PHASE_BUDGET_MS).toBeGreaterThan(0);
-  expect(PROBE_PHASE_BUDGET_MS).toBeLessThan(probeMinutes * minuteMs);
+  // The last documentation probe may start just before its phase ends.
+  expect(
+    PROBE_PHASE_BUDGET_MS + DOC_PHASE_BUDGET_MS + DOC_PROBE_TIMEOUT_MS,
+  ).toBeLessThan(probeMinutes * minuteMs);
   expect(probeMinutes).toBeLessThan(workflow.jobs.heal["timeout-minutes"]);
   expect(publishMinutes).toBeGreaterThanOrEqual(15);
   const allocatedMinutes = steps.reduce(
