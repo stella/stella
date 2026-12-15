@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import { dashedSectionInForce, isRegulationPart } from "./us-regulation-dashes";
-import { rangeEndAfterDash } from "./us-regulation-range-end";
 
 describe("the sections in force", () => {
   test("name the parts of a title", () => {
@@ -36,26 +35,6 @@ describe("the sections in force", () => {
       expect([section, dashedSectionInForce(title, section)]).toEqual([
         section,
         reading,
-      ]);
-    }
-  });
-});
-
-describe("rangeEndAfterDash", () => {
-  test("puts the digits after a dash in the place of the last ones", () => {
-    for (const [near, digits, end] of [
-      ["1545", "46", "1546"],
-      ["1545", "45", "1545"],
-      ["100", "05", "105"],
-      ["9", "12", "12"],
-      ["340", "343", "343"],
-      ["1545", "41", null],
-      ["18", "2", null],
-    ] as const) {
-      expect([near, digits, rangeEndAfterDash(near, digits)]).toEqual([
-        near,
-        digits,
-        end,
       ]);
     }
   });

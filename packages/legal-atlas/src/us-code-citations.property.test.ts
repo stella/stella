@@ -910,13 +910,15 @@ describe("US code citation properties", () => {
             const [opening] = read;
             if (opening === undefined) {
               // One printed number that is no section, or may be another's.
-              const [digits = ""] = /^\d+/u.exec(tail) ?? [];
+              const [digits = ""] = /^\d+[a-z]*/u.exec(tail) ?? [];
               expect([
                 text,
-                unproven,
+                unproven > 0,
                 code === "C.F.R." ||
-                  // `1 U.S.C. 1-1 years later` prints a term.
-                  (marker === " " && following === " years later") ||
+                  // `1 U.S.C. 1-1 years later` reads on.
+                  marker === " " ||
+                  // `198-c` is a section of another code.
+                  (/^[-\u2010\u2011]$/u.test(separator) && tail === "U") ||
                   (separator.trim().length === 1 &&
                     ((marker !== " §§ " &&
                       /^-\d/u.test(
@@ -926,7 +928,7 @@ describe("US code citation properties", () => {
                         `${tail}${following}`.slice(digits.length),
                       ) ||
                       misprints(title, `${section}${labels}`, tail))),
-              ]).toEqual([text, 1, true]);
+              ]).toEqual([text, true, true]);
               return;
             }
             expect([
@@ -950,10 +952,10 @@ describe("US code citation properties", () => {
   );
 
   test(
-    "a dash is inside a regulation's section where the list has it or no range can be meant",
+    "a dash is inside a regulation's section only where the list has it",
     () => {
       assertProperty(
-        "a dash is inside a regulation's section where the list has it or no range can be meant",
+        "a dash is inside a regulation's section only where the list has it",
         fc.property(
           fc.oneof(
             fc.constantFrom(...DASHED_REGULATIONS).map(({ title, section }) => {
@@ -989,21 +991,14 @@ describe("US code citation properties", () => {
             ...FOLLOWING.filter((text) => text !== ".2 The court"),
           ),
           ({ title, near, tail }, marker, dash, following) => {
-            // A bare number before a term has a property of its own.
-            fc.pre(marker !== " " || following !== " years later");
+            // A bare number that reads on has a property of its own.
+            fc.pre(marker !== " " || !/^ \p{L}/u.test(following));
             const text = `${String(title)} C.F.R.${marker}${near}${dash}${tail}${following}`;
             const likeRange = DASHED_IN_FORCE.get(
               `${String(title)}|${near}-${tail}`,
             );
-            const last = near.slice(near.indexOf(".") + 1).slice(-tail.length);
             const inside =
-              marker === " §§ "
-                ? likeRange === false
-                : likeRange !== undefined ||
-                  (/^\d+$/u.test(last) &&
-                    /\.\d+$/u.test(near) &&
-                    /^\d+$/u.test(tail) &&
-                    Number(tail) < Number(last));
+              marker === " §§ " ? likeRange === false : likeRange !== undefined;
             const { citations, unproven } = readUsCodeCitations(text);
             expect([
               text,
@@ -1058,39 +1053,109 @@ describe("US code citation properties", () => {
   );
 
   test(
-    "a bare number before days, weeks, months or years is a term and no section",
+    "a bare number that reads on is no section, and is counted",
     () => {
       assertProperty(
-        "a bare number before days, weeks, months or years is a term and no section",
+        "a bare number that reads on is no section, and is counted",
         fc.property(
           firstSection,
-          fc.constantFrom("", "", " to 150", "-150"),
-          fc.constantFrom(" ", "\n"),
-          fc.constantFrom("day", "weeks", "month", "months", "year", "years"),
-          fc.constantFrom(
-            { printed: "", next: null },
-            { printed: " in prison.", next: null },
-            { printed: " § 1988", next: "1988" },
-            { printed: "\n §§ 841(a)(1)", next: "841" },
-            { printed: "\n\n§ 12", next: null },
+          fc.oneof(
+            // It reads on as a sentence, whatever the word is.
+            fc
+              .tuple(
+                fc.constantFrom(" ", "\n", " (one hundred twenty) "),
+                fc.oneof(
+                  fc.constantFrom("months", "dollars", "percent", "counts"),
+                  fc.constantFrom("calendar days", "million euros", "claims"),
+                  fc.stringMatching(/^[a-z]{3,9}$/u),
+                ),
+              )
+              .filter(([, word]) => !/^(?:and|through|thru)$/u.test(word))
+              .map((parts) => parts.join("")),
+            // Its print goes on as no section's does.
+            fc.constantFrom(",000", ",250 dollars", "/12", "-dollar fine"),
+            fc.constantFrom("%", " %", " \u20AC", " to 150 months", "-9 years"),
           ),
-          ({ code, title, section }, range, gap, unit, { printed, next }) => {
-            const text = `${String(title)} ${code} ${section}${range}${gap}${unit}${printed}`;
+          fc.constantFrom("", ".", " § 1988", "\n §§ 841(a)(1)", "\n\n§ 12"),
+          ({ code, title, section }, tail, after) => {
+            const text = `${String(title)} ${code} ${section}${tail}${after}`;
             const { citations, unproven } = readUsCodeCitations(text);
-            const read = citations.map(({ work }) => work.section);
-            // The sign after a term on its line speaks of the same title.
-            const goesOn =
-              code === "U.S.C." &&
-              /^\d{1,6}$/u.test(section) &&
-              range === "" &&
-              gap === " " &&
-              next !== null &&
-              isListed(title, next);
-            expect([text, ...read]).toEqual(goesOn ? [text, next] : [text]);
-            expect([text, goesOn || unproven > 0]).toEqual([text, true]);
+            // Past an amount, a sign speaks of a section the title lists.
+            const next = /\d+/u.exec(after)?.[0];
+            for (const { work, start } of citations) {
+              expect([
+                text,
+                work.section,
+                start,
+                isListed(title, work.section),
+              ]).toEqual([text, next ?? "none", 0, true]);
+            }
+            expect([text, unproven > 0]).toEqual([text, true]);
           },
         ),
         { numRuns: 3000, seed: propertySeed() },
+      );
+    },
+    propertyTestTimeout(30_000),
+  );
+
+  test(
+    "every number a citation lists is in a key or counted",
+    () => {
+      assertProperty(
+        "every number a citation lists is in a key or counted",
+        fc.property(
+          firstSection,
+          fc.constantFrom(" § ", " §§ ", " sec. ", " "),
+          fc.array(
+            fc.tuple(
+              fc.constantFrom(
+                ...[", ", "; ", " and ", ", and ", " & ", " or ", ", § "],
+                ...[" to ", " through ", "-", " \u2013 ", "\u2014", " to -"],
+                ...["-.", " et seq., ", " et seq., and ", " et seq. to "],
+              ),
+              fc.oneof(
+                firstSection.map(({ section }) => section),
+                fc.integer({ min: 1, max: 99_999 }).map(String),
+                fc.constantFrom("28", "05", "1132(a)", "5a", "12.5", "250,000"),
+              ),
+            ),
+            { minLength: 1, maxLength: 5 },
+          ),
+          fc.constantFrom(".", " (2018).", ", as amended", " claims", ""),
+          ({ code, title, section }, marker, items, following) => {
+            let text = `${String(title)} ${code}${marker}`;
+            const numbers = [{ at: text.length, joined: false }];
+            text += section;
+            for (const [joiner, item] of items) {
+              text += joiner;
+              // A dash against two numbers prints them as one.
+              numbers.push({
+                at: text.length,
+                joined: /^[-\u2014]/u.test(joiner),
+              });
+              text += item;
+            }
+            text += following;
+            const { citations, unproven, refused, undecided } =
+              readUsCodeCitations(text);
+            const left = numbers.filter(
+              ({ at }) =>
+                !citations.some(({ start, end }) => start <= at && at < end),
+            );
+            const dropped = left.filter(
+              (number) =>
+                !number.joined ||
+                !left.includes(numbers[numbers.indexOf(number) - 1] ?? number),
+            );
+            expect([
+              text,
+              citations.length,
+              unproven + refused + undecided >= dropped.length,
+            ]).toEqual([text, citations.length, true]);
+          },
+        ),
+        { numRuns: 5000, seed: propertySeed() },
       );
     },
     propertyTestTimeout(30_000),
@@ -1113,6 +1178,8 @@ describe("US code citation properties", () => {
             const { citations, unproven } = readUsCodeCitations(text);
             const marked =
               code === "U.S.C." &&
+              // Without a sign nothing shows that the point ends a sentence.
+              marker !== " " &&
               mark.length === 1 &&
               /^\s+[A-Z\u201c]/u.test(following) &&
               /^\d{3}/u.test(section) &&

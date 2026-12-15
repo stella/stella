@@ -52,7 +52,6 @@ import {
   isPrintedSection,
 } from "./us-code-section-range";
 import { dashedSectionInForce, isRegulationPart } from "./us-regulation-dashes";
-import { rangeEndAfterDash } from "./us-regulation-range-end";
 
 /** The two codes, keyed as the corpus addresses them. */
 export const US_CODES = {
@@ -356,22 +355,27 @@ const INTERPOSED = String.raw`(?:${GAP}{0,2}\*\d{1,5}|${GAP}{0,2}\(${TREASURY_TO
 /** `§`, `§§` (spaced, or bracketed by an alteration), the section sign after the word. */
 const SECTION_SIGN = String.raw`(?:§${GAP}?§|§|\[§§?\])`;
 
-/** What a term is counted in. */
-const TERM_UNIT = "(?:day|week|month|year)s?";
+/** What an amount or a term is counted in. */
+const UNIT = String.raw`(?:(?:hour|day|week|month|year|dollar|cent|count)s?|per${GAP}?cent|million|billion)(?![\p{L}])`;
+/**
+ * The rest of an amount after its first digits: ` months`, `,000 dollars`,
+ * `-year`, `%`, ` calendar days`, ` (one hundred twenty) months`.
+ */
+const QUANTITY = String.raw`(?:,\d{3})*(?:${GAP}?%|(?:${GAP}{1,3}\(\p{L}[\p{L}\s\-]{1,60}\))?(?:${GAP}{1,3}|${DASH})(?:(?:calendar|business|working|consecutive|additional|full)${GAP}{1,3})?${UNIT})`;
 /**
  * `§`, `§§`, `sec.`, `Section`, `secs.`, the bare `S.` older indexes print,
  * and a word with a sign after it (`Section § 3742`). A number before the sign
  * is the page's (a line's, or one alone on its line where the page turns) or a
- * table's term (`10 years §§ 841`).
+ * table's amount (`10 years §§ 841`, `1000 dollars § 841`).
  */
 const MARKER = sticky(
-  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:(?:(?<skipped>\d{1,6})[^\S\n]{0,16}(?<term>${TERM_UNIT}(?:[^\S\n]{1,4}|[^\S\n]{0,2}\n[^\S\n]{0,4}))?|(?<=\n)[1-9]\d?\n\s{0,3})(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
+  String.raw`${INTERPOSED},?${GAP}{0,16}(?:(?:(?:(?<skipped>\d{1,6})(?:(?<quantity>${QUANTITY})(?:[^\S\n]{1,4}|[^\S\n]{0,2}\n[^\S\n]{0,4})|[^\S\n]{0,16})|(?<=\n)[1-9]\d?\n\s{0,3})(?=§))?${SECTION_SIGN}|[Ss]ec(?:tion)?s?\.?(?![\p{L}])(?:${GAP}{0,2}${SECTION_SIGN})?|S\.)${GAP}{0,16}`,
 );
 /** No marker at all: `28 U.S.C. 1331`, `12 CFR 1026.18`. */
 const MARKER_GAP = sticky(String.raw`${INTERPOSED},?${GAP}{1,3}`);
 /** A code that carries no section here: its appendix, a part, a chapter. */
 const NOT_A_SECTION = sticky(
-  String.raw`,?${GAP}{0,3}(?:[Aa]pp\.|[Pp](?:ar)?ts?\.?(?![\p{L}])|Subpart|[Cc]h\.|[Cc]hapter)`,
+  String.raw`,?${GAP}{0,3}(?:[Aa]pp\.|[Pp](?:ar)?ts?\.?(?![\p{L}])|Subpart|[Cc]h\.|[Cc]hapter)${GAP}{0,3}`,
 );
 
 /** The base of a section number: `2000e`, `1026.18`, `1.401`. */
@@ -402,10 +406,13 @@ const CFR_CONTINUATION = sticky(
 const CFR_DASH_OPEN = sticky(
   String.raw`(?:\((?:[a-zA-Z]{1,5}|\d{1,3}[a-zA-Z]?)\))*${DASH}\d`,
 );
-const NUMBER = sticky(String.raw`\d+`);
 /** A designator does not stop inside a longer number. */
 const DESIGNATOR_END = sticky(String.raw`(?![\p{N}]|${DECIMALS})`);
 const DECIMALS_AFTER = sticky(DECIMALS);
+/** `198-c`, `2000d-l`: another code's section, or a scanned `1`. */
+const DASHED_LETTER_AFTER = sticky(
+  String.raw`[\-\u2010\u2011]\p{L}(?![\p{L}])`,
+);
 /** A note's mark between a sentence's point and the next sentence. */
 const NOTE_MARK = sticky(String.raw`\.\d\s{1,8}[\p{Lu}\u201c"]`);
 
@@ -470,13 +477,17 @@ const ORDINAL = /^\d?[23]d$/u;
 const ORDINAL_NOUN = sticky(
   String.raw`${GAP}{1,3}(?!(?:and|or|et|through|thru|to)(?![\p{L}]))\p{L}`,
 );
-/** `120 months`, `10-year`: the length of a term, which is no section. */
-const TERM_AFTER = sticky(
-  String.raw`(?:${GAP}{1,3}|${DASH})${TERM_UNIT}(?![\p{L}])`,
-);
-/** ` to 150 months` after 120: the rest of a term printed as a range. */
-const TERM_RANGE_AFTER = sticky(
-  String.raw`${GAP}{0,3}(?:${DASH}|to|or)${GAP}{0,3}\d{1,4}(?:${GAP}{1,3}|${DASH})${TERM_UNIT}(?![\p{L}])`,
+const QUANTITY_AFTER = sticky(QUANTITY);
+/** A word that leads on to no further section of a list or a range. */
+const WORD_AFTER = String.raw`(?:${GAP}{1,3}\(\p{L}[\p{L}\s\-]{1,60}\))?${GAP}{1,3}(?!${CONNECTOR})\p{L}`;
+/**
+ * What shows that a number without a sign is no section, or not for certain:
+ * it runs on as a longer number (`250,000`, `1983.5`, `10/12`) or a compound
+ * (`500-dollar`), stands before a percent or a currency sign, or reads on as a
+ * sentence does (`120 months`, `500 dollars`, `5 counts`).
+ */
+const BARE_RUNS_ON = sticky(
+  String.raw`(?:,\d{3}(?!\d)|[./:]\d|${DASH}\p{L}|${GAP}?[%\p{Sc}]|${WORD_AFTER}|${GAP}{0,3}(?:${DASH}|to|or)${GAP}{0,3}\d{1,4}${QUANTITY})`,
 );
 const YEAR = /^(?:18|19|20)\d{2}$/u;
 const COMMA_ONLY = /^\s*,\s*$/u;
@@ -611,6 +622,9 @@ const readUscDesignator = (
       ? { type: "section", value, end }
       : UNDECIDED;
   }
+  if (matchAt(DASHED_LETTER_AFTER, text, end) !== null) {
+    return UNDECIDED;
+  }
   return matchAt(DESIGNATOR_END, text, end) === null
     ? NO_NUMBER
     : { type: "section", value, end };
@@ -628,18 +642,15 @@ type DashAfterSection =
 
 /** A regulation's number after its point that can take a dash: `205`, `10b`. */
 const PLAIN_NUMBER = /^\d+[a-zA-Z]*$/u;
-const DIGITS = /^\d+$/u;
 
 /**
  * Whether a dash and digits belong to a regulation's number (`31.205-41`),
  * follow it (`1026.18 - 12 claims`), or leave open which section is meant.
  *
- * Only a number in the plain form the publisher lists takes a dash: digits,
- * letters after them, the dash, digits. After a sign for one section it does
- * where the list has exactly this section, or where the digits after the dash
- * are lower than the ones a range would replace (`563.18-2`, of a part since
- * renumbered). After a sign for several it does where the list has it and no
- * section where a range would end.
+ * They belong to it only where the publisher lists exactly this section, and
+ * after a sign for several only where it has none where a range would end. A
+ * dash set off by space on both sides is the number's own only before a path
+ * (`240.10b - 5(b)`).
  */
 const readCfrDash = (
   { title, announced }: SectionPlace,
@@ -655,37 +666,31 @@ const readCfrDash = (
   if (matchAt(TITLE_AFTER, text, end) !== null) {
     return "after";
   }
-  if (matchAt(DECIMALS_AFTER, text, end) !== null) {
-    // `404.1520-404.1530` ends on a number of its own; before a lower part
-    // (`240.10b-5.1`) none does.
-    const opensNumber =
-      tail === part ||
-      ((announced === "several" || tail.length > 2) &&
-        !tail.startsWith("0") &&
-        leadNumber(tail) > leadNumber(part));
-    return opensNumber ? "after" : "undecided";
-  }
   const listed =
     path === "" && PLAIN_NUMBER.test(number)
       ? dashedSectionInForce(title, `${section}-${tail}`)
       : "none";
-  // An em dash is as often one between words, and so is a dash set off.
-  if (
-    (isSetOff(dash) ||
-      (dash.groups?.["dash"] === "\u2014" && listed === "none")) &&
-    matchAt(PATH, text, end) === null &&
-    (!endsItem(text, end) || readsOn(text, { end }))
-  ) {
-    return listed === "none" ? "after" : "undecided";
+  if (matchAt(DECIMALS_AFTER, text, end) !== null) {
+    // `404.1520-404.1530` ends on a number of its own; before a lower part
+    // (`240.10b-5.1`) none does.
+    const opensNumber =
+      listed === "none" &&
+      (tail === part ||
+        ((announced === "several" || tail.length > 2) &&
+          !tail.startsWith("0") &&
+          leadNumber(tail) > leadNumber(part)));
+    return opensNumber ? "after" : "undecided";
   }
-  if (announced === "several") {
-    return listed === "alone" ? "inside" : "undecided";
+  if (listed === "none") {
+    // An em dash is as often one between words, and so is a dash set off.
+    return (isSetOff(dash) || dash.groups?.["dash"] === "\u2014") &&
+      matchAt(PATH, text, end) === null &&
+      (!endsItem(text, end) || readsOn(text, { end }))
+      ? "after"
+      : "undecided";
   }
-  return listed !== "none" ||
-    (path === "" &&
-      DIGITS.test(number) &&
-      DIGITS.test(tail) &&
-      rangeEndAfterDash(number, tail) === null)
+  return (!isSetOff(dash) || matchAt(PATH, text, end) !== null) &&
+    (announced === "one" || listed === "alone")
     ? "inside"
     : "undecided";
 };
@@ -700,7 +705,10 @@ const readCfrDesignator = (
     return NO_NUMBER;
   }
   const end = endOf(base);
-  if (matchAt(DECIMALS_AFTER, text, end) !== null) {
+  if (
+    matchAt(DECIMALS_AFTER, text, end) !== null ||
+    matchAt(DASHED_LETTER_AFTER, text, end) !== null
+  ) {
     return UNDECIDED;
   }
   if (matchAt(DESIGNATOR_END, text, end) === null) {
@@ -920,7 +928,7 @@ const standsAsItem = (
     matchAt(DOCKET_TAIL, text, next.start) === null &&
     matchAt(DOCKET_KIND_AFTER, text, end) === null &&
     !opensGroup(text, item) &&
-    matchAt(TERM_AFTER, text, end) === null &&
+    matchAt(QUANTITY_AFTER, text, end) === null &&
     !(
       ORDINAL.test(next.section) && matchAt(ORDINAL_NOUN, text, end) !== null
     ) &&
@@ -1039,18 +1047,6 @@ const leavesOpen = (
 };
 
 /**
- * What stands after a range opens and no section closes it: a number is an
- * end that names none (`404.1545-46`, `404.1545 to 46`, `1331-32.5`), unless
- * it opens the next citation.
- */
-const withoutFarSection = (text: string, index: number): Continuation => {
-  const number = matchAt(NUMBER, text, index);
-  return number === null || matchAt(NEXT_CITATION, text, endOf(number)) !== null
-    ? NO_CONTINUATION
-    : UNPROVEN;
-};
-
-/**
  * The section on the far side of a range after `last`, if one follows.
  *
  * It is one where it carries a sign or a path, the citation announced several,
@@ -1075,7 +1071,7 @@ const readFarSection = (
     endOf(range),
   );
   if (opened.type !== "element") {
-    return withoutFarSection(text, endOf(range));
+    return NO_CONTINUATION;
   }
   const tail = opened.element;
   if (matchAt(NEXT_CITATION, text, tail.end) !== null) {
@@ -1083,7 +1079,7 @@ const readFarSection = (
   }
   const { word, sign } = range.groups ?? {};
   if (
-    matchAt(TERM_AFTER, text, tail.end) !== null ||
+    matchAt(QUANTITY_AFTER, text, tail.end) !== null ||
     (word === "to" &&
       sign === undefined &&
       !endsInPath(text, tail) &&
@@ -1176,7 +1172,10 @@ const readListed = (
     return NO_CONTINUATION;
   }
   const [joiner] = list;
-  const here = { ...place, announced: announcedIn(joiner, place.announced) };
+  // `et seq.` ends what the plural announced: a bare number after it is as
+  // often a note's mark or a line's.
+  const before = last.openEnded ? "one" : place.announced;
+  const here = { ...place, announced: announcedIn(joiner, before) };
   const read = readElement(here, text, endOf(list));
   if (read.type !== "element") {
     return read.type === "undecided" ||
@@ -1222,6 +1221,39 @@ type UsCodeReadingCounts = {
   undecided: number;
 };
 
+/**
+ * A number as it is printed, whole: with its letters, points, dashes and
+ * paths. `.115` and `-28` after a joiner are ends of a shortened range.
+ */
+const PRINTED_NUMBER = String.raw`\.?\d[\p{L}\p{N}]*(?:,\d{3}(?!\d))*(?:(?:\([^()\s]{1,5}\)){0,8}(?:\.|${DASH})[\p{L}\p{N}]+)*(?:\([^()\s]{1,5}\)){0,8}`;
+const FIRST_NUMBER = sticky(PRINTED_NUMBER);
+/** A number joined to what is before it by what joins a list or a range. */
+const JOINED_NUMBER = sticky(
+  String.raw`(?:${GAP}{0,3}(?:[,;&§]|${DASH}|et\.?${GAP}{1,2}seq\.?|(?:and|or|to|through|thru)(?![\p{L}]))){1,6}${GAP}{0,3}${PRINTED_NUMBER}`,
+);
+
+/**
+ * How many numbers a list or a range prints from `index` on, up to the next
+ * citation. The reader counts by this what it leaves out, whatever made it stop.
+ */
+const numbersLeft = (
+  text: string,
+  index: number,
+  opens: "number" | "joiner",
+): number => {
+  let count = 0;
+  let next = matchAt(
+    opens === "number" ? FIRST_NUMBER : JOINED_NUMBER,
+    text,
+    index,
+  );
+  while (next !== null && matchAt(NEXT_CITATION, text, endOf(next)) === null) {
+    count += 1;
+    next = matchAt(JOINED_NUMBER, text, endOf(next));
+  }
+  return count;
+};
+
 type SectionsRead = UsCodeReadingCounts & { elements: LocatedElement[] };
 
 const noSection = (
@@ -1246,12 +1278,11 @@ type SourceText = {
 
 /**
  * Whether the first number after a code is its section. A section sign or
- * word says so. Without one the number must be printed as a section is: with
- * a path or an inserted part, or as the end of the citation. An edition's
- * year (`42 U.S.C. 2018 ed.`, `28 U.S.C. 1940, § 41`) is not, nor is the
- * length of a term (`18 U.S.C. 120 months`). `FAR` is a word
- * as well as a code, so its bare number needs the regulation's own form or
- * name.
+ * word says so. Without one the number must have a path, or the print must end
+ * it there or go on with a list or a range: a number that reads on as anything
+ * else may be an amount, a term or a count. An edition's year
+ * (`28 U.S.C. 1940, § 41`) is no section either. `FAR` is a word as well as a
+ * code, so its bare number needs the regulation's own form or name.
  */
 const opensCitation = (
   { token }: CodeHit,
@@ -1261,12 +1292,9 @@ const opensCitation = (
   if (endsInPath(text, first)) {
     return true;
   }
-  if (!endsItem(text, first.end)) {
-    return false;
-  }
   if (
-    matchAt(TERM_AFTER, text, first.end) !== null ||
-    matchAt(TERM_RANGE_AFTER, text, first.end) !== null
+    !endsItem(text, first.end) ||
+    matchAt(BARE_RUNS_ON, text, first.end) !== null
   ) {
     return false;
   }
@@ -1300,41 +1328,73 @@ const isFirstSection = (
   if (sign === null) {
     return opensCitation(hit, source, first);
   }
-  // Past a term, the sign may speak of another title.
+  // Past an amount, the sign may speak of another title.
   return (
-    (sign.groups?.["term"] ?? "") === "" ||
+    (sign.groups?.["quantity"] ?? "") === "" ||
     (hit.code === "usc" && US_CODE_SECTION_LIST.names(hit.title, first.section))
   );
 };
 
 /**
- * `42 U.S.C. 1983 § 1988`: the number before the sign, which is left out as the
- * page's own, is too long for a line's and a section of the title.
+ * Whether the number before the sign, which is left out, is not the page's own:
+ * an amount, or one too long for a line's and a section of the title
+ * (`42 U.S.C. 1983 § 1988`).
  */
-const skipsSection = (
+const skipsNumber = (
   { code, title }: CodeHit,
   { groups }: RegExpExecArray,
 ): boolean => {
-  const skipped = groups?.["skipped"] ?? "";
+  const { skipped = "", quantity = "" } = groups ?? {};
   return (
-    code === "usc" &&
-    skipped.length > 2 &&
-    US_CODE_SECTION_LIST.names(title, skipped)
+    quantity !== "" ||
+    (code === "usc" &&
+      skipped.length > 2 &&
+      US_CODE_SECTION_LIST.names(title, skipped))
   );
+};
+
+type NextSection = {
+  next: Continuation;
+  /** Whether `next` closes a range by its two ends. */
+  closesRange: boolean;
+};
+
+/** What goes on after `last`. Past `et seq.` only a list does. */
+const readNext = (
+  place: SectionPlace,
+  text: string,
+  last: Element,
+): NextSection => {
+  if (!last.openEnded) {
+    const coordinated = readCoordinated(text, last);
+    if (coordinated.type !== "none") {
+      return { next: coordinated, closesRange: false };
+    }
+    const far = readRangeEnd(place, text, last);
+    if (far.type !== "none") {
+      return { next: far, closesRange: far.type === "element" };
+    }
+  }
+  return { next: readListed(place, text, last), closesRange: false };
 };
 
 /** The sections a code token is followed by, read from `index`. */
 const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
   const { code, end: index } = hit;
   const { text } = source;
-  if (matchAt(NOT_A_SECTION, text, index) !== null) {
-    return noSection({ refused: 1 });
+  const other = matchAt(NOT_A_SECTION, text, index);
+  if (other !== null) {
+    return noSection({
+      refused: Math.max(1, numbersLeft(text, endOf(other), "number")),
+    });
   }
   const sign = matchAt(MARKER, text, index);
   const marker = sign ?? matchAt(MARKER_GAP, text, index);
   if (marker === null) {
-    return noSection({});
+    return noSection({ refused: numbersLeft(text, index, "number") });
   }
+  const skipped = skipsNumber(hit, marker) ? 1 : 0;
+  const numbers = () => numbersLeft(text, endOf(marker), "number");
   const standing: SectionPlace = {
     code,
     title: hit.title,
@@ -1342,41 +1402,42 @@ const readSections = (hit: CodeHit, source: SourceText): SectionsRead => {
   };
   const opened = readElement(standing, text, endOf(marker));
   if (opened.type === "undecided") {
-    return noSection({ unproven: 1 });
+    return noSection({ unproven: skipped + Math.max(1, numbers()) });
   }
   if (opened.type === "none") {
     // A code with neither a sign nor a number after it is a mention of it.
-    return noSection({ refused: sign === null ? 0 : 1 });
+    return noSection({
+      refused: Math.max(sign === null ? 0 : 1, numbers()),
+      unproven: skipped,
+    });
   }
   const first = opened.element;
   if (!isFirstSection(hit, source, sign, first)) {
-    return noSection({ unproven: 1 });
+    return noSection({ unproven: skipped + Math.max(1, numbers()) });
   }
   const elements: Element[] = [first];
   let last = first;
   let ranges = 0;
-  let unproven = skipsSection(hit, marker) ? 1 : 0;
+  let unproven = skipped;
   let unfollowed = 0;
   for (;;) {
     const seq = matchAt(ET_SEQ, text, last.end);
     if (seq !== null) {
       last.openEnded = true;
       last.end = endOf(seq);
-      break;
     }
-    let next = readCoordinated(text, last);
-    if (next.type === "none") {
-      next = readRangeEnd(standing, text, last);
-      ranges += next.type === "element" ? 1 : 0;
-    }
-    if (next.type === "none") {
-      next = readListed(standing, text, last);
-    }
+    const { next, closesRange } = readNext(standing, text, last);
+    ranges += closesRange ? 1 : 0;
     if (next.type !== "element") {
-      unproven += next.type === "none" ? 0 : 1;
       if (next.type === "undecided") {
         elements.pop();
       }
+      unproven += Math.max(
+        next.type === "none" ? 0 : 1,
+        next.type === "undecided"
+          ? numbersLeft(text, last.start, "number")
+          : numbersLeft(text, last.end, "joiner"),
+      );
       break;
     }
     standing.announced = announcedIn(
