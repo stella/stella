@@ -1675,6 +1675,20 @@ mod tests {
   }
 
   #[test]
+  fn the_menu_lists_clipboard_dictate_transcribe_then_activity() {
+    let on = dictation_on();
+    assert_eq!(
+      shown_features(true, Some(&on), true),
+      [
+        TrayFeature::Clipboard,
+        TrayFeature::Dictation,
+        TrayFeature::Transcribe,
+        TrayFeature::Activity,
+      ]
+    );
+  }
+
+  #[test]
   fn transcribe_shows_while_dictation_is_on_or_switched_off() {
     for dictation in [dictation_on(), DictationMenu::Off] {
       assert!(

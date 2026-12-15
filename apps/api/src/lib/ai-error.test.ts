@@ -188,16 +188,24 @@ describe("classifyAIError", () => {
   });
 
   test("maps a provider 403 naming the model to model_unavailable", () => {
-    const body = { code: "model_not_found", type: "invalid_request_error" };
-
-    expect(classifyAIError({ status: 403, error: body })).toBe(
-      "model_unavailable",
-    );
-    expect(
-      classifyAIError(
-        new Error(`got status: 403. ${JSON.stringify({ error: body })}`),
-      ),
-    ).toBe("model_unavailable");
+    for (const body of [
+      { code: "model_not_found", type: "invalid_request_error" },
+      { code: "1910", type: "tier_not_allowed" },
+    ]) {
+      // An SDK exception keeps the body under `error`; the run error's
+      // `rawEvent` is the body itself with the status added.
+      expect(classifyAIError({ status: 403, error: body })).toBe(
+        "model_unavailable",
+      );
+      expect(classifyAIError({ ...body, status: 403 })).toBe(
+        "model_unavailable",
+      );
+      expect(
+        classifyAIError(
+          new Error(`got status: 403. ${JSON.stringify({ error: body })}`),
+        ),
+      ).toBe("model_unavailable");
+    }
     expect(
       classifyAIError({
         status: 403,

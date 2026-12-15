@@ -517,8 +517,9 @@ export const openSettingsWindow = async (
     await expect(page.getByRole("switch").first()).toBeVisible();
   }
   if (tab === "activity") {
+    // The per-app list's row; the title rule form below names the app too.
     await expect(
-      page.getByRole("listitem").filter({ hasText: "Example Editor" }),
+      page.getByRole("listitem").filter({ hasText: "Example Editor" }).first(),
     ).toBeVisible();
   }
   if (tab === "notifications") {

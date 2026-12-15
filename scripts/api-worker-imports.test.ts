@@ -472,6 +472,16 @@ test("the setup preload must precede the test entrypoint", () => {
 
 const fixture = "__fixtures__/sk-us-raw-resume-worker.ts";
 const caller = "apps/api/src/scripts/example.test.ts";
+test("Tear needs a literal Bun host command", () => {
+  const source = (host: string) =>
+    `Bun.spawn([process.execPath, "--bun", "tear", "test", "--host", ${host}])`;
+  expect(discover(caller, source('"bun ./model.ts"')).workers).toEqual([
+    `${api}scripts/model.ts`,
+  ]);
+  for (const host of ["getHost()", '"bun ./model.ts && other"']) {
+    expect(discover(caller, source(host)).unresolved).toHaveLength(1);
+  }
+});
 test.each([
   [
     "execFile",
@@ -583,6 +593,12 @@ const account = [
   "env-document-processing-worker",
 ];
 const configuredTests = [
+  {
+    module: "tests/sharepoint/push-settlement-model.ts",
+    env: [...database, "env"],
+    site: "tests/sharepoint/push-settlement.postgres.test.ts:10",
+    configuration: "inherited",
+  },
   {
     module: "tests/helpers/case-law-ingest-crash-child.ts",
     env: database,

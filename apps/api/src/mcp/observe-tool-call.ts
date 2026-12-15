@@ -34,6 +34,11 @@ import {
   type McpToolCallOutcome,
   readToolErrorEnvelope,
 } from "@/api/mcp/tool-call-outcome";
+import {
+  type McpToolCallPhases,
+  roundedMcpToolCallPhases,
+  runWithMcpToolCallPhases,
+} from "@/api/mcp/tool-call-phases";
 
 type ObserveMcpToolCallOptions = {
   context: McpRequestContext;
@@ -188,11 +193,17 @@ export const observeMcpToolCall = async ({
         let refusal: ReturnType<typeof describeRefusal>;
         // Undefined for a call that asked for no public-read slot.
         let slotWaitMs: number | undefined;
+        // Filled only by a tool that times its phases.
+        const phases: McpToolCallPhases = {};
         try {
-          const result = await runWithPublicReadSlotWaitSink((waitedMs) => {
-            slotWaitMs = (slotWaitMs ?? 0) + waitedMs;
-            addMcpSlotWait(waitedMs);
-          }, run);
+          const result = await runWithMcpToolCallPhases(
+            phases,
+            async () =>
+              await runWithPublicReadSlotWaitSink((waitedMs) => {
+                slotWaitMs = (slotWaitMs ?? 0) + waitedMs;
+                addMcpSlotWait(waitedMs);
+              }, run),
+          );
           outcome = getMcpToolCallOutcome(result);
           resultOutcome = getMcpToolCallAnalyticsOutcome(result);
           refusal = describeRefusal({ result, toolName, mode });
@@ -211,6 +222,7 @@ export const observeMcpToolCall = async ({
             ...(slotWaitMs === undefined
               ? {}
               : { slot_wait_ms: Math.round(slotWaitMs) }),
+            ...roundedMcpToolCallPhases(phases),
             ...refusal,
           });
           captureMcpToolCalled({

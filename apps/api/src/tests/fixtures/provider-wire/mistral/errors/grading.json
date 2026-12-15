@@ -55,6 +55,26 @@
       }
     },
     {
+      "name": "model_unavailable: model outside the key's subscription tier",
+      "origin": "sdk",
+      "evidence": {
+        "status": 403,
+        "error": {
+          "object": "error",
+          "message": "This model is not available in your subscription tier",
+          "type": "tier_not_allowed",
+          "param": null,
+          "code": "1910",
+          "raw_status_code": 403
+        }
+      },
+      "expected": {
+        "kind": "model_unavailable",
+        "status": 403,
+        "grade": "anticipated"
+      }
+    },
+    {
       "name": "quota_exhausted",
       "origin": "sdk",
       "evidence": {

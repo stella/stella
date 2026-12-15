@@ -2,21 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import churchCharity from "./__fixtures__/lookup-church-charity.json" with { type: "json" };
+import jointStockCompany from "./__fixtures__/lookup-joint-stock-company.json" with { type: "json" };
 import { lookupByKrsNumber, lookupFullByKrsNumber } from "./client.js";
 import { KrsAPIError, KrsValidationError } from "./errors.js";
-import type { KrsLookupResponse } from "./types.js";
 
 const FIXTURE_DIR = new URL("__fixtures__/", import.meta.url);
-const readFixture = async (name: string): Promise<KrsLookupResponse> => {
-  const value: unknown = await Bun.file(new URL(name, FIXTURE_DIR)).json();
-  // SAFETY: fixtures are recorded KRS API responses, with each entity
-  // rewritten to invented particulars, committed alongside the tests;
-  // runtime validation here would only catch drift between an upstream
-  // payload and the committed JSON, which is precisely what the
-  // assertions below check anyway.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return value as KrsLookupResponse;
-};
 
 const urlString = (input: URL | Request | string): string => {
   if (typeof input === "string") {
@@ -60,14 +51,13 @@ describe("lookupByKrsNumber (fixture)", () => {
   });
 
   test("parses a recorded joint-stock company payload via the RejP probe", async () => {
-    const body = await readFixture("lookup-joint-stock-company.json");
     const seen: string[] = [];
     let signal: AbortSignal | null | undefined;
     restore = installFetchStub(async (input, init) => {
       const url = urlString(input);
       seen.push(url);
       signal = init?.signal;
-      return new Response(JSON.stringify(body), {
+      return new Response(JSON.stringify(jointStockCompany), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -93,8 +83,7 @@ describe("lookupByKrsNumber (fixture)", () => {
   });
 
   test("refuses a current extract with another company's KRS number", async () => {
-    const body = await readFixture("lookup-joint-stock-company.json");
-    restore = installFetchStub(async () => Response.json(body));
+    restore = installFetchStub(async () => Response.json(jointStockCompany));
     const error = await rejectionOf(
       lookupByKrsNumber("0001946305", { observer: "unobserved" }),
     );
@@ -102,7 +91,6 @@ describe("lookupByKrsNumber (fixture)", () => {
   });
 
   test("falls back to the RejS probe on a RejP 404", async () => {
-    const associationBody = await readFixture("lookup-church-charity.json");
     const seen: string[] = [];
     let observedRequests = 0;
     const observationErrors: unknown[] = [];
@@ -115,7 +103,7 @@ describe("lookupByKrsNumber (fixture)", () => {
           { status: 404, headers: { "Content-Type": "application/json" } },
         );
       }
-      return new Response(JSON.stringify(associationBody), {
+      return new Response(JSON.stringify(churchCharity), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -155,12 +143,11 @@ describe("lookupByKrsNumber (fixture)", () => {
   });
 
   test("skips the fallback probe when register is pinned", async () => {
-    const body = await readFixture("lookup-church-charity.json");
     const seen: string[] = [];
     restore = installFetchStub(async (input) => {
       const url = urlString(input);
       seen.push(url);
-      return new Response(JSON.stringify(body), {
+      return new Response(JSON.stringify(churchCharity), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });

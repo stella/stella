@@ -32,6 +32,16 @@ export const isProviderAccountOutOfCredit = (
     : typeof code === "string" && ACCOUNT_OUT_OF_CREDIT_CODES.has(code);
 };
 
+/**
+ * A provider error body naming the configured model as what the key may not
+ * use: by its code, or by its type where the code is only a number (Mistral, a
+ * model outside the key's subscription tier).
+ */
+export const isProviderModelUnavailable = (
+  body: Record<string, unknown>,
+): boolean =>
+  body["code"] === "model_not_found" || body["type"] === "tier_not_allowed";
+
 type GoogleSetupErrorReason = "api-not-enabled" | "key-restricted";
 
 const classifyGoogleSetupErrorReason = (

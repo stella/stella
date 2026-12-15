@@ -18,15 +18,7 @@ import {
 import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { member, organization, user } from "@/api/db/auth-schema";
-import {
-  entities,
-  entityVersions,
-  properties,
-  sharepointFileLinks,
-  workspaceMembers,
-  workspaces,
-} from "@/api/db/schema";
+import { entities, entityVersions, sharepointFileLinks } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { readDocumentLink } from "@/api/handlers/sharepoint/file-links";
 import {
@@ -46,26 +38,20 @@ import {
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
-import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { CALLER_AUTHORIZED } from "@/api/lib/entities/buffer-write-authority";
 import { createEntityVersionFromBuffer } from "@/api/lib/entity-versions/create-entity-version-from-buffer";
 import { serverBuiltFileEncryption } from "@/api/lib/files/detect-file-encryption";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { secretSchema } from "@/api/lib/secret-brands";
-import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import {
   type GatedTestClientScope,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
-import {
-  mintAuthProviderId,
-  mintAuthProviderIdValue,
-} from "@/api/tests/helpers/auth-provider-id";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createFakeGraph } from "@/api/tests/helpers/fake-graph";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   executeRowsSafeDb,
   executeRowsScopedDb,
@@ -78,6 +64,7 @@ import {
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+import { seedSharepointMatter } from "@/api/tests/sharepoint/postgres-matter";
 
 const DRIVE_ID = "b!litigationDocuments";
 const SHAREPOINT_HOST = "kanzlei-berger.sharepoint.com";
@@ -793,64 +780,9 @@ const runPostgresTests =
 
 type GatedSession = ReturnType<GatedTestClientScope["openClient"]>;
 
-/** A matter with one owner and a file property, on a real Postgres. */
-const seedGatedMatter = async (adminDb: GatedSession["db"]) => {
-  const suffix = Bun.randomUUIDv7().replaceAll("-", "");
-  const matter = {
-    organizationId: mintAuthProviderId<"organization">(),
-    workspaceId: createSafeId<"workspace">(),
-    userId: mintAuthProviderId<"user">(),
-  };
-  await adminDb.insert(organization).values({
-    id: matter.organizationId,
-    name: "Berger & Lindqvist",
-    slug: `berger-lindqvist-${suffix}`,
-    createdAt: new Date("2026-11-30T08:00:00Z"),
-  });
-  await recordNewOrganizationAccessState(adminDb, {
-    organizationId: matter.organizationId,
-    now: new Date("2026-11-30T08:00:00Z"),
-  });
-  await adminDb.insert(user).values({
-    id: matter.userId,
-    name: "Maja Lindqvist",
-    email: `maja.lindqvist-${suffix}@berger-lindqvist.test`,
-    emailVerified: true,
-  });
-  await adminDb.insert(member).values({
-    id: mintAuthProviderIdValue(),
-    organizationId: matter.organizationId,
-    userId: matter.userId,
-    role: "owner",
-    createdAt: new Date("2026-11-30T08:00:00Z"),
-  });
-  await adminDb.insert(workspaces).values({
-    id: matter.workspaceId,
-    organizationId: matter.organizationId,
-    name: "Halvorsen lease dispute",
-    reference: `HL-${suffix.slice(0, 8)}`,
-  });
-  await adminDb
-    .insert(workspaceMembers)
-    .values({ workspaceId: matter.workspaceId, userId: matter.userId });
-  await adminDb.insert(properties).values({
-    id: createSafeId<"property">(),
-    workspaceId: matter.workspaceId,
-    name: "Documents",
-    status: "fresh",
-    content: { type: "file", version: 1 },
-    tool: { type: "manual-input", version: 1 },
-  });
-  const cleanUp = async () => {
-    await deleteOrganizationsForTest(adminDb, [matter.organizationId]);
-    await adminDb.delete(user).where(eq(user.id, matter.userId));
-  };
-  return { matter, cleanUp };
-};
-
 const gatedTarget = (
   session: GatedSession,
-  matter: Awaited<ReturnType<typeof seedGatedMatter>>["matter"],
+  matter: Awaited<ReturnType<typeof seedSharepointMatter>>["matter"],
   recorder: AuditRecorder,
 ) =>
   ({
@@ -888,7 +820,7 @@ describe.skipIf(!runPostgresTests)(
             scope.openClient({ max: 1 }),
             scope.openClient({ max: 1 }),
           ];
-          const { matter, cleanUp } = await seedGatedMatter(adminDb);
+          const { matter, cleanUp } = await seedSharepointMatter(adminDb);
           try {
             const [firstPid, secondPid] = await Promise.all(
               [firstSession, secondSession].map(
@@ -1036,7 +968,7 @@ describe.skipIf(!runPostgresTests)(
         await withGatedTestClients(
           databaseUrl ?? panic("Postgres tests need DATABASE_URL"),
           async (scope) => {
-            const { matter, cleanUp } = await seedGatedMatter(
+            const { matter, cleanUp } = await seedSharepointMatter(
               scope.openClient({ max: 1 }).db,
             );
             try {

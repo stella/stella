@@ -1,11 +1,46 @@
 import { Result } from "better-result";
+import type { UnhandledException } from "better-result";
 
 import { fetchWithTimeout } from "@stll/fetch";
 import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 
-import { toBrowserApiUrl } from "@/lib/api-origins";
+import { isBrowserApiUrl, toBrowserApiUrl } from "@/lib/api-origins";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import type { StorageFetchPurpose } from "@/lib/files/file-metadata-query.logic";
+
+/** Which hop refused a file URL: the API's route, or the storage behind it. */
+export const FILE_URL_REFUSAL_CODE = {
+  delivery: "file_delivery_refused",
+  storage: "file_storage_refused",
+} as const;
+
+type FileUrlRefusalOptions = {
+  fileUrl: string;
+  response: Response;
+  message: string;
+  details?: Record<string, unknown> | undefined;
+};
+
+/**
+ * A file URL carries its own permission, so its 401 or 403 says nothing about
+ * the person's session or role. Without a code it would read as exactly that
+ * (`isAuthRefusal`), and this developer-facing message would be shown.
+ */
+const fileUrlRefusal = ({
+  fileUrl,
+  response: { redirected, status },
+  message,
+  details,
+}: FileUrlRefusalOptions): APIError =>
+  new APIError({
+    code:
+      redirected || !isBrowserApiUrl(fileUrl)
+        ? FILE_URL_REFUSAL_CODE.storage
+        : FILE_URL_REFUSAL_CODE.delivery,
+    status,
+    message,
+    details,
+  });
 
 type FetchStorageArrayBufferOptions = {
   signal: AbortSignal;
@@ -43,8 +78,9 @@ export const fetchStorageArrayBuffer = async (
 
   if (!response.ok) {
     await Promise.allSettled([response.body?.cancel()]);
-    throw new APIError({
-      status: response.status,
+    throw fileUrlRefusal({
+      fileUrl: presignedUrl,
+      response,
       message: `Failed to fetch file from storage (purpose=${purpose})`,
       details: { phase: "response", purpose },
     });
@@ -94,6 +130,49 @@ const getCauseType = (error: unknown): string => {
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 const ERROR_BODY_MAX_BYTES = 64 * 1024;
 
+const readDownloadBlob = async (
+  response: Response,
+): Promise<Result<Blob, UnhandledException>> =>
+  await Result.tryPromise(async () => {
+    const bytes = await readBodyWithIdleDeadline(response, {
+      idleMs: DOWNLOAD_TIMEOUT_MS,
+    });
+    return new Blob([Uint8Array.from(bytes).buffer], {
+      type: response.headers.get("content-type") ?? "application/octet-stream",
+    });
+  });
+
+/**
+ * Fetch a generated file from the delivery URL the API answered with, under
+ * bounded header and idle-body deadlines. The URL redirects to storage, which
+ * takes no credentials.
+ */
+export const fetchDeliveredFile = async (
+  downloadUrl: string,
+): Promise<Result<Blob, APIError | UnhandledException>> => {
+  const responseResult = await Result.tryPromise(
+    async () =>
+      await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
+        timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
+      }),
+  );
+  if (Result.isError(responseResult)) {
+    return Result.err(responseResult.error);
+  }
+  const response = responseResult.value;
+  if (!response.ok) {
+    await Promise.allSettled([response.body?.cancel()]);
+    return Result.err(
+      fileUrlRefusal({
+        fileUrl: downloadUrl,
+        response,
+        message: `File download failed (HTTP ${response.status})`,
+      }),
+    );
+  }
+  return await readDownloadBlob(response);
+};
+
 type FetchAuthenticatedDownloadOptions = {
   url: string;
 };
@@ -141,21 +220,12 @@ export const fetchAuthenticatedDownload = async ({
       }),
     );
   }
-  const bytesResult = await Result.tryPromise(
-    async () =>
-      await readBodyWithIdleDeadline(response, {
-        idleMs: DOWNLOAD_TIMEOUT_MS,
-      }),
-  );
-  if (Result.isError(bytesResult)) {
-    return Result.err(bytesResult.error);
+  const blobResult = await readDownloadBlob(response);
+  if (Result.isError(blobResult)) {
+    return Result.err(blobResult.error);
   }
-  const contentType =
-    response.headers.get("content-type") ?? "application/octet-stream";
   return Result.ok({
-    blob: new Blob([Uint8Array.from(bytesResult.value).buffer], {
-      type: contentType,
-    }),
+    blob: blobResult.value,
     contentDisposition: response.headers.get("content-disposition"),
   });
 };

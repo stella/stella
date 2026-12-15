@@ -38,7 +38,10 @@ import {
   PROVIDER_CALL_FAILURE_REASON,
   ProviderCallError,
 } from "@/api/lib/errors/provider-call-error";
-import { isProviderAccountOutOfCredit } from "@/api/lib/errors/provider-error-catalogue";
+import {
+  isProviderAccountOutOfCredit,
+  isProviderModelUnavailable,
+} from "@/api/lib/errors/provider-error-catalogue";
 import {
   AIGenerationCancelledError,
   ChatEmptyCompletionError,
@@ -361,19 +364,11 @@ const errorCause = (error: unknown): unknown => {
   return error["cause"];
 };
 
-const UNAVAILABLE_MODEL_CODES: ReadonlySet<string> = new Set([
-  "model_not_found",
-]);
-
 const namesUnavailableModel = (source: unknown): boolean =>
   [
     providerErrorBodyOf(source),
     providerErrorBodyOf(providerMessageBody(source)),
-  ]
-    .map((body) => body?.["code"])
-    .some(
-      (code) => typeof code === "string" && UNAVAILABLE_MODEL_CODES.has(code),
-    );
+  ].some((body) => body !== undefined && isProviderModelUnavailable(body));
 
 const providerResponseKind = (error: unknown): AIErrorKind | null => {
   const response = selectProviderResponse(error, "classification");
