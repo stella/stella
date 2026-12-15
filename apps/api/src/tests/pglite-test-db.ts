@@ -85,6 +85,7 @@ import {
   installPgliteDecisionCitationStats,
   installPgliteDecisionDocketFilingYear,
   installPgliteDesktopPresenceRls,
+  installPgliteDocumentProcessingPreference,
   installPgliteEntityFeatureGateMaintenance,
   installPgliteFileObjectReconciliationFill,
   installPgliteFindingDecisionHistory,
@@ -1087,6 +1088,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await db.execute(
     sql`ALTER TABLE ${schema.caseLawVisibilityRevision} FORCE ROW LEVEL SECURITY`,
   );
+  await installPgliteDocumentProcessingPreference(db);
   await installPgliteFlowTransitions(db);
   await installPgliteWorkspaceAccessObjects(db);
   await installPgliteInvoiceObjects(db);
