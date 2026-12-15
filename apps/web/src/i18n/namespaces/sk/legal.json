@@ -426,10 +426,12 @@
         "publishedOnWeb": "Zverejnené na webe"
       },
       "statutes": "Aplikované predpisy",
+      "textLeftCorpus": "Toto rozhodnutie tu už nie je k dispozícii",
       "textNotYetAvailable": "Súd text rozhodnutia nezverejnil alebo tu zatiaľ nie je dostupný.",
       "textPending": "Text rozhodnutia sa stále načítava",
       "textReadFailed": "Text rozhodnutia sa nepodarilo načítať",
       "textUnavailable": "K tomuto rozhodnutiu nie je k dispozícii text",
+      "textWithheld": "Podmienky zdroja nedovoľujú tento text tu zobraziť",
       "unnumberedParagraphReference": "Odsek bez čísla",
       "versionAtDecisionDateInferred": "Znenie k dátumu rozhodnutia (odvodené)",
       "versionBasisInferredCompact": "Dátum rozhodnutia · odvodené",

@@ -1064,13 +1064,6 @@
     "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
   },
   {
-    "file": "apps/api/src/lib/scheduler/tasks/memory-curator.ts",
-    "function": "module/sweepLifecyclePhase",
-    "kind": "constant-limit",
-    "count": 1,
-    "reason": "Existing fixed read budget; migrate unbounded decisions and exports to readBounded or document the pagination/table-cap contract."
-  },
-  {
     "file": "apps/api/src/lib/scheduler/tasks/template-deletion-cleanup.ts",
     "function": "module/claimCleanupBatch",
     "kind": "constant-limit",

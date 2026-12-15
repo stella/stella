@@ -763,9 +763,11 @@
     "openSource": "Otvoriť originál",
     "retry": "Skúsiť znova",
     "share": "Zdieľať",
+    "textLeftCorpus": "Toto rozhodnutie tu už nie je k dispozícii",
     "textPending": "Text rozhodnutia sa stále načítava",
     "textReadFailed": "Text rozhodnutia sa nepodarilo načítať",
     "textUnavailable": "K tomuto rozhodnutiu nie je k dispozícii text",
+    "textWithheld": "Podmienky zdroja nedovoľujú tento text tu zobraziť",
     "title": "Judikatúra"
   },
   "link": {

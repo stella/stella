@@ -426,10 +426,12 @@
         "publishedOnWeb": "Publicado en la web"
       },
       "statutes": "Normas aplicables",
+      "textLeftCorpus": "Esta resolución ya no está disponible aquí",
       "textNotYetAvailable": "El tribunal no ha publicado el texto de la resolución o aún no está disponible aquí.",
       "textPending": "El texto de la resolución aún se está obteniendo",
       "textReadFailed": "No se ha podido cargar el texto de la resolución",
       "textUnavailable": "No hay texto disponible para esta resolución",
+      "textWithheld": "Las condiciones de la fuente no permiten mostrar este texto aquí",
       "unnumberedParagraphReference": "Párrafo sin número",
       "versionAtDecisionDateInferred": "Versión a la fecha de la resolución (inferida)",
       "versionBasisInferredCompact": "Fecha de la resolución · inferida",

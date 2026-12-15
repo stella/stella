@@ -245,7 +245,6 @@ export const readPassageSourcePointers = async (
   return rows.map(
     ({
       country,
-      published,
       redistributable,
       documentUrl,
       textRevisionFingerprint,
@@ -255,7 +254,6 @@ export const readPassageSourcePointers = async (
       const { textEligibilityFingerprint, textWithheldReason } =
         decisionTextCompletionOf({
           country,
-          published,
           redistributable,
           documentUrl,
           textRevisionFingerprint,
@@ -1228,7 +1226,7 @@ type CitationDecisionText =
   | { type: "gate-failed"; error: CitationTextGateError };
 
 type CitationTextFieldsOptions = {
-  text: CitationDecisionText | undefined;
+  text: CitationDecisionText;
   textWithheldReason: DecisionTextWithheldReason | null;
   citationText: string;
   sectionIndex: number | null;
@@ -1250,14 +1248,6 @@ export const citationTextFields = ({
       passage: null,
       evidenceExcerpt: null,
       textIncompleteReason: null,
-    };
-  }
-  if (text === undefined) {
-    return {
-      citationText: null,
-      passage: null,
-      evidenceExcerpt: null,
-      textIncompleteReason: "missing_text" as const,
     };
   }
   switch (text.type) {

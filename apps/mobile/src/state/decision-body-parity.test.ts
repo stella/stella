@@ -175,6 +175,14 @@ test.each([
     reason: DECISION_BODY_UNAVAILABLE_REASON.unavailable,
     message: labels.textUnavailable,
   },
+  {
+    reason: DECISION_BODY_UNAVAILABLE_REASON.withheld,
+    message: "Body kept back by the source's terms",
+  },
+  {
+    reason: DECISION_BODY_UNAVAILABLE_REASON.leftCorpus,
+    message: "Decision no longer here",
+  },
 ])(
   "mobile consumes optional typed availability: $reason",
   async ({ reason, message }) => {
@@ -202,6 +210,8 @@ test.each([
         ...labels,
         textPending: "Body pending",
         textReadFailed: "Body read failed",
+        textWithheld: "Body kept back by the source's terms",
+        textLeftCorpus: "Decision no longer here",
       },
     });
     expect(page.bodyUnavailableReason).toBe(reason);

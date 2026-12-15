@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import {
   DECISION_BODY_UNAVAILABLE_REASON,
   type DecisionBodyUnavailableReason,
@@ -5,22 +7,54 @@ import {
 
 import type { ReaderDecision } from "./reader-types";
 
-export const decisionHasNoDocument = (
-  decision: Pick<
-    ReaderDecision & { hasDocument: boolean },
-    | "hasDocument"
-    | "documentReadFailed"
-    | "documentPending"
-    | "bodyUnavailableReason"
-  >,
-): boolean => {
-  if (decision.bodyUnavailableReason !== undefined) {
+/**
+ * What a missing body means to a reader. Only `noText` says the publisher
+ * offers no text; a text the read held back names its own hold, and a
+ * transient one can still arrive.
+ */
+export const MISSING_BODY_KIND = {
+  noText: "no-text",
+  held: "held",
+  transient: "transient",
+} as const;
+
+export type MissingBodyKind =
+  (typeof MISSING_BODY_KIND)[keyof typeof MISSING_BODY_KIND];
+
+export const missingBodyKind = (
+  reason: DecisionBodyUnavailableReason,
+): MissingBodyKind => {
+  switch (reason) {
+    case DECISION_BODY_UNAVAILABLE_REASON.absent:
+    case DECISION_BODY_UNAVAILABLE_REASON.unavailable:
+    case DECISION_BODY_UNAVAILABLE_REASON.emptyPayload:
+      return MISSING_BODY_KIND.noText;
+    case DECISION_BODY_UNAVAILABLE_REASON.withheld:
+    case DECISION_BODY_UNAVAILABLE_REASON.leftCorpus:
+      return MISSING_BODY_KIND.held;
+    case DECISION_BODY_UNAVAILABLE_REASON.pending:
+    case DECISION_BODY_UNAVAILABLE_REASON.readFailed:
+      return MISSING_BODY_KIND.transient;
+    default:
+      reason satisfies never;
+      return panic(`Unhandled missing body reason: ${String(reason)}`);
+  }
+};
+
+type DecisionBodyFlags = Pick<
+  ReaderDecision & { hasDocument: boolean },
+  | "hasDocument"
+  | "documentReadFailed"
+  | "documentPending"
+  | "bodyUnavailableReason"
+>;
+
+/** Whether the publisher offers no text for the decision. */
+export const decisionHasNoDocument = (decision: DecisionBodyFlags): boolean => {
+  const reason = decision.bodyUnavailableReason;
+  if (reason !== undefined) {
     return (
-      decision.bodyUnavailableReason !== null &&
-      decision.bodyUnavailableReason !==
-        DECISION_BODY_UNAVAILABLE_REASON.pending &&
-      decision.bodyUnavailableReason !==
-        DECISION_BODY_UNAVAILABLE_REASON.readFailed
+      reason !== null && missingBodyKind(reason) === MISSING_BODY_KIND.noText
     );
   }
   return (
@@ -28,6 +62,18 @@ export const decisionHasNoDocument = (
     !decision.documentReadFailed &&
     !decision.documentPending
   );
+};
+
+/**
+ * Whether the read shows no text for good: the publisher offers none, or the
+ * read held it back. A text still on its way does not count.
+ */
+export const decisionShowsNoText = (decision: DecisionBodyFlags): boolean => {
+  const reason = decision.bodyUnavailableReason;
+  if (reason === undefined || reason === null) {
+    return decisionHasNoDocument(decision);
+  }
+  return missingBodyKind(reason) !== MISSING_BODY_KIND.transient;
 };
 
 /**
@@ -77,5 +123,4 @@ export const missingBodyReason = ({
 
 /** Whether asking again can still produce the text. */
 export const missingBodyRetryable = (reason: MissingBodyReason): boolean =>
-  reason === MISSING_BODY_REASON.readFailed ||
-  reason === MISSING_BODY_REASON.pending;
+  missingBodyKind(reason) === MISSING_BODY_KIND.transient;

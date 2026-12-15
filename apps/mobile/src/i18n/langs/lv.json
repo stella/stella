@@ -763,9 +763,11 @@
     "openSource": "Atvērt sākotnējo avotu",
     "retry": "Mēģināt vēlreiz",
     "share": "Kopīgot",
+    "textLeftCorpus": "Šis nolēmums šeit vairs nav pieejams",
     "textPending": "Nolēmuma teksts vēl tiek saņemts",
     "textReadFailed": "Nolēmuma tekstu neizdevās ielādēt",
     "textUnavailable": "Šim nolēmumam teksts nav pieejams",
+    "textWithheld": "Avota noteikumi neļauj šeit parādīt šo tekstu",
     "title": "Tiesu prakse"
   },
   "link": {

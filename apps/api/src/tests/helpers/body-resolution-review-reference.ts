@@ -43,7 +43,7 @@ export const readBodyResolutionReviewReference = async () => {
   const bytes = await Bun.file(file).bytes();
   if (
     sha256Hex(bytes) !==
-    "9a557fa5dd026b0a4db0c828624411be63cd8a6a317033611cbec96fe008f2e9"
+    "237819d83866132a5de62e1fd7218eb04286971c7b5d8ed1552746cbc6f2a501"
   ) {
     panic(
       "Recorded body resolution review output changed without a capture update",
@@ -230,13 +230,14 @@ const reviewFrameIssues = (
         )
       : [];
   if (expected.scope === "preserve" && withheldAfterPreparation) {
-    // A response withheld after preparation keeps the prepared read's fields,
-    // so it reports the withheld body as unavailable.
+    // A response withheld after preparation keeps the prepared read's fields
+    // and names the hold as its body reason: in the recording, the source's
+    // terms took the text back.
     issues.push(
       ...additiveReasonIssues(
         expected,
         output,
-        DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+        DECISION_BODY_UNAVAILABLE_REASON.withheld,
         "review-full-recorded-output",
       ),
     );
