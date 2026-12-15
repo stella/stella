@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -43,6 +43,11 @@ import {
   createTestPglite,
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
+
+/** What every EU row states once the parser that keeps the date has read it. */
+const REPLAYED = {
+  [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "undated" },
+} as const satisfies NoticeDatedMetadata;
 
 test("public appeal evidence is bounded, publication gated and independent of unrelated corpus growth", async () => {
   await using client = await createTestPglite();
@@ -255,6 +260,7 @@ test("one EU edge serves each translation in both directions and repeated eviden
       ecli,
       languageGroupKey: ecli,
       court: caseNumber.startsWith("C") ? "Court of Justice" : "General Court",
+      metadata: REPLAYED,
     }));
   const lower = versions("T-134/25", "ECLI:EU:T:2026:35");
   const higher = versions("C-108/26 RX", "ECLI:EU:C:2026:838");
@@ -375,7 +381,7 @@ const shownProceedings = async (
         language,
         ecli,
         languageGroupKey: ecli ?? `${sourceId}:${work.caseNumber}`,
-        metadata: { celex: work.celex },
+        metadata: { celex: work.celex, ...REPLAYED },
       };
     });
   const targetWork = {
@@ -651,6 +657,7 @@ test("every language version of a work stores and shows the one answer its notic
     .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-appeals" }));
   for (const notice of EU_NOTICES) {
     const metadata = {
+      ...REPLAYED,
       celex: notice.celex,
       reviewRelations: {
         work: [notice.celex],
@@ -768,8 +775,8 @@ const NOTICE_INSTANTS = [
   "2026-01-07T15:20:17.302Z",
 ] as const;
 /**
- * What a row records of its notice, as one word: nothing (parsed before the
- * date was kept), a notice not read for this work, a read one without a
+ * What a row records of its notice, as one word: nothing (not replayed since
+ * the date is kept), a notice not read for this work, a read one without a
  * date, or one of the two moments.
  */
 const NOTICE_RECORDS = [
@@ -818,8 +825,8 @@ const VERSION_SEQUENCES = [
   ...[1, 2].flatMap((length) =>
     sequencesOf(length, versionsOf(VERSION_RESULTS, NOTICE_RECORDS)),
   ),
-  // Three rows parsed before the notice date was kept.
-  ...sequencesOf(3, versionsOf(VERSION_RESULTS, ["missing"])),
+  // Three versions no date places in time.
+  ...sequencesOf(3, versionsOf(VERSION_RESULTS, ["undated"])),
   // Three versions, one of which may not have read its notice.
   ...sequencesOf(
     3,
@@ -949,10 +956,13 @@ test(
           view: earlier,
         });
       }
+      // One version not yet replayed holds back the whole work.
+      if (sequence.some((version) => version[2] === "missing")) {
+        expect({ sequence, view }).toEqual({ sequence, view: [] });
+        continue;
+      }
       // A version whose notice was not read answers only among its own kind.
-      const readable = sequence.filter(
-        (version) => version[2] !== "unread" && version[2] !== "missing",
-      );
+      const readable = sequence.filter((version) => version[2] !== "unread");
       // The newest date decides, with the versions no date places in time.
       const newest = NOTICE_INSTANTS.findLast((instant) =>
         readable.some((version) => version[2] === instant),
@@ -978,8 +988,8 @@ test(
         view: [`T-134/25:${expected}`],
       });
     }
-    // Multisets of one and two versions, then of three without a record and
-    // of three with one.
+    // Multisets of one and two versions, then of three undated ones and of
+    // three dated or unread ones.
     expect(byMultiset.size).toBe(20 + 210 + 20 + 56);
   },
   { timeout: 120_000 },
@@ -1021,9 +1031,15 @@ const appealMetadata = (
   };
 };
 
-test("a later missing, damaged or foreign notice keeps a version's old review and never dates it", async () => {
-  await using client = await createTestPglite();
-  const db = drizzle({ client });
+const UPHELD_LINK = "C-700/26 P:upheld:metadata_only";
+const SET_ASIDE_LINK = "C-700/26 P:set_aside_in_whole_or_part:metadata_only";
+
+/**
+ * A ruling and the two language versions of its appeal, none replayed yet.
+ * `readNotice` replays one version with a notice, and `shown` is what a
+ * reader of the ruling sees.
+ */
+const appealCorpus = async (db: ReturnType<typeof drizzle>) => {
   const sourceId = createSafeId<"caseLawSource">();
   await db
     .insert(caseLawSources)
@@ -1089,19 +1105,74 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
           tx,
         }),
     );
-    return requireDecisionReviews(read, appealed).reviewedBy.map((link) =>
-      shownLink(link, link.reviewingCaseNumber),
-    );
+    const { status, reviewedBy } = requireDecisionReviews(read, appealed);
+    return {
+      status,
+      links: reviewedBy.map((link) =>
+        shownLink(link, link.reviewingCaseNumber),
+      ),
+    };
   };
-  const upheld = "C-700/26 P:upheld:metadata_only";
-  const setAside = "C-700/26 P:set_aside_in_whole_or_part:metadata_only";
+  /** Back to what the older parser stored: no date and no review. */
+  const unreplay = async () => {
+    await db
+      .delete(caseLawDecisionReviews)
+      .where(
+        inArray(caseLawDecisionReviews.reviewingDecisionId, [older, newer]),
+      );
+    await db
+      .update(caseLawDecisions)
+      .set({ metadata: { celex: APPEAL_CELEX } })
+      .where(inArray(caseLawDecisions.id, [older, newer]));
+  };
+  return { older, newer, readNotice, shown, unreplay };
+};
 
+test("a work shows no review until each of its versions is replayed, then the newest notice decides in any order", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { older, newer, readNotice, shown, unreplay } = await appealCorpus(db);
+  const replays = [
+    async () =>
+      await readNotice(
+        older,
+        appealNotice(APPEAL_CELEX, "2026-03-01", CONFIRMS),
+        "PVOI=RF",
+      ),
+    async () =>
+      await readNotice(
+        newer,
+        appealNotice(APPEAL_CELEX, "2026-03-02", DECLARES_VOID),
+        "PVOI=OB",
+      ),
+  ];
+  for (const order of [replays, replays.toReversed()]) {
+    await unreplay();
+    for (const replay of order) {
+      // Held back, and never a statement that there is no appeal.
+      expect(await shown()).toEqual({ status: "not_read", links: [] });
+      expect(await replay()).toHaveLength(1);
+    }
+    expect(await shown()).toEqual({
+      status: "set_aside_in_whole_or_part",
+      links: [SET_ASIDE_LINK],
+    });
+  }
+});
+
+test("a later missing, damaged or foreign notice keeps a version's old review and never dates it", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { older, newer, readNotice, shown } = await appealCorpus(db);
   await readNotice(
     older,
     appealNotice(APPEAL_CELEX, "2026-03-01", CONFIRMS),
     "PVOI=RF",
   );
-  expect(await shown()).toEqual([upheld]);
+  // The other version is replayed too, and has no notice yet.
+  expect(await readNotice(newer, null, "PVOI=OB")).toBeNull();
+  const upheld = { status: "upheld", links: [UPHELD_LINK] };
+  expect(await shown()).toEqual(upheld);
 
   // The printed dates are later than the correction's.
   const unreadNotices = [
@@ -1112,7 +1183,7 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
   for (const xml of unreadNotices) {
     expect(await readNotice(older, xml, "PVOI=RF")).toBeNull();
     // With no other version read, the stored review still answers.
-    expect(await shown()).toEqual([upheld]);
+    expect(await shown()).toEqual(upheld);
   }
 
   await readNotice(
@@ -1122,6 +1193,9 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
   );
   for (const xml of unreadNotices) {
     expect(await readNotice(older, xml, "PVOI=RF")).toBeNull();
-    expect(await shown()).toEqual([setAside]);
+    expect(await shown()).toEqual({
+      status: "set_aside_in_whole_or_part",
+      links: [SET_ASIDE_LINK],
+    });
   }
 });
