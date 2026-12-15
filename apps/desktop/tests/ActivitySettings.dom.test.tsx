@@ -56,6 +56,11 @@ const CHROME = { identifier: "com.google.chrome", name: "Google Chrome" };
 /** Renders the pane over a native side whose reads follow `native`. */
 const renderPane = async (native: {
   readable: boolean;
+  /** Fields of the settings snapshot besides the defaults. */
+  snapshot?: Record<string, unknown>;
+  draftConsent?: "granted" | "revoked";
+  /** Every command the pane sends, in order. */
+  calls?: { command: string; args: unknown }[];
   captureDetails?: boolean;
   detailsAccess?: "disabled" | "managed" | "ready";
   draftPolicy?: "account" | "managedOff";
@@ -72,6 +77,7 @@ const renderPane = async (native: {
 }) => {
   mockIPC(
     (command, args) => {
+      native.calls?.push({ command, args });
       if (native.rulePreviewDates !== undefined) {
         const matterId = "2d0b882a-911b-404b-98b2-ff61c8dcec96";
         if (command === "activity_get_matter_rules") {
@@ -125,6 +131,7 @@ const renderPane = async (native: {
         }
         return {
           ...SETTINGS,
+          ...native.snapshot,
           captureDetails: native.captureDetails ?? SETTINGS.captureDetails,
           detailsAccess: native.detailsAccess ?? SETTINGS.detailsAccess,
           apps: native.apps ?? SETTINGS.apps,
@@ -157,7 +164,7 @@ const renderPane = async (native: {
           policy: native.draftPolicy,
           scopeKey: '["org_fixture","user_fixture"]',
           settings: {
-            consent: "revoked",
+            consent: native.draftConsent ?? "revoked",
             effectiveMode:
               native.draftPolicy === "managedOff" ? "off" : "plain",
             preference: null,
@@ -426,4 +433,159 @@ test("a title rule previews a count before adding or removing it", async () => {
     { ...rule, enabled: true },
     { ...rule, enabled: false },
   ]);
+});
+
+/** The settings row whose text includes `text`. */
+const rowWith = async (
+  findByText: (text: string) => Promise<HTMLElement>,
+  text: string,
+) => {
+  const row = (await findByText(text)).closest<HTMLElement>(
+    "[data-slot=settings-row]",
+  );
+  if (row === null) {
+    throw new Error(`No settings row holds "${text}"`);
+  }
+  return row;
+};
+
+test("the first row says Activity records, with pause as its control, above the switches", async () => {
+  const { findByText } = await renderPane({ readable: true });
+  const row = await rowWith(findByText, messages.recording);
+  expect(row.textContent).toContain(messages.encrypted);
+  expect(within(row).getAllByRole("button")).toEqual([
+    within(row).getByRole("button", { name: messages.pause }),
+  ]);
+  const rows = [
+    ...(row.parentElement?.querySelectorAll("[data-slot=settings-row]") ?? []),
+  ];
+  expect(rows.indexOf(row)).toBe(0);
+  expect(rows[1]?.textContent).toContain(messages.detectCalls);
+});
+
+test("a timed pause says when recording resumes, and Resume in the same row records again", async () => {
+  const calls: { command: string; args: unknown }[] = [];
+  const { findByText } = await renderPane({
+    calls,
+    readable: true,
+    snapshot: {
+      pause: { resumeAt: "2026-03-10T15:30:00Z", type: "timed" },
+      recordingStatus: "paused",
+    },
+  });
+  const row = await rowWith(findByText, messages.paused);
+  // The time follows the window's language, here English's 12-hour clock.
+  expect(within(row).getByRole("status").textContent).toMatch(
+    new RegExp(
+      messages.resumeAt.replace("{time}", "\\d{1,2}:\\d{2}\\s[AP]M"),
+      "u",
+    ),
+  );
+  // One control: Resume, never a pause menu beside it.
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([messages.resume]);
+  fireEvent.click(within(row).getByRole("button", { name: messages.resume }));
+  expect(calls).toContainEqual({
+    args: { status: "recording" },
+    command: "activity_set_recording_status",
+  });
+});
+
+test("history kept only in memory pauses with one plain button and resumes with one", async () => {
+  const calls: { command: string; args: unknown }[] = [];
+  const recording = await renderPane({
+    calls,
+    readable: true,
+    snapshot: { persistence: "memoryOnly" },
+  });
+  const row = await rowWith(recording.findByText, messages.recording);
+  expect(row.textContent).toContain(messages.memoryOnly);
+  expect(
+    within(row)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([messages.pause]);
+  fireEvent.click(within(row).getByRole("button", { name: messages.pause }));
+  expect(calls).toContainEqual({
+    args: { status: "paused" },
+    command: "activity_set_recording_status",
+  });
+  recording.unmount();
+
+  const paused = await renderPane({
+    readable: true,
+    snapshot: {
+      pause: { resumeAt: "2026-03-10T15:30:00Z", type: "timed" },
+      persistence: "memoryOnly",
+      recordingStatus: "paused",
+    },
+  });
+  const pausedRow = await rowWith(paused.findByText, messages.paused);
+  expect(
+    within(pausedRow)
+      .getAllByRole("button")
+      .map((button) => button.textContent),
+  ).toEqual([messages.resume]);
+});
+
+test("while Activity cannot record, the first row says why and offers no pause", async () => {
+  const { findByText } = await renderPane({
+    readable: true,
+    snapshot: { stoppedReason: "signedOut" },
+  });
+  const row = await rowWith(findByText, messages.notRecording);
+  expect(row.textContent).toContain(messages.stopReason.signedOut);
+  expect(within(row).queryAllByRole("button")).toEqual([]);
+});
+
+test("stella AI drafts ask in one row: one line, what is sent on request, and Allow", async () => {
+  const { findByText, queryByText } = await renderPane({
+    draftPolicy: "account",
+    readable: true,
+  });
+  const row = await rowWith(findByText, messages.billingDraftsRevoked);
+  expect(row.textContent).toContain(messages.billingDraftsTitle);
+  expect(
+    within(row).getByRole("button", { name: messages.aiDraftWhatIsSent }),
+  ).toBeTruthy();
+  expect(
+    within(row).getByRole("button", { name: messages.aiDraftAllow }),
+  ).toBeTruthy();
+  // The card's own offer is not repeated under the row.
+  expect(queryByText(messages.aiDraftOffer)).toBeNull();
+});
+
+test("with consent given, the drafts row offers to withdraw it", async () => {
+  const { findByText } = await renderPane({
+    draftConsent: "granted",
+    draftPolicy: "account",
+    readable: true,
+  });
+  const row = await rowWith(findByText, messages.billingDraftsGranted);
+  expect(
+    within(row).getByRole("button", { name: messages.billingDraftsWithdraw }),
+  ).toBeTruthy();
+});
+
+test("retention and every deletion sit together in the last section", async () => {
+  const { findByRole, getAllByRole } = await renderPane({
+    readable: true,
+    snapshot: { otherAccountHistoryDays: 2 },
+  });
+  await findByRole("button", { name: messages.deleteDay });
+  const sections = getAllByRole("region");
+  const last = sections.at(-1);
+  expect(last).toBeDefined();
+  const history = within(last ?? document.body);
+  expect(history.getByText(messages.retention)).toBeTruthy();
+  for (const name of [
+    messages.deleteDay,
+    messages.deleteAll,
+    messages.deleteOtherAccountHistory,
+  ]) {
+    expect(history.getByRole("button", { name })).toBeTruthy();
+  }
 });

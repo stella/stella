@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
@@ -120,6 +121,25 @@ export const deleteMemory = async (memoryId: string) => {
     .delete();
   return unwrapApiResponse(response);
 };
+
+export type BulkMemoryAction = "archive" | "delete";
+
+type BulkMutateMemoriesOptions = {
+  action: BulkMemoryAction;
+  ids: readonly string[];
+};
+
+export const bulkMutateMemories = async ({
+  action,
+  ids,
+}: BulkMutateMemoriesOptions) =>
+  await invokeAppOnlyWrite("memories.bulk", async () => {
+    const response = await api.memories.bulk.post({
+      action,
+      ids: ids.map((id) => toSafeId<"aiMemory">(id)),
+    });
+    return unwrapApiResponse(response);
+  });
 
 type FetchWorkspaceNavigationPageArgs = {
   cursor?: string | undefined;

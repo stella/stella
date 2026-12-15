@@ -1,8 +1,7 @@
 import { panic } from "better-result";
-// Chat mutation matrix runner.
+// Mutation matrix runner.
 //
-// scripts/chat-mutation-matrix.json lists behaviours of the chat pipeline, each
-// as a one-behaviour mutation of the current tree, the scenario test that
+// Each domain matrix lists a change that removes one behaviour, the test that
 // exercises it and the oracle that must fail without it. For every active
 // entry the runner checks that the scenario passes unmutated, applies the
 // mutation, and requires the scenario to fail AT that oracle: the failure
@@ -47,10 +46,9 @@ import path from "node:path";
 
 import { printError } from "@stll/errors";
 import {
-  CHAT_MUTATION_MATRIX_PATH,
-  type ChatMatrixEntry as Entry,
   MATRIX_WEB_PREFIX as WEB_PREFIX,
-  readChatMatrix as readMatrix,
+  type MutationEntry as Entry,
+  readMutationMatrix as readMatrix,
   scenarioTestPattern,
 } from "@stll/scripts/src/chat-matrix-scenarios";
 
@@ -64,7 +62,10 @@ const RECORDINGS_DIR = path.join(
   "src/components/chat/__fixtures__/recorded-conversations",
 );
 const SCENARIO_TIMEOUT_MS = 10 * 60_000;
-const ORACLE_IDS = new Set<string>(Object.values(CHAT_ORACLE));
+const ORACLE_IDS = new Set<string>([
+  ...Object.values(CHAT_ORACLE),
+  "sharepoint.push.claim-owner",
+]);
 
 /** Problems with the data itself, before anything runs. */
 const validate = (entries: readonly Entry[]): string[] => {
@@ -202,7 +203,7 @@ const scenarioCommand = (
         cwd: WEB_ROOT,
       }
     : {
-        command: ["bun", "run", "test", scenario.file, "-t", pattern],
+        command: ["bun", "scripts/run-tests.ts", scenario.file, "-t", pattern],
         cwd: API_ROOT,
       };
 };
@@ -260,7 +261,7 @@ const withRecordingsFromTree = async <T>(
   };
   try {
     for (const recorder of Object.values(RECORDED_CONVERSATION_SUITES)) {
-      await runProcess(["bun", "run", "test", recorder], {
+      await runProcess(["bun", "scripts/run-tests.ts", recorder], {
         cwd: API_ROOT,
         env: { ...process.env, CHAT_TRANSCRIPTS_WRITE: "1" },
       });
@@ -308,6 +309,7 @@ const runEntry = async (
   const baseline = baselines.get(key) ?? (await runScenario(entry.scenario));
   baselines.set(key, baseline);
   if (!baseline.passed) {
+    console.error(baseline.output);
     return { detail: "the unmutated scenario fails", entry, killed: false };
   }
   const target = path.join(API_ROOT, entry.file);
@@ -416,7 +418,7 @@ const selfTest = async (): Promise<number> => {
     console.error(`  ${failure}`);
   }
   if (failures.length === 0) {
-    console.log("chat mutation matrix self-test: ok.");
+    console.log("mutation matrix self-test: ok.");
   }
   return failures.length === 0 ? 0 : 1;
 };
@@ -436,7 +438,7 @@ const main = async (): Promise<number> => {
   const matrixIndex = args.indexOf("--matrix");
   const matrixPath =
     matrixIndex === -1
-      ? CHAT_MUTATION_MATRIX_PATH
+      ? undefined
       : (args[matrixIndex + 1] ?? panic("--matrix needs a file"));
   const entries = readMatrix(matrixPath);
   const problems = validate(entries);
@@ -446,21 +448,49 @@ const main = async (): Promise<number> => {
     }
     return 1;
   }
-  if (args.includes("--check")) {
-    console.log(
-      `chat mutation matrix: ${String(entries.length)} entries valid.`,
-    );
-    return 0;
-  }
   const onlyIndex = args.indexOf("--only");
   const only = onlyIndex === -1 ? undefined : args[onlyIndex + 1];
+  if (
+    onlyIndex !== -1 &&
+    !entries.some((entry) => entry.id === only && entry.status === "active")
+  ) {
+    console.error(
+      `--only requires an active mutation id, received ${only ?? "(missing)"}`,
+    );
+    return 1;
+  }
+  if (args.includes("--check")) {
+    console.log(`mutation matrix: ${String(entries.length)} entries valid.`);
+    return 0;
+  }
+  const selected = entries.filter(
+    (entry) => only === undefined || entry.id === only,
+  );
+  // Prepare generated sources once, before any mutation can affect them.
+  const preparation = new Map<string, string>();
+  for (const { status, scenario, rerecord } of selected) {
+    if (status !== "active") {
+      continue;
+    }
+    const web = scenario.file.startsWith(WEB_PREFIX);
+    if (web) {
+      preparation.set(WEB_ROOT, "generate:web-sources");
+    }
+    if (!web || rerecord) {
+      preparation.set(API_ROOT, "generate:runtime");
+    }
+  }
+  for (const [cwd, script] of preparation) {
+    const result = await runProcess(["bun", "run", script], { cwd });
+    if (result.exitCode !== 0 || result.timedOut) {
+      console.error(`${script} failed\n${result.output}`);
+      return 1;
+    }
+  }
   const baselines = new Map<string, ScenarioRun>();
   const rows: string[] = ["| fix | entry | result |", "| --- | --- | --- |"];
   let failed = 0;
-  for (const entry of entries) {
-    if (only !== undefined && entry.id !== only) {
-      continue;
-    }
+  for (const entry of selected) {
     if (entry.status !== "active") {
       rows.push(
         `| ${entry.fix} | ${entry.id} | ${entry.status}: ${entry.reason ?? ""} |`,

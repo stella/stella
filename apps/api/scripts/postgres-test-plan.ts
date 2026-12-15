@@ -40,6 +40,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/lib/case-law/citation-key-reopen-drain.postgres.test.ts",
     "src/lib/case-law/maintenance-lane-queue.postgres.test.ts",
     "src/lib/case-law/sitemap-removal-refresh.postgres.test.ts",
+    "src/lib/document-processing-retry.postgres.test.ts",
     "src/lib/email/correspondence/concurrent-filing.postgres.test.ts",
     "src/lib/email/correspondence/source-race.postgres.test.ts",
     "src/lib/hosted-usage-provider/replay.postgres.test.ts",

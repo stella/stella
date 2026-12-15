@@ -69,8 +69,6 @@ for (const modelId of ["gpt-6-luna", "gpt-5.6-luna", "gpt-5.5"]) {
       const modelOptions = mergeGenerationOptions({
         caching,
         model: {
-          adapter,
-          keySource: "byok",
           provider: "openai",
           modelId,
           modelOptions: tanStackModelOptionsForTask({

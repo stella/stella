@@ -123,6 +123,7 @@
     "deploy-staging.yml/mock-model-journeys": "main",
     "deploy-staging.yml/promote-staging": "main",
     "publish-npm.yml/release-trigger": "main",
+    "publish-npm.yml/publication-wait": "main",
     "publish-npm.yml/pack": "main",
     "publish-npm.yml/cli-native-build": "main",
     "publish-npm.yml/cli-native-sign": "main",

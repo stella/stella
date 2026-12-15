@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import type {
   GazetteerEntry,
-  NativeAnonymizeBinding,
   NativePipelineEntity,
   NativeStaticRedactionResult,
   PipelineConfig,
@@ -135,12 +134,12 @@ describe("runChatAnonPipeline excludedCanonicals", () => {
       inspectGazetteerEntries,
       inspectRedactionInput,
     }: BuildRuntimeOptions = {},
-  ): ChatAnonRuntime => ({
-    // SAFETY: the mock binding value is opaque plumbing - the fake
-    // `createNativePipelineFromConfig` below never inspects it, it
-    // only forwards it to `redactText`'s closure over `entities`.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double stands in for the real wasm binding
-    getBinding: async () => ({}) as NativeAnonymizeBinding,
+  ): ChatAnonRuntime<
+    undefined,
+    ReturnType<ChatAnonRuntime["createPipelineContext"]>,
+    FakePipeline
+  > => ({
+    getBinding: async () => undefined,
     createPipelineContext: () => ({
       nativePipelinePackage: null,
       nativePipelinePackageKey: "",
@@ -198,13 +197,7 @@ describe("runChatAnonPipeline excludedCanonicals", () => {
           };
         },
       };
-      // SAFETY: only `redactText` is exercised by these tests; the
-      // rest of `PreparedNativePipeline`'s surface is intentionally
-      // left unimplemented on this test double.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double only implements `redactText`
-      return pipeline as unknown as Awaited<
-        ReturnType<ChatAnonRuntime["createNativePipelineFromConfig"]>
-      >;
+      return pipeline;
     },
     deanonymise: (redactedText, redactionMap) => {
       let result = redactedText;

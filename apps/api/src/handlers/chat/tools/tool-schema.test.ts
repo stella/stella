@@ -70,6 +70,7 @@ import {
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
 import { WRITE_TOOL_REF_FIELD_MAP } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import { REMEMBER_TOOL_NAME } from "@/api/handlers/chat/tools/remember-tool";
+import { SEARCH_MEMORY_TOOL_NAME } from "@/api/handlers/chat/tools/search-memory-tool";
 import {
   createSubagentProposalBuffer,
   projectToolMapForSubagent,
@@ -1042,6 +1043,7 @@ describe("chat tool schemas", () => {
         registryDispatch: BUSINESS_REGISTRY_DISPATCH,
       });
       expect(REMEMBER_TOOL_NAME in tools).toBe(invited);
+      expect(SEARCH_MEMORY_TOOL_NAME in tools).toBe(invited);
     }
     const invitedSnapshot = createFeatureAccessSnapshot({
       organizationId,
@@ -1085,12 +1087,19 @@ describe("chat tool schemas", () => {
       }),
     ).toHaveProperty(REMEMBER_TOOL_NAME);
     expect(getChatTools(baseArgs)).not.toHaveProperty(REMEMBER_TOOL_NAME);
+    expect(getChatTools(baseArgs)).not.toHaveProperty(SEARCH_MEMORY_TOOL_NAME);
     expect(
       getChatTools({
         ...baseArgs,
         purpose: CHAT_TOOL_SET_PURPOSE.validation,
       }),
     ).toHaveProperty(REMEMBER_TOOL_NAME);
+    expect(
+      getChatTools({
+        ...baseArgs,
+        purpose: CHAT_TOOL_SET_PURPOSE.validation,
+      }),
+    ).toHaveProperty(SEARCH_MEMORY_TOOL_NAME);
   });
 
   test("registers the folio-agents read_document/find_text tools only when the file-overlay docx client is active", () => {

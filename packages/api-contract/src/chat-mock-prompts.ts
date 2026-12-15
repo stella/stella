@@ -1,0 +1,22 @@
+// Only the development adapter and the browser journeys that drive it use these prompts.
+export const MOCK_CHAT_PROMPT = {
+  cancel: "Stream until stopped please",
+  continuous: "Stream continuously please",
+  consultPartialFailure: "Combine models with one worker failing please",
+  createDocument: "Draft it as a document please",
+  streamToolArguments: "streaming the arguments",
+  emptyCompletion: "Return an empty completion please",
+  emptyContinuation: "Ask me, then answer with nothing please",
+  twoQuestions: "Ask me two questions about this matter one at a time please",
+} as const;
+
+export const MOCK_AI_STREAM_KIND_MARKERS = {
+  reasoning: "Stream reasoning in tiny deltas please",
+  status: "Stream status updates in tiny deltas please",
+  subagent: "Stream a subagent run in tiny deltas please",
+  text: "Stream the answer text in tiny deltas please",
+  "tool-input": "Stream a tool input in tiny deltas please",
+  "tool-output": "Stream tool outputs in tiny deltas please",
+} as const;
+
+export type MockAiStreamKind = keyof typeof MOCK_AI_STREAM_KIND_MARKERS;

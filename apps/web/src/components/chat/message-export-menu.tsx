@@ -6,8 +6,6 @@ import { useTranslations } from "use-intl";
 
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
-import { fetchWithTimeout } from "@stll/fetch";
-import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Label } from "@stll/ui/label";
@@ -28,14 +26,13 @@ import type { CreateDocumentDraft } from "@/components/chat/create-document-draf
 import { hasMessageExportCitations } from "@/components/chat/message-export-menu.logic";
 import { DocumentIcon } from "@/components/document-icon";
 import type { TranslationKey } from "@/i18n/types";
-import { getAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
-import { toBrowserApiUrl } from "@/lib/api-origins";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { detached } from "@/lib/detached";
-import { APIError, unwrapApiResponse } from "@/lib/errors/api";
+import { unwrapApiResponse } from "@/lib/errors/api";
 import { ClientOperationError } from "@/lib/errors/client";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { fetchDeliveredFile } from "@/lib/files/storage-fetch";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
@@ -53,10 +50,6 @@ const CITATION_STYLE_OPTIONS = [
   value: CitationStyle;
   labelKey: TranslationKey;
 }[];
-
-// Cap the time spent pulling the presigned document before failing closed, so a
-// stalled object-store fetch surfaces an error instead of hanging.
-const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 // DOCX generation happens synchronously before the API returns its presigned
 // download URL. Allow time for a substantial document, but still release the
@@ -130,22 +123,11 @@ export const useMessageExport = ({
               }),
         });
         const { downloadUrl, fileName } = unwrapApiResponse(response);
-        const file = await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
-          timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
-        });
-        if (!file.ok) {
-          throw new APIError({
-            status: file.status,
-            message: `Export download failed (HTTP ${file.status}).`,
-          });
+        const file = await fetchDeliveredFile(downloadUrl);
+        if (Result.isError(file)) {
+          throw file.error;
         }
-        const bytes = await readBodyWithIdleDeadline(file, {
-          idleMs: DOWNLOAD_TIMEOUT_MS,
-        });
-        const blob = new Blob([Uint8Array.from(bytes).buffer], {
-          type: file.headers.get("content-type") ?? "",
-        });
-        downloads.push({ blob, fileName });
+        downloads.push({ blob: file.value, fileName });
       }
 
       if (includeArtifact && artifact !== undefined) {
@@ -188,13 +170,6 @@ export const useMessageExport = ({
     setIsExportPending(false);
 
     if (Result.isError(result)) {
-      getAnalytics().captureError(result.error, {
-        fingerprintKey: "MessageExportMenu.handleExport:failure",
-        scope: {
-          type: "handler",
-          handlerId: "MessageExportMenu.handleExport:failure",
-        },
-      });
       notifyUserError(result.error, t("common.export.failed"));
       return;
     }

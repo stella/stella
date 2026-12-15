@@ -11,7 +11,7 @@ import { namedOracles } from "./chat-mutation-matrix";
 
 const API_ROOT = path.resolve(import.meta.dirname, "..");
 
-const runCheck = async (matrix: string) => {
+const runCheck = async (matrix: string, ...args: string[]) => {
   const child = Bun.spawn(
     [
       process.execPath,
@@ -19,6 +19,7 @@ const runCheck = async (matrix: string) => {
       "--check",
       "--matrix",
       matrix,
+      ...args,
     ],
     { stdout: "pipe", stderr: "pipe" },
   );
@@ -49,6 +50,27 @@ const fixtureEntry = ({
     test: "never runs",
   },
   oracle: CHAT_ORACLE.persistedTurnOutcome,
+});
+
+test("--only must select a runnable mutation", async () => {
+  const directory = mkdtempSync(path.join(tmpdir(), "mutation-selection-"));
+  try {
+    const matrix = path.join(directory, "matrix.json");
+    const fixture = fixtureEntry({ scenarioFile: matrix, target: matrix });
+    writeFileSync(
+      matrix,
+      JSON.stringify({
+        entries: [{ ...fixture, status: "retired", reason: "fixture" }],
+      }),
+    );
+    for (const args of [[], ["unknown"], [fixture.id]]) {
+      const { code, stderr } = await runCheck(matrix, "--only", ...args);
+      expect(code).toBe(1);
+      expect(stderr).toContain("--only requires an active mutation id");
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test("data-only checking requires exactly one mutation target without executing scenarios", async () => {

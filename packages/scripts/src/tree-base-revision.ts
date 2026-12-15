@@ -1,5 +1,6 @@
 import { panic, Result } from "better-result";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import path from "node:path";
 
 import { childExitStatus } from "./child-exit-status";
 
@@ -99,6 +100,26 @@ export const treeBaseRevision = ({
       ([key, value]) => !key.startsWith("GIT_") && value !== undefined,
     ),
   );
+  // A mirrored checkout can keep both its Git directory and objects outside
+  // the source tree. Never let inherited selectors replace a local checkout.
+  const gitDir = env["GIT_DIR"];
+  const workTree = env["GIT_WORK_TREE"];
+  if (
+    gitDir &&
+    path.isAbsolute(gitDir) &&
+    workTree &&
+    path.isAbsolute(workTree) &&
+    !existsSync(path.join(repoRoot, ".git")) &&
+    existsSync(workTree) &&
+    realPath("working tree", workTree) === realPath("checkout", repoRoot)
+  ) {
+    gitEnv["GIT_DIR"] = gitDir;
+    gitEnv["GIT_WORK_TREE"] = workTree;
+    const alternates = env["GIT_ALTERNATE_OBJECT_DIRECTORIES"];
+    if (alternates) {
+      gitEnv["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = alternates;
+    }
+  }
   const readGit = (args: [string, ...string[]]) => {
     const result = Bun.spawnSync(["git", ...args], {
       cwd: repoRoot,

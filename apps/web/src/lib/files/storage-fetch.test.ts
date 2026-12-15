@@ -1,7 +1,13 @@
 import { afterEach, describe, expect, mock, test } from "bun:test";
 
-import { APIError } from "@/lib/errors/api";
-import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
+import { externalApiOrigin } from "@/lib/api-origins";
+import { APIError, isSessionRefusal } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
+import {
+  fetchDeliveredFile,
+  fetchStorageArrayBuffer,
+  FILE_URL_REFUSAL_CODE,
+} from "@/lib/files/storage-fetch";
 
 const originalFetch = globalThis.fetch;
 type FetchHandler = (
@@ -161,6 +167,85 @@ describe("storage fetches", () => {
     );
 
     expect(bodyError).toBe(bodyAbort);
+  });
+});
+
+describe("a file URL that answers with a refusal", () => {
+  const STORAGE_URL = "https://storage.local/file";
+  const DELIVERY_URL = `${externalApiOrigin()}/v1/file-deliveries/grant`;
+  const FALLBACK = "The file could not be downloaded.";
+
+  const refusal = (status: number, redirected: boolean) =>
+    Object.defineProperty(new Response("denied", { status }), "redirected", {
+      value: redirected,
+    });
+
+  const refused = [
+    {
+      hop: "storage, asked directly",
+      url: STORAGE_URL,
+      redirected: false,
+      code: FILE_URL_REFUSAL_CODE.storage,
+    },
+    {
+      hop: "storage, behind the delivery route",
+      url: DELIVERY_URL,
+      redirected: true,
+      code: FILE_URL_REFUSAL_CODE.storage,
+    },
+    {
+      hop: "the delivery route",
+      url: DELIVERY_URL,
+      redirected: false,
+      code: FILE_URL_REFUSAL_CODE.delivery,
+    },
+  ];
+
+  const readers = {
+    fetchDeliveredFile: async (url: string) => {
+      const result = await fetchDeliveredFile(url);
+      return result.isErr() ? result.error : undefined;
+    },
+    fetchStorageArrayBuffer: async (url: string) =>
+      await catchError(
+        async () =>
+          await fetchStorageArrayBuffer(url, {
+            signal: new AbortController().signal,
+            purpose: "download",
+          }),
+      ),
+  };
+
+  for (const [reader, read] of Object.entries(readers)) {
+    for (const { hop, url, redirected, code } of refused) {
+      for (const status of [401, 403, 404]) {
+        test(`${reader}: ${status} from ${hop} names the hop and keeps the caller's wording`, async () => {
+          setFetch(mock(async () => refusal(status, redirected)));
+
+          const error = await read(url);
+
+          expect(error).toMatchObject({ status, code });
+          expect(userErrorFromThrown(error, FALLBACK)).toBe(FALLBACK);
+          expect(APIError.is(error) && isSessionRefusal(error)).toBe(false);
+        });
+      }
+    }
+  }
+
+  test("a delivered file arrives with its bytes and type", async () => {
+    setFetch(
+      mock(
+        async () =>
+          new Response("document", {
+            headers: { "content-type": "application/pdf" },
+          }),
+      ),
+    );
+
+    const blob = (await fetchDeliveredFile(DELIVERY_URL)).unwrap();
+
+    expect(await blob.text()).toBe("document");
+    expect(blob.type).toBe("application/pdf");
   });
 });
 

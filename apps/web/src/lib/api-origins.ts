@@ -55,6 +55,11 @@ export const mapApiUrlToBrowserBase = (
   return `${browserApiBase}${parsed.pathname}${parsed.search}${parsed.hash}`;
 };
 
+/** Whether the browser asks the API itself for this URL, not another origin. */
+export const isBrowserApiUrl = (url: string): boolean =>
+  URL.parse(toBrowserApiUrl(url))?.origin ===
+  new URL(browserApiBaseUrl()).origin;
+
 export const toBrowserApiUrl = (url: string): string =>
   mapApiUrlToBrowserBase(url, {
     apiOrigin: externalApiOrigin(),

@@ -634,6 +634,16 @@ const launchReferences = (context: Resolver) => {
   return calls;
 };
 const moduleArgument = (words: (string | undefined)[]) => {
+  const [runner, tool, action, flag, host] = words;
+  if (
+    runner === "--bun" &&
+    tool === "tear" &&
+    action === "test" &&
+    flag === "--host"
+  ) {
+    const target = host?.match(/^bun (\.\/[\w./-]+\.ts)$/u)?.at(1);
+    return target ?? null;
+  }
   for (let i = 0; i < words.length; i++) {
     const word = words[i];
     if (!word) {

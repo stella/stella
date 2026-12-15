@@ -63,6 +63,11 @@ import {
   combinedSearchSlotWait,
   underFleetCallerSlot,
 } from "@/api/mcp/public-read-continuation";
+import { markMcpToolCallStillRunning } from "@/api/mcp/tool-call-outcome";
+import {
+  MCP_TOOL_CALL_PHASE,
+  timeMcpToolCallPhase,
+} from "@/api/mcp/tool-call-phases";
 import { isMcpToolFeatureEnabled } from "@/api/mcp/tool-feature";
 import type {
   McpCompatSearchResult,
@@ -463,18 +468,22 @@ const handleCompatSearchTool: McpToolHandler<
       ? Result.ok(EXHAUSTED_MATTER_PAGE)
       : // The slot covers this read alone: holding it through the corpus wait
         // would queue the continued read behind its own caller.
-        await underFleetCallerSlot({
-          context,
-          signal: getPublicReadSignal() ?? new AbortController().signal,
-          wait: combinedSearchSlotWait(),
-          onWaited: reportPublicReadSlotWait,
-          run: async () =>
-            await searchMatterKnowledge({
+        await timeMcpToolCallPhase(
+          MCP_TOOL_CALL_PHASE.matter,
+          async () =>
+            await underFleetCallerSlot({
               context,
-              cursor: position.matter ?? undefined,
-              query,
+              signal: getPublicReadSignal() ?? new AbortController().signal,
+              wait: combinedSearchSlotWait(),
+              onWaited: reportPublicReadSlotWait,
+              run: async () =>
+                await searchMatterKnowledge({
+                  context,
+                  cursor: position.matter ?? undefined,
+                  query,
+                }),
             }),
-        });
+        );
   if (matterResult.isErr()) {
     return ActionAdmissionError.is(matterResult.error)
       ? structuredErrorResult(actionAdmissionRefusal(matterResult.error))
@@ -490,19 +499,25 @@ const handleCompatSearchTool: McpToolHandler<
     };
   }
 
-  const corpus = await readCompatCorpus({
-    context,
-    ...(await resolveCompatCorpusScope(context)),
-    cursors: position.corpus,
-    query,
-    retryNonce: position.retryNonce,
-  });
+  const corpus = await timeMcpToolCallPhase(
+    MCP_TOOL_CALL_PHASE.corpus,
+    async () =>
+      await readCompatCorpus({
+        context,
+        ...(await resolveCompatCorpusScope(context)),
+        cursors: position.corpus,
+        query,
+        retryNonce: position.retryNonce,
+      }),
+  );
   if (corpus.type === "failed") {
     return corpus.result;
   }
   if (corpus.type === "deadline") {
-    // The cursor retries the same corpus page after the deadline.
-    return {
+    // The cursor retries the same corpus page after the deadline. The matter
+    // hits already read still go out, but the call's corpus work is not done:
+    // still running, never a finished result.
+    return markMcpToolCallStillRunning({
       egress: "compatSearch",
       paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
       nextCursor: encodeCompatSearchCursor({
@@ -511,7 +526,7 @@ const handleCompatSearchTool: McpToolHandler<
         retryNonce: corpus.retryNonce,
       }),
       results: matter.results,
-    };
+    });
   }
 
   // Matter hits first, then decisions, then statutes: a caller asking this

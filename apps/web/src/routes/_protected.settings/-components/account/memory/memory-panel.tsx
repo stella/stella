@@ -1,6 +1,10 @@
 import { useState } from "react";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { useRouteContext } from "@tanstack/react-router";
 import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
@@ -8,6 +12,8 @@ import { useTranslations } from "use-intl";
 import { MEMORY_SEARCH_MAX_CHARS } from "@stll/api-contract/memory-search";
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { Button } from "@stll/ui/button";
+import { Checkbox } from "@stll/ui/checkbox";
+import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { MatterOptionLabel } from "@stll/ui/matter-option-label";
 import { SearchField } from "@stll/ui/search-field";
@@ -21,8 +27,13 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
 import { usePermissions } from "@/hooks/use-permissions";
+import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+import { bulkMutateMemories } from "@/lib/memory-api";
+import type { BulkMemoryAction } from "@/lib/memory-api";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { MemoryCreateForm } from "@/routes/_protected.settings/-components/account/memory/memory-create-form";
 import { canManageMatterMemory } from "@/routes/_protected.settings/-components/account/memory/memory-panel.logic";
 import {
@@ -36,6 +47,7 @@ import {
 import { MemoryRow } from "@/routes/_protected.settings/-components/account/memory/memory-row";
 import { SuggestionsQueue } from "@/routes/_protected.settings/-components/account/memory/suggestions-queue";
 import {
+  invalidateMemories,
   keepListWhileSearching,
   memoriesOptions,
 } from "@/routes/_protected.settings/-queries/memories";
@@ -50,6 +62,8 @@ type MemoryView = "active" | "stale" | "archived";
 
 /** How long typing rests before the search asks the server. */
 const MEMORY_SEARCH_DEBOUNCE_MS = 250;
+/** Matches the server per-request bulk limit so large selections split cleanly. */
+const BULK_MEMORY_BATCH_SIZE = 100;
 
 const TAB_TO_SCOPE = {
   mine: "user",
@@ -60,7 +74,8 @@ const TAB_TO_SCOPE = {
 export const MemoryPanel = () => {
   const t = useTranslations();
   const [tab, setTab] = useState<MemoryTab>(MEMORY_TABS[0].key);
-  const canManageFirmMemory = usePermissions({ firmMemory: ["create"] });
+  const canCreateFirmMemory = usePermissions({ firmMemory: ["create"] });
+  const canUpdateFirmMemory = usePermissions({ firmMemory: ["update"] });
   const canManageWorkspaceMemory = usePermissions({ workspace: ["update"] });
 
   return (
@@ -77,7 +92,10 @@ export const MemoryPanel = () => {
         <MineMemories />
       </TabsPanel>
       <TabsPanel value="firm">
-        <FirmMemories canManage={canManageFirmMemory} />
+        <FirmMemories
+          canCreate={canCreateFirmMemory}
+          canManage={canUpdateFirmMemory}
+        />
       </TabsPanel>
       <TabsPanel value="matter">
         <MatterMemories canManage={canManageWorkspaceMemory} />
@@ -109,15 +127,16 @@ const MineMemories = () => {
 };
 
 type FirmMemoriesProps = {
+  canCreate: boolean;
   canManage: boolean;
 };
 
-const FirmMemories = ({ canManage }: FirmMemoriesProps) => {
+const FirmMemories = ({ canCreate, canManage }: FirmMemoriesProps) => {
   const activeOrganizationId = useActiveOrganizationId();
 
   return (
     <div className={MEMORY_TAB_CONTENT_CLASS}>
-      {canManage ? <MemoryCreateForm scope="organization" /> : null}
+      {canCreate ? <MemoryCreateForm scope="organization" /> : null}
       <MemoryList
         scope={TAB_TO_SCOPE.firm}
         activeOrganizationId={activeOrganizationId}
@@ -379,6 +398,81 @@ const MemoryListBody = ({
 }: MemoryListBodyProps) => {
   const t = useTranslations("memory");
   const commonT = useTranslations("common");
+  const tErrors = useTranslations("errors");
+  const analytics = useAnalytics();
+  const queryClient = useQueryClient();
+  const [selectedIds, setSelectedIds] = useState<
+    readonly MemoryListItem["id"][]
+  >([]);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const visibleIds = items.map((item) => item.id);
+  const visibleIdSet = new Set(visibleIds);
+  const activeSelectedIds = selectedIds.filter((id) => visibleIdSet.has(id));
+  const activeSelectedSet = new Set(activeSelectedIds);
+  const allVisibleSelected =
+    visibleIds.length > 0 && activeSelectedIds.length === visibleIds.length;
+  const someVisibleSelected =
+    activeSelectedIds.length > 0 && !allVisibleSelected;
+
+  const runBulkMutation = resourceMutation({
+    mutation: "bulkMutateMemories",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (action: BulkMemoryAction) => {
+      const failedIds: MemoryListItem["id"][] = [];
+      for (
+        let offset = 0;
+        offset < activeSelectedIds.length;
+        offset += BULK_MEMORY_BATCH_SIZE
+      ) {
+        const batch = activeSelectedIds.slice(
+          offset,
+          offset + BULK_MEMORY_BATCH_SIZE,
+        );
+        const { results } = await bulkMutateMemories({ action, ids: batch });
+        for (const entry of results) {
+          if (entry.outcome !== "updated" && entry.outcome !== "deleted") {
+            failedIds.push(entry.id);
+          }
+        }
+      }
+      return failedIds;
+    },
+  });
+
+  const bulkMutation = useMutation({
+    mutationFn: runBulkMutation,
+    onSuccess: (failedIds) => {
+      setSelectedIds(failedIds);
+      setConfirmDeleteOpen(false);
+      if (failedIds.length > 0) {
+        notifyUserProblem(tErrors("actionFailed"));
+      }
+    },
+    onError: (error) => {
+      analytics.captureError(error, {
+        fingerprintKey: "MemoryListBody:bulk",
+        scope: { type: "handler", handlerId: "MemoryListBody:bulk" },
+      });
+      notifyUserError(error, tErrors("actionFailed"));
+    },
+    onSettled: async () => {
+      await invalidateMemories(queryClient, activeOrganizationId);
+    },
+  });
+
+  const toggleItemSelection = (id: MemoryListItem["id"], checked: boolean) => {
+    setSelectedIds((prev) => {
+      const next = prev.filter((existing) => existing !== id);
+      return checked ? [...next, id] : next;
+    });
+  };
+
+  const toggleSelectAll = (checked: boolean) => {
+    setSelectedIds(checked ? visibleIds : []);
+  };
+
   const emptyMessage = () => {
     if (searchText !== "") {
       return t("searchEmpty", { query: searchText });
@@ -407,12 +501,61 @@ const MemoryListBody = ({
 
   return (
     <div className={MEMORY_CARDS_CLASS}>
+      {canManage ? (
+        <div className="bg-muted/40 flex flex-wrap items-center justify-between gap-2 rounded-md border px-3 py-2">
+          <div className="flex items-center gap-2">
+            <Checkbox
+              aria-label={commonT("selectAll")}
+              checked={allVisibleSelected}
+              indeterminate={someVisibleSelected}
+              onCheckedChange={(checked) => toggleSelectAll(checked)}
+            />
+            <span className="text-muted-foreground text-xs">
+              {activeSelectedIds.length > 0
+                ? commonT("selectedCount", {
+                    count: activeSelectedIds.length,
+                  })
+                : commonT("selectAll")}
+            </span>
+          </div>
+          {activeSelectedIds.length > 0 ? (
+            <div className="flex items-center gap-2">
+              {view !== "archived" ? (
+                <Button
+                  disabled={bulkMutation.isPending}
+                  disabledReason={commonT("loading")}
+                  onClick={() => bulkMutation.mutate("archive")}
+                  size="sm"
+                  variant="outline"
+                >
+                  {commonT("archive")}
+                </Button>
+              ) : null}
+              <Button
+                disabled={bulkMutation.isPending}
+                disabledReason={commonT("loading")}
+                onClick={() => setConfirmDeleteOpen(true)}
+                size="sm"
+                variant="destructive-outline"
+              >
+                {commonT("delete")}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
       {items.map((memory) => (
         <MemoryRow
           key={memory.id}
           activeOrganizationId={activeOrganizationId}
           canManage={canManage}
           memory={memory}
+          onSelectedChange={
+            canManage
+              ? (checked) => toggleItemSelection(memory.id, checked)
+              : undefined
+          }
+          selected={activeSelectedSet.has(memory.id)}
         />
       ))}
       {hasNextPage ? (
@@ -429,6 +572,20 @@ const MemoryListBody = ({
           {isFetchingNextPage ? commonT("loading") : commonT("loadMore")}
         </Button>
       ) : null}
+      <DestructiveConfirmDialog
+        cancelLabel={commonT("cancel")}
+        confirmLabel={commonT("delete")}
+        confirmation={commonT("delete")}
+        description={t("deleteDescription")}
+        inputLabel={t("deleteConfirmation", {
+          confirmation: commonT("delete"),
+        })}
+        loading={bulkMutation.isPending}
+        onConfirm={() => bulkMutation.mutate("delete")}
+        onOpenChange={setConfirmDeleteOpen}
+        open={confirmDeleteOpen}
+        title={t("deleteTitle")}
+      />
     </div>
   );
 };

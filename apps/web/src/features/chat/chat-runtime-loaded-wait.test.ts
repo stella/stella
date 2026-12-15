@@ -223,6 +223,7 @@ test("answering a card on a page opened while its turn waited shows the next car
         ?.parts.flatMap((part) =>
           part.type === "tool-call" ? [`${part.id} ${part.state}`] : [],
         ),
+      JSON.stringify({ oracle: "chat.live.tool-parts-once" }),
     ).toEqual([`${FIRST_CALL_ID} complete`, `${NEXT_CALL_ID} input-complete`]);
   } finally {
     unsubscribe();

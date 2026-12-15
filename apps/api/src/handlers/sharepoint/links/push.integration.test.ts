@@ -96,10 +96,7 @@ import {
   SHAREPOINT_TEST_ACCESS_TOKEN,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import {
-  withTestFetch,
-  withTestFetchInterceptor,
-} from "@/api/tests/helpers/test-fetch";
+import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -107,6 +104,7 @@ import {
 } from "@/api/tests/security/rls-fixture";
 import type { TestIds } from "@/api/tests/security/rls-helpers";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
+import { replayDelayedRefusal } from "@/api/tests/sharepoint/delayed-refusal";
 
 // timeout: each test imports a document into a migrated embedded PostgreSQL with forced row-level security.
 setDefaultTimeout(120_000);
@@ -1992,62 +1990,36 @@ describe("a write whose answer never came", () => {
   test("a delayed upload refusal leaves a restarted push free to commit", async () => {
     const entityId = await seedUnpushedDocument();
     const first = await pushCallWith(entityId, recognisePushConservatively);
-    const refused = Promise.withResolvers<undefined>();
-    const resumed = Promise.withResolvers<undefined>();
-    const settled = Promise.withResolvers<undefined>();
-    let original = true;
-    graph.failFragments({ type: "refuse", status: 423 });
-    const outcomes = await withTestFetchInterceptor(
-      async (input, init) => {
-        if (init?.method !== "PUT") {
-          return await graph.fetch(input, init);
+    const outcomes = await replayDelayedRefusal({
+      graph,
+      first,
+      async retry() {
+        const replacement = await pushCallWith(
+          entityId,
+          recognisePushConservatively,
+        );
+        const [attempt] = await testDb
+          .select({ startedAt: sharepointPushAttempts.updatedAt })
+          .from(sharepointPushAttempts)
+          .innerJoin(
+            sharepointFileLinks,
+            eq(sharepointFileLinks.id, sharepointPushAttempts.linkId),
+          )
+          .where(eq(sharepointFileLinks.entityId, entityId));
+        if (!attempt) {
+          return panic("The first push did not start");
         }
-        if (original) {
-          original = false;
-          const response = await graph.fetch(input, init);
-          refused.resolve(undefined);
-          await resumed.promise;
-          return response;
-        }
-        resumed.resolve(undefined);
-        await settled.promise;
-        return await graph.fetch(input, init);
+        return await replacement(
+          new Date(attempt.startedAt.getTime() + 60 * 60_000),
+        );
       },
-      async () => {
-        const delayed = first().finally(() => {
-          refused.resolve(undefined);
-          settled.resolve(undefined);
-        });
-        await refused.promise;
-        const retry = async () => {
-          const replacement = await pushCallWith(
-            entityId,
-            recognisePushConservatively,
-          );
-          const [attempt] = await testDb
-            .select({ startedAt: sharepointPushAttempts.updatedAt })
-            .from(sharepointPushAttempts)
-            .innerJoin(
-              sharepointFileLinks,
-              eq(sharepointFileLinks.id, sharepointPushAttempts.linkId),
-            )
-            .where(eq(sharepointFileLinks.entityId, entityId));
-          if (!attempt) {
-            return panic("The first push did not start");
-          }
-          return await replacement(
-            new Date(attempt.startedAt.getTime() + 60 * 60_000),
-          );
-        };
-        return await Promise.all([
-          delayed,
-          retry().finally(() => resumed.resolve(undefined)),
-        ]);
-      },
-    );
+    });
     expect(uploadSessions()).toBe(2);
     expect(graph.writes()).toBe(1);
-    expect(await attemptsOf(entityId)).toMatchObject([
+    expect(
+      await attemptsOf(entityId),
+      JSON.stringify({ oracle: "sharepoint.push.claim-owner" }),
+    ).toMatchObject([
       {
         status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
         pushedEtag: graph.item(DRIVE_ID, ITEM_ID).eTag,

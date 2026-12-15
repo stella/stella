@@ -86,6 +86,10 @@ import {
   runContinuablePublicRead,
 } from "@/api/mcp/public-read-continuation";
 import {
+  MCP_TOOL_CALL_PHASE,
+  timeMcpToolCallPhase,
+} from "@/api/mcp/tool-call-phases";
+import {
   type InternalToolErrorResult,
   type InternalToolResult,
   isMcpEgressPlan,
@@ -497,19 +501,27 @@ const searchCompatCorpus = async ({
   readingLanguages: readonly string[];
 }): Promise<CompatCorpusSearchOutcome> => {
   const [decisions, statutes] = await Promise.all([
-    searchDecisions({
-      context,
-      countries: countries.caseLaw,
-      cursors: cursors.decisions,
-      query,
-      readingLanguages,
-    }),
-    searchStatutes({
-      context,
-      countries: countries.legislation,
-      cursors: cursors.statutes,
-      query,
-    }),
+    timeMcpToolCallPhase(
+      MCP_TOOL_CALL_PHASE.decisions,
+      async () =>
+        await searchDecisions({
+          context,
+          countries: countries.caseLaw,
+          cursors: cursors.decisions,
+          query,
+          readingLanguages,
+        }),
+    ),
+    timeMcpToolCallPhase(
+      MCP_TOOL_CALL_PHASE.statutes,
+      async () =>
+        await searchStatutes({
+          context,
+          countries: countries.legislation,
+          cursors: cursors.statutes,
+          query,
+        }),
+    ),
   ]);
   if (decisions.type === "failed") {
     return decisions;
