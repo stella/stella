@@ -119,6 +119,11 @@ type McpRequestMetricInput = {
   queryCount: number;
   totalMs: number;
   /**
+   * The part of `dispatch` spent waiting for one of the caller's public-read
+   * slots; absent on a call that asked for none.
+   */
+  slotWaitMs?: number;
+  /**
    * The called tool's latency budget (`mcp/tool-latency-budgets.ts`), on a
    * `tools/call` record only. `overBudget` is what the slow-tool log metric
    * filter counts, so the alarm and the canary judge by the same table.
@@ -129,6 +134,7 @@ type McpRequestMetricInput = {
 export const buildMcpRequestMetricRecord = ({
   phases,
   totalMs,
+  slotWaitMs,
   latencyBudgetMs,
   ...fields
 }: McpRequestMetricInput) => {
@@ -142,6 +148,7 @@ export const buildMcpRequestMetricRecord = ({
     tool_projection: Math.floor(phases.tool_projection),
     dispatch: Math.floor(phases.dispatch),
     total,
+    ...(slotWaitMs === undefined ? {} : { slotWait: Math.floor(slotWaitMs) }),
     ...(latencyBudgetMs === undefined
       ? {}
       : { budget: latencyBudgetMs, overBudget: total > latencyBudgetMs }),

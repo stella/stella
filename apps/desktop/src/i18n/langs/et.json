@@ -506,6 +506,8 @@
     "loadingAutostart": "Kontrollitakse, kas lõikelaud käivitub sisselogimisel…",
     "loadingClips": "Lõigete laadimine…",
     "local": "Kohalik",
+    "longClip": "{size}: kleebitakse tervikuna; kaob ajaloost hiljemalt päev pärast viimast kopeerimist, kui sel pole nime ega rühma ja seda pole kustutatud rühmast säilitatud",
+    "longClipPreview": "See lõige on {size}, seega kuvatakse ainult selle algus ja seda ei saa muuta. See kleebitakse tervikuna. Kui sel pole nime ega rühma ja seda pole kustutatud rühmast säilitatud, kaob see ajaloost hiljemalt päev pärast viimast kopeerimist või varem, kui uuemad pikad lõiked vajavad ruumi.",
     "memoryOnly": "Krüpteeritud salvestusruum pole saadaval. Lõikepuhvri ajalugu ja välistatud rakenduste seaded säilivad ainult stella desktop sulgemiseni.",
     "moreItemActions": "Veel toiminguid kirjega {number}",
     "moreOptions": "Rohkem valikuid",

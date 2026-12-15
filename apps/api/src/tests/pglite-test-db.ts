@@ -23,6 +23,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import * as schema from "@/api/db/schema";
 import type { AnyDrizzle } from "@/api/db/scoped";
 import { installRouteEffectProbe } from "@/api/http/route-effect-probe";
+import { REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION } from "@/api/lib/case-law/review-column-grants";
 import {
   CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
   CASE_LAW_DECISION_VIEWS,
@@ -76,6 +77,7 @@ import {
   installPgliteCorpusIndexSeedingLifecycle,
   installPgliteCorpusProjectionDeleteTasks,
   installPgliteCorpusProjectionIntentRetention,
+  installPgliteCorpusProjectionIntentUpdateGuard,
   installPgliteCorpusProjectionRevisionFence,
   installPgliteCorpusProjectionWorkGuard,
   installPgliteCorrespondenceSources,
@@ -398,6 +400,7 @@ const PUBLIC_LAW_COLUMNS_GRANTED_IN_A_LATER_RELEASE: ReadonlySet<string> =
     [
       CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
       CASE_LAW_SOURCE_READ_STATE_COLUMN_GRANTS_BY_RELATION,
+      REVIEW_VERSION_COLUMN_GRANTS_BY_RELATION,
     ]
       .flatMap(publicLawColumnPairs)
       .map(({ relation, column }) => `${relation}.${column}`),
@@ -1101,6 +1104,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteDecisionAliases(db);
   await installPgliteCorpusProjectionRevisionFence(db);
   await installPgliteCorpusProjectionWorkGuard(db);
+  await installPgliteCorpusProjectionIntentUpdateGuard(db);
   await installPgliteCorpusIndexGenerationRetire(db);
   await installPgliteCorpusChangeLog(db);
   await installPgliteCorpusProjectionIntentRetention(db);

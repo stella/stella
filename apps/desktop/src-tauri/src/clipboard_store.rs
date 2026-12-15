@@ -815,6 +815,7 @@ mod tests {
       image_source_name_migrated: false,
       items: vec![ClipboardItem::Text {
         copied_at: Utc::now(),
+        full_byte_size: None,
         group_id: None,
         grouped_at: None,
         id: "item-1".to_string(),
@@ -851,6 +852,7 @@ mod tests {
         items: (0..count)
           .map(|index| ClipboardItem::Text {
             copied_at: now - chrono::Duration::seconds(index),
+            full_byte_size: None,
             group_id: None,
             grouped_at: None,
             id: format!("00000000-0000-0000-0000-{index:012}"),
@@ -953,6 +955,7 @@ mod tests {
       image_source_name_migrated: false,
       items: vec![ClipboardItem::Text {
         copied_at: Utc::now(),
+        full_byte_size: None,
         group_id: None,
         grouped_at: None,
         id: "record".to_string(),
@@ -1028,6 +1031,7 @@ mod tests {
         .enumerate()
         .map(|(index, seconds)| ClipboardItem::Text {
           copied_at: now + chrono::Duration::seconds(seconds),
+          full_byte_size: None,
           id: format!("item-{index}"),
           group_id: None,
           grouped_at: None,
@@ -1266,6 +1270,7 @@ mod tests {
     let mut state = stored_snapshot_fixture();
     state.items = vec![ClipboardItem::Text {
       copied_at: Utc::now(),
+      full_byte_size: None,
       group_id: None,
       grouped_at: None,
       id: "item-7".to_string(),

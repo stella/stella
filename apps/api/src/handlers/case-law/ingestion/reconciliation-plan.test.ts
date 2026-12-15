@@ -13,7 +13,7 @@
  * ledger depends on.
  */
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import {
@@ -867,4 +867,53 @@ describe("listing identity keys", () => {
       expect(parseListingIdentityKey(key)).toBeNull();
     }
   });
+});
+
+test("a wide tip leaves turns for short and unsurveyed slices without losing late arrivals", () => {
+  for (const width of [14, 140]) {
+    const tipSlices = Array.from({ length: width }, (_, index) =>
+      String(width - index),
+    );
+    const tipCheckedAt = new Map(tipSlices.map((slice) => [slice, STALE]));
+    const sweepSlice = "history";
+    const selectWithShortSlice = () =>
+      selectReconciliationWorkUnit(
+        baseInput({
+          tipCadence: "tiered",
+          tipSlices,
+          tipCheckedAt,
+          sweepSlice,
+          unsettledShortSlices: [shortSlice()],
+        }),
+      );
+    for (let turn = 0; turn < 7; turn++) {
+      const unit = selectWithShortSlice();
+      if (unit.type !== "slice") {
+        panic("Expected a due tip slice");
+      }
+      expect(unit.reason).toBe(SLICE_WALK_REASON.TIP);
+      tipCheckedAt.set(unit.slice, NOW);
+    }
+    expect(selectWithShortSlice()).toMatchObject({
+      reason: SLICE_WALK_REASON.SHORT,
+    });
+    expect(
+      selectReconciliationWorkUnit(
+        baseInput({
+          tipCadence: "tiered",
+          tipSlices,
+          tipCheckedAt,
+          sweepSlice,
+        }),
+      ),
+    ).toMatchObject({ slice: sweepSlice });
+    const oldest = tipSlices.at(-1);
+    if (oldest !== undefined) {
+      tipCheckedAt.set(oldest, new Date(0));
+      expect(selectWithShortSlice()).toMatchObject({
+        reason: SLICE_WALK_REASON.TIP,
+        slice: oldest,
+      });
+    }
+  }
 });

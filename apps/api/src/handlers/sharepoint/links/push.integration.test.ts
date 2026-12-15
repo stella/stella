@@ -96,7 +96,10 @@ import {
   SHAREPOINT_TEST_ACCESS_TOKEN,
   writeLocalVersion,
 } from "@/api/tests/helpers/sharepoint-documents";
-import { withTestFetch } from "@/api/tests/helpers/test-fetch";
+import {
+  withTestFetch,
+  withTestFetchInterceptor,
+} from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -293,7 +296,7 @@ const pushCallWith = async (
     syncedPushableLink(found) ?? panic("The document's link is not synced");
   const { versionId } = await currentDocumentFile(fixture, entityId);
   await afterRead();
-  return async () =>
+  return async (now = new Date(testClock.now())) =>
     (
       await pushLinkedDocument({
         accessToken: ACCESS_TOKEN,
@@ -307,7 +310,7 @@ const pushCallWith = async (
           recordAuditEvent,
         },
         recognise,
-        now: new Date(testClock.now()),
+        now,
       })
     ).unwrap();
 };
@@ -1586,6 +1589,29 @@ describe("a file SharePoint stores with other bytes than it was sent", () => {
     return { entityId, pushed: pushed.versionId };
   };
 
+  test("a check during read-back preserves a newer local edit when SharePoint rewrites the upload", async () => {
+    const entityId = await seedUnpushedDocument();
+    await grantWrite();
+    graph.rewriteUploads(DRIVE_ID, ITEM_ID);
+    const checks: unknown[] = [];
+    const saves: SafeId<"entityVersion">[] = [];
+    graph.afterNextCommit(() => {
+      graph.beforeNextDownload(async () => {
+        saves.push(
+          (await writeLocalVersion(fixture, entityId)).entityVersionId,
+        );
+        checks.push(await checkForChangesCall(entityId));
+      });
+    });
+    expect(await push(entityId)).toMatchObject({ result: "pushed" });
+    expect(checks).toMatchObject([{ result: "in_sync" }]);
+    expect(await documentVersionCount(fixture, entityId)).toBe(2);
+    expect(saves).toEqual([
+      (await currentDocumentFile(fixture, entityId)).versionId,
+    ]);
+    expect(await conflictsOf(entityId)).toEqual([]);
+  });
+
   test("a check for changes after the push takes nothing back", async () => {
     const { entityId, pushed } = await pushRewritten();
     const versions = await documentVersionCount(fixture, entityId);
@@ -1960,6 +1986,77 @@ describe("a write whose answer never came", () => {
       status: SHAREPOINT_FILE_LINK_STATUS.inSync,
       syncedVersionId: versionId,
       remoteEtag: TAGS.edited.eTag,
+    });
+  });
+
+  test("a delayed upload refusal leaves a restarted push free to commit", async () => {
+    const entityId = await seedUnpushedDocument();
+    const first = await pushCallWith(entityId, recognisePushConservatively);
+    const refused = Promise.withResolvers<undefined>();
+    const resumed = Promise.withResolvers<undefined>();
+    const settled = Promise.withResolvers<undefined>();
+    let original = true;
+    graph.failFragments({ type: "refuse", status: 423 });
+    const outcomes = await withTestFetchInterceptor(
+      async (input, init) => {
+        if (init?.method !== "PUT") {
+          return await graph.fetch(input, init);
+        }
+        if (original) {
+          original = false;
+          const response = await graph.fetch(input, init);
+          refused.resolve(undefined);
+          await resumed.promise;
+          return response;
+        }
+        resumed.resolve(undefined);
+        await settled.promise;
+        return await graph.fetch(input, init);
+      },
+      async () => {
+        const delayed = first().finally(() => {
+          refused.resolve(undefined);
+          settled.resolve(undefined);
+        });
+        await refused.promise;
+        const retry = async () => {
+          const replacement = await pushCallWith(
+            entityId,
+            recognisePushConservatively,
+          );
+          const [attempt] = await testDb
+            .select({ startedAt: sharepointPushAttempts.updatedAt })
+            .from(sharepointPushAttempts)
+            .innerJoin(
+              sharepointFileLinks,
+              eq(sharepointFileLinks.id, sharepointPushAttempts.linkId),
+            )
+            .where(eq(sharepointFileLinks.entityId, entityId));
+          if (!attempt) {
+            return panic("The first push did not start");
+          }
+          return await replacement(
+            new Date(attempt.startedAt.getTime() + 60 * 60_000),
+          );
+        };
+        return await Promise.all([
+          delayed,
+          retry().finally(() => resumed.resolve(undefined)),
+        ]);
+      },
+    );
+    expect(uploadSessions()).toBe(2);
+    expect(graph.writes()).toBe(1);
+    expect(await attemptsOf(entityId)).toMatchObject([
+      {
+        status: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+        pushedEtag: graph.item(DRIVE_ID, ITEM_ID).eTag,
+      },
+    ]);
+    expect(outcomes.map(({ type }) => type)).toEqual(["superseded", "pushed"]);
+    expect(await storedLink(entityId)).toMatchObject({
+      status: SHAREPOINT_FILE_LINK_STATUS.inSync,
+      remoteEtag: graph.item(DRIVE_ID, ITEM_ID).eTag,
     });
   });
 

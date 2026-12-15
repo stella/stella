@@ -3,9 +3,11 @@ import type { RefObject } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect, useKeyedState } from "@stll/ui/effects";
 import { AddCommentIcon, Trash2Icon } from "@stll/ui/icons";
+import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { isPendingAnnotationId } from "@/components/legal-reader/annotations/use-optimistic-annotation-mutations";
 import { DOCUMENT_MARK_BOX_ATTRIBUTE } from "@/components/pdf/annotations/document-mark-boxes";
@@ -22,25 +24,28 @@ import {
 import { selectionToolbarAnchor } from "@/components/selection-toolbar.logic";
 import type { SelectionToolbarAnchor } from "@/components/selection-toolbar.logic";
 import Tooltip from "@/components/tooltip";
+import { UserIdentity } from "@/components/user-avatar";
 import { detached } from "@/lib/detached";
 
 /**
- * The first drawn box of the mark, where the bar floats, clipped to the
- * reader's visible scroll area as a selection's bar is.
+ * One mark’s boxes are contiguous siblings. Include every line so the
+ * preview clears the full passage when it flips above or below it.
  */
 const markGeometry = (
   root: HTMLElement,
   id: string,
 ): SelectionToolbarAnchor | null => {
-  const box = root.querySelector(
+  const boxes = root.querySelectorAll(
     `[${DOCUMENT_MARK_BOX_ATTRIBUTE}="${CSS.escape(id)}"]`,
   );
-  if (box === null) {
+  const first = boxes.item(0);
+  if (!(first instanceof HTMLElement)) {
     return null;
   }
   const range = root.ownerDocument.createRange();
-  range.selectNode(box);
-  return selectionToolbarAnchor({ range, root });
+  range.setStartBefore(first);
+  range.setEndAfter(boxes.item(boxes.length - 1));
+  return selectionToolbarAnchor({ range, root: first });
 };
 
 // The container's document, read from the container itself once it has
@@ -50,27 +55,10 @@ const markGeometry = (
 const noDocumentChanges = () => () => undefined;
 const noDocument = () => null;
 
-/**
- * The bar over a mark the reader pressed: the author changes a highlight's
- * style, colour or audience, opens its comments, or removes it; anyone else
- * sees whose mark it is. It follows the mark while the pages scroll.
- */
-export const DocumentMarkBar = ({
-  mark,
-  marks,
-  onAttach,
-  onClose,
-  onOpenComments,
-  rootRef,
-}: {
-  mark: DocumentMark;
-  marks: DocumentMarks;
-  onAttach: (node: HTMLDivElement | null) => void;
-  onClose: () => void;
-  onOpenComments: () => void;
-  rootRef: RefObject<HTMLElement | null>;
-}) => {
-  const t = useTranslations();
+const useMarkAnchor = (
+  rootRef: RefObject<HTMLElement | null>,
+  mark: DocumentMark,
+) => {
   // The geometry belongs to one mark and starts over when the mark changes.
   const [geometry, setGeometry] = useKeyedState<SelectionToolbarAnchor | null>(
     mark.id,
@@ -103,6 +91,65 @@ export const DocumentMarkBar = ({
     };
   }, [mark.id, rootRef, setGeometry]);
 
+  return { doc, geometry };
+};
+
+export const DocumentCommentPreview = ({
+  mark,
+  rootRef,
+}: {
+  mark: DocumentMark;
+  rootRef: RefObject<HTMLElement | null>;
+}) => {
+  const { doc, geometry } = useMarkAnchor(rootRef, mark);
+  if (!geometry) {
+    return null;
+  }
+  return (
+    <SelectionToolbar
+      anchorRect={geometry.rect}
+      anchorExtent={geometry.extent}
+      boundaryRect={geometry.bounds}
+      className="pointer-events-none"
+      doc={doc}
+      overlap="hide"
+    >
+      <div className="max-w-64 px-1 py-0.5">
+        <UserIdentity image={mark.authorImage} name={mark.authorName} />
+        <TruncatedText
+          className="mt-1 whitespace-pre-wrap"
+          lines={3}
+          render={<BidiText as="p" />}
+        >
+          {mark.body}
+        </TruncatedText>
+      </div>
+    </SelectionToolbar>
+  );
+};
+
+/**
+ * The bar over a mark the reader pressed: the author changes a highlight's
+ * style, colour or audience, opens its comments, or removes it; anyone else
+ * sees whose mark it is. It follows the mark while the pages scroll.
+ */
+export const DocumentMarkBar = ({
+  mark,
+  marks,
+  onAttach,
+  onClose,
+  onOpenComments,
+  rootRef,
+}: {
+  mark: DocumentMark;
+  marks: DocumentMarks;
+  onAttach: (node: HTMLDivElement | null) => void;
+  onClose: () => void;
+  onOpenComments: () => void;
+  rootRef: RefObject<HTMLElement | null>;
+}) => {
+  const t = useTranslations();
+  const { doc, geometry } = useMarkAnchor(rootRef, mark);
   if (geometry === null) {
     return null;
   }
@@ -115,6 +162,7 @@ export const DocumentMarkBar = ({
   return (
     <SelectionToolbar
       anchorRect={geometry.rect}
+      anchorExtent={geometry.extent}
       boundaryRect={geometry.bounds}
       doc={doc}
       onAttach={onAttach}

@@ -71,19 +71,27 @@ export const PdfLoadingShell = () => (
 /** The zoom group's box in the PDF toolbar. */
 export const PDF_ZOOM_GROUP_CLASS = "flex items-center rounded-md border p-0.5";
 
-/** The current page field and the page count beside it. */
-export const PDF_PAGE_FIELD_ROW_CLASS =
-  "ms-1.5 me-2 flex items-center gap-x-1.5 text-sm tabular-nums";
-const PDF_PAGE_FIELD_CLASS = "me-1 w-14 *:text-end";
-
-export const PdfPageCount = ({
+export const PdfPageField = ({
+  children,
+  pageLimit,
   formattedCount,
 }: {
+  children: ReactNode;
+  pageLimit: number;
   formattedCount?: string | undefined;
 }) => (
-  <span className="min-w-[5ch] whitespace-nowrap">
-    {formattedCount ?? <FaceLabelPending className="w-3" />}
-  </span>
+  <div className="ms-1.5 me-2 flex items-center gap-x-1.5 text-sm tabular-nums">
+    <div
+      className="flex min-w-8 text-base pointer-coarse:min-w-11"
+      style={{ width: `calc(${String(pageLimit).length}ch + 1.25rem)` }}
+    >
+      {children}
+    </div>
+    <span>/</span>
+    <span className="whitespace-nowrap">
+      {formattedCount ?? <FaceLabelPending className="w-3" />}
+    </span>
+  </div>
 );
 
 const IconButtonFace = ({ children }: { children: ReactNode }) => (
@@ -97,7 +105,7 @@ const IconButtonFace = ({ children }: { children: ReactNode }) => (
  * grid: the zoom group and page navigation centred, the print and translate
  * actions at the end. The actions that wait on the file's metadata or the
  * member's rights (download, sign, edit pages) sit before them and come in
- * with the page, so nothing drawn here moves.
+ * with the page. The page field expands once the total is known.
  */
 export const PdfToolbarFace = ({
   colorMode,
@@ -139,17 +147,11 @@ export const PdfToolbarFace = ({
       <IconButtonFace>
         <ChevronDownIcon className="size-3.5" />
       </IconButtonFace>
-      <div className={PDF_PAGE_FIELD_ROW_CLASS}>
-        <InputFace
-          className={PDF_PAGE_FIELD_CLASS}
-          fieldClassName="justify-end"
-          size="sm"
-        >
+      <PdfPageField pageLimit={page}>
+        <InputFace fieldClassName="justify-center" size="sm">
           {page}
         </InputFace>
-        <span>/</span>
-        <PdfPageCount />
-      </div>
+      </PdfPageField>
     </div>
     <div className="flex justify-self-end">
       <div className="flex items-center">

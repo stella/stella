@@ -95,7 +95,6 @@ import {
   reusedCitationScopeEnvelopeOf,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
 import { planDecisionProjection } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
-import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import {
   describeDecisionRow,
   identifiersRewritten,
@@ -132,6 +131,7 @@ import {
   type ReplayRowOutcome,
   type ReplayUnwritten,
 } from "@/api/handlers/case-law/ingestion/replay-failure";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { olderSharedTextRule } from "@/api/handlers/case-law/ingestion/shared-text-rule-replay";
 import { composeWithStoredSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
@@ -169,7 +169,6 @@ import {
 } from "@/api/lib/db/timestamp-cas";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type {
   CorpusPackBatch,
@@ -181,6 +180,7 @@ import {
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   assertDecisionLanguageIdentity,
   decisionReplayIdentity,

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [eu-ecj] notice fields already kept in the stored notice are declared in the source field inventory; parsed output is unchanged.
 // parser-output-unchanged: Standard padded Base64 encodes the same original bytes without an intermediate buffer.
 // parser-output-unchanged: [eu-ecj] Buffer.byteLength preserves exact UTF-8 byte length calculation; parser output is unchanged.
 // parser-output-unchanged: [eu-ecj] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
@@ -1849,6 +1850,8 @@ const noticeMetadata = (facts: EcjNoticeFacts) => ({
   caseEventWorks: facts.caseEventWorks,
   abstractCelex: facts.abstractCelex,
   title: facts.title,
+  noticeTitle: facts.noticeTitle,
+  parties: facts.parties,
   caseIdentifier: facts.caseIdentifier,
   manifestations: facts.manifestations.map((manifestation) => ({
     ...manifestation,
@@ -3540,13 +3543,8 @@ const ECJ_SLICE_PAGES = 12;
  * decision between twelve and twenty-four months of tip coverage, depending on
  * where in its year it was decided.
  *
- * And that is the whole of it: a year walked complete and left behind is not
- * listed again. The ledger's backlog only revisits slices already recorded
- * short, and the sweep only fills history never surveyed at all, so a
- * translation arriving after its year leaves the window stays unseen until
- * something re-surveys that year. Closing that means re-walking stale complete
- * slices, which is the loop's selection policy and belongs with it rather than
- * with one adapter's window.
+ * Older settled years are eligible for the shared planner's periodic
+ * recheck once higher-priority work clears.
  */
 const ECJ_TIP_WINDOW_SLICES = 2;
 
@@ -3800,6 +3798,25 @@ const SOURCE_FIELDS = [
   "listing.language",
   "listing.manifestation",
   "listing.manifestationType",
+  "notice.MANIFESTATION/KEYWORDS",
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_COSTS_DECISIONS",
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_GROUNDS",
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_KEYWORDS",
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_OPERATIVE_PART",
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_PARTIES",
+  "notice.MANIFESTATION/MANIFESTATION_COURT-REPORT_PART_PAGE_FIRST",
+  "notice.MANIFESTATION/MANIFESTATION_COURT-REPORT_PART_TYPE",
+  "notice.MANIFESTATION/MANIFESTATION_COURT-REPORT_PART_YEAR",
+  "notice.MANIFESTATION/MANIFESTATION_SOURCE-POOL",
+  "notice.MANIFESTATION/METSSTRUCTSUPERDIV",
+  "notice.MANIFESTATION/PAGE_FIRST",
+  "notice.MANIFESTATION/PARTIES",
+  "notice.MANIFESTATION/YEAR",
+  "notice.WORK/BASED_ON",
+  "notice.WORK/CASE-LAW_DEFENDED_BY_AGENT",
+  "notice.WORK/CASE-LAW_IS_ABOUT_CONCEPT_CASE-LAW",
+  "notice.WORK/CASE-LAW_REQUESTED_BY_AGENT",
+  "notice.WORK/RESOURCE_LEGAL_BASED_ON_CONCEPT_TREATY",
   "notice.WORK/CASE-LAW_ARTICLE_JOURNAL_RELATED",
   "notice.WORK/CASE-LAW_COMMENTED_BY_AGENT",
   "notice.WORK/CASE-LAW_COMMUNICATED_ON_BY_COMMUNICATION_CJEU",
@@ -3923,6 +3940,30 @@ type EuEcjPublisherRecord = Readonly<
 >;
 
 const EU_ECJ_SOURCE_FIELDS = {
+  "notice.MANIFESTATION/KEYWORDS": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_COSTS_DECISIONS":
+    RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_GROUNDS": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_KEYWORDS": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_OPERATIVE_PART":
+    RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_CASE-LAW_PARTIES": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_COURT-REPORT_PART_PAGE_FIRST":
+    RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_COURT-REPORT_PART_TYPE":
+    RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_COURT-REPORT_PART_YEAR":
+    RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/MANIFESTATION_SOURCE-POOL": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/METSSTRUCTSUPERDIV": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/PAGE_FIRST": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/PARTIES": RETAINED_NOTICE_FIELD,
+  "notice.MANIFESTATION/YEAR": RETAINED_NOTICE_FIELD,
+  "notice.WORK/BASED_ON": RETAINED_NOTICE_FIELD,
+  "notice.WORK/CASE-LAW_DEFENDED_BY_AGENT": RETAINED_NOTICE_FIELD,
+  "notice.WORK/CASE-LAW_IS_ABOUT_CONCEPT_CASE-LAW": RETAINED_NOTICE_FIELD,
+  "notice.WORK/CASE-LAW_REQUESTED_BY_AGENT": RETAINED_NOTICE_FIELD,
+  "notice.WORK/RESOURCE_LEGAL_BASED_ON_CONCEPT_TREATY": RETAINED_NOTICE_FIELD,
   "listing.celex": { disposition: "stored", target: { type: "identity" } },
   "listing.ecli": {
     disposition: "stored",
@@ -4135,12 +4176,15 @@ const EU_ECJ_SOURCE_FIELDS = {
     disposition: "stored",
     target: { type: "metadata", key: "caseIdentifier" },
   },
-  "notice.EXPRESSION/EXPRESSION_CASE-LAW_PARTIES": RETAINED_NOTICE_FIELD,
+  "notice.EXPRESSION/EXPRESSION_CASE-LAW_PARTIES": {
+    disposition: "stored",
+    target: { type: "metadata", key: "parties" },
+  },
   "notice.EXPRESSION/EXPRESSION_MANIFESTED_BY_MANIFESTATION":
     RETAINED_NOTICE_FIELD,
   "notice.EXPRESSION/EXPRESSION_TITLE": {
     disposition: "stored",
-    target: { type: "metadata", key: "title" },
+    target: { type: "metadata", key: "noticeTitle" },
   },
   "notice.EXPRESSION/EXPRESSION_USES_LANGUAGE": {
     disposition: "stored",

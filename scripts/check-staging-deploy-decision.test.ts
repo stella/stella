@@ -269,6 +269,7 @@ const runRecord = async (deploySha: string, statusOwnerRun = 9) => {
       GITHUB_RUN_ID: "9",
       GITHUB_SERVER_URL: "https://github.com",
       JOB_STATUS: "success",
+      STAGING_PROOF_GATE_DIR: import.meta.dir,
       PROOF_READINESS: "ready",
       PROOF_ENVIRONMENT: "ready",
       MCP_SMOKE: "success",
@@ -543,7 +544,7 @@ describe("staging deploy decision", () => {
       `DEPLOY_SHA: \${{ needs.resolve.outputs.sha }}`,
     );
     expect(workflow).toContain("needs.staging-health.outputs.deploy == 'true'");
-    expect(workflow).toContain('"$MCP_SMOKE" == "success"');
+    expect(workflow).toContain(`MCP_SMOKE: \${{ steps.mcp-smoke.outcome }}`);
   });
 
   test("runs only when dispatched", async () => {

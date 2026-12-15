@@ -7,6 +7,7 @@ import {
   canTransitionCorpusIndexIntent,
   CORPUS_INDEX_INTENT_STATUSES,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { replayableProjectionDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -131,7 +132,10 @@ beforeAll(
         ) {
           continue;
         }
-        await db.execute(sql.raw(ddl));
+        const replayed = replayableProjectionDdl(ddl);
+        if (replayed !== undefined) {
+          await db.execute(sql.raw(replayed));
+        }
       }
     }
     const latestTransition = (

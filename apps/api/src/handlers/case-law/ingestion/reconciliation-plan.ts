@@ -381,6 +381,8 @@ export type SelectReconciliationWorkUnitInput = {
   hasDueTextlessDetailRechecks?: boolean | undefined;
   /** Tip-window slices, newest first. */
   tipSlices: readonly string[];
+  drainingTip?: string | undefined;
+  tipCadence?: SourceSliceWalk["tipCadence"];
   /** When each tip slice was last walked; absent means never. */
   tipCheckedAt: ReadonlyMap<string, Date>;
   /** The oldest eligible publication retry that requires the wider listing budget. */
@@ -475,7 +477,9 @@ export const selectReconciliationWorkUnit = ({
   staleAfterMs,
   sweepSlice,
   tipCheckedAt,
+  tipCadence,
   tipSlices,
+  drainingTip,
   unsettledShortSlices,
   wholeSourceBacklog,
   wideRetrySlice,
@@ -484,13 +488,21 @@ export const selectReconciliationWorkUnit = ({
     return { type: "parked-retries" };
   }
 
-  const staleBefore = now.getTime() - staleAfterMs;
-  const dueTipSlices = tipSlices.filter((slice) => {
+  const dueTipSlices = tipSlices.filter((slice, age) => {
     if (slicesHeldForRetry.has(slice)) {
       return false;
     }
     const checkedAt = tipCheckedAt.get(slice);
-    return checkedAt === undefined || checkedAt.getTime() < staleBefore;
+    // A 140-day window otherwise consumes 140 turns every day. Revisit
+    // the first week daily, the rest of the first four weeks weekly and
+    // older dates monthly. A first walk is always due.
+    const interval =
+      tipCadence === "tiered" && age >= 7
+        ? (age < 28 ? 7 : 30) * staleAfterMs
+        : staleAfterMs;
+    return (
+      checkedAt === undefined || checkedAt.getTime() < now.getTime() - interval
+    );
   });
   // Never walked sorts before anything walked, and among equals the newer
   // slice wins: the tip is where the publisher is still writing.
@@ -502,6 +514,10 @@ export const selectReconciliationWorkUnit = ({
     }))
     .toSorted(
       (left, right) =>
+        // An expired proof never stamps coverage. Give the other due tips
+        // their ordinary priority before restarting that unfinished listing.
+        (left.slice === drainingTip ? 1 : 0) -
+          (right.slice === drainingTip ? 1 : 0) ||
         left.checkedAtMs - right.checkedAtMs ||
         compareSlicesDescending(left.slice, right.slice),
     )

@@ -1,5 +1,23 @@
 # @stll/cli
 
+## 9.4.3
+
+### Patch Changes
+
+- [#11134](https://github.com/stella/stella/pull/11134) [`2467789`](https://github.com/stella/stella/commit/2467789acec0be58a8f84b395fb401d8c50397f9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Name the decisions whose appeal reviews are not read in the case-law tool reference.
+
+## 9.4.2
+
+### Patch Changes
+
+- [#11124](https://github.com/stella/stella/pull/11124) [`ce1149a`](https://github.com/stella/stella/commit/ce1149ad1124949b0141aae782ca0e084eb3c5ef) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `valibot` to `1.6.0`, `lucide-react` to `1.89.0` and `use-intl` to `4.16.1`.
+
+## 9.4.1
+
+### Patch Changes
+
+- [#11114](https://github.com/stella/stella/pull/11114) [`6b687d1`](https://github.com/stella/stella/commit/6b687d1ed60461dc1672d1dc8ff9e7acbb19cbcb) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add an explicit handwritten CLI command manifest and verify its declared capability dependencies against the exported catalog.
+
 ## 9.4.0
 
 ### Minor Changes

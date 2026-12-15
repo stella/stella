@@ -1,0 +1,42 @@
+diff --git a/dist/cjs/router.cjs b/dist/cjs/router.cjs
+index 2777e1c95d6ef956fbeb015ce1ff8f92fdaaa4b4..4664d52e4d73256358e54734210aa29f18da00a4 100644
+--- a/dist/cjs/router.cjs
++++ b/dist/cjs/router.cjs
+@@ -769,7 +769,7 @@ var RouterCore = class {
+ 		for (let index = 0; index < matches.length; index++) {
+ 			const match = matches[index];
+ 			match.params = match.cause === "stay" ? require_utils.nullReplaceEqualDeep(match.params, strictParams) : strictParams;
+-			if (opts?._controller) match.context = {};
++			if (opts?._controller) match.context = { ...this.options.context };
+ 		}
+ 		return matches;
+ 	}
+diff --git a/dist/esm/router.js b/dist/esm/router.js
+index b58d73fd2e8351e226c7793ebac0952cf0f28ce3..0b9872f00ae4fc92b8c9031407af786bbac84425 100644
+--- a/dist/esm/router.js
++++ b/dist/esm/router.js
+@@ -769,7 +769,7 @@ var RouterCore = class {
+ 		for (let index = 0; index < matches.length; index++) {
+ 			const match = matches[index];
+ 			match.params = match.cause === "stay" ? nullReplaceEqualDeep(match.params, strictParams) : strictParams;
+-			if (opts?._controller) match.context = {};
++			if (opts?._controller) match.context = { ...this.options.context };
+ 		}
+ 		return matches;
+ 	}
+diff --git a/src/router.ts b/src/router.ts
+index 54df04c5cff3488be4035a60b88bf795d9acd232..c18ea63e64e6d0265365578d8c4be5fa7ce299e8 100644
+--- a/src/router.ts
++++ b/src/router.ts
+@@ -1768,8 +1768,10 @@ export class RouterCore<
+         match.cause === 'stay'
+           ? nullReplaceEqualDeep(match.params, strictParams)
+           : strictParams!
++      // A lane can be presented before contextualize runs (a redirect after
++      // hydration), so its matches start from the router context it extends.
+       if (opts?._controller) {
+-        match.context = {}
++        match.context = { ...this.options.context }
+       }
+     }
+ 

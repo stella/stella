@@ -207,3 +207,24 @@ describe("publisher labels cross one structural text boundary", () => {
     expect(Bun.deepEquals(result.metadata, { title: "Decision" })).toBe(true);
   });
 });
+
+test("every publisher text field resolves numeric and named references at every encoding depth", () => {
+  for (const prefix of ["&", "&amp;", "&amp;amp;"]) {
+    const field = presentTextField(
+      `${prefix}#189; ${prefix}sect; ${prefix}times;`,
+    );
+    const decision = toPlainTextIngestionResult({
+      ...rawDecision,
+      textFields: {
+        abstract: field,
+        headnote: field,
+        legalSentence: field,
+        summary: field,
+      },
+    }).unwrap();
+    for (const value of Object.values(decision.textFields)) {
+      expect(value).toMatchObject({ type: "present", text: "½ § ×" });
+    }
+    expect(toPlainTextIngestionResult(decision).unwrap()).toEqual(decision);
+  }
+});

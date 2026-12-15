@@ -11,9 +11,14 @@ import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { AddCommentIcon } from "@stll/ui/icons";
 import { stellaToast } from "@stll/ui/toast";
 
+import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
+import { PdfSignPlacementBar } from "@/components/inspector/pdf-sign-placement-viewer";
 import { SELECTION_REFUSAL } from "@/components/pdf/annotations/document-mark-anchor.logic";
 import type { SelectionRefusal } from "@/components/pdf/annotations/document-mark-anchor.logic";
-import { DocumentMarkBar } from "@/components/pdf/annotations/document-mark-bar";
+import {
+  DocumentCommentPreview,
+  DocumentMarkBar,
+} from "@/components/pdf/annotations/document-mark-bar";
 import { DOCUMENT_MARK_BOX_ATTRIBUTE } from "@/components/pdf/annotations/document-mark-boxes";
 import { DocumentMarksContext } from "@/components/pdf/annotations/document-marks-layer";
 import { DocumentMarksPanel } from "@/components/pdf/annotations/document-marks-panel";
@@ -23,11 +28,11 @@ import type {
   DocumentMark,
   DocumentMarks,
 } from "@/components/pdf/annotations/use-document-marks";
-import { PdfSelectionToolbar } from "@/components/pdf/pdf-selection-toolbar";
-import type {
-  PdfSelectionChat,
-  PdfSelectionMarking,
+import {
+  PDF_SELECTION_CHAT,
+  PdfSelectionToolbar,
 } from "@/components/pdf/pdf-selection-toolbar";
+import type { PdfSelectionMarking } from "@/components/pdf/pdf-selection-toolbar";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { useMatterNumberingEnabled } from "@/lib/organization/use-matter-numbering";
@@ -36,7 +41,6 @@ import { queryView } from "@/lib/query-view.logic";
 import { workspaceOptions } from "@/lib/workspaces/queries";
 
 type PdfSelectionActionsProps = {
-  chat: PdfSelectionChat;
   children: ReactNode;
   /** The document the file belongs to; empty where none is known, and the
    *  viewer then offers no marks. */
@@ -183,7 +187,6 @@ export const findDocumentMarkAtPoint = ({
  * indicator does.
  */
 export const PdfSelectionActions = ({
-  chat,
   children,
   entityId,
   file,
@@ -285,7 +288,13 @@ export const PdfSelectionActions = ({
       mark.pageNumber >= 1 &&
       mark.pageNumber <= pdfDocument.pageCount
     ) {
-      setScrollTo({ pageId: pdfDocument.getPageIdForNumber(mark.pageNumber) });
+      setScrollTo({
+        pageId: pdfDocument.getPageIdForNumber(mark.pageNumber),
+        target:
+          mark.placement.type === "placed"
+            ? { kind: "documentMark", boxes: mark.placement.boxes }
+            : undefined,
+      });
     }
   };
 
@@ -371,28 +380,37 @@ export const PdfSelectionActions = ({
         pageNumberOf,
       }}
     >
-      <div className="flex h-full min-w-0">
-        <div className="relative h-full min-w-0 flex-1" ref={rootRef}>
-          {children}
-          {marks.available && !panelOpen ? (
-            <div className="absolute end-3 top-2 z-10">
-              <Button
-                aria-expanded={false}
-                onClick={() => setPanelOpen(true)}
-                size="sm"
-                variant="outline"
-              >
-                <AddCommentIcon className="size-3.5" />
-                {t("folio.comments.visibility")}
-                {commentCount === 0 ? null : (
-                  <span className="text-muted-foreground tabular-nums">
-                    {format.number(commentCount)}
-                  </span>
-                )}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+      <div className="flex h-full w-full min-w-0">
+        <FileViewerWithAI
+          activeFile={
+            entityId ? { entityId, fileFieldId, fileName } : undefined
+          }
+          className="min-w-0 flex-1"
+          workspaceId={workspaceId}
+        >
+          <PdfSignPlacementBar fieldId={fileFieldId} key={fileFieldId} />
+          <div className="relative h-full min-w-0" ref={rootRef}>
+            {children}
+            {marks.available && !panelOpen ? (
+              <div className="absolute end-3 top-2 z-10">
+                <Button
+                  aria-expanded={false}
+                  onClick={() => setPanelOpen(true)}
+                  size="sm"
+                  variant="outline"
+                >
+                  <AddCommentIcon className="size-3.5" />
+                  {t("folio.comments.visibility")}
+                  {commentCount === 0 ? null : (
+                    <span className="text-muted-foreground tabular-nums">
+                      {format.number(commentCount)}
+                    </span>
+                  )}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        </FileViewerWithAI>
         {marks.available && panelOpen ? (
           <DocumentMarksPanel
             activeId={activeId}
@@ -408,7 +426,7 @@ export const PdfSelectionActions = ({
         ) : null}
       </div>
       <PdfSelectionToolbar
-        chat={chat}
+        chat={entityId ? PDF_SELECTION_CHAT.fileChat : PDF_SELECTION_CHAT.none}
         citedDocument={{ fileFieldId, name: fileName, reference }}
         marking={marking}
         onAttach={(node) => {
@@ -417,6 +435,9 @@ export const PdfSelectionActions = ({
         pageNumberOf={pageNumberOf}
         rootRef={rootRef}
       />
+      {activeMark === null && hoveredMark?.body ? (
+        <DocumentCommentPreview mark={hoveredMark} rootRef={rootRef} />
+      ) : null}
       {activeMark === null ? null : (
         <DocumentMarkBar
           key={activeMark.id}

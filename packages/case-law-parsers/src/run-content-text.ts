@@ -1,18 +1,35 @@
-// parser-output-unchanged: the non-breaking and optional hyphens are read from their shared owner; the emitted characters are the same.
 import { panic } from "better-result";
 
 import { isOoxmlSymbolCharacter, type RunContent } from "@stll/docx-core/model";
 import {
+  normalizeWordHyphens,
   WORD_NON_BREAKING_HYPHEN,
   WORD_OPTIONAL_HYPHEN,
 } from "@stll/legal-ast/word-hyphens";
+
+// Legacy runs encode line and page breaks as VT and FF. Surface unknown
+// controls as undecodable characters rather than silently joining words.
+const visibleWordText = (text: string): string =>
+  normalizeWordHyphens(text).replace(/\p{Cc}/gu, (character) => {
+    switch (character) {
+      case "\v":
+      case "\f":
+        return "\n";
+      case "\r":
+      case "\n":
+      case "\t":
+        return character;
+      default:
+        return character < " " ? "�" : character;
+    }
+  });
 
 /** Visible characters only; note anchors and field instructions have separate owners. */
 export const runContentVisibleText = (item: RunContent): string => {
   switch (item.type) {
     case "text":
     case "preservedXml":
-      return item.text;
+      return visibleWordText(item.text);
     case "tab":
       return "\t";
     case "break":
@@ -23,9 +40,11 @@ export const runContentVisibleText = (item: RunContent): string => {
       return WORD_OPTIONAL_HYPHEN;
     case "symbol":
       // Match Folio's visible/markdown projection of the authored symbol code.
-      return isOoxmlSymbolCharacter(item.char)
-        ? String.fromCodePoint(Number.parseInt(item.char, 16))
-        : item.char;
+      return visibleWordText(
+        isOoxmlSymbolCharacter(item.char)
+          ? String.fromCodePoint(Number.parseInt(item.char, 16))
+          : item.char,
+      );
     case "footnoteRef":
     case "endnoteRef":
     case "noteMarker":

@@ -18,21 +18,19 @@ import {
   planDecisionProjection,
   storedDocumentQuality,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
-import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/pipeline/decision-reviews";
 import { newDecisionRowColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-columns";
 import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/observation-shape";
 import { storedArtifactPartPresence } from "@/api/handlers/case-law/ingestion/pipeline/raw-part-presence";
 import { sourceContractForAdapter } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import { planDecisionReviews } from "@/api/handlers/case-law/ingestion/review-extractors";
 import { composeDecisionWithSupplements } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  corpusContentHash,
-  payloadCarriesDocument,
-} from "@/api/lib/legal-search/corpus-content-hash";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import {
   corpusPayloadFrames,
   fulltextBytesOf,
 } from "@/api/lib/legal-search/corpus-payload-frames";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 
 /** A member's bytes before the shard writer gives them a place. */

@@ -13,6 +13,8 @@ export type AnswerBlockMeasure = "column" | "wide";
 // content has a width of its own instead of wrapping to the column.
 const WIDE_BLOCK_TAGS: ReadonlySet<string> = new Set(["table", "pre"]);
 
+const FRAME_PROPERTY = "dataAnswerWideBlock";
+
 /**
  * Frames each wide block at the top of an answer in a box of its own
  * (`data-answer-wide-block`), which `WIDE_ANSWER_BLOCKS_CLASS_NAME` lays out.
@@ -21,21 +23,34 @@ const WIDE_BLOCK_TAGS: ReadonlySet<string> = new Set(["table", "pre"]);
  * block on its own and a settled one parses once; either way the blocks at the
  * top are the root's children.
  *
+ * Streamdown renders a fenced block's `pre` as a plain `div` that keeps the
+ * element's properties (and carries the block's fade-in) around the code
+ * block or diagram, so that `div` is the fence's frame: marking the `pre`
+ * keeps the block its frame's only child. A table renders through its own
+ * component, so it is wrapped in a frame `div`.
+ *
  * A `function` declaration keeps a stable plugin name for Streamdown's
  * processor cache.
  */
 export function rehypeWideAnswerBlocks() {
   return (tree: Root) => {
-    tree.children = tree.children.map((node) =>
-      node.type === "element" && WIDE_BLOCK_TAGS.has(node.tagName)
-        ? ({
-            type: "element",
-            tagName: "div",
-            properties: { dataAnswerWideBlock: "" },
-            children: [node],
-          } satisfies Element)
-        : node,
-    );
+    tree.children = tree.children.map((node) => {
+      if (node.type !== "element" || !WIDE_BLOCK_TAGS.has(node.tagName)) {
+        return node;
+      }
+      if (node.tagName === "pre") {
+        return {
+          ...node,
+          properties: { ...node.properties, [FRAME_PROPERTY]: "" },
+        } satisfies Element;
+      }
+      return {
+        type: "element",
+        tagName: "div",
+        properties: { [FRAME_PROPERTY]: "" },
+        children: [node],
+      } satisfies Element;
+    });
   };
 }
 

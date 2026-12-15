@@ -1,3 +1,4 @@
+import { invoke } from "@tauri-apps/api/core";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -8,8 +9,17 @@ import { Skeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DesktopSidebarFooter } from "../shared/DesktopSidebarFooter";
+import {
+  DESKTOP_TELEMETRY_ERROR_CODES,
+  DESKTOP_TELEMETRY_OPERATIONS,
+  DESKTOP_TELEMETRY_WINDOWS,
+  rejectionReason,
+  reportDesktopError,
+} from "../telemetry/desktop-telemetry";
 import type { HistoryListItem } from "./transcribe-history";
 import { recordingTitle, wholeMinutes } from "./transcribe-logic";
+import { useTranscribeAccount } from "./use-transcribe-account";
 
 /** What the window shows beside the list. */
 export type Selected =
@@ -93,6 +103,7 @@ export const TranscribeSidebar = ({
 }) => {
   const t = useTranslations("transcribe");
   const format = useFormatter();
+  const account = useTranscribeAccount();
   const detail = (createdAt: number, durationMs: number | null) =>
     [
       format.dateTime(createdAt, { dateStyle: "medium", timeStyle: "short" }),
@@ -107,124 +118,144 @@ export const TranscribeSidebar = ({
   // the session itself.
   const sessionListed = items.some((item) => item.id === session?.keptId);
   return (
-    <nav
-      aria-label={t("history.title")}
-      className="flex w-64 shrink-0 flex-col border-e"
-    >
-      <div className="shrink-0 p-3">
-        <Button
-          aria-current={selected.kind === "new" ? "page" : undefined}
-          className="w-full justify-start"
-          disabled={newDisabledReason !== undefined}
-          disabledReason={newDisabledReason}
-          onClick={onNew}
-          size="sm"
-          variant={selected.kind === "new" ? "secondary" : "ghost"}
-        >
-          <PlusIcon aria-hidden="true" />
-          {t("history.new")}
-        </Button>
-      </div>
-      <h2 className="text-muted-foreground shrink-0 px-5.5 pt-1 pb-1.5 text-xs font-medium">
-        {t("history.title")}
-      </h2>
-      <ScrollArea className="min-h-0 flex-1">
-        <ul className="flex flex-col gap-0.5 px-3 pb-3">
-          {session === null || sessionListed ? null : (
-            <li>
-              <Button
-                aria-current={selected.kind === "session" ? "page" : undefined}
-                className="block w-full"
-                onClick={onOpenSession}
-                shape="box"
-                variant="plain"
-              >
-                <RowBody
-                  current={selected.kind === "session"}
-                  detail={
-                    session.running
-                      ? t("progress.transcribing")
-                      : detail(session.startedAt, session.durationMs)
+    <aside className="flex w-64 shrink-0 flex-col border-e">
+      <nav
+        aria-label={t("history.title")}
+        className="flex min-h-0 flex-1 flex-col"
+      >
+        <div className="shrink-0 p-3">
+          <Button
+            aria-current={selected.kind === "new" ? "page" : undefined}
+            className="w-full justify-start"
+            disabled={newDisabledReason !== undefined}
+            disabledReason={newDisabledReason}
+            onClick={onNew}
+            size="sm"
+            variant={selected.kind === "new" ? "secondary" : "ghost"}
+          >
+            <PlusIcon aria-hidden="true" />
+            {t("history.new")}
+          </Button>
+        </div>
+        <h2 className="text-muted-foreground shrink-0 px-5.5 pt-1 pb-1.5 text-xs font-medium">
+          {t("history.title")}
+        </h2>
+        <ScrollArea className="min-h-0 flex-1">
+          <ul className="flex flex-col gap-0.5 px-3 pb-3">
+            {session === null || sessionListed ? null : (
+              <li>
+                <Button
+                  aria-current={
+                    selected.kind === "session" ? "page" : undefined
                   }
-                  title={recordingTitle(session.fileName)}
-                />
-              </Button>
-            </li>
-          )}
-          {items.map((item) => {
-            const isSession = item.id === session?.keptId;
-            const current = isSession
-              ? selected.kind === "session"
-              : selected.kind === "past" && selected.id === item.id;
-            return (
-              <li className="group/row relative" key={item.id}>
-                <EntityActions
-                  actions={[
-                    {
-                      label: t("history.delete"),
-                      icon: <Trash2Icon aria-hidden="true" />,
-                      variant: "destructive",
-                      onClick: () => {
-                        onDelete(item);
-                      },
-                    },
-                  ]}
-                  label={t("history.actions")}
+                  className="block w-full"
+                  onClick={onOpenSession}
+                  shape="box"
+                  variant="plain"
                 >
-                  <Button
-                    aria-current={current ? "page" : undefined}
-                    className="block w-full"
-                    onClick={() => {
-                      if (isSession) {
-                        onOpenSession();
-                      } else {
-                        onOpen(item.id);
-                      }
-                    }}
-                    shape="box"
-                    variant="plain"
-                  >
-                    <RowBody
-                      current={current}
-                      detail={detail(item.createdAt, item.durationMs)}
-                      hasActions
-                      title={recordingTitle(item.fileName)}
-                    />
-                  </Button>
-                  <div className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-[[data-popup-open]]:opacity-100">
-                    <EntityActionsButton />
-                  </div>
-                </EntityActions>
+                  <RowBody
+                    current={selected.kind === "session"}
+                    detail={
+                      session.running
+                        ? t("progress.transcribing")
+                        : detail(session.startedAt, session.durationMs)
+                    }
+                    title={recordingTitle(session.fileName)}
+                  />
+                </Button>
               </li>
-            );
-          })}
-        </ul>
-        {list.status === "loading" ? (
-          <div aria-hidden="true" className="flex flex-col gap-0.5 px-3">
-            {LOADING_ROWS.map((row) => (
-              <div className="flex flex-col gap-1.5 px-2.5 py-2.5" key={row}>
-                <Skeleton className="h-3 w-3/4 rounded-full" />
-                <Skeleton className="h-2.5 w-1/2 rounded-full" />
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {list.status === "failed" ? (
-          <div className="flex flex-col items-start gap-2 px-5.5 py-2">
-            <p className="text-destructive text-xs text-pretty" role="alert">
-              {t("history.loadFailed")}
+            )}
+            {items.map((item) => {
+              const isSession = item.id === session?.keptId;
+              const current = isSession
+                ? selected.kind === "session"
+                : selected.kind === "past" && selected.id === item.id;
+              return (
+                <li className="group/row relative" key={item.id}>
+                  <EntityActions
+                    actions={[
+                      {
+                        label: t("history.delete"),
+                        icon: <Trash2Icon aria-hidden="true" />,
+                        variant: "destructive",
+                        onClick: () => {
+                          onDelete(item);
+                        },
+                      },
+                    ]}
+                    label={t("history.actions")}
+                  >
+                    <Button
+                      aria-current={current ? "page" : undefined}
+                      className="block w-full"
+                      onClick={() => {
+                        if (isSession) {
+                          onOpenSession();
+                        } else {
+                          onOpen(item.id);
+                        }
+                      }}
+                      shape="box"
+                      variant="plain"
+                    >
+                      <RowBody
+                        current={current}
+                        detail={detail(item.createdAt, item.durationMs)}
+                        hasActions
+                        title={recordingTitle(item.fileName)}
+                      />
+                    </Button>
+                    <div className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 has-[[data-popup-open]]:opacity-100">
+                      <EntityActionsButton />
+                    </div>
+                  </EntityActions>
+                </li>
+              );
+            })}
+          </ul>
+          {list.status === "loading" ? (
+            <div aria-hidden="true" className="flex flex-col gap-0.5 px-3">
+              {LOADING_ROWS.map((row) => (
+                <div className="flex flex-col gap-1.5 px-2.5 py-2.5" key={row}>
+                  <Skeleton className="h-3 w-3/4 rounded-full" />
+                  <Skeleton className="h-2.5 w-1/2 rounded-full" />
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {list.status === "failed" ? (
+            <div className="flex flex-col items-start gap-2 px-5.5 py-2">
+              <p className="text-destructive text-xs text-pretty" role="alert">
+                {t("history.loadFailed")}
+              </p>
+              <Button onClick={onRetry} size="xs" variant="outline">
+                {t("retry")}
+              </Button>
+            </div>
+          ) : null}
+          {list.status === "ready" && items.length === 0 && session === null ? (
+            <p className="text-muted-foreground px-5.5 py-2 text-xs text-pretty">
+              {t("history.empty")}
             </p>
-            <Button onClick={onRetry} size="xs" variant="outline">
-              {t("retry")}
-            </Button>
-          </div>
-        ) : null}
-        {list.status === "ready" && items.length === 0 && session === null ? (
-          <p className="text-muted-foreground px-5.5 py-2 text-xs text-pretty">
-            {t("history.empty")}
-          </p>
-        ) : null}
-      </ScrollArea>
-    </nav>
+          ) : null}
+        </ScrollArea>
+      </nav>
+      {/* The footer keeps the sidebar's own inset from its edges. */}
+      <div className="px-2.5 pb-2">
+        <DesktopSidebarFooter
+          account={account}
+          onOpenAccount={() => {
+            invoke("transcribe_open_settings").catch((error: unknown) => {
+              reportDesktopError({
+                code: DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed,
+                operation: DESKTOP_TELEMETRY_OPERATIONS.runtime,
+                ...rejectionReason(error),
+                window: DESKTOP_TELEMETRY_WINDOWS.transcribe,
+              });
+            });
+          }}
+        />
+      </div>
+    </aside>
   );
 };

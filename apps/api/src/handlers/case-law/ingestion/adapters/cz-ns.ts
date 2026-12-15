@@ -271,6 +271,8 @@ const LABEL_PATTERNS: Record<string, RegExp> = {
     /Dotčené předpisy:<\/font><\/b><\/td><td[^>]*><b><font[^>]*>(?<value>[\s\S]*?)<\/font>/iu,
   category:
     /Kategorie rozhodnutí:<\/font><\/b><\/td><td[^>]*><b><font[^>]*>(?<value>[\s\S]*?)<\/font>/iu,
+  collectionNumber:
+    /Publikováno ve sbírce pod číslem:<\/font><\/b><\/td><td[^>]*>(?<value>[\s\S]*?)<\/td>/iu,
   legalSentence:
     /Právní věta:<\/font><\/b><\/td><td[^>]*>(?<value>[\s\S]*?)<\/td>/iu,
   /**
@@ -309,6 +311,7 @@ const CZ_NS_SOURCE_FIELDS = [
   "Kategorie rozhodnutí",
   "Podána ústavní stížnost",
   "Právní věta",
+  "Publikováno ve sbírce pod číslem",
   "Senátní značka",
   "Soud",
   "Spisová značka",
@@ -349,6 +352,10 @@ const CZ_NS_SOURCE_FIELD_DISPOSITIONS = {
   "Právní věta": {
     disposition: "stored",
     target: { type: "textField", key: "legalSentence" },
+  },
+  "Publikováno ve sbírce pod číslem": {
+    disposition: "stored",
+    target: { type: "metadata", key: "collectionNumber" },
   },
   "Senátní značka": {
     disposition: "stored",
@@ -560,7 +567,7 @@ const parseDetailLabels = (
  * and a backfill, which fetches the page for these rows alone. Naming them
  * once is what keeps the two reading the same keys.
  */
-export type CzNsPublishedSummary = {
+type CzNsPublishedSummary = {
   /** `Právní věta:`, the court's own headnote. */
   legalSentence: string | undefined;
   /** `Anotace:`, the court's own case annotation. */
@@ -580,7 +587,8 @@ const summaryOfLabels = (
 /**
  * The summary rows of a detail page, without the decision text beneath them.
  * The text is the expensive half of the page and a reader after the headnote
- * alone has no use for it.
+ * alone has no use for it. Imported by the headnote backfill, which lives
+ * outside this workspace. @public
  */
 export const parseCzNsDetailSummary = (html: string): CzNsPublishedSummary =>
   summaryOfLabels(parseDetailLabels(html));
@@ -812,6 +820,8 @@ const buildCzNsDecisionFromPages = ({
       ...sourceMetadata,
       judge,
       category: publishedSummary.category,
+      collectionNumber:
+        meta["collectionNumber"] ?? sourceMetadata["collectionNumber"],
       zverejnenoNaWebu:
         publishedOnWeb ?? isoDate(sourceMetadata["zverejnenoNaWebu"]),
       keywords: meta["keywords"]?.split("\n").flatMap((s) => {

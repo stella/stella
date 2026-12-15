@@ -636,7 +636,7 @@ describe("what the publisher states reaches the row", () => {
     ).toBe(true);
   });
 
-  test("the publisher's own relation graph becomes cited cases", async () => {
+  test("the publisher's procedural edges retain their dockets outside citation recall", async () => {
     const decision = await build({
       listing: LISTING,
       docket: APPELLATE_DOCKET,
@@ -644,10 +644,11 @@ describe("what the publisher states reaches the row", () => {
     });
 
     expect(
-      Bun.deepEquals(decision.publisherCitedCases, ["18 C 130/2024"]),
+      Bun.deepEquals(decision.metadata["relatedCaseNumbers"], [
+        "18 C 130/2024",
+      ]),
     ).toBe(true);
-    // The relation kind has nowhere to go on a list of case numbers, so the
-    // typed edge is kept beside it.
+    expect(decision.publisherCitedCases).toBeUndefined();
     expect(decision.metadata["affectedDocs"]).toMatchObject([
       { courtCode: "OSHK", affectedTypes: ["CONFIRM"] },
     ]);

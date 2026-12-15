@@ -506,6 +506,8 @@
     "loadingAutostart": "Verificando se a área de transferência inicia ao entrar…",
     "loadingClips": "Carregando os recortes…",
     "local": "Local",
+    "longClip": "{size}: é colado por inteiro; sai do histórico no máximo um dia após a última cópia, a menos que tenha nome ou grupo, ou tenha sido mantido de um grupo excluído",
+    "longClipPreview": "Este recorte tem {size}, então só o início é mostrado e ele não pode ser editado. É colado por inteiro. Se não tiver nome nem grupo e não tiver sido mantido de um grupo excluído, sai do histórico no máximo um dia após a última cópia, ou antes se recortes longos mais recentes precisarem do espaço.",
     "memoryOnly": "O armazenamento criptografado está indisponível. O histórico da área de transferência e as configurações de aplicativos excluídos serão mantidos apenas até o stella desktop ser encerrado.",
     "moreItemActions": "Mais ações para o item {number}",
     "moreOptions": "Mais opções",

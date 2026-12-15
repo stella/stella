@@ -361,6 +361,21 @@ const storedCanonically = (row: {
   row.textS3Key !== null &&
   row.corpusMirrorStatus === "settled";
 
+/**
+ * A decision whose text is blank while its sections carry the body, so the
+ * writer still keeps it in the corpus.
+ */
+const withBlankText = (
+  input: IngestionResult,
+  fulltext: string,
+): IngestionResult => ({
+  ...input,
+  fulltext,
+  sections: [
+    { index: 0, type: "ruling", title: null, text: "Nejvyšší soud rozhodl." },
+  ],
+});
+
 /** The pack a canonical row's text object lives in. */
 const textPackOf = (row: { textS3Key: string | null }): string => {
   const location = parseCorpusLocation(
@@ -1438,7 +1453,8 @@ test.each(["crawl", "reconciliation", "both", "formex", "isolated"] as const)(
       outcome = await reconcile();
     }
     expect(outcome).toMatchObject({
-      type: "worked",
+      // A pass that still owes an item keeps its walk open and gives way.
+      type: origin === "both" ? "yielded" : "worked",
       summary: { written: 1, parked: 1, deferred: origin === "both" ? 1 : 0 },
     });
     expect(primaryReads).toBe(1);
@@ -4419,8 +4435,7 @@ describe("a listed item whose read stays unavailable", () => {
         )
       ).map(({ documentId: id, inlineText }) => ({ id, inlineText }));
     const blankText = (id: string): IngestionResult => ({
-      ...fullDecision(id),
-      fulltext: " \t\n\u00a0 ",
+      ...withBlankText(fullDecision(id), " \t\n\u00a0 "),
       rawHash: `blank-${id}`,
     });
 
@@ -4477,7 +4492,16 @@ describe("a listed item whose read stays unavailable", () => {
       { ...fullDecision("inline-listing"), isListingOnly: true },
       postgresOnly,
     );
-    await storeDecision(inlineSource, blankText("inline-blank"), postgresOnly);
+    const inlineBlank = await storeDecision(
+      inlineSource,
+      blankText("inline-blank"),
+      postgresOnly,
+    );
+    // The writer stores no blank text, but rows written before it stopped do.
+    await db
+      .update(caseLawDecisions)
+      .set({ fulltext: " \t\n\u00a0 " })
+      .where(eq(caseLawDecisions.id, inlineBlank.id));
     const redactedEarlier = await storeDecision(
       inlineSource,
       fullDecision("inline-redacted-earlier"),
@@ -4533,7 +4557,7 @@ describe("a listed item whose read stays unavailable", () => {
     );
     const blank = await storeDecision(
       sourceId,
-      storedKio("30313", rows[5], " \n\u00a0 "),
+      withBlankText(storedKio("30313", rows[5], FULL_TEXT), " \n\u00a0 "),
     );
     expect([full, blank].map(storedCanonically)).toEqual([true, true]);
     expect(textPackOf(full)).not.toBe(textPackOf(blank));
@@ -4629,7 +4653,10 @@ describe("a listed item whose read stays unavailable", () => {
       blanks.push(
         await storeDecision(
           sourceId,
-          storedKio(row.id ?? panic("Expected a listed id"), row, " \t\n "),
+          withBlankText(
+            storedKio(row.id ?? panic("Expected a listed id"), row, FULL_TEXT),
+            " \t\n ",
+          ),
         ),
       );
     }
@@ -5072,7 +5099,7 @@ describe("a listed item whose read stays unavailable", () => {
     const { rows, seen } = await kioPublisherServing(["30313"]);
     const blank = await storeDecision(
       sourceId,
-      storedKio("30313", rows[5], " \t\n "),
+      withBlankText(storedKio("30313", rows[5], FULL_TEXT), " \t\n "),
     );
     for (let attempt = 1; attempt <= 3; attempt++) {
       expect(await runSourceCycle(sourceId)).toMatchObject({

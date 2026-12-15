@@ -119,6 +119,7 @@
       "ZPOPMIN",
       "ZRANGE",
       "ZRANGEBYSCORE",
+      "ZRANK",
       "ZREM",
       "ZREMRANGEBYRANK",
       "ZREMRANGEBYSCORE",

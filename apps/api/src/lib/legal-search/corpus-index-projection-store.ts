@@ -1564,7 +1564,14 @@ export const startCorpusProjectionMultipartAppendTx = async (
   return "started";
 };
 
-/** Refresh the unknown-outcome fence immediately before a later physical part. */
+/**
+ * Refresh the unknown-outcome fence immediately before a later physical part:
+ * the recorded start moves forward to this part, so a barrier taken after a
+ * failure covers the last part sent. The intent guard admits exactly this
+ * move (same lease, still `append_started`, strictly forward); a clock that
+ * did not move forward reads as a lost lease, which sends the revision to
+ * cleanup behind the previous part's barrier.
+ */
 export const continueCorpusProjectionAppendPartTx = async (
   tx: Transaction,
   lease: CorpusProjectionIntentLease,
@@ -1606,6 +1613,7 @@ export const continueCorpusProjectionAppendPartTx = async (
         eq(corpusIndexProjectionIntents.leaseToken, lease.leaseToken),
         lifecycleIs(corpusIndexProjectionIntents.status, "append_started"),
         sql`${corpusIndexProjectionIntents.leaseExpiresAt} > ${transitionAt}::timestamptz`,
+        sql`${corpusIndexProjectionIntents.appendStartedAt} < ${transitionAt}::timestamptz`,
         sql`EXISTS (
           SELECT 1 FROM ${corpusIndexProjectionStates} state
           WHERE state.family = ${corpusIndexProjectionIntents.family}

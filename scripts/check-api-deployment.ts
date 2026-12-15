@@ -151,23 +151,7 @@ export const readApiDeployment = async ({
   } as const;
 };
 
-const main = async () => {
-  const apiUrl = readRequiredEnv("API_DEPLOYMENT_URL");
-  const probePath =
-    process.env["API_DEPLOYMENT_PROBE_PATH"]?.trim() || DEFAULT_PROBE_PATH;
-  const expectedCommit = readRequiredEnv("API_DEPLOYMENT_EXPECTED_COMMIT");
-  const expectedEnvironment = readExpectedEnvironment();
-  const headers = new Headers();
-  const edgeHeaderName = process.env["EDGE_HEADER_NAME"]?.trim();
-  const edgeHeaderValue = process.env["EDGE_HEADER_VALUE"]?.trim();
-  if (edgeHeaderName && edgeHeaderValue) {
-    headers.set(edgeHeaderName, edgeHeaderValue);
-  }
-  if (!COMMIT_SHA_PATTERN.test(expectedCommit)) {
-    throw new ApiDeploymentError(
-      "API_DEPLOYMENT_EXPECTED_COMMIT must be a full lowercase commit SHA",
-    );
-  }
+export const readDeploymentProbePolicy = () => {
   const attempts = readPositiveInteger(
     "API_DEPLOYMENT_ATTEMPTS",
     DEFAULT_ATTEMPTS,
@@ -185,6 +169,28 @@ const main = async () => {
       "API_DEPLOYMENT_STABLE_PROBES cannot exceed API_DEPLOYMENT_ATTEMPTS",
     );
   }
+  return { attempts, delayMs, requiredStableProbes };
+};
+
+const main = async () => {
+  const apiUrl = readRequiredEnv("API_DEPLOYMENT_URL");
+  const probePath =
+    process.env["API_DEPLOYMENT_PROBE_PATH"]?.trim() || DEFAULT_PROBE_PATH;
+  const expectedCommit = readRequiredEnv("API_DEPLOYMENT_EXPECTED_COMMIT");
+  const expectedEnvironment = readExpectedEnvironment();
+  const headers = new Headers();
+  const edgeHeaderName = process.env["EDGE_HEADER_NAME"]?.trim();
+  const edgeHeaderValue = process.env["EDGE_HEADER_VALUE"]?.trim();
+  if (edgeHeaderName && edgeHeaderValue) {
+    headers.set(edgeHeaderName, edgeHeaderValue);
+  }
+  if (!COMMIT_SHA_PATTERN.test(expectedCommit)) {
+    throw new ApiDeploymentError(
+      "API_DEPLOYMENT_EXPECTED_COMMIT must be a full lowercase commit SHA",
+    );
+  }
+  const { attempts, delayMs, requiredStableProbes } =
+    readDeploymentProbePolicy();
 
   let lastObservedCommit: string | undefined;
   let consecutiveMatches = 0;

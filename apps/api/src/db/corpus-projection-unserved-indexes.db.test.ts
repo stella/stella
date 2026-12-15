@@ -15,6 +15,7 @@ import {
   corpusProjectionUnservedCountQuery,
   readCorpusProjectionUnservedCountsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-unserved";
+import { seedCorpusProjectionIntentHistory } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -201,15 +202,20 @@ const seed = async (): Promise<void> => {
     `);
     if (named) {
       // The named revision moves on after the state names it, as cleanup
-      // moves it, so the settled trigger sees the transition.
+      // moves it, so the settled trigger sees the transition; the class is
+      // what the indexes count, not how cleanup got there.
       // db-await-in-loop: one fixed row per seeded class
-      await run(`
-        UPDATE corpus_index_projection_intents
-        SET status = '${revision.status}',
-            cleanup_attempts = ${revision.cleanupAttempts}
-            ${STATUS_COLUMNS[revision.status]}
-        WHERE id = '${revisionId}'
-      `);
+      await seedCorpusProjectionIntentHistory(
+        client,
+        async () =>
+          await run(`
+            UPDATE corpus_index_projection_intents
+            SET status = '${revision.status}',
+                cleanup_attempts = ${revision.cleanupAttempts}
+                ${STATUS_COLUMNS[revision.status]}
+            WHERE id = '${revisionId}'
+          `),
+      );
     }
   }
 };

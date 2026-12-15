@@ -152,3 +152,17 @@ test("the top row holds nothing for a decision without reviews or outside the co
     renderHeaderButton("CZE", { ...reviews, reviews: [], reviewedBy: [] }),
   ).toBe("");
 });
+
+test("unread reviewers add neither a row nor a status chip", () => {
+  const unread = {
+    status: "not_read",
+    reason: "reviews_not_extracted_check_court_register",
+    basis: "available_corpus",
+    reviewedBy: [],
+    reviews: [],
+    reviewedByTruncated: false,
+    reviewsTruncated: false,
+  } satisfies DecisionReviews;
+  expect(renderReviews("CZE", unread)).toBe("");
+  expect(renderHeaderButton("CZE", unread)).toBe("");
+});

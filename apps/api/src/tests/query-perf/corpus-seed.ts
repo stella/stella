@@ -781,7 +781,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
     // db-await-in-loop: bounded seed chunks keep each statement inside the fixture's statement timeout.
     await database.execute(sql`INSERT INTO case_law_decisions
       (id, source_id, case_number, country, court, language, parser_version, source_hash)
-      SELECT md5(${COMPLETION_SOURCE_ID}::text || '-' || n::text)::uuid,
+      SELECT overlay(overlay(md5(${COMPLETION_SOURCE_ID}::text || '-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
         ${COMPLETION_SOURCE_ID}, 'completion-' || n::text, 'EUR', 'fixture', 'en', 2, 'finished'
       FROM generate_series(${chunk.first}, ${chunk.last}) AS n`);
   }
@@ -795,7 +795,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
         source_hash, source_hash_version, source_raw_s3_key,
         parsed_source_hash, parsed_source_hash_version, parsed_source_raw_s3_key,
         shared_text_rule_epoch, shared_text_rule_versions, metadata)
-      SELECT md5(${REPLAY_SOURCE_ID}::text || '-' || n::text)::uuid,
+      SELECT overlay(overlay(md5(${REPLAY_SOURCE_ID}::text || '-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
         ${REPLAY_SOURCE_ID}, 'replay-' || n::text, 'replay-' || n::text, 'POL', 'fixture', 'pl',
         ${REPLAY_PARSER_VERSION}, 'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
         'stored-' || n::text, 1, 'case-law/raw/replay-' || n::text,
@@ -808,7 +808,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
   // sources hold private evidence and have no public catalog entries.
   await database.execute(sql`WITH other_sources AS (
     INSERT INTO case_law_sources (id, adapter_key, name, enabled, descriptor)
-    SELECT md5('query-perf-evidence-' || n::text)::uuid,
+    SELECT overlay(overlay(md5('query-perf-evidence-' || n::text) placing '4' from 13) placing '8' from 17)::uuid,
       'query-perf-evidence-' || n::text, 'Replay evidence fixture', false,
       '{"license":"restricted","allowsDerivedAi":false,"attribution":null,"allowsRedistribution":false}'::jsonb
     FROM generate_series(1, 32) AS n
@@ -855,7 +855,7 @@ const seedDecisionLane = async (database: GatedTestDb) => {
     SELECT 'finished-' || id::text, source_id, id, 'dry-run', 2, 'dry-run', source_hash, now()
     FROM case_law_decisions WHERE source_id = ${COMPLETION_SOURCE_ID}`);
   await database.execute(sql`INSERT INTO case_law_index_jobs (id, decision_id, operation, status)
-    SELECT md5('withdrawal-' || id::text)::uuid, id, 'withdraw', 'succeeded'
+    SELECT overlay(overlay(md5('withdrawal-' || id::text) placing '4' from 13) placing '8' from 17)::uuid, id, 'withdraw', 'succeeded'
     FROM case_law_decisions WHERE source_id = ${COMPLETION_SOURCE_ID}`);
   lap("completion receipts and withdrawals");
 };
