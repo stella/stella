@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
  * Quality lint for locale files, beyond i18n-check's structural checks.
- * For every translated string (skipping untranslated values, which
- * i18n-check already tracks) it verifies:
+ * For every translated string it verifies the checks below; an untranslated
+ * value (which i18n-check already tracks) and the en source get the plural
+ * category check only, plus terminology for en:
  *
  *  - placeholder parity: the {var} set matches the en source (no dropped,
  *    renamed, or extra interpolation variables) — a silent runtime bug the
@@ -10,7 +11,8 @@
  *  - ICU validity: the value parses as ICU MessageFormat (catches broken
  *    plural/select syntax and apostrophe/brace-escaping mistakes).
  *  - plural categories: each plural argument carries every CLDR plural
- *    category the target locale needs (e.g. Polish few/many, Arabic's six).
+ *    category the target locale needs (e.g. Polish few/many, Arabic's six)
+ *    and no branch the locale never selects (e.g. German `few`).
  *  - terminology: per-locale renderings marked `forbidden` in glossary.json
  *    do not appear (keeps canonical terms consistent across the product).
  *  - typography: no em dash, the catalogue half of the `no-em-dash-copy`
@@ -233,39 +235,53 @@ const pluralCategories = (
   return categories;
 };
 
+type PluralCategoryIssues = { missing: string[]; unusable: string[] };
+
 /**
- * Plural categories the target locale requires (per CLDR) but the value omits,
- * reported as `arg#category`. Exact selectors (`=0`, `=1`) do not count, and
- * locale-specific fractional-only categories (cs/sk `many`) are not required.
+ * Each plural argument's branches against the categories CLDR gives the
+ * locale, reported as `arg#category`: `missing` names a category the locale
+ * selects but the value omits, `unusable` a branch the locale never selects,
+ * so its text can never show. Exact selectors (`=0`, `=1`) count toward
+ * neither, and a fractional- or millions-only category (cs/sk `many`) is
+ * optional: allowed, never required.
  */
-export const findMissingPluralCategories = (
+const findPluralCategoryIssues = (
   value: string,
   locale: string,
-): string[] => {
+): PluralCategoryIssues => {
+  const issues: PluralCategoryIssues = { missing: [], unusable: [] };
   const ast = safeParse(value);
   if (!ast) {
-    return [];
+    return issues;
   }
 
   const omitted = Object.hasOwn(OMITTED_CARDINAL_PLURALS, locale)
     ? OMITTED_CARDINAL_PLURALS[locale]
     : undefined;
-  const cardinal = pluralCategories(locale, "cardinal").filter(
-    (category) => !omitted?.has(category),
-  );
-  const ordinal = pluralCategories(locale, "ordinal");
+  const categories = {
+    cardinal: pluralCategories(locale, "cardinal"),
+    ordinal: pluralCategories(locale, "ordinal"),
+  };
 
-  const missing: string[] = [];
   const walk = (elements: MessageFormatElement[]): void => {
     for (const element of elements) {
       if (element.type === TYPE.plural) {
-        const required = element.pluralType === "ordinal" ? ordinal : cardinal;
-        const present = new Set(
-          Object.keys(element.options).filter((key) => !key.startsWith("=")),
+        const type = element.pluralType ?? "cardinal";
+        const selectable = categories[type];
+        const present = Object.keys(element.options).filter(
+          (key) => !key.startsWith("="),
         );
-        for (const category of required) {
-          if (!present.has(category)) {
-            missing.push(`${element.value}#${category}`);
+        for (const category of selectable) {
+          const optional = type === "cardinal" && omitted?.has(category);
+          if (!optional && !present.includes(category)) {
+            issues.missing.push(`${element.value}#${category}`);
+          }
+        }
+        // A locale Intl cannot resolve has no known categories: say nothing
+        // rather than call every branch unusable.
+        for (const category of selectable.length > 0 ? present : []) {
+          if (!selectable.includes(category)) {
+            issues.unusable.push(`${element.value}#${category}`);
           }
         }
       }
@@ -280,7 +296,27 @@ export const findMissingPluralCategories = (
     }
   };
   walk(ast);
-  return missing;
+  return issues;
+};
+
+/** Plural categories the locale selects but the value omits (see
+ * {@link findPluralCategoryIssues}). */
+export const findMissingPluralCategories = (
+  value: string,
+  locale: string,
+): string[] => findPluralCategoryIssues(value, locale).missing;
+
+/** Plural branches the locale never selects (see
+ * {@link findPluralCategoryIssues}). */
+export const findUnusablePluralCategories = (
+  value: string,
+  locale: string,
+): string[] => findPluralCategoryIssues(value, locale).unusable;
+
+/** Whether a value's plural branches differ from the locale's categories. */
+const hasPluralCategoryIssue = (value: string, locale: string) => {
+  const { missing, unusable } = findPluralCategoryIssues(value, locale);
+  return missing.length > 0 || unusable.length > 0;
 };
 
 /** Whether a plural's branches reference its count (via `#` or `{arg}`). */
@@ -1257,11 +1293,16 @@ const findViolations = ({
     if (targetValue === undefined) {
       continue;
     }
-    // For `en`, source and target are the same file: run only the terminology
-    // check so banned wording in the English source itself is caught (the other
-    // checks are vacuous against one's own source). For other locales, an equal
-    // value means untranslated debt (tracked elsewhere); skip it.
+    // For `en`, source and target are the same file, and for other locales an
+    // equal value is an untranslated copy (tracked elsewhere). The checks
+    // against the source are vacuous for both, but the value still shows in
+    // the locale, so its plural branches must fit the locale's categories.
+    // `en` also runs the terminology check, so banned wording in the English
+    // source itself is caught.
     if (targetValue === sourceValue) {
+      if (hasPluralCategoryIssue(targetValue, locale)) {
+        result.plural.push(key);
+      }
       if (
         locale === "en" &&
         (findForbiddenTerms({
@@ -1287,7 +1328,7 @@ const findViolations = ({
       result.placeholder.push(key);
     }
     if (
-      findMissingPluralCategories(targetValue, locale).length > 0 ||
+      hasPluralCategoryIssue(targetValue, locale) ||
       findDroppedPlurals(sourceValue, targetValue).length > 0 ||
       findDroppedExactSelectors(sourceValue, targetValue).length > 0
     ) {
