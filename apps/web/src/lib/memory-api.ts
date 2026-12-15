@@ -1,5 +1,3 @@
-import { clampSearchQueryParam } from "@stll/api-contract/limits";
-
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -42,7 +40,7 @@ export const fetchMemoriesPage = async ({
     query: {
       limit,
       ...(cursor !== null ? { cursor } : {}),
-      ...(query !== undefined ? { query: clampSearchQueryParam(query) } : {}),
+      ...(query !== undefined ? { query } : {}),
       ...(scope !== undefined ? { scope } : {}),
       ...(status !== undefined ? { status } : {}),
       ...(workspaceId !== undefined

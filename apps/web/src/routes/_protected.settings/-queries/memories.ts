@@ -1,6 +1,8 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { clampMemorySearch } from "@stll/api-contract/memory-search";
+
 import { fetchMemoriesPage } from "@/lib/memory-api";
 import type { MemoryScope, MemoryStatus } from "@/lib/memory-api";
 
@@ -64,11 +66,14 @@ export const memoriesOptions = ({
   status,
   userId,
   workspaceId,
-}: MemoriesOptionsInput) =>
-  infiniteQueryOptions({
+}: MemoriesOptionsInput) => {
+  // One clamp for the cache key and the request, so a search the list cannot
+  // take is cut, not refused, and a cut search reuses its cached page.
+  const search = query === undefined ? "" : clampMemorySearch(query);
+  return infiniteQueryOptions({
     queryKey: memoriesKeys.list({
       activeOrganizationId,
-      query,
+      ...(search !== "" && { query: search }),
       scope,
       status,
       userId,
@@ -78,7 +83,7 @@ export const memoriesOptions = ({
       await fetchMemoriesPage({
         cursor: pageParam === INITIAL_PAGE_CURSOR ? null : pageParam,
         limit: MEMORIES_PAGE_SIZE,
-        query,
+        ...(search !== "" && { query: search }),
         scope,
         signal,
         status,
@@ -87,6 +92,7 @@ export const memoriesOptions = ({
     initialPageParam: INITIAL_PAGE_CURSOR,
     getNextPageParam: (lastPage) => lastPage.nextCursor,
   });
+};
 
 export const invalidateMemories = async (
   queryClient: QueryClient,
