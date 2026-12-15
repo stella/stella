@@ -339,7 +339,7 @@
     "tsdown": "0.23.10",
     "tsrs": "7.1.0-rc.3",
     "typescript6": "npm:typescript@6.0.3",
-    "use-intl": "4.16.1",
+    "use-intl": "4.16.2",
     "icu-minify": "4.16.0",
     "valibot": "1.6.0",
     "vite": "8.4.2",
