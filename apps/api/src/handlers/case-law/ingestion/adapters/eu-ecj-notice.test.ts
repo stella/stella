@@ -73,7 +73,10 @@ import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipel
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { splitStoredDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
-import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
+import {
+  NOTICE_MODIFIED_AT_METADATA_KEY,
+  type NoticeDate,
+} from "@/api/lib/case-law/notice-modified-at";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
@@ -336,7 +339,8 @@ describe("notice publication outcomes", () => {
         type: "unread",
         reason: pending ? "pending" : "refused",
       };
-      expect(refused?.metadata[NOTICE_MODIFIED_AT_METADATA_KEY]).toEqual(
+      expect(refused?.metadata).toHaveProperty(
+        NOTICE_MODIFIED_AT_METADATA_KEY,
         unread,
       );
       expect(noticeRequests).toBe(1);
@@ -354,7 +358,7 @@ describe("notice publication outcomes", () => {
       noticeStatus = 404;
       const absent = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(refused?.rawHash).not.toBe(absent?.rawHash);
-      expect(absent?.metadata[NOTICE_MODIFIED_AT_METADATA_KEY]).toEqual({
+      expect(absent?.metadata).toHaveProperty(NOTICE_MODIFIED_AT_METADATA_KEY, {
         type: "unread",
         reason: "absent",
       });
@@ -369,9 +373,10 @@ describe("notice publication outcomes", () => {
       expect(replayed.type).toBe("parsed");
       if (replayed.type === "parsed") {
         expect(replayed.result.rawHash).toBe(refused.rawHash);
-        expect(
-          replayed.result.metadata[NOTICE_MODIFIED_AT_METADATA_KEY],
-        ).toEqual(unread);
+        expect(replayed.result.metadata).toHaveProperty(
+          NOTICE_MODIFIED_AT_METADATA_KEY,
+          unread,
+        );
         expect(replayed.result.observationDetail).toBe(
           pending ? "secondary-pending" : "secondary-refused",
         );
@@ -1314,8 +1319,6 @@ describe("notice date", () => {
 
   const noticeOf = (celex: string) =>
     `<NOTICE type="branch"><WORK><RESOURCE_LEGAL_ID_CELEX type="data"><VALUE>${celex}</VALUE></RESOURCE_LEGAL_ID_CELEX><LASTMODIFICATIONDATE type="date"><VALUE>2026-03-03T00:00:00Z</VALUE></LASTMODIFICATIONDATE></WORK></NOTICE>`;
-  const storedDateFor = async (notice: string) =>
-    (await decisionFrom(notice)).metadata[NOTICE_MODIFIED_AT_METADATA_KEY];
 
   test("a damaged notice dates nothing, wherever it is cut", () => {
     const whole = noticeOf(CELEX);
@@ -1356,34 +1359,34 @@ describe("notice date", () => {
       if (outcome.type !== "parsed") {
         throw new TypeError(`Expected parsed, got ${outcome.type}`);
       }
-      expect(outcome.result.metadata[NOTICE_MODIFIED_AT_METADATA_KEY]).toEqual({
-        type: "unread",
-        reason: "absent",
-      });
+      expect(outcome.result.metadata).toHaveProperty(
+        NOTICE_MODIFIED_AT_METADATA_KEY,
+        { type: "unread", reason: "absent" },
+      );
     }
   });
 
   test("a row keeps the date of its own whole notice, and records any other notice as unread", async () => {
-    expect(await storedDateFor(noticeOf(CELEX))).toEqual({
-      type: "dated",
-      at: "2026-03-03T00:00:00.000Z",
-    });
-    expect(
-      await storedDateFor(
-        noticeOf(CELEX).replace(
-          "2026-03-03T00:00:00Z",
-          "+010000-01-01T00:00:00Z",
-        ),
-      ),
-    ).toEqual({ type: "undated" });
-    expect(await storedDateFor(noticeOf("62021CJ9999"))).toEqual({
-      type: "unread",
-      reason: "foreign",
-    });
-    // Cut after the date: the lenient reader still sees the CELEX and it.
-    expect(
-      await storedDateFor(noticeOf(CELEX).replace("</WORK></NOTICE>", "")),
-    ).toEqual({ type: "unread", reason: "damaged" });
+    const own = noticeOf(CELEX);
+    const stored = [
+      [own, { type: "dated", at: "2026-03-03T00:00:00.000Z" }],
+      [
+        own.replace("2026-03-03T00:00:00Z", "+010000-01-01T00:00:00Z"),
+        { type: "undated" },
+      ],
+      [noticeOf("62021CJ9999"), { type: "unread", reason: "foreign" }],
+      // Cut after the date: the lenient reader still sees the CELEX and it.
+      [
+        own.replace("</WORK></NOTICE>", ""),
+        { type: "unread", reason: "damaged" },
+      ],
+    ] as const satisfies readonly (readonly [string, NoticeDate])[];
+    for (const [notice, date] of stored) {
+      expect((await decisionFrom(notice)).metadata).toHaveProperty(
+        NOTICE_MODIFIED_AT_METADATA_KEY,
+        date,
+      );
+    }
   });
 });
 
