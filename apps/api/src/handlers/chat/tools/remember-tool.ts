@@ -54,12 +54,10 @@ const rememberToolInputSchema = v.strictObject({
     ),
   ),
   replaces: v.optional(
-    v.pipe(
-      resourceIdSchema("aiMemory"),
-      v.description(
+    resourceIdSchema("aiMemory", {
+      description:
         "Optional memoryId of an existing active or stale memory in the same scope that this memory replaces. When valid, the superseded memory is archived and linked to this replacement.",
-      ),
-    ),
+    }),
   ),
 });
 
@@ -236,13 +234,21 @@ export const createRememberTool = ({
         );
       }
 
+      const parsedReplaces =
+        replaces === undefined
+          ? undefined
+          : v.safeParse(resourceIdSchema("aiMemory"), replaces);
+      const replacesMemoryId =
+        parsedReplaces !== undefined && parsedReplaces.success
+          ? parsedReplaces.output
+          : undefined;
       const sourceDataWorkspaceIds = resolveSourceDataWorkspaceIds();
       const insertResult = await safeDb(
         async (tx) =>
           await persistMemory({
             tx,
             recordAuditEvent,
-            ...(replaces !== undefined ? { replacesMemoryId: replaces } : {}),
+            ...(replacesMemoryId !== undefined ? { replacesMemoryId } : {}),
             scope: authorizedScope.value,
             memory: {
               content: sanitizedContentResult.value,
