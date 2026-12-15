@@ -98,7 +98,7 @@ const startRouteHandoff = async ({
   const started = await chat.startRouteHandoffMessage(message, {
     timingSurface: "chat-thread",
   });
-  started.unwrap();
+  started.unwrap("The handoff message did not start in a fresh thread");
 };
 
 /** The thread page's chat, wired as `ChatThreadPage` wires it. */
