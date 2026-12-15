@@ -1287,11 +1287,11 @@ export const lockOcrPreference = async (
   runId: SafeId<"documentProcessingRun">,
   organizationId: SafeId<"organization">,
 ): Promise<boolean | null> => {
-  const rows = await tx.execute<{ enabled: boolean | null }>(sql`
-    SELECT public.stella_lock_ocr_preference(
+  const rows = await tx.select({
+    enabled: sql<boolean | null>`preference.enabled`,
+  }).from(sql`public.stella_lock_ocr_preference(
       ${runId}::uuid, ${organizationId}::text
-    ) AS enabled
-  `);
+    ) AS preference(enabled)`);
   return rows.at(0)?.enabled ?? null;
 };
 
