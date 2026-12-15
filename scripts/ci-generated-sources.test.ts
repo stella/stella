@@ -832,17 +832,18 @@ test("API boot entry points prepare capability runtime sources before starting",
       ),
     ),
   );
-  for (const command of [
-    "build",
-    "build:analyze",
-    "dev",
-    "test",
-    "test:property",
-    "lint",
-    "lint:fix",
-  ]) {
-    expect(api.scripts[command], command).toContain(
+  for (const command of ["build", "build:analyze", "dev"]) {
+    expect(api.scripts[command], command).toStartWith(
       "bun run generate:capability-runtime &&",
+    );
+  }
+  expect(api.scripts["generate:runtime"]).toBe(
+    "bun --cwd=../../packages/cli run codegen:runtime && bun run generate:capability-runtime",
+  );
+  // These start through the one script that also generates the CLI runtime.
+  for (const command of ["test", "test:property", "lint", "lint:fix"]) {
+    expect(api.scripts[command], command).toStartWith(
+      "bun run generate:runtime &&",
     );
   }
   const root = v.parse(
