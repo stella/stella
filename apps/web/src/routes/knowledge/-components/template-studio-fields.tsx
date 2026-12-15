@@ -666,7 +666,7 @@ const OutlineRow = ({
         </Tooltip>
         <Button
           aria-label={t("templates.studio.insertAtCaret")}
-          className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover/row:opacity-100 pointer-coarse:opacity-100"
+          className="absolute end-1.5 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
           onClick={(e) => {
             e.stopPropagation();
             actions?.insertClauseSlot(node.name);

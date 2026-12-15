@@ -376,7 +376,7 @@ const BillingCodesPanel = ({
                   </div>
                   {/* A matter shows the team's codes but changes only its own. */}
                   {code.scope === owner.scope && (
-                    <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
+                    <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
                       <Tooltip
                         content={
                           code.active

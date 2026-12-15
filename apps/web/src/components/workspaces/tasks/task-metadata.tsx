@@ -329,7 +329,7 @@ export const AssigneePicker = ({
           {canAssign && (
             <Button
               aria-label={tCommon("remove")}
-              className="size-5 opacity-0 transition-opacity group-hover/assignee:opacity-100 pointer-coarse:opacity-100"
+              className="size-5 opacity-0 transition-opacity group-hover/assignee:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
               disabled={removeAssignee.isPending}
               disabledReason={tCommon("removing")}
               onClick={() =>

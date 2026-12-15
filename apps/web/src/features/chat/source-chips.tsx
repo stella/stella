@@ -255,11 +255,11 @@ const CaseLawSourceRow = ({
   // never makes the chip two rows tall.
   const label = (
     <>
-      <span
-        aria-label={caseLaw.court}
-        className="bg-muted shrink-0 rounded-sm px-1 font-medium"
-      >
-        {caseLaw.courtShortCode}
+      <span className="bg-muted shrink-0 rounded-sm px-1 font-medium">
+        <span aria-hidden="true">{caseLaw.courtShortCode}</span>
+        <span className="sr-only">
+          {caseLaw.court.trim() || caseLaw.courtShortCode}{" "}
+        </span>
       </span>
       <TruncatedText className="font-medium" render={<BidiText as="span" />}>
         {caseLaw.caseNumber}
