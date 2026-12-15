@@ -477,7 +477,7 @@ const MemoryListBody = ({
               aria-label={commonT("selectAll")}
               checked={allVisibleSelected}
               indeterminate={someVisibleSelected}
-              onCheckedChange={(checked) => toggleSelectAll(Boolean(checked))}
+              onCheckedChange={(checked) => toggleSelectAll(checked)}
             />
             <span className="text-muted-foreground text-xs">
               {activeSelectedIds.length > 0
