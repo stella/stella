@@ -1,12 +1,22 @@
 import { panic } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 
 import {
   MODEL_OPERATION_BOUNDARIES,
   MODEL_OPERATION_NAMES,
 } from "../apps/api/src/lib/ai-generation/model-operation-registry.ts";
+import {
+  ancestorsOf,
+  isObjectLiteralProperty,
+  isTypeSyntax,
+  locator,
+  type Node,
+  parentMap,
+  parseSource,
+  templateElementText,
+  walk,
+} from "../packages/scripts/src/syntax-tree.ts";
 import MODEL_OPERATIONS from "./ownership/model-operation-callers.ts";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -68,43 +78,517 @@ const modulePath = (file: string, specifier: string) =>
   ).replace(/\.(?:ts|js)$/u, "");
 
 type ScanOptions = { file: string; source: string };
-/** Count calls, including aliases/injected defaults, rather than grandfathering a file. */
-const bindingContains = (binding: ts.BindingName, name: string): boolean => {
-  if (ts.isIdentifier(binding)) {
-    return binding.text === name;
+
+/** oxc wraps an optional chain in a node of its own; the census reads through it. */
+const unchain = (node: Node): Node =>
+  node.type === "ChainExpression" ? unchain(node.expression) : node;
+
+const stringValue = (node: Node | null | undefined): string | undefined =>
+  node?.type === "Literal" && typeof node.value === "string"
+    ? node.value
+    : undefined;
+
+/** A string literal or a template without substitutions. */
+const stringLikeValue = (node: Node | null | undefined): string | undefined => {
+  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
+    const quasi = node.quasis.at(0);
+    return quasi === undefined ? undefined : templateElementText(quasi);
   }
-  return binding.elements.some(
-    (element) =>
-      ts.isBindingElement(element) && bindingContains(element.name, name),
+  return stringValue(node);
+};
+
+/** The name of a key written as an identifier or a string literal, not computed. */
+const declaredKeyName = (key: Node, computed: boolean): string | undefined => {
+  if (computed) {
+    return undefined;
+  }
+  return key.type === "Identifier" ? key.name : stringValue(key);
+};
+
+/** A member's name: a private name keeps its `#`, a computed name is a string literal. */
+const memberName = (node: Node, stringLike: boolean): string | undefined => {
+  if (node.type === "JSXMemberExpression") {
+    return node.property.name;
+  }
+  if (node.type !== "MemberExpression") {
+    return undefined;
+  }
+  if (node.computed) {
+    return stringLike
+      ? stringLikeValue(node.property)
+      : stringValue(node.property);
+  }
+  return node.property.type === "PrivateIdentifier"
+    ? `#${node.property.name}`
+    : node.property.name;
+};
+
+type BindingElement = {
+  name: Node;
+  initializer: Node | undefined;
+  /** The property key; a shorthand's key is a second copy of its name. */
+  key: Node | undefined;
+  computed: boolean;
+  shorthand: boolean;
+  rest: boolean;
+};
+const withDefault = (node: Node) =>
+  node.type === "AssignmentPattern"
+    ? { name: node.left, initializer: node.right }
+    : { name: node, initializer: undefined };
+const bindingElements = (pattern: Node): BindingElement[] => {
+  const plain = { key: undefined, computed: false, shorthand: false };
+  if (pattern.type === "ObjectPattern") {
+    return pattern.properties.map((property): BindingElement =>
+      property.type === "RestElement"
+        ? {
+            ...plain,
+            name: property.argument,
+            initializer: undefined,
+            rest: true,
+          }
+        : {
+            ...withDefault(property.value),
+            key: property.key,
+            computed: property.computed,
+            shorthand: property.shorthand,
+            rest: false,
+          },
+    );
+  }
+  if (pattern.type === "ArrayPattern") {
+    return pattern.elements.flatMap((element): BindingElement[] => {
+      if (element === null) {
+        return [];
+      }
+      return element.type === "RestElement"
+        ? [
+            {
+              ...plain,
+              name: element.argument,
+              initializer: undefined,
+              rest: true,
+            },
+          ]
+        : [{ ...plain, ...withDefault(element), rest: false }];
+    });
+  }
+  return [];
+};
+/** The property an element reads: its own name without a key, else a plain key's name. */
+const elementPropertyName = (element: BindingElement) =>
+  element.key === undefined || element.shorthand
+    ? { written: false, name: undefined }
+    : {
+        written: true,
+        name: declaredKeyName(element.key, element.computed),
+      };
+
+const parameterBinding = (parameter: Node) => {
+  const inner =
+    parameter.type === "TSParameterProperty" ? parameter.parameter : parameter;
+  return inner.type === "RestElement"
+    ? { name: inner.argument, initializer: undefined }
+    : withDefault(inner);
+};
+
+type FunctionRole = "function" | "method" | "accessor" | "constructor";
+/** Methods, accessors and constructors hold their function as a value. */
+const functionRole = (node: Node, parent: Node | undefined): FunctionRole => {
+  if (
+    parent?.type === "Property" &&
+    parent.value === node &&
+    (parent.method || parent.kind !== "init")
+  ) {
+    return parent.kind === "init" ? "method" : "accessor";
+  }
+  if (
+    (parent?.type === "MethodDefinition" ||
+      parent?.type === "TSAbstractMethodDefinition") &&
+    parent.value === node
+  ) {
+    switch (parent.kind) {
+      case "method":
+        return "method";
+      case "constructor":
+        return "constructor";
+      case "get":
+      case "set":
+        return "accessor";
+    }
+  }
+  return "function";
+};
+
+type Declaration = {
+  kind: "variable" | "parameter" | "element";
+  name: Node;
+  initializer: Node | undefined;
+  exported: boolean;
+};
+
+type Syntax = {
+  program: Node;
+  parents: ReadonlyMap<Node, Node>;
+  line: (offset: number) => number;
+  /** Destructuring assignment targets, which TypeScript reads as literals. */
+  targets: ReadonlySet<Node>;
+  /** `=` assignments, including defaults inside destructuring assignment targets. */
+  assignments: ReadonlySet<Node>;
+  /** Simple assignment targets whose parentheses oxc drops, to the outer `(`. */
+  parenthesized: ReadonlyMap<Node, number>;
+  declarations: readonly Declaration[];
+  /** Each declaration's initializer, read through an optional chain. */
+  initialized: ReadonlyMap<Node, Declaration>;
+  /** First parameters of callbacks passed first to a call, for `.then`. */
+  continuations: readonly { name: Node; callee: Node }[];
+  /** Names that declare, key or assign rather than reference a value. */
+  bindingNames: ReadonlySet<Node>;
+};
+
+const PARAMETER_OWNERS: ReadonlySet<Node["type"]> = new Set([
+  "FunctionDeclaration",
+  "FunctionExpression",
+  "ArrowFunctionExpression",
+  "TSDeclareFunction",
+  "TSEmptyBodyFunctionExpression",
+  "TSMethodSignature",
+  "TSCallSignatureDeclaration",
+  "TSConstructSignatureDeclaration",
+  "TSFunctionType",
+  "TSConstructorType",
+]);
+
+/** The outer `(` around an assignment target, which oxc drops but TypeScript keeps. */
+const parenthesesAround = (
+  source: string,
+  comments: readonly { start: number; end: number }[],
+) => {
+  const commentStarts = new Map(comments.map(({ start, end }) => [start, end]));
+  const commentEnds = new Map(comments.map(({ start, end }) => [end, start]));
+  const tokenBefore = (offset: number) => {
+    let index = offset - 1;
+    for (;;) {
+      const comment = commentEnds.get(index + 1);
+      if (comment !== undefined) {
+        index = comment - 1;
+      } else if (/\s/u.test(source.charAt(index))) {
+        index--;
+      } else {
+        return index;
+      }
+    }
+  };
+  const tokenAfter = (offset: number) => {
+    let index = offset;
+    for (;;) {
+      const comment = commentStarts.get(index);
+      if (comment !== undefined) {
+        index = comment;
+      } else if (/\s/u.test(source.charAt(index))) {
+        index++;
+      } else {
+        return index;
+      }
+    }
+  };
+  return (node: Node) => {
+    let { start, end } = node;
+    let open: number | undefined;
+    for (;;) {
+      const before = tokenBefore(start);
+      const after = tokenAfter(end);
+      if (source.charAt(before) !== "(" || source.charAt(after) !== ")") {
+        break;
+      }
+      open = before;
+      start = before;
+      end = after + 1;
+    }
+    return open;
+  };
+};
+
+/** The identifiers at a node that TypeScript reads as names, not references. */
+const namesAt = (node: Node, parent: Node | undefined): readonly Node[] => {
+  if (node.type === "TSIndexSignature") {
+    return node.parameters;
+  }
+  if (node.type === "MemberExpression") {
+    return node.computed ? [] : [node.property];
+  }
+  if (node.type === "JSXMemberExpression") {
+    return [node.property];
+  }
+  if (node.type === "Property") {
+    return isObjectLiteralProperty(node, parent) &&
+      !node.computed &&
+      (node.method || (node.kind === "init" && !node.shorthand))
+      ? [node.key]
+      : [];
+  }
+  if (
+    node.type === "MethodDefinition" ||
+    node.type === "TSAbstractMethodDefinition"
+  ) {
+    // A constructor's key is not a TypeScript node.
+    return !node.computed &&
+      (node.kind === "method" || node.kind === "constructor")
+      ? [node.key]
+      : [];
+  }
+  if (
+    node.type === "FunctionDeclaration" ||
+    node.type === "FunctionExpression" ||
+    node.type === "TSDeclareFunction"
+  ) {
+    return node.id === null ? [] : [node.id];
+  }
+  if (node.type === "MetaProperty") {
+    return [node.meta];
+  }
+  return [];
+};
+
+const readSyntax = (file: string, source: string): Syntax => {
+  const { program, comments } = parseSource(file, source);
+  const parents = parentMap(program);
+  const locate = locator(source);
+  const parentheses = parenthesesAround(source, comments);
+  const targets = new Set<Node>();
+  const assignments = new Set<Node>();
+  const parenthesized = new Map<Node, number>();
+  const declarations: Declaration[] = [];
+  const initialized = new Map<Node, Declaration>();
+  const continuations: { name: Node; callee: Node }[] = [];
+  const bindingNames = new Set<Node>();
+  const markParentheses = (node: Node) => {
+    const open = parentheses(node);
+    if (open !== undefined) {
+      parenthesized.set(node, open);
+    }
+  };
+  const markTarget = (node: Node, shorthand = false): void => {
+    if (node.type === "ObjectPattern") {
+      targets.add(node);
+      for (const property of node.properties) {
+        targets.add(property);
+        if (property.type === "RestElement") {
+          markTarget(property.argument);
+          continue;
+        }
+        if (!property.shorthand && !property.computed) {
+          bindingNames.add(property.key);
+        }
+        markTarget(property.value, property.shorthand);
+      }
+      return;
+    }
+    if (node.type === "ArrayPattern") {
+      targets.add(node);
+      for (const element of node.elements) {
+        if (element !== null) {
+          markTarget(element);
+        }
+      }
+      return;
+    }
+    if (node.type === "AssignmentPattern") {
+      targets.add(node);
+      if (!shorthand) {
+        assignments.add(node);
+        bindingNames.add(node.left);
+      }
+      markTarget(node.left);
+      return;
+    }
+    if (node.type === "RestElement") {
+      targets.add(node);
+      markTarget(node.argument);
+      return;
+    }
+    markParentheses(node);
+  };
+  const declare = (
+    kind: Declaration["kind"],
+    { name, initializer }: { name: Node; initializer: Node | undefined },
+    exported = false,
+  ): void => {
+    const declaration = { kind, name, initializer, exported };
+    declarations.push(declaration);
+    if (initializer !== undefined) {
+      initialized.set(unchain(initializer), declaration);
+    }
+    bindingNames.add(name);
+    for (const element of bindingElements(name)) {
+      if (element.key !== undefined && !element.computed) {
+        bindingNames.add(element.key);
+      }
+      declare("element", element);
+    }
+  };
+
+  walk(program, (node, ancestors) => {
+    const parent = ancestors.at(-1);
+    if (PARAMETER_OWNERS.has(node.type) && "params" in node) {
+      for (const parameter of node.params) {
+        declare("parameter", parameterBinding(parameter));
+      }
+      const first = node.params.at(0);
+      if (
+        (node.type === "ArrowFunctionExpression" ||
+          node.type === "FunctionExpression") &&
+        first !== undefined &&
+        parent?.type === "CallExpression" &&
+        parent.arguments.at(0) === node
+      ) {
+        continuations.push({
+          name: parameterBinding(first).name,
+          callee: parent.callee,
+        });
+      }
+    }
+    if (node.type === "AssignmentExpression") {
+      markTarget(node.left);
+      if (node.operator === "=") {
+        assignments.add(node);
+        bindingNames.add(node.left);
+      }
+    } else if (node.type === "UpdateExpression") {
+      markParentheses(node.argument);
+    } else if (
+      node.type === "ForInStatement" ||
+      node.type === "ForOfStatement"
+    ) {
+      if (node.left.type !== "VariableDeclaration") {
+        markTarget(node.left);
+      }
+    } else if (node.type === "VariableDeclarator") {
+      declare(
+        "variable",
+        { name: node.id, initializer: node.init ?? undefined },
+        parent?.type === "VariableDeclaration" &&
+          parents.get(parent)?.type === "ExportNamedDeclaration",
+      );
+    } else if (node.type === "CatchClause" && node.param !== null) {
+      declare("variable", { name: node.param, initializer: undefined });
+    }
+    for (const name of namesAt(node, parent)) {
+      bindingNames.add(name);
+    }
+  });
+  return {
+    program,
+    parents,
+    line: (offset) => locate(offset).line,
+    targets,
+    assignments,
+    parenthesized,
+    declarations,
+    initialized,
+    continuations,
+    bindingNames,
+  };
+};
+
+/** The nearest ancestor TypeScript has: an optional chain has no node there. */
+const parentOf = ({ parents }: Syntax, node: Node) => {
+  let parent = parents.get(node);
+  while (parent?.type === "ChainExpression") {
+    parent = parents.get(parent);
+  }
+  return parent;
+};
+
+const assignmentSides = (node: Node) =>
+  node.type === "AssignmentExpression" || node.type === "AssignmentPattern"
+    ? { left: node.left, right: node.right }
+    : undefined;
+
+/** An `=` assignment whose target is a plain identifier, without parentheses. */
+const identifierAssignment = (syntax: Syntax, node: Node) => {
+  const sides = syntax.assignments.has(node)
+    ? assignmentSides(node)
+    : undefined;
+  return sides?.left.type === "Identifier" &&
+    !syntax.parenthesized.has(sides.left)
+    ? { name: sides.left.name, value: sides.right }
+    : undefined;
+};
+
+/** Count calls, including aliases/injected defaults, rather than grandfathering a file. */
+const bindingContains = (binding: Node, name: string): boolean => {
+  if (binding.type === "Identifier") {
+    return binding.name === name;
+  }
+  return bindingElements(binding).some((element) =>
+    bindingContains(element.name, name),
   );
 };
-const shadowed = (node: ts.Node, name: string) => {
-  for (let scope = node.parent; !ts.isSourceFile(scope); scope = scope.parent) {
+const declaresInBlock = (statements: readonly Node[], name: string) =>
+  statements.some(
+    (statement) =>
+      ((statement.type === "FunctionDeclaration" ||
+        statement.type === "TSDeclareFunction") &&
+        statement.id?.name === name) ||
+      (statement.type === "VariableDeclaration" &&
+        statement.declarations.some((declaration) =>
+          bindingContains(declaration.id, name),
+        )),
+  );
+/**
+ * A method's parameters, read at the method itself: TypeScript's method node
+ * also holds the computed key and decorators, which oxc keeps beside the
+ * function value rather than inside it.
+ */
+const methodParameters = (scope: Node): readonly Node[] => {
+  if (
+    (scope.type === "MethodDefinition" ||
+      scope.type === "TSAbstractMethodDefinition") &&
+    scope.kind === "method"
+  ) {
+    return scope.value.params;
+  }
+  if (
+    scope.type === "Property" &&
+    scope.method &&
+    scope.kind === "init" &&
+    scope.value.type === "FunctionExpression"
+  ) {
+    return scope.value.params;
+  }
+  return [];
+};
+const shadowed = (syntax: Syntax, node: Node, name: string) => {
+  for (const scope of ancestorsOf(node, syntax.parents)) {
+    const role =
+      scope.type === "FunctionExpression"
+        ? functionRole(scope, syntax.parents.get(scope))
+        : undefined;
+    const parameters =
+      scope.type === "ArrowFunctionExpression" ||
+      scope.type === "FunctionDeclaration" ||
+      scope.type === "TSDeclareFunction" ||
+      (scope.type === "FunctionExpression" && role === "function")
+        ? scope.params
+        : methodParameters(scope);
     if (
-      (ts.isArrowFunction(scope) ||
-        ts.isFunctionExpression(scope) ||
-        ts.isFunctionDeclaration(scope) ||
-        ts.isMethodDeclaration(scope)) &&
-      scope.parameters.some((parameter) =>
-        bindingContains(parameter.name, name),
+      parameters.some((parameter) =>
+        bindingContains(parameterBinding(parameter).name, name),
       )
     ) {
       return true;
     }
-    if (ts.isFunctionExpression(scope) && scope.name?.text === name) {
+    if (
+      scope.type === "FunctionExpression" &&
+      role === "function" &&
+      scope.id?.name === name
+    ) {
       return true;
     }
     if (
-      ts.isBlock(scope) &&
-      scope.statements.some(
-        (statement) =>
-          (ts.isFunctionDeclaration(statement) &&
-            statement.name?.text === name) ||
-          (ts.isVariableStatement(statement) &&
-            statement.declarationList.declarations.some((declaration) =>
-              bindingContains(declaration.name, name),
-            )),
-      )
+      (scope.type === "BlockStatement" || scope.type === "StaticBlock") &&
+      declaresInBlock(scope.body, name)
     ) {
       return true;
     }
@@ -112,55 +596,62 @@ const shadowed = (node: ts.Node, name: string) => {
   return false;
 };
 type WrappedOptions = {
-  node: ts.Node;
+  syntax: Syntax;
+  call: Node;
   wrappers: ReadonlySet<string>;
   wrapperNamespaces: ReadonlySet<string>;
 };
-const wrapped = ({ node, wrappers, wrapperNamespaces }: WrappedOptions) => {
-  for (
-    let callback = node.parent;
-    !ts.isSourceFile(callback);
-    callback = callback.parent
-  ) {
-    let property: ts.ObjectLiteralElementLike;
-    if (ts.isMethodDeclaration(callback)) {
+const wrapped = ({
+  syntax,
+  call: node,
+  wrappers,
+  wrapperNamespaces,
+}: WrappedOptions) => {
+  const { parents } = syntax;
+  for (const callback of ancestorsOf(node, parents)) {
+    let property: Node | undefined;
+    if (callback.type === "Property" && callback.method) {
       property = callback;
     } else if (
-      (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) &&
-      ts.isPropertyAssignment(callback.parent)
+      callback.type === "ArrowFunctionExpression" ||
+      (callback.type === "FunctionExpression" &&
+        functionRole(callback, parents.get(callback)) === "function")
     ) {
-      property = callback.parent;
-    } else {
-      continue;
+      property = parents.get(callback);
     }
     if (
-      !(ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ||
-      property.name.text !== "generate" ||
-      !ts.isObjectLiteralExpression(property.parent)
-    ) {
-      continue;
-    }
-    const call = property.parent.parent;
-    if (
-      !ts.isCallExpression(call) ||
-      !call.arguments.includes(property.parent)
+      property?.type !== "Property" ||
+      property.kind !== "init" ||
+      property.shorthand ||
+      declaredKeyName(property.key, property.computed) !== "generate"
     ) {
       continue;
     }
-    const callee = call.expression;
+    const object = parents.get(property);
+    const call = object === undefined ? undefined : parents.get(object);
     if (
-      ts.isIdentifier(callee) &&
-      wrappers.has(callee.text) &&
-      !shadowed(call, callee.text)
+      object?.type !== "ObjectExpression" ||
+      call?.type !== "CallExpression" ||
+      !call.arguments.includes(object)
+    ) {
+      continue;
+    }
+    const { callee } = call;
+    if (
+      callee.type === "Identifier" &&
+      wrappers.has(callee.name) &&
+      !shadowed(syntax, call, callee.name)
     ) {
       return true;
     }
     if (
-      ts.isPropertyAccessExpression(callee) &&
-      ts.isIdentifier(callee.expression) &&
-      wrapperNamespaces.has(callee.expression.text) &&
-      callee.name.text === "generateArtefact" &&
-      !shadowed(call, callee.expression.text)
+      callee.type === "MemberExpression" &&
+      !callee.computed &&
+      callee.object.type === "Identifier" &&
+      wrapperNamespaces.has(callee.object.name) &&
+      callee.property.type === "Identifier" &&
+      callee.property.name === "generateArtefact" &&
+      !shadowed(syntax, call, callee.object.name)
     ) {
       return true;
     }
@@ -170,6 +661,7 @@ const wrapped = ({ node, wrappers, wrapperNamespaces }: WrappedOptions) => {
 
 type ModelBindings = {
   file: string;
+  syntax: Syntax;
   bindings: ReadonlySet<string>;
   namespaces: ReadonlySet<string>;
 };
@@ -178,117 +670,102 @@ type ModelReference = ReadonlySet<ModelReferenceKind>;
 const combineModelReferences = (
   references: readonly ModelReference[],
 ): ModelReference => new Set(references.flatMap((reference) => [...reference]));
-const memberOf = (expression: ts.Expression) => {
-  if (ts.isPropertyAccessExpression(expression)) {
-    return { receiver: expression.expression, name: expression.name.text };
-  }
-  if (ts.isElementAccessExpression(expression)) {
-    return {
-      receiver: expression.expression,
-      name: ts.isStringLiteral(expression.argumentExpression)
-        ? expression.argumentExpression.text
-        : undefined,
-    };
-  }
-  return undefined;
-};
+const memberOf = (expression: Node) =>
+  expression.type === "MemberExpression" ||
+  expression.type === "JSXMemberExpression"
+    ? { receiver: expression.object, name: memberName(expression, false) }
+    : undefined;
 /** Resolve module receivers and operation values through the same expression graph. */
-const modelReference = ({ file, bindings, namespaces }: ModelBindings) => {
-  const resolve = (expression: ts.Expression): ModelReference => {
-    if (ts.isIdentifier(expression)) {
+const modelReference = ({
+  file,
+  syntax,
+  bindings,
+  namespaces,
+}: ModelBindings) => {
+  const resolve = (expression: Node): ModelReference => {
+    if (
+      expression.type === "Identifier" ||
+      expression.type === "JSXIdentifier"
+    ) {
       const kinds = new Set<ModelReferenceKind>();
-      if (namespaces.has(expression.text)) {
+      if (namespaces.has(expression.name)) {
         kinds.add("module");
       }
-      if (bindings.has(expression.text)) {
+      if (bindings.has(expression.name)) {
         kinds.add("operation");
       }
       return kinds;
     }
     if (
-      ts.isParenthesizedExpression(expression) ||
-      ts.isAwaitExpression(expression) ||
-      ts.isAsExpression(expression) ||
-      ts.isSatisfiesExpression(expression) ||
-      ts.isNonNullExpression(expression) ||
-      ts.isTypeAssertionExpression(expression)
+      expression.type === "ChainExpression" ||
+      expression.type === "ParenthesizedExpression" ||
+      expression.type === "TSAsExpression" ||
+      expression.type === "TSSatisfiesExpression" ||
+      expression.type === "TSNonNullExpression" ||
+      expression.type === "TSTypeAssertion"
     ) {
       return resolve(expression.expression);
     }
-    if (ts.isConditionalExpression(expression)) {
+    if (expression.type === "AwaitExpression") {
+      return resolve(expression.argument);
+    }
+    if (expression.type === "ConditionalExpression") {
       return combineModelReferences([
-        resolve(expression.whenTrue),
-        resolve(expression.whenFalse),
+        resolve(expression.consequent),
+        resolve(expression.alternate),
       ]);
     }
-    if (ts.isBinaryExpression(expression)) {
+    if (
+      expression.type === "BinaryExpression" ||
+      expression.type === "LogicalExpression" ||
+      expression.type === "AssignmentExpression"
+    ) {
       return combineModelReferences([
         resolve(expression.left),
         resolve(expression.right),
       ]);
     }
+    if (expression.type === "AssignmentPattern") {
+      return syntax.assignments.has(expression)
+        ? combineModelReferences([
+            resolve(expression.left),
+            resolve(expression.right),
+          ])
+        : new Set();
+    }
+    if (expression.type === "SequenceExpression") {
+      return combineModelReferences(expression.expressions.map(resolve));
+    }
+    if (expression.type === "ImportExpression") {
+      const specifier = stringValue(expression.source);
+      return expression.phase === null &&
+        specifier !== undefined &&
+        MODEL_MODULES.has(modulePath(file, specifier))
+        ? new Set(["module"])
+        : new Set();
+    }
     const member = memberOf(expression);
-    if (member !== undefined) {
-      const kinds = new Set<ModelReferenceKind>();
-      const receiver = resolve(member.receiver);
-      if (receiver.has("module")) {
-        if (member.name === "then") {
-          kinds.add("continuation");
-        } else if (member.name === undefined || names.has(member.name)) {
-          kinds.add("operation");
-        }
-      }
-      if (member.name !== undefined && bindings.has(member.name)) {
+    if (member === undefined) {
+      return new Set();
+    }
+    const kinds = new Set<ModelReferenceKind>();
+    const receiver = resolve(member.receiver);
+    if (receiver.has("module")) {
+      if (member.name === "then") {
+        kinds.add("continuation");
+      } else if (member.name === undefined || names.has(member.name)) {
         kinds.add("operation");
       }
-      return kinds;
     }
-    if (
-      ts.isCallExpression(expression) &&
-      expression.expression.kind === ts.SyntaxKind.ImportKeyword
-    ) {
-      const specifier = expression.arguments.at(0);
-      if (
-        specifier !== undefined &&
-        ts.isStringLiteral(specifier) &&
-        MODEL_MODULES.has(modulePath(file, specifier.text))
-      ) {
-        return new Set(["module"]);
-      }
+    if (member.name !== undefined && bindings.has(member.name)) {
+      kinds.add("operation");
     }
-    return new Set();
+    return kinds;
   };
   return resolve;
 };
-type ImportedBindingOptions = {
-  node: ts.Node;
-  resolve: ReturnType<typeof modelReference>;
-};
-const importedModelBinding = ({ node, resolve }: ImportedBindingOptions) => {
-  if (
-    ts.isVariableDeclaration(node) &&
-    node.initializer !== undefined &&
-    resolve(node.initializer).has("module")
-  ) {
-    return node.name;
-  }
-  if (!ts.isParameter(node)) {
-    return undefined;
-  }
-  const callback = node.parent;
-  const call = callback.parent;
-  if (
-    !(ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) ||
-    callback.parameters.at(0) !== node ||
-    !ts.isCallExpression(call) ||
-    call.arguments.at(0) !== callback
-  ) {
-    return undefined;
-  }
-  return resolve(call.expression).has("continuation") ? node.name : undefined;
-};
 type BindModuleOptions = {
-  binding: ts.BindingName;
+  binding: Node;
   bindings: Set<string>;
   namespaces: Set<string>;
 };
@@ -297,146 +774,121 @@ const bindModelModule = ({
   bindings,
   namespaces,
 }: BindModuleOptions) => {
-  if (ts.isIdentifier(binding)) {
-    const changed = !namespaces.has(binding.text);
-    namespaces.add(binding.text);
+  if (binding.type === "Identifier") {
+    const changed = !namespaces.has(binding.name);
+    namespaces.add(binding.name);
     return changed;
   }
   let changed = false;
-  for (const element of binding.elements) {
-    if (!ts.isBindingElement(element) || !ts.isIdentifier(element.name)) {
+  for (const element of bindingElements(binding)) {
+    if (element.name.type !== "Identifier") {
       continue;
     }
-    const property = element.propertyName ?? element.name;
-    if (
-      (ts.isIdentifier(property) || ts.isStringLiteral(property)) &&
-      names.has(property.text)
-    ) {
-      changed ||= !bindings.has(element.name.text);
-      bindings.add(element.name.text);
+    const property = elementPropertyName(element);
+    const name = property.written ? property.name : element.name.name;
+    if (name !== undefined && names.has(name)) {
+      changed ||= !bindings.has(element.name.name);
+      bindings.add(element.name.name);
     }
   }
   return changed;
 };
 
-const isAliasDeclaration = (
-  node: ts.Node,
-): node is
-  ts.VariableDeclaration | ts.ParameterDeclaration | ts.BindingElement =>
-  ts.isVariableDeclaration(node) ||
-  ts.isParameter(node) ||
-  ts.isBindingElement(node);
+const followedModuleBinding = (binding: Node): boolean =>
+  binding.type === "Identifier" ||
+  (binding.type === "ObjectPattern" &&
+    bindingElements(binding).every((element) => {
+      const property = elementPropertyName(element);
+      return (
+        !element.rest &&
+        element.name.type === "Identifier" &&
+        (!property.written || property.name !== undefined)
+      );
+    }));
 
-const followedModuleBinding = (binding: ts.BindingName): boolean => {
-  if (ts.isIdentifier(binding)) {
-    return true;
-  }
-  return (
-    ts.isObjectBindingPattern(binding) &&
-    binding.elements.every(
-      (element) =>
-        !element.dotDotDotToken &&
-        ts.isIdentifier(element.name) &&
-        (element.propertyName === undefined ||
-          ts.isIdentifier(element.propertyName) ||
-          ts.isStringLiteral(element.propertyName)),
-    )
-  );
-};
-
-const isExportedAlias = (node: ts.Node): boolean =>
-  ts.isVariableDeclaration(node) &&
-  ts.isVariableDeclarationList(node.parent) &&
-  ts.isVariableStatement(node.parent.parent) &&
-  (node.parent.parent.modifiers?.some(
-    (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-  ) ??
-    false);
+/** Parents that pass a model reference on to their own parent. */
+const FORWARDING_PARENTS: ReadonlySet<Node["type"]> = new Set([
+  "ParenthesizedExpression",
+  "AwaitExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "TSTypeAssertion",
+  "BinaryExpression",
+  "LogicalExpression",
+  "SequenceExpression",
+]);
 
 /** Every forwarded value must terminate in a counted call or a tracked alias. */
 const accountedModelReference = (
-  node: ts.Expression,
+  syntax: Syntax,
+  node: Node,
   resolve: ReturnType<typeof modelReference>,
 ): boolean => {
-  const parent = node.parent;
+  const parent = parentOf(syntax, node);
   if (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    ts.isIdentifier(node.left) &&
-    ts.isExpressionStatement(parent)
+    identifierAssignment(syntax, node) !== undefined &&
+    parent?.type === "ExpressionStatement"
   ) {
     return true;
   }
-  if (
-    ts.isParenthesizedExpression(parent) ||
-    ts.isAwaitExpression(parent) ||
-    ts.isAsExpression(parent) ||
-    ts.isSatisfiesExpression(parent) ||
-    ts.isNonNullExpression(parent) ||
-    ts.isTypeAssertionExpression(parent)
-  ) {
-    return parent.expression === node;
+  // The parentheses oxc drops from an assignment target hold the reference.
+  if (syntax.parenthesized.has(node)) {
+    return true;
   }
-  if (ts.isConditionalExpression(parent)) {
-    return parent.whenTrue === node || parent.whenFalse === node;
-  }
-  if (ts.isBinaryExpression(parent)) {
-    if (parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
-      return (
-        ts.isIdentifier(parent.left) &&
-        (resolve(parent.right).has("operation") ||
-          resolve(parent.right).has("module"))
-      );
-    }
+  const declaration = syntax.initialized.get(node);
+  if (declaration !== undefined) {
     return (
-      parent.operatorToken.kind < ts.SyntaxKind.FirstAssignment ||
-      parent.operatorToken.kind > ts.SyntaxKind.LastAssignment
+      !declaration.exported &&
+      ((resolve(node).has("operation") &&
+        declaration.name.type === "Identifier") ||
+        (resolve(node).has("module") &&
+          followedModuleBinding(declaration.name)))
     );
   }
-  if (ts.isCallExpression(parent) && parent.expression === node) {
-    return resolve(node).has("operation") || resolve(node).has("continuation");
+  if (parent === undefined) {
+    return false;
+  }
+  if (syntax.assignments.has(parent)) {
+    const sides = assignmentSides(parent);
+    return (
+      sides !== undefined &&
+      identifierAssignment(syntax, parent) !== undefined &&
+      (resolve(sides.right).has("operation") ||
+        resolve(sides.right).has("module"))
+    );
+  }
+  if (FORWARDING_PARENTS.has(parent.type)) {
+    return true;
+  }
+  if (parent.type === "ConditionalExpression") {
+    return (
+      unchain(parent.consequent) === node || unchain(parent.alternate) === node
+    );
+  }
+  if (parent.type === "CallExpression") {
+    return (
+      unchain(parent.callee) === node &&
+      (resolve(node).has("operation") || resolve(node).has("continuation"))
+    );
   }
   if (
-    (ts.isPropertyAccessExpression(parent) ||
-      ts.isElementAccessExpression(parent)) &&
-    parent.expression === node
+    parent.type === "MemberExpression" ||
+    parent.type === "JSXMemberExpression"
   ) {
-    return resolve(node).has("module");
-  }
-  if (isAliasDeclaration(parent) && parent.initializer === node) {
-    return (
-      !isExportedAlias(parent) &&
-      ((resolve(node).has("operation") && ts.isIdentifier(parent.name)) ||
-        (resolve(node).has("module") && followedModuleBinding(parent.name)))
-    );
+    return unchain(parent.object) === node && resolve(node).has("module");
   }
   return false;
 };
 
-const isBindingName = (node: ts.Expression): boolean => {
-  const parent = node.parent;
-  return (
-    (isAliasDeclaration(parent) && parent.name === node) ||
-    (ts.isBindingElement(parent) && parent.propertyName === node) ||
-    ((ts.isPropertyAccessExpression(parent) ||
-      ts.isPropertyAssignment(parent)) &&
-      parent.name === node) ||
-    ((ts.isFunctionDeclaration(parent) ||
-      ts.isFunctionExpression(parent) ||
-      ts.isMethodDeclaration(parent)) &&
-      parent.name === node) ||
-    (ts.isBinaryExpression(parent) &&
-      parent.left === node &&
-      parent.operatorToken.kind === ts.SyntaxKind.EqualsToken)
-  );
-};
-
 type OwnsProvenancePropertyOptions = {
   file: string;
-  node: ts.PropertyAssignment | ts.ShorthandPropertyAssignment;
+  syntax: Syntax;
+  node: Node;
 };
 const ownsProvenanceProperty = ({
   file,
+  syntax,
   node,
 }: OwnsProvenancePropertyOptions): boolean =>
   PROVENANCE_PROPERTY_OWNERS.some((owner) => {
@@ -447,39 +899,41 @@ const ownsProvenanceProperty = ({
       case "module":
         return true;
       case "table-definition": {
-        const object = node.parent;
-        const call = object.parent;
+        const { parents } = syntax;
+        const object = parents.get(node);
+        const call = object === undefined ? undefined : parents.get(object);
         if (
-          !ts.isObjectLiteralExpression(object) ||
-          !ts.isCallExpression(call) ||
+          object?.type !== "ObjectExpression" ||
+          call?.type !== "CallExpression" ||
           call.arguments.at(1) !== object
         ) {
           return false;
         }
         const table = call.arguments.at(0);
-        const callee = call.expression;
-        const declaration = call.parent;
+        const { callee } = call;
+        const declaration = parentOf(syntax, call);
+        const list =
+          declaration === undefined ? undefined : parents.get(declaration);
+        const statement = list === undefined ? undefined : parents.get(list);
         if (
-          !ts.isVariableDeclaration(declaration) ||
-          !ts.isVariableDeclarationList(declaration.parent) ||
-          !ts.isVariableStatement(declaration.parent.parent) ||
-          !ts.isSourceFile(declaration.parent.parent.parent) ||
-          !declaration.parent.parent.modifiers?.some(
-            (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
-          )
+          declaration?.type !== "VariableDeclarator" ||
+          list?.type !== "VariableDeclaration" ||
+          statement?.type !== "ExportNamedDeclaration" ||
+          parents.get(statement)?.type !== "Program"
         ) {
           return false;
         }
         return (
-          table !== undefined &&
-          ts.isStringLiteral(table) &&
-          table.text === owner.table &&
-          ((ts.isIdentifier(callee) && callee.text === "pgTable") ||
-            (ts.isPropertyAccessExpression(callee) &&
-              callee.name.text === "pgTable")) &&
-          ts.isIdentifier(declaration.name) &&
-          declaration.name.text === owner.binding &&
-          declaration.initializer === call
+          stringValue(table) === owner.table &&
+          ((callee.type === "Identifier" && callee.name === "pgTable") ||
+            (callee.type === "MemberExpression" &&
+              !callee.computed &&
+              callee.property.type === "Identifier" &&
+              callee.property.name === "pgTable")) &&
+          declaration.id.type === "Identifier" &&
+          declaration.id.name === owner.binding &&
+          declaration.init !== null &&
+          unchain(declaration.init) === call
         );
       }
       default:
@@ -488,19 +942,16 @@ const ownsProvenanceProperty = ({
     }
   });
 
-const assignedPropertyName = (target: ts.Expression): string | undefined => {
-  if (ts.isPropertyAccessExpression(target)) {
-    return target.name.text;
-  }
-  return ts.isElementAccessExpression(target) &&
-    ts.isStringLiteralLike(target.argumentExpression)
-    ? target.argumentExpression.text
-    : undefined;
-};
+/** The property an assignment target names; parentheses hide it. */
+const assignedPropertyName = (
+  syntax: Syntax,
+  target: Node,
+): string | undefined =>
+  syntax.parenthesized.has(target) ? undefined : memberName(target, true);
 
 type ProvenanceAccessOptions = {
   file: string;
-  tree: ts.SourceFile;
+  syntax: Syntax;
   wrapperNamespaces: Set<string>;
 };
 /** Records namespaces bound to a dynamic import of the provenance module, and
@@ -509,238 +960,244 @@ type ProvenanceAccessOptions = {
  *  who may import the module at all. */
 const reachesGenerateArtefactDynamically = ({
   file,
-  tree,
+  syntax,
   wrapperNamespaces,
 }: ProvenanceAccessOptions): boolean => {
-  const isImportCall = (expression: ts.Expression): boolean => {
+  const isImportCall = (expression: Node): boolean => {
     let current = expression;
     while (
-      ts.isParenthesizedExpression(current) ||
-      ts.isAwaitExpression(current)
+      current.type === "ParenthesizedExpression" ||
+      current.type === "AwaitExpression"
     ) {
-      current = current.expression;
+      current =
+        current.type === "AwaitExpression"
+          ? current.argument
+          : current.expression;
     }
-    if (
-      !ts.isCallExpression(current) ||
-      current.expression.kind !== ts.SyntaxKind.ImportKeyword
-    ) {
+    if (current.type !== "ImportExpression" || current.phase !== null) {
       return false;
     }
-    const specifier = current.arguments.at(0);
+    const specifier = stringLikeValue(current.source);
     return (
       specifier !== undefined &&
-      ts.isStringLiteralLike(specifier) &&
-      modulePath(file, specifier.text) === PROVENANCE_MODULE
+      modulePath(file, specifier) === PROVENANCE_MODULE
     );
   };
-  const nodes: ts.Node[] = [];
-  const collect = (node: ts.Node) => {
-    nodes.push(node);
-    ts.forEachChild(node, collect);
-  };
-  collect(tree);
-  for (const node of nodes) {
+  const members: Node[] = [];
+  walk(syntax.program, (node) => {
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer !== undefined &&
-      isImportCall(node.initializer)
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init !== null &&
+      isImportCall(node.init)
     ) {
-      wrapperNamespaces.add(node.name.text);
+      wrapperNamespaces.add(node.id.name);
     }
-  }
-  return nodes.some(
-    (node) =>
-      (ts.isPropertyAccessExpression(node) ||
-        ts.isElementAccessExpression(node)) &&
-      assignedPropertyName(node) === "generateArtefact" &&
-      ((ts.isIdentifier(node.expression) &&
-        wrapperNamespaces.has(node.expression.text)) ||
-        isImportCall(node.expression)),
-  );
+    if (
+      node.type === "MemberExpression" ||
+      node.type === "JSXMemberExpression"
+    ) {
+      members.push(node);
+    }
+  });
+  return members.some((node) => {
+    const receiver = memberOf(node)?.receiver;
+    return (
+      receiver !== undefined &&
+      memberName(node, true) === "generateArtefact" &&
+      (((receiver.type === "Identifier" || receiver.type === "JSXIdentifier") &&
+        wrapperNamespaces.has(receiver.name)) ||
+        isImportCall(receiver))
+    );
+  });
 };
+
+/** TypeScript's type nodes: a type alias's name and parameters stay values to
+ *  the census, and an instantiation expression (`f<T>`) is a type node. */
+const typeOnly = (node: Node, parent: Node | undefined) =>
+  node.type === "TSInstantiationExpression" ||
+  (node.type !== "TSTypeAliasDeclaration" && isTypeSyntax(node, parent));
 
 export const inspectArtefactGenerators = ({ file, source }: ScanOptions) => {
   // Escaped strings still take the AST path; unrelated modules need no parse.
   if (!SCAN_TOKENS.some((token) => source.includes(token))) {
     return { modelImport: false, legacyCalls: 0, writes: [], escapes: [] };
   }
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const syntax = readSyntax(file, source);
+  const { program, line } = syntax;
   const bindings = new Set<string>();
   const namespaces = new Set<string>();
   const wrappers = new Set<string>();
   const wrapperNamespaces = new Set<string>();
   let modelImport = false;
-  const visit = (node: ts.Node, action: (node: ts.Node) => void) => {
-    action(node);
-    ts.forEachChild(node, (child) => visit(child, action));
-  };
-  visit(tree, (node) => {
-    if (
-      !ts.isImportDeclaration(node) ||
-      !ts.isStringLiteral(node.moduleSpecifier)
-    ) {
+  walk(program, (node) => {
+    if (node.type !== "ImportDeclaration" || node.importKind === "type") {
       return;
     }
-    if (node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword) {
-      return;
-    }
-    const module = modulePath(file, node.moduleSpecifier.text);
-    const imported = node.importClause?.namedBindings;
-    if (imported === undefined) {
-      return;
-    }
+    const module = modulePath(file, node.source.value);
     const model = MODEL_MODULES.has(module);
     const provenance = module === PROVENANCE_MODULE;
-    if (ts.isNamespaceImport(imported)) {
+    const namespace = node.specifiers.find(
+      (item) => item.type === "ImportNamespaceSpecifier",
+    );
+    if (namespace !== undefined) {
       if (model) {
-        namespaces.add(imported.name.text);
+        namespaces.add(namespace.local.name);
         modelImport = true;
       }
       if (provenance) {
-        wrapperNamespaces.add(imported.name.text);
+        wrapperNamespaces.add(namespace.local.name);
       }
       return;
     }
-    for (const item of imported.elements) {
-      if (item.isTypeOnly) {
+    for (const item of node.specifiers) {
+      if (item.type !== "ImportSpecifier" || item.importKind === "type") {
         continue;
       }
-      const name = item.propertyName?.text ?? item.name.text;
+      const name =
+        item.imported.type === "Identifier"
+          ? item.imported.name
+          : item.imported.value;
       if (model && names.has(name)) {
-        bindings.add(item.name.text);
+        bindings.add(item.local.name);
         modelImport = true;
       }
       if (provenance && name === "generateArtefact") {
-        wrappers.add(item.name.text);
+        wrappers.add(item.local.name);
         modelImport = true;
       }
     }
   });
   modelImport =
-    reachesGenerateArtefactDynamically({ file, tree, wrapperNamespaces }) ||
+    reachesGenerateArtefactDynamically({ file, syntax, wrapperNamespaces }) ||
     modelImport;
-  const resolve = modelReference({ file, bindings, namespaces });
+  const resolve = modelReference({ file, syntax, bindings, namespaces });
+  const aliases = [
+    ...syntax.declarations.flatMap(({ name, initializer }) =>
+      name.type === "Identifier" && initializer !== undefined
+        ? [{ name: name.name, value: initializer }]
+        : [],
+    ),
+    ...[...syntax.assignments].flatMap((node) => {
+      const alias = identifierAssignment(syntax, node);
+      return alias === undefined ? [] : [alias];
+    }),
+  ];
   // Resolve aliases to a fixed point, including a chain declared before its source.
   let changed = true;
-  const resolveAlias = (node: ts.Node) => {
-    const imported = importedModelBinding({ node, resolve });
-    if (imported !== undefined) {
-      changed =
-        bindModelModule({ binding: imported, bindings, namespaces }) || changed;
-    }
-    let alias: { name: string; value: ts.Expression } | undefined;
-    if (
-      isAliasDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer !== undefined
-    ) {
-      alias = { name: node.name.text, value: node.initializer };
-    } else if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isIdentifier(node.left)
-    ) {
-      alias = { name: node.left.text, value: node.right };
-    }
-    if (alias === undefined) {
-      return;
-    }
-    const kinds = resolve(alias.value);
-    if (kinds.has("operation") && !bindings.has(alias.name)) {
-      bindings.add(alias.name);
-      changed = true;
-    }
-    if (kinds.has("module") && !namespaces.has(alias.name)) {
-      namespaces.add(alias.name);
-      changed = true;
-    }
-  };
   while (changed) {
     changed = false;
-    visit(tree, resolveAlias);
+    for (const { kind, name, initializer } of syntax.declarations) {
+      if (
+        kind === "variable" &&
+        initializer !== undefined &&
+        resolve(initializer).has("module")
+      ) {
+        changed =
+          bindModelModule({ binding: name, bindings, namespaces }) || changed;
+      }
+    }
+    for (const { name, callee } of syntax.continuations) {
+      if (resolve(callee).has("continuation")) {
+        changed =
+          bindModelModule({ binding: name, bindings, namespaces }) || changed;
+      }
+    }
+    for (const alias of aliases) {
+      const kinds = resolve(alias.value);
+      if (kinds.has("operation") && !bindings.has(alias.name)) {
+        bindings.add(alias.name);
+        changed = true;
+      }
+      if (kinds.has("module") && !namespaces.has(alias.name)) {
+        namespaces.add(alias.name);
+        changed = true;
+      }
+    }
   }
   let legacyCalls = 0;
   const writes: number[] = [];
-  visit(tree, (node) => {
-    if (ts.isCallExpression(node) && resolve(node).has("module")) {
+  walk(program, (node, ancestors) => {
+    if (node.type === "ImportExpression" && resolve(node).has("module")) {
       modelImport = true;
     }
+    const sides = syntax.assignments.has(node)
+      ? assignmentSides(node)
+      : undefined;
     if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      assignedPropertyName(node.left) === "generationProvenance" &&
+      sides !== undefined &&
+      assignedPropertyName(syntax, sides.left) === "generationProvenance" &&
       !PROVENANCE_PROPERTY_OWNERS.some(
         (owner) => owner.type === "module" && owner.file === file,
       )
     ) {
-      writes.push(tree.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+      writes.push(line(node.start));
     }
     if (
-      ts.isCallExpression(node) &&
-      resolve(node.expression).has("operation") &&
-      !wrapped({ node, wrappers, wrapperNamespaces })
+      node.type === "CallExpression" &&
+      resolve(node.callee).has("operation") &&
+      !wrapped({ syntax, call: node, wrappers, wrapperNamespaces })
     ) {
       legacyCalls++;
     }
     if (
-      (!ts.isPropertyAssignment(node) &&
-        !ts.isShorthandPropertyAssignment(node)) ||
-      !ts.isObjectLiteralExpression(node.parent)
+      node.type !== "Property" ||
+      !(
+        syntax.targets.has(node) ||
+        (isObjectLiteralProperty(node, ancestors.at(-1)) &&
+          node.kind === "init" &&
+          !node.method)
+      )
     ) {
       return;
     }
-    let key = "";
-    if (ts.isIdentifier(node.name) || ts.isStringLiteral(node.name)) {
-      key = node.name.text;
-    } else if (
-      ts.isComputedPropertyName(node.name) &&
-      ts.isStringLiteralLike(node.name.expression)
-    ) {
-      key = node.name.expression.text;
-    }
+    const key =
+      (node.computed
+        ? stringLikeValue(node.key)
+        : declaredKeyName(node.key, false)) ?? "";
     if (
       key === "generationProvenance" &&
-      !ownsProvenanceProperty({ file, node })
+      !ownsProvenanceProperty({ file, syntax, node })
     ) {
-      writes.push(tree.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+      writes.push(line(node.start));
     }
   });
   const escapes = new Set<number>();
-  const inspectReferences = (node: ts.Node) => {
+  walk(program, (node, ancestors) => {
     if (
-      ts.isImportDeclaration(node) ||
-      ts.isTypeNode(node) ||
-      (ts.isExportDeclaration(node) && node.isTypeOnly) ||
-      (ts.isExportSpecifier(node) && node.isTypeOnly)
+      node.type === "ImportDeclaration" ||
+      typeOnly(node, ancestors.at(-1)) ||
+      (((node.type === "ExportNamedDeclaration" && node.declaration === null) ||
+        node.type === "ExportAllDeclaration") &&
+        node.exportKind === "type") ||
+      (node.type === "ExportSpecifier" && node.exportKind === "type")
     ) {
-      return;
+      return "skip-children";
     }
     if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier !== undefined &&
-      ts.isStringLiteral(node.moduleSpecifier) &&
-      MODEL_MODULES.has(modulePath(file, node.moduleSpecifier.text))
+      (node.type === "ExportNamedDeclaration" ||
+        node.type === "ExportAllDeclaration") &&
+      node.source !== null &&
+      MODEL_MODULES.has(modulePath(file, node.source.value))
     ) {
       modelImport = true;
-      escapes.add(tree.getLineAndCharacterOfPosition(node.getStart()).line + 1);
+      escapes.add(line(node.start));
     }
-    if (ts.isExpression(node) && !isBindingName(node)) {
-      const kinds = resolve(node);
-      if (
-        (kinds.has("operation") ||
-          kinds.has("module") ||
-          kinds.has("continuation")) &&
-        !accountedModelReference(node, resolve)
-      ) {
-        escapes.add(
-          tree.getLineAndCharacterOfPosition(node.getStart()).line + 1,
-        );
-      }
+    if (node.type === "ChainExpression" || syntax.bindingNames.has(node)) {
+      return undefined;
     }
-    ts.forEachChild(node, inspectReferences);
-  };
-  inspectReferences(tree);
+    if (resolve(node).size === 0) {
+      return undefined;
+    }
+    // TypeScript keeps the dropped parentheses as the escaping expression.
+    const parenthesis = syntax.parenthesized.get(node);
+    if (parenthesis !== undefined) {
+      escapes.add(line(parenthesis));
+    } else if (!accountedModelReference(syntax, node, resolve)) {
+      escapes.add(line(node.start));
+    }
+    return undefined;
+  });
   return { modelImport, legacyCalls, writes, escapes: [...escapes] };
 };
 
@@ -749,47 +1206,54 @@ export const exportedModelOperations = ({
   file,
   source,
 }: ScanOptions): string[] => {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+  const { program } = parseSource(file, source);
   const result: string[] = [];
   const wildcards: string[] = [];
-  for (const statement of tree.statements) {
-    if (ts.isExportDeclaration(statement)) {
-      if (
-        !statement.isTypeOnly &&
-        (statement.exportClause === undefined ||
-          ts.isNamespaceExport(statement.exportClause))
-      ) {
+  for (const statement of program.body) {
+    if (statement.type === "ExportAllDeclaration") {
+      if (statement.exportKind !== "type") {
         // Its names are unknown here, so it can never match the registry.
-        wildcards.push(`export *: ${statement.getText(tree)}`);
+        wildcards.push(
+          `export *: ${source.slice(statement.start, statement.end)}`,
+        );
       }
-      if (
-        !statement.isTypeOnly &&
-        statement.exportClause !== undefined &&
-        ts.isNamedExports(statement.exportClause)
-      ) {
-        for (const element of statement.exportClause.elements) {
-          if (!element.isTypeOnly) {
-            result.push(element.name.text);
+      continue;
+    }
+    if (
+      statement.type === "ExportNamedDeclaration" &&
+      statement.declaration === null
+    ) {
+      if (statement.exportKind !== "type") {
+        for (const element of statement.specifiers) {
+          if (element.exportKind !== "type") {
+            result.push(
+              element.exported.type === "Identifier"
+                ? element.exported.name
+                : element.exported.value,
+            );
           }
         }
       }
       continue;
     }
     if (
-      !ts.canHaveModifiers(statement) ||
-      !ts
-        .getModifiers(statement)
-        ?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)
+      statement.type !== "ExportNamedDeclaration" &&
+      statement.type !== "ExportDefaultDeclaration"
     ) {
       continue;
     }
-    if (ts.isFunctionDeclaration(statement) && statement.name !== undefined) {
-      result.push(statement.name.text);
+    const { declaration } = statement;
+    if (
+      (declaration?.type === "FunctionDeclaration" ||
+        declaration?.type === "TSDeclareFunction") &&
+      declaration.id !== null
+    ) {
+      result.push(declaration.id.name);
     }
-    if (ts.isVariableStatement(statement)) {
-      for (const declaration of statement.declarationList.declarations) {
-        if (ts.isIdentifier(declaration.name)) {
-          result.push(declaration.name.text);
+    if (declaration?.type === "VariableDeclaration") {
+      for (const item of declaration.declarations) {
+        if (item.id.type === "Identifier") {
+          result.push(item.id.name);
         }
       }
     }
