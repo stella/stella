@@ -17,11 +17,13 @@ import {
   caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
   caseLawDecisionIdentifiers,
+  caseLawDecisionRetiredSlugs,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawSources,
   relations,
 } from "@/api/db/schema";
+import { caseLawDecisionSlugLadder } from "@/api/handlers/case-law/decisions/slug";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
 import {
   loadBulkChunk,
@@ -136,6 +138,9 @@ afterAll(async () => {
 beforeEach(async () => {
   await db.execute(
     sql`DROP TRIGGER IF EXISTS online_reservation ON case_law_decisions`,
+  );
+  await db.execute(
+    sql`DROP TRIGGER IF EXISTS online_slug_retirement ON case_law_decisions`,
   );
   await db.delete(caseLawBulkLoadExceptions).where(sql`true`);
   await db.delete(caseLawBulkLoadShards).where(sql`true`);
@@ -997,6 +1002,74 @@ test("an identity an online write reserves after the chunk's own pre-check abort
       ),
     );
   expect(owner?.decisionId).toBe(ONLINE_DECISION_ID);
+});
+
+test("a slug a decision gives up while the chunk writes refuses the chunk as a race, and the retry lands the row under its next slug", async () => {
+  const chunk = await prepared(0, 3);
+  const racing = chunk.decisions.at(1) ?? expect.unreachable();
+  const ladder = caseLawDecisionSlugLadder({
+    sourceId: SOURCE_ID,
+    caseNumber: racing.record.row.caseNumber,
+    identity: {
+      type: "document",
+      sourceDocumentId: racing.record.sourceDocumentId,
+    },
+  });
+  await db.insert(caseLawDecisions).values({
+    id: ONLINE_DECISION_ID,
+    sourceId: SOURCE_ID,
+    caseNumber: "online giver",
+    court: "Supreme Court of the United States",
+    courtId: "scotus",
+    country: JURISDICTION,
+    language: "en",
+    slug: "online-giver",
+  });
+  // An online write gives the row's slug up after the chunk's writer read
+  // the retired slugs, before the row's own check runs.
+  await db.execute(
+    sql.raw(`
+      CREATE OR REPLACE FUNCTION online_slug_retirement() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.source_document_id = '${racing.record.sourceDocumentId}' THEN
+          INSERT INTO case_law_decision_retired_slugs (slug, decision_id)
+          VALUES (NEW.slug, '${ONLINE_DECISION_ID}');
+        END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql
+    `),
+  );
+  await db.execute(
+    sql.raw(`
+      CREATE TRIGGER online_slug_retirement BEFORE INSERT ON case_law_decisions
+        FOR EACH ROW EXECUTE FUNCTION online_slug_retirement()
+    `),
+  );
+  const raced = await load(chunk);
+  expect(raced.isErr() ? raced.error.refusal : "loaded").toEqual({
+    type: "slug-raced",
+  });
+  expect(await ledger()).toEqual({ nextRecord: 0, inserted: 0, excepted: 0 });
+
+  // The online write commits; the retry reads the slug as retired.
+  await db.execute(
+    sql`DROP TRIGGER online_slug_retirement ON case_law_decisions`,
+  );
+  await db.insert(caseLawDecisionRetiredSlugs).values({
+    slug: ladder(0),
+    decisionId: ONLINE_DECISION_ID,
+  });
+  const retried = (await load(await prepared(0, 3))).unwrap("the retry loads");
+  expect(retried.inserted).toBe(3);
+  expect(retried.exceptions).toEqual([]);
+  // Each preparation draws new decision ids; the publisher document is stable.
+  const [landed] = await db
+    .select({ slug: caseLawDecisions.slug })
+    .from(caseLawDecisions)
+    .where(
+      eq(caseLawDecisions.sourceDocumentId, racing.record.sourceDocumentId),
+    );
+  expect(landed?.slug).toBe(ladder(1));
 });
 
 test("an online write that observes a loaded decision finds its document reserved for it", async () => {

@@ -38,7 +38,12 @@ export type BulkLoadRefusal =
   /** Some payloads of the chunk did not land in a pack; load it again. */
   | { type: "payloads-unstaged"; decisions: number }
   /** An online write reserved a publisher document the chunk was writing. */
-  | { type: "identity-raced"; sourceDocumentIds: readonly string[] };
+  | { type: "identity-raced"; sourceDocumentIds: readonly string[] }
+  /**
+   * A decision gave up a slug a chunk row was taking while the chunk ran;
+   * the next attempt reads it as retired and skips it.
+   */
+  | { type: "slug-raced" };
 
 export class BulkLoadRefusedError extends TaggedError("BulkLoadRefusedError")<{
   message: string;
