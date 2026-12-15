@@ -8,8 +8,10 @@ import {
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   type SearchPageReach,
   type SearchPaginationOutcome,
+  type ToolSearchPaginationOutcome,
 } from "./search";
 
 // A page's end parsed off the wire has the contract's own types, so every
@@ -41,6 +43,14 @@ const caseLawSearchPaginationOutcomeUnion = v.union([
   }),
 ]);
 
+const toolSearchPaginationOutcomeUnion = v.union([
+  caseLawSearchPaginationOutcomeUnion,
+  v.object({
+    type: v.literal(SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.type),
+    reason: v.literal(SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason),
+  }),
+]);
+
 const searchPageReachUnion = v.union([
   v.literal(SEARCH_PAGE_REACH.REACHED),
   v.literal(SEARCH_PAGE_REACH.SCAN_BUDGET),
@@ -64,6 +74,10 @@ true satisfies SameValues<
   CaseLawSearchPaginationOutcome
 >;
 true satisfies SameValues<
+  v.InferOutput<typeof toolSearchPaginationOutcomeUnion>,
+  ToolSearchPaginationOutcome
+>;
+true satisfies SameValues<
   v.InferOutput<typeof searchPageReachUnion>,
   SearchPageReach
 >;
@@ -75,6 +89,10 @@ export const SEARCH_PAGINATION_OUTCOME_SCHEMA: v.GenericSchema<SearchPaginationO
 /** How a case-law search page ended, partial matches included. */
 export const CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA: v.GenericSchema<CaseLawSearchPaginationOutcome> =
   caseLawSearchPaginationOutcomeUnion;
+
+/** How a search page an agent tool answered ended, its time budget included. */
+export const TOOL_SEARCH_PAGINATION_OUTCOME_SCHEMA: v.GenericSchema<ToolSearchPaginationOutcome> =
+  toolSearchPaginationOutcomeUnion;
 
 /** Whether a page addressed by offset was placed. */
 export const SEARCH_PAGE_REACH_SCHEMA: v.GenericSchema<SearchPageReach> =
