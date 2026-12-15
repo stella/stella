@@ -7,6 +7,7 @@ import {
   usCodeWorkIdentifier,
   usSectionIdentity,
 } from "@stll/legal-atlas/us-code-citations";
+import { US_CODE_SECTION_LIST } from "@stll/legal-atlas/us-code-section-list";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -24,20 +25,28 @@ const printed = ({ title, section, path }: Provision): string =>
 const SECTIONS = [
   "2000",
   "2000e",
+  "2000e-1",
+  "2000e-16",
+  "2000e-16a",
   "2000e-2",
-  "2000e-20",
-  "2000e-2a",
   "1983",
   "198",
 ];
 
-const provision = fc.record({
-  title: fc.constantFrom(4, 42),
-  section: fc.constantFrom(...SECTIONS),
-  path: fc.array(fc.constantFrom("a", "A", "1", "10", "i", "I", "b"), {
-    maxLength: 4,
-  }),
-});
+// A dashed number names one section only where its title lists it; the
+// refusals of unlisted ones are pinned by the table below.
+const provision = fc
+  .record({
+    title: fc.constantFrom(4, 42),
+    section: fc.constantFrom(...SECTIONS),
+    path: fc.array(fc.constantFrom("a", "A", "1", "10", "i", "I", "b"), {
+      maxLength: 4,
+    }),
+  })
+  .filter(
+    ({ title, section }) =>
+      !section.includes("-") || US_CODE_SECTION_LIST.names(title, section),
+  );
 
 const cites = (cited: Provision, asked: Provision): boolean =>
   cited.title === asked.title &&
@@ -123,12 +132,13 @@ describe("readUsProvisionFilter", () => {
     ["28 U.S.C. §§ 1331 — 32", "range"],
     ["28 U.S.C. §§ 1915-15a", "range"],
     ["42 U.S.C. §§ 1981(a)-83(b)", "range"],
+    // Unlisted dashed forms whose ends are both listed.
+    ["28 U.S.C. § 1331-2", "range"],
+    ["28 U.S.C. § 2201-02", "range"],
     // Neither a section the Code prints nor one range for certain.
     ["42 U.S.C. § 2000-5", "no_section"],
     ["42 U.S.C. § 1983.25", "no_section"],
     ["48 C.F.R. §§ 15.301-308", "no_section"],
-    ["28 U.S.C. § 1331-2", "several_provisions"],
-    ["28 U.S.C. § 2201-02", "several_provisions"],
     ["42 U.S.C. § 2000e-2(a)(1)-(2)", "range"],
     ["42 U.S.C. § 1983 et seq.", "range"],
     ["28 U.S.C. §§ 1331, 1332", "several_provisions"],
