@@ -24,7 +24,7 @@
     "aiDraftRefused": "Sie können zu dieser Akte keine Zeiteinträge mehr anlegen. Wählen Sie eine andere Akte.",
     "aiDraftRetry": "Erneut versuchen",
     "aiDraftSends": "Der Entwurf sendet von diesem Computer die Akte, das Datum und die Dauer, dazu:",
-    "aiDraftSendsApps": "Apps: {names}",
+    "aiDraftSendsApps": "Anwendungen: {names}",
     "aiDraftSendsDocuments": "Dokumente: {names}",
     "aiDraftSendsNothingRecorded": "Der Entwurf sendet von diesem Computer die Akte, das Datum und die Dauer, nichts Aufgezeichnetes.",
     "aiDraftSendsSites": "Websites: {names}",
