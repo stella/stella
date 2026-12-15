@@ -317,11 +317,8 @@ afterAll(async () => {
 });
 
 describe("memory extraction for a compaction's owner", () => {
-  test("queued extraction requires current invitation admission", async () => {
-    state.setConfig("API_FEATURE_ACCESS_GRANTS", {
-      ...originalGrants,
-      "ai-memory": [],
-    });
+  test("queued extraction requires FEATURE_AI_MEMORY deployment flag", async () => {
+    state.setConfig("FEATURE_AI_MEMORY", false);
     await runExtractor();
     expect(generateSpy).not.toHaveBeenCalled();
     expect(await readSuggestions()).toEqual([]);

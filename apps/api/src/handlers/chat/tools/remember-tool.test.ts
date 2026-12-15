@@ -90,8 +90,8 @@ const rememberHarness = ({
 };
 
 describe("chat remember tool", () => {
-  test("an uninvited account cannot execute a remembered tool", async () => {
-    state.setConfig("API_FEATURE_ACCESS_GRANTS", {});
+  test("an account cannot execute a remembered tool when FEATURE_AI_MEMORY is disabled", async () => {
+    state.setConfig("FEATURE_AI_MEMORY", false);
     const harness = rememberHarness({});
     expect(
       await rejectionOf(
