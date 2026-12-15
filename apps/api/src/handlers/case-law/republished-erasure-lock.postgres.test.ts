@@ -66,6 +66,9 @@ if (!databaseUrl || !enabled) {
           court: "Concurrency fixture court",
           language: "pl",
           caseNumber: `lock-${canonicalId}`,
+          docketFamilyKey: `lock:${canonicalId}`,
+          decisionDate: "2026-10-01",
+          decisionType: "wyrok",
         };
         await owner.db.insert(caseLawSources).values([
           {

@@ -33,6 +33,7 @@ import {
   caseLawCitations,
   caseLawDecisionAliases,
   caseLawDecisions,
+  caseLawPolarityRules,
   caseLawSources,
 } from "@/api/db/schema";
 import {
@@ -40,6 +41,7 @@ import {
   drainCitationArrivals,
 } from "@/api/handlers/case-law/citation-arrivals";
 import { persistPolarity } from "@/api/handlers/case-law/polarity/classifier";
+import { resetRetiredRuleVerdicts } from "@/api/handlers/case-law/polarity/rule-retirement";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
   queueCitationGraphTransaction,
@@ -59,7 +61,11 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
-import { POLARITY } from "@/api/lib/case-law/polarity/consts";
+import {
+  POLARITY,
+  POLARITY_RULE_KIND,
+  RULE_SOURCE,
+} from "@/api/lib/case-law/polarity/consts";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
@@ -268,6 +274,7 @@ if (!databaseUrl || !enabled) {
         await callback(tx);
 
     const createdSources: SafeId<"caseLawSource">[] = [];
+    const createdRules: SafeId<"caseLawPolarityRule">[] = [];
     cleanUp(async () => {
       if (createdSources.length === 0) {
         return;
@@ -290,6 +297,11 @@ if (!databaseUrl || !enabled) {
       await db
         .delete(caseLawSources)
         .where(inArray(caseLawSources.id, createdSources));
+      if (createdRules.length > 0) {
+        await db
+          .delete(caseLawPolarityRules)
+          .where(inArray(caseLawPolarityRules.id, createdRules));
+      }
     });
 
     const createSource = async (label: string) => {
@@ -1443,6 +1455,21 @@ if (!databaseUrl || !enabled) {
       }, 120_000);
     }
 
+    /** Whatever rules the database holds, the citation starts unlabelled. */
+    const unlabel = async (citationId: SafeId<"caseLawCitation">) => {
+      await db
+        .update(caseLawCitations)
+        .set({
+          polarity: null,
+          polarityRuleId: null,
+          polaritySource: null,
+          polarityClassifierVersion: null,
+          polarityEvidenceWindows: null,
+          polarityConfidence: null,
+        })
+        .where(eq(caseLawCitations.id, citationId));
+    };
+
     // Polarity is persisted against the text revision it classified. A
     // refresh that changes the text and commits first must make the fence
     // refuse it; one that commits after leaves the classification applied.
@@ -1478,6 +1505,7 @@ if (!databaseUrl || !enabled) {
           citationId =
             (await citationsOf(citingId)).at(0)?.id ??
             panic("Polarity fixture has no citation");
+          await unlabel(citationId);
           const row =
             (
               await db
@@ -1580,6 +1608,184 @@ if (!databaseUrl || !enabled) {
           1,
         );
       }
+    }, 120_000);
+
+    /** An unlabelled citation, and a rule a run loaded before the race. */
+    const ruleVerdictFixture = async () => {
+      const source = await createSource("rule-verdict");
+      const docket = freshDocketNumber();
+      await store(
+        scopedDb,
+        source.id,
+        decisionInput({
+          sourceDocumentId: "citing",
+          caseNumber: `21 Cdo ${docket}/2025`,
+          decisionDate: "2025-03-01",
+          text: `Podle rozhodnutí sp. zn. 7 Cdo ${freshDocketNumber()}/2019 je závěr shodný.`,
+        }),
+      );
+      const citingId = await decisionIdOf(source.id, "citing");
+      const citationId =
+        (await citationsOf(citingId)).at(0)?.id ??
+        panic("Rule verdict fixture has no citation");
+      await unlabel(citationId);
+      const textRevision =
+        (
+          await db
+            .select({
+              contentHash: caseLawDecisions.contentHash,
+              sections: caseLawDecisions.sections,
+            })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, citingId))
+        ).at(0) ?? panic("Rule verdict fixture decision absent");
+      const ruleId =
+        (
+          await db
+            .insert(caseLawPolarityRules)
+            .values({
+              // Matches no text, so no other suite's citation is read by it.
+              pattern: `graph-lock-race-${Bun.randomUUIDv7()}`,
+              kind: POLARITY_RULE_KIND.STANCE,
+              polarity: POLARITY.NEGATIVE,
+              language: "cs",
+              source: RULE_SOURCE.MANUAL,
+            })
+            .returning({ id: caseLawPolarityRules.id })
+        ).at(0)?.id ?? panic("Rule verdict fixture has no rule");
+      createdRules.push(ruleId);
+      return { citationId, ruleId, textRevision };
+    };
+    type RuleVerdictFixture = Awaited<ReturnType<typeof ruleVerdictFixture>>;
+
+    const persistRuleVerdict = async (
+      tx: Transaction,
+      { citationId, ruleId, textRevision }: RuleVerdictFixture,
+    ) =>
+      await persistPolarity({
+        citationId,
+        textRevision,
+        result: {
+          polarity: POLARITY.NEGATIVE,
+          ruleId,
+          source: "regex",
+          classifierVersion: "graph-lock-race",
+          evidenceWindows: [{ start: 0, end: 10 }],
+          citedPart: "not-stated",
+          confidence: 1,
+        },
+        scopedDb: participant(tx),
+      });
+
+    // A run loads its rules once. A rule retired while it works must not be
+    // named by a label that the retirement's sweep has already passed.
+    // timeout: Ten schedules that wait on each other's row locks.
+    test("a retired rule's verdict never outlives the sweep that follows it", async () => {
+      let fixture: RuleVerdictFixture | undefined;
+      let applied: number | undefined;
+      const current = () => fixture ?? panic("Rule verdict fixture unset");
+      const results = await withInterleaving({
+        databaseUrl,
+        reset: async () => {
+          applied = undefined;
+          fixture = await ruleVerdictFixture();
+        },
+        a: {
+          steps: [
+            {
+              name: "persist",
+              run: async (tx) => {
+                ({ applied } = await persistRuleVerdict(tx, current()));
+              },
+            },
+          ],
+        },
+        b: {
+          steps: [
+            {
+              name: "retire",
+              run: async (tx) =>
+                await tx
+                  .update(caseLawPolarityRules)
+                  .set({ source: RULE_SOURCE.RETIRED })
+                  .where(eq(caseLawPolarityRules.id, current().ruleId)),
+            },
+            {
+              name: "sweep",
+              run: async (tx) =>
+                await resetRetiredRuleVerdicts(
+                  { transaction: async (run) => await run(tx) },
+                  [current().ruleId],
+                ),
+            },
+          ],
+        },
+        readState: async () => ({
+          applied,
+          ruleId: (
+            await db
+              .select({ ruleId: caseLawCitations.polarityRuleId })
+              .from(caseLawCitations)
+              .where(eq(caseLawCitations.id, current().citationId))
+          ).at(0)?.ruleId,
+        }),
+        invariant: (result) => {
+          committedBoth(result);
+          expect(result.state).toEqual({
+            applied:
+              serializedFirst(result, "a.persist", "b.retire") === "a" ? 1 : 0,
+            ruleId: null,
+          });
+        },
+        timeoutMs: 20_000,
+      });
+      expect(results).toHaveLength(10);
+    }, 120_000);
+
+    // Ingestion removes a decision's citations, then counts the matches of the
+    // new ones on their rules. A label write that held the rule while it
+    // waited for the citation would deadlock with it.
+    // timeout: Ten schedules that wait on each other's row locks.
+    test("a label write and a refresh lock citations before rules", async () => {
+      let fixture: RuleVerdictFixture | undefined;
+      const current = () => fixture ?? panic("Rule verdict fixture unset");
+      const results = await withInterleaving({
+        databaseUrl,
+        reset: async () => {
+          fixture = await ruleVerdictFixture();
+        },
+        a: {
+          steps: [
+            {
+              name: "persist",
+              run: async (tx) => await persistRuleVerdict(tx, current()),
+            },
+          ],
+        },
+        b: {
+          steps: [
+            {
+              name: "remove",
+              run: async (tx) =>
+                await tx
+                  .delete(caseLawCitations)
+                  .where(eq(caseLawCitations.id, current().citationId)),
+            },
+            {
+              name: "count",
+              run: async (tx) =>
+                await tx
+                  .update(caseLawPolarityRules)
+                  .set({ matchCount: 1 })
+                  .where(eq(caseLawPolarityRules.id, current().ruleId)),
+            },
+          ],
+        },
+        readState: async () => undefined,
+        invariant: committedBoth,
+        timeoutMs: 20_000,
+      });
+      expect(results).toHaveLength(10);
     }, 120_000);
 
     // Lock modes. The probe reads, on a second session, the advisory locks

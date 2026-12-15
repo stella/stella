@@ -185,4 +185,7 @@ await runScriptWithErrorOutput(async () => {
   console.info(
     `separate_already_retired=${String(outcomes.filter(({ type }) => type === "separate_already_retired").length)}`,
   );
+  console.info(
+    `skipped_changed=${String(outcomes.filter(({ type }) => type === "skipped_changed").length)}`,
+  );
 });

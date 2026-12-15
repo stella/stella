@@ -11,7 +11,7 @@
  */
 
 import { panic } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawCitations, caseLawPolarityRules } from "@/api/db/schema";
@@ -25,6 +25,7 @@ import { unreviewedCitationSql } from "@/api/handlers/case-law/polarity/reviews"
 import {
   incrementMatchCount,
   matchRule,
+  standingRuleVerdictSql,
 } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { ValidRuleKindPolarity } from "@/api/handlers/case-law/polarity/rule-kind";
@@ -47,6 +48,7 @@ import {
   RULE_SOURCE,
 } from "@/api/lib/case-law/polarity/consts";
 import type { Polarity } from "@/api/lib/case-law/polarity/consts";
+import { lockCaseLawPolarityWrite } from "@/api/lib/db/aggregate-lock";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import type { DecisionGenerator } from "@/api/lib/workflow/decisions/decide";
 import type { SystemOneClient } from "@/api/lib/workflow/decisions/system-one";
@@ -388,20 +390,29 @@ type PersistPolarityArgs = {
   textRevision: CitationTextRevision;
 };
 
-/** Persist only against the text revision classified; preserve reviewed rows. */
+/**
+ * Persist only against the text revision classified, only on a row nothing has
+ * labelled since, and only while the rule behind the verdict stands. The run's
+ * rules are loaded once and may be retired while it works. Reviewed rows are
+ * preserved.
+ */
 export const persistPolarity = async ({
   citationId,
   result,
   scopedDb,
   textRevision,
 }: PersistPolarityArgs) => {
-  const written = await runCitationGraphTransaction(scopedDb, (tx) =>
+  const { ruleId } = result;
+  const written = await runCitationGraphTransaction(scopedDb, async (tx) => {
+    if (ruleId !== null) {
+      await lockCaseLawPolarityWrite({ tx, citationId, ruleId });
+    }
     // audit: skip — background polarity classification pipeline; no user-facing state change
-    tx
+    return await tx
       .update(caseLawCitations)
       .set({
         polarity: result.polarity,
-        polarityRuleId: result.ruleId,
+        polarityRuleId: ruleId,
         polaritySource: persistedPolaritySource(result.source),
         polarityClassifierVersion:
           result.source === "fallback" ? null : result.classifierVersion,
@@ -413,15 +424,19 @@ export const persistPolarity = async ({
       .where(
         and(
           eq(caseLawCitations.id, citationId),
+          isNull(caseLawCitations.polarity),
           citationTextRevisionFence({
             citingDecisionId: caseLawCitations.citingDecisionId,
             expectedContentHash: sql`${textRevision.contentHash}::text`,
             expectedSections: sql`${textRevision.sections === null ? null : JSON.stringify(textRevision.sections)}::text::jsonb`,
           }),
           unreviewedCitationSql(caseLawCitations),
+          ruleId === null
+            ? undefined
+            : standingRuleVerdictSql({ ruleId, polarity: result.polarity }),
         ),
       )
-      .returning({ id: caseLawCitations.id }),
-  );
+      .returning({ id: caseLawCitations.id });
+  });
   return { applied: written.length, skipped: 1 - written.length };
 };

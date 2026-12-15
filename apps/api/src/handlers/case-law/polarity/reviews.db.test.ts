@@ -59,11 +59,13 @@ import {
   CITATION_REVIEW_ORIGINS,
   citationReviewMayReplace,
   POLARITY,
+  POLARITY_RULE_KIND,
   RULE_SOURCE,
 } from "@/api/lib/case-law/polarity/consts";
 import type {
   CitationReviewOrigin,
   CitationReviewStanding,
+  Polarity,
 } from "@/api/lib/case-law/polarity/consts";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { DOCTRINE_LABEL_DOMAIN } from "@/api/scripts/apply-reviewed-citation-labels-doctrine";
@@ -228,6 +230,21 @@ const textRevisionFor = async (id: SafeId<"caseLawDecision">) => {
     throw new TypeError("Expected a decision text revision");
   }
   return row;
+};
+
+/** Back to the unclassified pool, as a rule's retirement leaves a row. */
+const clearLabel = async (id: SafeId<"caseLawCitation">) => {
+  await db
+    .update(caseLawCitations)
+    .set({
+      polarity: null,
+      polarityRuleId: null,
+      polaritySource: null,
+      polarityClassifierVersion: null,
+      polarityEvidenceWindows: null,
+      polarityConfidence: null,
+    })
+    .where(eq(caseLawCitations.id, id));
 };
 
 /** `xmin`/`xmax` of one row: unchanged, nobody wrote or locked it. */
@@ -1101,7 +1118,8 @@ describe("reviewed citation labels", () => {
       polarity: POLARITY.POSITIVE,
       polarityRuleId: null,
     });
-    // The same write reaches a row no review covers.
+    // The same write reaches an unlabelled row no review covers.
+    await clearLabel(unreviewed.id);
     await persistPolarity({
       citationId: unreviewed.id,
       textRevision: await textRevisionFor(unreviewed.citingDecisionId),
@@ -1833,6 +1851,73 @@ describe("reviewed citation labels", () => {
         ),
       },
     ]);
+  });
+
+  test("the classifier's write needs an unlabelled row and a standing rule", async () => {
+    const cited = "sp. zn. 29 Cdo 7007/2015";
+    const citation = await ingestRuleLabelled({
+      caseNumber: "30 Cdo 1007/2026",
+      cited,
+      rawHash: "standing-rule",
+    });
+    const textRevision = await textRevisionFor(citation.citingDecisionId);
+    const ruleId = createSafeId<"caseLawPolarityRule">();
+    await db.insert(caseLawPolarityRules).values({
+      id: ruleId,
+      pattern: "standing-rule-fixture",
+      kind: POLARITY_RULE_KIND.STANCE,
+      polarity: POLARITY.NEGATIVE,
+      language: "cs",
+      source: RULE_SOURCE.MANUAL,
+    });
+    const persist = async (polarity: Polarity) =>
+      await persistPolarity({
+        citationId: citation.id,
+        textRevision,
+        result: {
+          polarity,
+          ruleId,
+          source: "regex",
+          classifierVersion: "citation-polarity-v2",
+          evidenceWindows: [{ start: 0, end: 10 }],
+          citedPart: "not-stated",
+          confidence: 1,
+        },
+        scopedDb,
+      });
+    const refused = { applied: 0, skipped: 1 };
+    const applied = { applied: 1, skipped: 0 };
+
+    // Labelled since the run read it: the label stays.
+    expect(await persist(POLARITY.NEGATIVE)).toEqual(refused);
+    expect(await readCitation(cited)).toMatchObject({
+      polarityRuleId: citation.polarityRuleId,
+    });
+
+    await clearLabel(citation.id);
+    // The rule reads differently from the verdict the run took from it.
+    expect(await persist(POLARITY.POSITIVE)).toEqual(refused);
+    expect(await persist(POLARITY.NEGATIVE)).toEqual(applied);
+
+    // A mixed verdict names the rule of its departure, which reads negative.
+    await clearLabel(citation.id);
+    expect(await persist(POLARITY.MIXED)).toEqual(applied);
+    expect(await readCitation(cited)).toMatchObject({
+      polarity: POLARITY.MIXED,
+      polarityRuleId: ruleId,
+    });
+
+    await clearLabel(citation.id);
+    await db
+      .update(caseLawPolarityRules)
+      .set({ source: RULE_SOURCE.RETIRED })
+      .where(eq(caseLawPolarityRules.id, ruleId));
+    expect(await persist(POLARITY.NEGATIVE)).toEqual(refused);
+    expect(await persist(POLARITY.MIXED)).toEqual(refused);
+    expect(await readCitation(cited)).toMatchObject({
+      polarity: null,
+      polarityRuleId: null,
+    });
   });
 
   test("retiring a rule leaves a reviewed row's label", async () => {

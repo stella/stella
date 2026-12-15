@@ -110,7 +110,8 @@ export type ApplyRepublishedDecisionOutcome =
       type: "separate_already_retired";
       retiredId: SafeId<"caseLawDecision">;
     }
-  | { type: "skipped_erased"; retiredId: SafeId<"caseLawDecision"> };
+  | { type: "skipped_erased"; retiredId: SafeId<"caseLawDecision"> }
+  | { type: "skipped_changed"; retiredId: SafeId<"caseLawDecision"> };
 
 export type ReverseRepublishedDecisionOutcome =
   | { type: "reversed"; retiredId: SafeId<"caseLawDecision"> }
@@ -176,11 +177,52 @@ const sourceAuthoritySql = (sourceAdapterKey: SQL): SQL =>
     operand: sourceAdapterKey,
   });
 
-const candidatePairsSql = (until: Date): SQL => {
+/**
+ * Two decisions from different publishers that name the same ruling, as a
+ * condition on their table aliases. Not true when either lacks a docket, a
+ * date or a type.
+ */
+const sameRulingSql = (leftAlias: string, rightAlias: string): SQL => {
+  const left = sql.raw(leftAlias);
+  const right = sql.raw(rightAlias);
   const sameCourt = republishedRulingCourtPredicate(
-    { court: sql`a.court`, courtId: sql`a.court_id` },
-    { court: sql`b.court`, courtId: sql`b.court_id` },
+    { court: sql`${left}.court`, courtId: sql`${left}.court_id` },
+    { court: sql`${right}.court`, courtId: sql`${right}.court_id` },
   );
+  return sql`(
+    ${left}.source_id <> ${right}.source_id
+    AND ${left}.country = ${right}.country
+    AND ${sameCourt}
+    AND ${left}.docket_family_key = ${right}.docket_family_key
+    AND ${left}.decision_date = ${right}.decision_date
+    AND lower(${left}.decision_type) = lower(${right}.decision_type)
+  )`;
+};
+
+/**
+ * Whether the joined `retired` and `canonical` rows are still what selection
+ * requires of a pair: the same ruling, and each other's only match.
+ */
+const stillOnlyMatchSql = (): SQL => {
+  const noOtherMatch = (alias: string) => sql`NOT EXISTS (
+    SELECT 1 FROM case_law_decisions other
+     WHERE other.id NOT IN (retired.id, canonical.id)
+       AND other.redacted_at IS NULL
+       AND ${sameRulingSql(alias, "other")}
+  )`;
+  return sql`(
+    COALESCE(${sameRulingSql("retired", "canonical")}, false)
+    AND ${noOtherMatch("retired")}
+    AND ${noOtherMatch("canonical")}
+  )`;
+};
+
+/**
+ * Pairs where each decision is the other's only match. `until` bounds the
+ * pairs, not the matches: a later decision still makes a pair ambiguous, as
+ * it does when the pair is applied.
+ */
+const candidatePairsSql = (until: Date): SQL => {
   const leftFirst = sql`(
     ${sourceAuthoritySql(sql`a_source.adapter_key`)} < ${sourceAuthoritySql(sql`b_source.adapter_key`)}
     OR (${sourceAuthoritySql(sql`a_source.adapter_key`)} = ${sourceAuthoritySql(sql`b_source.adapter_key`)}
@@ -192,17 +234,10 @@ const candidatePairsSql = (until: Date): SQL => {
         FROM case_law_decisions a
         JOIN case_law_decisions b
           ON a.id < b.id
-         AND a.source_id <> b.source_id
-         AND a.country = b.country
-         AND ${sameCourt}
-         AND a.docket_family_key = b.docket_family_key
-         AND a.decision_date = b.decision_date
-         AND lower(a.decision_type) = lower(b.decision_type)
+         AND ${sameRulingSql("a", "b")}
        WHERE a.docket_family_key IS NOT NULL
          AND a.redacted_at IS NULL
          AND b.redacted_at IS NULL
-         AND a.created_at <= ${until}::timestamptz
-         AND b.created_at <= ${until}::timestamptz
          AND a.decision_date IS NOT NULL
          AND a.decision_type IS NOT NULL
     ), singles AS MATERIALIZED (
@@ -218,6 +253,8 @@ const candidatePairsSql = (until: Date): SQL => {
         JOIN case_law_sources a_source ON a_source.id = a.source_id
         JOIN case_law_decisions b ON b.id = p.right_id
         JOIN case_law_sources b_source ON b_source.id = b.source_id
+       WHERE a.created_at <= ${until}::timestamptz
+         AND b.created_at <= ${until}::timestamptz
     )`;
 };
 
@@ -384,6 +421,12 @@ const decisionIdArray = (
  * Apply one selected page atomically. No decision or identity row is
  * inserted. An alias moves what resolution reads, so the page runs under an
  * exclusive graph admission, taken before the republication lock.
+ *
+ * The candidates were selected before this transaction, so each pair is
+ * checked again here and one that no longer matches is skipped. Writers of
+ * the columns compared, and inserts of decisions, are admitted to the graph,
+ * so none runs beside the check. The decision rows are not locked: reconcile
+ * locks their sources next, and sources come before decision rows.
  */
 export const applyRepublishedDecisionBatch = async (
   tx: ExclusiveCitationGraphTransaction,
@@ -411,7 +454,8 @@ export const applyRepublishedDecisionBatch = async (
                retired.redacted_at IS NOT NULL OR canonical.redacted_at IS NOT NULL AS erased,
                ${pairState.survivor} AS survivor,
                ${pairState.alreadyRetired} AS already_retired,
-               ${pairState.actionable} AS actionable
+               ${pairState.actionable} AS actionable,
+               ${stillOnlyMatchSql()} AS still_matches
           FROM requested
           JOIN case_law_decisions retired ON retired.id = requested.retired_id
           JOIN case_law_decisions canonical ON canonical.id = requested.canonical_id
@@ -421,6 +465,7 @@ export const applyRepublishedDecisionBatch = async (
           FROM pairs pair
          WHERE NOT pair.erased
            AND pair.actionable
+           AND pair.still_matches
            AND identity.decision_id = pair.retired_id
         RETURNING pair.retired_id, pair.canonical_id,
                   identity.source_id, identity.source_document_id
@@ -439,11 +484,13 @@ export const applyRepublishedDecisionBatch = async (
         RETURNING retired_decision_id
       )
       SELECT pairs.retired_id AS "retiredId", pairs.erased AS "skippedErased",
-             pairs.survivor AS "survivor", pairs.already_retired AS "alreadyRetired"
+             pairs.survivor AS "survivor", pairs.already_retired AS "alreadyRetired",
+             NOT pairs.still_matches AS "changed"
         FROM pairs
         LEFT JOIN aliases ON aliases.retired_decision_id = pairs.retired_id
        WHERE (SELECT count(*) FROM moved_identities) >= 0
          AND (pairs.erased OR pairs.survivor OR pairs.already_retired
+              OR NOT pairs.still_matches
               OR aliases.retired_decision_id IS NOT NULL)
        ORDER BY pairs.retired_id
     `),
@@ -469,6 +516,10 @@ export const applyRepublishedDecisionBatch = async (
     }
     if (row["skippedErased"]) {
       outcomes.push({ type: "skipped_erased", retiredId });
+      continue;
+    }
+    if (row["changed"] === true) {
+      outcomes.push({ type: "skipped_changed", retiredId });
       continue;
     }
     appliedIds.add(retiredId);

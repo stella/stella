@@ -296,7 +296,10 @@ const assignIds = async (
     assignments,
     CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
   )) {
-    const changed = await ingestionDb(
+    // A court id decides which decisions are one ruling, so it is written
+    // admitted to the graph, like every other column that does.
+    const changed = await runCitationGraphTransaction(
+      ingestionDb,
       async (tx) =>
         await assignDecisionCourtIdsTx(tx, {
           sourceId: source.id,
