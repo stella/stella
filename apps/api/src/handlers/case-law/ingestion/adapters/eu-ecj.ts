@@ -185,7 +185,10 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
-import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
+import {
+  NOTICE_MODIFIED_AT_METADATA_KEY,
+  noticeDateOf,
+} from "@/api/lib/case-law/notice-modified-at";
 import {
   isReadRefusal,
   isStoredReadUnavailable,
@@ -1796,8 +1799,14 @@ const presentEntries = (
     ),
   );
 
+type EcjRowNotice = {
+  /** The CELEX of the row, which the notice may or may not be about. */
+  celex: string;
+  facts: EcjNoticeFacts;
+};
+
 /** What the notice states about this variant, as the row keeps it. */
-const noticeMetadata = (facts: EcjNoticeFacts) => ({
+const noticeMetadata = ({ celex, facts }: EcjRowNotice) => ({
   noticeCelex: facts.celex,
   noticeEcli: facts.ecli,
   noticeDecisionDates: facts.decisionDate,
@@ -1806,7 +1815,11 @@ const noticeMetadata = (facts: EcjNoticeFacts) => ({
   form: facts.form,
   celexType: facts.celexType,
   recordVersion: facts.recordVersion,
-  [NOTICE_MODIFIED_AT_METADATA_KEY]: facts.modifiedAt,
+  [NOTICE_MODIFIED_AT_METADATA_KEY]: noticeDateOf({
+    celex,
+    work: facts.reviewRelations.work,
+    modifiedAt: facts.modifiedAt,
+  }),
   referringCountry: facts.referringCountry,
   // The language of the case, which an exact lookup answers in by default.
   [DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY]: facts.procedureLanguage,
@@ -1850,7 +1863,7 @@ const noticeMetadata = (facts: EcjNoticeFacts) => ({
 /** Rebuild URL diagnostics from this envelope, without carrying a saved sidecar. */
 const ecjPublisherMetadata = (
   parts: SourceRawParts,
-  facts: EcjNoticeFacts | undefined,
+  notice: EcjRowNotice | undefined,
 ) => {
   const rawBinding = parts[RAW_PART.LISTING];
   const parsedBinding =
@@ -1898,7 +1911,7 @@ const ecjPublisherMetadata = (
   };
   const source = checkedDecisionMetadata({
     ...binding,
-    ...(facts === undefined ? {} : noticeMetadata(facts)),
+    ...(notice === undefined ? {} : noticeMetadata(notice)),
   });
   return {
     metadata: presentEntries(
@@ -2073,7 +2086,10 @@ const ecjDecisionFromParts = ({
   const judges = facts === undefined ? [] : noticeJudges(facts);
   const converterVersion = ecjConverterVersion(html);
 
-  const publisherMetadata = ecjPublisherMetadata(parts, facts);
+  const publisherMetadata = ecjPublisherMetadata(
+    parts,
+    facts === undefined ? undefined : { celex, facts },
+  );
   // HTML-only legacy payloads have no publisher URL source to rebuild; their
   // bounded stored projection keeps omitted-address diagnostics across replay.
   const retainedMetadata = ecjReplayMetadata(metadata, parts);

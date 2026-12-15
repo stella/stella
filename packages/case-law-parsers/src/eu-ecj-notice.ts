@@ -106,7 +106,8 @@ export type EcjNoticeFacts = {
    * When the Office last changed the work's record, as a UTC instant with
    * milliseconds. The notice prints it in Brussels time, whose offset changes
    * over the year, so the printed texts do not sort by time. Undefined unless
-   * the work states exactly one valid instant.
+   * the notice is one whole branch notice, as for `reviewRelations.work`, and
+   * its work states exactly one valid instant.
    */
   modifiedAt: string | undefined;
   decisionDate: readonly string[];
@@ -302,15 +303,25 @@ const dataValues = (
   return values;
 };
 
-/** The one instant these values state, in UTC, or undefined. */
+/** A calendar year from 0001 to 9999, the years a stored timestamp reads. */
+const FOUR_DIGIT_YEAR = /^(?!0000)\d{4}-/u;
+
+/**
+ * The one instant these values state, in UTC, or undefined. An extended ISO
+ * year (`+010000`, `-000001`) is no date the Office can have changed a
+ * record on, so it states none.
+ */
 const soleInstant = (values: readonly string[]): string | undefined => {
   const [value] = values;
   if (value === undefined || values.length !== 1) {
     return undefined;
   }
-  return Result.try(() =>
+  const instant = Result.try(() =>
     Temporal.Instant.from(value).toString({ fractionalSecondDigits: 3 }),
   ).unwrapOr(undefined);
+  return instant !== undefined && FOUR_DIGIT_YEAR.test(instant)
+    ? instant
+    : undefined;
 };
 
 /** Labels of every `type="concept"` child with this tag. */
@@ -506,6 +517,9 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
   const dossier = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > DOSSIER");
   const event = work.find("WORK_PART_OF_DOSSIER > EMBEDDED_NOTICE > EVENT");
   const noticeTitle = dataValues($, expression, "EXPRESSION_TITLE");
+  // Damage anywhere can keep the CELEX and the date and lose the relations
+  // after them; both speak only for the one work of a whole branch notice.
+  const whole = work.length === 1 && isWholeBranchNotice(xml);
   return {
     celex: dataValues($, work, "RESOURCE_LEGAL_ID_CELEX"),
     ecli: dataValues($, work, "ECLI"),
@@ -513,18 +527,15 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
     celexType: dataValues($, work, "RESOURCE_LEGAL_TYPE"),
     form: concepts($, work, "WORK_HAS_RESOURCE-TYPE"),
     recordVersion: dataValues($, work, "VERSION"),
-    modifiedAt: soleInstant(dataValues($, work, "LASTMODIFICATIONDATE")),
+    modifiedAt: whole
+      ? soleInstant(dataValues($, work, "LASTMODIFICATIONDATE"))
+      : undefined,
     decisionDate: dataValues($, work, "WORK_DATE_DOCUMENT"),
     lodgedOn: dataValues($, work, "RESOURCE_LEGAL_DATE_REQUEST_OPINION"),
     referringCountry: concepts($, work, "CASE-LAW_ORIGINATES_IN_COUNTRY"),
     procedureLanguage: concepts($, work, "CASE-LAW_USES_PROCEDURE_LANGUAGE"),
     reviewRelations: {
-      // Damage anywhere can keep the CELEX and lose the relations after it;
-      // the relations must come from the one work of a whole branch notice.
-      work:
-        work.length === 1 && isWholeBranchNotice(xml)
-          ? dataValues($, work, "RESOURCE_LEGAL_ID_CELEX")
-          : [],
+      work: whole ? dataValues($, work, "RESOURCE_LEGAL_ID_CELEX") : [],
       confirms: sameAsIdentifiers(
         $,
         work,

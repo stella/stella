@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -10,7 +11,10 @@ import {
   decisionReviewsSchema,
 } from "@stll/api-contract/case-law-reviews";
 import { docketFamilyKeyOf } from "@stll/api-contract/decision-docket-reference";
-import { noticeTitleLabel } from "@stll/case-law-parsers/eu-ecj-notice";
+import {
+  noticeTitleLabel,
+  parseEcjNotice,
+} from "@stll/case-law-parsers/eu-ecj-notice";
 
 import {
   caseLawDecisionReviews,
@@ -26,7 +30,11 @@ import {
   readDecisionReviewsWithin,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
-import { NOTICE_MODIFIED_AT_METADATA_KEY } from "@/api/lib/case-law/notice-modified-at";
+import {
+  NOTICE_MODIFIED_AT_METADATA_KEY,
+  type NoticeDate,
+  noticeDateOf,
+} from "@/api/lib/case-law/notice-modified-at";
 import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -753,12 +761,23 @@ const VERSION_RESULTS = [
   DecisionReviewLink["evidenceStatus"],
 ])[];
 type VersionResult = (typeof VERSION_RESULTS)[number];
-/** No date, or the notice of one of two moments. */
+/**
+ * What a row records of its notice, as one word: nothing (parsed before the
+ * date was kept), a notice that was not read for this work, or the notice of
+ * one of two moments.
+ */
 const NOTICE_DATES = [
   null,
+  "unread",
   "2025-08-21T21:30:18.794Z",
   "2026-01-07T15:20:17.302Z",
 ] as const;
+const storedNoticeDate = (
+  date: Exclude<(typeof NOTICE_DATES)[number], null>,
+): NoticeDate =>
+  date === "unread"
+    ? { type: "unread", reason: "damaged" }
+    : { type: "dated", at: date };
 /** One stored version: its result and the date of the notice it was read from. */
 type StoredVersion = readonly [...VersionResult, (typeof NOTICE_DATES)[number]];
 const datedVersions = (results: readonly VersionResult[]): StoredVersion[] =>
@@ -777,22 +796,25 @@ const sequencesOf = (
         versions.map((version) => [...sequence, version]),
       );
 
-const [SET_ASIDE, UPHELD, , CONFLICT] = VERSION_RESULTS;
+const [SET_ASIDE, UPHELD] = VERSION_RESULTS;
 const VERSION_SEQUENCES = [
-  // Rows parsed before the notice date was kept: every result, no date.
-  ...[1, 2, 3].flatMap((length) =>
-    sequencesOf(
-      length,
-      VERSION_RESULTS.map((result) => [...result, null] as const),
-    ),
-  ),
+  // Every result beside every other, under every pair of notice records.
   ...[1, 2].flatMap((length) =>
-    sequencesOf(length, datedVersions([SET_ASIDE, UPHELD, CONFLICT])),
+    sequencesOf(length, datedVersions(VERSION_RESULTS)),
   ),
-  ...sequencesOf(3, datedVersions([SET_ASIDE, UPHELD])),
+  // Three rows parsed before the notice date was kept.
+  ...sequencesOf(
+    3,
+    VERSION_RESULTS.map((result) => [...result, null] as const),
+  ),
+  // Three versions whose notices were recorded.
+  ...sequencesOf(
+    3,
+    datedVersions([SET_ASIDE, UPHELD]).filter((version) => version[2] !== null),
+  ),
 ];
 
-// timeout: one PGlite schema boot and 390 works of up to three versions.
+// timeout: one PGlite schema boot and 552 works of up to three versions.
 test(
   "the newest notice answers, and versions that still disagree read as unknown, in any order",
   async () => {
@@ -814,7 +836,7 @@ test(
       languageGroupKey: "ECLI:EU:T:2026:35",
       metadata: { celex: "62025TJ0134" },
     });
-    expect(VERSION_SEQUENCES).toHaveLength(4 + 16 + 64 + (9 + 81) + 216);
+    expect(VERSION_SEQUENCES).toHaveLength(16 + 256 + 64 + 216);
     // Rows are created in sequence order, so ids follow it within a work.
     const works = VERSION_SEQUENCES.map((sequence, index) => {
       const number = 100 + index;
@@ -848,7 +870,10 @@ test(
         metadata:
           modifiedAt === null
             ? { celex }
-            : { celex, [NOTICE_MODIFIED_AT_METADATA_KEY]: modifiedAt },
+            : {
+                celex,
+                [NOTICE_MODIFIED_AT_METADATA_KEY]: storedNoticeDate(modifiedAt),
+              },
       })),
     );
     await db.insert(caseLawDecisionReviews).values(
@@ -914,14 +939,19 @@ test(
           view: earlier,
         });
       }
+      // A version whose notice was not read answers only among its own kind.
+      const readable = sequence.filter((version) => version[2] !== "unread");
       // The newest date decides, with the versions no date places in time.
       const newest = NOTICE_DATES.findLast(
         (date) =>
-          date !== null && sequence.some((version) => version[2] === date),
+          date !== null && readable.some((version) => version[2] === date),
       );
-      const deciding = sequence.filter(
-        (version) => version[2] === null || version[2] === newest,
-      );
+      const deciding =
+        readable.length === 0
+          ? sequence
+          : readable.filter(
+              (version) => version[2] === null || version[2] === newest,
+            );
       // They agree only when they store the same outcome; an unknown
       // version beside a known one is a disagreement too.
       const stored = new Set(deciding.map(([outcome]) => outcome));
@@ -937,12 +967,137 @@ test(
         view: [`T-134/25:${expected}`],
       });
     }
-    // Multisets of the undated results, then of the dated ones, less the
-    // undated ones both lists hold.
-    const undated = 4 + 10 + 20;
-    const dated = 9 + 45 + 56;
-    const both = 3 + 6 + 4;
-    expect(byMultiset.size).toBe(undated + dated - both);
+    // Multisets of one and two versions, then of three undated ones and of
+    // three recorded ones.
+    expect(byMultiset.size).toBe(16 + 136 + 20 + 56);
   },
   { timeout: 120_000 },
 );
+
+const APPEAL_CELEX = "62026CJ0700";
+const APPEALED_CELEX = "62025TJ0700";
+
+/** One branch notice: its work, its date and its relation to the ruling. */
+const appealNotice = (celex: string, day: string, relation: string) =>
+  `<NOTICE type="branch"><WORK><RESOURCE_LEGAL_ID_CELEX><VALUE>${celex}</VALUE></RESOURCE_LEGAL_ID_CELEX><LASTMODIFICATIONDATE><VALUE>${day}T00:00:00Z</VALUE></LASTMODIFICATIONDATE><${relation}><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>${APPEALED_CELEX}</IDENTIFIER></URI></SAMEAS></${relation}></WORK></NOTICE>`;
+const CONFIRMS = "CASE-LAW_CONFIRMS_RESOURCE_LEGAL";
+const DECLARES_VOID = "CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL";
+
+/** What a row of the appeal stores of a notice, as the adapter derives it. */
+const appealMetadata = (xml: string, code: string) => {
+  const { reviewRelations, modifiedAt } = parseEcjNotice(xml);
+  return {
+    celex: APPEAL_CELEX,
+    reviewRelations,
+    procedureType: [{ code }],
+    [NOTICE_MODIFIED_AT_METADATA_KEY]: noticeDateOf({
+      celex: APPEAL_CELEX,
+      work: reviewRelations.work,
+      modifiedAt,
+    }),
+  };
+};
+
+test("a later damaged or foreign notice keeps a version's old review and never dates it", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-notices" }));
+  const appealed = createSafeId<"caseLawDecision">();
+  const older = createSafeId<"caseLawDecision">();
+  const newer = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values([
+    {
+      id: appealed,
+      country: "EU",
+      sourceId,
+      court: "General Court",
+      caseNumber: "T-700/25",
+      docketFamilyKey: docketFamilyKeyOf("T-700/25", "EU"),
+      language: "en",
+      languageGroupKey: "ECLI:EU:T:2026:700",
+      metadata: { celex: APPEALED_CELEX },
+    },
+    ...[older, newer].map((id, index) => ({
+      id,
+      country: "EU",
+      sourceId,
+      court: "Court of Justice",
+      caseNumber: "C-700/26 P",
+      language: index === 0 ? "en" : "fr",
+      languageGroupKey: `${sourceId}:C-700/26 P`,
+      metadata: { celex: APPEAL_CELEX },
+    })),
+  ]);
+  const readNotice = async (
+    id: SafeId<"caseLawDecision">,
+    xml: string,
+    code: string,
+  ) => {
+    const metadata = appealMetadata(xml, code);
+    await db
+      .update(caseLawDecisions)
+      .set({ metadata })
+      .where(eq(caseLawDecisions.id, id));
+    const reviews = planDecisionReviews({
+      country: "EU",
+      sections: [],
+      metadata,
+    });
+    await runCitationGraphTransaction(
+      async (run) => await db.transaction(run),
+      async (tx) =>
+        await writeDecisionReviews(
+          asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
+          { decisionId: id, country: "EU", previousIdentity: null, reviews },
+        ),
+    );
+    return reviews;
+  };
+  const shown = async () => {
+    const read = await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readDecisionReviewsWithin({
+          decisionIds: [appealed],
+          countries: ["EU"],
+          tx,
+        }),
+    );
+    return requireDecisionReviews(read, appealed).reviewedBy.map((link) =>
+      shownLink(link, link.reviewingCaseNumber),
+    );
+  };
+  const upheld = "C-700/26 P:upheld:metadata_only";
+  const setAside = "C-700/26 P:set_aside_in_whole_or_part:metadata_only";
+
+  await readNotice(
+    older,
+    appealNotice(APPEAL_CELEX, "2026-03-01", CONFIRMS),
+    "PVOI=RF",
+  );
+  expect(await shown()).toEqual([upheld]);
+
+  // Both notices still print a date later than the correction's.
+  const unreadNotices = [
+    appealNotice(APPEAL_CELEX, "2026-03-03", CONFIRMS).slice(0, -1),
+    appealNotice("62026CJ0701", "2026-03-03", CONFIRMS),
+  ];
+  for (const xml of unreadNotices) {
+    expect(await readNotice(older, xml, "PVOI=RF")).toBeNull();
+    // With no other version read, the stored review still answers.
+    expect(await shown()).toEqual([upheld]);
+  }
+
+  await readNotice(
+    newer,
+    appealNotice(APPEAL_CELEX, "2026-03-02", DECLARES_VOID),
+    "PVOI=OB",
+  );
+  for (const xml of unreadNotices) {
+    expect(await readNotice(older, xml, "PVOI=RF")).toBeNull();
+    expect(await shown()).toEqual([setAside]);
+  }
+});
