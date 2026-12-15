@@ -333,8 +333,8 @@ const readTsconfig = async (
   const paths = parsed.options.paths ?? {};
   const pathsBasePath =
     "pathsBasePath" in parsed.options &&
-    typeof parsed.options["pathsBasePath"] === "string"
-      ? parsed.options["pathsBasePath"]
+    typeof parsed.options.pathsBasePath === "string"
+      ? parsed.options.pathsBasePath
       : null;
   const baseDirectory = pathsBasePath ?? path.dirname(tsconfigPath);
   const aliases = Object.entries(paths).flatMap(([pattern, targets]) => {

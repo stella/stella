@@ -669,7 +669,7 @@ const main = async (): Promise<void> => {
     stateFlag !== -1 &&
     (!checkOnly || !statePath || statePath.startsWith("--"))
   ) {
-    return fail("--state-file requires a path and --check");
+    fail("--state-file requires a path and --check");
   }
   if (checkOnly) {
     const result = await runBenchmarkCheck({
@@ -693,11 +693,11 @@ const main = async (): Promise<void> => {
   }
   const rows = await fetchArenaRows(defaultArenaFetch);
   if (Result.isError(rows)) {
-    return fail(rows.error.message);
+    fail(rows.error.message);
   }
   const snapshot = buildBenchmarkSnapshot(rows.value);
   if (Result.isError(snapshot)) {
-    return fail(snapshot.error.message);
+    fail(snapshot.error.message);
   }
   const rendered = renderBenchmarksModule(snapshot.value);
   const outputFile = Bun.file(OUTPUT_PATH);
