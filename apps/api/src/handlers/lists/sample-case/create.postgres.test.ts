@@ -1,8 +1,9 @@
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -23,6 +24,7 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import { createSafeId } from "@/api/lib/branded-types";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { createEntityFromBuffer } from "@/api/lib/entities/create-from-buffer";
 import type { CreateEntityFromBufferDependencies } from "@/api/lib/entities/create-from-buffer";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -51,6 +53,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 
 import createSampleCase, { loadSampleCase } from "./create";
@@ -389,6 +392,42 @@ describe.skipIf(!runPostgresTests)("atomic sample case loading", () => {
         throw replay.error;
       }
       expect(result.value).toEqual(replay.value);
+      await assertSample(fixture);
+    });
+  }, 120_000);
+
+  // timeout: the fixture opens two clients and loads a whole sample case.
+  test("a load waits for the matter key without holding the matter row", async () => {
+    await withSampleFixture(async (fixture) => {
+      const { workspaceId } = fixture.first;
+      await fixture.db
+        .delete(properties)
+        .where(eq(properties.workspaceId, workspaceId));
+      const loading = await fixture.db.transaction(async (tx) => {
+        await lockWorkspaceLifecycle(tx, workspaceId);
+        const load = loadSampleCase(fixture.second);
+        await waitForExternalState({
+          description: "the load waits for the matter key",
+          read: async () =>
+            (await countHeldLockWaiters(
+              async (text) => await tx.execute(sql.raw(text)),
+              { locktypes: ["advisory"] },
+            )) > 0,
+        });
+        // A file publication holds the key and takes the row next; NOWAIT
+        // fails here when the waiting load already has it.
+        const rows = await tx
+          .select({ id: workspaces.id })
+          .from(workspaces)
+          .where(eq(workspaces.id, workspaceId))
+          .for("update", { noWait: true });
+        expect(rows).toEqual([{ id: workspaceId }]);
+        return { load };
+      });
+      const loaded = await loading.load;
+      if (loaded.isErr()) {
+        throw loaded.error;
+      }
       await assertSample(fixture);
     });
   }, 120_000);

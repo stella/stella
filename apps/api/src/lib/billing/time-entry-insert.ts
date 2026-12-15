@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
 import { roundToBillingIncrement } from "@stll/api-contract/billing";
@@ -18,6 +18,7 @@ import { type ResolvedRate, resolveRate } from "@/api/lib/billing/rates";
 import { canApproveTimeEntries } from "@/api/lib/billing/time-entry-authorization";
 import { lockTimerOwner } from "@/api/lib/billing/time-timers";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { cents } from "@/api/lib/money";
@@ -202,7 +203,7 @@ export const lockTimeEntryCapacity = async ({
   replacedEntryId,
   requestedEntries = 1,
 }: LockTimeEntryCapacityOptions): Promise<TimeEntryCapacityCheck> => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const count = await tx.$count(
     timeEntries,
     and(

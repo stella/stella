@@ -42,7 +42,10 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { displayNameSchema } from "@/api/lib/custom-schema";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import {
+  lockWorkspaceLifecycle,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import {
   documentWriteRefusal,
   documentWriteRefusalHandlerError,
@@ -134,14 +137,15 @@ type SampleCaseResult = {
 type SampleFileProperty = { name: string; recordAuditEvent: AuditRecorder };
 
 /**
- * The workspace lock every sample read takes before the sample fence. The
- * buffer writer already holds it; preflight takes it first too, preserving the
- * creation owner's lock order.
+ * The matter locks every sample read takes before the sample fence: the
+ * matter key, which a file property added here needs, then the row the buffer
+ * writer also holds.
  */
 const lockSampleWorkspace = async (
   tx: Transaction,
   workspaceId: SafeId<"workspace">,
 ) => {
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const status = await lockWorkspaceForEntityCreate(tx, workspaceId);
   if (!workspaceAcceptsWrites(status)) {
     abortTransaction(

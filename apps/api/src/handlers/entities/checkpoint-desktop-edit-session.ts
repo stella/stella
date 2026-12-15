@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
@@ -16,6 +16,7 @@ import {
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { fileSchema, resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { desktopEditMimeTypeForFileType } from "@/api/lib/desktop-edit-file-types";
 import {
@@ -168,9 +169,7 @@ export const checkpointDesktopEditSessionHandler = async ({
   });
 
   const result = await authorizedSession.value.scopedDb(async (tx) => {
-    await tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${authorizedSession.value.workspaceId}))`,
-    );
+    await lockWorkspaceLifecycle(tx, authorizedSession.value.workspaceId);
     const workspaceRows = await tx
       .select({ status: workspaces.status })
       .from(workspaces)

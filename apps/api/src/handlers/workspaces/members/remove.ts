@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
@@ -31,6 +31,7 @@ import {
   userIdSchema,
   workspaceParams,
 } from "@/api/lib/custom-schema";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { closeSessionConnections } from "@/api/lib/desktop-edit-session-notifications";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
@@ -255,9 +256,7 @@ export const removeWorkspaceMemberHandler = async function* ({
       // Timer starts take this lock before inserting. Hold it through the
       // active-timer check and member deletion so removal cannot strand a
       // timer that starts concurrently.
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`,
-      );
+      await lockWorkspaceLifecycle(tx, workspaceId);
 
       const workspaceRows = await tx
         .select({ leadUserId: workspaces.leadUserId })

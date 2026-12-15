@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sql as sqlText } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
@@ -20,10 +21,13 @@ import {
   lockCaseLawKeys,
   lockCitationGraphGate,
   lockCitationGraphGateWithin,
+  lockWorkspaceLifecycle,
   ROW_LOCK_MODES,
   tryLockCaseLawKey,
   withAggregateLock,
+  withAggregateSavepoint,
   withAggregateTransaction,
+  withBillingMatterAdvisoryLocks,
 } from "./aggregate-lock";
 
 /** A transaction that records each statement and grants every lock. */
@@ -431,5 +435,67 @@ describe("blocking aggregate order regressions", () => {
       fixture.workspace.id.id,
     ]);
     expect(statements.at(0)?.sql).toContain("FOR KEY SHARE");
+  });
+});
+
+describe("matter key before matter row", () => {
+  const INVERSION = "Take the matter key before the matter row";
+
+  test("the key refuses before its statement while only the row is held", async () => {
+    const { workspace } = aggregateFences();
+    const { tx, statements } = aggregateRecorder();
+    await withAggregateLock({ ...workspace, tx });
+    expect(
+      await rejectionOf(lockWorkspaceLifecycle(tx, workspace.id.id)),
+    ).toMatchObject({ message: INVERSION });
+    expect(statements).toHaveLength(1);
+  });
+
+  test("the key, the row and the key again run", async () => {
+    const { workspace } = aggregateFences();
+    const { tx, statements } = aggregateRecorder();
+    await lockWorkspaceLifecycle(tx, workspace.id.id);
+    await withAggregateLock({ ...workspace, tx });
+    await lockWorkspaceLifecycle(tx, workspace.id.id);
+    expect(statements).toHaveLength(3);
+  });
+
+  test("another matter's key does not cover this matter's row", async () => {
+    const { workspace } = aggregateFences();
+    const other = aggregateFences().workspace;
+    const { tx } = aggregateRecorder();
+    await lockWorkspaceLifecycle(tx, other.id.id);
+    await withAggregateLock({ ...workspace, tx });
+    expect(
+      await rejectionOf(lockWorkspaceLifecycle(tx, workspace.id.id)),
+    ).toMatchObject({ message: INVERSION });
+  });
+
+  test("keys a query chose stand for every matter", async () => {
+    const { workspace } = aggregateFences();
+    const { tx } = aggregateRecorder();
+    await withBillingMatterAdvisoryLocks(tx, sqlText`SELECT 1 AS lock_key`);
+    await withAggregateLock({ ...workspace, tx });
+    await lockWorkspaceLifecycle(tx, workspace.id.id);
+  });
+
+  test("a savepoint's committed key covers its parent", async () => {
+    const { workspace } = aggregateFences();
+    const { tx, statements } = aggregateRecorder();
+    const parent = {
+      ...tx,
+      rollback: () => undefined,
+      transaction: async <Value>(
+        run: (savepoint: { execute: typeof tx.execute }) => Promise<Value>,
+      ) => await run({ execute: tx.execute }),
+    };
+    await withAggregateSavepoint(
+      parent,
+      async (savepoint) =>
+        await lockWorkspaceLifecycle(savepoint, workspace.id.id),
+    );
+    await withAggregateLock({ ...workspace, tx: parent });
+    await lockWorkspaceLifecycle(parent, workspace.id.id);
+    expect(statements).toHaveLength(3);
   });
 });

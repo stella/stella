@@ -29,6 +29,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { BUFFER_INTENT_STALE_MS } from "@/api/lib/buffer-intent-reconciliation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { liveDesktopEditSessionPredicates } from "@/api/lib/desktop-edit-session-predicates";
 import {
   lockDocxEditTarget,
@@ -262,9 +263,7 @@ const joinFolioCollabRoomHandler = async function* ({
 }: JoinFolioCollabRoomProps) {
   const joined = yield* Result.await(
     safeDb(async (tx) => {
-      await tx.execute(
-        sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`,
-      );
+      await lockWorkspaceLifecycle(tx, workspaceId);
       await tx
         .select({ id: workspaces.id })
         .from(workspaces)

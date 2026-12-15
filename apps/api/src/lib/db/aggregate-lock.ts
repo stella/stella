@@ -441,11 +441,14 @@ type HeldLock = {
   mode: RowLockMode | `advisory ${AdvisoryLockMode}`;
 };
 type OrderingReservation = Pick<HeldLock, "rank" | "key" | "orderKey">;
+/** Stands for matter keys a query chose, whose matters the caller never names. */
+const QUERIED_MATTERS: unique symbol = Symbol("stella.queriedMatters");
 type LockHistory = {
   status: "idle" | "acquiring" | "closed";
   reservations: Map<string, OrderingReservation>;
   held: Map<string, HeldLock>;
   aliases: Map<string, string>;
+  matterKeys: Set<string | typeof QUERIED_MATTERS>;
   parent: LockHistory | undefined;
   children: Set<LockHistory>;
 };
@@ -463,6 +466,7 @@ const lockHistory = (tx: object): LockHistory => {
     reservations: new Map(),
     held: new Map(),
     aliases: new Map(),
+    matterKeys: new Set(),
     parent: undefined,
     children: new Set(),
   };
@@ -617,6 +621,72 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
             : lock.mode,
         },
   );
+};
+
+/**
+ * A matter's key comes before its row: a holder of both waits for neither.
+ * Waiting for the key while holding the row deadlocks with every transaction
+ * that takes them in that order.
+ */
+const assertMatterKeysBeforeRows = (
+  tx: object,
+  workspaceIds: readonly SafeId<"workspace">[],
+): void => {
+  const history = histories.get(tx);
+  if (history === undefined) {
+    return;
+  }
+  const keyed = new Set<string | typeof QUERIED_MATTERS>();
+  for (
+    let level: LockHistory | undefined = history;
+    level !== undefined;
+    level = level.parent
+  ) {
+    for (const matter of level.matterKeys) {
+      keyed.add(matter);
+    }
+  }
+  if (keyed.has(QUERIED_MATTERS)) {
+    return;
+  }
+  const heldRows = new Set(allHeldLocks(history).map(({ key }) => key));
+  const inverted = workspaceIds.some(
+    (id) =>
+      !keyed.has(id) &&
+      heldRows.has(
+        physicalRowLock({
+          aggregate: "workspace",
+          table: getTableName(workspaces),
+          values: [id],
+          mode: "update",
+        }).key,
+      ),
+  );
+  if (inverted) {
+    panic("Take the matter key before the matter row");
+  }
+};
+const retainMatterKeys = (
+  tx: object,
+  matters: readonly (SafeId<"workspace"> | typeof QUERIED_MATTERS)[],
+): void => {
+  const { matterKeys } = lockHistory(tx);
+  for (const matter of matters) {
+    matterKeys.add(matter);
+  }
+};
+
+/**
+ * The matter's key: one fence for its deletion, archive, property writes,
+ * timers and billing. Take it before the matter row.
+ */
+export const lockWorkspaceLifecycle = async (
+  tx: ExecuteTransaction,
+  workspaceId: SafeId<"workspace">,
+): Promise<void> => {
+  assertMatterKeysBeforeRows(tx, [workspaceId]);
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  retainMatterKeys(tx, [workspaceId]);
 };
 
 const AGGREGATE_SAVEPOINT_PARENT: unique symbol = Symbol(
@@ -836,6 +906,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     reservations: new Map(),
     held: new Map(),
     aliases: new Map(),
+    matterKeys: new Set(),
     parent,
     children: new Set(),
   };
@@ -853,6 +924,7 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
           reservations: history.reservations,
           held: history.held,
           aliases: history.aliases,
+          matterKeys: history.matterKeys,
         };
       } finally {
         history.status = "closed";
@@ -866,6 +938,9 @@ export const withAggregateSavepoint = async <Tx extends object, T>(
     }
     for (const [logical, physical] of committed.aliases) {
       parent.aliases.set(logical, physical);
+    }
+    for (const matter of committed.matterKeys) {
+      parent.matterKeys.add(matter);
     }
     return committed.value;
   } finally {
@@ -3798,7 +3873,7 @@ export const lockBillingArrangement = async (
   workspaceId: SafeId<"workspace">,
 ) => {
   // Same matter lock as timer/invoice guards; it also serializes first-row creation.
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const rows = await tx
     .select()
     .from(billingArrangements)
@@ -3813,12 +3888,14 @@ const lockMattersInKeyOrder = async (
   tx: ExecuteTransaction,
   workspaceIds: readonly SafeId<"workspace">[],
 ) => {
+  assertMatterKeysBeforeRows(tx, workspaceIds);
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(keys.key) FROM (SELECT DISTINCT hashtext(matter_id::text) AS key FROM unnest(ARRAY[${sql.join(
       workspaceIds.map((id) => sql`${id}::uuid`),
       sql`, `,
     )}]) AS matter_id ORDER BY key) keys ORDER BY keys.key`,
   );
+  retainMatterKeys(tx, workspaceIds);
 };
 
 /** Timer guards use the same advisory key order before any matter row lock. */
@@ -4032,6 +4109,7 @@ export const withBillingMatterAdvisoryLocks = async (
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(matter_locks.lock_key) FROM (${keys} ORDER BY lock_key) matter_locks ORDER BY matter_locks.lock_key`,
   );
+  retainMatterKeys(tx, [QUERIED_MATTERS]);
 };
 
 type LockOriginalInvoiceOptions = {
@@ -4464,14 +4542,6 @@ export const lockMatterAccessWorkspaceRows = async ({
     .for(mode);
 };
 
-/** Shares the lifecycle fence used by matter deletion and timer writes. */
-export const lockWorkspaceLifecycle = async (
-  tx: ExecuteTransaction,
-  workspaceId: SafeId<"workspace">,
-): Promise<void> => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
-};
-
 type HoldLiveSourceWorkspacesOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
@@ -4603,7 +4673,7 @@ export const lockRateTableWorkspace = async (
   tx: ExecuteTransaction,
   workspaceId: SafeId<"workspace">,
 ): Promise<void> => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const result = await withAggregateLock({
     aggregate: "rateTableWorkspace",
     id: { workspaceId },

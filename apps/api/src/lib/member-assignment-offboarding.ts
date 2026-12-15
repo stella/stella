@@ -92,6 +92,7 @@ import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
+  lockWorkspaceLifecycle,
 } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -1252,9 +1253,7 @@ const lockMemberCleanupWorkspaces = async (
   const ids = await selectMemberCleanupWorkspaceIds(options);
   for (const id of ids) {
     // db-await-in-loop: acquire workspace advisory and row locks in ascending id order.
-    await options.tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${id}))`,
-    );
+    await lockWorkspaceLifecycle(options.tx, id);
     // db-await-in-loop: workspace precedes all workflow/member/obligation/entity rows.
     await options.tx
       .select({ id: workspaces.id })
