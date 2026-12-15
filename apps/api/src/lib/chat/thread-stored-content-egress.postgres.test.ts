@@ -49,7 +49,7 @@ import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-/** Line failures the fence captured; none of these tests provokes one. */
+/** Line failures the fence captured, for the tests that provoke one. */
 const lineFailures: unknown[] = [];
 
 /** The fence's own wait budget, as the production caller gives it. */

@@ -10,9 +10,9 @@
  *
  * The session that gets the lock is the one that tried, so whoever polls on
  * a reserved connection holds the lock on that connection exactly as the
- * blocking form did. What polling gives up is the server's arrival order:
- * an owner that needs fairness between waiters builds it on top (the case-law
- * maintenance lane keeps a line of waiters next to its lock).
+ * blocking form did. What bare polling gives up is the server's arrival
+ * order; `pollAdvisoryLockInLine` keeps it with a line of waiters beside the
+ * lock (`advisoryLockLine` in aggregate-lock.ts).
  */
 
 import { Result } from "better-result";
@@ -89,16 +89,19 @@ export const pollAdvisoryLock = async ({
 export type AdvisoryLockLine = {
   /** The first try: refused while another session is in line. */
   tryBehindLine: () => Promise<boolean>;
-  /** Every later try, made from the line. */
+  /** Every later try, made from the line: refused while an earlier arrival stands in it. */
   tryInLine: () => Promise<boolean>;
-  /** Joins the line; true once this session holds the line key. */
+  /**
+   * Joins the line behind everyone in it; true once this session holds its
+   * place. A rejection leaves open which keys it took, so it is retired.
+   */
   enter: () => Promise<boolean>;
   /** Leaves the line this session joined. */
   leave: () => Promise<void>;
   /**
    * Ends this session at once, so Postgres drops every key it holds: the
-   * lock, the line key and anything else. For a session that could not leave
-   * the line, which must never go back to a pool or on to other work.
+   * lock, the line key and anything else. For a session that could not join
+   * or leave the line, which must never go back to a pool or on to other work.
    */
   retire: () => Promise<void>;
   /**
@@ -132,6 +135,8 @@ export type AdvisoryLockLinePollOptions = Omit<
  * never outlives the wait on a session its caller keeps, and a session that
  * cannot leave is retired, so it cannot keep any key either.
  *
+ * - Joining failed: the session is retired and the failure to join is what
+ *   the caller receives.
  * - The wait settled, leaving failed: the session is retired and the failure
  *   to leave is what the caller receives.
  * - The wait failed, leaving failed too: the caller receives the wait's own
@@ -171,7 +176,7 @@ export const pollAdvisoryLockInLine = async ({
         if (await line.tryBehindLine()) {
           return true;
         }
-        state.joined = await line.enter();
+        state.joined = await enterOrRetire(line);
         subscription.start();
         await onQueued?.();
         return false;
@@ -187,6 +192,24 @@ export const pollAdvisoryLockInLine = async ({
       await (state.settled
         ? leaveOrRetire(line)
         : leaveAfterFailedWait(line, captureLineFailure));
+    }
+  }
+};
+
+/**
+ * Joins the line; a failure to join retires the session, then propagates.
+ * Joining takes more than one key, and a failure does not say which of them
+ * the session holds, so no unlock could be sure to leave it clean.
+ */
+const enterOrRetire = async (line: AdvisoryLockLine): Promise<boolean> => {
+  const state = { answered: false };
+  try {
+    const joined = await line.enter();
+    state.answered = true;
+    return joined;
+  } finally {
+    if (!state.answered) {
+      await line.retire();
     }
   }
 };

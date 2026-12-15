@@ -9,24 +9,39 @@
  */
 import { panic, Result } from "better-result";
 import type { SQL } from "bun";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { sql } from "drizzle-orm";
+import fc from "fast-check";
 
+import { assertProperty } from "@stll/property-testing";
 import { waitForExternalState } from "@stll/property-testing/external-state";
+import { rejectionOf } from "@stll/property-testing/rejection";
+import { deferred, settledWithin } from "@stll/test-kit";
 import { Temporal } from "@stll/time";
 
-import { createLongRunningSession } from "@/api/db/long-running-connection";
+import {
+  createLongRunningSession,
+  openMaintenanceSql,
+} from "@/api/db/long-running-connection";
+import { terminateReserved } from "@/api/db/sql-close";
+import * as captureModule from "@/api/lib/analytics/capture";
 import {
   type CaseLawScriptHandles,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
   openMaintenanceLaneSession,
 } from "@/api/lib/case-law/maintenance-lane";
+import { pollAdvisoryLockInLine } from "@/api/lib/db/advisory-lock-poll";
+import {
+  ADVISORY_LINE_TICKET_CLASS,
+  caseLawMaintenanceLaneLine,
+} from "@/api/lib/db/aggregate-lock";
 import {
   CASE_LAW_MAINTENANCE_LANE,
   CASE_LAW_MAINTENANCE_LANE_LINE,
 } from "@/api/lib/db/case-law-maintenance-lane-key";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { countHeldLockWaiters } from "@/api/tests/helpers/held-lock-waiters";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -123,11 +138,119 @@ const waitForBackendExit = async (observer: SQL, pid: number) =>
     },
   });
 
-const waitUntilQueued = async (observer: SQL) =>
+/** Sessions in this database holding a line arrival ticket, by pid. */
+const ticketedSessions = async (observer: SQL): Promise<number[]> =>
+  (
+    await observer.unsafe<{ pid: number }[]>(
+      `SELECT pid FROM pg_locks
+        WHERE locktype = 'advisory' AND granted AND objsubid = 1
+          AND classid = $1::integer::oid
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        ORDER BY pid`,
+      [ADVISORY_LINE_TICKET_CLASS],
+    )
+  ).map(({ pid }) => pid);
+
+/** The holder's turn in a schedule; never a waiter's name. */
+const RELEASE = "release the lane";
+
+/**
+ * Poll pauses the test owns: a waiter's pause parks until the test wakes
+ * it, so the order in which waiters try is the test's choice, not the
+ * clock's. A waiter parks only after a refused try, so a parked waiter has
+ * joined the line and drawn its ticket.
+ */
+const pauseDesk = () => {
+  const parked = new Map<string, { resolve: () => void }>();
+  let changed = deferred();
+  const notify = () => {
+    const current = changed;
+    changed = deferred();
+    current.resolve();
+  };
+  return {
+    pauseOf: (name: string) => async () => {
+      const pause = deferred();
+      // Re-parked waiters go to the back, so waking the first parked one
+      // in turn reaches every waiter.
+      parked.delete(name);
+      parked.set(name, pause);
+      notify();
+      await pause.promise;
+    },
+    parked: () => [...parked.keys()],
+    wake: (name: string) => {
+      const pause = parked.get(name) ?? panic(`${name} is not parked`);
+      parked.delete(name);
+      pause.resolve();
+    },
+    notify,
+    /** Waits until `ready` holds, re-checking after every park or grant. */
+    until: async (description: string, ready: () => boolean) => {
+      while (!ready()) {
+        await settledWithin(changed.promise, { description });
+      }
+    },
+  };
+};
+
+/**
+ * Waits until `count` waiters have arrived. Arrival is the ticket: the line
+ * key comes first, so a gate on that key could let a later waiter draw the
+ * lower ticket.
+ */
+const waitUntilArrived = async (observer: SQL, count: number) =>
   await waitForExternalState({
-    description: "an operator pass waits in line for the held lane",
-    read: async () => (await waitersInLine(observer)).length > 0,
+    description: `${String(count)} waiters hold an arrival ticket`,
+    read: async () => (await ticketedSessions(observer)).length === count,
   });
+
+const waitUntilQueued = async (observer: SQL) =>
+  await waitUntilArrived(observer, 1);
+
+/** An advisory key only these tests take. */
+const DRAW_GATE_KEY = 7_311_204;
+
+/**
+ * A lane session whose first ticket draw stops between reading the highest
+ * ticket and taking the next one, until the test opens the gate. Sessions
+ * stopped there together have all read the same number.
+ */
+const gatedFirstDraw = (
+  client: SQL,
+  onDraw: (draw: { first: boolean; granted: boolean }) => void,
+) => {
+  let draws = 0;
+  return {
+    unsafe: async (statement: string, values: readonly string[] = []) => {
+      if (!statement.includes("next.ticket")) {
+        return await client.unsafe<Record<string, unknown>[]>(statement, [
+          ...values,
+        ]);
+      }
+      draws += 1;
+      const first = draws === 1;
+      // The gate's own key is a transaction lock, so it ends with the
+      // statement; its length is 0 and leaves the ticket key as it was.
+      const sent = first
+        ? statement.replace(
+            "pg_try_advisory_lock(",
+            () =>
+              `pg_try_advisory_lock(length(pg_advisory_xact_lock_shared(${String(DRAW_GATE_KEY)})::text) + `,
+          )
+        : statement;
+      expect(sent !== statement).toBe(first);
+      const rows = await client.unsafe<Record<string, unknown>[]>(sent, [
+        ...values,
+      ]);
+      onDraw({ first, granted: rows.at(0)?.["granted"] === true });
+      return rows;
+    },
+    end: async () => {
+      await client.end();
+    },
+  };
+};
 
 /** One promise and the function that settles it: a gate the test opens. */
 const gate = () => {
@@ -405,10 +528,7 @@ if (!databaseUrl || !runPostgresTests) {
             });
           const first = pass("a");
           const second = pass("b");
-          await waitForExternalState({
-            description: "both passes wait in line for the held lane",
-            read: async () => (await waitersInLine(observer)).length === 2,
-          });
+          await waitUntilArrived(observer, 2);
           await assertWaitersIdleInPostgres(observer);
           await held.release();
           expect(await Promise.all([first, second])).toEqual([
@@ -463,6 +583,166 @@ if (!databaseUrl || !runPostgresTests) {
           } finally {
             await held.release();
           }
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: a holder, a bounded pass whose backend is ended, and the
+    // retired session's close, on a shared database.
+    test("a pass whose backend dies in line, then is aborted, records the failed leave once and leaves nothing behind", async () => {
+      const capture = spyOn(captureModule, "captureError");
+      try {
+        await withGatedTestClients(
+          databaseUrl,
+          async ({ openClient }) => {
+            const observer = openClient().sql;
+            const held = await holdCaseLawMaintenanceLane({
+              sql: openClient().sql,
+            });
+            const caller = new AbortController();
+            const stopped = new Error("The operator stopped the pass");
+            const operator = Result.tryPromise(
+              async () =>
+                await enterCaseLawMaintenanceLane({
+                  mode: "bounded",
+                  laneWaitMs: 30_000,
+                  workTimeoutMs: 10_000,
+                  signal: caller.signal,
+                  ...STATEMENT_BUDGET,
+                  work: async () => "operator ran",
+                }),
+            );
+            try {
+              await waitUntilQueued(observer);
+              const [waiterPid] = await waitersInLine(observer);
+              await observer.unsafe("SELECT pg_terminate_backend($1)", [
+                waiterPid,
+              ]);
+              await waitForBackendExit(
+                observer,
+                waiterPid ?? panic("Expected a waiter in line"),
+              );
+              caller.abort(stopped);
+              const ended = await operator;
+              // The session could not release its dead backend either, and a
+              // failed release is what the caller receives over the abort
+              // (as over overran): the backend's own termination error.
+              expect(ended.isErr() ? ended.error.cause : null).toMatchObject({
+                errno: "57P01",
+              });
+              // The leave failed on the dead backend: recorded once, since
+              // the caller receives a different error. The run rejects as
+              // soon as its signal aborts, and the wait's leave lands a
+              // moment later, so the record is awaited.
+              const leaveFailures = () =>
+                capture.mock.calls.filter(([, context]) =>
+                  JSON.stringify(context).includes(
+                    "case_law.maintenance_lane.line_failed",
+                  ),
+                ).length;
+              await waitForExternalState({
+                description: "the failed leave is recorded",
+                read: async () => await Promise.resolve(leaveFailures() > 0),
+              });
+              // Postgres dropped the dead backend's line key and ticket.
+              expect(await waitersInLine(observer)).toEqual([]);
+              expect(await ticketedSessions(observer)).toEqual([]);
+              expect(await lanesHeld(observer)).toBe(1);
+              // Once, not once per cleanup step.
+              expect(leaveFailures()).toBe(1);
+            } finally {
+              await held.release();
+            }
+            // Nothing the dead pass left keeps the next pass from the lane.
+            const next = await enterCaseLawMaintenanceLane({
+              mode: "bounded",
+              laneWaitMs: 5000,
+              workTimeoutMs: 10_000,
+              signal: AbortSignal.timeout(20_000),
+              ...STATEMENT_BUDGET,
+              work: async () => "next ran",
+            });
+            expect(next).toEqual({ status: "ran", value: "next ran" });
+          },
+          { closeMode: "force" },
+        );
+      } finally {
+        capture.mockRestore();
+      }
+    }, 30_000);
+
+    // timeout: a holder and one reserved session that is retired halfway in.
+    test("a session that took the line key but drew no ticket is retired, so it keeps no place", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const reserved = await openClient().sql.reserve();
+          const pid = await backendPid(reserved);
+          const refused = new Error("The ticket statement failed");
+          const captured: unknown[] = [];
+          const line = caseLawMaintenanceLaneLine(
+            {
+              unsafe: async (statement, values) => {
+                if (statement.includes("next.ticket")) {
+                  // The line key is held by now; only the ticket is missing.
+                  expect(await waitersInLine(observer)).toEqual([pid]);
+                  throw refused;
+                }
+                return await reserved.unsafe(statement, values);
+              },
+            },
+            async () => {
+              await terminateReserved(reserved);
+            },
+          );
+          const joining = await Result.tryPromise(
+            async () =>
+              await pollAdvisoryLockInLine({
+                line,
+                waitMs: null,
+                now: () => Temporal.Now.instant().epochMilliseconds,
+                sleep: endlessPause,
+                captureLineFailure: async (failure) => {
+                  captured.push(failure);
+                  await Promise.resolve();
+                },
+              }),
+          );
+          // The caller receives the failure itself, so nothing is captured.
+          expect(joining.isErr() ? joining.error.cause : null).toBe(refused);
+          expect(captured).toEqual([]);
+          await waitForBackendExit(observer, pid);
+          expect(await waitersInLine(observer)).toEqual([]);
+          expect(await ticketedSessions(observer)).toEqual([]);
+          await held.release();
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: one reserved session joins the line and is retired.
+    test("a retired session leaves no line key and no ticket behind", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const reserved = await openClient().sql.reserve();
+          const pid = await backendPid(reserved);
+          const line = caseLawMaintenanceLaneLine(reserved, async () => {
+            await terminateReserved(reserved);
+          });
+          expect(await line.enter()).toBe(true);
+          expect(await waitersInLine(observer)).toEqual([pid]);
+          expect(await ticketedSessions(observer)).toEqual([pid]);
+          await line.retire();
+          await waitForBackendExit(observer, pid);
+          expect(await waitersInLine(observer)).toEqual([]);
+          expect(await ticketedSessions(observer)).toEqual([]);
         },
         { closeMode: "force" },
       );
@@ -703,6 +983,405 @@ if (!databaseUrl || !runPostgresTests) {
             read: async () => (await lanesHeld(observer)) === 0,
           });
           expect(await tick()).toEqual({ status: "ran", value: "tick ran" });
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: opens four sessions and ends one backend on a shared database.
+    test("a waiter whose session dies leaves the line by itself, and the next in order takes the lane", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const desk = pauseDesk();
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const firstClient = openClient().sql;
+          const firstPid = await backendPid(firstClient);
+          const first = Result.tryPromise(
+            async () =>
+              await holdCaseLawMaintenanceLane({
+                sql: firstClient,
+                sleep: desk.pauseOf("first"),
+                listen: null,
+              }),
+          );
+          await desk.until("the first waiter parks in line", () =>
+            desk.parked().includes("first"),
+          );
+          const secondClient = openClient().sql;
+          const secondPid = await backendPid(secondClient);
+          const second = holdCaseLawMaintenanceLane({
+            sql: secondClient,
+            sleep: desk.pauseOf("second"),
+            listen: null,
+          });
+          await desk.until("the second waiter parks in line", () =>
+            desk.parked().includes("second"),
+          );
+          expect(await ticketedSessions(observer)).toEqual(
+            [firstPid, secondPid].toSorted((a, b) => a - b),
+          );
+          // Nobody calls leave for the first waiter: its backend ends, and
+          // Postgres drops its line key and ticket with it.
+          await observer.unsafe("SELECT pg_terminate_backend($1)", [firstPid]);
+          await waitForBackendExit(observer, firstPid);
+          expect(await ticketedSessions(observer)).toEqual([secondPid]);
+          // Its next try runs on the backend the pool opened in its place,
+          // which holds neither key, and ends the wait instead of polling on
+          // without a place in line.
+          desk.wake("first");
+          const ended = await first;
+          expect(ended.isErr() ? ended.error.cause : null).toMatchObject({
+            message: expect.stringContaining("its place in line with it"),
+          });
+          await held.release();
+          desk.wake("second");
+          const secondHeld = await second;
+          expect(await lanesHeld(observer)).toBe(1);
+          await secondHeld.release();
+          expect(await waitersInLine(observer)).toEqual([]);
+          expect(await ticketedSessions(observer)).toEqual([]);
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: every run opens a session per waiter on a shared database.
+    test("waiters take the lane in the order they arrived", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          await assertProperty(
+            "waiters take the lane in the order they arrived",
+            fc.asyncProperty(
+              fc.record({
+                arrivals: fc.shuffledSubarray(["a", "b", "c", "d"], {
+                  minLength: 2,
+                }),
+                // Which parked waiter tries next, or whether the holder
+                // lets go, one pick per step; past the end, waiters are
+                // woken in turn so every run ends.
+                schedule: fc.array(fc.nat({ max: 7 }), { maxLength: 24 }),
+              }),
+              async ({ arrivals, schedule }) => {
+                const desk = pauseDesk();
+                const held = await holdCaseLawMaintenanceLane({
+                  sql: openClient().sql,
+                });
+                const taken: string[] = [];
+                const holding: { release: () => Promise<void> }[] = [];
+                const waiters: Promise<string>[] = [];
+                for (const name of arrivals) {
+                  waiters.push(
+                    holdCaseLawMaintenanceLane({
+                      sql: openClient().sql,
+                      sleep: desk.pauseOf(name),
+                      // The desk alone decides when each waiter tries.
+                      listen: null,
+                    }).then((lane) => {
+                      taken.push(name);
+                      holding.push(lane);
+                      desk.notify();
+                      return name;
+                    }),
+                  );
+                  // Arrived: refused once, in line with its ticket.
+                  await desk.until(`${name} parks in line`, () =>
+                    desk.parked().includes(name),
+                  );
+                }
+                holding.push(held);
+                for (let step = 0; taken.length < arrivals.length; step += 1) {
+                  await desk.until(
+                    "every waiter parks or holds the lane",
+                    () =>
+                      desk.parked().length + taken.length === arrivals.length,
+                  );
+                  // Exclusive: at most one holder at any step.
+                  expect(holding.length).toBeLessThanOrEqual(1);
+                  const choices = [
+                    ...(holding.length > 0 ? [RELEASE] : []),
+                    ...desk.parked(),
+                  ];
+                  const pick = schedule.at(step);
+                  const chosen =
+                    choices.at(
+                      pick === undefined ? 0 : pick % choices.length,
+                    ) ?? panic("Expected a waiter or a holder");
+                  const lane = chosen === RELEASE ? holding.pop() : undefined;
+                  if (lane) {
+                    await lane.release();
+                  } else {
+                    desk.wake(chosen);
+                  }
+                }
+                await Promise.all(
+                  holding.map(async (lane) => await lane.release()),
+                );
+                expect(await Promise.all(waiters)).toEqual(arrivals);
+                expect(taken).toEqual(arrivals);
+                expect(await ticketedSessions(observer)).toEqual([]);
+              },
+            ),
+            { numRuns: 15 },
+          );
+        },
+        { closeMode: "force" },
+      );
+    }, 60_000);
+
+    // timeout: a holder, four waiters and a gate session on a shared database.
+    test("waiters that arrive at the same moment draw distinct tickets and take the lane in ticket order", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const desk = pauseDesk();
+          const gateSession = await openClient().sql.reserve();
+          await gateSession.unsafe("SELECT pg_advisory_lock($1::bigint)", [
+            DRAW_GATE_KEY,
+          ]);
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const names = ["a", "b", "c", "d"];
+          const nameOf = new Map<number, string>();
+          const firstDraws: boolean[] = [];
+          const taken: string[] = [];
+          const holding: { release: () => Promise<void> }[] = [];
+          const waiters: Promise<void>[] = [];
+          for (const name of names) {
+            const client = openClient().sql;
+            nameOf.set(await backendPid(client), name);
+            waiters.push(
+              holdCaseLawMaintenanceLane({
+                sql: gatedFirstDraw(client, ({ first, granted }) => {
+                  if (first) {
+                    firstDraws.push(granted);
+                  }
+                }),
+                sleep: desk.pauseOf(name),
+                listen: null,
+              }).then((lane) => {
+                taken.push(name);
+                holding.push(lane);
+                desk.notify();
+                return undefined;
+              }),
+            );
+          }
+          await waitForExternalState({
+            description: "every waiter has read the same highest ticket",
+            read: async () =>
+              (await countHeldLockWaiters(
+                async (text) => await gateSession.unsafe(text),
+                { locktypes: ["advisory"] },
+              )) === names.length,
+          });
+          // Released by key: a released reservation keeps its session locks.
+          await gateSession.unsafe("SELECT pg_advisory_unlock($1::bigint)", [
+            DRAW_GATE_KEY,
+          ]);
+          await gateSession.release();
+          await desk.until(
+            "every waiter parks in line",
+            () => desk.parked().length === names.length,
+          );
+          // All four drew the same number: one took it, three drew again.
+          expect(firstDraws.toSorted()).toEqual([false, false, false, true]);
+          const tickets = await observer.unsafe<
+            { pid: number; ticket: number }[]
+          >(
+            `SELECT pid, objid::bigint::integer AS ticket FROM pg_locks
+              WHERE locktype = 'advisory' AND granted AND objsubid = 1
+                AND classid = $1::integer::oid
+                AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+              ORDER BY objid::bigint`,
+            [ADVISORY_LINE_TICKET_CLASS],
+          );
+          expect(new Set(tickets.map(({ ticket }) => ticket)).size).toBe(
+            names.length,
+          );
+          const order = tickets.map(
+            ({ pid }) => nameOf.get(pid) ?? panic(`Unknown waiter ${pid}`),
+          );
+          expect(order.toSorted()).toEqual(names);
+
+          let lane: { release: () => Promise<void> } = held;
+          for (const [turn, name] of order.entries()) {
+            await lane.release();
+            // Every later ticket tries the free lane first and is refused.
+            for (const later of order.slice(turn + 1).toReversed()) {
+              desk.wake(later);
+              await desk.until(`${later} is refused and parks again`, () =>
+                desk.parked().includes(later),
+              );
+            }
+            desk.wake(name);
+            await desk.until(
+              `${name} takes the lane`,
+              () => taken.length === turn + 1,
+            );
+            lane = holding.pop() ?? panic("Expected the new holder's lane");
+          }
+          await lane.release();
+          await Promise.all(waiters);
+          expect(taken).toEqual(order);
+          expect(await waitersInLine(observer)).toEqual([]);
+          expect(await ticketedSessions(observer)).toEqual([]);
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: three holds in turn on the process's one maintenance
+    // connection; a slot that is not given back hangs until this timeout.
+    test("a hold on a real maintenance connection that cannot join or leave the line gives its slot back once", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          for (const failing of ["next.ticket", "pg_advisory_unlock_shared"]) {
+            const desk = pauseDesk();
+            const held = await holdCaseLawMaintenanceLane({
+              sql: openClient().sql,
+            });
+            const refused = new Error(`Refused: ${failing}`);
+            const waiting = rejectionOf(
+              holdCaseLawMaintenanceLane({
+                openConnection: async () => {
+                  const connection = await openMaintenanceSql(databaseUrl);
+                  return {
+                    unsafe: async (statement, values) => {
+                      if (statement.includes(failing)) {
+                        throw refused;
+                      }
+                      return await connection.unsafe(statement, values);
+                    },
+                    end: connection.end,
+                  };
+                },
+                sleep: desk.pauseOf("waiter"),
+                listen: null,
+              }),
+            );
+            if (failing === "next.ticket") {
+              // The failure itself, never a second release of the slot.
+              expect(await waiting).toBe(refused);
+              await held.release();
+            } else {
+              await desk.until("the waiter parks in line", () =>
+                desk.parked().includes("waiter"),
+              );
+              await held.release();
+              desk.wake("waiter");
+              expect(await waiting).toBe(refused);
+            }
+            await waitForExternalState({
+              description: "the retired session holds neither lane nor line",
+              read: async () =>
+                (await lanesHeld(observer)) === 0 &&
+                (await waitersInLine(observer)).length === 0 &&
+                (await ticketedSessions(observer)).length === 0,
+            });
+          }
+          const again = await holdCaseLawMaintenanceLane({
+            openConnection: async () => await openMaintenanceSql(databaseUrl),
+          });
+          expect(await lanesHeld(observer)).toBe(1);
+          await again.release();
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: five lane sessions and four LISTENs on a shared database; a
+    // missed release signal hangs until this timeout.
+    test("waiters woken only by release signals take the lane in the order they arrived", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const arrivals = ["a", "b", "c", "d"];
+          const taken: string[] = [];
+          const waiters: Promise<string>[] = [];
+          for (const [arrived, name] of arrivals.entries()) {
+            waiters.push(
+              // Endless pauses: only a release signal (or the LISTEN
+              // acknowledgement) brings the next try.
+              holdCaseLawMaintenanceLane({
+                sql: openClient().sql,
+                sleep: endlessPause,
+              }).then(async (lane) => {
+                taken.push(name);
+                // Hands straight on, so every later waiter is woken by a
+                // release while others still stand in line.
+                await lane.release();
+                return name;
+              }),
+            );
+            await waitUntilArrived(observer, arrived + 1);
+          }
+          await held.release();
+          expect(await Promise.all(waiters)).toEqual(arrivals);
+          expect(taken).toEqual(arrivals);
+          expect(await lanesHeld(observer)).toBe(0);
+          expect(await ticketedSessions(observer)).toEqual([]);
+        },
+        { closeMode: "force" },
+      );
+    }, 30_000);
+
+    // timeout: a holder, a 5 s operator pass and a later script session, on a
+    // shared database.
+    test("a 5 s operator pass in line runs before a script that queued after it", async () => {
+      await withGatedTestClients(
+        databaseUrl,
+        async ({ openClient }) => {
+          const observer = openClient().sql;
+          const held = await holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          });
+          const order: string[] = [];
+          // The budget of the two operator applies (refresh projections,
+          // EU ECJ maintenance).
+          const operator = enterCaseLawMaintenanceLane({
+            mode: "bounded",
+            laneWaitMs: 5000,
+            workTimeoutMs: 10_000,
+            signal: AbortSignal.timeout(20_000),
+            ...STATEMENT_BUDGET,
+            work: async () => {
+              order.push("operator");
+              return await Promise.resolve("operator ran");
+            },
+          });
+          await waitUntilQueued(observer);
+          const script = holdCaseLawMaintenanceLane({
+            sql: openClient().sql,
+          }).then(async (lane) => {
+            order.push("script");
+            await lane.release();
+            return "script ran";
+          });
+          await waitUntilArrived(observer, 2);
+          await held.release();
+          // Both are woken by the same release; the pass arrived first.
+          expect(await operator).toEqual({
+            status: "ran",
+            value: "operator ran",
+          });
+          expect(await script).toBe("script ran");
+          expect(order).toEqual(["operator", "script"]);
+          expect(await lanesHeld(observer)).toBe(0);
+          expect(await ticketedSessions(observer)).toEqual([]);
         },
         { closeMode: "force" },
       );

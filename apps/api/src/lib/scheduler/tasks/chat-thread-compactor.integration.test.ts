@@ -36,6 +36,8 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DEFAULT_MANAGED_AI_RESIDENCY } from "@/api/lib/chat/ai-data-policy";
 import * as compactionBudget from "@/api/lib/chat/compaction-budget";
+import { ChatCompactionError } from "@/api/lib/chat/thread-compaction";
+import { AggregateLockBusy } from "@/api/lib/db/aggregate-lock";
 import { logger } from "@/api/lib/observability/logger";
 import type {
   SchedulerDb,
@@ -43,6 +45,7 @@ import type {
   SchedulerTaskContext,
 } from "@/api/lib/scheduler/types";
 import * as modelTransport from "@/api/lib/tanstack-ai-generate";
+import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
@@ -491,6 +494,52 @@ describe("chat thread compactor", () => {
         }),
       }),
     );
+  });
+
+  test("a fence that stays held settles the thread as failed and leaves its checkpoint untouched", async () => {
+    const threadId = await seedDueThread([ids.wsA1]);
+    const captured: unknown[] = [];
+    const captureSpy = spyOn(captureModule, "captureError");
+    captureSpy.mockImplementation((error) => {
+      captured.push(error);
+    });
+    let ran = false;
+    const task = createChatThreadCompactor({
+      database: applicationRoleDatabase(testDb),
+      withStoredContentEgress: async () =>
+        Result.err(
+          new AggregateLockBusy({
+            aggregate: "chatStoredContentEgress",
+            message: "Chat stored-content egress fence stayed held",
+          }),
+        ),
+    });
+    modelSpy.mockImplementation(async () => {
+      ran = true;
+      return SUMMARY_MARKDOWN;
+    });
+
+    await runCompactor(task);
+
+    expect(ran).toBe(false);
+    expect(captured).toHaveLength(1);
+    expect(captured[0]).toBeInstanceOf(ChatCompactionError);
+    expect(
+      captured[0] instanceof ChatCompactionError ? captured[0].cause : null,
+    ).toBeInstanceOf(AggregateLockBusy);
+    expect(await readCheckpoints(threadId)).toEqual([]);
+    // Settled as failed: still queued, one more attempt counted.
+    const settled = (
+      await testDb
+        .select({
+          attempts: chatThreads.compactionAttempts,
+          scheduledAt: chatThreads.compactionScheduledAt,
+        })
+        .from(chatThreads)
+        .where(eq(chatThreads.id, threadId))
+    ).at(0);
+    expect(settled?.attempts).toBe(1);
+    expect(settled?.scheduledAt).not.toBeNull();
   });
 
   test("a run that outlives its deadline is reported as a deadline", async () => {

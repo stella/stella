@@ -279,6 +279,27 @@ describe("pollAdvisoryLockInLine", () => {
     expect(queued).toEqual(["queued"]);
   });
 
+  test("a failure to join retires the session and is raised, with no further try", async () => {
+    const { calls, captureLineFailure, line } = recordingLine({ grantAt: 2 });
+    const failure = new Error("The ticket statement failed");
+    const rejected = await rejectionOf(
+      pollAdvisoryLockInLine({
+        line: {
+          ...line,
+          enter: async () => {
+            calls.push("enter");
+            return await Promise.reject(failure);
+          },
+        },
+        waitMs: null,
+        captureLineFailure,
+        ...fakeTime(),
+      }),
+    );
+    expect(rejected).toBe(failure);
+    expect(calls).toEqual(["behind", "enter", "retire"]);
+  });
+
   test("a wait that runs out leaves the line", async () => {
     const { calls, line } = recordingLine({ grantAt: null });
     const outcome = await pollAdvisoryLockInLine({
