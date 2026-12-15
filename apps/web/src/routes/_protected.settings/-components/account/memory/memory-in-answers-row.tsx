@@ -9,7 +9,7 @@ import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 
 import { Switch } from "@/components/switch";
 import { createUserUpdateMutation } from "@/lib/account/update-user";
-import { sessionOptions } from "@/lib/auth-queries";
+import { accountSessionOptions, sessionOptions } from "@/lib/auth-queries";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
@@ -22,7 +22,7 @@ export const MemoryInAnswersRow = () => {
   const ids = settingsRowIds(ROW_ID);
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
-  const { data: session } = useSuspenseQuery(sessionOptions);
+  const { data: session } = useSuspenseQuery(accountSessionOptions);
   const update = useMutation({
     mutationFn: createUserUpdateMutation({
       queryClient,
