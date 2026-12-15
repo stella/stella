@@ -126,7 +126,7 @@
     "detailsManaged": "Tu organización ha desactivado los títulos de ventanas y los documentos en este ordenador. Los nombres de las aplicaciones se siguen registrando.",
     "detailsUnavailable": "Los detalles no están disponibles en este dispositivo. Los nombres de las aplicaciones se siguen registrando.",
     "detectCalls": "Registrar llamadas",
-    "detectCallsDescription": "El tiempo en que una aplicación usa tu micrófono cuenta como llamada. Nunca se graba audio.",
+    "detectCallsDescription": "El tiempo en que una aplicación de llamadas compatible o un navegador usa tu micrófono cuenta como llamada. Nunca se graba audio.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "los nombres de aplicaciones",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Intervalos de actividad coincidentes del {date} ({count, number})",
     "scopedExclusionPreviewFailed": "No se pudieron contar las coincidencias en los títulos guardados.",
     "scopedExclusionRemove": "Eliminar regla para títulos de ventana",
-    "scopedExclusionsDescription": "Registra solo el nombre de la aplicación cuando el título de una ventana contiene estas palabras.",
+    "scopedExclusionsDescription": "Registra solo el nombre de la aplicación cuando el título de una ventana contiene estas palabras. Se aplica a la actividad nueva.",
     "scopedExclusionsTitle": "Ocultar detalles según el título de la ventana",
     "searchMatters": "Buscar asuntos",
     "searchingMatters": "Buscando asuntos…",

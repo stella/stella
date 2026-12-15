@@ -126,7 +126,7 @@
     "detailsManaged": "Teie organisatsioon on selles arvutis akende pealkirjade ja dokumentide salvestamise välja lülitanud. Rakenduste nimesid salvestatakse edasi.",
     "detailsUnavailable": "Üksikasjad pole selles seadmes saadaval. Rakenduste nimed salvestatakse endiselt.",
     "detectCalls": "Salvesta kõned",
-    "detectCallsDescription": "Aeg, mil rakendus kasutab mikrofoni, loetakse kõneks. Heli ei salvestata kunagi.",
+    "detectCallsDescription": "Aeg, mil toetatud kõnerakendus või brauser kasutab mikrofoni, loetakse kõneks. Heli ei salvestata kunagi.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "rakenduste nimed",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Sobivad tegevusvahemikud kuupäeval {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Salvestatud pealkirjade vasteid ei õnnestunud loendada.",
     "scopedExclusionRemove": "Eemalda akna pealkirja reegel",
-    "scopedExclusionsDescription": "Salvestatakse ainult rakenduse nimi, kui akna pealkiri sisaldab neid sõnu.",
+    "scopedExclusionsDescription": "Salvestatakse ainult rakenduse nimi, kui akna pealkiri sisaldab neid sõnu. Kehtib uue tegevuse kohta.",
     "scopedExclusionsTitle": "Peida üksikasjad akna pealkirja järgi",
     "searchMatters": "Otsi toimikuid",
     "searchingMatters": "Toimikute otsimine…",

@@ -126,7 +126,7 @@
     "detailsManaged": "Ihre Organisation hat Fenstertitel und Dokumente auf diesem Computer deaktiviert. App-Namen werden weiter aufgezeichnet.",
     "detailsUnavailable": "Details sind auf diesem Gerät nicht verfügbar. App-Namen werden weiterhin erfasst.",
     "detectCalls": "Anrufe erfassen",
-    "detectCallsDescription": "Zeit, in der eine App Ihr Mikrofon nutzt, zählt als Anruf. Ton wird nie aufgezeichnet.",
+    "detectCallsDescription": "Zeit, in der eine unterstützte Anruf-App oder ein Browser Ihr Mikrofon nutzt, zählt als Anruf. Ton wird nie aufgezeichnet.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "die App-Namen",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Passende Aktivitätsabschnitte am {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Die Treffer in den gespeicherten Titeln konnten nicht gezählt werden.",
     "scopedExclusionRemove": "Regel für Fenstertitel entfernen",
-    "scopedExclusionsDescription": "Enthält ein Fenstertitel diese Wörter, wird nur der App-Name aufgezeichnet.",
+    "scopedExclusionsDescription": "Enthält ein Fenstertitel diese Wörter, wird nur der App-Name aufgezeichnet. Gilt für neue Aktivität.",
     "scopedExclusionsTitle": "Details anhand des Fenstertitels ausblenden",
     "searchMatters": "Akten suchen",
     "searchingMatters": "Akten werden gesucht…",

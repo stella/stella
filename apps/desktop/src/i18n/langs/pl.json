@@ -126,7 +126,7 @@
     "detailsManaged": "Twoja organizacja wyłączyła na tym komputerze rejestrowanie tytułów okien i dokumentów. Nazwy aplikacji są nadal rejestrowane.",
     "detailsUnavailable": "Szczegóły są niedostępne na tym urządzeniu. Nazwy aplikacji są nadal rejestrowane.",
     "detectCalls": "Rejestruj rozmowy",
-    "detectCallsDescription": "Czas, gdy aplikacja używa mikrofonu, liczy się jako rozmowa. Dźwięk nigdy nie jest nagrywany.",
+    "detectCallsDescription": "Czas, gdy obsługiwana aplikacja do rozmów lub przeglądarka używa mikrofonu, liczy się jako rozmowa. Dźwięk nigdy nie jest nagrywany.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "nazwy aplikacji",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Pasujące przedziały aktywności z dnia {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Nie udało się policzyć dopasowań w zapisanych tytułach.",
     "scopedExclusionRemove": "Usuń regułę tytułu okna",
-    "scopedExclusionsDescription": "Rejestruj tylko nazwę aplikacji, gdy tytuł okna zawiera te słowa.",
+    "scopedExclusionsDescription": "Rejestruj tylko nazwę aplikacji, gdy tytuł okna zawiera te słowa. Dotyczy nowej aktywności.",
     "scopedExclusionsTitle": "Ukrywaj szczegóły na podstawie tytułu okna",
     "searchMatters": "Szukaj spraw",
     "searchingMatters": "Wyszukiwanie spraw…",

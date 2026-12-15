@@ -126,7 +126,7 @@
     "detailsManaged": "Your organization has turned off window titles and documents on this computer. App names are still recorded.",
     "detailsUnavailable": "Details are unavailable on this device. App names are still recorded.",
     "detectCalls": "Record calls",
-    "detectCallsDescription": "Counts microphone time as a call. Audio is never recorded.",
+    "detectCallsDescription": "Counts microphone time in supported call apps and browsers. Audio is never recorded.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "the app names",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Matching activity segments on {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Could not count matches in the saved titles.",
     "scopedExclusionRemove": "Remove title rule",
-    "scopedExclusionsDescription": "Record only the app name when a window title contains these words.",
+    "scopedExclusionsDescription": "Record only the app name when a window title contains these words. Applies to new activity.",
     "scopedExclusionsTitle": "Hide details by window title",
     "searchMatters": "Search matters",
     "searchingMatters": "Searching matters…",

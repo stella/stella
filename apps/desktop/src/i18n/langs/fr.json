@@ -126,7 +126,7 @@
     "detailsManaged": "Votre organisation a désactivé les titres de fenêtres et les documents sur cet ordinateur. Les noms des applications sont toujours enregistrés.",
     "detailsUnavailable": "Les détails ne sont pas disponibles sur cet appareil. Les noms des applications restent enregistrés.",
     "detectCalls": "Enregistrer les appels",
-    "detectCallsDescription": "Le temps pendant lequel une app utilise votre micro compte comme un appel. Aucun son n’est enregistré.",
+    "detectCallsDescription": "Le temps pendant lequel une app d’appel prise en charge ou un navigateur utilise votre micro compte comme un appel. Aucun son n’est enregistré.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "les noms d’applications",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Plages d’activité correspondantes pour le {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Impossible de compter les correspondances dans les titres enregistrés.",
     "scopedExclusionRemove": "Supprimer la règle de titre de fenêtre",
-    "scopedExclusionsDescription": "N’enregistre que le nom de l’application quand le titre d’une fenêtre contient ces mots.",
+    "scopedExclusionsDescription": "N’enregistre que le nom de l’application quand le titre d’une fenêtre contient ces mots. S’applique à la nouvelle activité.",
     "scopedExclusionsTitle": "Masquer les détails selon le titre de la fenêtre",
     "searchMatters": "Rechercher des dossiers",
     "searchingMatters": "Recherche de dossiers…",

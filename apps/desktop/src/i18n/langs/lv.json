@@ -126,7 +126,7 @@
     "detailsManaged": "Jūsu organizācija šajā datorā ir izslēgusi logu virsrakstu un dokumentu ierakstīšanu. Lietotņu nosaukumi joprojām tiek ierakstīti.",
     "detailsUnavailable": "Detaļas šajā ierīcē nav pieejamas. Lietotņu nosaukumi joprojām tiek ierakstīti.",
     "detectCalls": "Reģistrēt zvanus",
-    "detectCallsDescription": "Laiks, kad lietotne izmanto mikrofonu, tiek skaitīts kā zvans. Skaņa netiek ierakstīta.",
+    "detectCallsDescription": "Laiks, kad atbalstīta zvanu lietotne vai pārlūks izmanto mikrofonu, tiek skaitīts kā zvans. Skaņa netiek ierakstīta.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "lietotņu nosaukumi",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Atbilstošie aktivitātes posmi datumā {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Neizdevās saskaitīt atbilstības saglabātajos nosaukumos.",
     "scopedExclusionRemove": "Noņemt loga nosaukuma kārtulu",
-    "scopedExclusionsDescription": "Tiek ierakstīts tikai lietotnes nosaukums, ja loga nosaukumā ir šie vārdi.",
+    "scopedExclusionsDescription": "Tiek ierakstīts tikai lietotnes nosaukums, ja loga nosaukumā ir šie vārdi. Attiecas uz jaunām darbībām.",
     "scopedExclusionsTitle": "Paslēpt informāciju pēc loga nosaukuma",
     "searchMatters": "Meklēt lietas",
     "searchingMatters": "Lietu meklēšana…",

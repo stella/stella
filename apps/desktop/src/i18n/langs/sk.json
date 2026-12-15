@@ -126,7 +126,7 @@
     "detailsManaged": "Vaša organizácia v tomto počítači vypla záznam názvov okien a dokumentov. Názvy aplikácií sa zaznamenávajú ďalej.",
     "detailsUnavailable": "Podrobnosti na tomto zariadení nie sú dostupné. Názvy aplikácií sa naďalej zaznamenávajú.",
     "detectCalls": "Zaznamenávať hovory",
-    "detectCallsDescription": "Čas, keď aplikácia používa mikrofón, sa počíta ako hovor. Zvuk sa nikdy nenahráva.",
+    "detectCallsDescription": "Čas, keď podporovaná aplikácia na hovory alebo prehliadač používa mikrofón, sa počíta ako hovor. Zvuk sa nikdy nenahráva.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "názvy aplikácií",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Zhodné úseky aktivity za {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Nepodarilo sa spočítať zhody v uložených názvoch.",
     "scopedExclusionRemove": "Odstrániť pravidlo pre názov okna",
-    "scopedExclusionsDescription": "Ak názov okna obsahuje tieto slová, zaznamená sa len názov aplikácie.",
+    "scopedExclusionsDescription": "Ak názov okna obsahuje tieto slová, zaznamená sa len názov aplikácie. Platí pre nové záznamy.",
     "scopedExclusionsTitle": "Skryť podrobnosti podľa názvu okna",
     "searchMatters": "Hľadať spisy",
     "searchingMatters": "Hľadanie spisov…",

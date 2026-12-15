@@ -126,7 +126,7 @@
     "detailsManaged": "Sua organização desativou títulos de janelas e documentos neste computador. Os nomes dos apps continuam sendo registrados.",
     "detailsUnavailable": "Os detalhes não estão disponíveis neste dispositivo. Os nomes dos aplicativos continuam sendo registrados.",
     "detectCalls": "Registrar chamadas",
-    "detectCallsDescription": "O tempo em que um app usa seu microfone conta como chamada. O áudio nunca é gravado.",
+    "detectCallsDescription": "O tempo em que um app de chamadas compatível ou um navegador usa seu microfone conta como chamada. O áudio nunca é gravado.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "os nomes de aplicativos",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Intervalos de atividade correspondentes em {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Não foi possível contar as correspondências nos títulos salvos.",
     "scopedExclusionRemove": "Remover regra para títulos de janela",
-    "scopedExclusionsDescription": "Registra só o nome do app quando o título de uma janela contém essas palavras.",
+    "scopedExclusionsDescription": "Registra só o nome do app quando o título de uma janela contém essas palavras. Vale para novas atividades.",
     "scopedExclusionsTitle": "Ocultar detalhes com base no título da janela",
     "searchMatters": "Buscar casos",
     "searchingMatters": "Buscando casos…",

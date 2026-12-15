@@ -126,7 +126,7 @@
     "detailsManaged": "A szervezete ezen a számítógépen kikapcsolta az ablakcímek és a dokumentumok rögzítését. Az alkalmazások neve továbbra is rögzül.",
     "detailsUnavailable": "A részletek ezen az eszközön nem érhetők el. Az alkalmazásnevek továbbra is rögzülnek.",
     "detectCalls": "Hívások rögzítése",
-    "detectCallsDescription": "Az az idő, amíg egy alkalmazás a mikrofont használja, hívásnak számít. Hangot soha nem rögzítünk.",
+    "detectCallsDescription": "Az az idő, amíg egy támogatott hívásalkalmazás vagy böngésző a mikrofont használja, hívásnak számít. Hangot soha nem rögzítünk.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "az alkalmazásnevek",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Egyező tevékenységszakaszok ({date}, {count, number})",
     "scopedExclusionPreviewFailed": "Nem sikerült megszámolni az egyezéseket a mentett címekben.",
     "scopedExclusionRemove": "Ablakcímszabály eltávolítása",
-    "scopedExclusionsDescription": "Csak az alkalmazás neve rögzül, ha egy ablak címe tartalmazza ezeket a szavakat.",
+    "scopedExclusionsDescription": "Csak az alkalmazás neve rögzül, ha egy ablak címe tartalmazza ezeket a szavakat. Az új tevékenységre vonatkozik.",
     "scopedExclusionsTitle": "Részletek elrejtése az ablakcím alapján",
     "searchMatters": "Ügyek keresése",
     "searchingMatters": "Ügyek keresése…",

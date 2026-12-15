@@ -126,7 +126,7 @@
     "detailsManaged": "Il tuo studio ha disattivato i titoli delle finestre e i documenti su questo computer. I nomi delle app vengono comunque registrati.",
     "detailsUnavailable": "I dettagli non sono disponibili su questo dispositivo. I nomi delle app vengono comunque registrati.",
     "detectCalls": "Registra le chiamate",
-    "detectCallsDescription": "Il tempo in cui un’app usa il microfono conta come chiamata. L’audio non viene mai registrato.",
+    "detectCallsDescription": "Il tempo in cui un’app di chiamata supportata o un browser usa il microfono conta come chiamata. L’audio non viene mai registrato.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "i nomi delle app",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Segmenti di attività corrispondenti del {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Non è stato possibile contare le corrispondenze nei titoli salvati.",
     "scopedExclusionRemove": "Rimuovi regola sul titolo",
-    "scopedExclusionsDescription": "Registra solo il nome dell’app quando il titolo di una finestra contiene queste parole.",
+    "scopedExclusionsDescription": "Registra solo il nome dell’app quando il titolo di una finestra contiene queste parole. Vale per le nuove attività.",
     "scopedExclusionsTitle": "Nascondi i dettagli in base al titolo della finestra",
     "searchMatters": "Cerca pratiche",
     "searchingMatters": "Ricerca di pratiche…",

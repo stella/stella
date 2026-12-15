@@ -126,7 +126,7 @@
     "detailsManaged": "Jūsų organizacija šiame kompiuteryje išjungė langų pavadinimų ir dokumentų įrašymą. Programų pavadinimai ir toliau įrašomi.",
     "detailsUnavailable": "Šiame įrenginyje detalės nepasiekiamos. Programų pavadinimai ir toliau įrašomi.",
     "detectCalls": "Registruoti skambučius",
-    "detectCallsDescription": "Laikas, kai programa naudoja mikrofoną, skaičiuojamas kaip skambutis. Garsas niekada neįrašomas.",
+    "detectCallsDescription": "Laikas, kai palaikoma skambučių programa ar naršyklė naudoja mikrofoną, skaičiuojamas kaip skambutis. Garsas niekada neįrašomas.",
     "disclosure": {
       "aiDraftInputs": {
         "appNames": "programų pavadinimai",
@@ -355,7 +355,7 @@
     "scopedExclusionPreview": "Atitinkantys veiklos intervalai {date} ({count, number})",
     "scopedExclusionPreviewFailed": "Nepavyko suskaičiuoti atitikmenų išsaugotuose pavadinimuose.",
     "scopedExclusionRemove": "Pašalinti lango pavadinimo taisyklę",
-    "scopedExclusionsDescription": "Įrašomas tik programos pavadinimas, kai lango pavadinime yra šie žodžiai.",
+    "scopedExclusionsDescription": "Įrašomas tik programos pavadinimas, kai lango pavadinime yra šie žodžiai. Taikoma naujai veiklai.",
     "scopedExclusionsTitle": "Slėpti informaciją pagal lango pavadinimą",
     "searchMatters": "Ieškoti bylų",
     "searchingMatters": "Ieškoma bylų…",
