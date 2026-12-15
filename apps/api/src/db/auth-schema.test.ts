@@ -279,6 +279,10 @@ const HOST_USER_FIELDS = {
       twoFactorEnabled: TWO_FACTOR_ENABLED_FIELD,
     },
     {
+      emailNotifications: {
+        databaseDefault: { kind: "literal", value: true },
+        databaseNotNull: true,
+      },
       memoryInAnswers: {
         databaseDefault: { kind: "literal", value: true },
         databaseNotNull: true,
@@ -289,10 +293,6 @@ const HOST_USER_FIELDS = {
       },
       twoFactorEnabled: {
         databaseDefault: { kind: "literal", value: false },
-        databaseNotNull: true,
-      },
-      emailNotifications: {
-        databaseDefault: { kind: "literal", value: true },
         databaseNotNull: true,
       },
     },
