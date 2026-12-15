@@ -1,10 +1,13 @@
 import { use, useRef, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
 import { buildCreateDocumentDownloadFileName } from "@stll/api-contract/chat-create-document";
+import { prepareCanonicalDocumentInput } from "@stll/folio-core/docx/canonicalSessionInput";
+import { useExternalSyncEffect } from "@stll/ui/effects";
 
 import { createDocumentDraftReviewId } from "@/components/ai-suggestions/file-review-session";
 import { FileViewerWithAI } from "@/components/ai-suggestions/file-viewer-with-ai";
@@ -34,25 +37,59 @@ import {
   bindCreateDocumentDraftInspectorChatThread,
   setCreateDocumentDraftInspectorChatThreadId,
 } from "@/features/chat/hooks/use-chat-session-created-document.logic";
+import { reportActionFailure } from "@/lib/analytics/action-failure";
+import { detached } from "@/lib/detached";
 import { fileOptions } from "@/lib/files/queries";
 
-type CreateDocumentDraftInspectorEditorProps = {
-  payload: CreateDocumentDraftPayload;
+type DraftModel = Parameters<typeof prepareCanonicalDocumentInput>[0];
+type PreparedDraft =
+  | { status: "ready"; source: DraftModel; document: DraftModel }
+  | { status: "failed"; source: DraftModel };
+
+// Folio seeds its first session synchronously, before its loader can assign
+// missing paragraph ids. Prepare the model before handing it to that session.
+const useDraftModel = (source: DraftModel | null) => {
+  const [prepared, setPrepared] = useState<PreparedDraft | null>(null);
+  useExternalSyncEffect(() => {
+    if (source === null) {
+      return undefined;
+    }
+    let current = true;
+    const prepare = async () => {
+      const result = await Result.tryPromise(() =>
+        prepareCanonicalDocumentInput(source),
+      );
+      if (!current) {
+        return;
+      }
+      if (result.isErr() || result.value.isErr()) {
+        reportActionFailure("docx-editor");
+        setPrepared({ status: "failed", source });
+        return;
+      }
+      setPrepared({ status: "ready", source, document: result.value.value });
+    };
+    detached(prepare(), "create-document-draft.prepare-model");
+    return () => {
+      current = false;
+    };
+  }, [source]);
+
+  if (source === null) {
+    return { status: "absent", document: null } as const;
+  }
+  if (prepared?.source === source) {
+    return prepared;
+  }
+  // The viewer is keyed by draft. Keep its last page read-only until the
+  // next revision is ready so the saver can never capture an older revision.
+  return {
+    status: "preparing",
+    document: prepared?.status === "ready" ? prepared.document : null,
+  } as const;
 };
 
-export const CreateDocumentDraftInspectorEditor = ({
-  payload,
-}: CreateDocumentDraftInspectorEditorProps) => {
-  const t = useTranslations();
-  const editorRef = useRef<DocxEditorRef>(null);
-  const persistedFileQuery = useQuery({
-    ...fileOptions({
-      workspaceId: payload.status === "persisted" ? payload.workspaceId : "",
-      fieldId: payload.status === "persisted" ? payload.fieldId : "",
-      purpose: "native-display",
-    }),
-    enabled: payload.status === "persisted",
-  });
+const useDraftPreview = (payload: CreateDocumentDraftPayload) => {
   // The stream delivers the source per token and every accepted revision
   // reloads the editor: coalesce while streaming, apply the final source at once.
   const [throttledSource] = useDebounce(
@@ -89,7 +126,34 @@ export const CreateDocumentDraftInspectorEditor = ({
   const restoredDraft = restoration === null ? null : use(restoration);
   const restoredBuffer =
     restoredDraft?.status === "saved" ? restoredDraft.buffer : null;
+  const model = useDraftModel(
+    payload.status === "persisted" || restoredBuffer !== null
+      ? null
+      : (preview?.document ?? null),
+  );
+  return { model, restoredBuffer, restoredDraft };
+};
+
+type CreateDocumentDraftInspectorEditorProps = {
+  payload: CreateDocumentDraftPayload;
+};
+
+export const CreateDocumentDraftInspectorEditor = ({
+  payload,
+}: CreateDocumentDraftInspectorEditorProps) => {
+  const t = useTranslations();
+  const editorRef = useRef<DocxEditorRef>(null);
+  const persistedFileQuery = useQuery({
+    ...fileOptions({
+      workspaceId: payload.status === "persisted" ? payload.workspaceId : "",
+      fieldId: payload.status === "persisted" ? payload.fieldId : "",
+      purpose: "native-display",
+    }),
+    enabled: payload.status === "persisted",
+  });
+  const { model, restoredBuffer, restoredDraft } = useDraftPreview(payload);
   const draftEditable =
+    model.status !== "preparing" &&
     getCreateDocumentDraftEditorAccess(payload) === "editable";
 
   const attachEditor = (editor: DocxEditorRef | null) => {
@@ -140,7 +204,7 @@ export const CreateDocumentDraftInspectorEditor = ({
     throw persistedFileQuery.error;
   }
 
-  if (restoredDraft?.status === "failed") {
+  if (restoredDraft?.status === "failed" || model.status === "failed") {
     return (
       <div
         className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm"
@@ -151,7 +215,10 @@ export const CreateDocumentDraftInspectorEditor = ({
     );
   }
 
-  if (payload.status === "persisted" && persistedFileQuery.data === undefined) {
+  if (
+    (payload.status === "persisted" && persistedFileQuery.data === undefined) ||
+    (model.status === "preparing" && model.document === null)
+  ) {
     return (
       <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
         {t("common.loading")}
@@ -159,7 +226,11 @@ export const CreateDocumentDraftInspectorEditor = ({
     );
   }
 
-  if (payload.status !== "persisted" && preview === null) {
+  if (
+    payload.status !== "persisted" &&
+    restoredBuffer === null &&
+    model.document === null
+  ) {
     return (
       <div className="text-muted-foreground flex min-h-0 flex-1 items-center justify-center p-6 text-sm">
         {payload.status === "streaming"
@@ -178,11 +249,7 @@ export const CreateDocumentDraftInspectorEditor = ({
         })}
         autoOpenReviewSidebar={false}
         className="folio-docx-preview folio-peek h-full"
-        document={
-          payload.status === "persisted" || restoredBuffer !== null
-            ? null
-            : (preview?.document ?? null)
-        }
+        document={model.document}
         documentBuffer={
           payload.status === "persisted"
             ? (persistedFileQuery.data?.buffer ?? null)
