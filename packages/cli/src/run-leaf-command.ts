@@ -19,6 +19,7 @@ import type { Context } from "./context.js";
 import { expandSchemaDefs } from "./expand-schema-defs.js";
 import { flagKey } from "./flag-name.js";
 import { kebabCase } from "./generate-route-map.js";
+import { SEARCH_PAGE_END } from "./generated/mcp-contract.js";
 import { normalizeInputKeyCasing } from "./input-key-casing.js";
 import {
   LOCAL_FILE_FLAG,
@@ -54,6 +55,7 @@ import {
   valueAtPath,
   type Writers,
 } from "./output.js";
+import { pageEndOf, STOPPED_NOTICE, withLastPageEnd } from "./page-end.js";
 import { RESERVED_FLAG_KEYS } from "./reserved-flag-keys.js";
 import type {
   CompositeView,
@@ -869,6 +871,7 @@ const followAll = async ({
   const items: unknown[] = [];
   let text = "";
   let firstPayload: Record<string, unknown> = {};
+  let lastPayload: Record<string, unknown> = {};
   let cursor: string | null = null;
   let pages = 0;
   let bytes = 0;
@@ -894,6 +897,9 @@ const followAll = async ({
     const payload = parsePayload(call.value);
     if (pages === 0 && isRecord(payload)) {
       firstPayload = payload;
+    }
+    if (isRecord(payload)) {
+      lastPayload = payload;
     }
     pages += 1;
 
@@ -957,7 +963,11 @@ const followAll = async ({
   // `MERGED_TEXT_PATH` whatever path the tool nested its window under.
   const mergedPayload =
     textPath === undefined
-      ? { ...firstPayload, [itemsKey ?? "items"]: items, nextCursor: null }
+      ? {
+          ...withLastPageEnd(firstPayload, lastPayload),
+          [itemsKey ?? "items"]: items,
+          nextCursor: null,
+        }
       : {
           ...citationFields,
           [MERGED_TEXT_PATH]: text,
@@ -1090,7 +1100,10 @@ export const streamOrRenderAllPages = async ({
         });
         setPlanExit(context, plan);
       }
-      const { count, resumeCursor } = outcome.value;
+      const { count, payload, resumeCursor } = outcome.value;
+      if (pageEndOf(payload, resumeCursor) === SEARCH_PAGE_END.STOPPED) {
+        writers.stderr(STOPPED_NOTICE);
+      }
       if (resumeCursor !== null) {
         writers.stderr(
           `--all truncated at ${count} items/pages; resume with --cursor ${resumeCursor}\n`,

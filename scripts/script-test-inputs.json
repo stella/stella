@@ -220,6 +220,7 @@
     "scripts/ci-windows-dry-run-result.test.ts": ["**"],
     "scripts/cla-workflow.test.ts": ["**"],
     "scripts/cli-contract-derived.test.ts": ["**"],
+    "scripts/cli-page-end.test.ts": ["**"],
     "scripts/cli-runtime-merge.test.ts": ["**"],
     "scripts/cli-runtime-pack.test.ts": ["**"],
     "scripts/cloud-env-secret-scanner-setup.test.ts": ["**"],

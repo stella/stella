@@ -15,9 +15,10 @@ import { projectionBranch } from "../chat/projection-fields";
 
 /**
  * What a model does about a scan that stopped: no cursor reaches the rest.
- * Worded as the web's message for a stopped search, so both read the same.
+ * Worded as the web's message for a stopped search, so both read the same;
+ * the CLI states it from its generated contract.
  */
-const SCAN_BUDGET_HINT =
+export const SEARCH_STOPPED_HINT =
   "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.";
 
 /** What a model does about an empty page: read on before answering from it. */
@@ -35,7 +36,7 @@ export const toolSearchOutcome = (outcome: ToolSearchOutcome) => {
   }
   switch (outcome.reason) {
     case SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason:
-      return { ...outcome, hint: SCAN_BUDGET_HINT };
+      return { ...outcome, hint: SEARCH_STOPPED_HINT };
     case SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason:
       return { ...outcome, hint: EMPTY_PAGE_HINT };
     case SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason:
