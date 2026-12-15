@@ -398,7 +398,9 @@ const MemoryListBody = ({
   const tErrors = useTranslations("errors");
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
+  const [selectedIds, setSelectedIds] = useState<
+    readonly MemoryListItem["id"][]
+  >([]);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   const visibleIds = items.map((item) => item.id);
@@ -417,19 +419,19 @@ const MemoryListBody = ({
       setSelectedIds([]);
       setConfirmDeleteOpen(false);
       await queryClient.invalidateQueries({
-        queryKey: memoriesKeys.organization(activeOrganizationId),
+        queryKey: memoriesKeys.all(activeOrganizationId),
       });
     },
     onError: (error) => {
       analytics.captureError(error, {
-        feature: "memory.bulk",
+        fingerprintKey: "MemoryListBody:bulk",
         scope: { type: "handler", handlerId: "MemoryListBody:bulk" },
       });
       notifyUserError(error, tErrors("actionFailed"));
     },
   });
 
-  const toggleItemSelection = (id: string, checked: boolean) => {
+  const toggleItemSelection = (id: MemoryListItem["id"], checked: boolean) => {
     setSelectedIds((prev) => {
       const next = prev.filter((existing) => existing !== id);
       return checked ? [...next, id] : next;
@@ -495,7 +497,7 @@ const MemoryListBody = ({
                   size="sm"
                   variant="outline"
                 >
-                  {t("actions.archive")}
+                  {commonT("archive")}
                 </Button>
               ) : null}
               <Button
@@ -540,13 +542,18 @@ const MemoryListBody = ({
         </Button>
       ) : null}
       <DestructiveConfirmDialog
+        cancelLabel={commonT("cancel")}
         confirmLabel={commonT("delete")}
-        description={t("deleteConfirm.description")}
-        isPending={bulkMutation.isPending}
+        confirmation={commonT("delete")}
+        description={t("deleteDescription")}
+        inputLabel={t("deleteConfirmation", {
+          confirmation: commonT("delete"),
+        })}
+        loading={bulkMutation.isPending}
         onConfirm={() => bulkMutation.mutate("delete")}
         onOpenChange={setConfirmDeleteOpen}
         open={confirmDeleteOpen}
-        title={t("deleteConfirm.title")}
+        title={t("deleteTitle")}
       />
     </div>
   );
