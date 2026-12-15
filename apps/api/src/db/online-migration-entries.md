@@ -3,8 +3,12 @@
 Add an entry module in `online-migration-entries/`, checked with
 `satisfies OnlineMigrationEntry`, and run
 `bun scripts/generate-online-migration-entries.ts` from the repository root.
-Commit the entry and its generated export. The export index contains no values;
-changing an existing entry does not change the index.
+Commit the entry and its generated files. The export index
+(`online-migration-entries.gen.ts`) contains no values; changing an existing
+entry does not change it. The registry (`online-migration-entries.gen.json`)
+states what each entry evaluates to: its id, type and lifecycle, and the name
+and definition of every index it builds. Checks compare the registry between
+commits, so an entry may be written in any form.
 
 Each entry has a stable descriptive id (its file name), a lifecycle, a phase
 (`indexes`, `cutovers`, `replacements`, `repairs`, `maintenance`, or
@@ -30,10 +34,10 @@ whose revision differs from the ledger, an `introducedBy` that names no
 migration in `apps/api/drizzle`, and an id that differs from its file name.
 Repair checkpoint names keep their meaning independently of this order.
 
-The generator writes a deterministic sorted export index, and its checker
+The generator writes both files in a deterministic order, and its checker
 requires an exact match. Independent additions at separate positions merge
-normally. If adjacent exports conflict, keep both entry modules and regenerate
-the index; never resolve generated exports by hand. Execution order always
+normally. If adjacent additions conflict, keep both entry modules and
+regenerate; never resolve the generated files by hand. Execution order always
 comes from legacy revisions and then `introducedBy`, independently of export
 order or filesystem enumeration.
 Entry modules must have no side effects; importing them only declares work,
@@ -48,8 +52,7 @@ replacementNames: [ONLINE_UNIQUE_INDEX_NAMES.ACCOUNT_PROVIDER_ACCOUNT_ID_UIDX];
 ```
 
 `bun scripts/check-online-index-dependencies.ts` checks entry modules along
-with other consumers and rejects raw unique-index names. The index generator
-only emits module exports; it never copies or rewrites entry values.
+with other consumers and rejects raw unique-index names.
 
 A new entry is `lifecycle: "pending"`: its work may still be building after a
 rollout. It becomes `"finalized"` once a promoted release carries the entry
@@ -63,6 +66,19 @@ once the release carries the entry. The check compares the entry module, not
 definitions it imports from shared modules: a finalized entry is built by
 `migrate` inside the deploy, so a changed definition behind it still runs
 before the new release serves.
+
+A finalized index never becomes pending again, in its own entry or another; a
+changed index takes a new name, or a cutover to its new definition. The same
+check compares the registry with the base branch's for this, and takes two
+definitions as one exactly when the migration runner does.
+
+A new non-unique index on a high-volume table needs a query-plan contract that
+scans it. When its reader can only ship a release later, list the index name
+in `scripts/migration-index-awaiting-reader.json`. The entry then lands
+pending without a contract, and the change that finalizes it removes the name
+and adds the reader with its contract. `bun scripts/migration-index-readers.ts`
+refuses a name that a plan already scans, that the base already held to a
+reader, or that five promoted releases have shipped.
 
 `migrate` builds every entry by default. `migrate --online=finalized` builds
 only finalized entries and leaves pending ones to be built after the rollout.

@@ -7,6 +7,7 @@ import type { Signal } from "@stll/db-load-gate/health";
 import { loadGateHealthConfig } from "../env-online-index";
 import { tryShareCorpusSchemaLaneForMaintenance } from "../lib/db/aggregate-lock";
 import type { RdsFreeStorageReading } from "../lib/db/ebs-balance-reader";
+import { isSameIndexDefinition } from "../lib/db/required-migration-index";
 import type { RequiredMigrationIndex } from "../lib/db/required-migration-index";
 import {
   getPgErrorCode,
@@ -2044,8 +2045,10 @@ const hasExpectedIndexDefinition = (
   index: RequiredMigrationIndex,
   state: PresentIndexState,
 ): boolean =>
-  state.isUnique === index.isUnique &&
-  definitionBody(state.definition) === index.definitionBody;
+  isSameIndexDefinition(index, {
+    definitionBody: definitionBody(state.definition),
+    isUnique: state.isUnique,
+  });
 
 const assertNoReindexArtifacts = async (
   connection: OnlineMigrationConnection,

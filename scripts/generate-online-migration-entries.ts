@@ -2,6 +2,12 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import {
+  ENTRY_REGISTRY_FILE,
+  type RegisteredEntry,
+  registeredEntryOf,
+  serializeEntryRegistry,
+} from "./online-migration-entry-registry";
+import {
   LEGACY_REVISIONS_LEDGER,
   parseLegacyRevisions,
 } from "./online-migration-legacy-revisions";
@@ -15,6 +21,9 @@ const output = fileURLToPath(
     "../apps/api/src/db/online-migration-entries.gen.ts",
     import.meta.url,
   ),
+);
+const registryOutput = fileURLToPath(
+  new URL(`../${ENTRY_REGISTRY_FILE}`, import.meta.url),
 );
 const legacyRevisions = parseLegacyRevisions(
   readFileSync(
@@ -42,11 +51,7 @@ const fieldOf = (value: unknown, field: string): unknown => {
 
 // Checks the evaluated entries, not their source text, so no spelling of a
 // field (a constant, a spread, a wrapped line) passes unchecked.
-const problemsOf = async (stem: string): Promise<string[]> => {
-  const loaded: unknown = await import(
-    pathToFileURL(`${directory}${stem}.ts`).href
-  );
-  const entry = fieldOf(loaded, "default");
+const problemsOf = (stem: string, entry: unknown): string[] => {
   const revision = fieldOf(entry, "revision");
   const introducedBy = fieldOf(entry, "introducedBy");
   const problems: string[] = [];
@@ -81,13 +86,27 @@ const problemsOf = async (stem: string): Promise<string[]> => {
   return problems;
 };
 
-const problems = (
-  await Promise.all(
-    stems.map(async (stem) =>
-      (await problemsOf(stem)).map((problem) => `${stem}: ${problem}`),
-    ),
-  )
-).flat();
+const evaluated = await Promise.all(
+  stems.map(async (stem) => {
+    const loaded: unknown = await import(
+      pathToFileURL(`${directory}${stem}.ts`).href
+    );
+    return { stem, entry: fieldOf(loaded, "default") };
+  }),
+);
+const problems: string[] = [];
+const registry: RegisteredEntry[] = [];
+for (const { stem, entry } of evaluated) {
+  problems.push(
+    ...problemsOf(stem, entry).map((problem) => `${stem}: ${problem}`),
+  );
+  const registered = registeredEntryOf(entry);
+  if (registered.success) {
+    registry.push(registered.entry);
+  } else {
+    problems.push(`${stem}: ${registered.problem}`);
+  }
+}
 if (problems.length > 0) {
   process.stderr.write(
     `Online migration entries are invalid:\n${problems.map((problem) => `- ${problem}`).join("\n")}\n`,
@@ -99,15 +118,25 @@ const lines = stems.map(
   (stem) =>
     `export { default as ${stem.replaceAll("-", "_")} } from "./online-migration-entries/${stem}";`,
 );
-const expected = `${lines.join("\n")}\n`;
-if (process.argv.includes("--check")) {
-  const actual = readFileSync(output, "utf-8");
-  if (actual !== expected) {
+const outputs = [
+  {
+    file: output,
+    expected: `${lines.join("\n")}\n`,
+    stale: "Online migration entry index is stale",
+  },
+  {
+    file: registryOutput,
+    expected: serializeEntryRegistry(registry),
+    stale: "Online migration entry registry is stale",
+  },
+];
+for (const { file, expected, stale } of outputs) {
+  if (!process.argv.includes("--check")) {
+    writeFileSync(file, expected);
+  } else if (!existsSync(file) || readFileSync(file, "utf-8") !== expected) {
     process.stderr.write(
-      "Online migration entry index is stale; run bun scripts/generate-online-migration-entries.ts\n",
+      `${stale}; run bun scripts/generate-online-migration-entries.ts\n`,
     );
     process.exitCode = 1;
   }
-} else {
-  writeFileSync(output, expected);
 }

@@ -32,14 +32,18 @@ CHANGED_FILES="$(git diff --name-only "$BASE_REF"...HEAD)"
 # deletion or renaming of a migration already present at the merge base.
 bun scripts/check-migration-order.ts "$BASE_REF"
 bun scripts/check-migration-locks.ts --base "$BASE_REF"
+# The entry registry states what every online migration entry evaluates to;
+# the next checks compare it with the base's, so it must match the entries.
+bun scripts/generate-online-migration-entries.ts --check
 # An online migration entry is finalized only once the promoted release
-# carries it unchanged.
-bun scripts/check-online-migration-lifecycle.ts
+# carries it unchanged, and an index never becomes pending again.
+bun scripts/check-online-migration-lifecycle.ts --base "$BASE_REF"
 # Only entries that shipped with a hand-picked revision keep one; the list
 # of them only shrinks.
 bun scripts/check-online-migration-legacy-revisions.ts --base "$BASE_REF"
 # A new index on a high-volume table names the query plan that reads it and
 # keys on no column every update stamps; the ledger of older ones only shrinks.
+# A pending online index may await its reader for a bounded number of releases.
 bun scripts/migration-index-readers.ts --base "$BASE_REF"
 
 MIGRATION_SQL_FILES=()
