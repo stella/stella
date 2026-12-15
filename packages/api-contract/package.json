@@ -287,6 +287,7 @@
     "./public-country-capability": "./src/public-country-capability.ts",
     "./public-country-legal-day": "./src/public-country-legal-day.ts",
     "./search": "./src/search.ts",
+    "./search-schemas": "./src/search-schemas.ts",
     "./template-fill-headers": "./src/template-fill-headers.ts",
     "./time-entry-report": "./src/time-entry-report.ts",
     "./time-entry-types": "./src/time-entry-types.ts",

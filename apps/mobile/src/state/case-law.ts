@@ -18,12 +18,12 @@ import type {
   DecisionBodyUnavailableReason,
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
-import {
-  SEARCH_PAGE_END,
-  SEARCH_PAGE_REACH,
-  searchPageEnd,
-} from "@stll/api-contract/search";
+import { SEARCH_PAGE_END, searchPageEnd } from "@stll/api-contract/search";
 import type { SearchPageEnd } from "@stll/api-contract/search";
+import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  SEARCH_PAGE_REACH_SCHEMA,
+} from "@stll/api-contract/search-schemas";
 import {
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
@@ -100,8 +100,8 @@ const searchResponseSchema = v.object({
   nextCursor: v.nullish(v.string()),
   // What follows the page: a search that stopped on a budget ends without a
   // cursor too, and must not read as the end of the results.
-  paginationOutcome: v.object({ type: v.string() }),
-  pageReach: v.picklist(Object.values(SEARCH_PAGE_REACH)),
+  paginationOutcome: CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  pageReach: SEARCH_PAGE_REACH_SCHEMA,
 });
 
 export type DecisionSummary = {

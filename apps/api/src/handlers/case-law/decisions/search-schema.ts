@@ -14,9 +14,11 @@ import {
   CASE_LAW_SEARCH_WARNING_CODES,
   DECISION_SEARCH_MATCHES,
   FACET_COUNT_TYPE,
-  SEARCH_PAGE_REACH,
-  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
 } from "@stll/api-contract/search";
+import {
+  CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  SEARCH_PAGE_REACH_SCHEMA,
+} from "@stll/api-contract/search-schemas";
 import {
   DECISION_IDENTIFIER_SHOWN_MAX_COUNT,
   DECISION_IDENTIFIER_TYPES,
@@ -46,7 +48,6 @@ import {
   withPublicCountryUnavailable,
 } from "@/api/lib/legal-search/public-law-country";
 import { LIMITS } from "@/api/lib/limits";
-import { searchPaginationOutcomeSchema } from "@/api/lib/search/pagination-outcome-schema";
 import { safePublicHandlerErrorOrStatusTextResponseSchema } from "@/api/lib/search/public-error-response";
 import {
   boundedString,
@@ -61,16 +62,6 @@ const searchTermsSchema = v.pipe(
   v.array(boundedString(bytes.queryUsed)),
   v.maxLength(LIMITS.caseLawSearchTermsMax),
 );
-
-const caseLawSearchPaginationOutcomeSchema = v.union([
-  searchPaginationOutcomeSchema,
-  v.object({
-    type: v.literal(SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.type),
-    reason: v.literal(
-      SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason,
-    ),
-  }),
-]);
 
 const searchFacetNamesSchema = v.pipe(
   v.array(v.picklist(CASE_LAW_SEARCH_FACET_NAMES)),
@@ -385,16 +376,13 @@ export const searchDecisionsSuccessResponseSchema = v.object({
    * with `empty_page` when the page read all it may without a hit to show:
    * `nextCursor` reads on.
    */
-  paginationOutcome: caseLawSearchPaginationOutcomeSchema,
+  paginationOutcome: CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
   /**
    * Whether a page addressed by offset was placed. `scan_budget` means the
    * scan stopped before ranking every result in front of the page: its
    * rows, however few, do not mark the end of the results.
    */
-  pageReach: v.union([
-    v.literal(SEARCH_PAGE_REACH.REACHED),
-    v.literal(SEARCH_PAGE_REACH.SCAN_BUDGET),
-  ]),
+  pageReach: SEARCH_PAGE_REACH_SCHEMA,
   /**
    * The query the engine actually answered: the words it required, with a
    * phrase still quoted. Equal in meaning to the request's `query` when
