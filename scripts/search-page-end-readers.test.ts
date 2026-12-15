@@ -12,12 +12,17 @@ import * as v from "valibot";
 import { repoRelativePath } from "@stll/portable-path";
 
 import {
+  readSelectionGraph,
+  type SelectionGraph,
+} from "./ci-affected-selection";
+import {
   openCheckedProject,
   type PageEndRead,
   permittedReadProblems,
   scanPageEndReads,
   SEARCH_CONTRACT_FILE,
   searchPageEndProjects,
+  selectSearchPageEndProjects,
 } from "./search-page-end-readers";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -363,7 +368,11 @@ test("a tsconfig that cannot be read fails the check", async () => {
 }, 60_000);
 
 test("every package that depends on the contract is loaded", () => {
-  expect(searchPageEndProjects(REPO_ROOT)).toEqual(
+  expect(
+    searchPageEndProjects(readSelectionGraph(REPO_ROOT)).map(
+      ({ config }) => config,
+    ),
+  ).toEqual(
     expect.arrayContaining([
       "packages/api-contract/tsconfig.json",
       "apps/api/tsconfig.json",
@@ -374,59 +383,136 @@ test("every package that depends on the contract is loaded", () => {
   );
 });
 
-const readJson = <const TSchema extends v.GenericSchema>(
-  schema: TSchema,
-  file: string,
-) =>
-  v.parse(
-    schema,
-    JSON.parse(readFileSync(path.join(REPO_ROOT, file), "utf-8")),
-  );
-
 test("the check runs when any package it loads changes", () => {
-  const inputs = readJson(
+  const inputs = v.parse(
     v.object({
       "ci-checks-policy": v.object({
         "Search page-end readers": v.array(v.string()),
       }),
     }),
-    "scripts/ci-root-check-inputs.json",
+    JSON.parse(
+      readFileSync(
+        path.join(REPO_ROOT, "scripts/ci-root-check-inputs.json"),
+        "utf-8",
+      ),
+    ),
   )["ci-checks-policy"]["Search page-end readers"];
-  const loaded = searchPageEndProjects(REPO_ROOT).map(
-    (project) =>
-      readJson(
-        v.object({ name: v.string() }),
-        path.join(path.dirname(project), "package.json"),
-      ).name,
-  );
   expect(new Set(inputs.filter((input) => input.startsWith("@stll/")))).toEqual(
-    new Set(loaded),
+    new Set(
+      searchPageEndProjects(readSelectionGraph(REPO_ROOT)).map(
+        ({ name }) => name,
+      ),
+    ),
   );
 });
 
-test("a dependent package without a tsconfig fails the check", async () => {
-  const root = path.join(fixtureRoot, "workspace");
-  const manifests = {
-    "package.json": { workspaces: ["pkgs/*"] },
-    "pkgs/reader/package.json": {
-      name: "reader",
-      dependencies: { "@stll/api-contract": "workspace:*" },
-    },
-    "pkgs/other/package.json": { name: "other" },
-  };
-  for (const [name, manifest] of Object.entries(manifests)) {
-    mkdirSync(path.dirname(path.join(root, name)), { recursive: true });
-    writeFileSync(path.join(root, name), JSON.stringify(manifest));
-  }
-  const projects = searchPageEndProjects(root);
-  expect(projects).toEqual([
-    "packages/api-contract/tsconfig.json",
-    "pkgs/reader/tsconfig.json",
-  ]);
-  expect(
-    await openFailure(path.join(root, "pkgs/reader/tsconfig.json")),
-  ).toContain("is missing");
+const workspacePackage = (directory: string, ...dependencies: string[]) => ({
+  directory,
+  tests: true,
+  scripts: {},
+  dependencies: new Set([directory, ...dependencies]),
 });
+
+/**
+ * A contract, a helper that depends on it, a reader that depends on the
+ * helper only, an app that depends on the contract and two packages that
+ * do not.
+ */
+const WORKSPACE: SelectionGraph = {
+  packages: new Map([
+    ["@stll/api-contract", workspacePackage("packages/api-contract")],
+    [
+      "@stll/helper",
+      workspacePackage("packages/helper", "packages/api-contract"),
+    ],
+    [
+      "@stll/reader",
+      workspacePackage(
+        "apps/reader",
+        "packages/helper",
+        "packages/api-contract",
+      ),
+    ],
+    ["@stll/app", workspacePackage("apps/app", "packages/api-contract")],
+    ["@stll/other", workspacePackage("packages/other")],
+    // Package sources feed the CLI's generated capability files.
+    ["@stll/cli", workspacePackage("packages/cli")],
+  ]),
+  inputs: new Map(),
+  globalInputs: [],
+};
+
+const selected = (...changed: string[]) =>
+  selectSearchPageEndProjects({
+    graph: WORKSPACE,
+    projects: searchPageEndProjects(WORKSPACE),
+    changed,
+  }).map(({ name }) => name);
+
+test("the projects are the contract and every package that reaches it", () => {
+  expect(searchPageEndProjects(WORKSPACE)).toEqual([
+    { name: "@stll/app", config: "apps/app/tsconfig.json" },
+    { name: "@stll/reader", config: "apps/reader/tsconfig.json" },
+    {
+      name: "@stll/api-contract",
+      config: "packages/api-contract/tsconfig.json",
+    },
+    { name: "@stll/helper", config: "packages/helper/tsconfig.json" },
+  ]);
+});
+
+test.each([
+  {
+    change: "a project's own file",
+    changed: ["apps/reader/src/page.ts"],
+    expected: ["@stll/reader"],
+  },
+  {
+    change: "a package other projects depend on",
+    changed: ["packages/helper/src/outcome.ts"],
+    expected: ["@stll/reader", "@stll/helper"],
+  },
+  {
+    change: "the contract",
+    changed: ["packages/api-contract/src/search.ts"],
+    expected: [
+      "@stll/app",
+      "@stll/reader",
+      "@stll/api-contract",
+      "@stll/helper",
+    ],
+  },
+  {
+    change: "the check",
+    changed: ["scripts/search-page-end-readers.ts"],
+    expected: [
+      "@stll/app",
+      "@stll/reader",
+      "@stll/api-contract",
+      "@stll/helper",
+    ],
+  },
+  {
+    change: "the lockfile",
+    changed: ["bun.lock"],
+    expected: [
+      "@stll/app",
+      "@stll/reader",
+      "@stll/api-contract",
+      "@stll/helper",
+    ],
+  },
+  {
+    change: "files no project reaches",
+    changed: ["packages/other/src/index.ts", "docs/notes.md"],
+    expected: [],
+  },
+])(
+  "a change to $change runs the projects it can move",
+  ({ changed, expected }) => {
+    expect(selected(...changed)).toEqual(expected);
+  },
+);
 
 const readAt = (file: string, line: number): PageEndRead => ({
   file,
@@ -442,10 +528,22 @@ test("a stray reader and a changed count are both reported", () => {
       readAt("packages/owner/src/owner.ts", 1),
       readAt("packages/owner/src/owner.ts", 1),
     ],
-    { "packages/owner/src/owner.ts": { reads: 2 } },
+    {
+      permitted: { "packages/owner/src/owner.ts": { reads: 2 } },
+      scanned: () => true,
+    },
   );
   expect(problems.at(0)).toStartWith("apps/web/src/stray.ts:3:");
   expect(problems.at(1)).toStartWith(
     "packages/owner/src/owner.ts: holds 1 page-end read lines, permitted 2",
   );
+});
+
+test("a permitted reader in a project that did not run keeps its count", () => {
+  expect(
+    permittedReadProblems([], {
+      permitted: { "packages/owner/src/owner.ts": { reads: 2 } },
+      scanned: (file) => !file.startsWith("packages/owner/"),
+    }),
+  ).toEqual([]);
 });

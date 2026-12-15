@@ -917,6 +917,7 @@
       "@stll/invoicing",
       "@stll/landing",
       "@stll/legal-atlas",
+      "@stll/legal-atlas-runner",
       "@stll/legal-morphology",
       "@stll/mcp-apps",
       "@stll/mobile",

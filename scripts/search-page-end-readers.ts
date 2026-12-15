@@ -16,7 +16,7 @@
 // counts as a read.
 
 import { panic } from "better-result";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
 import * as ts from "tsrs/ast";
 import {
@@ -26,17 +26,20 @@ import {
   type Symbol as CompilerSymbol,
   type Type,
 } from "tsrs/async";
-import * as v from "valibot";
 
 import { repoRelativePath } from "@stll/portable-path";
 
 import { createProgram } from "../packages/scripts/src/typescript-program.ts";
+import {
+  affectedPackages,
+  readSelectionGraph,
+  type SelectionGraph,
+} from "./ci-affected-selection";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
 export const SEARCH_CONTRACT_FILE = "packages/api-contract/src/search.ts";
 const CONTRACT_PACKAGE = "@stll/api-contract";
-const CONTRACT_PACKAGE_DIRECTORY = "packages/api-contract";
 
 /** The contract's outcome unions; every member is an exported constant. */
 const OUTCOME_UNIONS = [
@@ -1340,10 +1343,16 @@ const readLinesByFile = (
   return byFile;
 };
 
+type PermittedReadOptions = {
+  readonly permitted: Readonly<Record<string, { readonly reads: number }>>;
+  /** Whether a file was scanned, so its count can be held to account. */
+  readonly scanned: (file: string) => boolean;
+};
+
 /** What differs from the permitted readers and their counts. */
 export const permittedReadProblems = (
   reads: readonly PageEndRead[],
-  permitted: Readonly<Record<string, { readonly reads: number }>>,
+  { permitted, scanned }: PermittedReadOptions,
 ): string[] => {
   const byFile = readLinesByFile(reads);
   const problems: string[] = [];
@@ -1353,6 +1362,9 @@ export const permittedReadProblems = (
     }
   }
   for (const [file, { reads: expected }] of Object.entries(permitted)) {
+    if (!scanned(file)) {
+      continue;
+    }
     const lines = byFile.get(file) ?? new Map<number, PageEndRead>();
     if (lines.size !== expected) {
       problems.push(
@@ -1364,61 +1376,106 @@ export const permittedReadProblems = (
   return problems;
 };
 
-const dependencyMap = v.optional(v.record(v.string(), v.string()));
-
-const ManifestSchema = v.object({
-  workspaces: v.optional(v.array(v.string())),
-  dependencies: dependencyMap,
-  devDependencies: dependencyMap,
-  peerDependencies: dependencyMap,
-  optionalDependencies: dependencyMap,
-});
-
-const readManifest = (file: string) =>
-  v.parse(ManifestSchema, JSON.parse(readFileSync(file, "utf-8")));
+type SearchPageEndProject = {
+  /** The workspace package that owns the project. */
+  readonly name: string;
+  readonly config: string;
+};
 
 /**
  * The projects the check loads: the contract's own package and every
- * workspace package that depends on it, each with its own tsconfig, apart
- * from the stated exclusions.
+ * workspace package whose dependency closure holds it, each with its own
+ * tsconfig, apart from the stated exclusions.
  */
-export const searchPageEndProjects = (repositoryRoot: string): string[] => {
-  const { workspaces = [] } = readManifest(
-    path.join(repositoryRoot, "package.json"),
+export const searchPageEndProjects = (
+  graph: SelectionGraph,
+): SearchPageEndProject[] => {
+  const contract =
+    graph.packages.get(CONTRACT_PACKAGE) ??
+    panic(`${CONTRACT_PACKAGE} is not a workspace package`);
+  const dependents = [...graph.packages].filter(([, { dependencies }]) =>
+    dependencies.has(contract.directory),
   );
-  const dependents = workspaces
-    .flatMap((pattern) => [
-      ...new Bun.Glob(`${pattern}/package.json`).scanSync({
-        cwd: repositoryRoot,
-      }),
-    ])
-    .map((manifest) => path.dirname(manifest))
-    .filter((directory) => {
-      const manifest = readManifest(
-        path.join(repositoryRoot, directory, "package.json"),
-      );
-      return [
-        manifest.dependencies,
-        manifest.devDependencies,
-        manifest.peerDependencies,
-        manifest.optionalDependencies,
-      ].some((dependencies) => dependencies?.[CONTRACT_PACKAGE] !== undefined);
-    });
+  const directories = new Set(dependents.map(([, { directory }]) => directory));
   for (const excluded of Object.keys(EXCLUDED_DEPENDENTS)) {
-    if (!dependents.includes(excluded)) {
+    if (!directories.has(excluded)) {
       return panic(
         `${excluded} is excluded but does not depend on ${CONTRACT_PACKAGE}; remove it from EXCLUDED_DEPENDENTS`,
       );
     }
   }
-  return [
-    CONTRACT_PACKAGE_DIRECTORY,
-    ...dependents.filter(
-      (directory) => !Object.hasOwn(EXCLUDED_DEPENDENTS, directory),
+  return dependents
+    .filter(
+      ([, { directory }]) => !Object.hasOwn(EXCLUDED_DEPENDENTS, directory),
+    )
+    .map(([name, { directory }]) => ({
+      name,
+      config: path.join(directory, "tsconfig.json"),
+    }))
+    .toSorted((left, right) => (left.config < right.config ? -1 : 1));
+};
+
+/**
+ * Changes after which every project runs: the check itself, and the files
+ * every program's types depend on.
+ */
+const FULL_RUN_INPUTS = [
+  "scripts/search-page-end-readers.ts",
+  "scripts/search-page-end-readers.test.ts",
+  "bun.lock",
+  "package.json",
+  "tsconfig*.json",
+  "types/**",
+  "patches/**",
+] as const;
+
+type ProjectSelectionOptions = {
+  readonly graph: SelectionGraph;
+  readonly projects: readonly SearchPageEndProject[];
+  readonly changed: readonly string[];
+};
+
+/**
+ * The projects a change can move: those whose package, or a package it
+ * depends on, owns a changed file. A change to the contract moves them all.
+ */
+export const selectSearchPageEndProjects = ({
+  graph,
+  projects,
+  changed,
+}: ProjectSelectionOptions): SearchPageEndProject[] => {
+  if (
+    changed.some((file) =>
+      FULL_RUN_INPUTS.some((input) => new Bun.Glob(input).match(file)),
+    )
+  ) {
+    return [...projects];
+  }
+  const owned = changed.filter((file) =>
+    [...graph.packages.values()].some(({ directory }) =>
+      file.startsWith(`${directory}/`),
     ),
-  ]
-    .toSorted()
-    .map((directory) => path.join(directory, "tsconfig.json"));
+  );
+  const affected = affectedPackages(owned, {
+    ...graph,
+    globalInputs: [],
+    inputs: new Map(),
+  });
+  return projects.filter(({ name }) => affected.has(name));
+};
+
+/** Files changed since `base`, the commit the change is measured against. */
+const changedSince = (base: string): string[] => {
+  const diff = Bun.spawnSync(
+    ["git", "diff", "--name-only", "--no-renames", `${base}...HEAD`],
+    { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" },
+  );
+  if (diff.exitCode !== 0) {
+    return panic(
+      `Cannot list the files changed since ${base}: ${diff.stderr.toString()}`,
+    );
+  }
+  return diff.stdout.toString().split("\n").filter(Boolean);
 };
 
 /** A product source of the package that owns `configPath`. */
@@ -1465,12 +1522,31 @@ export const openCheckedProject = async (
   return opened;
 };
 
-const run = async (): Promise<number> => {
+/**
+ * Without `--base` every project runs; with it, only the projects the
+ * changes since that commit can move.
+ */
+const projectsToRun = (args: readonly string[]): SearchPageEndProject[] => {
+  const graph = readSelectionGraph(REPO_ROOT);
+  const projects = searchPageEndProjects(graph);
+  const flag = args.indexOf("--base");
+  if (flag === -1) {
+    return projects;
+  }
+  const base = args.at(flag + 1) ?? panic("--base needs a commit");
+  return selectSearchPageEndProjects({
+    graph,
+    projects,
+    changed: changedSince(base),
+  });
+};
+
+const run = async (args: readonly string[]): Promise<number> => {
   const reads: PageEndRead[] = [];
-  const projects = searchPageEndProjects(REPO_ROOT);
-  for (const project of projects) {
+  const projects = projectsToRun(args);
+  for (const { config } of projects) {
     const started = performance.now();
-    const opened = await openCheckedProject(path.join(REPO_ROOT, project));
+    const opened = await openCheckedProject(path.join(REPO_ROOT, config));
     try {
       reads.push(
         ...(await scanPageEndReads({
@@ -1478,7 +1554,7 @@ const run = async (): Promise<number> => {
           checker: opened.checker,
           repositoryRoot: REPO_ROOT,
           contractFile: SEARCH_CONTRACT_FILE,
-          isInScope: productSourcesOf(project),
+          isInScope: productSourcesOf(config),
           ownerFiles: new Set(Object.keys(PERMITTED_READERS)),
         })),
       );
@@ -1486,10 +1562,14 @@ const run = async (): Promise<number> => {
       await opened.close();
     }
     console.log(
-      `search-page-end-readers: ${project} in ${String(Math.round((performance.now() - started) / 1000))} s`,
+      `search-page-end-readers: ${config} in ${String(Math.round((performance.now() - started) / 1000))} s`,
     );
   }
-  const problems = permittedReadProblems(reads, PERMITTED_READERS);
+  const problems = permittedReadProblems(reads, {
+    permitted: PERMITTED_READERS,
+    scanned: (file) =>
+      projects.some(({ config }) => productSourcesOf(config)(file)),
+  });
   for (const problem of problems) {
     console.error(problem);
   }
@@ -1506,5 +1586,5 @@ const run = async (): Promise<number> => {
 };
 
 if (import.meta.main) {
-  process.exitCode = await run();
+  process.exitCode = await run(process.argv.slice(2));
 }
