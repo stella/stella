@@ -298,6 +298,8 @@
     "retry": "Bandyti dar kartą",
     "review": {
       "addManually": "Pridėti laiką rankiniu būdu",
+      "allSkippedBody": "Grąžinkite viską, ką dar norite paversti laiko įrašu.",
+      "allSkippedTitle": "Liko tik praleistas darbas",
       "call": "Skambutis programoje {app}",
       "caughtUpBody": "Nebeliko nieko, ką paversti laiko įrašais.",
       "caughtUpTitle": "Viskas atlikta",
@@ -333,6 +335,8 @@
       "todayDate": "Šiandien, {date}",
       "totals": "Įrašyta {recorded} · peržiūrėti {toReview}",
       "totalsReviewed": "Įrašyta {recorded} · viskas laiko įrašuose",
+      "totalsSkipped": "Įrašyta {recorded} · praleista {skipped}",
+      "totalsWithSkipped": "Įrašyta {recorded} · peržiūrėti {toReview} · praleista {skipped}",
       "viewCalendar": "Kalendorius",
       "viewLabel": "Rodinys",
       "viewReview": "Peržiūra"

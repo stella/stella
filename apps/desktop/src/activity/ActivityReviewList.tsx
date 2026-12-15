@@ -66,23 +66,58 @@ import {
   useMinutesLabel,
 } from "./use-duration-label";
 
-/** The day's recorded time and the part of it no entry holds yet. */
-export type ReviewTotals = { recordedMs: number; toReviewMs: number };
+/** The day's recorded time, the part of it no entry holds yet and the
+ * member has not skipped, and the part skipped. */
+export type ReviewTotals = {
+  recordedMs: number;
+  toReviewMs: number;
+  skippedMs: number;
+};
 
 /** Rows past this many offer a search over them. */
 const SEARCH_FROM_ROWS = 7;
 
-/** The day's totals from its matched segments: all recorded time, and the
- * time no entry holds. */
+/** The day's totals from its matched segments: all recorded time, the time
+ * no entry holds, and of that the time in rows the member skipped. The
+ * review's empty state reads the same totals, so the two always agree. */
 export const reviewTotals = (session: ActivityDaySession): ReviewTotals => {
   let recordedMs = 0;
-  let toReviewMs = 0;
+  let openMs = 0;
   for (const segment of session.review.day.segments) {
     const durationMs = segment.endMs - segment.startMs;
     recordedMs += durationMs;
-    toReviewMs += segment.drafted ? 0 : durationMs;
+    openMs += segment.drafted ? 0 : durationMs;
   }
-  return { recordedMs, toReviewMs };
+  const skippedMs = Math.min(
+    openMs,
+    session.review.skippedItems.reduce(
+      (total, { durationMs }) => total + durationMs,
+      0,
+    ),
+  );
+  return { recordedMs, toReviewMs: openMs - skippedMs, skippedMs };
+};
+
+/** The header's line under the job: what was recorded, and what is left. */
+const totalsLine = (
+  totals: ReviewTotals,
+  t: ReturnType<typeof useTranslations<"activity">>,
+  duration: (durationMs: number) => string,
+) => {
+  const recorded = duration(totals.recordedMs);
+  if (totals.skippedMs === 0) {
+    return totals.toReviewMs === 0
+      ? t("review.totalsReviewed", { recorded })
+      : t("review.totals", { recorded, toReview: duration(totals.toReviewMs) });
+  }
+  const skipped = duration(totals.skippedMs);
+  return totals.toReviewMs === 0
+    ? t("review.totalsSkipped", { recorded, skipped })
+    : t("review.totalsWithSkipped", {
+        recorded,
+        skipped,
+        toReview: duration(totals.toReviewMs),
+      });
 };
 
 const RecordingState = ({ snapshot }: { snapshot: ActivityDaySnapshot }) => {
@@ -271,14 +306,7 @@ export const ActivityReviewHeader = ({
         <p className="text-sm">{t("review.job")}</p>
         {totals === null || totals.recordedMs === 0 ? null : (
           <p className="text-muted-foreground text-xs tabular-nums">
-            {totals.toReviewMs === 0
-              ? t("review.totalsReviewed", {
-                  recorded: duration(totals.recordedMs),
-                })
-              : t("review.totals", {
-                  recorded: duration(totals.recordedMs),
-                  toReview: duration(totals.toReviewMs),
-                })}
+            {totalsLine(totals, t, duration)}
           </p>
         )}
       </div>
@@ -878,21 +906,26 @@ export const ActivityReview = ({
       </div>
     );
   }
-  const caughtUp =
+  // Nothing left in sight: caught up only when nothing was skipped either,
+  // as the header's totals say.
+  const allSeen =
     !nothingRecorded && items.length === 0 && review.shortItems.length === 0;
+  const caughtUp = allSeen && review.skippedItems.length === 0;
   let emptyMessage: string | null = null;
+  let emptyTitle = t("review.toReview");
   if (nothingRecorded) {
     emptyMessage = today
       ? t("review.recordingEmptyBody")
       : t("review.emptyPastDay");
+    if (today) {
+      emptyTitle = t("review.recordingEmptyTitle");
+    }
   } else if (caughtUp) {
     emptyMessage = t("review.caughtUpBody");
-  }
-  let emptyTitle = t("review.toReview");
-  if (nothingRecorded && today) {
-    emptyTitle = t("review.recordingEmptyTitle");
-  } else if (caughtUp) {
     emptyTitle = t("review.caughtUpTitle");
+  } else if (allSeen) {
+    emptyMessage = t("review.allSkippedBody");
+    emptyTitle = t("review.allSkippedTitle");
   }
   const shortMs = review.shortItems.reduce(
     (total, suggestion) => total + suggestion.durationMs,

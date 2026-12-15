@@ -544,8 +544,13 @@ export function useActivityDaySession({
     onDrafted: (drafted) =>
       setLocalDrafts((current) => [...current, ...drafted]),
   });
-  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
-  const review = useDayReview({ leftOut, localDrafts, nowMs, snapshot });
+  const skips = useSkippedRows(snapshot);
+  const review = useDayReview({
+    leftOut: skips.leftOut,
+    localDrafts,
+    nowMs,
+    snapshot,
+  });
   const timeZone = Temporal.Now.timeZoneId();
   const editingDisabledReason = getEditingDisabledReason(
     submission,
@@ -578,15 +583,18 @@ export function useActivityDaySession({
    * `restore` puts it back. A selected range has no place in the queue. */
   const skip = (suggestion: ActivitySuggestion) => {
     if (suggestion.type === "matched") {
-      setLeftOut((current) => new Set([...current, suggestion.id]));
+      skips.set(suggestion.id, true);
     }
   };
-  /** What the member already recorded on the day, on any device. */
-  const elsewhere = useRecordedElsewhere(snapshot, onOpenDayTime);
-  const restore = (id: string) =>
-    setLeftOut(
-      (current) => new Set([...current].filter((kept) => kept !== id)),
-    );
+  /** What the member already recorded on the day, on any device. An entry
+   * this computer created that the day no longer holds lets its recorded
+   * work be reviewed again. */
+  const elsewhere = useRecordedElsewhere(
+    snapshot,
+    onOpenDayTime,
+    setLocalDrafts,
+  );
+  const restore = (id: string) => skips.set(id, false);
   /** Files the entry under `matter`. Codes follow the matter's billing
    * format, so a new matter drops them until it is drafted again. The first
    * matter chosen on an entry that started on none sets the firm's billing
@@ -2603,15 +2611,55 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
 }
 
 /**
+ * The rows the member skipped on the day. The day file keeps them
+ * (`activity_set_skipped`), so a review opened again still has them. A
+ * change shows at once and stays for the window's life even if it could not
+ * be kept, as the day's snapshot reads it back.
+ */
+function useSkippedRows({
+  date,
+  skipped,
+}: Pick<ActivityDaySnapshot, "date" | "skipped">) {
+  const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(
+    new Map(),
+  );
+  const leftOut = new Set(skipped);
+  for (const [id, isSkipped] of changes) {
+    if (isSkipped) {
+      leftOut.add(id);
+    } else {
+      leftOut.delete(id);
+    }
+  }
+  const set = (id: string, isSkipped: boolean) => {
+    setChanges((current) => new Map([...current, [id, isSkipped]]));
+    invoke("activity_set_skipped", { date, id, skipped: isSkipped }).catch(
+      () =>
+        // The change holds in this window; the day file keeps what it had.
+        undefined,
+    );
+  };
+  return { leftOut, set };
+}
+
+/** The day's entries, and the entries this computer created that the day
+ * no longer holds: deleted, or moved to another day. The native read has
+ * already forgotten their receipts. */
+type NativeDayEntries = DesktopDayEntriesResponse & {
+  forgotten: string[];
+};
+
+/**
  * The member's own entries on the day, from every device and the web, for a
  * card to say what is already recorded on its matter elsewhere. They are
  * read again whenever the window comes back to the front, as after time was
- * logged on another computer. The calendar is keyed by day, so a read never
- * outlives its date.
+ * logged on another computer or an entry was deleted on the web. The
+ * calendar is keyed by day, so a read never outlives its date.
  */
 function useRecordedElsewhere(
   { date, today }: Pick<ActivityDaySnapshot, "date" | "today">,
   onReview: () => void,
+  setLocalDrafts: (update: (current: DraftedEntries) => DraftedEntries) => void,
 ) {
   const [dayEntries, setDayEntries] = useState<DayEntriesRead>({
     type: "loading",
@@ -2620,8 +2668,14 @@ function useRecordedElsewhere(
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const refresh = useCallback(() => {
     const request = ++dayEntriesRequest.current;
-    invoke<DesktopDayEntriesResponse>("time_entry_day_entries", { date })
-      .then(({ entries }) => {
+    invoke<NativeDayEntries>("time_entry_day_entries", { date })
+      .then(({ entries, forgotten }) => {
+        if (forgotten.length > 0) {
+          const gone = new Set(forgotten);
+          setLocalDrafts((current) =>
+            current.filter(({ entryId }) => !gone.has(entryId)),
+          );
+        }
         if (request === dayEntriesRequest.current) {
           setDayEntries({ type: "ready", entries });
         }
@@ -2632,7 +2686,7 @@ function useRecordedElsewhere(
           setDayEntries({ type: "failed" });
         }
       });
-  }, [date]);
+  }, [date, setLocalDrafts]);
   useExternalSyncEffect(() => {
     refresh();
     window.addEventListener("focus", refresh);

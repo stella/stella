@@ -298,6 +298,8 @@
     "retry": "Riprova",
     "review": {
       "addManually": "Aggiungi tempo manualmente",
+      "allSkippedBody": "Ripristina ciò che vuoi ancora trasformare in una registrazione del tempo.",
+      "allSkippedTitle": "Resta solo lavoro saltato",
       "call": "Chiamata in {app}",
       "caughtUpBody": "Non resta nulla da trasformare in registrazioni del tempo.",
       "caughtUpTitle": "Sei in pari",
@@ -333,6 +335,8 @@
       "todayDate": "Oggi, {date}",
       "totals": "{recorded} registrati · {toReview} da rivedere",
       "totalsReviewed": "{recorded} registrati · tutto nelle registrazioni del tempo",
+      "totalsSkipped": "{recorded} registrati · {skipped} saltati",
+      "totalsWithSkipped": "{recorded} registrati · {toReview} da rivedere · {skipped} saltati",
       "viewCalendar": "Calendario",
       "viewLabel": "Vista",
       "viewReview": "Revisione"

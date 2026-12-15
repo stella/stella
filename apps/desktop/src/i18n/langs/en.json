@@ -298,6 +298,8 @@
     "retry": "Try again",
     "review": {
       "addManually": "Add time manually",
+      "allSkippedBody": "Put back anything you still want to turn into a time entry.",
+      "allSkippedTitle": "Only skipped work is left",
       "call": "Call in {app}",
       "caughtUpBody": "Nothing left to turn into time entries.",
       "caughtUpTitle": "You're caught up",
@@ -333,6 +335,8 @@
       "todayDate": "Today, {date}",
       "totals": "{recorded} recorded · {toReview} to review",
       "totalsReviewed": "{recorded} recorded · all in time entries",
+      "totalsSkipped": "{recorded} recorded · {skipped} skipped",
+      "totalsWithSkipped": "{recorded} recorded · {toReview} to review · {skipped} skipped",
       "viewCalendar": "Calendar",
       "viewLabel": "View",
       "viewReview": "Review"

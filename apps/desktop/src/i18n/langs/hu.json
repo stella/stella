@@ -298,6 +298,8 @@
     "retry": "Újrapróbálás",
     "review": {
       "addManually": "Idő kézi hozzáadása",
+      "allSkippedBody": "Helyezze vissza, amit még időbejegyzéssé szeretne alakítani.",
+      "allSkippedTitle": "Csak kihagyott munka maradt",
       "call": "Hívás: {app}",
       "caughtUpBody": "Nincs több időbejegyzéssé alakítandó munka.",
       "caughtUpTitle": "Mindennel végzett",
@@ -333,6 +335,8 @@
       "todayDate": "Ma, {date}",
       "totals": "Rögzítve: {recorded} · ellenőrizendő: {toReview}",
       "totalsReviewed": "Rögzítve: {recorded} · minden időbejegyzésben",
+      "totalsSkipped": "Rögzítve: {recorded} · kihagyva: {skipped}",
+      "totalsWithSkipped": "Rögzítve: {recorded} · ellenőrizendő: {toReview} · kihagyva: {skipped}",
       "viewCalendar": "Naptár",
       "viewLabel": "Nézet",
       "viewReview": "Ellenőrzés"

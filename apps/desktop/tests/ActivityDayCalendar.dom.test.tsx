@@ -55,6 +55,7 @@ const SNAPSHOT = {
   date: "2026-10-07",
   draftedEntries: [],
   manualAssignments: [],
+  skipped: [],
   pendingBatch: null,
   deletionStatus: "available",
   earliestDate: "2026-10-01",
@@ -137,7 +138,7 @@ const renderDay = async (snapshot: ActivityDaySnapshot) => {
       case "activity_get_matter_learning":
         return { type: "unavailable" };
       case "time_entry_day_entries":
-        return { entries: [] };
+        return { entries: [], forgotten: [] };
       default:
         return null;
     }
@@ -249,7 +250,7 @@ test("a brief touch added and then skipped can still be put back", async () => {
       case "activity_get_matter_learning":
         return { type: "unavailable" };
       case "time_entry_day_entries":
-        return { entries: [] };
+        return { entries: [], forgotten: [] };
       default:
         return null;
     }
@@ -299,4 +300,81 @@ test("a brief touch added and then skipped can still be put back", async () => {
   expect(
     result.current.review.skippedItems.map((item) => item.id),
   ).toStrictEqual([id]);
+});
+
+test("a skip is kept with the day, so the review opened again still has it", async () => {
+  const stored = new Set<string>();
+  mockIPC((command, args) => {
+    switch (command) {
+      case "time_entry_candidates":
+        return CANDIDATES;
+      case "time_entry_resolve_matters":
+        return [];
+      case "activity_get_matter_learning":
+        return { type: "unavailable" };
+      case "time_entry_day_entries":
+        return { entries: [], forgotten: [] };
+      case "activity_set_skipped": {
+        const id = String(Reflect.get(args ?? {}, "id"));
+        if (Reflect.get(args ?? {}, "skipped") === true) {
+          stored.add(id);
+        } else {
+          stored.delete(id);
+        }
+        return null;
+      }
+      default:
+        return null;
+    }
+  });
+  const day = {
+    ...SNAPSHOT,
+    segments: [
+      {
+        appIdentifier: "com.example.editor",
+        appName: "Example Editor",
+        matterId: MATTER.id,
+        start: "2026-10-07T09:00:00Z",
+        end: "2026-10-07T09:10:00Z",
+      },
+    ],
+  } satisfies ActivityDaySnapshot;
+  const session = (snapshot: ActivityDaySnapshot) =>
+    testing.renderHook(
+      () =>
+        useActivityDaySession({
+          onOpenDayTime: noop,
+          onReviewStatusChange: noop,
+          snapshot,
+        }),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <DesktopIntlProvider language="en" messages={defaultMessages}>
+            {children}
+          </DesktopIntlProvider>
+        ),
+      },
+    );
+  const first = session(day);
+  await testing.waitFor(() => {
+    expect(first.result.current.matching).toBe(false);
+  });
+  const item = first.result.current.review.reviewItems.at(0);
+  if (item === undefined) {
+    throw new Error("The day lists its matter");
+  }
+  testing.act(() => {
+    first.result.current.skip(item);
+  });
+  await testing.act(nextMacrotask);
+  first.unmount();
+  // The window opens the day again from what the store now holds.
+  const second = session({ ...day, skipped: [...stored] });
+  await testing.waitFor(() => {
+    expect(second.result.current.matching).toBe(false);
+  });
+  expect(
+    second.result.current.review.skippedItems.map(({ id }) => id),
+  ).toStrictEqual([item.id]);
+  expect(second.result.current.review.reviewItems).toStrictEqual([]);
 });

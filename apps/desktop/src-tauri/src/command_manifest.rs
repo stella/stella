@@ -172,6 +172,7 @@ macro_rules! with_stella_commands {
       billing_draft_settings::billing_draft_set_preference => "billing_draft_set_preference",
       billing_draft_commands::billing_draft_create_confirmed => "billing_draft_create_confirmed",
       activity_commands::activity_assign_ranges => "activity_assign_ranges",
+      activity_commands::activity_set_skipped => "activity_set_skipped",
       activity_matter_learning::activity_get_matter_learning => "activity_get_matter_learning",
       activity_matter_learning::activity_save_matter_learning => "activity_save_matter_learning",
       activity_matter_rules::activity_get_matter_rule_preview_day => "activity_get_matter_rule_preview_day",

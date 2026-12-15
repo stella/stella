@@ -298,6 +298,8 @@
     "retry": "Reintentar",
     "review": {
       "addManually": "Añadir tiempo manualmente",
+      "allSkippedBody": "Recupera lo que aún quieras convertir en un registro de tiempo.",
+      "allSkippedTitle": "Solo queda trabajo omitido",
       "call": "Llamada en {app}",
       "caughtUpBody": "No queda nada por convertir en registros de tiempo.",
       "caughtUpTitle": "Lo tienes todo al día",
@@ -333,6 +335,8 @@
       "todayDate": "Hoy, {date}",
       "totals": "{recorded} registrado · {toReview} por revisar",
       "totalsReviewed": "{recorded} registrado · todo en registros de tiempo",
+      "totalsSkipped": "{recorded} registrado · {skipped} omitido",
+      "totalsWithSkipped": "{recorded} registrado · {toReview} por revisar · {skipped} omitido",
       "viewCalendar": "Calendario",
       "viewLabel": "Vista",
       "viewReview": "Revisión"

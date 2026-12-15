@@ -37,6 +37,7 @@ const SNAPSHOT = {
   date: "2026-10-07",
   draftedEntries: [],
   manualAssignments: [],
+  skipped: [],
   pendingBatch: null,
   deletionStatus: "available",
   earliestDate: "2026-10-01",
@@ -768,8 +769,13 @@ const installNativeBoundary = async ({
         },
         // Nothing on these matters from another computer or the web, unless
         // a test says so.
-        time_entry_day_entries: () =>
-          ({ entries: dayEntriesFixture }) satisfies DesktopDayEntriesResponse,
+        // No receipt is forgotten: the day holds every entry made here.
+        time_entry_day_entries: () => ({
+          ...({
+            entries: dayEntriesFixture,
+          } satisfies DesktopDayEntriesResponse),
+          forgotten: [],
+        }),
         time_entry_submit_batch_confirmed: async (args) => {
           batchAttempts += 1;
           if (validation === "hold-first" && batchAttempts === 1) {
@@ -4234,6 +4240,31 @@ test("a matter's billing default sets Billable, and a skipped row can be put bac
     page.getByRole("listitem").filter({ hasText: "Client correspondence" }),
   ).toHaveCount(1);
   expect(batchRequests(await tauriInvocations(page))).toEqual([]);
+});
+
+test("with every row skipped, the review is not caught up and its totals count what was skipped", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const editor = page.locator("[data-activity-entry-editor]");
+  for (const title of ["Lease review.docx", "Client correspondence"]) {
+    const row = page.getByRole("listitem").filter({ hasText: title });
+    await row.getByRole("button", { name: review.makeEntry }).click();
+    await editor
+      .getByRole("button", { name: enMessages.onboarding.skip })
+      .click();
+    await expect(row).toHaveCount(0);
+  }
+  await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
+  await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
+  await expect(page.locator("header")).toContainText("45 min skipped");
+  await expect(
+    page.locator("header").getByText(/to review|all in time entries/u),
+  ).toHaveCount(0);
 });
 
 test("with only short activities left, nothing hidden opens and no search message shows", async ({

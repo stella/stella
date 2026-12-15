@@ -298,6 +298,8 @@
     "retry": "Tentar novamente",
     "review": {
       "addManually": "Adicionar tempo manualmente",
+      "allSkippedBody": "Restaure o que você ainda quer transformar em um lançamento de horas.",
+      "allSkippedTitle": "Resta só trabalho pulado",
       "call": "Chamada no {app}",
       "caughtUpBody": "Nada mais para transformar em lançamentos de horas.",
       "caughtUpTitle": "Tudo em dia",
@@ -333,6 +335,8 @@
       "todayDate": "Hoje, {date}",
       "totals": "{recorded} registrado · {toReview} para revisar",
       "totalsReviewed": "{recorded} registrado · tudo em lançamentos de horas",
+      "totalsSkipped": "{recorded} registrado · {skipped} pulado",
+      "totalsWithSkipped": "{recorded} registrado · {toReview} para revisar · {skipped} pulado",
       "viewCalendar": "Calendário",
       "viewLabel": "Visualização",
       "viewReview": "Revisão"

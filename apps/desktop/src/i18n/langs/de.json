@@ -298,6 +298,8 @@
     "retry": "Erneut versuchen",
     "review": {
       "addManually": "Zeit manuell hinzufügen",
+      "allSkippedBody": "Holen Sie zurück, was Sie noch in einen Zeiteintrag umwandeln möchten.",
+      "allSkippedTitle": "Nur übersprungene Arbeit ist übrig",
       "call": "Anruf in {app}",
       "caughtUpBody": "Nichts mehr in Zeiteinträge umzuwandeln.",
       "caughtUpTitle": "Alles erledigt",
@@ -333,6 +335,8 @@
       "todayDate": "Heute, {date}",
       "totals": "{recorded} aufgezeichnet · {toReview} zu prüfen",
       "totalsReviewed": "{recorded} aufgezeichnet · alles in Zeiteinträgen",
+      "totalsSkipped": "{recorded} aufgezeichnet · {skipped} übersprungen",
+      "totalsWithSkipped": "{recorded} aufgezeichnet · {toReview} zu prüfen · {skipped} übersprungen",
       "viewCalendar": "Kalender",
       "viewLabel": "Ansicht",
       "viewReview": "Prüfen"

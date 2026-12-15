@@ -298,6 +298,8 @@
     "retry": "Zkusit znovu",
     "review": {
       "addManually": "Přidat čas ručně",
+      "allSkippedBody": "Vraťte vše, co ještě chcete převést na časový záznam.",
+      "allSkippedTitle": "Zbývá jen přeskočená práce",
       "call": "Hovor v aplikaci {app}",
       "caughtUpBody": "Nic dalšího k převedení na časové záznamy.",
       "caughtUpTitle": "Máte hotovo",
@@ -333,6 +335,8 @@
       "todayDate": "Dnes, {date}",
       "totals": "Zaznamenáno {recorded} · ke kontrole {toReview}",
       "totalsReviewed": "Zaznamenáno {recorded} · vše v časových záznamech",
+      "totalsSkipped": "Zaznamenáno {recorded} · přeskočeno {skipped}",
+      "totalsWithSkipped": "Zaznamenáno {recorded} · ke kontrole {toReview} · přeskočeno {skipped}",
       "viewCalendar": "Kalendář",
       "viewLabel": "Zobrazení",
       "viewReview": "Kontrola"

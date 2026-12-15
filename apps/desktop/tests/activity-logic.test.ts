@@ -70,6 +70,7 @@ describe("activity contract", () => {
       pendingBatch: null,
       deletionStatus: "available",
       manualAssignments: [],
+      skipped: [],
       draftedEntries: [],
       earliestDate: "2026-02-09",
       latestDate: "2026-03-10",
@@ -98,6 +99,7 @@ describe("activity contract", () => {
     expect(isActivityDaySnapshot({ ...snapshot, latestDate: undefined })).toBe(
       false,
     );
+    expect(isActivityDaySnapshot({ ...snapshot, skipped: [1] })).toBe(false);
     expect(isActivityDaySnapshot({ ...snapshot, latestDate: 123 })).toBe(false);
     for (const deletionStatus of Object.keys(contract.deletionStatuses)) {
       expect(isActivityDaySnapshot({ ...snapshot, deletionStatus })).toBe(true);

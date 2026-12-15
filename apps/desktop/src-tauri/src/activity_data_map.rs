@@ -193,6 +193,11 @@ const RECORDS: [Record; 9] = [
         Leaves::Never,
       ),
       field(
+        "skipped",
+        "The review rows the member skipped, by their row ids: a matter's id, or the piece of work no matter claimed, named by its app, window title or document name and start.",
+        Leaves::Never,
+      ),
+      field(
         "pendingBatch.idempotencyKey",
         "The key that keeps a confirmed batch from being created twice.",
         Leaves::AsConfirmedTimeEntries,

@@ -298,6 +298,8 @@
     "retry": "Réessayer",
     "review": {
       "addManually": "Ajouter du temps manuellement",
+      "allSkippedBody": "Remettez ce que vous voulez encore transformer en saisie de temps.",
+      "allSkippedTitle": "Il ne reste que du travail ignoré",
       "call": "Appel dans {app}",
       "caughtUpBody": "Plus rien à transformer en saisies de temps.",
       "caughtUpTitle": "Tout est à jour",
@@ -333,6 +335,8 @@
       "todayDate": "Aujourd’hui, {date}",
       "totals": "{recorded} enregistré · {toReview} à vérifier",
       "totalsReviewed": "{recorded} enregistré · tout est en saisies de temps",
+      "totalsSkipped": "{recorded} enregistré · {skipped} ignoré",
+      "totalsWithSkipped": "{recorded} enregistré · {toReview} à vérifier · {skipped} ignoré",
       "viewCalendar": "Calendrier",
       "viewLabel": "Affichage",
       "viewReview": "Vérification"
