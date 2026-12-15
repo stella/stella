@@ -8,6 +8,7 @@ import type { ChatAnswerLanguage } from "@stll/locales";
 
 import { organization } from "@/api/db/auth-schema";
 import { organizationSettings } from "@/api/db/schema";
+import type { PracticeJurisdiction } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -15,13 +16,10 @@ import {
   memoryInAnswersSql,
 } from "@/api/lib/db/account-row";
 
-type OrganizationSettingsRow = typeof organizationSettings.$inferSelect;
-
 /** What one send reads about the organization and the sender, live. */
 export type ChatSendSettings = {
   aiInstructions: string;
-  practiceJurisdictions:
-    OrganizationSettingsRow["practiceJurisdictions"] | undefined;
+  practiceJurisdictions: PracticeJurisdiction[] | undefined;
   /** The sender's "Use memory in answers"; off for an account not visible. */
   memoryInAnswers: boolean;
   /** Only a listed value: anything else is the language of the question. */
