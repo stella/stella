@@ -1091,7 +1091,7 @@
   {
     "access": "read",
     "command": ["capability", "contacts", "selection-export"],
-    "description": "Export selected organization contacts as a portable CSV string. Use contact IDs from contacts.list. If any contact is unavailable, refresh the selection and try again.",
+    "description": "Export selected organization contacts as a portable CSV string. Call contacts.list to get contact IDs. If any contact is unavailable, refresh the selection and try again.",
     "name": "capability:contacts.selection.export",
     "title": "contacts.selection.export"
   },

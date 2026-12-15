@@ -18,11 +18,15 @@ export const selectedContactsSchema = v.strictObject({
 export default createSafeRootHandler(
   {
     effect: "write",
+    aggregateMutation: {
+      type: "independent",
+      reason: "Reads current contact rows and appends a delivery audit event.",
+    },
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.standard,
     contentDelivery: { type: "audited" },
     description:
-      "Export selected organization contacts as a portable CSV string. Use contact IDs from contacts.list. If any contact is unavailable, refresh the selection and try again.",
+      "Export selected organization contacts as a portable CSV string. Call contacts.list to get contact IDs. If any contact is unavailable, refresh the selection and try again.",
     permissions: { workspace: ["read"] },
     access: "read",
     mcp: {
