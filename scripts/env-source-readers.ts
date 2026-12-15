@@ -81,6 +81,12 @@ const schemaOf = (file: string, symbol: string) =>
   ({ type: "schema", file, symbol }) as const;
 
 export const SOURCE_ENV_READERS = {
+  "provider settings": {
+    type: "lookup",
+    file: `${API}/env-provider-key.ts`,
+    symbols: ["providerKeyViolation"],
+    keys: schemaOf(`${API}/env-provider-key.ts`, "providerKeySchema"),
+  },
   "rate-limit budgets": {
     type: "lookup",
     file: `${API}/lib/rate-limit/budget-config.ts`,

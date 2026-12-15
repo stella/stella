@@ -18,13 +18,25 @@ import type { ModelOverrideGroup } from "@stll/ai-catalog";
 import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
 import { declareFingerprintFields } from "@stll/errors";
 
+import { readProviderKeySettings } from "@/api/env-content-encryption";
 import { normalizeOrgAIConfig, type OrgAIConfig } from "@/api/lib/ai-config";
 import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
-import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
+import { providerSettingsCipher } from "@/api/lib/content-encryption";
 import type { EncryptedContent } from "@/api/lib/content-encryption";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
+
+let settingsCipher: ReturnType<typeof providerSettingsCipher> | undefined;
+const getSettingsCipher = () =>
+  (settingsCipher ??= providerSettingsCipher(readProviderKeySettings()));
+
+const decryptSettings = async (
+  organizationId: SafeId<"organization">,
+  ciphertext: Buffer,
+  iv: Buffer,
+): Promise<string> =>
+  await getSettingsCipher().decrypt(organizationId, ciphertext, iv);
 
 export type OrgAIConfigReadFailure =
   | "missing-key"
@@ -183,7 +195,7 @@ export const encryptAIConfig = async (
   organizationId: SafeId<"organization">,
   config: OrgAIConfig,
 ): Promise<EncryptedContent> =>
-  await encryptContent(organizationId, JSON.stringify(config));
+  await getSettingsCipher().encrypt(organizationId, JSON.stringify(config));
 
 /**
  * Decrypt an OrgAIConfig from storage.
@@ -195,7 +207,7 @@ export const decryptAIConfig = async (
   organizationId: SafeId<"organization">,
   ciphertext: Buffer | null | undefined,
   iv: Buffer | null | undefined,
-  decrypt: typeof decryptContent = decryptContent,
+  decrypt: typeof decryptSettings = decryptSettings,
 ): Promise<Result<OrgAIConfig, OrgAIConfigReadError>> => {
   if (!ciphertext || !iv) {
     return Result.err(

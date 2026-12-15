@@ -102,6 +102,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "AGENT_SANDBOX_IMAGE",
   "AGENT_SANDBOX_MCP_URL",
   "AGENT_SANDBOX_RUNS_ENABLED",
+  "AI_CONFIG_WRITE_KEY",
   "AI_MODEL_CHAT",
   "AI_MODEL_FAST",
   "AI_MODEL_PDF",
@@ -428,6 +429,10 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Issuer URL Better Auth uses to mint and verify session tokens.",
   COMPANIES_HOUSE_API_KEY:
     "UK Companies House API key. Unset disables the adapter.",
+  AI_CONFIG_ENCRYPTION_KEY:
+    "Independent random 64-character hex key for organization provider settings. Install on all readers before changing AI_CONFIG_WRITE_KEY. Retain for reads and restores. After a provider write, roll back only to versions that read both formats.",
+  AI_CONFIG_WRITE_KEY:
+    "Key for new organization provider settings. Use content during reader rollout, then provider with AI_CONFIG_ENCRYPTION_KEY set. Existing settings migrate on save.",
   CONTENT_ENCRYPTION_KEY:
     "64-character hex AES key for extracted file text at rest. Local development may omit it.",
   DATABASE_POOL_IDLE_TIMEOUT_S:
@@ -860,6 +865,8 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   AGENT_SANDBOX_IMAGE: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_SANDBOX_MCP_URL: ENV_CREDENTIAL_KIND.notCredential,
   AGENT_SANDBOX_RUNS_ENABLED: ENV_CREDENTIAL_KIND.notCredential,
+  AI_CONFIG_ENCRYPTION_KEY: ENV_CREDENTIAL_KIND.credential,
+  AI_CONFIG_WRITE_KEY: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_CHAT: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_FAST: ENV_CREDENTIAL_KIND.notCredential,
   AI_MODEL_PDF: ENV_CREDENTIAL_KIND.notCredential,
