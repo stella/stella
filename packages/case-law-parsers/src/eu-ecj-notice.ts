@@ -26,9 +26,32 @@
  * different courts.
  */
 
+import { Result } from "better-result";
+import * as slimdom from "slimdom";
+
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
 import type { Element } from "@stll/html/nodes";
+
+/**
+ * Whether the notice is one whole branch notice: well-formed XML under the
+ * XML specification (one root, every element closed, nothing after the
+ * root), a `NOTICE` of type `branch` at the root, and exactly one `WORK`
+ * directly under it. The lenient reader used for the facts accepts damaged
+ * markup, so it cannot tell an empty relation list from a lost one.
+ */
+const isWholeBranchNotice = (xml: string): boolean => {
+  const parsed = Result.try(() => slimdom.parseXmlDocument(xml));
+  if (parsed.isErr()) {
+    return false;
+  }
+  const root = parsed.value.documentElement;
+  return (
+    root?.localName === "NOTICE" &&
+    root.getAttribute("type") === "branch" &&
+    root.children.filter((child) => child.localName === "WORK").length === 1
+  );
+};
 
 /** The three scopes a branch notice states facts at. */
 const ECJ_NOTICE_SCOPE = {
@@ -84,6 +107,17 @@ export type EcjNoticeFacts = {
   referringCountry: readonly EcjNoticeConcept[];
   /** Authority code of the authentic language, which is not this row's. */
   procedureLanguage: readonly EcjNoticeConcept[];
+  reviewRelations: {
+    /**
+     * The CELEX of the work these relations were read from. Empty unless
+     * the notice is one whole, well-formed branch notice of one work, so a
+     * damaged notice cannot state that there are no relations.
+     */
+    work: readonly string[];
+    confirms: readonly string[];
+    declaresVoid: readonly string[];
+    amends: readonly string[];
+  };
   procedureType: readonly EcjNoticeConcept[];
   /** Who filed observations, as the notice labels them. */
   observations: readonly string[];
@@ -464,6 +498,32 @@ export const parseEcjNotice = (xml: string): EcjNoticeFacts => {
     lodgedOn: dataValues($, work, "RESOURCE_LEGAL_DATE_REQUEST_OPINION"),
     referringCountry: concepts($, work, "CASE-LAW_ORIGINATES_IN_COUNTRY"),
     procedureLanguage: concepts($, work, "CASE-LAW_USES_PROCEDURE_LANGUAGE"),
+    reviewRelations: {
+      // Damage anywhere can keep the CELEX and lose the relations after it;
+      // the relations must come from the one work of a whole branch notice.
+      work:
+        work.length === 1 && isWholeBranchNotice(xml)
+          ? dataValues($, work, "RESOURCE_LEGAL_ID_CELEX")
+          : [],
+      confirms: sameAsIdentifiers(
+        $,
+        work,
+        "CASE-LAW_CONFIRMS_RESOURCE_LEGAL",
+        "celex",
+      ),
+      declaresVoid: sameAsIdentifiers(
+        $,
+        work,
+        "CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL",
+        "celex",
+      ),
+      amends: sameAsIdentifiers(
+        $,
+        work,
+        "CASE-LAW_AMENDS_RESOURCE_LEGAL",
+        "celex",
+      ),
+    },
     procedureType: concepts(
       $,
       work,
