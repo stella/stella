@@ -182,7 +182,16 @@ const lineStarts = (text: string): number[] => [
   ),
 ];
 
-const locator = (text: string) => {
+/** The lines of `text` as `locate` numbers them: line N is `lines[N - 1]`. */
+export const sourceLines = (text: string): string[] =>
+  text.split(LINE_TERMINATOR);
+
+/**
+ * 1-based line and UTF-16 column of an offset in `text`, with ECMAScript
+ * line terminators. `ParsedSource.locate` uses it; a reader that parsed
+ * with oxc directly uses it too, so every line number agrees.
+ */
+export const locator = (text: string) => {
   let starts: number[] | undefined;
   return (offset: number): SourceLocation => {
     starts ??= lineStarts(text);

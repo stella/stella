@@ -17,6 +17,7 @@ import { assertProperty } from "@stll/property-testing";
 
 import { DOC_SOURCE_EXCLUSIONS } from "../.claude/mcp/doc-sources";
 import { waiverKey } from "./dated-waiver-core";
+import { waiverEntryFields } from "./dated-waiver-entry";
 import {
   changedWaiverKeys,
   collectWaivers,
@@ -280,6 +281,20 @@ test("an elapsed test quarantine and other elapsed waivers still fail the check"
   expect(allElapsed.some((failure) => failure.includes("new-package"))).toBe(
     false,
   );
+});
+test("a test quarantine after a lone CR or a line separator keeps one line number", () => {
+  const source =
+    'import { test } from "bun:test";\r/* a */\u2028// test-quarantine-expires: 2026-10-05T00:00:00.000Z\ntest.skip("a case", () => {});';
+  const [quarantine] = readTestQuarantines({
+    "packages/example/src/a.test.ts": source,
+  });
+  if (quarantine === undefined) {
+    throw new Error("the fixture holds one quarantine");
+  }
+  expect(quarantine.line).toBe(4);
+  expect(waiverEntryFields(quarantine, source)).toMatchObject({
+    expiresAt: "2026-10-05T00:00:00.000Z",
+  });
 });
 test("an expired waiver fails a change only when the change touches its identity", () => {
   const quarantine = readTestQuarantines({
