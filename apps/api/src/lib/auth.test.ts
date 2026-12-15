@@ -1012,34 +1012,17 @@ describe("new-account email policy", () => {
     ]);
   });
 
-  test("rejects a disposable address when creating its account", async () => {
-    const checked = checkNewAccountEmailAllowedForCreation({
-      email: "blocked@mailinator.com",
-      path: "/sign-in/email-otp",
-    });
-
+  test("applies the same address policy to every new account", () => {
+    const checked = checkNewAccountEmailAllowedForCreation(
+      "user@mailinator.com",
+    );
     expect(Result.isError(checked) && checked.error).toMatchObject({
       body: { code: "DISPOSABLE_EMAIL_NOT_ALLOWED" },
       statusCode: 400,
     });
-  });
-
-  test("does not apply the OTP blocklist to other user-creation sources", () => {
-    const otherCreationPaths = [
-      "/callback/google",
-      "/sign-up/email",
-      undefined,
-    ];
-    for (const path of otherCreationPaths) {
-      expect(
-        Result.isOk(
-          checkNewAccountEmailAllowedForCreation({
-            email: "provider-user@mailinator.com",
-            path,
-          }),
-        ),
-      ).toBe(true);
-    }
+    expect(
+      Result.isOk(checkNewAccountEmailAllowedForCreation("user@example.com")),
+    ).toBe(true);
   });
 
   test("suppresses the OTP side effect for a limited new-account request", async () => {
