@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { Dispatch, ReactElement, ReactNode, SetStateAction } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { panic } from "better-result";
@@ -31,6 +31,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  isAwaitingAccount,
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
@@ -546,7 +547,7 @@ const AppTotals = ({
 
 const useActivityDay = (
   date: string | null,
-  onReadError: (message: string) => void,
+  setError: Dispatch<SetStateAction<string | null>>,
 ) => {
   const t = useTranslations("activity");
   const [view, setView] = useState<ActivityView>({ type: "loading" });
@@ -571,14 +572,20 @@ const useActivityDay = (
             setView((previousView) =>
               previousView.type === "ready" ? previousView : { type: "failed" },
             );
-            onReadError(errorRead);
+            setError(errorRead);
             return undefined;
           }
           setView({ snapshot: value, type: "ready" });
+          // Only the read's own error: a failed change still needs saying.
+          setError((shown) => (shown === errorRead ? null : shown));
           return undefined;
         })
         .catch((error: unknown) => {
-          if (disposed || current !== requestId.current) {
+          if (
+            disposed ||
+            current !== requestId.current ||
+            isAwaitingAccount(error)
+          ) {
             return;
           }
           reportActivityError(
@@ -589,7 +596,7 @@ const useActivityDay = (
           setView((previousView) =>
             previousView.type === "ready" ? previousView : { type: "failed" },
           );
-          onReadError(errorRead);
+          setError(errorRead);
         });
     };
     readDay();
@@ -609,7 +616,7 @@ const useActivityDay = (
       disposed = true;
       stopListening();
     };
-  }, [date, errorRead, onReadError]);
+  }, [date, errorRead, setError]);
 
   return view;
 };

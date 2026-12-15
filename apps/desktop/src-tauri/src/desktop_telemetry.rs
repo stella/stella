@@ -163,6 +163,8 @@ impl DesktopTelemetryErrorCode {
 pub enum DesktopTelemetryReason {
   /// The window's account binding no longer matches the current account.
   AccountUnavailable,
+  /// The local feature is off, or its account is being replaced.
+  FeatureUnavailable,
   /// The native side refused the command for this window.
   WindowRefused,
   BillingRequestFailed,
@@ -182,6 +184,7 @@ impl DesktopTelemetryReason {
   fn as_str(self) -> &'static str {
     match self {
       Self::AccountUnavailable => "accountUnavailable",
+      Self::FeatureUnavailable => "featureUnavailable",
       Self::WindowRefused => "windowRefused",
       Self::BillingRequestFailed => "billingRequestFailed",
       Self::TypeError => "typeError",
