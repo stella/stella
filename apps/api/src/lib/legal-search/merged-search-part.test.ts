@@ -2,26 +2,18 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 
 import {
-  type CaseLawSearchPaginationOutcome,
+  CASE_LAW_SEARCH_PAGINATION_OUTCOMES,
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   searchPageEnd,
 } from "@stll/api-contract/search";
 
-import { answeredSearchPart } from "./merged-search-part";
+import { answeredPageOutcome, answeredSearchPart } from "./merged-search-part";
 
-const OUTCOMES: readonly CaseLawSearchPaginationOutcome[] = [
-  SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-];
-
-const PAGES = OUTCOMES.flatMap((paginationOutcome) =>
+const PAGES = CASE_LAW_SEARCH_PAGINATION_OUTCOMES.flatMap((paginationOutcome) =>
   Object.values(SEARCH_PAGE_REACH).flatMap((pageReach) =>
     [null, "next"].map((nextCursor) => ({
       nextCursor,
@@ -79,3 +71,25 @@ test.each(PAGES)(
     }
   },
 );
+
+// A cursor still reaches the rest of a page that stopped short of its slots:
+// the next page states its own stop, so this one stays complete and reads as
+// more, never as the end.
+test("a page that stopped short of its slots with a cursor stays complete and reads as more", () => {
+  const page = {
+    nextCursor: "next",
+    paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+  };
+  expect(answeredPageOutcome(page)).toEqual(SEARCH_PAGINATION_COMPLETE);
+  expect(
+    searchPageEnd({
+      nextCursor: page.nextCursor,
+      paginationOutcome: answeredPageOutcome(page),
+      reach: page.pageReach,
+    }),
+  ).toBe(SEARCH_PAGE_END.MORE);
+  expect(answeredPageOutcome({ ...page, nextCursor: null })).toEqual(
+    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  );
+});

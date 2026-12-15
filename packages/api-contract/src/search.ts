@@ -325,10 +325,20 @@ export type SearchScanTruncation = Exclude<
   typeof SEARCH_PAGINATION_COMPLETE
 >;
 
-/** A case-law page: a scan outcome, or partial matches due and unread. */
+/**
+ * Every way a case-law page can end: a scan outcome, or partial matches due
+ * and unread. The union is read off this list, so a reader that walks the
+ * list walks every outcome.
+ */
+export const CASE_LAW_SEARCH_PAGINATION_OUTCOMES = [
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+] as const;
+
 export type CaseLawSearchPaginationOutcome =
-  | SearchPaginationOutcome
-  | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+  (typeof CASE_LAW_SEARCH_PAGINATION_OUTCOMES)[number];
 
 /** Why any search surface may report a page that stopped early. */
 export type SearchStopReason =
