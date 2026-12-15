@@ -2,6 +2,7 @@ import type { PropsWithChildren } from "react";
 
 import { useTranslations } from "use-intl";
 
+import { STYLE_SET_EDITOR_LIMITS } from "@stll/api-contract/limits";
 import { Checkbox } from "@stll/ui/checkbox";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { Input } from "@stll/ui/input";
@@ -57,19 +58,14 @@ export const StyleSetEditorControls = ({
                 }
                 value={settings.body.fontFamily}
               />
-              <NumberField
+              <StyleSizeField
                 id="style-set-body-size"
-                label={t("folio.fontSize")}
-                max={400}
-                min={1}
                 onChange={(fontSizePt) =>
                   onChange({
                     ...settings,
                     body: { ...settings.body, fontSizePt },
                   })
                 }
-                suffix={t(POINTS_TRANSLATION_KEY)}
-                step={0.5}
                 value={settings.body.fontSizePt}
               />
               <AlignmentField
@@ -95,8 +91,7 @@ export const StyleSetEditorControls = ({
               <NumberField
                 id="style-set-body-after"
                 label={t("styleSets.editor.spaceAfter")}
-                max={1440}
-                min={0}
+                {...STYLE_SET_EDITOR_LIMITS.layoutPt}
                 onChange={(spaceAfterPt) =>
                   onChange({
                     ...settings,
@@ -208,8 +203,7 @@ export const StyleSetEditorControls = ({
               <NumberField
                 id="style-set-margin-top"
                 label={t("styleSets.editor.marginTop")}
-                max={1440}
-                min={0}
+                {...STYLE_SET_EDITOR_LIMITS.layoutPt}
                 onChange={(marginTopPt) =>
                   onChange({
                     ...settings,
@@ -222,8 +216,7 @@ export const StyleSetEditorControls = ({
               <NumberField
                 id="style-set-margin-bottom"
                 label={t("styleSets.editor.marginBottom")}
-                max={1440}
-                min={0}
+                {...STYLE_SET_EDITOR_LIMITS.layoutPt}
                 onChange={(marginBottomPt) =>
                   onChange({
                     ...settings,
@@ -236,8 +229,7 @@ export const StyleSetEditorControls = ({
               <NumberField
                 id="style-set-margin-start"
                 label={t("styleSets.editor.marginLeft")}
-                max={1440}
-                min={0}
+                {...STYLE_SET_EDITOR_LIMITS.layoutPt}
                 onChange={(marginLeftPt) =>
                   onChange({
                     ...settings,
@@ -250,8 +242,7 @@ export const StyleSetEditorControls = ({
               <NumberField
                 id="style-set-margin-end"
                 label={t("styleSets.editor.marginRight")}
-                max={1440}
-                min={0}
+                {...STYLE_SET_EDITOR_LIMITS.layoutPt}
                 onChange={(marginRightPt) =>
                   onChange({
                     ...settings,
@@ -349,8 +340,7 @@ const NumberingLevelSection = ({
       <NumberField
         id={`${id}-indent`}
         labelKey="styleSets.editor.indent"
-        max={1440}
-        min={0}
+        {...STYLE_SET_EDITOR_LIMITS.layoutPt}
         onChange={(indentLeftPt) => onChange({ ...value, indentLeftPt })}
         suffixKey={POINTS_TRANSLATION_KEY}
         value={value.indentLeftPt}
@@ -358,8 +348,7 @@ const NumberingLevelSection = ({
       <NumberField
         id={`${id}-hanging`}
         labelKey="styleSets.editor.hanging"
-        max={1440}
-        min={0}
+        {...STYLE_SET_EDITOR_LIMITS.layoutPt}
         onChange={(hangingPt) => onChange({ ...value, hangingPt })}
         suffixKey={POINTS_TRANSLATION_KEY}
         value={value.hangingPt}
@@ -383,7 +372,7 @@ const FontField = ({
       <FieldLabel htmlFor={id}>{t("styleSets.editor.fontFamily")}</FieldLabel>
       <Input
         id={id}
-        maxLength={128}
+        maxLength={STYLE_SET_EDITOR_LIMITS.fontFamilyMaxLength}
         onChange={(event) => onChange(event.currentTarget.value)}
         required
         value={value}
@@ -461,10 +450,8 @@ const StyleSizeField = ({
     <NumberField
       id={id}
       label={t("folio.fontSize")}
-      max={400}
-      min={1}
+      {...STYLE_SET_EDITOR_LIMITS.fontSizePt}
       onChange={onChange}
-      step={0.5}
       suffix={t(POINTS_TRANSLATION_KEY)}
       value={value}
     />
@@ -508,8 +495,7 @@ const SpacingFields = ({
       <NumberField
         id={`${id}-before`}
         label={t("styleSets.editor.spaceBefore")}
-        max={1440}
-        min={0}
+        {...STYLE_SET_EDITOR_LIMITS.layoutPt}
         onChange={onSpaceBeforeChange}
         suffix={t(POINTS_TRANSLATION_KEY)}
         value={spaceBeforePt}
@@ -517,8 +503,7 @@ const SpacingFields = ({
       <NumberField
         id={`${id}-after`}
         label={t("styleSets.editor.spaceAfter")}
-        max={1440}
-        min={0}
+        {...STYLE_SET_EDITOR_LIMITS.layoutPt}
         onChange={onSpaceAfterChange}
         suffix={t(POINTS_TRANSLATION_KEY)}
         value={spaceAfterPt}
