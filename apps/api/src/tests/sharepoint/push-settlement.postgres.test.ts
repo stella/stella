@@ -22,6 +22,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         ],
         {
           cwd: `${import.meta.dir}/../../..`,
+          env: process.env,
           stdout: "pipe",
           stderr: "pipe",
           timeout: 110_000,
