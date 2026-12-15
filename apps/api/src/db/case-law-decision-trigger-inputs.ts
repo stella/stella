@@ -63,6 +63,9 @@ export const CASE_LAW_DECISION_INPUTS = [
   { column: "court", read: VALUE, purposes: HOLDER },
   { column: "decisionType", read: VALUE, purposes: HOLDER },
   { column: "languageGroupKey", read: VALUE, purposes: HOLDER },
+  // A removed decision answers no citation (`resolvableHolderSql`) and leaves
+  // its group's rulings.
+  { column: "redactedAt", read: { kind: "presence" }, purposes: HOLDER },
   {
     column: "metadata",
     read: { kind: "json-field", field: "sheetNumber" },

@@ -7,13 +7,13 @@
  * before and after the caller's write, in one statement each, and invalidates
  * from the difference, so no writer has to know what its write changed:
  *
- * - A decision a citation may resolve to changed (an input, an identifier, a
- *   retype that reads it, or the row came or went): the citations resolved to
- *   it are decided again (the first page in this transaction, the rest
- *   through the host queue), old and new legacy keys are queued for reopening,
- *   and old and new identifiers are queued as arrivals. An
- *   arrival for a key the decision no longer holds revives the citations
- *   that key left ambiguous or unmatched.
+ * - A decision a citation may resolve to changed (an input, its removal, an
+ *   identifier, a retype that reads it, or the row came or went): the
+ *   citations resolved to it are decided again (the first page in this
+ *   transaction, the rest through the host queue), old and new legacy keys
+ *   are queued for reopening, and old and new identifiers are queued as
+ *   arrivals. An arrival for a key the decision no longer holds revives the
+ *   citations that key left ambiguous or unmatched.
  * - A version of a judgment gained or lost its text, which picks the version
  *   a link opens: the links it may lose, or take from the other versions, are
  *   decided again. A decision with no other version held, or grouped with
@@ -21,7 +21,8 @@
  *   reopened, and no other judgment's citations ever are.
  * - A language group began or ceased to hold several rulings, which decides
  *   whether its links may open another version at all: every link into the
- *   group is decided again, whatever the citing decision's date.
+ *   group is decided again, whatever the citing decision's date. A removal
+ *   takes its ruling out of the group.
  * - The decision that cites changed (its country, date or language): its
  *   own citations are decided again.
  *
@@ -62,9 +63,11 @@ import {
 } from "@/api/lib/case-law/citation-mode";
 import {
   groupHoldsSeveralRulingsSql,
+  groupRulingsByLanguageSql,
   isDecisionIdentifierType,
   publishedHolderSql,
   reopenCitationsFrom,
+  resolvableHolderSql,
   settleReopenedCitations,
 } from "@/api/lib/case-law/citation-resolution";
 import {
@@ -120,6 +123,8 @@ export type DecisionResolutionState =
       citationKey: string | null;
       languageGroupKey: string | null;
       language: string;
+      /** Whether it may answer a citation, so its group counts it. */
+      isResolvable: boolean;
       country: string;
       decisionDate: string | null;
     };
@@ -196,6 +201,7 @@ export const decisionResolutionSnapshotSql = (
            d.citation_key,
            d.language_group_key,
            d.language,
+           ${resolvableHolderSql(decision)} AS resolvable,
            d.country,
            d.decision_date::text AS decision_date,
            COALESCE((
@@ -252,11 +258,13 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   const citationKey = row["citation_key"];
   const languageGroupKey = row["language_group_key"];
   const language = row["language"];
+  const isResolvable = row["resolvable"];
   const decisionDate = row["decision_date"];
   const retypeReads = row["retype_reads"];
   if (
     typeof country !== "string" ||
     typeof language !== "string" ||
+    typeof isResolvable !== "boolean" ||
     !(languageGroupKey === null || typeof languageGroupKey === "string") ||
     !(citationKey === null || typeof citationKey === "string") ||
     !(decisionDate === null || typeof decisionDate === "string") ||
@@ -275,6 +283,7 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
     citationKey,
     languageGroupKey,
     language,
+    isResolvable,
     country,
     decisionDate,
   };
@@ -467,16 +476,19 @@ const hostsWhoseLinksMayMove = async (
       JOIN ${caseLawDecisions} other
         ON other.language_group_key = held.language_group_key
        AND other.id <> held.id
-       AND other.redacted_at IS NULL
+       AND ${resolvableHolderSql(sql.raw("other"))}
      WHERE NOT ${groupHoldsSeveralRulingsSql(sql.raw("held.language_group_key"))}`,
   );
   return rows.map(decisionIdOfRow);
 };
 
-/** How many more rows of each language each group holds after the write. */
+/** How many more rulings of each language each group counts after the write. */
 type GroupChanges = ReadonlyMap<string, ReadonlyMap<string, number>>;
 
-/** The language groups the write changed the rows of, by language. */
+/**
+ * The language groups the write changed the count of, by language. A removed
+ * decision keeps its row and its group key, and leaves the count.
+ */
 export const groupChangesOf = (
   states: readonly {
     before: DecisionResolutionState;
@@ -485,7 +497,11 @@ export const groupChangesOf = (
 ): GroupChanges => {
   const changes = new Map<string, Map<string, number>>();
   const count = (state: DecisionResolutionState, by: number) => {
-    if (!state.present || state.languageGroupKey === null) {
+    if (
+      !state.present ||
+      !state.isResolvable ||
+      state.languageGroupKey === null
+    ) {
       return;
     }
     const { languageGroupKey, language } = state;
@@ -507,29 +523,34 @@ export const groupChangesOf = (
 
 /**
  * The groups that hold several rulings on one side of the write alone, from
- * the rows each language has after it.
+ * the rulings each language has after it. A group the write itself formed is
+ * none: its rows are new, which nothing links to yet, or came from another
+ * group, which decides their links again already (`holderChanged`).
  */
 export const regroupedRulings = (
   changes: GroupChanges,
-  rowsAfter: GroupChanges,
+  rulingsAfter: GroupChanges,
 ): string[] =>
   [...changes].flatMap(([group, changed]) => {
-    const after = rowsAfter.get(group) ?? new Map<string, number>();
-    const languages = [...new Set([...after.keys(), ...changed.keys()])];
-    const rowsOf = (language: string) => after.get(language) ?? 0;
-    const several = languages.some((language) => rowsOf(language) > 1);
-    const severalBefore = languages.some(
-      (language) => rowsOf(language) - (changed.get(language) ?? 0) > 1,
+    const after = rulingsAfter.get(group) ?? new Map<string, number>();
+    const counts = [...new Set([...after.keys(), ...changed.keys()])].map(
+      (language) => {
+        const held = after.get(language) ?? 0;
+        return { held, heldBefore: held - (changed.get(language) ?? 0) };
+      },
     );
-    return several === severalBefore ? [] : [group];
+    const isFormed = counts.every(({ heldBefore }) => heldBefore === 0);
+    const several = counts.some(({ held }) => held > 1);
+    const severalBefore = counts.some(({ heldBefore }) => heldBefore > 1);
+    return isFormed || several === severalBefore ? [] : [group];
   });
 
 /**
  * Every decision of a group that began or ceased to hold several rulings
- * (`groupHoldsSeveralRulingsSql`). That decides for each link into the group
- * whether it may open another version, whatever the date of the row that
- * changed it, so an arrival, which no older citation answers to, does not
- * cover it. Bounded by the groups' own rows.
+ * (`groupHoldsSeveralRulingsSql`), one removed by the write included. That
+ * decides for each link into the group whether it may open another version,
+ * whatever the date of the row that changed it, so an arrival, which no older
+ * citation answers to, does not cover it. Bounded by the groups' own rows.
  */
 const hostsOfRegroupedRulings = async (
   tx: CitationGraphTransaction,
@@ -545,44 +566,41 @@ const hostsOfRegroupedRulings = async (
   const counted = await readDecisionRows(
     tx,
     sql`
-    SELECT ruling.language_group_key, ruling.language, count(*)::int AS held
+    SELECT changed.group_key, by_language.language, by_language.held
       FROM jsonb_array_elements_text(${JSON.stringify([
         ...changes.keys(),
       ])}::text::jsonb) AS changed(group_key)
-      JOIN ${caseLawDecisions} ruling
-        ON ruling.language_group_key = changed.group_key
-     GROUP BY ruling.language_group_key, ruling.language`,
+      CROSS JOIN LATERAL ${groupRulingsByLanguageSql(
+        sql.raw("changed.group_key"),
+      )} by_language`,
   );
-  const rowsAfter = new Map<string, Map<string, number>>();
+  const rulingsAfter = new Map<string, Map<string, number>>();
   for (const row of counted) {
     if (
       !isRecord(row) ||
-      typeof row["language_group_key"] !== "string" ||
+      typeof row["group_key"] !== "string" ||
       typeof row["language"] !== "string" ||
       typeof row["held"] !== "number"
     ) {
       return panic("Invalid language group count row");
     }
     const group =
-      rowsAfter.get(row["language_group_key"]) ?? new Map<string, number>();
-    rowsAfter.set(
-      row["language_group_key"],
-      group.set(row["language"], row["held"]),
-    );
+      rulingsAfter.get(row["group_key"]) ?? new Map<string, number>();
+    rulingsAfter.set(row["group_key"], group.set(row["language"], row["held"]));
   }
-  const regrouped = regroupedRulings(changes, rowsAfter);
+  const regrouped = regroupedRulings(changes, rulingsAfter);
   if (regrouped.length === 0) {
     return [];
   }
   const rows = await readDecisionRows(
     tx,
     sql`
-    SELECT ruling.id::text AS id
+    SELECT member.id::text AS id
       FROM jsonb_array_elements_text(${JSON.stringify(
         regrouped,
       )}::text::jsonb) AS regrouped(group_key)
-      JOIN ${caseLawDecisions} ruling
-        ON ruling.language_group_key = regrouped.group_key`,
+      JOIN ${caseLawDecisions} member
+        ON member.language_group_key = regrouped.group_key`,
   );
   return rows.map(decisionIdOfRow);
 };

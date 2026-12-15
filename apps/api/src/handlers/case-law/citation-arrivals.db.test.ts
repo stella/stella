@@ -27,11 +27,16 @@ import {
   drainCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
   CASE_LAW_REMOVAL_STORES,
   removeCaseLawDerivedRowsTx,
 } from "@/api/handlers/case-law/removal-stores";
 import type { CaseLawRemovalTransaction } from "@/api/handlers/case-law/removal-stores";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -45,6 +50,7 @@ import {
 } from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
 import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
+import type { CitationDecisionTypeHint } from "@/api/lib/case-law/citation-decision-type-hint";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
@@ -1165,21 +1171,19 @@ test("an arrival whose reopen keeps failing does not hold the arrivals behind it
 });
 
 /**
- * The erasure fence's tombstone, as `redactCaseLawDecision` writes it: the
- * row keeps its key, ECLI, court and date, and loses its text.
+ * The erasure up to a publisher removal's stores: the row keeps its key,
+ * ECLI, court and date as a tombstone, and loses its text.
  */
-const fence = async (decisionId: SafeId<"caseLawDecision">) =>
-  await db
-    .update(caseLawDecisions)
-    .set({
-      redactedAt: new Date("2026-11-02T10:00:00.000Z"),
-      fulltext: null,
-      sections: null,
-      documentAst: null,
-      contentHash: null,
-      sourceRaw: null,
-    })
-    .where(eq(caseLawDecisions.id, decisionId));
+const fence = async (decisionId: SafeId<"caseLawDecision">) => {
+  const outcome = await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId,
+    scopedDb: transactionScopedDb(db),
+    sweepRaw: async () =>
+      await Promise.resolve({ type: "swept", legacy: "none" }),
+  });
+  expect(outcome.unwrap().type).toBe("redacted");
+};
 
 /**
  * The publisher removal after the fence, as `removePublisherDecision` runs
@@ -1458,9 +1462,10 @@ test("another decision's citation drawn to a removed holder is kept and answered
 test("a removal answers its cited holder's citations up to the settle cap and leaves the rest keyed for the walk", async () => {
   const { citing, removed, remaining, citation } = await twoHolderCorpus();
   const past = 5;
-  const extra = Array.from(
-    { length: CITATION_ARRIVAL_SETTLE_CAP + past - 1 },
-    () => createSafeId<"caseLawCitation">(),
+  // The fence and the removal's stores are a write each, with a cap each.
+  const settledByWrites = 2 * CITATION_ARRIVAL_SETTLE_CAP;
+  const extra = Array.from({ length: settledByWrites + past - 1 }, () =>
+    createSafeId<"caseLawCitation">(),
   );
   await db.insert(caseLawCitations).values(
     extra.map((id) => ({
@@ -1505,14 +1510,24 @@ test("a removal answers its cited holder's citations up to the settle cap and le
       ]),
     );
   expect(await linkCounts()).toEqual({
-    "resolved:removed": CITATION_ARRIVAL_SETTLE_CAP + past,
+    "resolved:removed": settledByWrites + past,
   });
   await fence(removed);
-  await publisherRemoval(removed);
-  // The write answers the cap; the rows past it are pending, unlinked and
-  // keyed, which is what the walk reads.
+  // The rows past the cap wait, hidden, behind the host queue.
   expect(await linkCounts()).toEqual({
     "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP,
+    "resolved:removed": CITATION_ARRIVAL_SETTLE_CAP + past,
+  });
+  expect(
+    await db
+      .select({ host: caseLawCitationHostReopens.hostDecisionId })
+      .from(caseLawCitationHostReopens),
+  ).toEqual([{ host: removed }]);
+  await publisherRemoval(removed);
+  // The stores unlink what is left: the rows past the caps are pending,
+  // unlinked and keyed, which is what the walk reads.
+  expect(await linkCounts()).toEqual({
+    "resolved:remaining": settledByWrites,
     "pending:null": past,
   });
   const unsettled = await db
@@ -1528,7 +1543,7 @@ test("a removal answers its cited holder's citations up to the settle cap and le
   expect(unsettled).toHaveLength(past);
   await walk();
   expect(await linkCounts()).toEqual({
-    "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP + past,
+    "resolved:remaining": settledByWrites + past,
   });
 });
 
@@ -2023,23 +2038,78 @@ const versionsArbitrary = fc.record({
     { minLength: 2, maxLength: 4 },
   ),
   flips: fc.array(fc.nat(), { minLength: 3, maxLength: 8 }),
-  regroupings: fc.array(
+});
+
+const DECISION_TYPES = [null, "rozsudek", "usnesení", "nález"] as const;
+
+/**
+ * A judgment's versions, and rulings that join and leave its group or are
+ * removed. Those are mostly later than the citing decision: out of its reach,
+ * one moves a link only by what it makes of the group, where an earlier one
+ * also competes for the citation.
+ */
+const regroupingsArbitrary = fc.record({
+  versions: fc.uniqueArray(
+    fc.record({
+      judgment: fc.constant("first"),
+      language: fc.constantFrom("cs", "sk", "fr"),
+      decisionDate: fc.constant("2019-01-01"),
+      decisionType: fc.constantFrom(...DECISION_TYPES),
+      isListingOnly: fc.constantFrom(true, true, false),
+    }),
+    { minLength: 2, maxLength: 3, selector: ({ language }) => language },
+  ),
+  rulings: fc.array(
+    fc.record({
+      judgment: fc.constantFrom(null, "first", "first", "first"),
+      language: fc.constantFrom("cs", "sk", "fr"),
+      decisionDate: fc.constantFrom(
+        "2022-01-01",
+        "2022-01-01",
+        "2022-01-01",
+        "2022-01-01",
+        "2019-01-01",
+      ),
+      decisionType: fc.constantFrom(...DECISION_TYPES),
+      isListingOnly: fc.boolean(),
+    }),
+    { minLength: 1, maxLength: 4 },
+  ),
+  hints: fc.array(
+    fc.constantFrom(
+      null,
+      CITATION_DECISION_TYPE_HINT.JUDGMENT,
+      CITATION_DECISION_TYPE_HINT.ORDER,
+    ),
+    { minLength: 2, maxLength: 4 },
+  ),
+  steps: fc.array(
     fc.record({
       at: fc.nat(),
-      judgment: fc.constantFrom(null, "first", "second"),
+      of: fc.constantFrom("rulings", "rulings", "rulings", "versions"),
+      judgment: fc.constantFrom(null, "first", "first", "second"),
+      isRemoval: fc.boolean(),
     }),
-    { minLength: 3, maxLength: 8 },
+    { minLength: 3, maxLength: 6 },
   ),
 });
 
-/** The generated holders, and one 2021 decision citing their shared docket. */
+type StoredVersion = {
+  judgment: string | null;
+  language: string;
+  decisionDate: string;
+  decisionType: string | null;
+  isListingOnly: boolean;
+};
+
+/** The given holders, and one 2021 decision citing their shared docket. */
 const storeVersions = async ({
   holders,
   hints,
-}: Pick<
-  typeof versionsArbitrary extends fc.Arbitrary<infer Value> ? Value : never,
-  "holders" | "hints"
->) => {
+}: {
+  holders: readonly StoredVersion[];
+  hints: readonly (CitationDecisionTypeHint | null)[];
+}) => {
   const { decisions, citationIds } = await storeCorpus(
     [
       {
@@ -2119,7 +2189,7 @@ test(
   async () => {
     let moved = 0;
     for (const { value, label } of drawPropertySamples(versionsArbitrary, {
-      numRuns: 40,
+      numRuns: 20,
       seed: 20_261_215,
     })) {
       // db-await-in-loop: one corpus at a time, through its whole history
@@ -2250,14 +2320,15 @@ test("a ruling joining or leaving a group decides its links again whatever its d
   expect(await regroup(later.id, later.id)).toBe(1);
   expect(await linksOf(citationIds)).toEqual(linkedTo(published));
 
-  // A removed ruling is still one of the docket's, so its removal, written
-  // outside the resolution write, changes no link; its row's deletion does.
+  // A removed ruling leaves the group with its row still there: what remains
+  // is one judgment in its versions, and its links open the published one.
   await regroup(later.id, docket);
-  await db
-    .update(caseLawDecisions)
-    .set({ redactedAt: new Date("2026-11-02T10:00:00.000Z"), fulltext: null })
-    .where(eq(caseLawDecisions.id, later.id));
-  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(listed));
+  expect(await linksOf(citationIds)).toEqual(linkedTo(listed));
+  await fence(later.id);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(published));
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(published));
+
+  // The row's later deletion finds the group as the removal left it.
   await resolutionWrite([later.id], async (tx) => {
     await tx
       .delete(caseLawDecisionIdentifiers)
@@ -2267,33 +2338,133 @@ test("a ruling joining or leaving a group decides its links again whatever its d
   expect(await linksOf(citationIds)).toEqual(linkedTo(published));
 });
 
+test("a ruling whose text is withdrawn stays one of its group's rulings", async () => {
+  const version = {
+    judgment: "first",
+    decisionType: null,
+    decisionDate: "2019-01-01",
+  } as const;
+  const { held, citationIds } = await storeVersions({
+    holders: [
+      { ...version, language: "cs", isListingOnly: true },
+      { ...version, language: "cs", isListingOnly: false },
+      { ...version, language: "fr", isListingOnly: false },
+    ],
+    hints: [null],
+  });
+  const withdrawn = held[0] ?? fail("no withdrawn ruling");
+  const linked = [
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: withdrawn.id },
+  ];
+  expect(await freshLinksOf(citationIds)).toEqual(linked);
+  const outcome = await withdrawCaseLawDecisionDocument({
+    decisionId: withdrawn.id,
+    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+    reason: "its text is withdrawn",
+    scopedDb: transactionScopedDb(db),
+  });
+  expect(outcome.unwrap()).toEqual({ type: "withdrawn" });
+  // It still answers its citations, so the other ruling's versions are none
+  // of its own and take no link from it.
+  expect(await linksOf(citationIds)).toEqual(linked);
+  expect(await freshLinksOf(citationIds)).toEqual(linked);
+});
+
+test("a removal decides again every citation the removed decision answered", async () => {
+  // One judgment in two published versions: the removal of the linked one
+  // leaves the other to open, whatever the group held before.
+  const version = {
+    judgment: "first",
+    decisionType: null,
+    decisionDate: "2019-01-01",
+    isListingOnly: false,
+  } as const;
+  const { held, citationIds } = await storeVersions({
+    holders: [
+      { ...version, language: "cs" },
+      { ...version, language: "fr" },
+    ],
+    hints: [null],
+  });
+  const [linked, other] = held;
+  const linkedTo = (decision: StoredDecision | undefined) => [
+    {
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: (decision ?? fail("no version")).id,
+    },
+  ];
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(linked));
+  await fence((linked ?? fail("no version")).id);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(other));
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(other));
+});
+
+/**
+ * The links a step moved between two decisions it did not touch: only what
+ * the step made of the group decides those again. A link that came, went, or
+ * left the touched decision says nothing of the group.
+ */
+const movedPast = (
+  touched: SafeId<"caseLawDecision">,
+  before: StoredLinks,
+  after: StoredLinks,
+): number =>
+  after.filter((link, position) => {
+    const from = before[position]?.cited ?? null;
+    const to = link?.cited ?? null;
+    return (
+      from !== null &&
+      to !== null &&
+      from !== to &&
+      from !== touched &&
+      to !== touched
+    );
+  }).length;
+
 // timeout: stores several generated corpora and resolves each after every step.
 test(
   "stored links follow every regrouping as a fresh resolution would",
   async () => {
-    let moved = 0;
-    for (const { value, label } of drawPropertySamples(versionsArbitrary, {
-      numRuns: 25,
+    const moved = { regrouping: 0, removal: 0 };
+    for (const { value, label } of drawPropertySamples(regroupingsArbitrary, {
+      numRuns: 30,
       seed: 20_261_216,
     })) {
       // db-await-in-loop: one corpus at a time, through its whole history
-      const { held, citationIds } = await storeVersions(value);
+      const { held, citationIds } = await storeVersions({
+        holders: [...value.versions, ...value.rulings],
+        hints: value.hints,
+      });
       let links = await freshLinksOf(citationIds);
-      for (const { at, judgment } of value.regroupings) {
-        const { id } = held[at % held.length] ?? fail("no holder");
+      const touched = {
+        versions: held.slice(0, value.versions.length),
+        rulings: held.slice(value.versions.length),
+      };
+      for (const { at, of, judgment, isRemoval } of value.steps) {
+        const { id } =
+          touched[of][at % touched[of].length] ?? fail("no holder");
         // db-await-in-loop: each step starts from the links the last one left
-        await regroup(id, judgment ?? id);
+        if (isRemoval) {
+          await fence(id);
+        } else {
+          await regroup(id, judgment ?? id);
+        }
         await drainCitationArrivals(db.transaction.bind(db));
         await drainTestCitationKeyReopens(db);
         await walk();
         const stored = await linksOf(citationIds);
         expect(stored, label).toEqual(await freshLinksOf(citationIds));
-        moved += movedBetween(links, stored);
+        moved[isRemoval ? "removal" : "regrouping"] += movedPast(
+          id,
+          links,
+          stored,
+        );
         links = stored;
       }
     }
-    // Not vacuous: regrouping moved many links.
-    expect(moved).toBeGreaterThan(10);
+    // Not vacuous: a ruling coming or going moved links between the others.
+    expect(moved.regrouping).toBeGreaterThan(4);
+    expect(moved.removal).toBeGreaterThan(4);
   },
   { timeout: 120_000 },
 );

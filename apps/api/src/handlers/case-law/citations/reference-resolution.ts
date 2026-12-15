@@ -163,8 +163,12 @@ const candidatesOf = (
 ): ReferenceHolder[] => {
   const judgments = Map.groupBy(holders, workKey);
   const compare = compareManifestations(citingLanguage);
-  const compareLinks = (a: ReferenceHolder, b: ReferenceHolder): number =>
-    Number(b.isPublished) - Number(a.isPublished) || compare(a, b);
+  const compareLinks = (a: ReferenceHolder, b: ReferenceHolder): number => {
+    if (a.isPublished !== b.isPublished) {
+      return a.isPublished ? -1 : 1;
+    }
+    return compare(a, b);
+  };
   return [...judgments]
     .toSorted(([a], [b]) => byCodeUnit(a, b))
     .slice(0, CITATION_CANDIDATE_SCAN_CAP)

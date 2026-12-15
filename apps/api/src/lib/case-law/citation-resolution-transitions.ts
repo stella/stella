@@ -234,10 +234,16 @@ export const reopenCitationsResolvedTo = async <
         caseLawCitationHostReopens.reason,
         caseLawCitationHostReopens.cursorCitationId,
       ],
+      // Joined, not EXISTS: the planner may turn that into one pass over every
+      // resolved citation, and a lateral page is always a probe per host.
       source: sql`
         SELECT ended.host_id, ${reason}, ended.cursor_id
           FROM ended
-         WHERE EXISTS (${hostPageSql(sql`ended.host_id`, sql`ended.cursor_id`, 1)})`,
+         CROSS JOIN LATERAL (${hostPageSql(
+           sql`ended.host_id`,
+           sql`ended.cursor_id`,
+           1,
+         )}) page`,
       target: [caseLawCitationHostReopens.hostDecisionId],
     },
     result: { kind: "rows", columns: sql`host_decision_id` },

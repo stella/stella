@@ -36,6 +36,7 @@ const stored = (
   citationKey: "21cdo/5/2019",
   languageGroupKey: "docket",
   language: "cs",
+  isResolvable: true,
   country: "CZE",
   decisionDate: "2019-01-01",
   ...change,
@@ -84,6 +85,29 @@ describe("decision resolution diff", () => {
     // A first row of a language, or a third, changes nothing.
     expect(regrouped(absent, stored(), { cs: 1, fr: 1 })).toEqual([]);
     expect(regrouped(absent, stored(), { cs: 3 })).toEqual([]);
+    // A removal leaves the row and takes its ruling out of the count.
+    const removed = stored({ isResolvable: false });
+    expect(regrouped(stored(), removed, { cs: 1, fr: 1 })).toEqual(["docket"]);
+    expect(regrouped(removed, absent, { cs: 1, fr: 1 })).toEqual([]);
+    // Two rulings one write stores together form the group: nothing links
+    // to either yet. The last two leaving it is a change.
+    const pair = (
+      before: DecisionResolutionState,
+      after: DecisionResolutionState,
+    ) =>
+      groupChangesOf([
+        { before, after },
+        { before, after },
+      ]);
+    expect(
+      regroupedRulings(
+        pair(absent, stored()),
+        new Map([["docket", new Map([["cs", 2]])]]),
+      ),
+    ).toEqual([]);
+    expect(regroupedRulings(pair(stored(), removed), new Map())).toEqual([
+      "docket",
+    ]);
     // Nor does one where another language already showed it.
     expect(regrouped(absent, stored(), { cs: 2, fr: 2 })).toEqual([]);
     expect(regrouped(stored({ language: "fr" }), stored(), { cs: 2 })).toEqual([

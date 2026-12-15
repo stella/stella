@@ -13,6 +13,11 @@ import {
 import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { queueCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import {
@@ -77,7 +82,10 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
     job.lockedBy ??
     panic("Case-law redaction tombstone backfill requires a scheduler lease");
 
-  const outcome = await withAggregateTransaction(db, async (tx) => {
+  const runner = async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
+    await withAggregateTransaction(db, run);
+  // A tombstoned decision answers no citation, so the page is graph work.
+  const outcome = await queueCitationGraphTransaction(runner, async (tx) => {
     await setSharedTransactionTimeouts(tx, {
       statementTimeoutMs: REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS,
       lockTimeoutMs: 1000,
@@ -164,42 +172,47 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
     // historical payload. Own every object key durably, remove projections
     // for the full audit page (including rows repaired by v1), then scrub the
     // row in the same transaction so no restored content remains readable.
-    // audit: skip — bounded compatibility repair derived from append-only
-    // redaction audit rows.
-    if (decisionIds.length > 0) {
-      await tx
-        .delete(caseLawSearchDocuments)
-        .where(inArray(caseLawSearchDocuments.decisionId, decisionIds));
-    }
-    const repaired =
-      repairIds.length === 0
-        ? []
-        : await tx
-            .update(caseLawDecisions)
-            .set({
-              astS3Key: null,
-              corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-              contentHash: null,
-              documentAst: null,
-              fulltext: null,
-              normalizedS3Key: null,
-              redactedAt: sql`(
-                SELECT max(${caseLawIndexJobs.createdAt})
-                FROM ${caseLawIndexJobs}
-                WHERE ${caseLawIndexJobs.decisionId} = ${caseLawDecisions.id}
-                  AND ${caseLawIndexJobs.operation} = 'redact'
-              )`,
-              sections: null,
-              sourceRaw: null,
-              textS3Key: null,
-            })
-            .where(
-              and(
-                inArray(caseLawDecisions.id, repairIds),
-                isNull(caseLawDecisions.redactedAt),
-              ),
-            )
-            .returning({ id: caseLawDecisions.id });
+    const { value: repaired } = await writeDecisionResolution(
+      tx,
+      repairIds,
+      async (rowTx) => {
+        // audit: skip — bounded compatibility repair derived from append-only
+        // redaction audit rows.
+        await rowTx
+          .delete(caseLawSearchDocuments)
+          .where(inArray(caseLawSearchDocuments.decisionId, decisionIds));
+        const rows =
+          repairIds.length === 0
+            ? []
+            : await rowTx
+                .update(caseLawDecisions)
+                .set({
+                  astS3Key: null,
+                  corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+                  contentHash: null,
+                  documentAst: null,
+                  fulltext: null,
+                  normalizedS3Key: null,
+                  redactedAt: sql`(
+                    SELECT max(${caseLawIndexJobs.createdAt})
+                    FROM ${caseLawIndexJobs}
+                    WHERE ${caseLawIndexJobs.decisionId} = ${caseLawDecisions.id}
+                      AND ${caseLawIndexJobs.operation} = 'redact'
+                  )`,
+                  sections: null,
+                  sourceRaw: null,
+                  textS3Key: null,
+                })
+                .where(
+                  and(
+                    inArray(caseLawDecisions.id, repairIds),
+                    isNull(caseLawDecisions.redactedAt),
+                  ),
+                )
+                .returning({ id: caseLawDecisions.id });
+        return { value: rows, written: writtenDecisions(rows) };
+      },
+    );
     // Redaction also retires the raw reference even when its pointer stays put.
     await recordCorpusPackRefsTx(
       tx,
@@ -242,6 +255,11 @@ export const backfillCaseLawRedactionTombstones: SchedulerTask = async ({
       );
     return { status: "progress" as const, repaired: repaired.length };
   });
+
+  if (outcome === null) {
+    // The graph stayed held past the wait; the next run takes this page.
+    return;
+  }
 
   logger.info("scheduler.case_law_redaction_tombstones_backfilled", {
     "caseLawRedactionTombstones.repaired": outcome.repaired,

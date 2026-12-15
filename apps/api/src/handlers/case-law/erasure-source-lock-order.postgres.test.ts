@@ -182,7 +182,7 @@ if (!databaseUrl || !enabled) {
     });
 
   describe("case-law source lock order under erasure (postgres)", () => {
-    test("two redactions of one source's decisions serialize on the source, neither deadlocking", async () => {
+    test("two redactions of one source's decisions serialize on the graph, neither deadlocking", async () => {
       await withSource(async ({ openClient, decisionIds: [first, second] }) => {
         const observer = openClient();
         const firstPid = Promise.withResolvers<number>();
@@ -199,9 +199,8 @@ if (!databaseUrl || !enabled) {
           scopedDb: scopedDbOf(openClient(), secondPid.resolve),
         });
         try {
-          // The second waits for the source the first holds. Under a shared
-          // source both would get this far, lock their own decision, and
-          // then each wait for the other's share to take it exclusively.
+          // The second waits for the graph the first holds, before it takes
+          // the source or a decision.
           await waitForBlockedPid(observer.sql, {
             waitingPid: await secondPid.promise,
             holdingPid: await firstPid.promise,

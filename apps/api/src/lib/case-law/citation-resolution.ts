@@ -623,11 +623,27 @@ export const publishedHolderSql = (holder: SQL): SQL =>
   });
 
 /**
+ * A group's rows that may answer a citation, counted by language, as a
+ * subquery with the columns `language` and `held`. The one count of a
+ * group's rulings: a removed row leaves it, and a row whose text was
+ * withdrawn stays, since that decision still answers its own citations.
+ */
+export const groupRulingsByLanguageSql = (languageGroupKey: SQL): SQL => {
+  const ruling = sql.raw("ruling");
+  return sql`(
+    SELECT ruling.language, count(*)::int AS held
+      FROM ${caseLawDecisions} ${ruling}
+     WHERE ruling.language_group_key = ${languageGroupKey}
+       AND ${resolvableHolderSql(ruling)}
+     GROUP BY ruling.language
+  )`;
+};
+
+/**
  * Whether the group holds several rulings rather than versions of one: a
  * group keyed by its docket can, and two of its rows are then in one language
  * (`decision-work.ts`). Read over the whole group, since a citation's date or
- * reach may leave out the row that shows it, and a removed ruling counts: its
- * removal makes no versions of the others. Such a group keeps every link on
+ * reach may leave out the row that shows it. Such a group keeps every link on
  * its representative: a ruling's text says nothing about another ruling. A
  * write that changes the answer reopens the group's links
  * (`hostsOfRegroupedRulings`).
@@ -635,10 +651,8 @@ export const publishedHolderSql = (holder: SQL): SQL =>
 export const groupHoldsSeveralRulingsSql = (languageGroupKey: SQL): SQL =>
   sql`EXISTS (
     SELECT 1
-      FROM ${caseLawDecisions} ruling
-     WHERE ruling.language_group_key = ${languageGroupKey}
-     GROUP BY ruling.language
-    HAVING count(*) > 1
+      FROM ${groupRulingsByLanguageSql(languageGroupKey)} by_language
+     WHERE by_language.held > 1
   )`;
 
 /** The identifier types a citation names one issued document by. */

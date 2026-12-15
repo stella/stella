@@ -51,12 +51,6 @@ const ROLE_BINDINGS: ReadonlyMap<string, RegExp> = new Map([
     "linked",
     /\blinked\.id\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.cited_decision_id\b/gu,
   ],
-  // The rulings of one language group, counted by language: grouped so, the
-  // read can return no decision to answer with.
-  [
-    "ruling",
-    /\bruling\.language_group_key\s*=\s*@@\d+@@(?=\s+GROUP\s+BY\s+ruling\.language\b)/gu,
-  ],
 ]);
 
 /** The one interpolation a citing decision's id may be bound to. */
@@ -259,9 +253,9 @@ export default eslintCompatPlugin({
           ownerNotConjunct:
             "`resolvableHolderSql` stands as its own AND conjunct of the WHERE or JOIN ON that reads the holder: under NOT, OR or IS NOT, or in a bracketed group of them, it no longer keeps a removed decision out.",
           missingOwner:
-            "A candidate holder read of case_law_decisions applies `resolvableHolderSql(<its alias>)` from apps/api/src/lib/case-law/citation-resolution.ts in the same SQL template: a decision its publisher removed keeps its row and must never answer a citation. A read in another role uses its role alias (citing, arriving_decision, linked, ruling) and the join that binds it.",
+            "A candidate holder read of case_law_decisions applies `resolvableHolderSql(<its alias>)` from apps/api/src/lib/case-law/citation-resolution.ts in the same SQL template: a decision its publisher removed keeps its row and must never answer a citation. A read in another role uses its role alias (citing, arriving_decision, linked) and the join that binds it.",
           unnamedRole:
-            "Read case_law_decisions here only in a SQL template, with the table followed by an alias that names its role: a candidate holder alias with `resolvableHolderSql(<alias>)`, or a role alias (citing, arriving_decision, linked, ruling) with the join that binds it.",
+            "Read case_law_decisions here only in a SQL template, with the table followed by an alias that names its role: a candidate holder alias with `resolvableHolderSql(<alias>)`, or a role alias (citing, arriving_decision, linked) with the join that binds it.",
         },
       },
       createOnce(context) {
