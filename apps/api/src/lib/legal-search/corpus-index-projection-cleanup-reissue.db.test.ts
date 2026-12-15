@@ -37,7 +37,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { corpusProjectionRevisionsQuery } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const DELETE_TASK_CREATED_AT = Temporal.Instant.from("2026-08-25T12:00:00Z");
@@ -179,9 +179,7 @@ afterEach(async () => {
 });
 
 const inTx = async <T>(operation: (tx: Transaction) => Promise<T>) =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 /** One cleanup turn: claim both pending revisions and record one delete. */
 const commitDelete = async (deleteOpstamp: number): Promise<void> => {

@@ -1,7 +1,6 @@
 import type { Transaction } from "@/api/db/types";
 import type { OrganizationFileDeletionDb } from "@/api/lib/files/organization-file-deletion-db";
-
-import { asTestRaw } from "./helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 // Every query the fence builds resolves to no rows, whatever its chain:
 // no requested key belongs to an organization, so no legal hold applies.
@@ -23,7 +22,7 @@ const noRows = (): unknown =>
 export const holdFreeFileDeletionDb: OrganizationFileDeletionDb = {
   transaction: async <T>(callback: (tx: Transaction) => Promise<T>) =>
     await callback(
-      asTestRaw<Transaction>({
+      transactionDouble({
         execute: noRows,
         select: noRows,
         selectDistinct: noRows,

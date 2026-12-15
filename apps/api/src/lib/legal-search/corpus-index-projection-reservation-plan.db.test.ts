@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { corpusProjectionReservationQueue } from "@/api/lib/db/aggregate-lock/corpus-projection";
@@ -16,7 +15,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { repairAppliedCorpusProjectionDriftTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import { planLines } from "@/api/tests/helpers/explain-plan";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const INDEX_ID = "case_law_v5_cs_sk";
@@ -260,7 +259,7 @@ const explainReservation = async (
   ),
 ): Promise<ReservationPlan> =>
   await db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     // A generation this small lets the planner hash the whole outstanding set
     // instead of probing it. Production reserves against a set too large for
     // that, so the guard pins the join to the shape that runs there and
@@ -389,7 +388,7 @@ const repairConverged = async (first: number, count: number) => {
     // db-await-in-loop: one repair batch per transaction, as the census issues them
     await db.transaction(
       async (tx) =>
-        await repairAppliedCorpusProjectionDriftTx(asTestRaw<Transaction>(tx), {
+        await repairAppliedCorpusProjectionDriftTx(testTransaction(tx), {
           family: "case_law",
           generation: GENERATION,
           indexId: INDEX_ID,

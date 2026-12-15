@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import {
   WORK_OBLIGATION_EVENT_TYPE,
   WORK_OBLIGATION_STATUS,
@@ -8,12 +7,12 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { createWorkObligation } from "@/api/lib/work-obligations/create-work-obligation";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 describe("createWorkObligation", () => {
   test("creates unassigned work without ownership or acknowledgement events", async () => {
     const inserts: unknown[] = [];
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       insert: () => ({
         values: async (values: unknown) => {
           inserts.push(values);

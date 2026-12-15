@@ -2,11 +2,10 @@ import { describe, expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { Transaction } from "@/api/db/root";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { toSafeId } from "@/api/lib/branded-types";
 import { THUMBNAIL_MIME_TYPE } from "@/api/lib/files/image-derivative";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   extractFieldFileRefs,
@@ -41,7 +40,7 @@ describe("field file refs", () => {
   });
 
   test("keeps only refs with no live field reference", async () => {
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: () => ({
         from: () => ({
           innerJoin: () => ({

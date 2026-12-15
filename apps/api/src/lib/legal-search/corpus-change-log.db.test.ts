@@ -5,7 +5,6 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusChangeLog,
   corpusGenerationRoutes,
@@ -17,7 +16,7 @@ import {
   pruneCorpusChangeLogPageTx,
 } from "@/api/lib/legal-search/corpus-change-log";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -107,7 +106,7 @@ const expectedHorizon = ({ retired, routes }: World): number | null => {
 const prunePage = async (after: string | null, limit: number) =>
   await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-    return await pruneCorpusChangeLogPageTx(asTestRaw<Transaction>(tx), {
+    return await pruneCorpusChangeLogPageTx(testTransaction(tx), {
       after,
       limit,
     });
@@ -146,7 +145,7 @@ test("the prune deletes every row below the live routes' horizon, and nothing at
         expect(
           await db.transaction(async (tx) => {
             await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-            return await corpusChangeLogHorizonTx(asTestRaw<Transaction>(tx));
+            return await corpusChangeLogHorizonTx(testTransaction(tx));
           }),
         ).toBe(horizon === null ? null : String(horizon));
 

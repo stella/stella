@@ -8,7 +8,6 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   USAGE_ENTITLEMENT_STATUSES,
@@ -28,6 +27,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -117,7 +117,7 @@ const assertForOrgA = async (required: number, asOf = AS_OF) => {
   const scoped = createScopedDb(testDb, [], ids.orgA, ids.userAdmin);
   return await scoped(async (tx) =>
     assertUsageAvailable({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       organizationId: ids.orgA,
       required,
       asOf,
@@ -166,7 +166,7 @@ describe("usage entitlement gating boundary", () => {
     const scoped = createScopedDb(testDb, [], ids.orgB, ids.userB1);
     const result = await scoped(async (tx) =>
       assertUsageAvailable({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         organizationId: ids.orgB,
         required: 1,
       }),

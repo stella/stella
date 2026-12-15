@@ -28,6 +28,7 @@ import {
   rootId,
 } from "@/api/tests/fixtures/decision-body-restoration";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scriptedProxyTransaction } from "@/api/tests/helpers/test-transaction";
 
 const READ_BUDGET = {
   laneWaitMs: 1000,
@@ -159,7 +160,7 @@ const transport = ({
         throw new Error(`Unexpected plan statement: ${query}`);
       });
       try {
-        const result = await work(asTestRaw<Transaction>(database));
+        const result = await work(scriptedProxyTransaction(database));
         batch.state = "committed";
         return result;
       } catch (error) {

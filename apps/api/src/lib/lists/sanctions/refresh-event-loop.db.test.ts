@@ -13,7 +13,6 @@ import {
 } from "@stll/sanctions";
 import { largeOfacSdnXml } from "@stll/sanctions/test-fixtures/large-ofac-list";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import type { safeOutboundFetchStream } from "@/api/lib/auth/authorized-outbound-fetch";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -33,7 +32,7 @@ import {
   pgliteAsOutOfProcess,
   startEventLoopLagProbe,
 } from "@/api/tests/helpers/event-loop-lag-probe";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TEST_TIMEOUT_MS = 300_000;
@@ -56,7 +55,7 @@ beforeAll(async () => {
   scopedDb = async (fn) =>
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      return await fn(asTestRaw<Transaction>(tx));
+      return await fn(testTransaction(tx));
     });
   const version = await readOfacListVersion(
     "us-sdn",

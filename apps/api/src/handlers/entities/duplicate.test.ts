@@ -16,7 +16,6 @@ import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { dbClock } from "@stll/test-kit/db";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -48,6 +47,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
@@ -494,7 +494,7 @@ describe("duplicate name collisions", () => {
       ]);
       for (const parentId of [null, scope.targetParentId]) {
         const resolved = await resolveEntityName({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId: scope.targetWorkspaceId,
           parentId,
           name: "contract.md",
@@ -533,7 +533,7 @@ describe("duplicate name collisions", () => {
         },
       ]);
       const resolved = await resolveEntityName({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         workspaceId: scope.targetWorkspaceId,
         parentId: scope.targetParentId,
         name: "contract.md",
@@ -560,7 +560,7 @@ describe("duplicate name collisions", () => {
       ] as const;
       for (const { name, kind, expected } of cases) {
         const resolved = await resolveEntityName({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId: scope.targetWorkspaceId,
           parentId: null,
           name,
@@ -580,7 +580,7 @@ describe("duplicate name collisions", () => {
         kind: "folder",
       });
       const resolved = await resolveEntityName({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         workspaceId: scope.targetWorkspaceId,
         parentId: null,
         name: "v1.2",
@@ -611,7 +611,7 @@ describe("duplicate name collisions", () => {
         },
       ]);
       const resolvePlannedName = await createSiblingNamePlan({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         workspaceId: scope.targetWorkspaceId,
       });
       const first = resolvePlannedName({
@@ -669,7 +669,7 @@ describe("duplicate name collisions", () => {
       ];
       for (const { name, expected } of cases) {
         const resolved = await resolveEntityName({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId: scope.targetWorkspaceId,
           parentId: null,
           name,
@@ -694,7 +694,7 @@ describe("duplicate name collisions", () => {
               sanitizeFilename(`${label}:?.docx`),
             ]) {
               const plan = await createSiblingNamePlan({
-                tx: asTestRaw<Transaction>(tx),
+                tx: testTransaction(tx),
                 workspaceId: scope.targetWorkspaceId,
               });
               const first = plan({

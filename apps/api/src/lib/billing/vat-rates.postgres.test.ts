@@ -12,7 +12,6 @@ import { VAT_RATE_PRESETS } from "@stll/invoicing";
 
 import { vatRates } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
 import createVatRate from "@/api/handlers/vat-rates/create";
 import applyVatRatePreset from "@/api/handlers/vat-rates/presets/create";
 import updateVatRate from "@/api/handlers/vat-rates/update";
@@ -23,6 +22,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createOrganizationScopedTestDb } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { enrolTimeBilling } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   getRlsFixture,
@@ -57,7 +57,7 @@ describe.skipIf(!runPostgresTests)("VAT rates on Postgres", () => {
       [],
       options.organizationId,
       ids.userA1,
-    )(async (tx) => await resolveVatRate(asTestRaw<Transaction>(tx), options));
+    )(async (tx) => await resolveVatRate(testTransaction(tx), options));
 
   const requestContext = () => ({
     request: new Request("https://example.test/v1/vat-rates", {
@@ -242,7 +242,7 @@ describe.skipIf(!runPostgresTests)("VAT rates on Postgres", () => {
         ids.userA1,
       )(
         async (tx) =>
-          await resolveVatRate(asTestRaw<Transaction>(tx), {
+          await resolveVatRate(testTransaction(tx), {
             organizationId: ids.orgB,
             code,
             on: "2026-03-01",

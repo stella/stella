@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { FillDiagnostics } from "@/api/lib/templates/template-fill-completion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { recordTemplateFill } from "./record-use";
 
@@ -23,7 +22,7 @@ const EMPTY_DIAGNOSTICS: FillDiagnostics = {
 const record = async (diagnostics: FillDiagnostics) => {
   const rows: Record<string, unknown>[] = [];
   const audits: Record<string, unknown>[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     insert: () => ({
       values: async (row: Record<string, unknown>) => {
         rows.push(row);
@@ -117,7 +116,7 @@ describe("recordTemplateFill status", () => {
 const recording = () => {
   const rows: Record<string, unknown>[] = [];
   const events: Record<string, unknown>[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     insert: () => ({
       values: async (row: Record<string, unknown>) => {
         rows.push(row);

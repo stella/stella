@@ -8,7 +8,10 @@ import type { Transaction } from "@/api/db/root";
 import { workspaces } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -52,7 +55,7 @@ describe("lockWorkspacesForEntityCap ordering", () => {
         return await tx.execute(query);
       },
     };
-    await lockWorkspacesForEntityTransfer(asTestRaw<Transaction>(transferTx), [
+    await lockWorkspacesForEntityTransfer(transactionDouble(transferTx), [
       wsHigh,
       wsLow,
       wsHigh,
@@ -67,7 +70,7 @@ describe("lockWorkspacesForEntityCap ordering", () => {
   test("locks a single workspace exactly once", async () => {
     const { execute, lockedOrder, tx } = createOrderTrackingTx();
 
-    await lockWorkspacesForEntityCap(asTestRaw<Transaction>(tx), [wsLow]);
+    await lockWorkspacesForEntityCap(transactionDouble(tx), [wsLow]);
 
     expect(execute).toHaveBeenCalledTimes(1);
     expect(lockedOrder).toEqual([wsLow]);
@@ -76,10 +79,7 @@ describe("lockWorkspacesForEntityCap ordering", () => {
   test("dedupes a workspace id repeated in the input", async () => {
     const { execute, tx } = createOrderTrackingTx();
 
-    await lockWorkspacesForEntityCap(asTestRaw<Transaction>(tx), [
-      wsLow,
-      wsLow,
-    ]);
+    await lockWorkspacesForEntityCap(transactionDouble(tx), [wsLow, wsLow]);
 
     expect(execute).toHaveBeenCalledTimes(1);
   });
@@ -87,10 +87,7 @@ describe("lockWorkspacesForEntityCap ordering", () => {
   test("locks two workspaces ascending when passed low-then-high", async () => {
     const { lockedOrder, tx } = createOrderTrackingTx();
 
-    await lockWorkspacesForEntityCap(asTestRaw<Transaction>(tx), [
-      wsLow,
-      wsHigh,
-    ]);
+    await lockWorkspacesForEntityCap(transactionDouble(tx), [wsLow, wsHigh]);
 
     expect(lockedOrder).toEqual([wsLow, wsHigh]);
   });
@@ -104,10 +101,7 @@ describe("lockWorkspacesForEntityCap ordering", () => {
     // above), but the lock order must come out identical so a
     // concurrent A->B move can't hold {wsLow} and wait on {wsHigh}
     // while this one holds {wsHigh} and waits on {wsLow}.
-    await lockWorkspacesForEntityCap(asTestRaw<Transaction>(tx), [
-      wsHigh,
-      wsLow,
-    ]);
+    await lockWorkspacesForEntityCap(transactionDouble(tx), [wsHigh, wsLow]);
 
     expect(lockedOrder).toEqual([wsLow, wsHigh]);
   });
@@ -132,7 +126,7 @@ const runRolledBack = async <T>(
   try {
     await testDb.transaction(async (tx) => {
       // oxlint-disable-next-line node/callback-return -- must call tx.rollback() after capturing the value
-      value = await callback(asTestRaw<Transaction>(tx));
+      value = await callback(testTransaction(tx));
       tx.rollback();
     });
   } catch (error) {

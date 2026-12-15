@@ -31,7 +31,7 @@ import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus
 import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { installCorpusProjectionCanonicalEpochGuard } from "@/api/tests/helpers/corpus-projection-canonical-epoch-guard";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const CASE_LAW_SOURCE_ID = toSafeId<"caseLawSource">(
@@ -136,7 +136,7 @@ test("generation bootstrap is idempotent and does not advance another generation
   const first = await db.transaction(
     async (tx) =>
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subject,
         "case_law_v5",
       ),
@@ -144,7 +144,7 @@ test("generation bootstrap is idempotent and does not advance another generation
   const second = await db.transaction(
     async (tx) =>
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subject,
         "case_law_v5",
       ),
@@ -168,7 +168,7 @@ test("one canonical mutation advances every active family generation once", asyn
   const first = await db.transaction(
     async (tx) =>
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subject,
         "case_law_v5",
       ),
@@ -193,7 +193,7 @@ test("one canonical mutation advances every active family generation once", asyn
       .set({ court: "Ústavní soud" })
       .where(eq(caseLawDecisions.id, CASE_LAW_DECISION_ID));
     return await advanceCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
+      testTransaction(tx),
       subject,
     );
   });
@@ -236,7 +236,7 @@ test("a desired state written at any epoch but the canonical one is refused by t
   await db.transaction(
     async (tx) =>
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subject,
         "case_law_v5",
       ),
@@ -280,7 +280,7 @@ test("every active generation's desired epoch is a reading of the one canonical 
     await db.transaction(
       async (tx) =>
         await ensureCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subject,
           generation,
         ),
@@ -315,10 +315,7 @@ test("every active generation's desired epoch is a reading of the one canonical 
       .update(caseLawDecisions)
       .set({ court: "Ústavní soud" })
       .where(eq(caseLawDecisions.id, CASE_LAW_DECISION_ID));
-    await advanceCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
-      subject,
-    );
+    await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), subject);
   });
   const advanced = await epochsAgree();
   expect(advanced.canonical).not.toBe(seeded.canonical);
@@ -336,7 +333,7 @@ test("redistribution revocation becomes an erase desired state", async () => {
   await db.transaction(
     async (tx) =>
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subject,
         "legislation_v2",
       ),
@@ -353,10 +350,7 @@ test("redistribution revocation becomes an erase desired state", async () => {
         },
       })
       .where(eq(legislationSources.id, LEGISLATION_SOURCE_ID));
-    await advanceCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
-      subject,
-    );
+    await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), subject);
   });
 
   expect(
@@ -390,7 +384,7 @@ test.each(TAKEDOWNS)(
     await db.transaction(
       async (tx) =>
         await ensureCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subject,
           "case_law_v5",
         ),
@@ -444,10 +438,7 @@ test.each(TAKEDOWNS)(
         .update(caseLawDecisions)
         .set(change)
         .where(eq(caseLawDecisions.id, CASE_LAW_DECISION_ID));
-      await advanceCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
-        subject,
-      );
+      await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), subject);
     });
     const served = async () =>
       (
@@ -467,7 +458,7 @@ test.each(TAKEDOWNS)(
 
     await db.transaction(
       async (tx) =>
-        await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+        await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           limit: 8,
@@ -494,7 +485,7 @@ test("bounded reconciliation repairs drift once and then reaches a fixed point",
   await db.transaction(
     async (tx) =>
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subject,
         "legislation_v2",
       ),
@@ -508,7 +499,7 @@ test("bounded reconciliation repairs drift once and then reaches a fixed point",
     await db.transaction(
       async (tx) =>
         await reconcileCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subject,
         ),
     )
@@ -517,7 +508,7 @@ test("bounded reconciliation repairs drift once and then reaches a fixed point",
     await db.transaction(
       async (tx) =>
         await reconcileCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subject,
         ),
     )
@@ -553,12 +544,12 @@ test("a retiring generation is told to erase but never to take new content", asy
   });
   await db.transaction(async (tx) => {
     await ensureCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
+      testTransaction(tx),
       subject,
       "case_law_v5",
     );
     await ensureCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
+      testTransaction(tx),
       subject,
       "case_law_v6",
     );
@@ -575,10 +566,7 @@ test("a retiring generation is told to erase but never to take new content", asy
       .update(caseLawDecisions)
       .set({ contentHash: "c".repeat(64) })
       .where(eq(caseLawDecisions.id, CASE_LAW_DECISION_ID));
-    await advanceCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
-      subject,
-    );
+    await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), subject);
   });
 
   expect(
@@ -604,10 +592,7 @@ test("a retiring generation is told to erase but never to take new content", asy
       .update(caseLawDecisions)
       .set({ contentHash: null })
       .where(eq(caseLawDecisions.id, CASE_LAW_DECISION_ID));
-    await advanceCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
-      subject,
-    );
+    await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), subject);
   });
 
   expect(
@@ -652,7 +637,7 @@ test("a court correction on a court-partitioned decision replaces its desired pr
       await db.transaction(
         async (tx) =>
           await reconcileCorpusProjectionDesiredStateTx(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             subject,
           ),
       )
@@ -696,7 +681,7 @@ test("a court correction on a court-partitioned decision replaces its desired pr
 test("bounded reconciliation matches single-row repair and remains a fixed point", async () => {
   const synchronize = async () =>
     await db.transaction(async (raw) => {
-      const tx = asTestRaw<Transaction>(raw);
+      const tx = testTransaction(raw);
       const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
         family: "case_law",
         sourceId: CASE_LAW_SOURCE_ID,
@@ -719,10 +704,10 @@ test("bounded reconciliation matches single-row repair and remains a fixed point
     (
       await db.transaction(
         async (tx) =>
-          await reconcileCorpusProjectionDesiredStateTx(
-            asTestRaw<Transaction>(tx),
-            { family: "case_law", entityId: CASE_LAW_DECISION_ID },
-          ),
+          await reconcileCorpusProjectionDesiredStateTx(testTransaction(tx), {
+            family: "case_law",
+            entityId: CASE_LAW_DECISION_ID,
+          }),
       )
     ).unwrap(),
   ).toMatchObject({ changed: false, epoch: 1n });
@@ -735,10 +720,10 @@ test("bounded reconciliation matches single-row repair and remains a fixed point
     (
       await db.transaction(
         async (tx) =>
-          await reconcileCorpusProjectionDesiredStateTx(
-            asTestRaw<Transaction>(tx),
-            { family: "case_law", entityId: CASE_LAW_DECISION_ID },
-          ),
+          await reconcileCorpusProjectionDesiredStateTx(testTransaction(tx), {
+            family: "case_law",
+            entityId: CASE_LAW_DECISION_ID,
+          }),
       )
     ).unwrap(),
   ).toMatchObject({ changed: false, epoch: 2n });
@@ -767,7 +752,7 @@ test("projection repair statements stay constant from two to twenty decisions", 
   const count = async (decisionIds: SafeId<"caseLawDecision">[]) => {
     statements.length = 0;
     await db.transaction(async (raw) => {
-      const tx = asTestRaw<Transaction>(raw);
+      const tx = testTransaction(raw);
       const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
         family: "case_law",
         sourceId: CASE_LAW_SOURCE_ID,
@@ -821,7 +806,7 @@ const caseLawProjection = async () => ({
 
 const refusalOf = async (work: (tx: Transaction) => Promise<unknown>) =>
   await db
-    .transaction(async (raw) => await work(asTestRaw<Transaction>(raw)))
+    .transaction(async (raw) => await work(testTransaction(raw)))
     .then(
       () => null,
       (error: unknown) => error,
@@ -831,7 +816,7 @@ const seedKnownGeneration = async () =>
   await db.transaction(
     async (tx) =>
       await ensureCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         { family: "case_law", entityId: CASE_LAW_DECISION_ID },
         "case_law_v5",
       ),
@@ -942,7 +927,7 @@ test("a registry generation the process does not know refuses the canonical writ
     .where(eq(corpusIndexGenerations.generation, "case_law_v5"));
   await db.transaction(
     async (raw) =>
-      await registerUnknownGeneration(asTestRaw<Transaction>(raw), "building"),
+      await registerUnknownGeneration(testTransaction(raw), "building"),
   );
   const before = await caseLawProjection();
 
@@ -964,11 +949,11 @@ test("a retired generation the process does not know is owed nothing and does no
   await seedKnownGeneration();
   await db.transaction(
     async (raw) =>
-      await registerUnknownGeneration(asTestRaw<Transaction>(raw), "retired"),
+      await registerUnknownGeneration(testTransaction(raw), "retired"),
   );
 
   const advanced = await db.transaction(async (raw) => {
-    const tx = asTestRaw<Transaction>(raw);
+    const tx = testTransaction(raw);
     await changeCourt(tx);
     return await advanceCorpusProjectionDesiredStateTx(tx, SUBJECT);
   });

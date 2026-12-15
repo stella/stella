@@ -5,8 +5,12 @@ import type { rootDb, Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  type DriverTransaction,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 
-type ExecuteOnlyTransaction = {
+type ExecuteOnlyTransaction = DriverTransaction & {
   execute: (query: SQL) => PromiseLike<unknown>;
 };
 
@@ -31,7 +35,7 @@ const isPgliteNestedTransaction = (
  * methods pass through unchanged, and nested transactions use the same adapter.
  */
 const adaptTransaction = (tx: ExecuteOnlyTransaction): Transaction =>
-  asTestRaw<Transaction>(
+  testTransaction(
     new Proxy(tx, {
       get: (target, property) => {
         if (property === "execute") {

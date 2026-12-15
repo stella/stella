@@ -66,7 +66,7 @@ import type {
 import { completeVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { organizationFeatureGrants } from "@/api/tests/helpers/feature-grants";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedQuery,
   getTestDb,
@@ -112,7 +112,7 @@ type Matter = {
 const root = async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
   await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
-    return await fn(asTestRaw<Transaction>(tx));
+    return await fn(testTransaction(tx));
   });
 
 const scoped = async <T>(
@@ -122,7 +122,7 @@ const scoped = async <T>(
   await createScopedQuery(testDb)(
     [workspaceId],
     organizationId,
-    async (tx) => await fn(asTestRaw<Transaction>(tx)),
+    async (tx) => await fn(testTransaction(tx)),
     userId,
   );
 
@@ -1192,7 +1192,7 @@ describe("graph reads for agents", () => {
       organizationId,
       async (tx) =>
         await readGraphNeighbourhood({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId: matter.workspaceId,
           node: fact,
           filter: NO_FILTER,

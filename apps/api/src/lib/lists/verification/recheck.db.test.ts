@@ -14,7 +14,6 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -59,6 +58,7 @@ import { fakeVerdictDecisionModel } from "@/api/tests/helpers/fake-verdict-decis
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getTestDb,
   releaseTestDb,
@@ -290,7 +290,7 @@ const testSafeDb: SafeDb = async (fn) =>
     try: async () =>
       await testDb.transaction(async (tx: TestDatabaseTransaction) => {
         await tx.execute(sql.raw("RESET ROLE"));
-        return await fn(asTestRaw<Transaction>(tx));
+        return await fn(testTransaction(tx));
       }),
     catch: (cause) =>
       new DatabaseError({ message: "test transaction failed", cause }),
@@ -309,7 +309,7 @@ const countingSafeDb = () => {
       try: async () =>
         await database.transaction(async (tx: TestDatabaseTransaction) => {
           await tx.execute(sql.raw("RESET ROLE"));
-          return await fn(asTestRaw<Transaction>(tx));
+          return await fn(testTransaction(tx));
         }),
       catch: (cause) =>
         new DatabaseError({ message: "test transaction failed", cause }),
@@ -447,7 +447,7 @@ const readClaim = async (claimId: SafeId<"legalListClaim">) =>
   await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
     return await readVerifiedClaim({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       workspaceId,
       runId,
       claimId,
@@ -853,7 +853,7 @@ test("only a fact of the verified list that is checked against can be linked", a
     await testDb.transaction(async (tx: TestDatabaseTransaction) => {
       await tx.execute(sql.raw("RESET ROLE"));
       return await rejectLinkedFact({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         workspaceId,
         runId,
         factEntityId,

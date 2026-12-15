@@ -3,7 +3,6 @@ import { expect, test } from "bun:test";
 import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import type { Transaction } from "@/api/db/types";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { deliverFile } from "@/api/lib/file-delivery/delivery";
@@ -14,7 +13,7 @@ import {
 import { sanitizeFilenamePreservingExtension } from "@/api/lib/sanitize-filename";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 test("reads only the caller's live delivery directly from scoped storage", async () => {
@@ -47,7 +46,7 @@ test("reads only the caller's live delivery directly from scoped storage", async
     ).unwrap();
     const scopedDb: ScopedDb = async (run) =>
       await run(
-        asTestRaw<Transaction>({
+        transactionDouble({
           query: {
             fileComparisonUploads: {
               findFirst: async () => ({ id: uploadId }),

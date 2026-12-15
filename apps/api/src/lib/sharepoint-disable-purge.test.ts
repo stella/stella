@@ -8,7 +8,6 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import {
   organizationSettings,
   sharepointConnections,
@@ -22,6 +21,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { purgeSharepointForOrg } from "@/api/lib/sharepoint-disable-purge";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -109,7 +109,7 @@ describe("disabling the org toggle revokes stored tokens", () => {
 
     const result = await testDb.transaction(
       async (tx) =>
-        await purgeSharepointForOrg(asTestRaw<Transaction>(tx), {
+        await purgeSharepointForOrg(testTransaction(tx), {
           organizationId: ids.orgA,
           recordAuditEvent,
         }),

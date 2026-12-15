@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { databaseRelations } from "@/api/db/database-relations";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawSources,
@@ -11,7 +10,7 @@ import {
   type SourceTotalOrigin,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import {
@@ -26,9 +25,7 @@ const connect = (
 ) => drizzle({ client: databaseClient, relations: databaseRelations });
 let db: ReturnType<typeof connect>;
 const scopedDb: ScopedDb = async (callback) =>
-  await db.transaction(
-    async (tx) => await callback(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await callback(testTransaction(tx)));
 beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);

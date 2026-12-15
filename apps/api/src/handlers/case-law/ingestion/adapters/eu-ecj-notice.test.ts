@@ -47,7 +47,6 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentStageObservation } from "@stll/legal-atlas/document-fetch-diagnostics";
 import { Temporal } from "@stll/time";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
@@ -86,7 +85,8 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { resetPublisherGateFixtures } from "./publisher-request-gate";
 
@@ -963,7 +963,7 @@ describe("notice publication outcomes", () => {
         },
       };
       const scopedDb: ScopedDb = async (work) =>
-        await work(asTestRaw<Transaction>(tx));
+        await work(transactionDouble(tx));
       const observedAt = new Date("2026-10-03T00:00:00Z");
       const outcome = await resolveExistingDecisionPolicy({
         scopedDb,

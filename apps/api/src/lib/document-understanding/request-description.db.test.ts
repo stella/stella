@@ -9,7 +9,6 @@ import {
 import { eq, inArray } from "drizzle-orm";
 
 import { documentProcessingRuns } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DOCUMENT_PROCESSING_MAX_ATTEMPTS } from "@/api/lib/document-processing-retry";
 import {
@@ -17,7 +16,7 @@ import {
   type DescriptionRunRequest,
   requestDocumentDescriptionRuns,
 } from "@/api/lib/document-understanding/request-description";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -59,7 +58,7 @@ const request = async (requests: readonly DescriptionRunRequest[], now: Date) =>
     async (tx) =>
       await requestDocumentDescriptionRuns({
         requests,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         now,
       }),
   );

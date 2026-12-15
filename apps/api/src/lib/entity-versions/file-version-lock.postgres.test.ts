@@ -47,7 +47,6 @@ import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
@@ -242,11 +241,11 @@ const againstCap = async ({
       capWork = cap.db.transaction(async (tx) => {
         if (acquireParent === undefined) {
           await lockWorkspaceForEntityCreate(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             fixture.workspaceId,
           );
         } else {
-          await acquireParent(asTestRaw<Transaction>(tx), fixture);
+          await acquireParent(testTransaction(tx), fixture);
         }
         capReady.resolve(undefined);
         await releaseCap.promise;
@@ -277,7 +276,7 @@ const againstCap = async ({
         label: "cap parent barrier",
       });
       writerWork = writer.db.transaction(async (tx) => {
-        await run(asTestRaw<Transaction>(tx), fixture);
+        await run(testTransaction(tx), fixture);
         writerReady.resolve(undefined);
         await releaseWriter.promise;
       });
@@ -294,7 +293,7 @@ const againstCap = async ({
       if (workspaceMode === "update") {
         await cap.db.transaction(async (tx) => {
           const result = await withAggregateLock({
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             aggregate: "workspace",
             id: {
               id: fixture.workspaceId,
@@ -397,7 +396,7 @@ if (!databaseUrl || !enabled) {
             async (tx) =>
               await Result.gen(() =>
                 archiveWorkspaceHandler({
-                  safeDb: archiveSafeDbIn(asTestRaw<Transaction>(tx), fixture),
+                  safeDb: archiveSafeDbIn(testTransaction(tx), fixture),
                   workspaceId: fixture.workspaceId,
                   recordAuditEvent,
                 }),
@@ -442,7 +441,7 @@ if (!databaseUrl || !enabled) {
             async (tx) =>
               await Result.gen(() =>
                 archiveWorkspaceHandler({
-                  safeDb: archiveSafeDbIn(asTestRaw<Transaction>(tx), fixture),
+                  safeDb: archiveSafeDbIn(testTransaction(tx), fixture),
                   workspaceId: fixture.workspaceId,
                   recordAuditEvent,
                 }),

@@ -76,6 +76,7 @@ import {
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TIMEOUT = 120_000;
@@ -87,9 +88,9 @@ let db: ReturnType<typeof drizzle>;
 // Adapt once where the test hands the real transaction to production code.
 const productionTransaction = (
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-) => {
+): Transaction => {
   const { delete: deleteRows } = tx;
-  return asTestRaw<Transaction>({
+  const handle = {
     select: tx.select.bind(tx),
     insert: tx.insert.bind(tx),
     update: tx.update.bind(tx),
@@ -100,7 +101,8 @@ const productionTransaction = (
       await tx.transaction(
         async (nested) => await run(productionTransaction(nested)),
       ),
-  });
+  };
+  return testTransaction(handle);
 };
 const productionSchedulerDb = () =>
   asTestRaw<SchedulerDb>({

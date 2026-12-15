@@ -17,7 +17,7 @@ import {
   writeSyncedDictationPreferences,
 } from "@/api/lib/dictation/learned-fixes";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedQuery,
   getTestDb,
@@ -39,7 +39,7 @@ const as = (member: typeof userId, org = organizationId) => ({
       [],
       org,
       // The scoped test transaction runs the statements a request's does.
-      async (tx) => await fn(asTestRaw<Transaction>(tx)),
+      async (tx) => await fn(testTransaction(tx)),
       member,
     ),
   owner: { organizationId: org, userId: member },

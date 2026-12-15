@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { SKILL_REQUIRED_TOOLS_METADATA_KEY } from "@stll/skills";
 
-import type { Transaction } from "@/api/db/root";
 import { noModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import { CHAT_SKILL_SOURCE } from "@/api/lib/agent-skills/skills";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -24,6 +23,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 type SkillRow = {
   id: ReturnType<typeof toSafeId<"agentSkill">>;
@@ -90,7 +90,7 @@ const createContext = ({
     if (dbError) {
       return Result.err(dbError);
     }
-    return Result.ok(await run(asTestRaw<Transaction>(tx)));
+    return Result.ok(await run(transactionDouble(tx)));
   };
 
   return asTestRaw<AuthorizedMcpRequestContext>({

@@ -38,6 +38,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testFileKey } from "@/api/tests/helpers/file-key";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createSelectQueryMock } from "@/api/tests/scoped-db-mock";
 
 import {
@@ -91,7 +92,7 @@ const SETTINGS_READ = {
   query: { organizationSettings: { findFirst: async () => undefined } },
 };
 const createFileDeletionTx = () =>
-  asTestRaw<Transaction>({
+  transactionDouble({
     select: () => createSelectQueryMock([]),
     selectDistinct: () => createSelectQueryMock([]),
   });
@@ -360,8 +361,9 @@ describe("chat attachment hydration", () => {
       const values = mock(
         async (_row: { extractedText: string | null }) => undefined,
       );
-      const testTx = asTestRaw<Transaction>({
-        insert: mock(() => ({ values })),
+      const insert = mock(() => ({ values }));
+      const testTx = transactionDouble({
+        insert,
         ...SETTINGS_READ,
       });
       const safeDb: SafeDb = async (callback) =>
@@ -437,7 +439,7 @@ describe("chat attachment hydration", () => {
       // the transaction has nothing to write with.
       safeDb: async (callback) =>
         await Result.tryPromise(
-          async () => await callback(asTestRaw<Transaction>(SETTINGS_READ)),
+          async () => await callback(transactionDouble(SETTINGS_READ)),
         ),
       recordAuditEvent: mock(async () => undefined),
       threadId: toSafeId<"chatThread">("11111111-1111-4111-8111-111111111112"),
@@ -464,7 +466,7 @@ describe("chat attachment hydration", () => {
     };
     // The upload helper only touches `insert().values()` and
     // `delete().where()` in this regression test.
-    const testTx = asTestRaw<Transaction>(tx);
+    const testTx = transactionDouble(tx);
     const safeDb: SafeDb = async (callback) =>
       await Result.tryPromise(async () => await callback(testTx));
     const message = toPersistableChatMessage({
@@ -527,7 +529,7 @@ describe("chat attachment hydration", () => {
     );
     const settleIntents = mock(async () => Result.ok(undefined));
     const cleanupIntentRow = { id: cleanupIntentId, status: "writing" };
-    const testTx = asTestRaw<Transaction>({
+    const testTx = transactionDouble({
       insert: () => ({
         values: async () => {
           throw databaseError;
@@ -623,7 +625,7 @@ describe("chat attachment hydration", () => {
       id: sourceCleanupIntentId,
       status: "writing",
     };
-    const testTx = asTestRaw<Transaction>({
+    const testTx = transactionDouble({
       insert: () => ({
         values: async () => {
           throw databaseError;
@@ -697,7 +699,7 @@ describe("chat attachment hydration", () => {
       const values = mock(
         async (_row: { sha256Hex: string; sizeBytes: number }) => undefined,
       );
-      const testTx = asTestRaw<Transaction>({ insert: () => ({ values }) });
+      const testTx = transactionDouble({ insert: () => ({ values }) });
       const safeDb: SafeDb = async (callback) =>
         await Result.tryPromise(async () => await callback(testTx));
       const result = await uploadUserFile({
@@ -733,8 +735,9 @@ describe("chat attachment hydration", () => {
     // Typed by what the assertion reads, so the captured row keeps its shape
     // instead of arriving as an untyped call record.
     const values = mock(async (_row: { fileName: string }) => undefined);
-    const testTx = asTestRaw<Transaction>({
-      insert: mock(() => ({ values })),
+    const insert = mock(() => ({ values }));
+    const testTx = transactionDouble({
+      insert,
     });
     const safeDb: SafeDb = async (callback) =>
       await Result.tryPromise(async () => await callback(testTx));
@@ -777,7 +780,7 @@ describe("chat attachment hydration", () => {
   ] as const)(
     "keeps the %s ledger refusal status instead of a server error",
     async (reservationStatus, expectedStatus) => {
-      const testTx = asTestRaw<Transaction>({});
+      const testTx = transactionDouble({});
       const safeDb: SafeDb = async (callback) =>
         await Result.tryPromise(async () => await callback(testTx));
       // The ledger answers the reservation itself, so no object is written.

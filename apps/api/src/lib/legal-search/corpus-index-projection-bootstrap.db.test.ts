@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -19,7 +18,7 @@ import {
 import { bootstrapCorpusProjectionDesiredStateBatchTx } from "@/api/lib/legal-search/corpus-index-projection-bootstrap";
 import { installCorpusProjectionCanonicalEpochGuard } from "@/api/tests/helpers/corpus-projection-canonical-epoch-guard";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const CASE_LAW_SOURCE_ID = toSafeId<"caseLawSource">(
@@ -153,10 +152,11 @@ const insertUnseededDecisions = async (
 test("bulk bootstrap advances a keyset cursor and reaches a fixed point", async () => {
   const first = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", generation: "case_law_v5", limit: 1 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+      }),
   );
   expect(first).toMatchObject({
     status: "advanced",
@@ -170,15 +170,12 @@ test("bulk bootstrap advances a keyset cursor and reaches a fixed point", async 
 
   const second = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 1,
-          afterEntityId: CASE_LAW_DECISION_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+        afterEntityId: CASE_LAW_DECISION_ID,
+      }),
   );
   expect(second).toMatchObject({
     status: "advanced",
@@ -192,15 +189,12 @@ test("bulk bootstrap advances a keyset cursor and reaches a fixed point", async 
 
   const rangeComplete = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 1,
-          afterEntityId: SECOND_CASE_LAW_DECISION_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+        afterEntityId: SECOND_CASE_LAW_DECISION_ID,
+      }),
   );
   expect(rangeComplete).toEqual({
     status: "range_complete",
@@ -216,10 +210,11 @@ test("bulk bootstrap advances a keyset cursor and reaches a fixed point", async 
   // generation is seeded belongs to the caller driving the sweep.
   const replay = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", generation: "case_law_v5", limit: 1 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+      }),
   );
   expect(replay).toEqual({
     status: "advanced",
@@ -249,10 +244,11 @@ test("bulk bootstrap advances a keyset cursor and reaches a fixed point", async 
 test("bulk bootstrap uses the same contract for legislation", async () => {
   const result = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "legislation", generation: "legislation_v2", limit: 2 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "legislation",
+        generation: "legislation_v2",
+        limit: 2,
+      }),
   );
 
   expect(result).toMatchObject({
@@ -277,17 +273,19 @@ test("bootstrap key-share locks the source before canonical rows for every famil
   });
   await loggedDb.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", generation: "case_law_v5", limit: 1 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+      }),
   );
   await loggedDb.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "legislation", generation: "legislation_v2", limit: 1 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "legislation",
+        generation: "legislation_v2",
+        limit: 1,
+      }),
   );
 
   const assertSourceBeforeDocument = (
@@ -319,27 +317,21 @@ test("a cursor page is an id-range seek, never an anti-join over the corpus", as
   });
   await loggedDb.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 1,
-          afterEntityId: CASE_LAW_DECISION_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+        afterEntityId: CASE_LAW_DECISION_ID,
+      }),
   );
   await loggedDb.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "legislation",
-          generation: "legislation_v2",
-          limit: 1,
-          afterEntityId: LEGISLATION_DOCUMENT_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "legislation",
+        generation: "legislation_v2",
+        limit: 1,
+        afterEntityId: LEGISLATION_DOCUMENT_ID,
+      }),
   );
 
   const assertPagedByIdRange = (
@@ -396,10 +388,11 @@ test("a page's work is bounded by its limit, not by how many rows are already se
 
   const seedAll = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", generation: "case_law_v5", limit: 5 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 5,
+      }),
   );
   expect(seedAll).toMatchObject({ status: "advanced", seededCount: 5 });
   await db
@@ -417,10 +410,11 @@ test("a page's work is bounded by its limit, not by how many rows are already se
 
   const firstPage = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", generation: "case_law_v5", limit: 2 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 2,
+      }),
   );
   // The page covers the first two ids and seeds only the gap among them; it
   // does not skip ahead to the next unseeded row.
@@ -434,15 +428,12 @@ test("a page's work is bounded by its limit, not by how many rows are already se
 
   const secondPage = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 2,
-          afterEntityId: SECOND_CASE_LAW_DECISION_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 2,
+        afterEntityId: SECOND_CASE_LAW_DECISION_ID,
+      }),
   );
   expect(secondPage).toMatchObject({
     status: "advanced",
@@ -454,15 +445,12 @@ test("a page's work is bounded by its limit, not by how many rows are already se
 
   const seededPage = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 2,
-          afterEntityId: FOURTH_DECISION_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 2,
+        afterEntityId: FOURTH_DECISION_ID,
+      }),
   );
   expect(seededPage).toMatchObject({
     status: "advanced",
@@ -474,15 +462,12 @@ test("a page's work is bounded by its limit, not by how many rows are already se
 
   const rangeComplete = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 2,
-          afterEntityId: FIFTH_DECISION_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 2,
+        afterEntityId: FIFTH_DECISION_ID,
+      }),
   );
   // The sweep ends at the end of the id range; the pages above cost two ids
   // each, whichever of those ids already carried a desired state.
@@ -500,10 +485,11 @@ test("a null-cursor page reports complete only when the corpus holds no rows", a
 
   const result = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", generation: "case_law_v5", limit: 2 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 2,
+      }),
   );
   expect(result).toEqual({
     status: "complete",
@@ -518,10 +504,11 @@ test("a null-cursor page reports complete only when the corpus holds no rows", a
 test("a legislation page with nothing to seed advances instead of stalling", async () => {
   const seedFirst = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "legislation", generation: "legislation_v2", limit: 1 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "legislation",
+        generation: "legislation_v2",
+        limit: 1,
+      }),
   );
   expect(seedFirst).toMatchObject({
     status: "advanced",
@@ -531,10 +518,11 @@ test("a legislation page with nothing to seed advances instead of stalling", asy
 
   const seededPage = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        { family: "legislation", generation: "legislation_v2", limit: 1 },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "legislation",
+        generation: "legislation_v2",
+        limit: 1,
+      }),
   );
   expect(seededPage).toMatchObject({
     status: "advanced",
@@ -546,15 +534,12 @@ test("a legislation page with nothing to seed advances instead of stalling", asy
 
   const gapPage = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "legislation",
-          generation: "legislation_v2",
-          limit: 1,
-          afterEntityId: LEGISLATION_DOCUMENT_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "legislation",
+        generation: "legislation_v2",
+        limit: 1,
+        afterEntityId: LEGISLATION_DOCUMENT_ID,
+      }),
   );
   expect(gapPage).toMatchObject({
     status: "advanced",
@@ -566,15 +551,12 @@ test("a legislation page with nothing to seed advances instead of stalling", asy
 
   const rangeComplete = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "legislation",
-          generation: "legislation_v2",
-          limit: 1,
-          afterEntityId: SECOND_LEGISLATION_DOCUMENT_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "legislation",
+        generation: "legislation_v2",
+        limit: 1,
+        afterEntityId: SECOND_LEGISLATION_DOCUMENT_ID,
+      }),
   );
   expect(rangeComplete).toMatchObject({ status: "range_complete" });
 });
@@ -602,15 +584,12 @@ test("a seed limit bounds what a page writes, and the cursor stops with it", asy
   // seeds the first two gaps among them.
   const firstPage = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 4,
-          seedLimit: 2,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 4,
+        seedLimit: 2,
+      }),
   );
   // The cursor stops at the last id the page accounted for rather than at the
   // end of the range it read, because the ids past it are still gaps.
@@ -624,16 +603,13 @@ test("a seed limit bounds what a page writes, and the cursor stops with it", asy
 
   const secondPage = await db.transaction(
     async (tx) =>
-      await bootstrapCorpusProjectionDesiredStateBatchTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 4,
-          seedLimit: 2,
-          afterEntityId: SECOND_CASE_LAW_DECISION_ID,
-        },
-      ),
+      await bootstrapCorpusProjectionDesiredStateBatchTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 4,
+        seedLimit: 2,
+        afterEntityId: SECOND_CASE_LAW_DECISION_ID,
+      }),
   );
   expect(secondPage).toMatchObject({
     status: "advanced",
@@ -663,7 +639,7 @@ test("a seed limit wider than the page is rejected before any row is read", asyn
     .transaction(
       async (tx) =>
         await bootstrapCorpusProjectionDesiredStateBatchTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           {
             family: "case_law",
             generation: "case_law_v5",

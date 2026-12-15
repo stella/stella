@@ -89,7 +89,10 @@ import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expr
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  type DriverSqlTransaction,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -273,7 +276,9 @@ const transactionRunner =
     // the corpus schema lane shared before the work runs.
     const value = await runUnderCorpusSchemaLane({
       database: {
-        transaction: async (fn) =>
+        transaction: async <TValue>(
+          fn: (tx: DriverSqlTransaction) => Promise<TValue>,
+        ) =>
           await db.transaction(
             fn,
             model.repeatableRead
@@ -282,7 +287,7 @@ const transactionRunner =
           ),
       },
       work: async (tx) => {
-        const result = await operation(asTestRaw<Transaction>(tx));
+        const result = await operation(testTransaction(tx));
         crashIf(model, dies, `commit of transaction ${index}`);
         return result;
       },
@@ -551,7 +556,7 @@ const deliverer =
     const caps = await db.transaction(
       async (tx) =>
         await readCorpusProjectionOfflineRequestCapsTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           intents.map(
             (intent) =>
               ({
@@ -1071,14 +1076,11 @@ const proveAsAnotherActor = async (model: Model) => {
   const testNow = await now(model);
   await db.transaction(
     async (tx) =>
-      await recoverExpiredCorpusProjectionIntentsTx(
-        asTestRaw<Transaction>(tx),
-        {
-          ...TARGET,
-          limit: 128,
-          testNow,
-        },
-      ),
+      await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+        ...TARGET,
+        limit: 128,
+        testNow,
+      }),
   );
   return await executeCorpusProjectionProofCycle({
     runInTransaction: transactionRunner(model),
@@ -2298,8 +2300,8 @@ describe("offline route build", () => {
       (
         await Result.tryPromise({
           try: async () => {
-            const work = async (raw: unknown) => {
-              const tx = asTestRaw<Transaction>(raw);
+            const work = async (raw: DriverSqlTransaction) => {
+              const tx = testTransaction(raw);
               await prepare(tx);
               await requireFreshReadCommittedStartTx(tx);
             };
@@ -2698,23 +2700,20 @@ describe("offline route build", () => {
       const leaseExpiresAt = await now(model);
       const caps = await db.transaction(
         async (tx) =>
-          await readCorpusProjectionOfflineRequestCapsTx(
-            asTestRaw<Transaction>(tx),
-            [
-              {
-                intentId: withdrawn.id,
-                family: TARGET.family,
-                generation: TARGET.generation,
-                entityId: withdrawn.entityId,
-                epoch: withdrawn.epoch,
-                fingerprint: withdrawn.fingerprint,
-                indexId: withdrawn.indexId,
-                leaseToken: Bun.randomUUIDv7(),
-                leaseExpiresAt,
-                appendRequestCap: 512,
-              },
-            ],
-          ),
+          await readCorpusProjectionOfflineRequestCapsTx(testTransaction(tx), [
+            {
+              intentId: withdrawn.id,
+              family: TARGET.family,
+              generation: TARGET.generation,
+              entityId: withdrawn.entityId,
+              epoch: withdrawn.epoch,
+              fingerprint: withdrawn.fingerprint,
+              indexId: withdrawn.indexId,
+              leaseToken: Bun.randomUUIDv7(),
+              leaseExpiresAt,
+              appendRequestCap: 512,
+            },
+          ]),
       );
       expect([...caps.values()]).toEqual([
         CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
@@ -2750,7 +2749,7 @@ describe("offline route build", () => {
     const held = model.entityIds.at(0) ?? panic("No entity");
     const testNow = await now(model);
     await db.transaction(async (raw) => {
-      const tx = asTestRaw<Transaction>(raw);
+      const tx = testTransaction(raw);
       const leases = await reserveCorpusProjectionIntentsTx(tx, {
         ...TARGET,
         scope: {

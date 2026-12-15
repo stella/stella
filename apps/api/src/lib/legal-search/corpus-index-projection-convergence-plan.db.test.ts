@@ -15,7 +15,6 @@ import { sql, type SQLWrapper } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -28,7 +27,7 @@ import {
   corpusProjectionUnpublishedIntentProbe,
   readCorpusIndexProjectionConvergenceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-convergence";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 import {
   explainRoot,
@@ -343,7 +342,7 @@ test(
       await db.transaction(
         async (tx) =>
           await readCorpusIndexProjectionConvergenceTx(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             target,
           ),
       );

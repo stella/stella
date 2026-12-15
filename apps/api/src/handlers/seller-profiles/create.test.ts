@@ -9,6 +9,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createOrganizationScopedTestDb } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   getRlsFixture,
@@ -107,7 +108,7 @@ describe("seller profile creation", () => {
 
   test("makes the first profile default and audits in the same transaction without bank details", async () => {
     const profileId = toSafeId<"sellerProfile">("seller_profile_test");
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: async () => {},
       query: {
         sellerProfiles: { findFirst: async () => undefined },

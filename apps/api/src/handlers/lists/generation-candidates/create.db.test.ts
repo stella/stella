@@ -9,7 +9,6 @@ import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -33,6 +32,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { isRecord } from "@/api/lib/type-guards";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -84,7 +84,7 @@ const testSafeDb: SafeDb = async (fn) =>
         await tx.execute(
           sql`SELECT set_config('app.enabled_features', '["legal-lists"]', true)`,
         );
-        return await fn(asTestRaw<Transaction>(tx));
+        return await fn(testTransaction(tx));
       }),
     catch: (cause) =>
       new DatabaseError({ message: "test transaction failed", cause }),

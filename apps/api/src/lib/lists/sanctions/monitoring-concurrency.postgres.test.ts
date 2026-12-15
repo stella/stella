@@ -8,7 +8,6 @@ import type { SanctionsEntry } from "@stll/sanctions";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   contacts,
   organizationSettings,
@@ -47,7 +46,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -172,7 +171,7 @@ const pauseEditionFanouts = async (db: GatedTestDb) => {
     await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
     const fanouts = await tx.select().from(sanctionsEditionFanouts);
     const freshness = await readSanctionsFreshness({
-      db: async (read) => await read(asTestRaw<Transaction>(tx)),
+      db: async (read) => await read(testTransaction(tx)),
       now,
     });
     const fixtureRows = freshness.map(({ source, status, edition }) => ({
@@ -836,10 +835,7 @@ if (!databaseUrl || !runPostgresTests) {
               )
             ).at(0)?.pid ?? panic("Missing opt-out transaction backend");
           optOutPidReady.resolve(pid);
-          await lockSanctionsMonitoring(
-            asTestRaw<Transaction>(tx),
-            organizationId,
-          );
+          await lockSanctionsMonitoring(testTransaction(tx), organizationId);
           await withOwnerOrganizationScope(
             tx,
             organizationId,

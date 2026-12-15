@@ -4,13 +4,13 @@ import { eq, sql } from "drizzle-orm";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { accountAuditLogs } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
   createAuditRecorder,
   createBackgroundAuditRecorder,
 } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -23,7 +23,7 @@ const captureWrites = () => {
     table: unknown;
     rows: Record<string, unknown>[];
   }[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     insert: (table: unknown) => ({
       values: async (rows: Record<string, unknown>[]) => {
         writes.push({ table, rows });

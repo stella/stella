@@ -2,7 +2,6 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawIndexJobs,
@@ -13,7 +12,7 @@ import {
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { recordCorpusWithdrawalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -99,7 +98,7 @@ afterAll(async () => {
 test("a withdrawal files its reason as detail, not as a failure", async () => {
   await db.transaction(
     async (tx) =>
-      await recordCorpusWithdrawalAuditEvent(asTestRaw<Transaction>(tx), {
+      await recordCorpusWithdrawalAuditEvent(testTransaction(tx), {
         decisionId: DECISION_ID,
         reason: "the stored payload re-parses to no document",
       }),
@@ -134,7 +133,7 @@ test("a withdrawal is stamped when it is written, not when its transaction began
     const written = await tx.execute<{ at: string }>(
       sql`SELECT clock_timestamp()::text AS at`,
     );
-    await recordCorpusWithdrawalAuditEvent(asTestRaw<Transaction>(tx), {
+    await recordCorpusWithdrawalAuditEvent(testTransaction(tx), {
       decisionId: DECISION_ID,
       reason: "the stored payload re-parses to no document",
     });

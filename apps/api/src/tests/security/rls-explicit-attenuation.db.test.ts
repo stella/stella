@@ -56,6 +56,7 @@ import { cents } from "@/api/lib/money";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -585,7 +586,7 @@ describe("transaction rollback, connection reuse, and nested scope restoration",
     const successOutcome = await outerMembership(async (outerTx) => {
       const before = await readSessionSettings(outerTx);
       const inner = await runScopedWorkInTransaction({
-        tx: asTestRaw<Transaction>(outerTx),
+        tx: testTransaction(outerTx),
         organizationId: ids.orgA,
         userId: ids.userAdmin,
         workspaceScope: {
@@ -645,7 +646,7 @@ describe("transaction rollback, connection reuse, and nested scope restoration",
       let innerError: unknown;
       try {
         await runScopedWorkInTransaction({
-          tx: asTestRaw<Transaction>(outerTx),
+          tx: testTransaction(outerTx),
           organizationId: ids.orgA,
           userId: ids.userAdmin,
           workspaceScope: {

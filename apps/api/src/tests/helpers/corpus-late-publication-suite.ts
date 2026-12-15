@@ -60,7 +60,7 @@ import {
 } from "@/api/tests/helpers/corpus-engine-publication";
 import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -101,9 +101,7 @@ let db: ReturnType<typeof drizzle>;
 const runInTransaction = async <TResult>(
   operation: (tx: Transaction) => Promise<TResult>,
 ): Promise<TResult> =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 /** The text the next appended revisions carry, so a copy's text is its own. */
 let payloadText = "";

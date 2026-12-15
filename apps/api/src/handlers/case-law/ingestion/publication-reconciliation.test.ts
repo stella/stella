@@ -6,14 +6,13 @@ import { assertProperty } from "@stll/property-testing";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   publicationMonthWalk,
   publicationRange,
 } from "@/api/lib/case-law/publication-ranges";
 import type { PublicationCoverageRow } from "@/api/lib/case-law/publication-ranges";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scriptedProxyTransaction } from "@/api/tests/helpers/test-transaction";
 
 import { planPublicationUnit } from "./publication-reconciliation";
 
@@ -226,7 +225,7 @@ const plan = async (fixture: RangeFixture) => {
         ]),
   }));
   const scopedDb: ScopedDb = async (read) =>
-    await read(asTestRaw<Transaction>(transport));
+    await read(scriptedProxyTransaction(transport));
   return await planPublicationUnit({
     scopedDb,
     sourceId,

@@ -11,7 +11,6 @@ import { compareCodeUnit } from "@stll/collation";
 import { createTestState } from "@stll/test-state";
 
 import { member, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   correspondenceAllowedSenders,
@@ -38,6 +37,7 @@ import { createCorrespondence } from "@/api/lib/email/correspondence/create";
 import { eraseCorrespondenceActorDisplays } from "@/api/lib/email/correspondence/offboarding";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -888,7 +888,7 @@ describe("matter correspondence", () => {
         await testDb.transaction(async (tx) => {
           for (const userId of [ids.userA1, ids.userAdmin]) {
             await eraseCorrespondenceActorDisplays({
-              tx: asTestRaw<Transaction>(tx),
+              tx: testTransaction(tx),
               userId,
             });
           }

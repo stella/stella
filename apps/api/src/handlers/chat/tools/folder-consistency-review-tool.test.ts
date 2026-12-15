@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -10,6 +9,7 @@ import type { ExtractAskContentsArgs } from "@/api/lib/document-review/review-ex
 import { LIMITS } from "@/api/lib/limits";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   createFolderConsistencyReviewTools,
@@ -81,8 +81,7 @@ const createSafeDb = (
       },
     },
   };
-  return async (callback) =>
-    Result.ok(await callback(asTestRaw<Transaction>(tx)));
+  return async (callback) => Result.ok(await callback(transactionDouble(tx)));
 };
 
 describe("review_folder_consistency", () => {

@@ -15,7 +15,6 @@ import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -46,7 +45,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -249,7 +248,7 @@ const testSafeDb: SafeDb = async (fn) =>
     try: async () =>
       await testDb.transaction(async (tx: TestDatabaseTransaction) => {
         await tx.execute(sql.raw("RESET ROLE"));
-        return await fn(asTestRaw<Transaction>(tx));
+        return await fn(testTransaction(tx));
       }),
     catch: (cause) =>
       new DatabaseError({ message: "test transaction failed", cause }),

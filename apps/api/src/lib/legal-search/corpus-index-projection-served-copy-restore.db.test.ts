@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   corpusIndexGenerations,
@@ -23,7 +22,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -121,7 +120,7 @@ const continuousReconciles = async (entityId: string) =>
   await db.transaction(
     async (tx) =>
       await reconcileCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subjectOf(entityId),
       ),
   );
@@ -466,7 +465,7 @@ describe("a repair moves past a copy its cleanup already owns or will delete", (
     const { indexId } = await revisionOf(revision);
     await db.transaction(
       async (tx) =>
-        await reopenCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await reopenCorpusProjectionCleanupTx(testTransaction(tx), {
           intentIds: [toSafeId<"corpusIndexProjectionIntent">(revision)],
           indexId,
           errorMessage: "census found the revision after settlement",

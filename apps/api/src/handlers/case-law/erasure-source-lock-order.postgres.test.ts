@@ -23,6 +23,7 @@ import {
 } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -43,7 +44,7 @@ const scopedDbOf = (client: Client, onFirst?: (pid: number) => void) => {
   return asTestRaw<ScopedDb>(
     async (run: (tx: Transaction) => Promise<unknown>) =>
       await client.db.transaction(async (raw) => {
-        const tx = asTestRaw<Transaction>(raw);
+        const tx = testTransaction(raw);
         if (first) {
           first = false;
           onFirst?.(await backendPid(tx));
@@ -236,7 +237,7 @@ if (!databaseUrl || !enabled) {
         await held.paused;
         const repairPid = Promise.withResolvers<number>();
         const repair = openClient().db.transaction(async (raw) => {
-          const tx = asTestRaw<Transaction>(raw);
+          const tx = testTransaction(raw);
           repairPid.resolve(await backendPid(tx));
           return await reconcileCorpusProjectionDesiredStateTx(tx, {
             family: "case_law",

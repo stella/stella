@@ -4,7 +4,6 @@ import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   auditLogs,
   contacts,
@@ -36,6 +35,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -236,9 +236,7 @@ if (!databaseUrl || !runPostgresTests) {
         const freshness = await readSanctionsFreshness({
           now: backfillDue,
           db: async (run) =>
-            await db.transaction(
-              async (tx) => await run(asTestRaw<Transaction>(tx)),
-            ),
+            await db.transaction(async (tx) => await run(testTransaction(tx))),
         });
         await db
           .insert(sanctionsEditionFanouts)

@@ -21,7 +21,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { incrementLaneCounter } from "@/api/lib/usage/lane-budget";
 import { decideChatUsageLane } from "@/api/lib/usage/lane-routing";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -140,7 +140,7 @@ const withRolledBackTx = async (
     await testDb.transaction(async (rawTx) => {
       // SAFETY: PGlite drizzle transaction is structurally compatible
       // with prod BunSQL transaction for the queries we run here.
-      const tx = asTestRaw<Transaction>(rawTx);
+      const tx = testTransaction(rawTx);
       await fn(tx);
       rawTx.rollback();
     });

@@ -4,13 +4,12 @@ import type { SQL } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   withAggregateLock,
   withAggregateRowQuery,
 } from "@/api/lib/db/aggregate-lock";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   documentSourceFixture,
@@ -18,7 +17,7 @@ import {
 } from "./aggregate-lock-child.fixture";
 
 test("a planted descending child declaration is rejected before its SELECT", async () => {
-  const tx = asTestRaw<Transaction>({ execute: async () => [] });
+  const tx = transactionDouble({ execute: async () => [] });
   expect(
     await rejectionOf(plantedDescendingDocumentChildren(tx)),
   ).toMatchObject({
@@ -28,7 +27,7 @@ test("a planted descending child declaration is rejected before its SELECT", asy
 
 test("joined source locks preserve every target and retain child rank history", async () => {
   const fixture = documentSourceFixture();
-  const tx = asTestRaw<Transaction>({ execute: async () => [{ id: "held" }] });
+  const tx = transactionDouble({ execute: async () => [{ id: "held" }] });
   const queries: string[] = [];
   const targets: string[][] = [];
   const result = await withAggregateRowQuery({

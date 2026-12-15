@@ -4,9 +4,9 @@ import { eq } from "drizzle-orm";
 
 import { listSkillMetadata, loadSkill } from "@stll/skills";
 
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { NO_SKILL_BINDING_SCOPE } from "@/api/lib/agent-skills/binding";
 import { offerSkillsToModel } from "@/api/lib/agent-skills/invocation";
 import { resolveRequestedSkills } from "@/api/lib/agent-skills/requested-skills";
@@ -21,7 +21,7 @@ import type { SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -46,10 +46,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  safeDb = async (callback) =>
-    await Result.tryPromise(
-      async () => await callback(asTestRaw<Transaction>(testDb)),
-    );
+  safeDb = safeDbFromScoped(transactionScopedDb(testDb));
 });
 
 afterAll(async () => {

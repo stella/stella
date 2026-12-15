@@ -10,7 +10,7 @@ import { organizationCreationRequests } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const USER_ID = toSafeId<"user">("creation-error-user");
 const REQUEST_KEY = "creation-error-key";
@@ -30,7 +30,7 @@ const creationFixture = () => {
     return REQUEST_KEY;
   };
   const createTransaction = (): Transaction =>
-    asTestRaw<Transaction>({
+    testTransaction({
       rollback: () => panic("The fixture rolls back by rejecting the callback"),
       insert: (
         table: typeof organizationCreationRequests | typeof accountAuditLogs,

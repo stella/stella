@@ -9,7 +9,6 @@ import {
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   HOSTED_CUSTOMER_ERASURE_MAX_ATTEMPTS,
   HOSTED_CUSTOMER_ERASURE_STATUS,
@@ -29,6 +28,10 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { seedReadyOrganizationAuditExport } from "@/api/tests/helpers/organization-audit-export";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -394,7 +397,7 @@ describe("organization deletion erasure intent", () => {
           await completeOrganizationDeletion({
             deletedBy: ownerId,
             organizationId,
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
           }),
       );
       expect(deletion.type).toBe("deleted");
@@ -419,9 +422,8 @@ describe("organization deletion erasure intent", () => {
       .set({ status: "active", cancelAtPeriodEnd: false })
       .where(eq(usageEntitlements.organizationId, renewingId));
     expect(
-      await hasRenewingHostedSubscription(
-        asTestRaw<Transaction>(db),
-        renewingId,
+      await transactionScopedDb(db)(
+        async (tx) => await hasRenewingHostedSubscription(tx, renewingId),
       ),
     ).toBe(true);
     expect(
@@ -442,7 +444,7 @@ describe("organization deletion erasure intent", () => {
         await completeOrganizationDeletion({
           deletedBy: ownerId,
           organizationId: rollbackId,
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
         });
         tx.rollback();
       })
@@ -469,7 +471,7 @@ describe("organization deletion erasure intent", () => {
           await completeOrganizationDeletion({
             deletedBy: ownerId,
             organizationId,
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
           }),
       );
     }

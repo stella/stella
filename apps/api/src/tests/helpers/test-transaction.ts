@@ -1,22 +1,33 @@
+import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy";
+
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
-import type { CreateIngestionDbOptions } from "@/api/db/scoped";
+import type {
+  AnyDrizzle,
+  CreateIngestionDbOptions,
+  TransactionOf,
+} from "@/api/db/scoped";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
  * A transaction a test driver opened. A database handle is not one: only a
  * transaction can roll back, so a database passed here does not typecheck.
  */
-type DriverTransaction = { rollback: () => never };
+export type DriverTransaction = { rollback: () => never };
+
+/** A driver transaction that also runs SQL, as role-scoped helpers need. */
+export type DriverSqlTransaction = DriverTransaction &
+  TransactionOf<AnyDrizzle>;
 
 /**
  * A test driver's open transaction, typed as production's. Only the driver's
  * result types differ; the handle is the real transaction, so `SAVEPOINT`,
  * `SET LOCAL` and a rollback on error behave as they do in production.
  */
-export const testTransaction = (tx: DriverTransaction): Transaction =>
-  asTestRaw<Transaction>(tx);
+export const testTransaction = <TTransaction extends DriverTransaction>(
+  tx: TTransaction,
+): Transaction => asTestRaw<Transaction>(tx);
 
 /**
  * A scripted double typed as a transaction: an object that answers only the
@@ -24,9 +35,22 @@ export const testTransaction = (tx: DriverTransaction): Transaction =>
  * (both open transactions; a transaction rolls back), so neither typechecks
  * here; code that needs SQL semantics runs on `transactionScopedDb`.
  */
-export const transactionDouble = (
-  double: object & { transaction?: never; rollback?: never },
+export const transactionDouble = <
+  TDouble extends object & { transaction?: never; rollback?: never },
+>(
+  double: TDouble,
 ): Transaction => asTestRaw<Transaction>(double);
+
+/**
+ * A proxy database whose script answers every statement, typed as a
+ * transaction. No server stands behind it, so there is no transaction to
+ * leave and nothing to roll back; the double covers query building and row
+ * mapping only. A database with a client, or a transaction, does not typecheck
+ * here: those run on `transactionScopedDb`.
+ */
+export const scriptedProxyTransaction = (
+  database: PgRemoteDatabase & { $client?: never; rollback?: never },
+): Transaction => asTestRaw<Transaction>(database);
 
 /**
  * A scripted scoped database: a unit double that answers each scope with

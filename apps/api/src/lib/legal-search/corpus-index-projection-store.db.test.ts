@@ -69,7 +69,6 @@ import { logger } from "@/api/lib/observability/logger";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   capturePgliteDatabaseBaseline,
@@ -299,7 +298,7 @@ const withDatabaseClock = async <T>(
 ): Promise<T> =>
   await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL search_path = public, pg_catalog`);
-    return await operation(asTestRaw<Transaction>(tx));
+    return await operation(testTransaction(tx));
   });
 
 type SettlementTestClient = Pick<
@@ -349,17 +348,14 @@ const verifySettlement = async ({
   const lease = (
     await db.transaction(
       async (tx) =>
-        await claimCorpusProjectionCleanupSettlementTx(
-          asTestRaw<Transaction>(tx),
-          {
-            family: "case_law",
-            generation: "case_law_v5",
-            indexId: INDEX_ID,
-            limit: 10,
-            taskLimit: 1,
-            leaseMs: 60_000,
-          },
-        ),
+        await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+          family: "case_law",
+          generation: "case_law_v5",
+          indexId: INDEX_ID,
+          limit: 10,
+          taskLimit: 1,
+          leaseMs: 60_000,
+        }),
     )
   ).at(0);
   if (lease === undefined) {
@@ -466,7 +462,7 @@ test("a subject-scoped reservation cannot claim another pending decision", async
 
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         scope: { type: "subjects", entityIds: [ERASE_DECISION_ID] },
@@ -509,7 +505,7 @@ test("a route-scoped reservation claims only its desired physical index", async 
 
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         scope: { type: "route", indexId: POL_INDEX_ID },
@@ -579,7 +575,7 @@ test("a reservation that loses the append-epoch election returns no lease", asyn
 
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -602,7 +598,7 @@ test("an unregistered route fails before reservation mutates state", async () =>
   // type-aware lint; capture the rejection explicitly instead.
   const rejection: unknown = await db
     .transaction(async (tx) =>
-      reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         scope: { type: "route", indexId: "case_law_v5_rou" },
@@ -656,7 +652,7 @@ test("a subject-scoped erasure cannot apply another erased decision", async () =
 
   const result = await db.transaction(
     async (tx) =>
-      await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+      await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         scope: { type: "subjects", entityIds: [ERASE_DECISION_ID] },
@@ -739,7 +735,7 @@ test("subject-scoped cleanup and settlement cannot claim another revision", asyn
   const cleanup = await db.transaction(
     async (tx) =>
       (
-        await claimCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await claimCorpusProjectionCleanupTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           indexId: INDEX_ID,
@@ -753,7 +749,7 @@ test("subject-scoped cleanup and settlement cannot claim another revision", asyn
   expect(cleanup.map(({ intentId }) => intentId)).toEqual([SECOND_INTENT_ID]);
   await db.transaction(
     async (tx) =>
-      await recordCorpusProjectionDeleteTx(asTestRaw<Transaction>(tx), {
+      await recordCorpusProjectionDeleteTx(testTransaction(tx), {
         intentIds: [SECOND_INTENT_ID],
         indexId: INDEX_ID,
         leaseToken: CLEANUP_LEASE_TOKEN,
@@ -764,19 +760,16 @@ test("subject-scoped cleanup and settlement cannot claim another revision", asyn
 
   const settlement = await db.transaction(
     async (tx) =>
-      await claimCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          indexId: INDEX_ID,
-          scope: { type: "subjects", entityIds: [ERASE_DECISION_ID] },
-          limit: 10,
-          taskLimit: 1,
-          leaseMs: 60_000,
-          newLeaseToken: () => ERASE_CLEANUP_TOKEN,
-        },
-      ),
+      await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        indexId: INDEX_ID,
+        scope: { type: "subjects", entityIds: [ERASE_DECISION_ID] },
+        limit: 10,
+        taskLimit: 1,
+        leaseMs: 60_000,
+        newLeaseToken: () => ERASE_CLEANUP_TOKEN,
+      }),
   );
   expect(settlement.at(0)?.intentIds).toEqual([SECOND_INTENT_ID]);
   expect(
@@ -844,15 +837,12 @@ test("subject-scoped recovery cannot cancel another expired reservation", async 
 
   const recovered = await db.transaction(
     async (tx) =>
-      await recoverExpiredCorpusProjectionIntentsTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          scope: { type: "subjects", entityIds: [ERASE_DECISION_ID] },
-          limit: 10,
-        },
-      ),
+      await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        scope: { type: "subjects", entityIds: [ERASE_DECISION_ID] },
+        limit: 10,
+      }),
   );
 
   expect(recovered).toEqual([
@@ -896,7 +886,7 @@ test("retry classification defers poison work, then blocks the exhausted desired
   });
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -911,7 +901,7 @@ test("retry classification defers poison work, then blocks the exhausted desired
     await db.transaction(
       async (tx) =>
         await classifyCorpusProjectionReservationFailureTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           {
             intentId: lease.intentId,
             leaseToken: lease.leaseToken,
@@ -943,7 +933,7 @@ test("retry classification defers poison work, then blocks the exhausted desired
   });
   const laterWork = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -958,7 +948,7 @@ test("retry classification defers poison work, then blocks the exhausted desired
   ]);
   const retried = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -975,7 +965,7 @@ test("retry classification defers poison work, then blocks the exhausted desired
     await db.transaction(
       async (tx) =>
         await classifyCorpusProjectionReservationFailureTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           {
             intentId: retriedLease.intentId,
             leaseToken: retriedLease.leaseToken,
@@ -1009,7 +999,7 @@ test("retry classification defers poison work, then blocks the exhausted desired
 const failNextRevision = async (at: Date, delayMs: number) => {
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -1022,7 +1012,7 @@ const failNextRevision = async (at: Date, delayMs: number) => {
     await db.transaction(
       async (tx) =>
         await classifyCorpusProjectionReservationFailureTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           {
             intentId: lease.intentId,
             leaseToken: lease.leaseToken,
@@ -1094,7 +1084,7 @@ test("a policy delay above the backoff cap is kept and not doubled", async () =>
 const reservePass = async (at: Date) =>
   await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -1110,7 +1100,7 @@ const settleAt = async (
 ) =>
   await db.transaction(
     async (tx) =>
-      await settleCorpusProjectionReservationsTx(asTestRaw<Transaction>(tx), {
+      await settleCorpusProjectionReservationsTx(testTransaction(tx), {
         leases,
         disposition,
         testNow: at,
@@ -1287,7 +1277,7 @@ test("a cancel whose state moved past the revision leaves the moved state runnab
   const leases = await reservePass(at);
   // A canonical change moves the state to a new epoch past the reservation.
   await db.transaction(async (tx) => {
-    await advanceCorpusProjectionDesiredStateTx(asTestRaw<Transaction>(tx), {
+    await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
       family: "case_law",
       entityId: DECISION_ID,
     });
@@ -1312,7 +1302,7 @@ test("failure classification locks projection state before its intent", async ()
   const classifiedAt = new Date("2026-08-25T12:00:00.000Z");
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -1336,7 +1326,7 @@ test("failure classification locks projection state before its intent", async ()
     await loggedDb.transaction(
       async (tx) =>
         await classifyCorpusProjectionReservationFailureTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           {
             intentId: lease.intentId,
             leaseToken: lease.leaseToken,
@@ -1369,7 +1359,7 @@ test("unknown append cleanup starts its barrier at append start", async () => {
   const failureObservedAt = new Date("2026-08-25T12:00:10.000Z");
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -1383,7 +1373,7 @@ test("unknown append cleanup starts its barrier at append start", async () => {
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           testNow: appendStartedAt,
@@ -1393,7 +1383,7 @@ test("unknown append cleanup starts its barrier at append start", async () => {
   expect(
     await db.transaction(
       async (tx) =>
-        await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await abandonCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           testNow: failureObservedAt,
@@ -1430,7 +1420,7 @@ test("expired append leases charge unknown attempts and block at the limit", asy
   const expiredAt = new Date(appendStartedAt.getTime() + LEASE_MS + 1);
   const lease = await reserveOneLease(appendStartedAt, LEASE_MS);
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: appendStartedAt,
@@ -1440,15 +1430,12 @@ test("expired append leases charge unknown attempts and block at the limit", asy
   const recover = async (testNow: Date) =>
     await db.transaction(
       async (tx) =>
-        await recoverExpiredCorpusProjectionIntentsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            family: "case_law",
-            generation: "case_law_v5",
-            limit: 1,
-            testNow,
-          },
-        ),
+        await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+          family: "case_law",
+          generation: "case_law_v5",
+          limit: 1,
+          testNow,
+        }),
     );
   await setDatabaseClock(expiredAt);
   expect(await recover(expiredAt)).toEqual([
@@ -1476,7 +1463,7 @@ test("expired append leases charge unknown attempts and block at the limit", asy
     .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
   const nextLease = await reserveOneLease(nextStartedAt, LEASE_MS);
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: nextLease.intentId,
       leaseToken: nextLease.leaseToken,
       testNow: nextStartedAt,
@@ -1507,7 +1494,7 @@ test("an expired multi-revision append does not charge its members", async () =>
   const expiredAt = new Date(startedAt.getTime() + LEASE_MS + 1);
   const lease = await reserveOneLease(startedAt, LEASE_MS);
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
       leases: [lease],
       testNow: startedAt,
     });
@@ -1521,15 +1508,12 @@ test("an expired multi-revision append does not charge its members", async () =>
   await setDatabaseClock(expiredAt);
   await db.transaction(
     async (tx) =>
-      await recoverExpiredCorpusProjectionIntentsTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          limit: 1,
-          testNow: expiredAt,
-        },
-      ),
+      await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        limit: 1,
+        testNow: expiredAt,
+      }),
   );
   const [state] = await db
     .select({
@@ -1562,7 +1546,7 @@ test("unknown append failures block after five consecutive attempts", async () =
     .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
   const [lease] = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -1576,12 +1560,12 @@ test("unknown append failures block after five consecutive attempts", async () =
     panic("Expected projection lease");
   }
   const parked = await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
     });
-    return await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    return await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -1618,12 +1602,12 @@ test("alternating definite and unknown append failures share one attempt count",
     );
     const lease = await reserveOneLease(attemptedAt);
     await db.transaction(async (tx) => {
-      await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+      await startCorpusProjectionAppendTx(testTransaction(tx), {
         intentId: lease.intentId,
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
       });
-      await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+      await abandonCorpusProjectionAppendTx(testTransaction(tx), {
         intentId: lease.intentId,
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
@@ -1658,12 +1642,12 @@ test("repeated unknown append outcomes block after the fifth actual attempt", as
     );
     const lease = await reserveOneLease(attemptedAt);
     await db.transaction(async (tx) => {
-      await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+      await startCorpusProjectionAppendTx(testTransaction(tx), {
         intentId: lease.intentId,
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
       });
-      await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+      await abandonCorpusProjectionAppendTx(testTransaction(tx), {
         intentId: lease.intentId,
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
@@ -1700,7 +1684,7 @@ test("definite append rejections block after two consecutive attempts", async ()
     .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
   const [lease] = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -1714,12 +1698,12 @@ test("definite append rejections block after two consecutive attempts", async ()
     panic("Expected projection lease");
   }
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
     });
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -1746,7 +1730,7 @@ test("transient engine failures preserve revision attempts", async () => {
   const attemptedAt = new Date("2026-08-25T12:00:00.000Z");
   const [lease] = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -1760,12 +1744,12 @@ test("transient engine failures preserve revision attempts", async () => {
     panic("Expected projection lease");
   }
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
     });
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -1800,12 +1784,12 @@ test("transient engine failures preserve revision attempts", async () => {
     .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID));
   const nextLease = await reserveOneLease(beforeLimit);
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: nextLease.intentId,
       leaseToken: nextLease.leaseToken,
       testNow: beforeLimit,
     });
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: nextLease.intentId,
       leaseToken: nextLease.leaseToken,
       testNow: beforeLimit,
@@ -1831,7 +1815,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
   const lease = await reserveOneLease(attemptedAt);
   expect(lease.appendRequestCap).toBe(512);
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
       leases: [lease],
       testNow: attemptedAt,
     });
@@ -1841,7 +1825,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
       .update(corpusIndexProjectionIntents)
       .set({ appendRequestRevisionCount: 2 })
       .where(eq(corpusIndexProjectionIntents.id, lease.intentId));
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -1867,12 +1851,12 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
   );
   expect(singleLease.appendRequestCap).toBe(1);
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: singleLease.intentId,
       leaseToken: singleLease.leaseToken,
       testNow: new Date(attemptedAt.getTime() + 5000),
     });
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: singleLease.intentId,
       leaseToken: singleLease.leaseToken,
       testNow: new Date(attemptedAt.getTime() + 5000),
@@ -1896,12 +1880,12 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
   const secondSingleLease = await reserveOneLease(secondSingleAt);
   expect(secondSingleLease.appendRequestCap).toBe(1);
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: secondSingleLease.intentId,
       leaseToken: secondSingleLease.leaseToken,
       testNow: secondSingleAt,
     });
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: secondSingleLease.intentId,
       leaseToken: secondSingleLease.leaseToken,
       testNow: secondSingleAt,
@@ -1939,7 +1923,7 @@ test("operator unpark resets one blocked revision after cleanup", async () => {
   const unpark = async (reason: string) =>
     await db.transaction(
       async (tx) =>
-        await unparkCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await unparkCorpusProjectionAppendTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           entityId: DECISION_ID,
@@ -2010,7 +1994,7 @@ test("operator unpark waits while an intent remains outstanding", async () => {
   try {
     const result = await db.transaction(
       async (tx) =>
-        await unparkCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await unparkCorpusProjectionAppendTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           entityId: DECISION_ID,
@@ -2036,7 +2020,7 @@ test("a changed desired epoch is not blocked by an old append failure", async ()
   const attemptedAt = new Date("2026-08-25T12:00:00.000Z");
   const [lease] = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -2050,7 +2034,7 @@ test("a changed desired epoch is not blocked by an old append failure", async ()
     panic("Expected projection lease");
   }
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -2065,13 +2049,13 @@ test("a changed desired epoch is not blocked by an old append failure", async ()
       .update(caseLawDecisions)
       .set({ court: "Changed desired epoch court" })
       .where(eq(caseLawDecisions.id, DECISION_ID));
-    await advanceCorpusProjectionDesiredStateTx(asTestRaw<Transaction>(tx), {
+    await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
       family: "case_law",
       entityId: DECISION_ID,
     });
   });
   await db.transaction(async (tx) => {
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -2102,7 +2086,7 @@ test("append abandonment locks projection state before its intent", async () => 
   const attemptedAt = new Date("2026-08-25T12:00:00.000Z");
   const [lease] = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -2116,7 +2100,7 @@ test("append abandonment locks projection state before its intent", async () => 
     panic("Expected projection lease");
   }
   await db.transaction(async (tx) => {
-    await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await startCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -2132,7 +2116,7 @@ test("append abandonment locks projection state before its intent", async () => 
     },
   });
   await loggedDb.transaction(async (tx) => {
-    await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+    await abandonCorpusProjectionAppendTx(testTransaction(tx), {
       intentId: lease.intentId,
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
@@ -2163,7 +2147,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
   );
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -2177,7 +2161,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           testNow: acceptedAt,
@@ -2187,7 +2171,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
   expect(
     await db.transaction(
       async (tx) =>
-        await acceptAndProveAppend(asTestRaw<Transaction>(tx), {
+        await acceptAndProveAppend(testTransaction(tx), {
           lease,
           acceptedAt,
         }),
@@ -2197,9 +2181,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
   const runInTransaction = async <TResult>(
     operation: (tx: Transaction) => Promise<TResult>,
   ): Promise<TResult> =>
-    await db.transaction(
-      async (tx) => await operation(asTestRaw<Transaction>(tx)),
-    );
+    await db.transaction(async (tx) => await operation(testTransaction(tx)));
   expect(
     await censusAppliedCorpusProjections({
       runInTransaction,
@@ -2240,7 +2222,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
   expect(
     await db.transaction(
       async (tx) =>
-        await repairAppliedCorpusProjectionDriftTx(asTestRaw<Transaction>(tx), {
+        await repairAppliedCorpusProjectionDriftTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           indexId: INDEX_ID,
@@ -2279,7 +2261,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
   expect(
     await db.transaction(
       async (tx) =>
-        await repairAppliedCorpusProjectionDriftTx(asTestRaw<Transaction>(tx), {
+        await repairAppliedCorpusProjectionDriftTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           indexId: INDEX_ID,
@@ -2318,7 +2300,7 @@ test("one append request receives one post-lock database timestamp", async () =>
   const reservedAt = new Date("2026-08-25T12:00:00.000Z");
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 2,
@@ -2334,7 +2316,7 @@ test("one append request receives one post-lock database timestamp", async () =>
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
           leases,
           testNow: requestStartedAt,
         }),
@@ -2354,7 +2336,7 @@ test("one append request receives one post-lock database timestamp", async () =>
 const reserveOneLease = async (reservedAt: Date, leaseMs = LEASE_MS) => {
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -2379,7 +2361,7 @@ test("an append start past the lease deadline records the expiry, not drift", as
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
           leases: [lease],
           testNow: new Date(
             Date.parse("2026-08-25T12:00:00.000Z") + LEASE_MS + 1,
@@ -2414,16 +2396,16 @@ test("an append start under a moved desired state records the drift", async () =
       .update(caseLawDecisions)
       .set({ court: "Moved desired state court" })
       .where(eq(caseLawDecisions.id, DECISION_ID));
-    return await advanceCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
-      { family: "case_law", entityId: DECISION_ID },
-    );
+    return await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
+      family: "case_law",
+      entityId: DECISION_ID,
+    });
   });
 
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
           leases: [lease],
           testNow: new Date("2026-08-25T12:00:10.000Z"),
         }),
@@ -2445,7 +2427,7 @@ test("a single append start past the lease deadline records the expiry", async (
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           testNow: new Date(
@@ -2477,10 +2459,10 @@ test("a rejected append start reads one clock, so a later expiry cannot take the
       .update(caseLawDecisions)
       .set({ court: "Raced desired state court" })
       .where(eq(caseLawDecisions.id, DECISION_ID));
-    return await advanceCorpusProjectionDesiredStateTx(
-      asTestRaw<Transaction>(tx),
-      { family: "case_law", entityId: DECISION_ID },
-    );
+    return await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
+      family: "case_law",
+      entityId: DECISION_ID,
+    });
   });
   // The start attempt is rejected while the lease is still live; the lease
   // then lapses before the cancellation runs. Reading the clock twice would
@@ -2586,10 +2568,10 @@ test("production transitions preserve PostgreSQL clock ordering under process sk
         .update(caseLawDecisions)
         .set({ court: "Repeated mutation court" })
         .where(eq(caseLawDecisions.id, DECISION_ID));
-      return await advanceCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", entityId: DECISION_ID },
-      );
+      return await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
+        family: "case_law",
+        entityId: DECISION_ID,
+      });
     }),
   ).toEqual({ epoch: 2n, generationCount: 1 });
   // Cleanup deletes by query, so it starts only once the engine has
@@ -2616,10 +2598,10 @@ test("production transitions preserve PostgreSQL clock ordering under process sk
         .update(caseLawDecisions)
         .set({ caseNumber: "1 A 2/2026" })
         .where(eq(caseLawDecisions.id, DECISION_ID));
-      return await advanceCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
-        { family: "case_law", entityId: DECISION_ID },
-      );
+      return await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
+        family: "case_law",
+        entityId: DECISION_ID,
+      });
     }),
   ).toEqual({ epoch: 3n, generationCount: 1 });
   expect(
@@ -2772,7 +2754,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   const appendStartedAt = new Date(Date.now() - 10 * 60_000);
   const first = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -2786,7 +2768,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: firstLease.intentId,
           leaseToken: firstLease.leaseToken,
           testNow: appendStartedAt,
@@ -2796,7 +2778,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   expect(
     await db.transaction(
       async (tx) =>
-        await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await abandonCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: firstLease.intentId,
           leaseToken: firstLease.leaseToken,
           testNow: appendStartedAt,
@@ -2808,7 +2790,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   const firstCleanup = await db.transaction(
     async (tx) =>
       (
-        await claimCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await claimCorpusProjectionCleanupTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           indexId: INDEX_ID,
@@ -2823,7 +2805,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   ]);
   await db.transaction(
     async (tx) =>
-      await recordCorpusProjectionDeleteTx(asTestRaw<Transaction>(tx), {
+      await recordCorpusProjectionDeleteTx(testTransaction(tx), {
         intentIds: [FIRST_INTENT_ID],
         indexId: INDEX_ID,
         leaseToken: CLEANUP_LEASE_TOKEN,
@@ -2837,14 +2819,14 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   });
   await db.transaction(
     async (tx) =>
-      await settleCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+      await settleCorpusProjectionCleanupTx(testTransaction(tx), {
         proof: firstProof,
       }),
   );
 
   const retry = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -2858,7 +2840,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: retryLease.intentId,
           leaseToken: retryLease.leaseToken,
         }),
@@ -2867,7 +2849,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   expect(
     await db.transaction(
       async (tx) =>
-        await acceptAndProveAppend(asTestRaw<Transaction>(tx), {
+        await acceptAndProveAppend(testTransaction(tx), {
           lease: retryLease,
         }),
     ),
@@ -2876,7 +2858,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
   expect(
     await db.transaction(
       async (tx) =>
-        await reopenCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await reopenCorpusProjectionCleanupTx(testTransaction(tx), {
           intentIds: [FIRST_INTENT_ID],
           indexId: INDEX_ID,
           errorMessage: "census found the old same-epoch attempt",
@@ -2923,7 +2905,7 @@ test("erasure fences an unknown append and applies only after cleanup settlement
   const leaseTokens = [FIRST_LEASE_TOKEN, ERASE_LEASE_TOKEN][Symbol.iterator]();
   const leases = await db.transaction(
     async (tx) =>
-      await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+      await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 10,
@@ -2944,7 +2926,7 @@ test("erasure fences an unknown append and applies only after cleanup settlement
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           testNow: startedAt,
@@ -3006,7 +2988,7 @@ test("erasure fences an unknown append and applies only after cleanup settlement
   const cleanup = await db.transaction(
     async (tx) =>
       (
-        await claimCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await claimCorpusProjectionCleanupTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           indexId: INDEX_ID,
@@ -3020,7 +3002,7 @@ test("erasure fences an unknown append and applies only after cleanup settlement
   expect(
     await db.transaction(
       async (tx) =>
-        await recordCorpusProjectionDeleteTx(asTestRaw<Transaction>(tx), {
+        await recordCorpusProjectionDeleteTx(testTransaction(tx), {
           intentIds: [lease.intentId],
           indexId: INDEX_ID,
           leaseToken: ERASE_CLEANUP_TOKEN,
@@ -3036,7 +3018,7 @@ test("erasure fences an unknown append and applies only after cleanup settlement
   expect(
     await db.transaction(
       async (tx) =>
-        await settleCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await settleCorpusProjectionCleanupTx(testTransaction(tx), {
           proof: erasureSettlementProof,
         }),
     ),
@@ -3083,7 +3065,7 @@ test("erasure fences an unknown append and applies only after cleanup settlement
   expect(
     await db.transaction(
       async (tx) =>
-        await reopenCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await reopenCorpusProjectionCleanupTx(testTransaction(tx), {
           intentIds: [lease.intentId],
           indexId: INDEX_ID,
           errorMessage: "orphan census rediscovered an erased revision",
@@ -3194,7 +3176,7 @@ test("cleanup-owned erasure work rotates behind a bounded queue window", async (
 
   const result = await db.transaction(
     async (tx) =>
-      await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+      await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -3209,7 +3191,7 @@ test("cleanup-owned erasure work rotates behind a bounded queue window", async (
   });
   const nextResult = await db.transaction(
     async (tx) =>
-      await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+      await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 1,
@@ -3330,7 +3312,7 @@ const seedCommittedCleanupPair = async (): Promise<void> => {
   await db.transaction(
     async (tx) =>
       (
-        await claimCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await claimCorpusProjectionCleanupTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           indexId: INDEX_ID,
@@ -3344,7 +3326,7 @@ const seedCommittedCleanupPair = async (): Promise<void> => {
   // turn per index.
   await db.transaction(
     async (tx) =>
-      await recordCorpusProjectionDeleteTx(asTestRaw<Transaction>(tx), {
+      await recordCorpusProjectionDeleteTx(testTransaction(tx), {
         intentIds: [FIRST_INTENT_ID],
         indexId: INDEX_ID,
         leaseToken: CLEANUP_LEASE_TOKEN,
@@ -3354,7 +3336,7 @@ const seedCommittedCleanupPair = async (): Promise<void> => {
   );
   await db.transaction(
     async (tx) =>
-      await recordCorpusProjectionDeleteTx(asTestRaw<Transaction>(tx), {
+      await recordCorpusProjectionDeleteTx(testTransaction(tx), {
         intentIds: [SECOND_INTENT_ID],
         indexId: INDEX_ID,
         leaseToken: CLEANUP_LEASE_TOKEN,
@@ -3368,18 +3350,15 @@ const leaseCommittedCleanupPair = async () => {
   await seedCommittedCleanupPair();
   const leases = await db.transaction(
     async (tx) =>
-      await claimCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          indexId: INDEX_ID,
-          limit: 10,
-          taskLimit: 2,
-          leaseMs: 60_000,
-          newLeaseToken: () => ERASE_CLEANUP_TOKEN,
-        },
-      ),
+      await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        indexId: INDEX_ID,
+        limit: 10,
+        taskLimit: 2,
+        leaseMs: 60_000,
+        newLeaseToken: () => ERASE_CLEANUP_TOKEN,
+      }),
   );
   expect(
     leases.map(({ intentIds, deleteOpstamp, deleteTaskCreatedAt }) => ({
@@ -3534,7 +3513,7 @@ test.each([
     expect(
       await db.transaction(
         async (tx) =>
-          await settleCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+          await settleCorpusProjectionCleanupTx(testTransaction(tx), {
             proof,
           }),
       ),
@@ -3636,7 +3615,7 @@ test.each([false, true])(
     expect(
       await db.transaction(
         async (tx) =>
-          await settleCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+          await settleCorpusProjectionCleanupTx(testTransaction(tx), {
             proof,
           }),
       ),
@@ -3662,18 +3641,15 @@ test("one settlement turn leases every delete task it is asked for", async () =>
 
   const leases = await db.transaction(
     async (tx) =>
-      await claimCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          indexId: INDEX_ID,
-          limit: 10,
-          taskLimit: 2,
-          leaseMs: 60_000,
-          newLeaseToken: () => ERASE_CLEANUP_TOKEN,
-        },
-      ),
+      await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        indexId: INDEX_ID,
+        limit: 10,
+        taskLimit: 2,
+        leaseMs: 60_000,
+        newLeaseToken: () => ERASE_CLEANUP_TOKEN,
+      }),
   );
 
   expect(
@@ -3701,18 +3677,15 @@ test("a settlement turn asked for one delete task leases one", async () => {
 
   const leases = await db.transaction(
     async (tx) =>
-      await claimCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          indexId: INDEX_ID,
-          limit: 10,
-          taskLimit: 1,
-          leaseMs: 60_000,
-          newLeaseToken: () => ERASE_CLEANUP_TOKEN,
-        },
-      ),
+      await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        indexId: INDEX_ID,
+        limit: 10,
+        taskLimit: 1,
+        leaseMs: 60_000,
+        newLeaseToken: () => ERASE_CLEANUP_TOKEN,
+      }),
   );
 
   expect(leases.map(({ deleteOpstamp }) => deleteOpstamp)).toEqual([42]);
@@ -3724,18 +3697,15 @@ test("settlement proves the lease against the instant its delete task carries", 
   await seedCommittedCleanupPair();
   const leases = await db.transaction(
     async (tx) =>
-      await claimCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          indexId: INDEX_ID,
-          limit: 10,
-          taskLimit: 1,
-          leaseMs: 60_000,
-          newLeaseToken: () => ERASE_CLEANUP_TOKEN,
-        },
-      ),
+      await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        indexId: INDEX_ID,
+        limit: 10,
+        taskLimit: 1,
+        leaseMs: 60_000,
+        newLeaseToken: () => ERASE_CLEANUP_TOKEN,
+      }),
   );
   const lease = leases.at(0);
   if (lease === undefined) {
@@ -3792,7 +3762,7 @@ test("settlement proves the lease against the instant its delete task carries", 
   expect(
     await db.transaction(
       async (tx) =>
-        await settleCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await settleCorpusProjectionCleanupTx(testTransaction(tx), {
           proof,
         }),
     ),
@@ -3814,36 +3784,30 @@ const claimOutrunAndSuccessorLeases = async () => {
   // database clock, which is the state the claim predicate re-leases.
   const outrunLeases = await db.transaction(
     async (tx) =>
-      await claimCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          indexId: INDEX_ID,
-          limit: 10,
-          taskLimit: 1,
-          leaseMs: 60_000,
-          testNow: new Date("2026-08-25T12:00:00.000Z"),
-          newLeaseToken: () => ERASE_CLEANUP_TOKEN,
-        },
-      ),
+      await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        indexId: INDEX_ID,
+        limit: 10,
+        taskLimit: 1,
+        leaseMs: 60_000,
+        testNow: new Date("2026-08-25T12:00:00.000Z"),
+        newLeaseToken: () => ERASE_CLEANUP_TOKEN,
+      }),
   );
   const outrun =
     outrunLeases.at(0) ?? panic("Expected a projection settlement lease");
   const successorLeases = await db.transaction(
     async (tx) =>
-      await claimCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: "case_law",
-          generation: "case_law_v5",
-          indexId: INDEX_ID,
-          limit: 10,
-          taskLimit: 1,
-          leaseMs: 60_000,
-          newLeaseToken: () => SECOND_LEASE_TOKEN,
-        },
-      ),
+      await claimCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        family: "case_law",
+        generation: "case_law_v5",
+        indexId: INDEX_ID,
+        limit: 10,
+        taskLimit: 1,
+        leaseMs: 60_000,
+        newLeaseToken: () => SECOND_LEASE_TOKEN,
+      }),
   );
   const successor =
     successorLeases.at(0) ?? panic("Expected a successor settlement lease");
@@ -3856,10 +3820,9 @@ const releaseSettlementLease = async (
 ): Promise<number> =>
   await db.transaction(
     async (tx) =>
-      await releaseCorpusProjectionCleanupSettlementTx(
-        asTestRaw<Transaction>(tx),
-        { lease },
-      ),
+      await releaseCorpusProjectionCleanupSettlementTx(testTransaction(tx), {
+        lease,
+      }),
   );
 
 const readFirstIntentLease = async () =>
@@ -3908,7 +3871,7 @@ test("a settlement release whose successor already settled the revisions release
   expect(
     await db.transaction(
       async (tx) =>
-        await settleCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await settleCorpusProjectionCleanupTx(testTransaction(tx), {
           proof,
         }),
     ),
@@ -4123,7 +4086,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
     (
       await db.transaction(
         async (tx) =>
-          await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+          await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
             family: "case_law",
             generation: "case_law_v5",
             limit: 10,
@@ -4143,7 +4106,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           testNow: acceptedAt,
@@ -4153,7 +4116,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
   expect(
     await db.transaction(
       async (tx) =>
-        await acceptAndProveAppend(asTestRaw<Transaction>(tx), {
+        await acceptAndProveAppend(testTransaction(tx), {
           lease,
           acceptedAt,
         }),
@@ -4182,7 +4145,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
 
   const scheduled = await db.transaction(
     async (tx) =>
-      await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+      await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 10,
@@ -4200,7 +4163,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
   const cleanup = await db.transaction(
     async (tx) =>
       (
-        await claimCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await claimCorpusProjectionCleanupTx(testTransaction(tx), {
           family: "case_law",
           generation: "case_law_v5",
           indexId: INDEX_ID,
@@ -4214,7 +4177,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
   expect(
     await db.transaction(
       async (tx) =>
-        await recordCorpusProjectionDeleteTx(asTestRaw<Transaction>(tx), {
+        await recordCorpusProjectionDeleteTx(testTransaction(tx), {
           intentIds: [FIRST_INTENT_ID],
           indexId: INDEX_ID,
           leaseToken: CLEANUP_LEASE_TOKEN,
@@ -4230,7 +4193,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
   expect(
     await db.transaction(
       async (tx) =>
-        await settleCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await settleCorpusProjectionCleanupTx(testTransaction(tx), {
           proof,
         }),
     ),
@@ -4238,7 +4201,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
 
   const applied = await db.transaction(
     async (tx) =>
-      await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+      await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
         family: "case_law",
         generation: "case_law_v5",
         limit: 10,

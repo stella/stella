@@ -3,7 +3,6 @@ import { inArray } from "drizzle-orm";
 
 import { auditLogs, workspaces } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
 import listMySuggestionRange from "@/api/handlers/time-entries/me/suggestions/list";
 import { HttpStatusResponse } from "@/api/http/status";
 import {
@@ -19,6 +18,7 @@ import {
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { deleteMatterBillingRecords } from "@/api/tests/helpers/matter-billing-cleanup";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   type TestDatabase,
@@ -68,7 +68,7 @@ export const seedSuggestionRangeScaling = async (
   const resourceIds = matters.map(() => createSafeId<"entity">());
   await database.transaction(async (tx) => {
     await recordAuditGroups({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       groups: matters.map((workspaceId, index) => ({
         bindings: {
           organizationId,

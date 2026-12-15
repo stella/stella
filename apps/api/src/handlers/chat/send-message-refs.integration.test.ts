@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
@@ -50,6 +50,10 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  type DriverTransaction,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -79,6 +83,10 @@ const builtRegistries: ChatRefRegistry[] = [];
  * Runs while a request prepares, before it accepts its turn: where another
  * request of the thread can settle and store names.
  */
+/** The handler types its transaction as a reader; only a transaction rolls back. */
+const isDriverTransaction = (handle: object): handle is DriverTransaction =>
+  "rollback" in handle && typeof handle.rollback === "function";
+
 let beforeAcceptance: ((tx: Transaction) => Promise<void>) | undefined;
 
 const sendMessage = createSendMessage({
@@ -93,7 +101,10 @@ const sendMessage = createSendMessage({
   loadWebSearchProviders: async (tx) => {
     // In the request's own transaction: the test database has one
     // connection.
-    await beforeAcceptance?.(asTestRaw<Transaction>(tx));
+    if (!isDriverTransaction(tx)) {
+      return panic("The handler read its providers outside a transaction");
+    }
+    await beforeAcceptance?.(testTransaction(tx));
     return { urlFetcher: null, webSearchProvider: null };
   },
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,

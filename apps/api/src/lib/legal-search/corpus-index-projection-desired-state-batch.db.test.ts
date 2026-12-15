@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -25,7 +24,7 @@ import {
   reconcileCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { installCorpusProjectionCanonicalEpochGuard } from "@/api/tests/helpers/corpus-projection-canonical-epoch-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const GENERATION = "case_law_v5";
@@ -113,7 +112,7 @@ const seedMismatches = async () => {
     await db.transaction(
       async (tx) =>
         await ensureCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           { family: "case_law", entityId },
           GENERATION,
         ),
@@ -222,7 +221,7 @@ const repairAlone = async (
     .transaction(
       async (tx) =>
         await reconcileCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subject,
         ),
     )
@@ -251,7 +250,7 @@ test("a page of mismatches re-derives in one transaction as one repair per subje
   const batch = await db.transaction(
     async (tx) =>
       await reconcileCorpusProjectionDesiredStatesTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         SUBJECTS,
       ),
   );
@@ -326,7 +325,7 @@ test("a batch repair reaches a fixed point and leaves only the subject at risk t
     await db.transaction(
       async (tx) =>
         await reconcileCorpusProjectionDesiredStatesTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           SUBJECTS,
         ),
     );

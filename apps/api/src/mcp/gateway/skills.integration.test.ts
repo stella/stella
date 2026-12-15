@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
 import { createAuditRecorder } from "@/api/lib/audit-log";
@@ -26,6 +26,7 @@ import { handleMcpToolCall } from "@/api/mcp/tools";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -95,10 +96,9 @@ const insertSkill = async ({
  */
 const createRecordingContext = (userId: SafeId<"user">) => {
   const returnedRows: Record<string, unknown>[] = [];
+  const transactionSafeDb = safeDbFromScoped(transactionScopedDb(testDb));
   const safeDb: SafeDb = async (callback) => {
-    const result = await Result.tryPromise(
-      async () => await callback(asTestRaw<Transaction>(testDb)),
-    );
+    const result = await transactionSafeDb(callback);
     if (Result.isOk(result) && Array.isArray(result.value)) {
       for (const row of result.value) {
         returnedRows.push(asTestRaw<Record<string, unknown>>(row));

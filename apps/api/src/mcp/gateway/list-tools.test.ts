@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import type { CachedMcpToolDefinition } from "@/api/db/schema";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -26,6 +25,7 @@ import { hasMcpToolAuthority } from "@/api/mcp/write-tool-authority";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 // Only the registry loader and `memberRole` drive static visibility here.
@@ -91,7 +91,7 @@ const tenantlessSkillContext = (): AuthorizedMcpRequestContext => {
     limit: async () => [],
   };
   const safeDb: AuthorizedMcpRequestContext["safeDb"] = async (run) =>
-    Result.ok(await run(asTestRaw<Transaction>({ select: () => builder })));
+    Result.ok(await run(transactionDouble({ select: () => builder })));
   return asTestRaw<AuthorizedMcpRequestContext>({
     grantedScopes: ["stella:skills", "stella:knowledge_write"],
     memberRole: "owner",
@@ -175,9 +175,7 @@ const contextWithExternalServer = (
     ],
   };
   const safeDb: AuthorizedMcpRequestContext["safeDb"] = async (callback) =>
-    Result.ok(
-      await callback(asTestRaw<Transaction>({ select: () => builder })),
-    );
+    Result.ok(await callback(transactionDouble({ select: () => builder })));
   return asTestRaw<AuthorizedMcpRequestContext>({
     ...contextWith(undefined),
     grantedScopes: [...grantedScopes],
@@ -260,9 +258,7 @@ const skillFixtureContext = (
     ],
   };
   const safeDb: AuthorizedMcpRequestContext["safeDb"] = async (callback) =>
-    Result.ok(
-      await callback(asTestRaw<Transaction>({ select: () => builder })),
-    );
+    Result.ok(await callback(transactionDouble({ select: () => builder })));
   return asTestRaw<AuthorizedMcpRequestContext>({
     ...contextWith(undefined),
     userId: "user_test",

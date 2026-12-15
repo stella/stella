@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import { HttpStatusResponse } from "@/api/http/status";
 import {
   ACCOUNT_ACCESS,
@@ -26,6 +25,7 @@ import {
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const DELIVERY_ERROR = "Could not complete content delivery.";
 
@@ -131,7 +131,7 @@ describe("handler content delivery", () => {
             request: new Request("https://example.test/delivery"),
             server: null,
           });
-          const tx = asTestRaw<Transaction>({
+          const tx = transactionDouble({
             insert: () => ({
               values: async () => {
                 inserted += 1;
@@ -202,7 +202,7 @@ describe("handler content delivery", () => {
             request: new Request("https://example.test/delivery"),
             server: null,
           });
-          const tx = asTestRaw<Transaction>({
+          const tx = transactionDouble({
             insert: () => ({
               values: async () => {
                 if (insertResult === "failure") {

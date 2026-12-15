@@ -6,7 +6,6 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { auditLogs } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { env } from "@/api/env";
 import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import {
@@ -31,7 +30,7 @@ import {
   LEGAL_LISTS_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -102,28 +101,29 @@ testState.beforeAll(async () => {
         resourceId: id,
         metadata: metadata ?? {},
       };
-      const tx = asTestRaw<Transaction>(testDb);
-      if (
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_THREAD ||
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_MESSAGE ||
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_FILE ||
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_TOOL_EXECUTION ||
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_TOOL_GRANT ||
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_GRANT ||
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_NOTE ||
-        resourceType === AUDIT_RESOURCE_TYPE.CHAT_LOCAL_FOLDER_APPROVAL
-      ) {
+      await transactionScopedDb(testDb)(async (tx) => {
+        if (
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_THREAD ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_MESSAGE ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_FILE ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_TOOL_EXECUTION ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_TOOL_GRANT ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_GRANT ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_BROWSER_SITE_NOTE ||
+          resourceType === AUDIT_RESOURCE_TYPE.CHAT_LOCAL_FOLDER_APPROVAL
+        ) {
+          await recordAuditEvent(tx, {
+            ...event,
+            resourceType,
+            changes: changes === null ? null : {},
+          });
+          return;
+        }
         await recordAuditEvent(tx, {
           ...event,
           resourceType,
-          changes: changes === null ? null : {},
+          changes: changes === null ? null : SAMPLE_CHANGES,
         });
-        return;
-      }
-      await recordAuditEvent(tx, {
-        ...event,
-        resourceType,
-        changes: changes === null ? null : SAMPLE_CHANGES,
       });
     }),
   );

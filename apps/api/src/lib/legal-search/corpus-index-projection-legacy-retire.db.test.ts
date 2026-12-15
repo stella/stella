@@ -5,7 +5,6 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { Temporal } from "@stll/time";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusIndexProjectionStates } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -20,7 +19,7 @@ import {
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-storage";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -92,7 +91,7 @@ describe("the one-off pass over copies the previous release left served", () => 
     await db.transaction(
       async (tx) =>
         await reconcileCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subjectOf(entityId),
         ),
     );
@@ -107,7 +106,7 @@ describe("the one-off pass over copies the previous release left served", () => 
     await db.transaction(
       async (tx) =>
         await advanceCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subjectOf(entityId),
         ),
     );
@@ -132,7 +131,7 @@ describe("the one-off pass over copies the previous release left served", () => 
   ) =>
     await db.transaction(
       async (tx) =>
-        await retireLegacyUnprovenServedCopiesTx(asTestRaw<Transaction>(tx), {
+        await retireLegacyUnprovenServedCopiesTx(testTransaction(tx), {
           family: fixture.family,
           generation: fixture.generation,
           cutoverAt: instant,

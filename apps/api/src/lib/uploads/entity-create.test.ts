@@ -8,7 +8,6 @@ import { assertProperty, propertyConfig } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -32,7 +31,10 @@ import {
   createTestHandlerContext,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
@@ -184,7 +186,7 @@ const runCapacityInsertCheck = async (
     reservedUploadCount,
   );
   const result = await checkEntityCreateCapacityForInsert({
-    tx: asTestRaw<Transaction>(tx),
+    tx: transactionDouble(tx),
     workspaceId,
     entityCount: 1,
     excludeUploadId,
@@ -365,7 +367,7 @@ const resolveFileNameInTestTx = async ({
   await resolveEntityCreateFileName({
     // SAFETY: the helper only uses Drizzle query-builder methods shared by
     // the production Bun SQL transaction and the PGlite test transaction.
-    tx: asTestRaw<Transaction>(tx),
+    tx: testTransaction(tx),
     workspaceId: seededWorkspaceId,
     parentId: seededParentId,
     name: sanitizeFilename(fileName),
@@ -642,11 +644,11 @@ describe("entity-create presigned upload validation", () => {
 
       return {
         all: await countActiveEntityCreateReservations({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId: seeded.workspaceId,
         }),
         withoutCurrent: await countActiveEntityCreateReservations({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId: seeded.workspaceId,
           excludeUploadId: currentUploadId,
         }),
@@ -879,7 +881,7 @@ test("multipart upload resolves names against current root siblings", async () =
         async () =>
           await testDb.transaction(async (tx) => {
             await tx.execute(sql.raw("RESET ROLE"));
-            return await callback(asTestRaw<Transaction>(tx));
+            return await callback(testTransaction(tx));
           }),
       );
     const recorded = new Set<string>();

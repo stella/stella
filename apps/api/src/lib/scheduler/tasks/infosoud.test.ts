@@ -16,6 +16,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   createSyncInfoSoudTrackedCasesTask,
@@ -206,7 +207,7 @@ const fixture = (count = 3) => {
       }),
     }),
   });
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     execute: async (statement: SQL) => {
       expect(new PgDialect().sqlToQuery(statement).sql).toContain(
         '"workspaces"',

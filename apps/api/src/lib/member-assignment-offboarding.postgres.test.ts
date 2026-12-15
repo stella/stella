@@ -7,7 +7,6 @@ import { DESKTOP_HANDOFF_MIN_SUPPORTED_PROTOCOL } from "@stll/api-contract/deskt
 import { createTestClock } from "@stll/test-kit";
 
 import { invitation, member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { abortableTx, safeDbFromScoped } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -74,7 +73,7 @@ import { CREDENTIAL_AUTHENTICATION } from "@/api/tests/helpers/member-authorizat
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const stateClock = createTestClock();
@@ -191,9 +190,7 @@ if (!databaseUrl || !runPostgresTests) {
         ]);
         const safeDb = safeDbFromScoped(
           async (fn) =>
-            await db.transaction(
-              async (tx) => await fn(asTestRaw<Transaction>(tx)),
-            ),
+            await db.transaction(async (tx) => await fn(testTransaction(tx))),
         );
         const remove = async () =>
           await abortableTx(
@@ -683,7 +680,7 @@ if (!databaseUrl || !runPostgresTests) {
                         outer,
                         organizationId,
                         async (tx) => {
-                          const value = await fn(asTestRaw<Transaction>(tx));
+                          const value = await fn(testTransaction(tx));
                           if (hold) {
                             holding.resolve(undefined);
                             await release.promise;
@@ -1001,7 +998,7 @@ if (!databaseUrl || !runPostgresTests) {
             const removalResult = await safeDbFromScoped(
               async (fn) =>
                 await removalDb.transaction(
-                  async (tx) => await fn(asTestRaw<Transaction>(tx)),
+                  async (tx) => await fn(testTransaction(tx)),
                 ),
             )(
               async (tx) =>
@@ -1604,9 +1601,7 @@ if (!databaseUrl || !runPostgresTests) {
           });
           const safeDb = safeDbFromScoped(
             async (fn) =>
-              await db.transaction(
-                async (tx) => await fn(asTestRaw<Transaction>(tx)),
-              ),
+              await db.transaction(async (tx) => await fn(testTransaction(tx))),
           );
           const remove = async () =>
             Result.gen(() =>
@@ -1829,12 +1824,12 @@ if (!databaseUrl || !runPostgresTests) {
                     .where(eq(member.id, memberId))
                     .for("update");
                   await tryLockMemberCleanupWorkspace(
-                    asTestRaw<Transaction>(tx),
+                    testTransaction(tx),
                     workspaceId,
                   );
                 } else {
                   await removeOrganizationMemberInTransaction(
-                    asTestRaw<Transaction>(tx),
+                    testTransaction(tx),
                     {
                       organizationId,
                       memberId,

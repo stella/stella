@@ -10,7 +10,6 @@ import {
 } from "bun:test";
 import { inArray } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import { legalLists, workspaceViews } from "@/api/db/schema";
 import {
   operationProposesAvtLayout,
@@ -19,7 +18,7 @@ import {
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { rejectAvtLayout } from "@/api/lib/lists/verification/view-layout";
 import type { ViewLayout } from "@/api/lib/views-schema";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -64,7 +63,7 @@ const check = async (
     async (tx) =>
       await rejectAvtLayout({
         // The PGlite handle is the production transaction's test double.
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         workspaceId: ids.wsA1,
         layout,
         legalListsEnabled,
@@ -200,7 +199,7 @@ describe("conditional AVT transport admission", () => {
         const usesAvt = await testDb.transaction(
           async (tx) =>
             await operationUsesAvtLayout({
-              tx: asTestRaw<Transaction>(tx),
+              tx: testTransaction(tx),
               workspaceId,
               body,
               params: { viewId },

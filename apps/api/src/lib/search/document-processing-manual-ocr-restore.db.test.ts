@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { rootDb, Transaction } from "@/api/db/root";
+import type { rootDb } from "@/api/db/root";
 import {
   documentProcessingRuns,
   extractedContent,
@@ -29,6 +29,7 @@ import { persistManualOcrRun } from "@/api/lib/document-processing-request";
 import { claimDocumentProcessingAttempt } from "@/api/lib/document-processing-retry";
 import type { restoreManualOcrRunAfterProjectionLoss as RestoreManualOcrRunAfterProjectionLoss } from "@/api/lib/search/document-processing-manual-ocr-restore";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -306,7 +307,7 @@ const expectClaimable = async (runId: SafeId<"documentProcessingRun">) => {
     async (tx) =>
       await claimDocumentProcessingAttempt({
         kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
-        database: asTestRaw<Transaction>(tx),
+        database: testTransaction(tx),
         runId,
         claimToken: "fresh-budget-worker",
         now: new Date(),

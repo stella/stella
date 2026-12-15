@@ -2,7 +2,6 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusChangeLog } from "@/api/db/schema";
 import { corpusChangeLogSizeInvariant } from "@/api/lib/observability/data-invariants/corpus-change-log";
 import type { DataInvariantReadDb } from "@/api/lib/observability/data-invariants/invariant";
@@ -10,7 +9,7 @@ import {
   resetMetricLineSinkForTesting,
   setMetricLineSinkForTesting,
 } from "@/api/lib/observability/request-metrics";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -21,7 +20,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   readDb = async (read) =>
-    await db.transaction(async (tx) => await read(asTestRaw<Transaction>(tx)));
+    await db.transaction(async (tx) => await read(testTransaction(tx)));
 });
 
 afterEach(() => {

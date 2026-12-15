@@ -2,7 +2,6 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inArray } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { entities, workspaceMembers, workspaces } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
@@ -13,7 +12,7 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 // timeout: each test opens gated clients on a shared database and seeds an organization first.
 setDefaultTimeout(60_000);
@@ -84,7 +83,7 @@ if (!databaseUrl || !runPostgresTests) {
         // Each role change is its own request, so its own transaction.
         const assign = async (role: TaskAssigneeRole) =>
           await db.transaction(async (raw) => {
-            const tx = asTestRaw<Transaction>(raw);
+            const tx = testTransaction(raw);
             const written = await writeTaskAssignments({
               tx,
               workspaceId,

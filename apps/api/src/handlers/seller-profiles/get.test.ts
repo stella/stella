@@ -7,6 +7,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 
 import getSellerProfile from "./get";
@@ -23,7 +24,7 @@ describe("seller profile reads", () => {
       async <T>(operation: (tx: Transaction) => Promise<T>) =>
         Result.ok(
           await operation(
-            asTestRaw<Transaction>({
+            transactionDouble({
               query: {
                 sellerProfiles: {
                   findFirst: async (options: { where: unknown }) => {

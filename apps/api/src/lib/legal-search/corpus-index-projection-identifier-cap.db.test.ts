@@ -46,7 +46,7 @@ import {
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
 import { synchronizeLockedCaseLawProjectionBatchTx } from "@/api/lib/legal-search/corpus-index-projection-quarantine";
 import { PG_ERROR } from "@/api/lib/pg-error";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -91,7 +91,7 @@ const storeMateCaseNumbers = async (values: readonly string[]) => {
 };
 
 const runInTransaction = async <T>(work: (tx: Transaction) => Promise<T>) =>
-  await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await work(testTransaction(tx)));
 
 const reset = async (): Promise<void> => {
   await db.delete(corpusIndexProjectionIntents).where(sql`true`);

@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { transactionAbortError } from "@/api/db/safe-db";
 import { properties, propertyDependencies, workspaces } from "@/api/db/schema";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -12,7 +11,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import type { ViewLayout, ViewTemplateProperty } from "@/api/lib/views-schema";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -138,7 +137,7 @@ const runResolve = async (
       await testDb.transaction(async (tx: TestDatabaseTransaction) => {
         await tx.execute(sql.raw("RESET ROLE"));
         const resolved = await resolveTemplateProperties({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId,
           layout: tableLayout(),
           templateProperties: templateColumns,
@@ -225,7 +224,7 @@ test("the resolver rejects an invalid template before writing anything", async (
           throw new TypeError("Expected a template column fixture");
         }
         return await resolveTemplateProperties({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId,
           layout: tableLayout(),
           templateProperties: [duplicated, duplicated],

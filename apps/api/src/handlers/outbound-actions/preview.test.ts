@@ -10,11 +10,10 @@ import {
 import type { OutboundEmailPreview } from "@stll/api-contract/outbound-action";
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import { outboundPreviewHash } from "@/api/handlers/outbound-actions/preview";
 import { prepareOutboundAction } from "@/api/handlers/outbound-actions/store";
 import { toSafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const preview: OutboundEmailPreview = {
   kind: "email.send",
@@ -129,7 +128,7 @@ describe("prepareOutboundAction", () => {
       recordAuditEvent: async (_tx, value) => {
         audits.push(value);
       },
-      tx: asTestRaw<Transaction>(
+      tx: transactionDouble(
         new Proxy(
           {},
           {

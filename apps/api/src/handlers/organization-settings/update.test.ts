@@ -5,7 +5,6 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { ORGANIZATION_AI_INSTRUCTIONS_MAX_LENGTH } from "@/api/db/organization-settings-constants";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -14,7 +13,7 @@ import {
   hasMemberPermission,
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { settingsSelectFixture } from "./settings-select.fixture";
 import updateOrganizationSettings, {
@@ -53,7 +52,7 @@ describe("updateOrganizationSettingsHandler", () => {
         const prior = "Prefer English.";
         let updateSet: Record<string, unknown> | undefined;
         let auditEvent: Parameters<AuditRecorder>[1] | undefined;
-        const tx = asTestRaw<Transaction>({
+        const tx = transactionDouble({
           select: settingsSelectFixture(() =>
             [{ aiInstructions: prior, promptCachingEnabled }].map((row) => ({
               organizationId,
@@ -142,7 +141,7 @@ describe("updateOrganizationSettingsHandler", () => {
     let insertCount = 0;
     let updateSet: Record<string, unknown> | undefined;
     let auditEvent: Parameters<AuditRecorder>[1] | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: settingsSelectFixture(() =>
         [{ managedAIResidency: "eu" }].map((row) => ({
           organizationId,
@@ -228,7 +227,7 @@ describe("updateOrganizationSettingsHandler", () => {
     let insertCount = 0;
     let updateSet: Record<string, unknown> | undefined;
     let auditEvent: Parameters<AuditRecorder>[1] | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: settingsSelectFixture(() =>
         [
           {
@@ -302,7 +301,7 @@ describe("updateOrganizationSettingsHandler", () => {
     let insertCount = 0;
     let settingsReadWasLocked = false;
     let updateSet: unknown;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: settingsSelectFixture((statement) => {
         settingsReadWasLocked = new PgDialect()
           .sqlToQuery(statement)
@@ -363,7 +362,7 @@ describe("updateOrganizationSettingsHandler", () => {
   test("does not acknowledge OCR opt-out while automatic work is running", async () => {
     let selectCount = 0;
     let runningCondition: SQL | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: settingsSelectFixture((statement) => {
         selectCount += 1;
         if (selectCount === 2) {
@@ -413,7 +412,7 @@ describe("updateOrganizationSettingsHandler", () => {
   test("preserves OCR mode when updating an unrelated setting", async () => {
     let insertCount = 0;
     let updateSet: Record<string, unknown> | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: settingsSelectFixture(() =>
         [
           {

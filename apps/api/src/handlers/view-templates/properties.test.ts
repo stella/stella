@@ -1,7 +1,6 @@
 import type { Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import { properties, propertyDependencies } from "@/api/db/schema";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -11,7 +10,7 @@ import {
   collectTemplateProperties,
   resolveTemplateProperties,
 } from "@/api/lib/views/template-properties";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const workspaceId = toSafeId<"workspace">("workspace_1");
 const DOCUMENT_TYPE_CLASSIFIER_ROLE = "document-type-classifier";
@@ -74,7 +73,7 @@ const createTemplatePropertyValidationTx = () => {
   return {
     executeMock,
     insertMock,
-    tx: asTestRaw<Transaction>(tx),
+    tx: transactionDouble(tx),
   };
 };
 
@@ -120,7 +119,7 @@ const createTemplateDependencyTx = () => {
     dependencyValuesMock,
     executeMock,
     propertyValuesMock,
-    tx: asTestRaw<Transaction>(tx),
+    tx: transactionDouble(tx),
   };
 };
 
@@ -220,7 +219,7 @@ const createTemplateReuseTx = (
     createdPropertyIds,
     createdPropertyRows,
     propertyValuesMock,
-    tx: asTestRaw<Transaction>(tx),
+    tx: transactionDouble(tx),
   };
 };
 

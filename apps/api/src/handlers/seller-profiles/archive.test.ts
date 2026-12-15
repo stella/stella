@@ -8,6 +8,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 
 import archiveSellerProfile from "./archive";
@@ -20,7 +21,7 @@ describe("seller profile archiving", () => {
     const profileId = toSafeId<"sellerProfile">("seller_profile_test");
     let update: Record<string, unknown> | undefined;
     let auditEvent: Parameters<AuditRecorder>[1] | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: async () => {},
       update: () => ({
         set: (values: Record<string, unknown>) => {

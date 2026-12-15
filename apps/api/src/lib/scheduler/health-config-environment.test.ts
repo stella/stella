@@ -13,14 +13,13 @@ import {
 import { Temporal } from "@stll/time";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
-import type { Transaction } from "@/api/db/root";
 import {
   loadGateHealthConfig,
   readOnlineIndexConfig,
 } from "@/api/env-online-index";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 import { caseLawCoverageRefreshConfig } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const pragueInstant = (time: string) =>
   Temporal.PlainDateTime.from(`2026-01-15T${time}`)
@@ -49,7 +48,7 @@ const runOneBatch = async (config: HealthConfig, now: number) => {
     return await Promise.resolve([{ acquired: true }]);
   };
   const dialect = new PgDialect();
-  const transaction = asTestRaw<Transaction>({
+  const transaction = transactionDouble({
     execute: async (statement: Parameters<typeof dialect.sqlToQuery>[0]) =>
       await query(dialect.sqlToQuery(statement).sql),
   });

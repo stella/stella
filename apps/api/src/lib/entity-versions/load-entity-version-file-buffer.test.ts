@@ -18,6 +18,7 @@ import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const organizationId = toSafeId<"organization">("org_1");
 const workspaceId = toSafeId<"workspace">("ws_1");
@@ -72,7 +73,7 @@ const safeDb = asTestRaw<SafeDb>(
     await Result.tryPromise({
       try: async () =>
         await run(
-          asTestRaw<Transaction>({
+          transactionDouble({
             query: {
               entities: { findFirst: async () => entity },
               entityVersions: {

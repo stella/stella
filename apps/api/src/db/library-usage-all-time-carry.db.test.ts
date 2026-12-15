@@ -22,7 +22,6 @@ import {
   libraryUsageItems,
   templates,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { READ_COMMITTED_BEGIN } from "@/api/lib/db/raw-transaction";
@@ -30,6 +29,7 @@ import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 import { recountLibraryUsageItems } from "@/api/lib/templates/library-usage/recount";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getTestDb,
   releaseTestDb,
@@ -230,7 +230,7 @@ const allTimeOf = async (
   kind: "template" | "style_set",
   itemIds: readonly string[],
 ) => {
-  const usageOf = await readLibraryUsage(asTestRaw<Transaction>(transaction), {
+  const usageOf = await readLibraryUsage(testTransaction(transaction), {
     organizationId: ORG,
     kind,
     itemIds,
@@ -242,7 +242,7 @@ const recountAll = async (
   transaction: TestDatabaseTransaction,
   items: readonly ItemRef[],
 ) => {
-  await recountLibraryUsageItems(asTestRaw<Transaction>(transaction), {
+  await recountLibraryUsageItems(testTransaction(transaction), {
     keys: items.map((item) => {
       const { itemKind, itemId } = keyOf(item);
       return { organizationId: ORG, itemKind, itemId };

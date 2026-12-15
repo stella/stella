@@ -7,7 +7,6 @@ import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   auditLogs,
   ORGANIZATION_ACCESS_STATE,
@@ -27,7 +26,7 @@ import {
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -210,7 +209,7 @@ if (!databaseUrl || !runPostgres) {
             await written.promise;
 
             const move = withAggregateTransaction(moverDb, async (tx) =>
-              moveKeylessOrganizationsToFree(asTestRaw<Transaction>(tx), {
+              moveKeylessOrganizationsToFree(testTransaction(tx), {
                 now: new Date(),
                 actor: "operator:test",
               }),

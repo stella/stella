@@ -8,6 +8,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 
 import updateSellerProfileDefault from "./update";
@@ -19,7 +20,7 @@ describe("changing the default seller profile", () => {
     const profileId = toSafeId<"sellerProfile">("profile_next");
     const previousDefaultId = toSafeId<"sellerProfile">("profile_current");
     let updateCount = 0;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: async () => {},
       query: {
         sellerProfiles: {

@@ -16,7 +16,6 @@ import type { OrganizationRoleName } from "@stll/auth-model";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { rateEntries, rateTables } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -40,6 +39,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 import { createPropertyRunReclaimer } from "@/api/tests/property-run-reclaim";
 import {
@@ -234,7 +234,7 @@ describe("effective-dated rate resolution", () => {
   beforeAll(async () => {
     const scoped = createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
     const validated = await scoped(async (tx) =>
-      validateOrgUserId(asTestRaw<Transaction>(tx), ids.userA1, ids.orgA),
+      validateOrgUserId(testTransaction(tx), ids.userA1, ids.orgA),
     );
     if (!validated) {
       throw new Error("Expected userA1 to be a member of orgA");

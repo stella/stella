@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { Transaction } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
@@ -11,7 +10,7 @@ import {
   withAdmittedOperation,
   withCheckedTransaction,
 } from "@/api/lib/proofs/checked-transaction";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 describe("checked operation continuations", () => {
   test("checks before exposing frozen proof input and mutable scratch", async () => {
@@ -193,7 +192,7 @@ test("a transaction check and execution retain structured entity input", async (
   const entered = Promise.withResolvers<undefined>();
   const proceed = Promise.withResolvers<undefined>();
   const entityId = { nested: { key: "authorized" } };
-  const tx = asTestRaw<Transaction>(new AbortController());
+  const tx = transactionDouble(new AbortController());
   const operation = withCheckedTransaction(
     {
       kind: "EntityChecked",

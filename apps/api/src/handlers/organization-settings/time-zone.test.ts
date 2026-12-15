@@ -5,7 +5,6 @@ import * as v from "valibot";
 import { parseTimeZoneId, Temporal } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import { projectOrganizationSettingsRow } from "@/api/handlers/organization-settings/get";
@@ -29,6 +28,7 @@ import {
   type McpToolSetInput,
 } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { settingsSelectFixture } from "./settings-select.fixture";
 import updateOrganizationSettings, {
@@ -57,7 +57,7 @@ const capturingDb = (stored: StoredSettings): Capture => {
   const writes: Record<string, unknown>[] = [];
   let usageMarks = 0;
   const rows = [stored];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     update: () => ({
       set: () => ({
         where: async () => {

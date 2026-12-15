@@ -5,7 +5,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { DESKTOP_HANDOFF_MIN_SUPPORTED_PROTOCOL } from "@stll/api-contract/desktop-handoff";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { desktopPresence } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
@@ -19,6 +18,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 import {
   DESKTOP_PRESENCE_INSTALLATION_LIMIT,
@@ -227,15 +227,12 @@ if (!databaseUrl || !runPostgres) {
         };
         const remove = async (hold: "hold" | "commit") =>
           await removalDb.transaction(async (tx) => {
-            await removeOrganizationMemberInTransaction(
-              asTestRaw<Transaction>(tx),
-              {
-                organizationId,
-                memberId,
-                userId,
-                actor: { type: "user", userId: actorUserId },
-              },
-            );
+            await removeOrganizationMemberInTransaction(testTransaction(tx), {
+              organizationId,
+              memberId,
+              userId,
+              actor: { type: "user", userId: actorUserId },
+            });
             if (hold === "hold") {
               reached.resolve(undefined);
               await release.promise;

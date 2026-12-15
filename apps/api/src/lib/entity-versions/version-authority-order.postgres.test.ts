@@ -31,7 +31,7 @@ import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import { writeFileVersion } from "./write-file-version";
@@ -148,7 +148,7 @@ describe.skipIf(!runPostgresTests)("delayed version authority", () => {
                   async (tx) =>
                     await writeFileVersion({
                       authority: { type: "current-member", authorize },
-                      tx: asTestRaw<Transaction>(tx),
+                      tx: testTransaction(tx),
                       organizationId,
                       workspaceId,
                       entityId,
