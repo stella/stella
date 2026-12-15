@@ -26,7 +26,7 @@ import {
 import { resolveAnalysisInput } from "@/api/handlers/case-law/analysis/analysis-input";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
-  readDecisionTextGroup,
+  readDecisionTextPage,
   readPassageSourcePointers,
 } from "@/api/handlers/case-law/decisions/citation-passages";
 import { readDecisionHandler } from "@/api/handlers/case-law/decisions/get";
@@ -527,7 +527,7 @@ const PROBES = {
     );
     return [
       ...(
-        await readDecisionTextGroup({
+        await readDecisionTextPage({
           caseLawDb,
           pointers,
           countries: ["CZE"],
