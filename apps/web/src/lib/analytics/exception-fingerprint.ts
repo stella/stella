@@ -12,9 +12,21 @@ import {
   MAX_FINGERPRINT_FIELD_PATH_CHARS,
   readFingerprintFields,
 } from "@stll/errors/fingerprint-fields";
+import { rejectionCause } from "@stll/errors/rejection-cause";
 
 import { normalizeTelemetryErrorTypeName } from "@/lib/analytics/error-diagnostics";
 import { API_ERROR_TAG, AUTH_CLIENT_ERROR_TAG } from "@/lib/errors/api-tag";
+
+/**
+ * The error a capture is about. `Result.tryPromise` without a `catch` mapper
+ * wraps whatever was thrown, and the wrapper says nothing: what is expected,
+ * and what a report is named after, is decided by the error underneath. A
+ * thrown value that is no error has no stack, so its wrapper stands for it.
+ */
+export const thrownError = (captured: unknown): unknown => {
+  const thrown = rejectionCause(captured);
+  return thrown instanceof Error ? thrown : captured;
+};
 
 // Capture owners declare these keys in source. Engine-inferred symbols can
 // contain computed user data and minified names, so they are never identity.

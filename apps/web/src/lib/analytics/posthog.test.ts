@@ -1,4 +1,4 @@
-import { TaggedError } from "better-result";
+import { TaggedError, UnhandledException } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 import * as posthogSdk from "posthog-js/dist/module.slim";
@@ -1452,6 +1452,72 @@ describe("PostHog browser analytics adapter", () => {
       expect(captureExceptionMock).toHaveBeenCalledTimes(1);
     },
   );
+
+  /** The class and the expected-outcome verdict of what `captureError` sent. */
+  const judgeCaptured = (captured: unknown) => {
+    const { analytics } = createPostHogAnalytics({
+      host: "https://posthog.test",
+      key: "phc_test",
+    }).at(TEST_CONTEXT);
+    analytics.captureError(captured, {
+      fingerprintKey: "feature:query",
+      scope: { type: "handler", handlerId: "feature" },
+    });
+    expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+    const [sent, properties] = captureExceptionMock.mock.calls[0] ?? [];
+    const type = sent instanceof Error ? sent.name : "not an error";
+    return {
+      type,
+      expected: isNoiseException(
+        exceptionEvent({ type, value: "" }, properties),
+      ),
+    };
+  };
+
+  const answered = (status: number, code?: string) =>
+    new APIError({
+      status,
+      message: "x",
+      ...(code === undefined ? {} : { code }),
+    });
+
+  test.each([
+    { name: "an expected refusal", thrown: answered(403), expected: true },
+    {
+      name: "a refusal the API answers as invalid",
+      thrown: answered(422, "validation"),
+      expected: false,
+    },
+    { name: "a server failure", thrown: answered(500), expected: false },
+    {
+      name: "a TypeError of ours",
+      thrown: new TypeError("x is not a function"),
+      expected: false,
+    },
+  ])(
+    "captureError judges $name the same inside an UnhandledException",
+    ({ thrown, expected }) => {
+      const bare = judgeCaptured(thrown);
+      expect(bare.expected).toBe(expected);
+      captureExceptionMock.mockClear();
+      expect(
+        judgeCaptured(
+          new UnhandledException({
+            cause: new UnhandledException({ cause: thrown }),
+          }),
+        ),
+      ).toEqual(bare);
+    },
+  );
+
+  test("captureError still reports a wrapped rejection that carries no error", () => {
+    expect(judgeCaptured(new UnhandledException({ cause: undefined }))).toEqual(
+      {
+        type: "UnhandledException",
+        expected: false,
+      },
+    );
+  });
 
   test("captureError records a native fetch deadline as one transient signal", () => {
     const { analytics } = createPostHogAnalytics({

@@ -5,6 +5,7 @@ import {
   capturedExceptionIdentity,
   fingerprintExceptionEvent,
   fingerprintExceptionScope,
+  thrownError,
 } from "@/lib/analytics/exception-fingerprint";
 import type { ExceptionFingerprintKey } from "@/lib/analytics/exception-fingerprint";
 
@@ -23,9 +24,10 @@ type FingerprintTelemetryErrorOptions = {
 
 /** A compact presentation of the same identity used for issue grouping. */
 export const fingerprintTelemetryError = (
-  error: unknown,
+  captured: unknown,
   { key, scope }: FingerprintTelemetryErrorOptions,
 ): string => {
+  const error = thrownError(captured);
   const { types, fields } = capturedExceptionIdentity(error);
   return `ERRFP-${stableHash(fingerprintExceptionEvent({ entries: types.map((type) => ({ type })), key, scopeIdentity: fingerprintExceptionScope(scope), http: capturedApiErrorIdentity(error), fields }))}`;
 };
