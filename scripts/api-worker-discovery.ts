@@ -1,9 +1,16 @@
+import { panic } from "better-result";
 import path from "node:path";
-import ts from "typescript6";
+import * as ts from "tsrs/ast";
+import type { Symbol as CompilerSymbol } from "tsrs/async";
 
 import { repoRelativePath } from "@stll/portable-path";
 
 import { API_TEST_PRELOADS } from "../apps/api/scripts/test-preloads";
+import {
+  bindSource,
+  openIsolatedSources,
+  type SourceBindings,
+} from "../packages/scripts/src/typescript-program";
 
 const root = path.resolve(import.meta.dir, "..");
 const nodeCalls = new Set([
@@ -17,16 +24,17 @@ const nodeCalls = new Set([
 ]);
 const moduleExtension = /\.[cm]?[jt]sx?$/u;
 
-const resolver = (file: string, source: string) => {
-  const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  // Bind local declarations with lexical scope, without loading dependencies.
-  const options = { noLib: true, noResolve: true, allowJs: true, types: [] };
-  const host = ts.createCompilerHost(options);
-  host.getSourceFile = (name) => (name === file ? tree : undefined);
-  const checker = ts.createProgram([file], options, host).getTypeChecker();
+// Local declarations bound with lexical scope, without loading dependencies.
+const resolver = (
+  file: string,
+  tree: ts.SourceFile,
+  bindings: SourceBindings,
+) => {
   const dir = path.resolve(root, path.dirname(file));
-  const binding = (expr: ts.Expression) =>
-    checker.getSymbolAtLocation(expr)?.declarations?.at(0);
+  const binding = (expr: ts.Expression) => {
+    const symbol = bindings.symbolAt(expr);
+    return symbol && bindings.declarationsOf(symbol).at(0);
+  };
   const unwrap = (expr: ts.Expression, depth = 0): ts.Expression => {
     if (depth > 24) {
       return expr;
@@ -55,7 +63,7 @@ const resolver = (file: string, source: string) => {
     if (ts.isComputedPropertyName(name)) {
       return str(name.expression);
     }
-    return ts.isStringLiteralLike(name) || ts.isIdentifier(name)
+    return ts.isStringLiteralLikeNode(name) || ts.isIdentifier(name)
       ? name.text
       : name.getText(tree);
   };
@@ -66,9 +74,13 @@ const resolver = (file: string, source: string) => {
         if (ts.isPropertyAssignment(prop) && propertyKey(prop.name) === key) {
           return prop.initializer;
         }
-        if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === key) {
-          const value =
-            checker.getShorthandAssignmentValueSymbol(prop)?.valueDeclaration;
+        if (
+          ts.isShorthandPropertyAssignment(prop) &&
+          ts.isIdentifier(prop.name) &&
+          prop.name.text === key
+        ) {
+          const symbol = bindings.shorthandValueSymbol(prop);
+          const value = symbol && bindings.valueDeclarationOf(symbol);
           // Only a const binding pins the value; anything else stays opaque.
           return value &&
             ts.isVariableDeclaration(value) &&
@@ -91,7 +103,7 @@ const resolver = (file: string, source: string) => {
     }
     const expr = unwrap(input);
     const read = (part: ts.Expression | undefined) => str(part, depth + 1);
-    if (ts.isStringLiteralLike(expr) || ts.isNumericLiteral(expr)) {
+    if (ts.isStringLiteralLikeNode(expr) || ts.isNumericLiteral(expr)) {
       return expr.text;
     }
     const text = expr.getText(tree);
@@ -166,12 +178,13 @@ const resolver = (file: string, source: string) => {
   return {
     tree,
     propertyKey,
-    checker,
+    bindings,
     binding,
     unwrap,
     str,
     field,
     array,
+    file,
     dir,
   };
 };
@@ -225,7 +238,7 @@ const nativeCommands = ({ tree, binding, unwrap, str, array }: Resolver) => {
     }
     if (
       !decl ||
-      !ts.isParameter(decl) ||
+      !ts.isParameterDeclaration(decl) ||
       !ts.isArrowFunction(decl.parent) ||
       !ts.isVariableDeclaration(decl.parent.parent)
     ) {
@@ -241,7 +254,7 @@ const nativeCommands = ({ tree, binding, unwrap, str, array }: Resolver) => {
           values.push(arg);
         }
       }
-      ts.forEachChild(child, calls);
+      child.forEachChild(calls);
     };
     calls(tree);
     return values.length > 0 && values.every(native);
@@ -313,8 +326,8 @@ const member = (owner: string, key: string | undefined) => {
 // Follow values from their origins. Every use must select a known member,
 // introduce another local binding, or terminate in a classified invocation.
 const namespaces = new Set(["global", "Bun", "node", "threads", "helpers"]);
-const collectReferences = ({ tree, checker, str }: Resolver) => {
-  const references = new Map<ts.Symbol, ts.Identifier[]>();
+const collectReferences = ({ tree, bindings, str }: Resolver) => {
+  const references = new Map<CompilerSymbol, ts.Identifier[]>();
   const pending: { node: ts.Node; kind: string }[] = [];
   const calls = new Map<ts.Node, string>();
 
@@ -333,7 +346,7 @@ const collectReferences = ({ tree, checker, str }: Resolver) => {
     if (
       (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
       ((ts.isVariableDeclaration(parent) ||
-        ts.isParameter(parent) ||
+        ts.isParameterDeclaration(parent) ||
         ts.isBindingElement(parent) ||
         ts.isPropertyAssignment(parent)) &&
         parent.name === node) ||
@@ -342,9 +355,9 @@ const collectReferences = ({ tree, checker, str }: Resolver) => {
       return;
     }
     const symbol = ts.isShorthandPropertyAssignment(parent)
-      ? checker.getShorthandAssignmentValueSymbol(parent)
-      : checker.getSymbolAtLocation(node);
-    if (symbol?.declarations?.length) {
+      ? bindings.shorthandValueSymbol(parent)
+      : bindings.symbolAt(node);
+    if (symbol && bindings.declarationsOf(symbol).length > 0) {
       const uses = references.get(symbol) ?? [];
       uses.push(node);
       references.set(symbol, uses);
@@ -353,7 +366,13 @@ const collectReferences = ({ tree, checker, str }: Resolver) => {
     }
   };
   const collect = (node: ts.Node): void => {
-    if (ts.isTypeNode(node)) {
+    // Heritage clauses and instantiation expressions are type syntax too, and
+    // a JSDoc `@import` only ever imports types.
+    if (
+      ts.isTypeNode(node) ||
+      ts.isExpressionWithTypeArguments(node) ||
+      node.kind === ts.SyntaxKind.JSImportDeclaration
+    ) {
       return;
     }
     if (
@@ -424,10 +443,17 @@ const collectReferences = ({ tree, checker, str }: Resolver) => {
     if (ts.isIdentifier(node)) {
       identifier(node);
     }
-    ts.forEachChild(node, collect);
+    node.forEachChild(collect);
   };
   collect(tree);
   return { pending, calls, track, references };
+};
+/** The module specifier of the import that declares `specifier`. */
+const importedModule = (specifier: ts.ImportSpecifier) => {
+  const declaration = specifier.parent.parent.parent;
+  return ts.isImportDeclaration(declaration)
+    ? declaration.moduleSpecifier
+    : undefined;
 };
 /**
  * The callee is the named built-in, not a local that shadows it: its root
@@ -436,7 +462,7 @@ const collectReferences = ({ tree, checker, str }: Resolver) => {
 const builtin = (
   callee: ts.Expression,
   names: readonly string[],
-  { tree, checker }: Pick<Resolver, "tree" | "checker">,
+  { tree, bindings }: Pick<Resolver, "tree" | "bindings">,
 ) => {
   if (!names.includes(callee.getText(tree))) {
     return false;
@@ -445,28 +471,33 @@ const builtin = (
   while (ts.isPropertyAccessExpression(head)) {
     head = head.expression;
   }
-  const declarations = ts.isIdentifier(head)
-    ? (checker.getSymbolAtLocation(head)?.declarations ?? [])
-    : [];
+  const symbol = ts.isIdentifier(head) ? bindings.symbolAt(head) : undefined;
+  const declarations = symbol ? bindings.declarationsOf(symbol) : [];
   if (declarations.length === 0) {
     return ts.isIdentifier(head);
   }
   const [declaration] = declarations;
+  if (
+    declarations.length !== 1 ||
+    head.getText(tree) !== "spyOn" ||
+    declaration === undefined ||
+    !ts.isImportSpecifier(declaration) ||
+    declaration.propertyName
+  ) {
+    return false;
+  }
+  const module = importedModule(declaration);
   return (
-    declarations.length === 1 &&
-    head.getText(tree) === "spyOn" &&
-    declaration !== undefined &&
-    ts.isImportSpecifier(declaration) &&
-    !declaration.propertyName &&
-    ts.isStringLiteral(declaration.parent.parent.parent.moduleSpecifier) &&
-    declaration.parent.parent.parent.moduleSpecifier.text === "bun:test"
+    module !== undefined &&
+    ts.isStringLiteral(module) &&
+    module.text === "bun:test"
   );
 };
 const calledWith = (
   node: ts.Node,
   index: number,
   names: readonly string[],
-  context: Pick<Resolver, "tree" | "checker">,
+  context: Pick<Resolver, "tree" | "bindings">,
 ) =>
   ts.isCallExpression(node.parent) &&
   node.parent.arguments.at(index) === node &&
@@ -475,7 +506,7 @@ const calledWith = (
 const inertUse = (
   node: ts.Node,
   kind: string,
-  context: Pick<Resolver, "tree" | "checker">,
+  context: Pick<Resolver, "tree" | "bindings">,
 ) =>
   ts.isTypeOfExpression(node.parent) ||
   (kind === "global" &&
@@ -493,7 +524,7 @@ const inertUse = (
 const keyedOperation = (
   node: ts.Node,
   kind: string,
-  context: Pick<Resolver, "tree" | "checker">,
+  context: Pick<Resolver, "tree" | "bindings">,
 ) =>
   namespaces.has(kind) &&
   calledWith(
@@ -513,13 +544,17 @@ const keyedOperation = (
 /** A symbol key can never name a launch API. */
 const symbolKey = (
   key: ts.Expression | undefined,
-  context: Pick<Resolver, "tree" | "checker">,
+  context: Pick<Resolver, "tree" | "bindings">,
 ) =>
   key !== undefined &&
   ts.isCallExpression(key) &&
   builtin(key.expression, ["Symbol", "Symbol.for"], context);
+/** A declaration's binding name: every binding declares one. */
+const bindingName = (
+  node: ts.BindingElement | ts.VariableDeclaration | ts.ParameterDeclaration,
+) => node.name ?? panic("A binding declares a name");
 const launchReferences = (context: Resolver) => {
-  const { tree, checker, str, unwrap, propertyKey } = context;
+  const { tree, bindings, str, unwrap, propertyKey } = context;
   const { pending, calls, track, references } = collectReferences(context);
   const seen = new Set<ts.Node>();
   const bind = (name: ts.BindingName, kind: string): void => {
@@ -527,18 +562,18 @@ const launchReferences = (context: Resolver) => {
       for (const element of name.elements) {
         const key = element.propertyName
           ? propertyKey(element.propertyName)
-          : element.name.getText(tree);
+          : bindingName(element).getText(tree);
         const next =
           element.dotDotDotToken || !namespaces.has(kind)
             ? "unknown"
             : member(kind, key);
         if (next) {
-          bind(element.name, next);
+          bind(bindingName(element), next);
         }
       }
       return;
     }
-    const symbol = checker.getSymbolAtLocation(name);
+    const symbol = bindings.symbolAt(name);
     const uses = symbol && references.get(symbol);
     if (!uses?.length) {
       calls.set(name, "unknown");
@@ -568,7 +603,7 @@ const launchReferences = (context: Resolver) => {
       track(parent, kind);
     } else if (
       (ts.isVariableDeclaration(parent) ||
-        ts.isParameter(parent) ||
+        ts.isParameterDeclaration(parent) ||
         ts.isBindingElement(parent)) &&
       parent.initializer === node
     ) {
@@ -581,7 +616,7 @@ const launchReferences = (context: Resolver) => {
       ) {
         calls.set(parent, "unknown");
       }
-      bind(parent.name, kind);
+      bind(bindingName(parent), kind);
     } else {
       return false;
     }
@@ -725,7 +760,7 @@ const nativeExecutable = (
     return false;
   }
   if (
-    ts.isParameter(declaration) &&
+    ts.isParameterDeclaration(declaration) &&
     tree.text.includes("DEV_PUBLIC_LAW_CONNECT_COMMAND") &&
     executable.text === "command"
   ) {
@@ -746,7 +781,7 @@ const nativeExecutable = (
         return true;
       }
     }
-    return ts.forEachChild(node, isOutput) ?? false;
+    return node.forEachChild(isOutput) ?? false;
   };
   return isOutput(tree);
 };
@@ -760,14 +795,41 @@ const MAY_LAUNCH = new RegExp(
 );
 export const mayLaunchWorker = (source: string) => MAY_LAUNCH.test(source);
 
-export const apiBatchPreloads = (source: string) => {
-  const { tree, array, field, str, unwrap } = resolver(
-    "apps/api/scripts/run-tests.ts",
-    source,
-  );
+/**
+ * Reads each source with a resolver; one program parses and binds them all,
+ * each file alone.
+ */
+const readEach = async <Read>(
+  sources: readonly (readonly [file: string, source: string])[],
+  read: (context: Resolver) => Read,
+): Promise<Read[]> => {
+  const texts = new Map<string, string>();
+  for (const [file, source] of sources) {
+    const absolute = path.resolve(root, file);
+    if ((texts.get(absolute) ?? source) !== source) {
+      panic(`Two different sources for ${file}`);
+    }
+    texts.set(absolute, source);
+  }
+  const program = await openIsolatedSources({ sources: texts, allowJs: true });
+  try {
+    const results: Read[] = [];
+    for (const [file] of sources) {
+      const { source: tree, checker } = await program.open(
+        path.resolve(root, file),
+      );
+      results.push(read(resolver(file, tree, await bindSource(checker, tree))));
+    }
+    return results;
+  } finally {
+    await program.close();
+  }
+};
+
+const batchPreloads = ({ tree, array, field, str, unwrap }: Resolver) => {
   const preloads: boolean[] = [];
   const visit = (node: ts.Node): void => {
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
     if (!ts.isCallExpression(node)) {
       return;
     }
@@ -820,6 +882,11 @@ export const apiBatchPreloads = (source: string) => {
   return preloads;
 };
 
+export const apiBatchPreloads = async (source: string) =>
+  (
+    await readEach([["apps/api/scripts/run-tests.ts", source]], batchPreloads)
+  ).at(0) ?? panic("No preloads read");
+
 export type Configuration = "preload" | "inherited" | "unverified";
 type SpawnOptions = {
   name: string;
@@ -864,8 +931,10 @@ const testConfiguration = (
   }
   const rawEnv = field(options, "env");
   if (
-    options.properties.filter((prop) => prop.name?.getText(tree) === "env")
-      .length !== (rawEnv ? 1 : 0)
+    options.properties.filter(
+      (prop) =>
+        !ts.isSpreadAssignment(prop) && prop.name.getText(tree) === "env",
+    ).length !== (rawEnv ? 1 : 0)
   ) {
     return "unverified";
   }
@@ -891,7 +960,7 @@ const testConfiguration = (
         decl &&
         ts.isImportSpecifier(decl) &&
         !decl.propertyName &&
-        str(decl.parent.parent.parent.moduleSpecifier) ===
+        str(importedModule(decl)) ===
           "@/api/tests/helpers/body-resolution-oracle-snapshot"
       );
     }
@@ -920,7 +989,7 @@ const testConfiguration = (
         (setup === API_TEST_PRELOADS.environment &&
           options.properties.every(
             (prop) =>
-              prop.name &&
+              !ts.isSpreadAssignment(prop) &&
               ts.isIdentifier(prop.name) &&
               prop.name.text !== "cwd",
           )))
@@ -967,7 +1036,7 @@ const testConfiguration = (
   return "unverified";
 };
 
-export const discover = (file: string, source: string) => {
+const discoverLaunches = (context: Resolver) => {
   const launches: {
     site: string;
     worker: string | undefined;
@@ -976,8 +1045,7 @@ export const discover = (file: string, source: string) => {
   const forwarded = new Set<string>();
   const workers = new Set<string>();
   const unresolved: string[] = [];
-  const context = resolver(file, source);
-  const { tree, dir, field, str, array } = context;
+  const { tree, file, dir, field, str, array } = context;
   const nativeArgs = nativeCommands(context);
   const references = launchReferences(context);
   const visit = (node: ts.Node, name: string): void => {
@@ -1103,3 +1171,12 @@ export const discover = (file: string, source: string) => {
   }
   return { workers: [...workers], unresolved, forwarded, launches };
 };
+
+/** Each source's launches; one program parses and binds the whole batch. */
+export const discoverEach = async (
+  sources: readonly (readonly [file: string, source: string])[],
+) => await readEach(sources, discoverLaunches);
+
+export const discover = async (file: string, source: string) =>
+  (await discoverEach([[file, source]])).at(0) ??
+  panic(`No discovery for ${file}`);
