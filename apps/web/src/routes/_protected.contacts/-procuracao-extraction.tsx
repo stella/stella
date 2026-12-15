@@ -148,12 +148,15 @@ export const useProcuracaoExtraction = (): ProcuracaoExtractionState => {
 
   const extractFile = async (file: File) => {
     if (!isDocxFile(file)) {
-      notifyUserProblem(t("contacts.extractProcuracao.invalidFileType"));
+      notifyUserProblem(
+        "expected",
+        t("contacts.extractProcuracao.invalidFileType"),
+      );
       return;
     }
     const size = validateUploadFileSize(file.size);
     if (Result.isError(size)) {
-      notifyUserProblem(size.error.message);
+      notifyUserProblem("expected", size.error.message);
       return;
     }
 

@@ -56,7 +56,7 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
 
   const handleDeleteOpen = () => {
     if (contact.clientMatterCount > 0) {
-      notifyUserProblem(deleteBlockedDescription);
+      notifyUserProblem("expected", deleteBlockedDescription);
       return;
     }
 

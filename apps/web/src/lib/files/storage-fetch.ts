@@ -1,10 +1,23 @@
 import { Result } from "better-result";
 import type { UnhandledException } from "better-result";
+import * as v from "valibot";
 
+import {
+  fileDeliveryLink,
+  LINK_DELIVERY,
+  storageLinkSchema,
+} from "@stll/api-contract/storage-link";
 import { fetchWithTimeout } from "@stll/fetch";
-import { readBodyWithIdleDeadline } from "@stll/fetch/body-reader";
+import {
+  readBodyJsonWithIdleDeadline,
+  readBodyWithIdleDeadline,
+} from "@stll/fetch/body-reader";
 
-import { isBrowserApiUrl, toBrowserApiUrl } from "@/lib/api-origins";
+import {
+  browserApiBaseUrl,
+  isBrowserApiUrl,
+  toBrowserApiUrl,
+} from "@/lib/api-origins";
 import { APIError, toAPIError } from "@/lib/errors/api";
 import type { StorageFetchPurpose } from "@/lib/files/file-metadata-query.logic";
 
@@ -42,9 +55,58 @@ const fileUrlRefusal = ({
     details,
   });
 
+const DOWNLOAD_TIMEOUT_MS = 60_000;
+const METADATA_BODY_MAX_BYTES = 64 * 1024;
+
+// A cross-origin redirect from the API to storage would send Origin: null.
+// Start a new request to the signed destination so storage sees the web origin.
+const fetchFileResponse = async (
+  fileUrl: string,
+  deadlineMs: number,
+  signal?: AbortSignal,
+) => {
+  const url = toBrowserApiUrl(fileUrl);
+  const timeout = { type: "headers", ms: deadlineMs } as const;
+  const grant = url.startsWith(fileDeliveryLink(browserApiBaseUrl(), ""));
+  let requestUrl = url;
+  if (grant) {
+    const linkUrl = new URL(url);
+    linkUrl.searchParams.set("delivery", LINK_DELIVERY.link);
+    requestUrl = linkUrl.href;
+  }
+  const response = await fetchWithTimeout(requestUrl, { timeout, signal });
+  // Matter-scoped generated documents always arrive as attachments, even JSON files.
+  if (
+    !grant ||
+    !response.ok ||
+    response.redirected ||
+    response.headers.has("content-disposition")
+  ) {
+    return { fileUrl, response };
+  }
+  const link = v.parse(
+    storageLinkSchema,
+    await readBodyJsonWithIdleDeadline(response, {
+      idleMs: deadlineMs,
+      maxBytes: METADATA_BODY_MAX_BYTES,
+      signal,
+    }),
+  );
+  return {
+    fileUrl: link.url,
+    response: await fetchWithTimeout(link.url, {
+      timeout,
+      signal,
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+    }),
+  };
+};
+
 type FetchStorageArrayBufferOptions = {
   signal: AbortSignal;
   purpose: StorageFetchPurpose;
+  deadlineMs?: number;
 };
 
 type StorageFetchPhase = "response" | "body";
@@ -60,14 +122,15 @@ type StorageNetworkErrorOptions = {
 // network-shaped for the route boundary while recording the storage phase.
 export const fetchStorageArrayBuffer = async (
   presignedUrl: string,
-  { signal, purpose }: FetchStorageArrayBufferOptions,
+  {
+    signal,
+    purpose,
+    deadlineMs = DOWNLOAD_TIMEOUT_MS,
+  }: FetchStorageArrayBufferOptions,
 ) => {
-  let response: Response;
+  let file;
   try {
-    response = await fetchWithTimeout(toBrowserApiUrl(presignedUrl), {
-      signal,
-      timeoutMs: 60_000,
-    });
+    file = await fetchFileResponse(presignedUrl, deadlineMs, signal);
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -76,10 +139,11 @@ export const fetchStorageArrayBuffer = async (
     throw toStorageNetworkError({ error, phase: "response", purpose });
   }
 
+  const { response, fileUrl } = file;
   if (!response.ok) {
     await Promise.allSettled([response.body?.cancel()]);
     throw fileUrlRefusal({
-      fileUrl: presignedUrl,
+      fileUrl,
       response,
       message: `Failed to fetch file from storage (purpose=${purpose})`,
       details: { phase: "response", purpose },
@@ -87,7 +151,13 @@ export const fetchStorageArrayBuffer = async (
   }
 
   try {
-    return await response.arrayBuffer();
+    const bytes = await readBodyWithIdleDeadline(response, {
+      idleMs: deadlineMs,
+      signal,
+    });
+    return bytes.buffer instanceof ArrayBuffer
+      ? bytes.buffer
+      : Uint8Array.from(bytes).buffer;
   } catch (error) {
     if (signal.aborted) {
       throw error;
@@ -127,9 +197,6 @@ const getCauseType = (error: unknown): string => {
   return typeof error;
 };
 
-const DOWNLOAD_TIMEOUT_MS = 60_000;
-const ERROR_BODY_MAX_BYTES = 64 * 1024;
-
 const readDownloadBlob = async (
   response: Response,
 ): Promise<Result<Blob, UnhandledException>> =>
@@ -144,27 +211,23 @@ const readDownloadBlob = async (
 
 /**
  * Fetch a generated file from the delivery URL the API answered with, under
- * bounded header and idle-body deadlines. The URL redirects to storage, which
- * takes no credentials.
+ * bounded header and idle-body deadlines.
  */
 export const fetchDeliveredFile = async (
   downloadUrl: string,
 ): Promise<Result<Blob, APIError | UnhandledException>> => {
   const responseResult = await Result.tryPromise(
-    async () =>
-      await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
-        timeout: { type: "headers", ms: DOWNLOAD_TIMEOUT_MS },
-      }),
+    async () => await fetchFileResponse(downloadUrl, DOWNLOAD_TIMEOUT_MS),
   );
   if (Result.isError(responseResult)) {
     return Result.err(responseResult.error);
   }
-  const response = responseResult.value;
+  const { response, fileUrl } = responseResult.value;
   if (!response.ok) {
     await Promise.allSettled([response.body?.cancel()]);
     return Result.err(
       fileUrlRefusal({
-        fileUrl: downloadUrl,
+        fileUrl,
         response,
         message: `File download failed (HTTP ${response.status})`,
       }),
@@ -206,7 +269,7 @@ export const fetchAuthenticatedDownload = async ({
     const payloadResult = await Result.tryPromise(async () => {
       const errorBytes = await readBodyWithIdleDeadline(response, {
         idleMs: DOWNLOAD_TIMEOUT_MS,
-        maxBytes: ERROR_BODY_MAX_BYTES,
+        maxBytes: METADATA_BODY_MAX_BYTES,
       });
       const parsed: unknown = JSON.parse(
         new TextDecoder("utf-8", { fatal: true }).decode(errorBytes),

@@ -358,7 +358,7 @@ export const PropertyPopover = ({
       case "ai-unavailable":
         // Running a column is an explicit request, so say why nothing
         // happened; the side-effect call sites stay quiet on this one.
-        notifyUserProblem(t("errors.failedToStartWorkflow"));
+        notifyUserProblem("workflow-start", t("errors.failedToStartWorkflow"));
         return;
       case "failed":
         // Already reported by `useStartWorkflow`, error included.

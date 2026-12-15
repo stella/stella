@@ -79,7 +79,7 @@ export const TemplatePrefillPanel = ({
       return;
     }
     if (!ACCEPTED_MIME_TYPES.includes(candidate.type)) {
-      notifyUserProblem(t("templates.invalidFileType"));
+      notifyUserProblem("expected", t("templates.invalidFileType"));
       return;
     }
     setFile(candidate);

@@ -414,10 +414,23 @@ test("a client-executed draft tool pauses the turn, opens the draft, and resumes
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 
-  // The compiled draft opens in the inspector with its own file composer.
-  await expect(
-    page.getByRole("textbox", { name: /chat about or edit Mutual NDA/iu }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  const expectDraft = async () => {
+    await expect(
+      page.getByRole("textbox", { name: /chat about or edit Mutual NDA/iu }),
+    ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+    const firstPage = page
+      .getByTestId("folio-editor")
+      .locator("[data-page-number]")
+      .first();
+    await expect(firstPage).toBeVisible({
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
+    await expect(firstPage).toContainText(
+      /Confidential\s*Information\s*means\s*any\s*information\s*disclosed/iu,
+    );
+    await expect(firstPage).not.toContainText(/@(?:doc|title|clause)\b/iu);
+  };
+  await expectDraft();
 
   // The continuation run answered with text: the transcript carries the reply
   // and no error bubble ("Resend" renders on every ChatErrorMessage variant).
@@ -435,9 +448,7 @@ test("a client-executed draft tool pauses the turn, opens the draft, and resumes
   // The paused turn and its resumption survive a reload: the draft is
   // re-settled from the persisted tool call, and the reply is still there.
   await page.reload({ waitUntil: "commit" });
-  await expect(
-    page.getByRole("textbox", { name: /chat about or edit Mutual NDA/iu }),
-  ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  await expectDraft();
   await expect(
     transcript.getByText("The draft is open in the panel"),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });

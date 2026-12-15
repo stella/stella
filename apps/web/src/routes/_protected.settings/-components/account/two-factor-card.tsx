@@ -259,7 +259,7 @@ const showManagementMutationError = (
     return;
   }
   if (error.status === HTTP_BAD_REQUEST) {
-    notifyUserProblem(invalidCodeMessage);
+    notifyUserProblem("expected", invalidCodeMessage);
     return;
   }
   const authError = toAuthClientError(error);

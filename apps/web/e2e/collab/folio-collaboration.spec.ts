@@ -1,10 +1,21 @@
 import type { BrowserContext, Page } from "@playwright/test";
+import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import { apiDeleteStatus, apiGet, apiUploadDocx } from "../helpers/api";
+import {
+  apiDeleteStatus,
+  apiDownloadFileField,
+  apiGet,
+  apiUploadDocx,
+} from "../helpers/api";
+import {
+  findFileFieldForProperty,
+  readDocumentXml,
+  readEntity,
+} from "../helpers/docx";
 import { newWatchedContext } from "../helpers/storm-watch-fixture";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_45_SECONDS_MS } from "../helpers/wait-budgets";
@@ -18,16 +29,6 @@ const DOCX_PATH = path.resolve(import.meta.dirname, "../fixtures/simple.docx");
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../../..");
 const STORAGE_STATE = path.resolve(REPO_ROOT, ".playwright/storage-state.json");
 const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
-
-type EntityFileField = {
-  id: string;
-  propertyId: string;
-  content: { type: string };
-};
-
-type EntityWithFields = {
-  fields: EntityFileField[];
-};
 
 const readDocumentText = async (page: Page) =>
   (await page.locator(".layout-run-text").allTextContents()).join("");
@@ -110,18 +111,16 @@ test.describe("lockless DOCX collaboration", () => {
         buffer: docxBuffer,
       },
     );
-    const entity = await apiGet<EntityWithFields>(
-      request,
-      `/entities/${testWorkspace.id}/entity/${uploaded.entityId}`,
-    );
-    const fileField = entity.fields.find(
-      (field) =>
-        field.propertyId === testWorkspace.filePropertyId &&
-        field.content.type === "file",
-    );
-    if (fileField === undefined) {
-      throw new Error("Uploaded entity has no matching DOCX file field.");
-    }
+    const currentFile = async () =>
+      findFileFieldForProperty(
+        await readEntity(request, testWorkspace.id, uploaded.entityId),
+        testWorkspace.filePropertyId,
+      ) ?? panic("DOCX file field missing");
+    const publishedXml = async (fieldId: string) =>
+      await readDocumentXml(
+        await apiDownloadFileField(request, testWorkspace.id, fieldId),
+      );
+    const fileField = await currentFile();
     const originalFieldFile = await apiGet<{ entityVersionId: string }>(
       request,
       `/entities/${testWorkspace.id}/entity/${uploaded.entityId}/field/${fileField.id}/file`,
@@ -178,23 +177,18 @@ test.describe("lockless DOCX collaboration", () => {
         collaboratorPage.keyboard.insertText(secondConcurrentToken),
       ]);
       await expect
-        .poll(async () => [
-          await readDocumentText(page),
-          await readDocumentText(collaboratorPage),
-        ])
-        .toEqual([
-          expect.stringContaining(firstConcurrentToken),
-          expect.stringContaining(firstConcurrentToken),
-        ]);
-      await expect
-        .poll(async () => [
-          await readDocumentText(page),
-          await readDocumentText(collaboratorPage),
-        ])
-        .toEqual([
-          expect.stringContaining(secondConcurrentToken),
-          expect.stringContaining(secondConcurrentToken),
-        ]);
+        .poll(async () => {
+          const [left, right] = await Promise.all([
+            readDocumentText(page),
+            readDocumentText(collaboratorPage),
+          ]);
+          return {
+            converged: left === right,
+            leftEdit: left.includes(firstConcurrentToken),
+            rightEdit: left.includes(secondConcurrentToken),
+          };
+        })
+        .toEqual({ converged: true, leftEdit: true, rightEdit: true });
 
       const publishResponse = page.waitForResponse(
         (response) =>
@@ -204,6 +198,7 @@ test.describe("lockless DOCX collaboration", () => {
       );
       const whilePublishingToken = ` OPEN${String(Date.now())}`;
       await collaboratorParagraph.click();
+      await collaboratorPage.keyboard.press("Control+End");
       await Promise.all([
         page
           .getByRole("button", { exact: true, name: "Create version" })
@@ -244,19 +239,11 @@ test.describe("lockless DOCX collaboration", () => {
         expectedText: whilePublishingToken,
         page,
       });
-      const publishedEntity = await apiGet<EntityWithFields>(
-        request,
-        `/entities/${testWorkspace.id}/entity/${uploaded.entityId}`,
-      );
-      const publishedFileField = publishedEntity.fields.find(
-        (field) =>
-          field.propertyId === testWorkspace.filePropertyId &&
-          field.content.type === "file",
-      );
-      if (publishedFileField === undefined) {
-        throw new Error("Published entity has no matching DOCX file field.");
-      }
+      const publishedFileField = await currentFile();
       expect(publishedFileField.id).not.toBe(fileField.id);
+      const firstXml = await publishedXml(publishedFileField.id);
+      expect(firstXml).toContain(firstConcurrentToken.trim());
+      expect(firstXml).toContain(secondConcurrentToken.trim());
       collaboratorContext = await newWatchedContext(browser, {
         baseURL: WEB_BASE_URL,
         storageState: STORAGE_STATE,
@@ -274,6 +261,7 @@ test.describe("lockless DOCX collaboration", () => {
 
       const secondToken = ` SECOND${String(Date.now())}`;
       await rejoinedPage.locator(".layout-run-text").first().click();
+      await rejoinedPage.keyboard.press("Control+End");
       await rejoinedPage.keyboard.insertText(secondToken);
       await expect
         .poll(async () => await readDocumentText(page))
@@ -296,6 +284,14 @@ test.describe("lockless DOCX collaboration", () => {
       await expect
         .poll(async () => await readDocumentText(rejoinedPage))
         .toContain(secondToken);
+      const secondFileField = await currentFile();
+      expect(secondFileField.id).not.toBe(publishedFileField.id);
+      const secondXml = await publishedXml(secondFileField.id);
+      expect(secondXml).toContain(firstConcurrentToken.trim());
+      expect(secondXml).toContain(secondConcurrentToken.trim());
+      // The concurrent edit may race the first snapshot but must survive into the next.
+      expect(secondXml).toContain(whilePublishingToken.trim());
+      expect(secondXml).toContain(secondToken.trim());
     } finally {
       stopTrackingCollaborator();
     }

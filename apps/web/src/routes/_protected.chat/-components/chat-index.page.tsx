@@ -573,7 +573,7 @@ export function ChatIndexPage() {
     if (started.isErr()) {
       // The chat's first message is still being sent: this one stays in the
       // composer.
-      notifyUserProblem(t("chat.sendErrorNotStarted"));
+      notifyUserProblem("expected", t("chat.sendErrorNotStarted"));
       return CHAT_SEND_KEPT;
     }
 

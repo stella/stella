@@ -239,7 +239,7 @@ export const useInspectorGroupTransfer = (
             },
           },
         );
-        notifyUserProblem(t("errors.actionFailed"));
+        notifyUserProblem("inspector-transfer", t("errors.actionFailed"));
         submittingRef.current = false;
         setIsSubmitting(false);
         return;
@@ -267,7 +267,7 @@ export const useInspectorGroupTransfer = (
       }
     }
     if (copiedFile.fieldId === null) {
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("inspector-transfer", t("errors.actionFailed"));
       submittingRef.current = false;
       setIsSubmitting(false);
       return;
@@ -330,7 +330,7 @@ export const useInspectorGroupTransfer = (
           candidate.type === "pdf" && candidate.id === copiedFieldId,
       );
     if (!opened || copiedTab?.type !== "pdf") {
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("inspector-transfer", t("errors.actionFailed"));
       submittingRef.current = false;
       setIsSubmitting(false);
       return;

@@ -662,7 +662,10 @@ const persistQueuedSuggestions = async ({
   });
   if (!replayResults.includes("failed")) {
     if (replayResults.includes("pending-limit")) {
-      notifyUserProblem(getTranslator()("docxReview.pendingLimitReached"));
+      notifyUserProblem(
+        "expected",
+        getTranslator()("docxReview.pendingLimitReached"),
+      );
     }
     return;
   }
@@ -674,7 +677,7 @@ const persistQueuedSuggestions = async ({
       scope: { type: "handler", handlerId: "persistQueuedSuggestions:Error" },
     },
   );
-  notifyUserProblem(getTranslator()("docxReview.persistFailed"));
+  notifyUserProblem("reported", getTranslator()("docxReview.persistFailed"));
 };
 
 // No tools are auto-blocked when an active file is present. The

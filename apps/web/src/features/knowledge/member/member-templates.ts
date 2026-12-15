@@ -7,6 +7,8 @@ import {
 import type { KnowledgeSource } from "@/features/knowledge/views/knowledge-seam";
 import { api } from "@/lib/api";
 import { detached } from "@/lib/detached";
+import { toAPIError } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import {
   knowledgeKeys,
@@ -14,6 +16,7 @@ import {
   templateDetailOptions,
   templatesOptions,
 } from "@/lib/knowledge/queries";
+import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -143,20 +146,31 @@ const useTemplateActions = (organizationId: string) => {
         send: async (body) =>
           api["template-packs"]({ packId }).install.post(body),
       }),
-    /**
-     * The audited presigned URL of the template's source DOCX, read from its
-     * detail; `null` when the detail could not be read.
-     */
-    readSourceUrl: async (templateId: string): Promise<string | null> => {
-      const { data, error } = await api
-        .templates({ templateId: toSafeId<"template">(templateId) })
-        .get();
-      return error ? null : data.download.downloadUrl;
-    },
   };
 };
 
-/** Writes to the organization's templates. */
+type DownloadTemplateSourceOptions = {
+  templateId: string;
+  fallback: string;
+};
+
+const downloadTemplateSource = async ({
+  templateId,
+  fallback,
+}: DownloadTemplateSourceOptions) => {
+  const { data, error } = await api
+    .templates({ templateId: toSafeId<"template">(templateId) })
+    .get();
+  if (error) {
+    notifyUserError(toAPIError(error), fallback, {
+      feature: "template-source-download",
+    });
+    return;
+  }
+  openIsolatedWindow(data.download.downloadUrl);
+};
+
 export const memberTemplatesActions = {
   useTemplateActions,
+  downloadTemplateSource,
 };

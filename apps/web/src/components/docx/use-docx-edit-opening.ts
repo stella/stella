@@ -329,7 +329,7 @@ const useDocxOpenErrorToast = ({
     }
 
     errorToastShownRef.current = true;
-    notifyUserProblem(t("folio.editOpenFailedTitle"), {
+    notifyUserProblem("docx-open", t("folio.editOpenFailedTitle"), {
       description: t(editSessionErrorDescriptionKey(state.reason)),
     });
     onClose();

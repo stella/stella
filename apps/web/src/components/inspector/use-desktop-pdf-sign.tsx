@@ -227,7 +227,8 @@ export const useDesktopPdfSign = ({
       // The deep link was never redeemed: the app is missing, not
       // running, or not connected to this account.
       case "handoff": {
-        notifyUserProblem(t("workspaces.files.pdfSigning.notPickedUpTitle"), {
+        const title = t("workspaces.files.pdfSigning.notPickedUpTitle");
+        notifyUserProblem("expected", title, {
           toastId,
           action: retry,
           description: (
@@ -241,7 +242,8 @@ export const useDesktopPdfSign = ({
         return;
       }
       case "session": {
-        notifyUserProblem(t("workspaces.files.pdfSigning.expiredTitle"), {
+        const title = t("workspaces.files.pdfSigning.expiredTitle");
+        notifyUserProblem("expected", title, {
           toastId,
           action: retry,
           description: t("workspaces.files.pdfSigning.expiredDescription"),
@@ -280,7 +282,8 @@ export const useDesktopPdfSign = ({
       const { cause } = started.error;
       const refusal = startRefusalKey(cause);
       if (refusal !== null) {
-        notifyUserProblem(t("workspaces.files.pdfSigning.startFailedTitle"), {
+        const title = t("workspaces.files.pdfSigning.startFailedTitle");
+        notifyUserProblem("expected", title, {
           toastId,
           description: t(refusal),
         });
@@ -409,7 +412,7 @@ export const useDesktopPdfSign = ({
               ),
             },
           );
-          notifyUserProblem(options.title, {
+          notifyUserProblem("expected", options.title, {
             ...NO_ACTION,
             toastId,
             description: options.description,
@@ -418,6 +421,7 @@ export const useDesktopPdfSign = ({
         }
         if (outcome.closeReason === DESKTOP_HANDOFF_FAILURE.accountRequired) {
           notifyUserProblem(
+            "expected",
             t("workspaces.files.desktopEdit.accountRequiredTitle"),
             {
               toastId,

@@ -1,7 +1,9 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { linkDeliveryQuerySchema } from "@stll/api-contract/storage-link";
 import { classifyFailure } from "@stll/errors";
+import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { CACHE_CONTROL_HEADER, PRIVATE_CACHE_CONTROL } from "@/api/http/cache";
@@ -16,6 +18,7 @@ import {
   readFileDeliveryGrant,
 } from "@/api/lib/file-delivery/grant";
 import { markContentDeliveryIntent } from "@/api/lib/files/content-delivery";
+import { deliverStorageLink } from "@/api/lib/files/storage-link-delivery";
 import { openWithinDeadline } from "@/api/lib/files/storage-open-deadline";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { openS3ObjectStreamWithSignal } from "@/api/lib/s3";
@@ -43,6 +46,7 @@ const config = {
   },
   mcp: { type: "internal", reason: "upload_mechanics" },
   params: v.strictObject({ grant: deliveryGrantParam }),
+  query: linkDeliveryQuerySchema,
 } satisfies TokenHandlerConfig;
 
 const unavailable = () =>
@@ -80,7 +84,7 @@ export const createRedeemDeliveryEndpoint = ({
   createSafeTokenHandler(
     config,
     verifyDeliveryGrant,
-    async function* ({ caller, request }) {
+    async function* ({ caller, request, query }) {
       const file = caller.ownedFile;
       const source = file?.source;
       if (
@@ -145,15 +149,16 @@ export const createRedeemDeliveryEndpoint = ({
 
       markContentDeliveryIntent();
       const response = yield* Result.try({
-        try: () =>
-          new Response(null, {
-            status: 302,
-            headers: {
-              Location: caller.url,
-              [CACHE_CONTROL_HEADER]: PRIVATE_CACHE_CONTROL,
-              "Referrer-Policy": "no-referrer",
-            },
-          }),
+        try: () => {
+          const result = deliverStorageLink(query.delivery, {
+            url: caller.url,
+            expiresAt: Temporal.Instant.fromEpochMilliseconds(caller.expiresAt),
+          });
+          if (result instanceof Response) {
+            result.headers.set("Referrer-Policy", "no-referrer");
+          }
+          return result;
+        },
         catch: () =>
           classifyFailure(
             new HandlerError({

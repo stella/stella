@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import {
+  ACTION_FAILURE_EVENT,
   RECOVERABLE_ERROR_ECHO_TAG,
   RECOVERABLE_ERROR_EVENT,
 } from "../../src/lib/analytics/recoverable-error-event";
@@ -16,7 +17,16 @@ export const installRecoverableErrorEcho = async (
   target: Pick<BrowserContext | Page, "addInitScript">,
 ) => {
   await target.addInitScript(
-    ({ eventName, tag }) => {
+    ({ eventName, tag, actionFailure }) => {
+      window.addEventListener(actionFailure, (event) => {
+        const area: unknown =
+          event instanceof CustomEvent ? event.detail : undefined;
+        const label =
+          typeof area === "string" && /^[a-z-]{1,40}$/u.test(area)
+            ? area
+            : "unknown";
+        console.error(`[action-failure] ${label}`);
+      });
       window.addEventListener(eventName, (event) => {
         const detail: unknown =
           event instanceof CustomEvent ? event.detail : undefined;
@@ -30,6 +40,10 @@ export const installRecoverableErrorEcho = async (
         console.error(`[${tag}] ${message}`);
       });
     },
-    { eventName: RECOVERABLE_ERROR_EVENT, tag: RECOVERABLE_ERROR_ECHO_TAG },
+    {
+      actionFailure: ACTION_FAILURE_EVENT,
+      eventName: RECOVERABLE_ERROR_EVENT,
+      tag: RECOVERABLE_ERROR_ECHO_TAG,
+    },
   );
 };

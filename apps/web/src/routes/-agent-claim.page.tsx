@@ -77,14 +77,14 @@ export function AgentClaimPage() {
 
     setStatus("idle");
     if (result.value.status === "not_found") {
-      notifyUserProblem(t("agentClaim.errorNotFound"));
+      notifyUserProblem("expected", t("agentClaim.errorNotFound"));
       return;
     }
     if (result.value.status === "expired") {
-      notifyUserProblem(t("agentClaim.errorExpired"));
+      notifyUserProblem("expected", t("agentClaim.errorExpired"));
       return;
     }
-    notifyUserProblem(t("agentClaim.errorInvalid"));
+    notifyUserProblem("expected", t("agentClaim.errorInvalid"));
   };
 
   if (status === "claimed") {

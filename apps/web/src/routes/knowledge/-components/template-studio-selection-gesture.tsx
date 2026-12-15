@@ -6,10 +6,7 @@ import type { EditorView } from "@tiptap/pm/view";
 import { useDebouncedCallback } from "use-debounce";
 import { useTranslations } from "use-intl";
 
-import {
-  getFolioSelectionViewportRect,
-  getTemplateDirectives,
-} from "@stll/folio-react";
+import { getFolioSelectionViewportRect } from "@stll/folio-react";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { useExternalSyncEffect, useMountEffect } from "@stll/ui/effects";
@@ -45,6 +42,8 @@ import {
   useTemplateStudioStore,
 } from "@/routes/knowledge/-components/template-studio-store";
 import type { TemplateEditableField } from "@/routes/knowledge/-components/template-value-source";
+
+import { studioDirectives } from "./template-studio-edits";
 
 type SelectionGesturePopoverProps = {
   gesture: SelectionGesture;
@@ -313,7 +312,7 @@ export const useTemplateStudioSelectionGesture = ({
     if (!scrollContainer || !scrollContainer.contains(document.activeElement)) {
       return;
     }
-    const overlapsDirective = getTemplateDirectives(view.state).some(
+    const overlapsDirective = studioDirectives(view.state).some(
       (range) => range.from < to && range.to > from,
     );
     if (overlapsDirective) {

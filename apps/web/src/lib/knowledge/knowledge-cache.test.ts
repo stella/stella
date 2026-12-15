@@ -1,6 +1,11 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, spyOn, test } from "bun:test";
 
+import {
+  fileDeliveryLink,
+  LINK_DELIVERY,
+} from "@stll/api-contract/storage-link";
+
 import { publicKnowledgeKeys } from "@/features/knowledge/public/public-knowledge-queries";
 import * as apiOrigins from "@/lib/api-origins";
 import {
@@ -13,6 +18,31 @@ import {
 } from "@/lib/knowledge/queries";
 
 const ORG_A = "org-a";
+
+test("saved template previews request storage directly after redeeming the grant", async () => {
+  const grant = fileDeliveryLink(apiOrigins.externalApiOrigin(), "agreement");
+  const url = "https://storage.example.test/agreement?signature=signed";
+  const bytes = new Uint8Array([0x50, 0x4b]);
+  const fetch = spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(
+      Response.json({ url, expiresAt: "2099-01-01T00:00:00.000Z" }),
+    )
+    .mockResolvedValueOnce(new Response(bytes));
+  const client = new QueryClient();
+  try {
+    const result = await client.query(
+      templateDocxBufferOptions(ORG_A, "agreement", grant),
+    );
+    expect(new Uint8Array(result)).toEqual(bytes);
+    expect(fetch.mock.calls.map(([input]) => input)).toEqual([
+      `${grant}?delivery=${LINK_DELIVERY.link}`,
+      url,
+    ]);
+  } finally {
+    client.clear();
+    fetch.mockRestore();
+  }
+});
 
 test("saved template previews use the browser API mount for file delivery", async () => {
   const apiOrigin = "https://api.example.test";

@@ -122,7 +122,7 @@ export const DevSidebarGroup = () => {
       },
       onFailed: (message) => {
         setSeeding(false);
-        notifyUserProblem("Seed failed", {
+        notifyUserProblem("dev-seed", "Seed failed", {
           ...(message === undefined ? {} : { description: message }),
         });
       },
@@ -154,7 +154,7 @@ export const DevSidebarGroup = () => {
 
     if (start.data instanceof Response) {
       setSeedingFirmKnowledge(false);
-      notifyUserProblem("Firm-knowledge seed failed");
+      notifyUserProblem("dev-seed", "Firm-knowledge seed failed");
       return;
     }
     const jobId = start.data.jobId;
@@ -172,7 +172,7 @@ export const DevSidebarGroup = () => {
       },
       onFailed: (message) => {
         setSeedingFirmKnowledge(false);
-        notifyUserProblem("Firm-knowledge seed failed", {
+        notifyUserProblem("dev-seed", "Firm-knowledge seed failed", {
           ...(message === undefined ? {} : { description: message }),
         });
       },

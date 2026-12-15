@@ -991,7 +991,7 @@ const LoadedPDFPageOrganizer = ({
 
   const handleAddPDFs = async (files: File[]) => {
     if (1 + addedSources.length + files.length > MAX_PAGE_EDITOR_SOURCES) {
-      notifyUserProblem(documentLimitMessage);
+      notifyUserProblem("expected", documentLimitMessage);
       return;
     }
     const totalBytes =
@@ -999,7 +999,7 @@ const LoadedPDFPageOrganizer = ({
       addedSources.reduce((sum, source) => sum + source.bytes.byteLength, 0) +
       files.reduce((sum, file) => sum + file.size, 0);
     if (totalBytes > MAX_PAGE_EDITOR_SOURCE_BYTES) {
-      notifyUserProblem(tPageEditor("sourceLimit"));
+      notifyUserProblem("expected", tPageEditor("sourceLimit"));
       return;
     }
 
@@ -1032,10 +1032,10 @@ const LoadedPDFPageOrganizer = ({
               return;
             }
             limitToastShown = true;
-            notifyUserProblem(documentLimitMessage);
+            notifyUserProblem("expected", documentLimitMessage);
           },
           onUnsupported: () => {
-            notifyUserProblem(tPageEditor("unsupportedPDF"));
+            notifyUserProblem("expected", tPageEditor("unsupportedPDF"));
           },
         }),
       () => setIsAddingPDF(false),
@@ -1291,6 +1291,7 @@ const LoadedPDFPageOrganizer = ({
         : plan.pages;
     if (pages.length > MAX_CLEAN_SCAN_PAGES) {
       notifyUserProblem(
+        "expected",
         tPageEditor("cleanScan.pageLimit", {
           max: format.number(MAX_CLEAN_SCAN_PAGES),
         }),

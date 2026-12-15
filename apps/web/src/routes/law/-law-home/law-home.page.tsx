@@ -109,7 +109,7 @@ export function LawHomePage() {
     if (!decisionNotFound) {
       return;
     }
-    notifyUserProblem(t("caseLaw.decisionNotFound"));
+    notifyUserProblem("expected", t("caseLaw.decisionNotFound"));
     detached(
       routeNavigate({
         replace: true,
