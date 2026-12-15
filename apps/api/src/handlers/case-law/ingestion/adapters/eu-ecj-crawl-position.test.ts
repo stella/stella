@@ -301,6 +301,7 @@ describe("eu-ecj crawl position within a date", () => {
       isListingOnly: true,
       decisionDate: DATE,
       court: expect.any(String),
+      metadata: { noticeModifiedAt: { type: "unread", reason: "absent" } },
     });
     expect(unread?.listing.fulltext).toBeUndefined();
     const failingVariant = variants.find(

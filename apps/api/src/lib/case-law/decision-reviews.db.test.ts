@@ -33,6 +33,7 @@ import {
 import {
   NOTICE_MODIFIED_AT_METADATA_KEY,
   type NoticeDate,
+  type NoticeDatedMetadata,
   noticeDateOf,
 } from "@/api/lib/case-law/notice-modified-at";
 import { LIMITS } from "@/api/lib/limits";
@@ -761,28 +762,43 @@ const VERSION_RESULTS = [
   DecisionReviewLink["evidenceStatus"],
 ])[];
 type VersionResult = (typeof VERSION_RESULTS)[number];
-/**
- * What a row records of its notice, as one word: nothing (parsed before the
- * date was kept), a notice that was not read for this work, or the notice of
- * one of two moments.
- */
-const NOTICE_DATES = [
-  null,
-  "unread",
+/** The two moments a dated notice states, oldest first. */
+const NOTICE_INSTANTS = [
   "2025-08-21T21:30:18.794Z",
   "2026-01-07T15:20:17.302Z",
 ] as const;
-const storedNoticeDate = (
-  date: Exclude<(typeof NOTICE_DATES)[number], null>,
-): NoticeDate =>
-  date === "unread"
-    ? { type: "unread", reason: "damaged" }
-    : { type: "dated", at: date };
-/** One stored version: its result and the date of the notice it was read from. */
-type StoredVersion = readonly [...VersionResult, (typeof NOTICE_DATES)[number]];
-const datedVersions = (results: readonly VersionResult[]): StoredVersion[] =>
+/**
+ * What a row records of its notice, as one word: nothing (parsed before the
+ * date was kept), a notice not read for this work, a read one without a
+ * date, or one of the two moments.
+ */
+const NOTICE_RECORDS = [
+  "missing",
+  "unread",
+  "undated",
+  ...NOTICE_INSTANTS,
+] as const;
+type NoticeRecord = (typeof NOTICE_RECORDS)[number];
+const storedNoticeDate = (record: NoticeRecord): NoticeDate | undefined => {
+  switch (record) {
+    case "missing":
+      return undefined;
+    case "unread":
+      return { type: "unread", reason: "absent" };
+    case "undated":
+      return { type: "undated" };
+    default:
+      return { type: "dated", at: record };
+  }
+};
+/** One stored version: its result and what its row records of the notice. */
+type StoredVersion = readonly [...VersionResult, NoticeRecord];
+const versionsOf = (
+  results: readonly VersionResult[],
+  records: readonly NoticeRecord[],
+): StoredVersion[] =>
   results.flatMap((result) =>
-    NOTICE_DATES.map((date) => [...result, date] as const),
+    records.map((record) => [...result, record] as const),
   );
 
 /** Every sequence of `length` versions, so every order too. */
@@ -800,21 +816,18 @@ const [SET_ASIDE, UPHELD] = VERSION_RESULTS;
 const VERSION_SEQUENCES = [
   // Every result beside every other, under every pair of notice records.
   ...[1, 2].flatMap((length) =>
-    sequencesOf(length, datedVersions(VERSION_RESULTS)),
+    sequencesOf(length, versionsOf(VERSION_RESULTS, NOTICE_RECORDS)),
   ),
   // Three rows parsed before the notice date was kept.
+  ...sequencesOf(3, versionsOf(VERSION_RESULTS, ["missing"])),
+  // Three versions, one of which may not have read its notice.
   ...sequencesOf(
     3,
-    VERSION_RESULTS.map((result) => [...result, null] as const),
-  ),
-  // Three versions whose notices were recorded.
-  ...sequencesOf(
-    3,
-    datedVersions([SET_ASIDE, UPHELD]).filter((version) => version[2] !== null),
+    versionsOf([SET_ASIDE, UPHELD], ["unread", ...NOTICE_INSTANTS]),
   ),
 ];
 
-// timeout: one PGlite schema boot and 552 works of up to three versions.
+// timeout: one PGlite schema boot and 700 works of up to three versions.
 test(
   "the newest notice answers, and versions that still disagree read as unknown, in any order",
   async () => {
@@ -836,7 +849,7 @@ test(
       languageGroupKey: "ECLI:EU:T:2026:35",
       metadata: { celex: "62025TJ0134" },
     });
-    expect(VERSION_SEQUENCES).toHaveLength(16 + 256 + 64 + 216);
+    expect(VERSION_SEQUENCES).toHaveLength(20 + 400 + 64 + 216);
     // Rows are created in sequence order, so ids follow it within a work.
     const works = VERSION_SEQUENCES.map((sequence, index) => {
       const number = 100 + index;
@@ -844,21 +857,21 @@ test(
       return {
         sequence,
         rows: sequence.map(
-          ([outcome, evidenceClassification, modifiedAt], position) => ({
+          ([outcome, evidenceClassification, record], position) => ({
             id: createSafeId<"caseLawDecision">(),
             language: EU_LANGUAGES[position] ?? panic("No language"),
             celex,
             caseNumber: `C-${number}/26 P`,
             outcome,
             evidenceClassification,
-            modifiedAt,
+            noticeDate: storedNoticeDate(record),
           }),
         ),
       };
     });
     const rows = works.flatMap((work) => work.rows);
     await db.insert(caseLawDecisions).values(
-      rows.map(({ id, language, celex, caseNumber, modifiedAt }) => ({
+      rows.map(({ id, language, celex, caseNumber, noticeDate }) => ({
         id,
         country: "EU",
         sourceId,
@@ -868,12 +881,9 @@ test(
         ecli: null,
         languageGroupKey: `${sourceId}:${caseNumber}`,
         metadata:
-          modifiedAt === null
+          noticeDate === undefined
             ? { celex }
-            : {
-                celex,
-                [NOTICE_MODIFIED_AT_METADATA_KEY]: storedNoticeDate(modifiedAt),
-              },
+            : { celex, [NOTICE_MODIFIED_AT_METADATA_KEY]: noticeDate },
       })),
     );
     await db.insert(caseLawDecisionReviews).values(
@@ -940,17 +950,18 @@ test(
         });
       }
       // A version whose notice was not read answers only among its own kind.
-      const readable = sequence.filter((version) => version[2] !== "unread");
+      const readable = sequence.filter(
+        (version) => version[2] !== "unread" && version[2] !== "missing",
+      );
       // The newest date decides, with the versions no date places in time.
-      const newest = NOTICE_DATES.findLast(
-        (date) =>
-          date !== null && readable.some((version) => version[2] === date),
+      const newest = NOTICE_INSTANTS.findLast((instant) =>
+        readable.some((version) => version[2] === instant),
       );
       const deciding =
         readable.length === 0
           ? sequence
           : readable.filter(
-              (version) => version[2] === null || version[2] === newest,
+              (version) => version[2] === "undated" || version[2] === newest,
             );
       // They agree only when they store the same outcome; an unknown
       // version beside a known one is a disagreement too.
@@ -967,9 +978,9 @@ test(
         view: [`T-134/25:${expected}`],
       });
     }
-    // Multisets of one and two versions, then of three undated ones and of
-    // three recorded ones.
-    expect(byMultiset.size).toBe(16 + 136 + 20 + 56);
+    // Multisets of one and two versions, then of three without a record and
+    // of three with one.
+    expect(byMultiset.size).toBe(20 + 210 + 20 + 56);
   },
   { timeout: 120_000 },
 );
@@ -983,8 +994,20 @@ const appealNotice = (celex: string, day: string, relation: string) =>
 const CONFIRMS = "CASE-LAW_CONFIRMS_RESOURCE_LEGAL";
 const DECLARES_VOID = "CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL";
 
-/** What a row of the appeal stores of a notice, as the adapter derives it. */
-const appealMetadata = (xml: string, code: string) => {
+/**
+ * What a row of the appeal stores of a notice, as the adapter derives it;
+ * `null` is a crawl that found none.
+ */
+const appealMetadata = (
+  xml: string | null,
+  code: string,
+): NoticeDatedMetadata => {
+  if (xml === null) {
+    return {
+      celex: APPEAL_CELEX,
+      [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "unread", reason: "absent" },
+    };
+  }
   const { reviewRelations, modifiedAt } = parseEcjNotice(xml);
   return {
     celex: APPEAL_CELEX,
@@ -998,7 +1021,7 @@ const appealMetadata = (xml: string, code: string) => {
   };
 };
 
-test("a later damaged or foreign notice keeps a version's old review and never dates it", async () => {
+test("a later missing, damaged or foreign notice keeps a version's old review and never dates it", async () => {
   await using client = await createTestPglite();
   const db = drizzle({ client });
   const sourceId = createSafeId<"caseLawSource">();
@@ -1033,7 +1056,7 @@ test("a later damaged or foreign notice keeps a version's old review and never d
   ]);
   const readNotice = async (
     id: SafeId<"caseLawDecision">,
-    xml: string,
+    xml: string | null,
     code: string,
   ) => {
     const metadata = appealMetadata(xml, code);
@@ -1080,8 +1103,9 @@ test("a later damaged or foreign notice keeps a version's old review and never d
   );
   expect(await shown()).toEqual([upheld]);
 
-  // Both notices still print a date later than the correction's.
+  // The printed dates are later than the correction's.
   const unreadNotices = [
+    null,
     appealNotice(APPEAL_CELEX, "2026-03-03", CONFIRMS).slice(0, -1),
     appealNotice("62026CJ0701", "2026-03-03", CONFIRMS),
   ];

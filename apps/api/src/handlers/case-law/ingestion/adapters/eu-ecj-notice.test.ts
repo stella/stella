@@ -332,6 +332,13 @@ describe("notice publication outcomes", () => {
       expect(
         decodeSourceRawEnvelope(refused?.sourceRaw ?? "")?.["notice-state"],
       ).toBe(pending ? "notice:pending" : `notice:refused:${status}`);
+      const unread = {
+        type: "unread",
+        reason: pending ? "pending" : "refused",
+      };
+      expect(refused?.metadata[NOTICE_MODIFIED_AT_METADATA_KEY]).toEqual(
+        unread,
+      );
       expect(noticeRequests).toBe(1);
       if (pending) {
         expect(refused?.metadata["readOutcome"]).toMatchObject({
@@ -347,6 +354,10 @@ describe("notice publication outcomes", () => {
       noticeStatus = 404;
       const absent = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(refused?.rawHash).not.toBe(absent?.rawHash);
+      expect(absent?.metadata[NOTICE_MODIFIED_AT_METADATA_KEY]).toEqual({
+        type: "unread",
+        reason: "absent",
+      });
       noticeStatus = 200;
       const present = await buildDecision(binding, AbortSignal.timeout(5000));
       expect(present?.rawHash).not.toBe(refused?.rawHash);
@@ -358,6 +369,9 @@ describe("notice publication outcomes", () => {
       expect(replayed.type).toBe("parsed");
       if (replayed.type === "parsed") {
         expect(replayed.result.rawHash).toBe(refused.rawHash);
+        expect(
+          replayed.result.metadata[NOTICE_MODIFIED_AT_METADATA_KEY],
+        ).toEqual(unread);
         expect(replayed.result.observationDetail).toBe(
           pending ? "secondary-pending" : "secondary-refused",
         );
@@ -1319,6 +1333,32 @@ describe("notice date", () => {
       expect({ xml, at: parseEcjNotice(xml).modifiedAt }).toEqual({
         xml,
         at: undefined,
+      });
+    }
+  });
+
+  test("a payload without a notice is unread, whatever date the stored row held", async () => {
+    const payloads = [
+      storedFrom(storedEnvelope(undefined)),
+      storedFrom(documentEn, { contentType: "text/html" }),
+    ];
+    for (const payload of payloads) {
+      const outcome = await reparse({
+        ...payload,
+        metadata: {
+          celex: CELEX,
+          [NOTICE_MODIFIED_AT_METADATA_KEY]: {
+            type: "dated",
+            at: "2026-03-03T00:00:00.000Z",
+          },
+        },
+      });
+      if (outcome.type !== "parsed") {
+        throw new TypeError(`Expected parsed, got ${outcome.type}`);
+      }
+      expect(outcome.result.metadata[NOTICE_MODIFIED_AT_METADATA_KEY]).toEqual({
+        type: "unread",
+        reason: "absent",
       });
     }
   });

@@ -187,6 +187,8 @@ import {
 import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import {
   NOTICE_MODIFIED_AT_METADATA_KEY,
+  type NoticeDate,
+  type NoticeDatedMetadata,
   noticeDateOf,
 } from "@/api/lib/case-law/notice-modified-at";
 import {
@@ -1799,14 +1801,39 @@ const presentEntries = (
     ),
   );
 
-type EcjRowNotice = {
+type EcjNoticeDateOptions = {
   /** The CELEX of the row, which the notice may or may not be about. */
   celex: string;
-  facts: EcjNoticeFacts;
+  facts: EcjNoticeFacts | undefined;
+  parts: SourceRawParts;
+};
+
+/** What the row's notice dates, or why none was read. */
+const ecjNoticeDate = ({
+  celex,
+  facts,
+  parts,
+}: EcjNoticeDateOptions): NoticeDate => {
+  if (facts !== undefined) {
+    return noticeDateOf({
+      celex,
+      work: facts.reviewRelations.work,
+      modifiedAt: facts.modifiedAt,
+    });
+  }
+  const state = parts[RAW_PART.NOTICE_STATE];
+  if (state === "notice:pending") {
+    return { type: "unread", reason: "pending" };
+  }
+  return {
+    type: "unread",
+    reason:
+      state?.startsWith("notice:refused:") === true ? "refused" : "absent",
+  };
 };
 
 /** What the notice states about this variant, as the row keeps it. */
-const noticeMetadata = ({ celex, facts }: EcjRowNotice) => ({
+const noticeMetadata = (facts: EcjNoticeFacts) => ({
   noticeCelex: facts.celex,
   noticeEcli: facts.ecli,
   noticeDecisionDates: facts.decisionDate,
@@ -1815,11 +1842,6 @@ const noticeMetadata = ({ celex, facts }: EcjRowNotice) => ({
   form: facts.form,
   celexType: facts.celexType,
   recordVersion: facts.recordVersion,
-  [NOTICE_MODIFIED_AT_METADATA_KEY]: noticeDateOf({
-    celex,
-    work: facts.reviewRelations.work,
-    modifiedAt: facts.modifiedAt,
-  }),
   referringCountry: facts.referringCountry,
   // The language of the case, which an exact lookup answers in by default.
   [DECISION_AUTHENTIC_LANGUAGE_METADATA_KEY]: facts.procedureLanguage,
@@ -1863,7 +1885,7 @@ const noticeMetadata = ({ celex, facts }: EcjRowNotice) => ({
 /** Rebuild URL diagnostics from this envelope, without carrying a saved sidecar. */
 const ecjPublisherMetadata = (
   parts: SourceRawParts,
-  notice: EcjRowNotice | undefined,
+  facts: EcjNoticeFacts | undefined,
 ) => {
   const rawBinding = parts[RAW_PART.LISTING];
   const parsedBinding =
@@ -1911,7 +1933,7 @@ const ecjPublisherMetadata = (
   };
   const source = checkedDecisionMetadata({
     ...binding,
-    ...(notice === undefined ? {} : noticeMetadata(notice)),
+    ...(facts === undefined ? {} : noticeMetadata(facts)),
   });
   return {
     metadata: presentEntries(
@@ -2086,10 +2108,7 @@ const ecjDecisionFromParts = ({
   const judges = facts === undefined ? [] : noticeJudges(facts);
   const converterVersion = ecjConverterVersion(html);
 
-  const publisherMetadata = ecjPublisherMetadata(
-    parts,
-    facts === undefined ? undefined : { celex, facts },
-  );
+  const publisherMetadata = ecjPublisherMetadata(parts, facts);
   // HTML-only legacy payloads have no publisher URL source to rebuild; their
   // bounded stored projection keeps omitted-address diagnostics across replay.
   const retainedMetadata = ecjReplayMetadata(metadata, parts);
@@ -2156,13 +2175,19 @@ const ecjDecisionFromParts = ({
                 reportsSequence: bibliography.sequence,
                 reportsPages: bibliography.pages,
               })),
+          ...presentEntries({ converterVersion }),
           celex,
           ecli,
           decisionDate,
           decisionType,
           keywords,
-          ...presentEntries({ converterVersion }),
-        },
+          // Stated last: a replayed row's metadata may hold an earlier one.
+          [NOTICE_MODIFIED_AT_METADATA_KEY]: ecjNoticeDate({
+            celex,
+            facts,
+            parts,
+          }),
+        } satisfies NoticeDatedMetadata,
         { type: "stored", schema: EU_ECJ_METADATA_URL_SCHEMA },
       ),
       textFields,
@@ -4531,7 +4556,12 @@ const ecjListingOnlyRow = (
             ecli,
             decisionDate,
             decisionType,
-          },
+            [NOTICE_MODIFIED_AT_METADATA_KEY]: ecjNoticeDate({
+              celex,
+              facts: undefined,
+              parts,
+            }),
+          } satisfies NoticeDatedMetadata,
           { type: "stored", schema: EU_ECJ_METADATA_URL_SCHEMA },
         ),
         textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
