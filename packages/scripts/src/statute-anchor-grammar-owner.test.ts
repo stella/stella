@@ -1,10 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 
 import { STATUTE_ANCHOR_SCHEMES } from "@stll/api-contract/statute-anchor-schemes";
 import { regExpEscape } from "@stll/text-normalize";
+
+import {
+  type Expression,
+  isKeyValueProperty,
+  type Node,
+  parseSource,
+  type TemplateLiteral,
+  walk,
+} from "./syntax-tree";
 
 /**
  * Statute anchor grammar has one owner: the publisher scheme in
@@ -77,48 +85,59 @@ const STRING_METHODS = new Set([
   "startsWith",
 ]);
 
-const namesAnchor = (node: ts.Node, source: ts.SourceFile): boolean =>
-  ANCHOR_NAME.test(node.getText(source));
+type Source = { text: string };
 
-const isPlainString = (
-  node: ts.Node,
-): node is ts.StringLiteral | ts.NoSubstitutionTemplateLiteral =>
-  ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node);
+const textOf = (node: Node, { text }: Source) =>
+  text.slice(node.start, node.end);
 
-const templateTexts = (node: ts.TemplateExpression): string[] => [
-  node.head.text,
-  ...node.templateSpans.map(({ literal }) => literal.text),
-];
+const namesAnchor = (node: Node, source: Source): boolean =>
+  ANCHOR_NAME.test(textOf(node, source));
+
+/** The value of a string literal or a template without substitutions. */
+const plainString = (node: Node | undefined): string | undefined => {
+  if (node?.type === "Literal") {
+    return typeof node.value === "string" ? node.value : undefined;
+  }
+  return node?.type === "TemplateLiteral" && node.expressions.length === 0
+    ? (node.quasis[0]?.value.cooked ?? undefined)
+    : undefined;
+};
+
+/** A template with substitutions, as TypeScript's `TemplateExpression`. */
+const isTemplateExpression = (node: Node): node is TemplateLiteral =>
+  node.type === "TemplateLiteral" && node.expressions.length > 0;
+
+/** A regular expression literal's source text, `/body/flags`. */
+const regExpText = (node: Node | undefined): string | undefined =>
+  node?.type === "Literal" && "regex" in node
+    ? (node.raw ?? undefined)
+    : undefined;
+
+const templateTexts = (node: TemplateLiteral): string[] =>
+  node.quasis.map(({ value }) => value.cooked ?? "");
 
 /** Whether a template joins an anchor-named value to a separator. */
 const joinsAnchorToSeparator = (
-  node: ts.TemplateExpression,
-  source: ts.SourceFile,
+  node: TemplateLiteral,
+  source: Source,
 ): boolean => {
-  let before = node.head.text;
-  for (const span of node.templateSpans) {
-    if (
-      namesAnchor(span.expression, source) &&
-      (/[-./~]$/u.test(before) || /^[-./~]/u.test(span.literal.text))
-    ) {
-      return true;
-    }
-    before = span.literal.text;
-  }
-  return false;
+  const texts = templateTexts(node);
+  return node.expressions.some(
+    (expression, index) =>
+      namesAnchor(expression, source) &&
+      (/[-./~]$/u.test(texts[index] ?? "") ||
+        /^[-./~]/u.test(texts[index + 1] ?? "")),
+  );
 };
 
 /** `` `-${anchorId}` ``: one anchor and nothing but a separator around it. */
-const isAnchorPathStep = (
-  node: ts.TemplateExpression,
-  source: ts.SourceFile,
-): boolean => {
-  const [span] = node.templateSpans;
+const isAnchorPathStep = (node: TemplateLiteral, source: Source): boolean => {
+  const [expression] = node.expressions;
   const texts = templateTexts(node).filter((text) => text !== "");
   return (
-    node.templateSpans.length === 1 &&
-    span !== undefined &&
-    namesAnchor(span.expression, source) &&
+    node.expressions.length === 1 &&
+    expression !== undefined &&
+    namesAnchor(expression, source) &&
     texts.length > 0 &&
     texts.every((text) => SEPARATOR_ONLY.test(text))
   );
@@ -129,32 +148,39 @@ const isAnchorPathStep = (
 const WHITESPACE_BRANCH =
   /^\^?(?:(?:\\[stnrfv]|[ \t\n\r\f\v]|\[(?:\\[stnrfv]|[ \t\n\r\f\v])+\])(?:[+*?]|\{\d+(?:,\d*)?\})?)+\$?$/u;
 
-const isWhitespaceNormalization = (call: ts.CallExpression): boolean => {
-  if (
-    !ts.isPropertyAccessExpression(call.expression) ||
-    !["replace", "replaceAll"].includes(call.expression.name.text)
-  ) {
+/** A non-computed method name: `split` in `anchor.split(…)`. */
+const methodName = (callee: Node): string | undefined =>
+  callee.type === "MemberExpression" &&
+  !callee.computed &&
+  callee.property.type === "Identifier"
+    ? callee.property.name
+    : undefined;
+
+const isWhitespaceNormalization = (call: {
+  callee: Node;
+  arguments: readonly Node[];
+}): boolean => {
+  const name = methodName(call.callee);
+  if (name === undefined || !["replace", "replaceAll"].includes(name)) {
     return false;
   }
-  const pattern = call.arguments.at(0);
-  const replacement = call.arguments.at(1);
+  const pattern = regExpText(call.arguments.at(0));
+  const replacement = plainString(call.arguments.at(1));
   if (
     pattern === undefined ||
-    !ts.isRegularExpressionLiteral(pattern) ||
     replacement === undefined ||
-    !isPlainString(replacement) ||
-    !/^\s*$/u.test(replacement.text)
+    !/^\s*$/u.test(replacement)
   ) {
     return false;
   }
-  const body = pattern.text.slice(1, pattern.text.lastIndexOf("/"));
+  const body = pattern.slice(1, pattern.lastIndexOf("/"));
   return body.split("|").every((branch) => WHITESPACE_BRANCH.test(branch));
 };
 
 type SeparatorArgumentOptions = {
-  argument: ts.Expression;
+  argument: Node;
   receiverNamesAnchor: boolean;
-  source: ts.SourceFile;
+  source: Source;
 };
 
 /** An argument that states a separator to a string method reading an anchor. */
@@ -163,13 +189,14 @@ const isSeparatorArgument = ({
   receiverNamesAnchor,
   source,
 }: SeparatorArgumentOptions): boolean => {
-  if (isPlainString(argument)) {
-    return receiverNamesAnchor && SEPARATOR_ONLY.test(argument.text);
+  const plain = plainString(argument);
+  if (plain !== undefined) {
+    return receiverNamesAnchor && SEPARATOR_ONLY.test(plain);
   }
-  if (ts.isRegularExpressionLiteral(argument)) {
+  if (regExpText(argument) !== undefined) {
     return receiverNamesAnchor;
   }
-  if (ts.isTemplateExpression(argument)) {
+  if (isTemplateExpression(argument)) {
     return (
       joinsAnchorToSeparator(argument, source) ||
       (receiverNamesAnchor &&
@@ -182,37 +209,31 @@ const isSeparatorArgument = ({
 };
 
 /** An identifier, a property read or a call: a value, never prose. */
-const isValueExpression = (node: ts.Expression): boolean =>
-  ts.isIdentifier(node) ||
-  ts.isPropertyAccessExpression(node) ||
-  ts.isElementAccessExpression(node) ||
-  ts.isCallExpression(node);
+const isValueExpression = (node: Expression): boolean => {
+  const value = node.type === "ChainExpression" ? node.expression : node;
+  return (
+    value.type === "Identifier" ||
+    value.type === "MemberExpression" ||
+    value.type === "CallExpression"
+  );
+};
 
 /** The name a declaration or property binds, when it is one. */
-const boundName = (node: ts.Node): ts.Node | null => {
-  if (
-    (ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node)) &&
-    node.initializer !== undefined
-  ) {
-    return node.name;
+const boundName = (node: Node, parent: Node | undefined): Node | null => {
+  if (node.type === "VariableDeclarator" && node.init !== null) {
+    return node.id;
   }
-  return null;
+  return isKeyValueProperty(node, parent) ? node.key : null;
 };
 
 /** Whether any string literal under `node` is a separator alone. */
-const holdsSeparatorLiteral = (node: ts.Node): boolean => {
+const holdsSeparatorLiteral = (node: Node): boolean => {
   let found = false;
-  const visit = (child: ts.Node) => {
-    if (found) {
-      return;
-    }
-    if (isPlainString(child) && SEPARATOR_ONLY.test(child.text)) {
-      found = true;
-      return;
-    }
-    ts.forEachChild(child, visit);
-  };
-  ts.forEachChild(node, visit);
+  walk(node, (child) => {
+    const plain = child === node ? undefined : plainString(child);
+    found ||= plain !== undefined && SEPARATOR_ONLY.test(plain);
+    return found ? "skip-children" : undefined;
+  });
   return found;
 };
 
@@ -220,65 +241,60 @@ type Finding = { file: string; line: number; text: string };
 
 /** Each place a source states a separator next to an anchor. */
 const grammarFindings = (file: string, text: string): Finding[] => {
-  const source = ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+  const parsed = parseSource(file, text);
+  const source = { text };
   const findings: Finding[] = [];
-  const report = (node: ts.Node) => {
-    const { line } = source.getLineAndCharacterOfPosition(
-      node.getStart(source),
-    );
+  const report = (node: Node) => {
     findings.push({
       file,
-      line: line + 1,
-      text: node.getText(source).split("\n").at(0) ?? "",
+      line: parsed.locate(node.start).line,
+      text: textOf(node, source).split("\n").at(0) ?? "",
     });
   };
-  const visit = (node: ts.Node) => {
-    if (
-      ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      STRING_METHODS.has(node.expression.name.text) &&
-      !isWhitespaceNormalization(node)
-    ) {
+  walk(parsed.program, (node, ancestors) => {
+    if (node.type === "CallExpression") {
+      const { callee } = node;
+      const name = methodName(callee);
       const argument = node.arguments.at(0);
       if (
+        callee.type === "MemberExpression" &&
+        name !== undefined &&
+        STRING_METHODS.has(name) &&
+        !isWhitespaceNormalization(node) &&
         argument !== undefined &&
         isSeparatorArgument({
           argument,
-          receiverNamesAnchor: namesAnchor(node.expression.expression, source),
+          receiverNamesAnchor: namesAnchor(callee.object, source),
           source,
         })
       ) {
         report(node);
       }
     }
-    if (ts.isTemplateExpression(node) && isAnchorPathStep(node, source)) {
+    if (isTemplateExpression(node) && isAnchorPathStep(node, source)) {
       report(node);
     }
     if (
-      ts.isBinaryExpression(node) &&
-      node.operatorToken.kind === ts.SyntaxKind.PlusToken &&
+      node.type === "BinaryExpression" &&
+      node.operator === "+" &&
       [
         [node.left, node.right],
         [node.right, node.left],
-      ].some(
-        ([anchor, other]) =>
+      ].some(([anchor, other]) => {
+        const separator = plainString(other);
+        return (
           anchor !== undefined &&
-          other !== undefined &&
+          anchor.type !== "PrivateIdentifier" &&
           isValueExpression(anchor) &&
           namesAnchor(anchor, source) &&
-          isPlainString(other) &&
-          OPENS_OR_CLOSES_WITH_SEPARATOR.test(other.text),
-      )
+          separator !== undefined &&
+          OPENS_OR_CLOSES_WITH_SEPARATOR.test(separator)
+        );
+      })
     ) {
       report(node);
     }
-    const name = boundName(node);
+    const name = boundName(node, ancestors.at(-1));
     if (
       name !== null &&
       namesAnchor(name, source) &&
@@ -286,9 +302,8 @@ const grammarFindings = (file: string, text: string): Finding[] => {
     ) {
       report(node);
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+    return undefined;
+  });
   return findings;
 };
 
@@ -339,37 +354,24 @@ const KIND_PREFIX_ROOT = "packages/legal-atlas/src";
 
 /** Each string, template part or regular expression that opens with a kind prefix. */
 const kindPrefixFindings = (file: string, text: string): Finding[] => {
-  const source = ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
-  );
+  const parsed = parseSource(file, text);
   const findings: Finding[] = [];
-  const literalTexts = (node: ts.Node): string[] => {
-    if (ts.isTemplateExpression(node)) {
+  const literalTexts = (node: Node): string[] => {
+    if (isTemplateExpression(node)) {
       return templateTexts(node);
     }
-    if (isPlainString(node) || ts.isRegularExpressionLiteral(node)) {
-      return [node.text];
-    }
-    return [];
+    const literal = plainString(node) ?? regExpText(node);
+    return literal === undefined ? [] : [literal];
   };
-  const visit = (node: ts.Node) => {
+  walk(parsed.program, (node) => {
     if (literalTexts(node).some((part) => KIND_PREFIX.test(part))) {
-      const { line } = source.getLineAndCharacterOfPosition(
-        node.getStart(source),
-      );
       findings.push({
         file,
-        line: line + 1,
-        text: node.getText(source).split("\n").at(0) ?? "",
+        line: parsed.locate(node.start).line,
+        text: text.slice(node.start, node.end).split("\n").at(0) ?? "",
       });
     }
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
+  });
   return findings;
 };
 
