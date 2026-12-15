@@ -397,6 +397,60 @@ describe("input compatibility", () => {
   });
 });
 
+describe("an output node that fits one released alternative", () => {
+  const nullableObject = {
+    type: ["object", "null"],
+    additionalProperties: true,
+  };
+  const released = { anyOf: [nullableObject, { type: "null" }] };
+
+  test("produces only values the released alternative promised", () => {
+    expect(schemaBreaks("output", released, nullableObject)).toEqual([]);
+  });
+
+  test("still breaks when it adds a type no released alternative had", () => {
+    expect(
+      schemaBreaks("output", released, {
+        ...nullableObject,
+        type: ["object", "null", "string"],
+      }).map(({ rule }) => rule),
+    ).toContain("output-type-changed");
+  });
+
+  test("still breaks when its properties differ from the alternative", () => {
+    const branch = {
+      type: ["object", "null"],
+      properties: { title: stringSchema },
+    };
+    expect(
+      schemaBreaks(
+        "output",
+        { anyOf: [branch, { type: "null" }] },
+        { ...branch, properties: { title: numberSchema } },
+      ),
+    ).not.toEqual([]);
+  });
+
+  test("still breaks when it closes an object the alternative left open", () => {
+    expect(
+      schemaBreaks("output", released, {
+        ...nullableObject,
+        additionalProperties: false,
+      }),
+    ).not.toEqual([]);
+  });
+
+  test("an input that drops a released alternative still tightens", () => {
+    expect(
+      schemaBreaks(
+        "input",
+        { anyOf: [stringSchema, numberSchema] },
+        stringSchema,
+      ).map(({ rule }) => rule),
+    ).toContain("input-constraint-tightened");
+  });
+});
+
 describe("schema references", () => {
   const treeSchema = (definition: string, label: unknown) => {
     const key = definition.replaceAll("~", "~0").replaceAll("/", "~1");
