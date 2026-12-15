@@ -1,5 +1,5 @@
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 6e86c4afd1e326812f18ba49662e3c91faf717e1..d170dd1d248634ac52145033c0794c38819111c7 100644
+index 6e86c4afd1e326812f18ba49662e3c91faf717e1..f4063cd14f2330667ff17d6ff9341bba8801e125 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -2757,6 +2757,18 @@ function findInheritedPageAttribute(page, name, resolve, accept) {
@@ -9,12 +9,12 @@ index 6e86c4afd1e326812f18ba49662e3c91faf717e1..d170dd1d248634ac52145033c0794c38
 +/**
 +* The nearest entry for `name` on the page or up its /Parent chain, unchecked.
 +* pdf.js reads the page boxes and /Rotate this way: a malformed entry on the
-+* page is the page's value, and does not let an ancestor's show through.
++* page, or a reference to a missing object, is the page's value (none), and
++* does not let an ancestor's show through.
 +*/
 +function findNearestPageAttribute(page, name, resolve) {
 +	for (const node of pageTreeAncestry(page, resolve)) {
-+		const value = node.get(name, resolve);
-+		if (value) return value;
++		if (node.has(name)) return node.get(name, resolve) ?? null;
 +	}
 +	return null;
 +}

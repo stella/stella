@@ -197,6 +197,7 @@ describe("placing a stamp drawn on the displayed page", () => {
     ["a malformed CropBox", { CropBox: PdfName.of("Bogus") }],
     ["a five-number CropBox", { CropBox: boxArray([20, 40, 300, 400, 0]) }],
     ["a zero-area CropBox", { CropBox: boxArray([20, 40, 20, 400]) }],
+    ["a CropBox naming a missing object", { CropBox: PdfRef.of(9999, 0) }],
   ] as const)("lets %s on the page hide the inherited one", async (_, own) => {
     const pdf = await buildGeometry({
       inherited: {
