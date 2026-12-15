@@ -46,6 +46,7 @@ import {
 import { US_CODE_SECTION_LIST } from "./us-code-section-list";
 import {
   type Announced,
+  dashedReading,
   farEndOfRange,
   hasSectionForm,
   isPrintedSection,
@@ -489,12 +490,12 @@ const ORDINAL_NOUN = sticky(
  * - `amount`: a group of digits, a percent or a currency sign (`250,000`,
  *   `500 €`);
  * - `unit`: what an amount or a term is counted in (`120 months`, `500-dollar`);
- * - `joined`: a connector, a comma or a semicolon, and a number;
+ * - `joined`: a connector, a comma or a semicolon, and a number (`item`);
  * - `worded`: any word, a connector too, or a word after a dash: no section's
  *   tail is one.
  */
 const RUN_ON = sticky(
-  String.raw`(?<dash>${DASH}(?<letter>\p{L})(?![\p{L}])|${GAP}{0,2}${DASH}${AFTER_DASH}${CITED_AHEAD}(?<tail>\p{N}[\p{L}\p{N}]*|[lIOS]{1,2}(?![\p{L}])))|(?<decimal>[./:]\d)|(?<amount>,\d{3}(?!\d)|${GAP}?[%\p{Sc}])|(?<unit>${QUANTITY})|(?<joined>${GAP}{0,3}(?:[,;&]|(?:and|or|to|through|thru)(?![\p{L}]))${GAP}{0,3}${CITED_AHEAD}\d)|(?<worded>(?:${GAP}{1,3}\(\p{L}[\p{L}\s\-]{1,60}\))?(?:${GAP}{1,3}|${GAP}{0,2}${DASH}${AFTER_DASH})\p{L})`,
+  String.raw`(?<dash>${DASH}(?<letter>\p{L})(?![\p{L}])|${GAP}{0,2}${DASH}${AFTER_DASH}${CITED_AHEAD}(?<tail>\p{N}[\p{L}\p{N}]*|[lIOS]{1,2}(?![\p{L}])))|(?<decimal>[./:]\d)|(?<amount>,\d{3}(?!\d)|${GAP}?[%\p{Sc}])|(?<unit>${QUANTITY})|(?<joined>${GAP}{0,3}(?:[,;&]|(?:and|or|to|through|thru)(?![\p{L}]))${GAP}{0,3}${CITED_AHEAD}(?<item>\d[\p{L}\p{N}]*(?:\.\d[\p{L}\p{N}]*)?))|(?<worded>(?:${GAP}{1,3}\(\p{L}[\p{L}\s\-]{1,60}\))?(?:${GAP}{1,3}|${GAP}{0,2}${DASH}${AFTER_DASH})\p{L})`,
 );
 const YEAR = /^(?:18|19|20)\d{2}$/u;
 const COMMA_ONLY = /^\s*,\s*$/u;
@@ -539,7 +540,7 @@ type RunOn =
   | { type: "decimal" }
   | { type: "amount" }
   | { type: "unit" }
-  | { type: "joined" }
+  | { type: "joined"; item: string; end: number }
   | { type: "worded" }
   | { type: "none" };
 
@@ -555,7 +556,7 @@ const runOnAt = (text: string, index: number): RunOn => {
     return { type: "none" };
   }
   const found = matchAt(RUN_ON, text, index);
-  const { dash, letter, tail, decimal, amount, unit, joined, worded } =
+  const { dash, letter, tail, decimal, amount, unit, joined, item, worded } =
     found?.groups ?? {};
   if (found === null) {
     return { type: "none" };
@@ -573,8 +574,8 @@ const runOnAt = (text: string, index: number): RunOn => {
   if (unit !== undefined) {
     return { type: "unit" };
   }
-  if (joined !== undefined) {
-    return { type: "joined" };
+  if (joined !== undefined && item !== undefined) {
+    return { type: "joined", item, end: endOf(found) };
   }
   if (worded !== undefined) {
     return { type: "worded" };
@@ -639,8 +640,9 @@ const endsAtNoteMark = (
 
 /**
  * A section of the Code. A dash and digits after it belong to it where the
- * title lists the whole; a dash set off from the number never does where the
- * digits go on as a sentence.
+ * title lists the whole and no range the list has reads the same print; a
+ * dash set off from the number never does where the digits go on as a
+ * sentence.
  */
 const readUscDesignator = (
   { title, closesRange }: SectionPlace,
@@ -662,12 +664,18 @@ const readUscDesignator = (
       break;
     }
     const printed = canonicalSection("usc", tail);
-    const setOff = isSetOff(dash);
     if (
       matchAt(TITLE_AFTER, text, endOf(dash)) !== null ||
-      (setOff && readsOn(text, { end: endOf(dash) })) ||
-      !US_CODE_SECTION_LIST.names(title, `${value}-${printed}`)
+      (isSetOff(dash) && readsOn(text, { end: endOf(dash) }))
     ) {
+      break;
+    }
+    const reading = dashedReading({ title, near: value, printed });
+    // A dash the list reads both as one section and as a range is open.
+    if (reading === "ambiguous") {
+      return UNDECIDED;
+    }
+    if (reading !== "section") {
       break;
     }
     value = `${value}-${printed}`;
@@ -991,7 +999,7 @@ const standsAsItem = (
  * (`2254(d)-2254(d)(8)`).
  */
 const farEndOf = (
-  { code, title, announced }: SectionPlace,
+  { code, title }: SectionPlace,
   last: Element,
   tail: Element,
 ): string | null => {
@@ -1003,12 +1011,7 @@ const farEndOf = (
   }
   return tail.section === last.section && tail.list.printed.length > 0
     ? tail.section
-    : farEndOfRange({
-        title,
-        announced,
-        near: last.section,
-        printed: tail.section,
-      });
+    : farEndOfRange({ title, near: last.section, printed: tail.section });
 };
 
 /** Both numbers open alike: `2000e` and `2000e-5`, `1910.1200` and `1910.1201`. */
@@ -1459,21 +1462,62 @@ const standsBy = (
     ? "signed"
     : "bare";
 
-/** Whether the publisher's list has a section with a dash. */
-const listsDashed = (
+/**
+ * Whether the publisher's list reads `near`, a dash and `tail` as one
+ * section, and as nothing else.
+ */
+const continuesAs = (
   { code, title }: SectionPlace,
-  section: string,
+  near: string,
+  tail: string,
 ): boolean => {
   switch (code) {
     case "usc":
-      return US_CODE_SECTION_LIST.names(title, section);
+      return dashedReading({ title, near, printed: tail }) === "section";
     case "cfr":
-      return dashedSectionInForce(title, section) !== "none";
+      return dashedSectionInForce(title, `${near}-${tail}`) !== "none";
     default:
       code satisfies never;
       return panic(`Unhandled code: ${String(code)}`);
   }
 };
+
+/**
+ * Whether the publisher's list has a section printed without a sign: the
+ * Code's section, or a regulation's section number in a part in force.
+ */
+const listsItem = ({ code, title }: SectionPlace, section: string): boolean => {
+  switch (code) {
+    case "usc":
+      return US_CODE_SECTION_LIST.names(title, section);
+    case "cfr":
+      return section.includes("-")
+        ? dashedSectionInForce(title, section) !== "none"
+        : REGULATION_NUMBER.test(section) &&
+            isRegulationPart(title, section.slice(0, section.indexOf(".")));
+    default:
+      code satisfies never;
+      return panic(`Unhandled code: ${String(code)}`);
+  }
+};
+
+type JoinedPair = {
+  last: string;
+  next: Extract<RunOn, { type: "joined" }>;
+};
+
+/**
+ * Whether a number without a sign and the number a connector joins to it are
+ * both sections the list has, the second no amount or term.
+ */
+const listsPair = (
+  place: SectionPlace,
+  text: string,
+  { last, next }: JoinedPair,
+): boolean =>
+  listsItem(place, last) &&
+  listsItem(place, canonicalSection(place.code, next.item)) &&
+  !readsAsAmount(text, next.end);
 
 type RunEnd =
   | { type: "kept" }
@@ -1492,9 +1536,10 @@ type ReadRun = {
  * kind before a section's tail (`2000d–l`, `1.1502 — 20`) leaves the number
  * open: it stands only as the whole continued form the list has, and is
  * counted otherwise; an amount (`250,000`, `500 €`) leaves it open for good.
- * A number with no sign of its own goes as well before a connector, a list's
- * number, a unit or a word the reader did not take on (`120 to 150
- * kilograms`, `500 or more`), with every bare number before it. A range's
+ * A number with no sign of its own goes as well before a unit, a word (`500
+ * or more`, `1983 and the`) or a connector and a number the reader did not
+ * take on, with every bare number before it, unless the list has both
+ * numbers (`28 U.S.C. 2201 and 2202`; not `120 to 150 kilograms`). A range's
  * end goes with the range.
  */
 const settleRunEnd = (
@@ -1520,10 +1565,14 @@ const settleRunEnd = (
     : runOnAt(text, last.end);
   switch (runOn.type) {
     case "dash": {
-      const continued = `${last.section}-${canonicalSection(place.code, runOn.tail)}`;
-      if (last.list.printed.length > 0 || !listsDashed(place, continued)) {
+      const tail = canonicalSection(place.code, runOn.tail);
+      if (
+        last.list.printed.length > 0 ||
+        !continuesAs(place, last.section, tail)
+      ) {
         return { type: "dropped", from: goes };
       }
+      const continued = `${last.section}-${tail}`;
       const path = matchAt(PATH, text, runOn.end);
       last.section = continued;
       last.list = startPathList(
@@ -1539,9 +1588,17 @@ const settleRunEnd = (
     }
     case "amount":
       return { type: "dropped", from: goes };
+    case "joined":
+      // `28 U.S.C. 2201 and 2202`: a pair the list has stands without a sign.
+      if (
+        bareFrom === elements.length ||
+        listsPair(place, text, { last: last.section, next: runOn })
+      ) {
+        return { type: "kept" };
+      }
+      return { type: "dropped", from: bareFrom };
     case "decimal":
     case "unit":
-    case "joined":
     case "worded":
       if (bareFrom < elements.length) {
         return { type: "dropped", from: bareFrom };

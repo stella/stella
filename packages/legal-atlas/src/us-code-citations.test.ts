@@ -198,10 +198,14 @@ const FORMS: readonly Case[] = [
     ],
   ],
   [
-    // A number without a sign before a list it does not announce is open:
-    // see `a key the print could continue`.
+    // Without a sign, a number stands before a listed number it is joined
+    // to, but a list it does not announce is open: see `a key the print
+    // could continue`.
     "12 U.S.C. 2601, 2603-2605, 2607, 3353, 5511; 15 U.S.C. 1601 et seq.",
-    [["15 U.S.C. 1601 et seq.", "15 U.S.C. 1601 et seq."]],
+    [
+      ["12 U.S.C. 2601", "12 U.S.C. 2601"],
+      ["15 U.S.C. 1601 et seq.", "15 U.S.C. 1601 et seq."],
+    ],
   ],
   [
     "12 U.S.C. §§ 2601, 2603-2605, 2607, 3353, 5511; 15 U.S.C. 1601 et seq.",
@@ -510,6 +514,18 @@ describe("a key the print could continue", () => {
       // A neighbour's tail, with a path too.
       ["42 U.S.C. §§ 2000e-2, 3(a)", "2000e-2", 1],
       ["42 U.S.C. §§ 2000e-2, § 3(a)", "2000e-2 3(a)", 0],
+      // A shortened end is a range where the list has both ends and not the
+      // dashed form; where it has both readings, neither is read.
+      ["42 U.S.C. § 1981-83", "1981 1983", 0],
+      ["29 U.S.C. § 1101-14.", "1101 1114", 0],
+      ["43 U.S.C. § 270-3.", "", 1],
+      // Without a sign, a number before a connector stands where the list
+      // has it and the number after the connector.
+      ["28 U.S.C. 2201 and 2202.", "2201", 1],
+      ["42 USC 1983, 1985 and 1986 as well", "1983", 2],
+      ["(29 U.S.C. 216; 217) with", "216", 1],
+      ["28 U.S.C. 636 and the Local Rules", "", 1],
+      ["18 U.S.C. 2 and 3 years", "", 2],
     ] as const) {
       expect([text, ...keysOf(text)]).toEqual([text, sections, 0, unproven, 0]);
     }
@@ -585,13 +601,13 @@ describe("sections announced", () => {
       ["42 U.S.C. §§ 5714-21-25", "5714-21 5714-25", 0],
       ["42 U.S.C. §§ 300aa-10 to 34", "300aa-10 300aa-34", 0],
       // A sign inside a list speaks for what follows it.
-      ["43 U.S.C. §§ 942-3, § 270-3", "942-3 270-3", 0],
-      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332", 1],
+      ["43 U.S.C. §§ 942-3, § 270-3", "", 2],
+      ["28 U.S.C. §§ 1331-32, § 2201-02", "1331 1332 2201 2202", 0],
       ["15 U.S.C. §§ 1 and 2, § 3 of the Clayton Act", "1 2", 1],
       ["28 U.S.C. § 1331, §§ 101-02 of the Clayton Act", "1331", 1],
       // An unclear end leaves the number before it open: neither is keyed.
       ["42 U.S.C. § 2000e — 99(f)(1)", "", 2],
-      ["28 U.S.C. § 1331-2", "", 1],
+      ["28 U.S.C. § 1331-2", "1331 1332", 0],
       ["28 U.S.C. §§ 1331-32-33", "", 1],
       ["28 U.S.C. §§ 1331—32—33", "", 1],
       ["6 U.S.C. §§ 242a-32-33", "", 1],
@@ -673,17 +689,17 @@ describe("sections announced", () => {
       ["28 U.S.C. §§ 1331, 1343, A court", "1331 1343", 0],
       ["28 U.S.C. §§ 1291, 1 F.3d 2", "1291", 0],
       ["42 U.S.C. § 1983-28 U.S.C. § 1343", "1983", 0],
-      ["42 U.S.C. § 1983-85", "", 1],
-      ["28 U.S.C. § 2201-02", "", 1],
+      ["42 U.S.C. § 1983-85", "1983 1985", 0],
+      ["28 U.S.C. § 2201-02", "2201 2202", 0],
       ["41 U.S.C. §§ 601-13", "", 1],
       ["15 U.S.C. §§ 1691-169U", "", 1],
       // Several announced and both ends listed.
       ["28 U.S.C. §§ 1331-2", "1331 1332", 0],
       ["28 U.S.C. §§ 2201-02", "2201 2202", 0],
       // Printed by the title: one section.
-      ["43 U.S.C. § 270-3", "270-3", 0],
+      ["43 U.S.C. § 270-3", "", 1],
       ["48 U.S.C. §§ 1424-2", "1424-2", 0],
-      ["20 U.S.C. §§ 1132-3, 1132-4", "1132-3 1132-4", 0],
+      ["20 U.S.C. §§ 1132-3, 1132-4", "", 2],
       ["42 U.S.C. § 2000e-5(f)(1)", "2000e-5(f)(1)", 0],
       ["15 U.S.C. § 78u-4(b)", "78u-4(b)", 0],
       // The end of a range that starts with its dash or point is counted.

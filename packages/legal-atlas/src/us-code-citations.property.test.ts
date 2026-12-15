@@ -70,16 +70,80 @@ const LISTED = Object.entries(US_CODE_SECTIONS.titles).map(([title, held]) => ({
   ),
 }));
 
-const DASHED_SECTIONS = LISTED.flatMap(({ title, sections }) =>
+const isListed = (title: number, section: string): boolean =>
+  LISTED.some(
+    (listed) => listed.title === title && listed.sections.includes(section),
+  );
+
+const NUMBERED = /^(?<head>.*-)?(?<digits>\d+)(?<letters>[a-z]*)$/u;
+
+/** The ways to print `far` shortened by what differs from `near`. */
+const shortenings = (near: string, far: string): string[] => {
+  const from = NUMBERED.exec(near)?.groups;
+  const to = NUMBERED.exec(far)?.groups;
+  const [low = "", high = ""] = [from?.["digits"], to?.["digits"]];
+  if (
+    from?.["head"] !== to?.["head"] ||
+    low.length !== high.length ||
+    // Other digits after letters are an insertion's: `2000e-17`.
+    (from?.["head"] === undefined && from?.["letters"] !== "" && low !== high)
+  ) {
+    return [];
+  }
+  return [1, 2, 3, 4]
+    .filter((kept) => kept < high.length)
+    .filter((kept) => high.slice(0, -kept) === low.slice(0, -kept))
+    .map((kept) => `${high.slice(-kept)}${to?.["letters"] ?? ""}`);
+};
+
+/**
+ * The far end a shortened `tail` names after `near`, where the title lists
+ * both ends, the far one later: the tail's digits replace as many last
+ * digits of the near end.
+ */
+const rangeEnd = (title: number, near: string, tail: string): string | null => {
+  const { head = "", digits = "" } = NUMBERED.exec(near)?.groups ?? {};
+  const tailDigits = /^\d+/u.exec(tail)?.[0] ?? "";
+  // A lone zero is no number a section is printed with.
+  if (
+    tailDigits === "" ||
+    tailDigits === "0" ||
+    tailDigits.length >= digits.length
+  ) {
+    return null;
+  }
+  const far = `${head}${digits.slice(0, -tailDigits.length)}${tail}`;
+  const sections =
+    LISTED.find((listed) => listed.title === title)?.sections ?? [];
+  const [at, to] = [sections.indexOf(near), sections.indexOf(far)];
+  return at !== -1 && to > at && shortenings(near, far).includes(tail)
+    ? far
+    : null;
+};
+
+/** Whether the list reads a listed dashed section also as a range. */
+const readsBoth = (title: number, section: string): boolean => {
+  const dash = section.lastIndexOf("-");
+  return (
+    rangeEnd(title, section.slice(0, dash), section.slice(dash + 1)) !== null
+  );
+};
+
+const LISTED_DASHED = LISTED.flatMap(({ title, sections }) =>
   sections
     .filter((section) => section.includes("-"))
     .map((section) => [title, section] as const),
 );
 
-const isListed = (title: number, section: string): boolean =>
-  LISTED.some(
-    (listed) => listed.title === title && listed.sections.includes(section),
-  );
+/** Dashed sections the list reads as one section and nothing else. */
+const DASHED_SECTIONS = LISTED_DASHED.filter(
+  ([title, section]) => !readsBoth(title, section),
+);
+
+/** Dashed sections whose print the list also reads as a range: `270-3`. */
+const AMBIGUOUS_SECTIONS = LISTED_DASHED.filter(([title, section]) =>
+  readsBoth(title, section),
+);
 
 /** The parts of the regulations with a section in force. */
 const REGULATION_PARTS = Object.entries(US_REGULATION_PARTS.titles).flatMap(
@@ -154,15 +218,13 @@ const EVERY_DASH = Array.from({ length: 65_536 }, (_, code) =>
  * connector and a number and a unit; `worded` a word; `ended` nothing that
  * goes on.
  */
-const continuation = fc.oneof(
+/** A dash of any kind and spacing before `tails`, then the sentence goes on. */
+const dashBefore = (tails: fc.Arbitrary<string>) =>
   fc
     .tuple(
       fc.constantFrom(...EVERY_DASH),
       fc.constantFrom("tight", "spaced", "before", "after"),
-      fc.oneof(
-        fc.integer({ min: 1, max: 99 }).map(String),
-        fc.constantFrom("l", "I", "ll", "lI", "S", "U", "c", "a", "of", "if"),
-      ),
+      tails,
       fc.constantFrom(" provides.", ".", " (2018).", " months."),
     )
     .map(([dash, spacing, tail, after]) => {
@@ -175,10 +237,19 @@ const continuation = fc.oneof(
       return {
         type: "dash" as const,
         tail,
+        after,
         parted: spacing !== "tight",
         print: `${printedDash}${tail}${after}`,
       };
-    }),
+    });
+
+const continuation = fc.oneof(
+  dashBefore(
+    fc.oneof(
+      fc.integer({ min: 1, max: 99 }).map(String),
+      fc.constantFrom("l", "I", "ll", "lI", "S", "U", "c", "a", "of", "if"),
+    ),
+  ),
   fc
     .constantFrom(",000 dollars.", ",500,000.", "%.", " \u20ac.", " $.")
     .map((print) => ({ type: "amount" as const, print })),
@@ -202,6 +273,16 @@ const continuation = fc.oneof(
       print: `${connector}${String(number)}${unit}`,
     })),
   fc
+    .tuple(
+      fc.constantFrom(", ", " and ", "; ", " or "),
+      fc.integer({ min: 1, max: 9999 }),
+    )
+    .map(([connector, number]) => ({
+      type: "paired" as const,
+      number: String(number),
+      print: `${connector}${String(number)}.`,
+    })),
+  fc
     .constantFrom(" or more.", " provides that", " (one hundred) months.")
     .map((print) => ({ type: "worded" as const, print })),
   fc
@@ -211,6 +292,47 @@ const continuation = fc.oneof(
 
 type Continuation =
   typeof continuation extends fc.Arbitrary<infer Next> ? Next : never;
+
+/**
+ * A listed section and a shortened tail after a dash: one the list reads as
+ * a range only (`1981-83`), or as a range and a section alike (`270-3`).
+ */
+const shortTail = fc.oneof(
+  fc
+    .tuple(
+      fc.constantFrom(...LISTED.filter(({ sections }) => sections.length > 1)),
+      fc.nat(),
+      fc.integer({ min: 1, max: 12 }),
+    )
+    .map(([{ title, sections }, at, step]) => {
+      const from = at % sections.length;
+      const near = sections[from] ?? "1";
+      const far = sections[Math.min(from + step, sections.length - 1)] ?? "1";
+      return { title, near, tails: shortenings(near, far) };
+    })
+    .filter(({ tails }) => tails.length > 0)
+    .chain(({ title, near, tails }) =>
+      fc.constantFrom(...tails).map((tail) => ({ title, near, tail })),
+    ),
+  fc.constantFrom(...AMBIGUOUS_SECTIONS).map(([title, section]) => {
+    const dash = section.lastIndexOf("-");
+    return {
+      title,
+      near: section.slice(0, dash),
+      tail: section.slice(dash + 1),
+    };
+  }),
+);
+
+/** A first section and what is printed after it. */
+const printedAfter = fc.oneof(
+  fc.tuple(firstSection, continuation),
+  shortTail.chain(({ title, near, tail }) =>
+    dashBefore(fc.constant(tail)).map(
+      (next) => [{ code: "U.S.C.", title, section: near }, next] as const,
+    ),
+  ),
+);
 
 type TruthOptions = {
   code: string;
@@ -224,10 +346,13 @@ type TruthOptions = {
  * The keys a print holds and the numbers it leaves, by the rule alone: a
  * section stands where nothing that follows could continue it; a dash and a
  * tail continue it into the section the list has, or leave it open; an amount
- * leaves it open; without a sign, so do a unit, a connector and a word. A
- * print whose continued form the list has is left out (`null`): what it reads
- * as is the dash properties' to say, and so is a range: a dash before a far
- * end as long as the section, or a connector and a number after a sign.
+ * leaves it open; without a sign, so do a unit, a connector and a word, but
+ * not a connector before a number where the list has both. A dash before a
+ * shortened tail is a range where the list has both ends and not the dashed
+ * form, and neither where it has both readings. A print whose dashed form
+ * alone the list has is left out (`null`): what it reads as is the dash
+ * properties' to say, and so is a range to a far end as long as the section,
+ * or a connector and a number after a sign.
  */
 const truthOf = ({
   code,
@@ -237,36 +362,82 @@ const truthOf = ({
   next,
 }: TruthOptions): { keys: string[]; counted: number } | null => {
   const bare = marker === " ";
+  // `270-1`: the list reads the dashed section as a range too.
+  if (code === "U.S.C." && section.includes("-") && readsBoth(title, section)) {
+    return next.type === "ended" ? { keys: [], counted: 1 } : null;
+  }
   switch (next.type) {
     case "dash": {
       // Letters a scan prints for digits continue the number, and against
       // the dash any one letter; a word after a dash is prose.
       if (
-        !/^(?:\d+|[lIOS]{1,2})$/u.test(next.tail) &&
+        /^\p{L}/u.test(next.tail) &&
+        !/^[lIOS]{1,2}$/u.test(next.tail) &&
         (next.parted || next.tail.length > 1)
       ) {
         return bare
           ? { keys: [], counted: 1 }
           : { keys: [section], counted: 0 };
       }
-      const whole = `${section}-${next.tail}`;
-      const listed =
-        code === "U.S.C."
-          ? isListed(title, whole)
-          : DASHED_IN_FORCE.has(`${String(title)}|${whole}`);
-      if (
-        listed ||
-        (/^\d+[a-z]*$/u.test(section) &&
-          /^\d+$/u.test(next.tail) &&
-          next.tail.length >= (/^\d+/u.exec(section)?.[0].length ?? 0))
-      ) {
-        return null;
-      }
       // A space beside the dash parts two printed numbers, a letter is none.
-      return {
+      const refused = {
         keys: [],
         counted: next.parted && /^\d/u.test(next.tail) ? 2 : 1,
       };
+      const whole = `${section}-${next.tail}`;
+      if (
+        code === "U.S.C."
+          ? isListed(title, whole) &&
+            rangeEnd(title, section, next.tail) === null
+          : DASHED_IN_FORCE.has(`${String(title)}|${whole}`)
+      ) {
+        return null;
+      }
+      // A far end as long as the section's last number is printed whole
+      // (`1981-1983`, `3839aa-1-21`): the range properties own it.
+      if (
+        NUMBERED.test(section) &&
+        /^\d+$/u.test(next.tail) &&
+        next.tail.length >=
+          (NUMBERED.exec(section)?.groups?.["digits"] ?? "").length
+      ) {
+        return null;
+      }
+      const far =
+        code === "U.S.C." && !isListed(title, whole)
+          ? rangeEnd(title, section, next.tail)
+          : null;
+      // A range the list has both ends of, and the dashed form not. A tail as
+      // long as the section's first number may name a far end whole
+      // (`1a-10-2`), which the range properties own.
+      if (far !== null) {
+        if (
+          (/^\d+/u.exec(next.tail)?.[0].length ?? 0) >=
+          String(leadOf(section)).length
+        ) {
+          return null;
+        }
+        // A word after a dash set off from the number may go on as prose.
+        const ends =
+          next.after === "." ||
+          next.after === " (2018)." ||
+          (next.after === " provides." && !bare && !next.parted);
+        return ends ? { keys: [section, far], counted: 0 } : refused;
+      }
+      // Neither reading, or both.
+      return refused;
+    }
+    case "paired": {
+      if (
+        code !== "U.S.C." ||
+        !bare ||
+        leadOf(next.number) === leadOf(section)
+      ) {
+        return null;
+      }
+      return isListed(title, section) && isListed(title, next.number)
+        ? { keys: [section], counted: 1 }
+        : { keys: [], counted: 2 };
     }
     case "amount":
       return { keys: [], counted: 1 };
@@ -297,28 +468,6 @@ const FOLLOWING = [
   ".2 The court",
 ] as const;
 
-const NUMBERED = /^(?<head>.*-)?(?<digits>\d+)(?<letters>[a-z]*)$/u;
-
-/** The ways to print `far` by what differs from `near`. */
-const shortened = (title: number, near: string, far: string): string[] => {
-  const from = NUMBERED.exec(near)?.groups;
-  const to = NUMBERED.exec(far)?.groups;
-  const [low = "", high = ""] = [from?.["digits"], to?.["digits"]];
-  if (
-    from?.["head"] !== to?.["head"] ||
-    low.length !== high.length ||
-    // Other digits after letters are an insertion's: `2000e-17`.
-    (from?.["head"] === undefined && from?.["letters"] !== "" && low !== high)
-  ) {
-    return [];
-  }
-  return [1, 2, 3, 4]
-    .filter((kept) => kept < high.length)
-    .filter((kept) => high.slice(0, -kept) === low.slice(0, -kept))
-    .map((kept) => `${high.slice(-kept)}${to?.["letters"] ?? ""}`)
-    .filter((tail) => !isListed(title, `${near}-${tail}`));
-};
-
 /** Two listed sections, the lower first, and the ways to print the higher. */
 const rangeEnds = fc
   .record({
@@ -331,11 +480,19 @@ const rangeEnds = fc
   .map(({ listed: { title, sections }, at, step }) => {
     const from = at % (sections.length - step);
     const [near = "", far = ""] = [sections[from], sections[from + step]];
-    return { title, near, far, printed: [far, ...shortened(title, near, far)] };
+    const printed = shortenings(near, far).filter(
+      (tail) => !isListed(title, `${near}-${tail}`),
+    );
+    return { title, near, far, printed: [far, ...printed] };
   })
   // One digit and letters before a dash print an insertion: `1a-10`.
   .filter(
-    ({ near, far }) => /^\d{2}/u.test(near) && leadOf(far) > leadOf(near),
+    ({ title, near, far }) =>
+      /^\d{2}/u.test(near) &&
+      leadOf(far) > leadOf(near) &&
+      ![near, far].some(
+        (section) => section.includes("-") && readsBoth(title, section),
+      ),
   );
 
 const leadOf = (section: string): number =>
@@ -496,10 +653,16 @@ test("only concurrent pages share a printed section identity", () => {
       expect(isConcurrentUsCodeSection(work)).toBe(
         publisherSections.includes(`${eli}/other`),
       );
-      // The reader takes no parenthesis before a regulation's dash.
+      // The reader takes no parenthesis before a regulation's dash, nor a
+      // section the list also reads as a range (`270-3`).
+      const open =
+        work.section.includes(")-") ||
+        (work.code === "usc" &&
+          work.section.includes("-") &&
+          readsBoth(work.title, work.section));
       expect(
         locateUsCodeCitations(usCodeWorkIdentifier(work)).map((c) => c.work),
-      ).toEqual(work.section.includes(")-") ? [] : [work]);
+      ).toEqual(open ? [] : [work]);
     }
   }
   expect(shared).toEqual([...US_CODE_CONCURRENT_SECTIONS]);
@@ -1000,11 +1163,17 @@ describe("US code citation properties", () => {
               expect([
                 text,
                 to === printed ||
-                  (marker === " §§ " &&
-                    isListed(title, near) &&
+                  (isListed(title, near) &&
                     isListed(title, to) &&
                     !isListed(title, one)),
               ]).toEqual([text, true]);
+            }
+            // Where the list reads the print both ways, neither is read.
+            if (
+              isListed(title, one) &&
+              rangeEnd(title, near, printed) !== null
+            ) {
+              expect([text, read]).toEqual([text, []]);
             }
             expect([text, read.length <= 2, unproven]).toEqual([
               text,
@@ -1063,6 +1232,10 @@ describe("US code citation properties", () => {
                   // 00`), or a word (`1 U.S.C. 1 to 5 years later`).
                   (marker === " " && (!dashed || /^ \p{L}/u.test(following))) ||
                   (dashed && !listedWhole) ||
+                  // `§ 270-1 to 5`: the list reads 270-1 as a range too.
+                  (code === "U.S.C." &&
+                    section.includes("-") &&
+                    readsBoth(title, section)) ||
                   // `§ 1 through 32-33`: the far end is as open.
                   (/^\d+[\p{Pd}\u2212]\d/u.test(whole) &&
                     !isListed(title, whole)),
@@ -1253,10 +1426,9 @@ describe("US code citation properties", () => {
       assertProperty(
         "a key the print could continue is read only as the whole listed form, and every other number is counted",
         fc.property(
-          firstSection,
+          printedAfter,
           fc.constantFrom(" § ", " "),
-          continuation,
-          ({ code, title, section }, marker, next) => {
+          ([{ code, title, section }, next], marker) => {
             const truth = truthOf({ code, title, section, marker, next });
             fc.pre(truth !== null);
             const text = `See ${String(title)} ${code}${marker}${section}${next.print}`;

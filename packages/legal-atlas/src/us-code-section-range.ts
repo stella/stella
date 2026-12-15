@@ -76,22 +76,19 @@ const staysOnNumber = (near: string, far: string): boolean => {
 
 type PrintedPair = {
   title: number;
-  announced: Announced;
   near: string;
   /** What is printed after the separator, in canonical form. */
   printed: string;
 };
 
-/** The far end a shortened print names, where the title lists both ends. */
-const listedEnd = ({
-  title,
-  announced,
-  near,
-  printed,
-}: PrintedPair): string | null => {
+/**
+ * The far end a shortened print names, where the title lists both ends and
+ * the far end stays on the near end's number.
+ */
+const listedEnd = ({ title, near, printed }: PrintedPair): string | null => {
   const far = completedEnd(near, printed);
   return far !== null &&
-    announced === "several" &&
+    staysOnNumber(near, far) &&
     US_CODE_SECTION_LIST.names(title, near) &&
     US_CODE_SECTION_LIST.names(title, far)
     ? far
@@ -110,9 +107,7 @@ export const farEndOfRange = (pair: PrintedPair): string | null => {
     isAbove(printed, near)
       ? printed
       : null;
-  const listed = listedEnd(pair);
-  const completed =
-    listed !== null && staysOnNumber(near, listed) ? listed : null;
+  const completed = listedEnd(pair);
   return whole !== null && completed !== null ? null : (whole ?? completed);
 };
 
@@ -146,6 +141,24 @@ const dashesOf = (section: string): { near: string; tail: string }[] => {
 /** Whether a section number is formed as the Code numbers its sections. */
 export const hasSectionForm = (section: string): boolean =>
   dashesOf(section).every(({ near, tail }) => hasInsertedForm(near, tail));
+
+/**
+ * What a dash between `near` and a shorter `printed` makes, by the list: one
+ * section (`2000e-2`), a range (`1981-83`), both, or neither.
+ */
+type DashedReading = "section" | "range" | "ambiguous" | "none";
+
+export const dashedReading = (pair: PrintedPair): DashedReading => {
+  const section = US_CODE_SECTION_LIST.names(
+    pair.title,
+    `${pair.near}-${pair.printed}`,
+  );
+  const range = listedEnd(pair) !== null;
+  if (section) {
+    return range ? "ambiguous" : "section";
+  }
+  return range ? "range" : "none";
+};
 
 /**
  * Whether a section printed whole, after a single sign or none, is one: with
