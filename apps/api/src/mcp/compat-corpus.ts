@@ -12,8 +12,8 @@ import {
 } from "@stll/api-contract/legislation-publication";
 import {
   type CaseLawSearchPaginationOutcome,
+  mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -431,9 +431,10 @@ const searchStatutes = async ({
       };
     }
     cursorEntries.set(jurisdiction, result.nextCursor);
-    if (result.paginationOutcome.type === "truncated") {
-      page.paginationOutcome = result.paginationOutcome;
-    }
+    page.paginationOutcome = mergedScanOutcome([
+      page.paginationOutcome,
+      result.paginationOutcome,
+    ]);
     for (const hit of result.items) {
       // With the public-law surface off there is no address in the app; the
       // publisher's own is then the one address there is, and a hit with
@@ -521,11 +522,10 @@ const searchCompatCorpus = async ({
   return {
     type: "page",
     results: [...decisions.page.results, ...statutes.page.results],
-    paginationOutcome:
-      decisions.page.paginationOutcome.type === "truncated" ||
-      statutes.page.paginationOutcome.type === "truncated"
-        ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-        : SEARCH_PAGINATION_COMPLETE,
+    paginationOutcome: mergedScanOutcome([
+      decisions.page.paginationOutcome,
+      statutes.page.paginationOutcome,
+    ]),
     cursors: {
       decisions: decisions.page.cursors,
       statutes: statutes.page.cursors,

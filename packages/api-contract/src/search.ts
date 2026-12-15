@@ -272,6 +272,15 @@ export const SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET = {
   reason: "exclusion_budget",
 } as const;
 /**
+ * The scan spent what one request may read before it read every match. No
+ * cursor reaches the rest, and the same search stops in the same place, so
+ * only a narrower one finds more.
+ */
+export const SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET = {
+  type: "truncated",
+  reason: "scan_budget",
+} as const;
+/**
  * A search that ran several phrasings at once returned the ones that finished
  * and stopped the rest on its time budget. Only the agent tools merge
  * phrasings, so only they report it; the HTTP search answers one phrasing and
@@ -295,12 +304,48 @@ export const SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET = {
 
 export type SearchPaginationOutcome =
   | typeof SEARCH_PAGINATION_COMPLETE
-  | typeof SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET;
+  | typeof SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
+  | typeof SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET;
+
+/** An outcome that says results may follow the page. */
+export type SearchScanTruncation = Exclude<
+  SearchPaginationOutcome,
+  typeof SEARCH_PAGINATION_COMPLETE
+>;
 
 /** A case-law page: a scan outcome, or partial matches due and unread. */
 export type CaseLawSearchPaginationOutcome =
   | SearchPaginationOutcome
   | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
+
+/**
+ * Whether an answer may be kept for the next caller: a search that read
+ * everything, or one that stopped where the same search always stops. Any
+ * other stop says something about the moment and must not outlive it.
+ */
+export const isRepeatableSearchOutcome = (
+  outcome: CaseLawSearchPaginationOutcome,
+): boolean =>
+  outcome.type === SEARCH_PAGINATION_COMPLETE.type ||
+  outcome.reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason;
+
+/** The outcome of an answer merged from several scans: complete only if all are. */
+export const mergedScanOutcome = (
+  outcomes: readonly CaseLawSearchPaginationOutcome[],
+): SearchPaginationOutcome => {
+  if (
+    outcomes.some(
+      (outcome) =>
+        outcome.type === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.type &&
+        outcome.reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason,
+    )
+  ) {
+    return SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET;
+  }
+  return outcomes.every(({ type }) => type === SEARCH_PAGINATION_COMPLETE.type)
+    ? SEARCH_PAGINATION_COMPLETE
+    : SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET;
+};
 
 /**
  * How each phase a search was due to run ended. A phase that was not due

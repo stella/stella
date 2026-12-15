@@ -18,7 +18,10 @@ import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { isSafePublicHandler } from "@/api/lib/api-handlers";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { readCorpusIndexSearchPage } from "@/api/lib/legal-search/corpus-index-pagination";
+import {
+  type readCorpusIndexSearchPage,
+  scanPageEnd,
+} from "@/api/lib/legal-search/corpus-index-pagination";
 import {
   decodeCorpusSearchCursor,
   encodeCorpusSearchCursor,
@@ -279,6 +282,68 @@ test.each([
     ]);
   },
 );
+
+test("a full-match scan that spent its budget is not followed by partial matches", async () => {
+  const end = scanPageEnd({ type: "budget", budget: "passage" });
+  const reads: string[] = [];
+  const answer = await searchLegislationHandler(
+    { query: "timing", limit: 5 },
+    async (read) => await read(timingTransaction),
+    "unobserved",
+    {
+      provider: "corpus-index",
+      loadSearchConfigs: async () => [],
+      readServingGeneration: async () =>
+        Result.ok({
+          family: "legislation",
+          generation: "legislation_v2",
+          cluster: "q09",
+        }),
+      corpusReads: {
+        readPage: async (options) => {
+          reads.push(options.query);
+          const ranked = await options.rankCandidates([], {
+            excludedGroups: new Set(),
+            appliedProjections: () => new Map(),
+            scannedUpperScores: () => new Map(),
+            selectAppliedCandidates: () =>
+              asTestRaw<ReturnType<SelectApplied>>([]),
+          });
+          return {
+            pageRanked: [],
+            context: ranked.context,
+            snippetById: new Map(),
+            anchorIdById: new Map(),
+            passageCountById: new Map(),
+            revisionById: ranked.revisionById,
+            passageClauseById: new Map(),
+            copyDayById: new Map(),
+            stop: { type: "budget", budget: "passage" },
+            scan: {
+              rounds: 1,
+              passagesScanned: 1,
+              indexMs: 1,
+              earlyStopped: false,
+              roundCapHit: false,
+              highlightRounds: 0,
+            },
+            lexicalScores: null,
+            ...end,
+          };
+        },
+        readCandidateRows: async () => ({ rows: [], dispositions: [] }),
+        readNamedWorks: async () => [],
+      },
+    },
+  );
+
+  expect(reads).toHaveLength(1);
+  expect(answer).toMatchObject({
+    items: [],
+    nextCursor: null,
+    paginationOutcome: end.paginationOutcome,
+  });
+});
 
 test("a later scan round reads only the candidates earlier rounds did not", async () => {
   const { operation, candidateRowReads } = await runTimedSearch();

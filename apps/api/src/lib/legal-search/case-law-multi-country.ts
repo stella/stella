@@ -5,6 +5,7 @@ import {
 } from "@stll/api-contract/case-law-launch-readiness";
 import {
   type CaseLawSearchPaginationOutcome,
+  mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
 } from "@stll/api-contract/search";
@@ -352,8 +353,8 @@ export const searchCaseLawCountries = async <
     hits: CaseLawProjectedHit<Projection>[];
   }[] = [];
   const nextCursors: [PublicCaseLawCountry, string | null][] = [];
-  let paginationOutcome: CaseLawSearchPaginationOutcome =
-    SEARCH_PAGINATION_COMPLETE;
+  const ends: CaseLawSearchPaginationOutcome[] = [];
+  let partialMatchesUnread = false;
   for (const { country, result } of outcomes) {
     if (result === null) {
       nextCursors.push([country, null]);
@@ -364,23 +365,24 @@ export const searchCaseLawCountries = async <
     }
     // The partial phase runs on a first page only, so running the page again
     // is what reads it.
-    nextCursors.push([
-      country,
+    const firstPagePending =
       result.paginationOutcome.type === "truncated" &&
       result.paginationOutcome.reason ===
-        SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason
-        ? COUNTRY_FIRST_PAGE_PENDING
-        : result.nextCursor,
+        SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason;
+    partialMatchesUnread ||= firstPagePending;
+    nextCursors.push([
+      country,
+      firstPagePending ? COUNTRY_FIRST_PAGE_PENDING : result.nextCursor,
     ]);
-    if (result.paginationOutcome.type === "truncated") {
-      paginationOutcome = result.paginationOutcome;
-    }
+    ends.push(result.paginationOutcome);
     answered.push({ country, hits: result.hits });
   }
   return {
     type: "page",
     countries: answered,
     cursors: Object.fromEntries(nextCursors),
-    paginationOutcome,
+    paginationOutcome: partialMatchesUnread
+      ? SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET
+      : mergedScanOutcome(ends),
   };
 };

@@ -10,6 +10,7 @@ import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-t
 import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
 } from "@stll/api-contract/search";
@@ -27,6 +28,7 @@ import {
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
+import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import type { COMPAT_SEARCH_OUTPUT_SCHEMA } from "@/api/mcp/compat-contract";
 import {
   createCompatCorpusContinuation,
@@ -43,6 +45,7 @@ import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -631,6 +634,49 @@ describe("compat search reaching the public corpus", () => {
       });
     });
   });
+
+  test.each(
+    CORPUS_SCAN_ENDS.flatMap((scan) =>
+      (["decisions", "statutes"] as const).map((corpus) => ({
+        ...scan,
+        corpus,
+      })),
+    ),
+  )(
+    "compat search over $corpus reports $name",
+    async ({ corpus, end, stopped }) => {
+      await withCorpus(async () => {
+        const answer = (source: typeof corpus) =>
+          source === corpus
+            ? { paginationOutcome: end.paginationOutcome, pageReach: end.reach }
+            : {
+                paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+                pageReach: SEARCH_PAGE_REACH.REACHED,
+              };
+        searchDecisionsHandlerMock.mockResolvedValue({
+          hits: [],
+          nextCursor: null,
+          ...answer("decisions"),
+        });
+        searchLegislationHandlerMock.mockResolvedValue({
+          items: [],
+          nextCursor: null,
+          ...answer("statutes"),
+        });
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "search",
+            )({ args: { query: "contract" }, context: callContext }),
+        });
+        const outcome = toolSearchOutcome(end.paginationOutcome);
+        expect(outcome.type).toBe(stopped ? "truncated" : "complete");
+        expect(payload).toMatchObject({ paginationOutcome: outcome });
+      });
+    },
+  );
 
   test("one search writes one call record naming the country that held it", async () => {
     const recording = installRecordingLogger();

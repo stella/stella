@@ -171,6 +171,17 @@ describe("public read continuation over MCP", () => {
     },
   );
 
+  test("a scan that spent its budget is kept: asking again stops in the same place", async () => {
+    const run = harness(() =>
+      toolDataResult<Data, Data>({
+        paginationOutcome: { type: "truncated", reason: "scan_budget" },
+      }),
+    );
+    await collected(run);
+    await run.call(2000);
+    expect(run.runs()).toBe(1);
+  });
+
   test("a stored internal failure still reads as one when collected", async () => {
     const { collected: response } = await collected(
       harness(() =>

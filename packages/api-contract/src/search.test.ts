@@ -4,9 +4,12 @@ import {
   caseLawPageOutcome,
   type CaseLawSearchPaginationOutcome,
   countedSearchTotal,
+  isRepeatableSearchOutcome,
+  mergedScanOutcome,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
@@ -41,6 +44,7 @@ describe("search total", () => {
 const SCAN_STOPS = [
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 ] as const;
 // Every member of the union is listed: a stop added to the type and not
 // here fails to compile rather than going untested.
@@ -108,4 +112,32 @@ describe("a case-law page's outcome, over every phase's stop", () => {
       new Set(all.map((outcome) => JSON.stringify(outcome))),
     );
   });
+});
+
+test("a merged answer is complete only when every scan in it is", () => {
+  for (const first of SCAN_STOPS) {
+    for (const second of SCAN_STOPS) {
+      const merged = mergedScanOutcome([first, second]);
+      expect(isComplete(merged)).toBe(isComplete(first) && isComplete(second));
+      expect(merged).toEqual(mergedScanOutcome([second, first]));
+    }
+    // A scan's own stop keeps its reason beside one that ended.
+    expect(mergedScanOutcome([first, SEARCH_PAGINATION_COMPLETE])).toEqual(
+      first,
+    );
+  }
+  expect(mergedScanOutcome([])).toEqual(SEARCH_PAGINATION_COMPLETE);
+});
+
+test("only a stop of the moment is kept from the next caller", () => {
+  expect(isRepeatableSearchOutcome(SEARCH_PAGINATION_COMPLETE)).toBe(true);
+  expect(
+    isRepeatableSearchOutcome(SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET),
+  ).toBe(true);
+  for (const outcome of [
+    SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  ]) {
+    expect(isRepeatableSearchOutcome(outcome)).toBe(false);
+  }
 });

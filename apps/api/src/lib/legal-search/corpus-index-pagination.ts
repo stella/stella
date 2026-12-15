@@ -4,8 +4,10 @@ import {
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   type SearchPageReach,
   type SearchPaginationOutcome,
+  type SearchScanTruncation,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -389,17 +391,20 @@ type ObservedCorpusIndexSearchPageInput<TContext> =
  * can reach them, and the page's emptiness or shortness says nothing about
  * where the results end.
  */
-type CorpusIndexScanBudget =
+export const CORPUS_INDEX_SCAN_BUDGETS = [
   /** The continuation would carry more groups than a cursor may hold. */
-  | "exclusion"
+  "exclusion",
   /** The request's passage budget was spent with hits left to read. */
-  | "passage"
+  "passage",
   /** The round cap ended a window that held no readable boundary to move past. */
-  | "round"
+  "round",
   /** A page addressed by offset ran out of windows before the chain reached it. */
-  | "window"
+  "window",
   /** The fixed BM25 universe ended with hits left beyond it. */
-  | "universe";
+  "universe",
+] as const;
+
+type CorpusIndexScanBudget = (typeof CORPUS_INDEX_SCAN_BUDGETS)[number];
 
 /**
  * Why a scan page ended, and so what follows it. Every exit of the scan and
@@ -416,7 +421,7 @@ type CorpusIndexScanStop =
   /** A budget ended the scan; results may follow that no cursor can reach. */
   | { type: "budget"; budget: CorpusIndexScanBudget };
 
-type CorpusIndexSearchPageResult<TContext> = ScanPage<TContext> & {
+type CorpusIndexScanPageEnd = {
   /** Where the next page resumes; null on exhaustion or a budget stop. */
   nextCursor: SearchCursor | null;
   paginationOutcome: SearchPaginationOutcome;
@@ -426,6 +431,9 @@ type CorpusIndexSearchPageResult<TContext> = ScanPage<TContext> & {
    */
   reach: SearchPageReach;
 };
+
+type CorpusIndexSearchPageResult<TContext> = ScanPage<TContext> &
+  CorpusIndexScanPageEnd;
 
 /** What one reader's scan produced, before the page's reach is judged. */
 type ScanPage<TContext> = {
@@ -2170,14 +2178,17 @@ const readScanPage = async <TContext>(
   }
 };
 
-/** The pagination outcome each budget reports to callers that read one. */
+/**
+ * The pagination outcome each budget reports. The type admits no `complete`:
+ * a scan a budget ended did not read every match.
+ */
 const BUDGET_PAGINATION_OUTCOME = {
   exclusion: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
-  passage: SEARCH_PAGINATION_COMPLETE,
-  round: SEARCH_PAGINATION_COMPLETE,
-  window: SEARCH_PAGINATION_COMPLETE,
-  universe: SEARCH_PAGINATION_COMPLETE,
-} as const satisfies Record<CorpusIndexScanBudget, SearchPaginationOutcome>;
+  passage: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  round: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  window: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  universe: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+} as const satisfies Record<CorpusIndexScanBudget, SearchScanTruncation>;
 
 /**
  * Everything a caller reads about how a page ends, derived from why its scan
@@ -2185,28 +2196,24 @@ const BUDGET_PAGINATION_OUTCOME = {
  * on, counts as having reached the page; every budget stop is `scan_budget`,
  * so a short or empty page it left can never read as the end of the list.
  */
-const settleScanPage = <TContext>(
-  page: ScanPage<TContext>,
-): CorpusIndexSearchPageResult<TContext> => {
-  const { stop } = page;
+export const scanPageEnd = (
+  stop: CorpusIndexScanStop,
+): CorpusIndexScanPageEnd => {
   switch (stop.type) {
     case "continues":
       return {
-        ...page,
         nextCursor: stop.cursor,
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
         reach: SEARCH_PAGE_REACH.REACHED,
       };
     case "exhausted":
       return {
-        ...page,
         nextCursor: null,
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
         reach: SEARCH_PAGE_REACH.REACHED,
       };
     case "budget":
       return {
-        ...page,
         nextCursor: null,
         paginationOutcome: BUDGET_PAGINATION_OUTCOME[stop.budget],
         reach: SEARCH_PAGE_REACH.SCAN_BUDGET,
@@ -2216,6 +2223,13 @@ const settleScanPage = <TContext>(
       return panic("Unhandled scan stop");
   }
 };
+
+const settleScanPage = <TContext>(
+  page: ScanPage<TContext>,
+): CorpusIndexSearchPageResult<TContext> => ({
+  ...page,
+  ...scanPageEnd(page.stop),
+});
 
 const readObservedCorpusIndexSearchPage = async <TContext>(
   options: ObservedCorpusIndexSearchPageInput<TContext>,

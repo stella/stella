@@ -11,10 +11,12 @@ import {
 } from "@stll/api-contract/case-law-text-field";
 import {
   CASE_LAW_SEARCH_WARNING_CODES,
+  caseLawPageOutcome,
   FACET_COUNT_TYPE,
   SEARCH_EXCERPTS,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   type SearchExcerpt,
 } from "@stll/api-contract/search";
@@ -35,6 +37,7 @@ import {
   SEARCH_SORTS,
   type SearchSort,
 } from "@/api/lib/legal-search/corpus-search-order";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 
 // The public search's answer: it names no projection, so every field.
 type SearchDecisionsSuccess = Extract<
@@ -117,6 +120,24 @@ const httpSends = async (response: unknown): Promise<boolean> => {
     throw error;
   }
 };
+
+test.each(CORPUS_SCAN_ENDS)(
+  "the HTTP answer sends $name",
+  async ({ end, stopped }) => {
+    const paginationOutcome = caseLawPageOutcome({
+      scan: end.paginationOutcome,
+      partialMatches: SEARCH_PHASE_NOT_DUE,
+    });
+    expect(paginationOutcome.type).toBe(stopped ? "truncated" : "complete");
+    expect(
+      await httpSends({
+        ...validResponse,
+        paginationOutcome,
+        pageReach: end.reach,
+      }),
+    ).toBe(true);
+  },
+);
 
 const bucket = (value: string) => ({ value, label: null, count: 3 });
 

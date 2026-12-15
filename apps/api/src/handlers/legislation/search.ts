@@ -5,6 +5,7 @@ import type * as v from "valibot";
 
 import { isPublicLegislationCountry } from "@stll/api-contract/legislation-publication";
 import {
+  isRepeatableSearchOutcome,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
   type SearchPaginationOutcome,
@@ -1932,7 +1933,7 @@ const answerLegislationSearch = async (
   return await legislationSearchCoalescer.search({
     key: legislationSearchCoalescingKey(body, servingRead.value),
     cacheable: (answer) =>
-      "items" in answer && answer.paginationOutcome.type === "complete",
+      "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
     run,
   });
 };

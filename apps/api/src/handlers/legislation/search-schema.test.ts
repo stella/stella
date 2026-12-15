@@ -8,6 +8,7 @@ import {
 
 import type { LegislationSearchHandlerAnswer } from "@/api/handlers/legislation/search";
 import { searchLegislationSuccessResponseSchema } from "@/api/handlers/legislation/search-schema";
+import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
 
 // The public search's answer: it names no projection, so every field.
 type SearchLegislationSuccess = Extract<
@@ -52,6 +53,15 @@ describe("legislation search response schema", () => {
     expect(v.is(searchLegislationSuccessResponseSchema, validResponse)).toBe(
       true,
     );
+  });
+
+  test.each(CORPUS_SCAN_ENDS)("sends $name", ({ end }) => {
+    expect(
+      v.is(searchLegislationSuccessResponseSchema, {
+        ...validResponse,
+        paginationOutcome: end.paginationOutcome,
+      }),
+    ).toBe(true);
   });
 
   test("rejects a response outside the declared contract", () => {
