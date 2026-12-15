@@ -197,11 +197,9 @@ const createWorkerEngine = ({
         activeWorker.postMessage(request, [pixels]);
       });
     };
-    const result = queue.then(run, run);
-    queue = result.then(
-      () => undefined,
-      () => undefined,
-    );
+    // The queue never rejects, so this run waits only for its turn.
+    const result = queue.then(run);
+    queue = Promise.allSettled([result]).then(() => undefined);
     return await Result.tryPromise({
       try: async () => await result,
       catch: (cause) =>

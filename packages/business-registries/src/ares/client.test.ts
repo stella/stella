@@ -168,11 +168,10 @@ describe("lookupByIco optional VR enrichment", () => {
       preconnect: originalFetch.preconnect,
     });
 
-    const outcome = await lookupByIco("99000008", {
-      observer: "unobserved",
-    }).then(
-      () => "resolved" as const,
-      (error: unknown) => error,
+    const outcome = await rejectionOf(
+      lookupByIco("99000008", {
+        observer: "unobserved",
+      }),
     );
 
     expect(outcome).toBeInstanceOf(AresRequestError);
@@ -217,11 +216,10 @@ describe("lookupByIco optional VR enrichment", () => {
       preconnect: originalFetch.preconnect,
     });
 
-    const outcome = await lookupByIco("99000008", {
-      observer: "unobserved",
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const outcome = await rejectionOf(
+      lookupByIco("99000008", {
+        observer: "unobserved",
+      }),
     );
 
     expect(outcome).toBeInstanceOf(AresRequestError);
@@ -292,10 +290,7 @@ describe("lookupByIco optional VR enrichment", () => {
     });
     await headersArrived;
     controller.abort(reason);
-    const outcome = await lookup.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const outcome = await rejectionOf(lookup);
 
     expect(outcome).toBe(reason);
   });
@@ -338,10 +333,7 @@ describe("lookupByIco optional VR enrichment", () => {
     });
     await headersArrived;
     controller.abort(reason);
-    const outcome = await lookup.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const outcome = await rejectionOf(lookup);
 
     expect(outcome).toBe(reason);
   });

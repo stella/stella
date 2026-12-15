@@ -15,10 +15,11 @@ describe("rejectionOf", () => {
   });
 
   test("rejects with a Panic when the promise resolves", async () => {
-    const outcome = await rejectionOf(Promise.resolve(42)).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(outcome).toBeInstanceOf(Panic);
+    const [outcome] = await Promise.allSettled([
+      rejectionOf(Promise.resolve(42)),
+    ]);
+    expect(
+      outcome.status === "rejected" ? outcome.reason : outcome,
+    ).toBeInstanceOf(Panic);
   });
 });

@@ -1052,10 +1052,7 @@ export class InfoSoudClient {
 
     // Keep the chain alive even if a request rejects or a queued caller is
     // aborted, so one failure cannot wedge every queued caller behind it.
-    this.#throttleChain = run.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.#throttleChain = Promise.allSettled([run]).then(() => undefined);
     return await run;
   }
 
