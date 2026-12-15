@@ -326,6 +326,7 @@ jobs:
             scripts/prepare-publish.ts
             scripts/publish-manifest.ts
             scripts/publish-declarations.ts
+            packages/scripts/src/syntax-tree.ts
             scripts/install-packed-cli.sh
             scripts/prepare-packed-cli-consumer.ts
             scripts/retry.sh

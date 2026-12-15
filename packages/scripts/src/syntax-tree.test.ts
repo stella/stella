@@ -92,6 +92,17 @@ test("locates nodes by UTF-16 offset across non-ASCII lines", () => {
   expect(parsed.locate(source.length)).toEqual({ column: 1, line: 4 });
 });
 
+test("counts every ECMAScript line terminator, CRLF once", () => {
+  const source = "a;\rb;\r\nc;\u2028d;\u2029e;\nf;";
+  const parsed = parseSource("terminators.ts", source);
+  expect(
+    ["a", "b", "c", "d", "e", "f"].map((name) =>
+      parsed.locate(source.indexOf(name)),
+    ),
+  ).toEqual([1, 2, 3, 4, 5, 6].map((line) => ({ column: 1, line })));
+  expect(parsed.locate(source.indexOf("\n"))).toEqual({ column: 4, line: 2 });
+});
+
 test("parses TypeScript-only syntax and keeps comments", () => {
   const parsed = parseSource(
     "fixture.tsx",

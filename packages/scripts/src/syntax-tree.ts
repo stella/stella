@@ -171,17 +171,16 @@ export const walk = (
   enter(root);
 };
 
-const lineStarts = (text: string): number[] => {
-  const starts = [0];
-  for (
-    let newline = text.indexOf("\n");
-    newline !== -1;
-    newline = text.indexOf("\n", newline + 1)
-  ) {
-    starts.push(newline + 1);
-  }
-  return starts;
-};
+/** ECMAScript line terminators: LF, CR, CRLF as one, LS and PS. */
+const LINE_TERMINATOR = /\r\n?|[\n\u2028\u2029]/gu;
+
+const lineStarts = (text: string): number[] => [
+  0,
+  ...Array.from(
+    text.matchAll(LINE_TERMINATOR),
+    ({ 0: terminator, index }) => index + terminator.length,
+  ),
+];
 
 const locator = (text: string) => {
   let starts: number[] | undefined;
