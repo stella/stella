@@ -142,9 +142,10 @@ test("every declared jurisdiction resolves into its own corpus", () => {
 
 test("a jurisdiction never declares itself as its own supranational reach", () => {
   for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
-    expect(
-      CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction].alsoResolvesTo,
-    ).not.toContain(jurisdiction);
+    const policy: CitationResolutionJurisdictionPolicy =
+      CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction];
+    expect(policy.alsoResolvesTo).not.toContain(jurisdiction);
+    expect(policy.alsoResolvesToByEcli).not.toContain(jurisdiction);
   }
 });
 

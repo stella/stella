@@ -1134,10 +1134,13 @@ const CITATION_PATTERNS: RegExp[] = [
 
   // The same habit for the European Court of Human Rights: the Court of
   // Justice cites it as "CE:ECHR:2018:0405JUD004016012". The ordinal is the
-  // Court's own (month and day, document type, nine-digit application
-  // number) and is read whole or not at all: cut short, it would name every
-  // judgment of that day.
-  /(?<!ECLI:)\bCE:ECHR:\d{4}:\d{4}[A-Z]{3}\d{9}\b/gu,
+  // Court's own: month and day, document type (judgment, decision or
+  // Commission report, the three it gives an ECLI), nine-digit application
+  // number. It is read whole or not at all: cut short, it would name every
+  // judgment of that day. What follows a dot is read as the full form above
+  // reads it, so both spellings keep one key. An address is not a citation:
+  // neither a path or query part, nor anything later in the same URL.
+  /(?<!ECLI:|[\w/=?&#%+])CE:ECHR:(?:19[5-9]|20\d)\d:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:JUD|DEC|REP)\d{9}(?!\w)(?:\.[\w.]*)?(?<!:\/\/\S*)/gu,
 
   // Pre-1989 CJEU case numbers carry no C-/T- prefix (the Court introduced
   // it in 1989): "60/81", or joined as "169/83 e 136/84" / "15/76 and

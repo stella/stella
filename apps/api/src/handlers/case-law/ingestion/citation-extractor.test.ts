@@ -1644,15 +1644,71 @@ describe("extractCitations", () => {
     ]);
   });
 
-  test("a short Court of Human Rights ECLI is read whole or not at all", () => {
+  describe("a short Court of Human Rights ECLI", () => {
     const shortEclisIn = (text: string) =>
       extractCitations([{ index: 0, text }]).flatMap(({ citationText }) =>
         citationText.startsWith("CE:") ? [citationText] : [],
       );
-    expect(shortEclisIn("see CE:ECHR:2018:0405JUD 004016012")).toEqual([]);
-    expect(shortEclisIn("see CE:ECHR:2018:0405JUD004016012.A further")).toEqual(
-      ["CE:ECHR:2018:0405JUD004016012"],
-    );
+
+    test.each([
+      "CE:ECHR:2018:0405JUD004016012",
+      "CE:ECHR:1998:0112DEC002648295",
+      "CE:ECHR:1999:1027REP002267693",
+    ])("is read for each document type that has one: %s", (ecli) => {
+      for (const text of [
+        ecli,
+        `(${ecli})`,
+        `„${ecli}“`,
+        `viz ${ecli}, § 78`,
+      ]) {
+        expect(shortEclisIn(text), text).toEqual([ecli]);
+      }
+    });
+
+    test.each([
+      ["a wrapped ordinal", "CE:ECHR:2018:0405JUD 004016012"],
+      ["a short application number", "CE:ECHR:2018:0405JUD00401601"],
+      ["a long application number", "CE:ECHR:2018:0405JUD0040160123"],
+      ["a year before the Court", "CE:ECHR:1918:0405JUD004016012"],
+      ["no such month", "CE:ECHR:2018:1305JUD004016012"],
+      ["no such day", "CE:ECHR:2018:0432JUD004016012"],
+      ["no such document type", "CE:ECHR:2018:0405XYZ004016012"],
+    ])("is not read from %s", (_, text) => {
+      expect(shortEclisIn(`see ${text} there`)).toEqual([]);
+    });
+
+    test.each([
+      "https://example.org/CE:ECHR:2018:0405JUD004016012",
+      "https://example.org/?ecli=CE:ECHR:2018:0405JUD004016012",
+      "https://example.org/?a=1&CE:ECHR:2018:0405JUD004016012",
+      'https://example.org/#{"ecli":["CE:ECHR:2018:0405JUD004016012"]}',
+      "example.org/law?ecli=CE:ECHR:2018:0405JUD004016012",
+    ])("is not read inside an address: %s", (address) => {
+      expect(shortEclisIn(`dostupné na ${address}`)).toEqual([]);
+    });
+
+    test("is read in the prose after an address", () => {
+      expect(
+        shortEclisIn(
+          "https://example.org/a CE:ECHR:2018:0405JUD004016012, § 78",
+        ),
+      ).toEqual(["CE:ECHR:2018:0405JUD004016012"]);
+    });
+
+    test("ends where the full form ends, whatever follows it", () => {
+      const short = "CE:ECHR:2018:0405JUD004016012";
+      for (const tail of ["", ".", ", § 78", ")", ".A", ".A further", ".1."]) {
+        const [full] = extractCitations([
+          { index: 0, text: `see ECLI:${short}${tail}` },
+        ]);
+        const [bare] = extractCitations([
+          { index: 0, text: `see ${short}${tail}` },
+        ]);
+        expect(`ECLI:${bare?.citationText ?? ""}`, tail).toBe(
+          full?.citationText ?? "",
+        );
+      }
+    });
   });
 
   test("reads a Court of Human Rights ECLI once, under one key in either spelling", () => {
