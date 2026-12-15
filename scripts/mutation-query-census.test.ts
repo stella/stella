@@ -1,10 +1,15 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 
 import { compareCodeUnit } from "@stll/collation";
 
+import {
+  type MethodDefinition,
+  type Node,
+  parseSource,
+  type TSAbstractMethodDefinition,
+} from "../packages/scripts/src/syntax-tree.ts";
 import {
   inspectMutationQuerySources,
   isMutationQueryCensusSource,
@@ -129,26 +134,43 @@ test("installed QueryClient read methods retain readers and exclude resolved key
     "@tanstack/query-core/package.json",
     path.dirname(reactQueryEntry),
   );
-  const source = ts.createSourceFile(
+  const { program, sourceText } = parseSource(
     "queryClient.ts",
     readFileSync(
       path.join(path.dirname(queryCoreManifest), "src/queryClient.ts"),
       "utf-8",
     ),
-    ts.ScriptTarget.Latest,
-    true,
   );
-  const client = source.statements.find(
-    (statement): statement is ts.ClassDeclaration =>
-      ts.isClassDeclaration(statement) &&
-      statement.name?.text === "QueryClient",
-  );
-  if (!client) {
+  const textOf = (node: Node) => sourceText.slice(node.start, node.end);
+  const client = program.body
+    .map((statement) =>
+      statement.type === "ExportNamedDeclaration" ||
+      statement.type === "ExportDefaultDeclaration"
+        ? statement.declaration
+        : statement,
+    )
+    .find(
+      (statement) =>
+        statement?.type === "ClassDeclaration" &&
+        statement.id?.name === "QueryClient",
+    );
+  if (client?.type !== "ClassDeclaration") {
     throw new TypeError("Installed query-core must declare QueryClient");
   }
-  const methods = client.members
-    .filter(ts.isMethodDeclaration)
-    .map(({ name }) => name.getText(source))
+  // Methods and their overload signatures, as TypeScript's MethodDeclaration.
+  const methodMembers = client.body.body.filter(
+    (member): member is MethodDefinition | TSAbstractMethodDefinition =>
+      (member.type === "MethodDefinition" ||
+        member.type === "TSAbstractMethodDefinition") &&
+      member.kind === "method",
+  );
+  const methodName = ({
+    computed,
+    key,
+  }: MethodDefinition | TSAbstractMethodDefinition) =>
+    computed ? `[${textOf(key)}]` : textOf(key);
+  const methods = methodMembers
+    .map(methodName)
     .filter((name) =>
       /^(?:query|infiniteQuery|(?:fetch|prefetch|ensure)(?:Infinite)?Query(?:Data)?)$/u.test(
         name,
@@ -156,17 +178,17 @@ test("installed QueryClient read methods retain readers and exclude resolved key
     );
   expect(methods).toContain("query");
   expect(methods).toContain("infiniteQuery");
-  for (const method of client.members.filter(ts.isMethodDeclaration)) {
-    if (!methods.includes(method.name.getText(source))) {
+  for (const method of methodMembers) {
+    if (!methods.includes(methodName(method))) {
       continue;
     }
     expect(
-      method.parameters.some(
+      method.value.params.some(
         (parameter) =>
-          parameter.name.getText(source) !== "this" &&
-          parameter.questionToken === undefined &&
-          parameter.initializer === undefined &&
-          parameter.dotDotDotToken === undefined,
+          !(parameter.type === "Identifier" && parameter.name === "this") &&
+          !("optional" in parameter && parameter.optional) &&
+          parameter.type !== "AssignmentPattern" &&
+          parameter.type !== "RestElement",
       ),
     ).toBe(true);
   }
