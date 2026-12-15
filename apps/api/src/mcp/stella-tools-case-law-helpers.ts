@@ -37,6 +37,7 @@ import {
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
 import {
+  answeredSearchCallOutcome,
   SEARCH_CALL_OUTCOME,
   type SearchCallOutcome,
   type SearchCallSettlement,
@@ -1459,12 +1460,10 @@ export const searchCaseLawCallOutcome = (
     if (!("results" in data)) {
       return SEARCH_CALL_OUTCOME.refused;
     }
-    if (data.paginationOutcome?.type === "truncated") {
-      return SEARCH_CALL_OUTCOME.partial;
-    }
-    return data.results.length === 0
-      ? SEARCH_CALL_OUTCOME.miss
-      : SEARCH_CALL_OUTCOME.hit;
+    return answeredSearchCallOutcome({
+      outcome: data.paginationOutcome,
+      shown: data.results.length,
+    });
   });
 export type SearchCaseLawData = v.InferInput<typeof SEARCH_CASE_LAW_PROJECTION>;
 export type SearchCaseLawPartial = NonNullable<

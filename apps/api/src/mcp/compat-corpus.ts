@@ -30,10 +30,10 @@ import {
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
 import {
+  answeredSearchCallOutcome,
   recordCaseLawSearchCall,
   recordSearchCallStatute,
   SEARCH_CALL_KIND,
-  SEARCH_CALL_OUTCOME,
   SEARCH_CALL_SURFACE,
   type SearchCallOutcome,
   type SearchCallSettlement,
@@ -617,14 +617,12 @@ const compatSearchCallProfile = ({
 const compatSearchCallOutcome = (
   settled: SearchCallSettlement<InternalToolResult<CompatCorpusPage>>,
 ): SearchCallOutcome =>
-  searchToolCallOutcome(settled, (page) => {
-    if (page.paginationOutcome.type === "truncated") {
-      return SEARCH_CALL_OUTCOME.partial;
-    }
-    return page.results.length === 0
-      ? SEARCH_CALL_OUTCOME.miss
-      : SEARCH_CALL_OUTCOME.hit;
-  });
+  searchToolCallOutcome(settled, (page) =>
+    answeredSearchCallOutcome({
+      outcome: page.paginationOutcome,
+      shown: page.results.length,
+    }),
+  );
 
 export const createCompatCorpusContinuation = (
   options: Pick<

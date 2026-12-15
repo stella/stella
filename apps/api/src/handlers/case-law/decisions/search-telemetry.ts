@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DecisionQueryIntent } from "@stll/api-contract/decision-query-intent";
+import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
 import type { SearchCallProfile } from "@/api/handlers/case-law/decisions/search-call-shape";
@@ -1335,6 +1336,28 @@ export const SEARCH_CALL_OUTCOME = {
 
 export type SearchCallOutcome =
   (typeof SEARCH_CALL_OUTCOME)[keyof typeof SEARCH_CALL_OUTCOME];
+
+/**
+ * How a call that answered a page ended: partial when the page states a
+ * stop, else a hit or a miss by what it showed. `outcome` is the page's
+ * answered outcome, its reach already read in (`answeredPageOutcome`); a
+ * page that states none stated no stop.
+ */
+export const answeredSearchCallOutcome = ({
+  outcome,
+  shown,
+}: {
+  outcome: { readonly type: string } | undefined;
+  shown: number;
+}): SearchCallOutcome => {
+  if (
+    outcome !== undefined &&
+    outcome.type !== SEARCH_PAGINATION_COMPLETE.type
+  ) {
+    return SEARCH_CALL_OUTCOME.partial;
+  }
+  return shown === 0 ? SEARCH_CALL_OUTCOME.miss : SEARCH_CALL_OUTCOME.hit;
+};
 
 export const SEARCH_CALL_SURFACE = {
   mcp: "mcp",
