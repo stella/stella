@@ -64,6 +64,18 @@ const issueSchema = v.object({
   labels: v.array(v.object({ name: v.string() })),
 });
 type FixTask = v.InferOutput<typeof issueSchema>;
+// Captured output is untrusted text; only the publisher-owned first line
+// establishes identity, even if diagnostics contain another task marker.
+const TASK_MARKER = /^<!-- dated-waiver:([a-f0-9]{24}) -->\n/u;
+const taskKey = (task: FixTask): string | undefined =>
+  TASK_MARKER.exec(task.body)?.at(1);
+
+const TITLE_ID_LIMIT = 120;
+/** Names the entry, so the list of open tasks reads as a list of causes. */
+export const fixTaskTitle = (entry: DatedWaiver): string => {
+  const id = entry.id.replaceAll(/\s+/gu, " ");
+  return `Maintenance · ${id.length > TITLE_ID_LIMIT ? `${id.slice(0, TITLE_ID_LIMIT)}…` : id} [${waiverKey(entry).slice(0, 8)}]`;
+};
 const taskIsOpen = (state: FixTask["state"]): boolean => {
   switch (state) {
     case "open":
@@ -241,6 +253,64 @@ const hasMergedResolution = async ({
   return panic("Fix-task resolution history exceeds pagination budget");
 };
 
+type TaskRepository = { api: string; request: typeof githubRequest };
+
+// Label-scoped pagination. `all` includes closed tasks, so a red recurrence
+// reopens the same root-cause task instead of duplicating it.
+const listTasks = async ({
+  api,
+  request,
+  state,
+}: TaskRepository & { state: "all" | "open" }): Promise<FixTask[]> => {
+  const tasks: FixTask[] = [];
+  for (let page = 1; page <= 100; page++) {
+    const issues = v.parse(
+      v.array(issueSchema),
+      await request([
+        `${api}/issues`,
+        "--method",
+        "GET",
+        "-f",
+        `state=${state}`,
+        "-f",
+        `labels=${FIX_TASK_IDENTITY_LABEL}`,
+        "-f",
+        "per_page=100",
+        "-f",
+        `page=${page}`,
+      ]),
+    );
+    tasks.push(...issues);
+    if (issues.length < 100) {
+      return tasks;
+    }
+  }
+  return panic("Fix-task inventory exceeds pagination budget");
+};
+
+/**
+ * Closes every open task whose waiver no longer needs work: its entry left the
+ * inventory, or its date was moved past the healing window. Such an entry is
+ * never probed again, so no probe result could close its task.
+ */
+const closeSettledTasks = async ({
+  api,
+  request,
+  due,
+}: TaskRepository & { due: readonly DatedWaiver[] }): Promise<void> => {
+  const dueKeys = new Set(due.map((entry) => waiverKey(entry)));
+  for (const task of await listTasks({ api, request, state: "open" })) {
+    const key = taskKey(task);
+    if (key === undefined || dueKeys.has(key)) {
+      continue;
+    }
+    await request(
+      [`${api}/issues/${task.number}`, "--method", "PATCH", "--input", "-"],
+      { state: "closed", state_reason: "completed" },
+    );
+  }
+};
+
 // Private visibility is established before sending any failing evidence.
 export const createPrivateTaskSink = async ({
   repo,
@@ -268,40 +338,14 @@ export const createPrivateTaskSink = async ({
     await ensureLabel(repo, name);
   }
   const findTask = async (entry: DatedWaiver): Promise<FixTask | undefined> => {
-    const marker = `<!-- dated-waiver:${waiverKey(entry)} -->`;
-    const matches: FixTask[] = [];
-    // Label-scoped pagination includes closed tasks so a red recurrence reopens
-    // the same root-cause task instead of duplicating it.
-    for (let page = 1; page <= 100; page++) {
-      const issues = v.parse(
-        v.array(issueSchema),
-        await request([
-          `${api}/issues`,
-          "--method",
-          "GET",
-          "-f",
-          "state=all",
-          "-f",
-          `labels=${FIX_TASK_IDENTITY_LABEL}`,
-          "-f",
-          "per_page=100",
-          "-f",
-          `page=${page}`,
-        ]),
-      );
-      // Captured output is untrusted text; only the publisher-owned first line
-      // establishes identity, even if diagnostics contain another task marker.
-      matches.push(
-        ...issues.filter((issue) => issue.body.startsWith(`${marker}\n`)),
-      );
-      if (issues.length < 100) {
-        if (matches.length > 1) {
-          panic("Duplicate dated waiver fix tasks");
-        }
-        return matches.at(0);
-      }
+    const key = waiverKey(entry);
+    const matches = (await listTasks({ api, request, state: "all" })).filter(
+      (task) => taskKey(task) === key,
+    );
+    if (matches.length > 1) {
+      panic("Duplicate dated waiver fix tasks");
     }
-    return panic("Fix-task inventory exceeds pagination budget");
+    return matches.at(0);
   };
   const openFixTask = async (
     entry: DatedWaiver,
@@ -342,7 +386,7 @@ export const createPrivateTaskSink = async ({
           "-",
         ],
         {
-          title: "Resolve dated maintenance check",
+          title: fixTaskTitle(entry),
           body,
           state: "open",
           labels,
@@ -438,5 +482,13 @@ export const createPrivateTaskSink = async ({
       { state: "closed", state_reason: "completed" },
     );
   };
-  return { openFixTask, findTask, alertExpiry, resolveFixTask, assessRemoval };
+  return {
+    openFixTask,
+    findTask,
+    alertExpiry,
+    resolveFixTask,
+    assessRemoval,
+    closeSettledTasks: async (due: readonly DatedWaiver[]): Promise<void> =>
+      closeSettledTasks({ api, request, due }),
+  };
 };

@@ -14,6 +14,7 @@ import {
   DATED_WAIVER_AUTOFIX_LABEL,
   EXPIRY_ALERT_LABEL,
   FIX_TASK_IDENTITY_LABEL,
+  fixTaskTitle,
   probeSourceFingerprint,
   RESOLUTION_POLICY,
 } from "./dated-waiver-fix-task";
@@ -36,6 +37,7 @@ import {
   renderHealingFailureSignal,
   renderRemovalEvidence,
   runHealingBoundary,
+  SETTLE_FAILURE_KEY,
 } from "./dated-waiver-healing";
 import {
   createProbeBudget,
@@ -44,6 +46,7 @@ import {
   runWaiverProbe,
 } from "./dated-waiver-probes";
 import {
+  type githubRequest,
   listRemovalProposals,
   orphanRemovalProposals,
   type PublishedRemoval,
@@ -290,7 +293,7 @@ test("red opens one root-cause task and only signals expiry at T-1", async () =>
   expect(due.effects).toEqual(["fix", "alert"]);
 });
 
-test("twenty timed-out samples still publish one private fix task within the phase budget", async () => {
+test("samples cut off by the shared budget answer nothing and keep within the phase", async () => {
   let clock = 0;
   const timeoutEntry = {
     ...entry,
@@ -304,10 +307,23 @@ test("twenty timed-out samples still publish one private fix task within the pha
         return { passed: false, output: "Probe attempt timed out." };
       }),
   });
-  expect(result.status).toBe("red");
+  expect(result.status).toBe("unanswered");
   expect(result.attempts).toBe(20);
   expect(result.passed).toBe(0);
   expect(clock).toBeLessThanOrEqual(PROBE_PHASE_BUDGET_MS);
+});
+
+test("twenty failed samples publish one private fix task", async () => {
+  const failing = {
+    ...entry,
+    probe: { command: entry.probe.command, attempts: 20 },
+  };
+  const result = await runWaiverProbe(failing, {
+    run: async () => ({ passed: false, output: "Probe attempt failed." }),
+  });
+  if (result.status !== "red") {
+    throw new TypeError("Expected failed evidence");
+  }
   const fixture = taskFixture();
   const sink = await createPrivateTaskSink({
     repo: "stella/companion",
@@ -323,7 +339,7 @@ test("twenty timed-out samples still publish one private fix task within the pha
       observedAt: "2026-10-10",
       entries: [
         {
-          entry: timeoutEntry,
+          entry: failing,
           outcome: {
             ...green,
             status: "red",
@@ -335,13 +351,13 @@ test("twenty timed-out samples still publish one private fix task within the pha
     actions: { ...lifecycle.actions, ...sink },
   });
   expect(fixture.tasks).toHaveLength(1);
-  expect(fixture.tasks.at(0)?.body).toContain("Probe attempt timed out.");
+  expect(fixture.tasks.at(0)?.body).toContain("Probe attempt failed.");
   expect(fixture.tasks.at(0)?.body).toContain('"attempts": 20');
   expect(lifecycle.effects).toEqual([]);
-  expect(timeoutEntry.expiresAt).toBe(entry.expiresAt);
+  expect(failing.expiresAt).toBe(entry.expiresAt);
 });
 
-test("twenty hanging Bun commands become recorded timeout failures", async () => {
+test("twenty hanging Bun commands become recorded unanswered timeouts", async () => {
   const hanging = {
     ...entry,
     probe: {
@@ -363,7 +379,7 @@ test("twenty hanging Bun commands become recorded timeout failures", async () =>
     },
   });
   expect(launched).toBe(20);
-  expect(result.status).toBe("red");
+  expect(result.status).toBe("unanswered");
   expect(result.attempts).toBe(20);
   expect(result.passed).toBe(0);
   expect(result.output.match(/Probe attempt timed out\./gu)).toHaveLength(20);
@@ -496,7 +512,7 @@ test("an unprobed lapsed entry only alerts its existing task", async () => {
   expect(fixed.effects).toEqual(["find"]);
 });
 
-test("a probed lapsed entry heals by removal or a fix task, never by renewal", async () => {
+test("a probed lapsed entry heals by removal or a fix task", async () => {
   // A lapse no longer ends healing: green evidence still removes the waiver.
   const lapsedGreen = scenario([{ entry, outcome: green }]);
   await lapsedGreen.run("2026-10-15T00:00:00Z");
@@ -554,6 +570,32 @@ test("lapsed entries are probed in a daily rotation that covers them all", () =>
   ).toBeGreaterThanOrEqual(5);
   expect(lapsedProbeSelection(due, day(0), 100)).toEqual(keys);
   expect(lapsedProbeSelection([current], day(0), 6).size).toBe(0);
+  // Documentation entries are probed every run and take no place in it.
+  const documentation = lapsedEntries.map((item) => ({
+    ...item,
+    kind: "no-llms-txt" as const,
+  }));
+  expect(lapsedProbeSelection(documentation, day(0), 6).size).toBe(0);
+});
+
+test("every lapsed documentation entry is probed, so a shared date can renew", async () => {
+  const owners = Array.from({ length: 20 }, (_, index) => ({
+    ...entry,
+    id: `doc-${index}`,
+    kind: "no-llms-txt" as const,
+  }));
+  const probed: string[] = [];
+  const report = await collectProbeReport({
+    due: [...owners, entry],
+    sha: "base",
+    now: new Date("2026-11-30"),
+    probe: async (owner) => {
+      probed.push(owner.id);
+      return green;
+    },
+  });
+  expect(probed).toEqual(owners.map(({ id }) => id));
+  expect(report.entries.at(-1)?.outcome.status).toBe("expired");
 });
 
 test("an unprobed lapsed entry keeps a removal opened from earlier evidence", async () => {
@@ -781,6 +823,97 @@ test("red replay refreshes exactly one private task, reopens it, and alerts once
   expect(waiverKey({ ...entry, expiresAt: "2026-12-01" })).toBe(
     waiverKey(entry),
   );
+});
+
+/** A companion repository holding any number of tasks. */
+const taskList = (bodies: readonly string[]) => {
+  const tasks = bodies.map((body, index) => ({
+    number: index + 1,
+    body,
+    state: "open",
+    labels: [{ name: FIX_TASK_IDENTITY_LABEL }],
+  }));
+  const request: typeof githubRequest = async (args, body) => {
+    const target = args.at(0) ?? "";
+    if (target === "repos/stella/companion") {
+      return { private: true };
+    }
+    const number = /\/issues\/(\d+)$/u.exec(target)?.at(1);
+    if (number !== undefined) {
+      const task = tasks.find((one) => one.number === Number(number));
+      const { state } = v.parse(v.object({ state: v.string() }), body);
+      return task === undefined ? {} : Object.assign(task, { state });
+    }
+    const page = Number(
+      args.find((arg) => arg.startsWith("page="))?.slice("page=".length),
+    );
+    const open = args.includes("state=open");
+    return tasks
+      .filter(({ state }) => !open || state === "open")
+      .slice((page - 1) * 100, page * 100);
+  };
+  return { tasks, request };
+};
+
+test("a task closes once its waiver is gone or renewed, whatever page lists it", async () => {
+  const owners = Array.from({ length: 130 }, (_, index) => ({
+    ...entry,
+    id: `task-${index}`,
+  }));
+  const marker = (owner: DatedWaiver) =>
+    `<!-- dated-waiver:${waiverKey(owner)} -->`;
+  const fake = taskList([
+    ...owners.map((owner) => `${marker(owner)}\nbody`),
+    // Only the first line identifies a task; its captured output does not.
+    `Handwritten.\n${marker(owners[0] ?? entry)}\n`,
+  ]);
+  const sink = await createPrivateTaskSink({
+    repo: "stella/companion",
+    request: fake.request,
+    ensureLabel: async () => {},
+  });
+  const due = owners.filter((_, index) => index % 3 === 0);
+  await sink.closeSettledTasks(due);
+  expect(
+    fake.tasks
+      .filter(({ state }) => state === "open")
+      .map(({ number }) => number),
+  ).toEqual([
+    ...owners.flatMap((_, index) => (index % 3 === 0 ? [index + 1] : [])),
+    owners.length + 1,
+  ]);
+});
+
+test("a settled-task failure fails the run beside its other work", async () => {
+  const { actions, effects } = scenario([]);
+  const error = await rejectionOf(
+    applyHealing({
+      now: new Date("2026-10-10T00:00:00Z"),
+      actions,
+      report: {
+        failures: [],
+        sha: "base",
+        observedAt: "2026-10-10",
+        entries: [{ entry, outcome: green }],
+      },
+      settleTasks: async () => {
+        throw new HealingError({ message: "Listing unavailable" });
+      },
+    }),
+  );
+  expect(effects).toEqual(["remove", "resolve", "arm:42"]);
+  expect(error).toMatchObject({
+    failures: [{ key: SETTLE_FAILURE_KEY, stage: "settleTasks" }],
+  });
+});
+
+test("task titles name their entry in one bounded line", () => {
+  expect(fixTaskTitle(entry)).toBe(
+    `Maintenance · example [${waiverKey(entry).slice(0, 8)}]`,
+  );
+  const long = fixTaskTitle({ ...entry, id: "a\nb ".repeat(200) });
+  expect(long).not.toContain("\n");
+  expect(long.length).toBeLessThan(256);
 });
 
 test("closed task at T-1 never emits the expiry signal", async () => {
@@ -1971,7 +2104,7 @@ test("blocked and lapsed entries still alert; only the blocked one retires its r
 });
 
 const PROBE_FAILURE_PROPERTY =
-  "dated probe batches preserve every sibling result across setup failures";
+  "a probe that cannot answer fails the run, files no task and leaves its siblings";
 test(PROBE_FAILURE_PROPERTY, async () => {
   await assertProperty(
     PROBE_FAILURE_PROPERTY,
@@ -1994,11 +2127,6 @@ test(PROBE_FAILURE_PROPERTY, async () => {
             }
             return green;
           },
-          failedProbe: () => ({
-            ...green,
-            status: "red",
-            evidence: { ...evidence, attempts: 0, passed: 0 },
-          }),
         });
         expect(attempted).toEqual(owners.map(({ id }) => id));
         expect(report.entries).toHaveLength(owners.length);
@@ -2008,11 +2136,16 @@ test(PROBE_FAILURE_PROPERTY, async () => {
             .map((owner) => ({ key: waiverKey(owner), stage: "probe" })),
         );
         const tasks: string[] = [];
+        const removed: string[] = [];
         const actions = {
           ...scenario([]).actions,
           openFixTask: async (owner: DatedWaiver) => {
             tasks.push(owner.id);
             return { number: tasks.length, state: "open" as const };
+          },
+          openRemoval: async ({ entry: owner }: HealingEntry) => {
+            removed.push(owner.id);
+            return undefined;
           },
         };
         if (report.failures.length > 0) {
@@ -2024,8 +2157,9 @@ test(PROBE_FAILURE_PROPERTY, async () => {
         } else {
           await applyHealing({ report, actions, now: new Date("2026-10-12") });
         }
-        expect(tasks).toEqual(
-          owners.filter((_, index) => cases.at(index)).map(({ id }) => id),
+        expect(tasks).toEqual([]);
+        expect(removed).toEqual(
+          owners.filter((_, index) => !cases.at(index)).map(({ id }) => id),
         );
       },
     ),
@@ -2133,9 +2267,6 @@ test("an empty inventory completes the whole healing run with no writes and exit
           probes++;
           throw new TypeError("Unexpected empty-inventory probe");
         },
-        failedProbe: () => {
-          throw new TypeError("Unexpected empty-inventory probe failure");
-        },
       });
       expect(report.entries).toEqual([]);
       expect(report.failures).toEqual([]);
@@ -2239,9 +2370,6 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
       }
       return green;
     },
-    failedProbe: () => {
-      throw new HealingError({ message: "Evidence unavailable" });
-    },
   });
   expect(attempted).toEqual(["failed", "healthy"]);
   expect(report.entries.map(({ outcome }) => outcome.status)).toEqual([
@@ -2261,10 +2389,7 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
   );
   expect(retired).toEqual(["failed"]);
   expect(error).toMatchObject({
-    failures: [
-      { key: waiverKey(failed), stage: "probe" },
-      { key: waiverKey(failed), stage: "evidence" },
-    ],
+    failures: [{ key: waiverKey(failed), stage: "probe" }],
   });
 });
 

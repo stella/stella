@@ -11,12 +11,7 @@ import {
   type DocumentationSite,
   readDocumentationOwner,
 } from "./dated-waiver-owners";
-import {
-  type DatedWaiver,
-  DAY_MS,
-  DOC_SOURCE_FILE,
-  expiryInstant,
-} from "./dated-waivers";
+import { type DatedWaiver, DAY_MS, DOC_SOURCE_FILE } from "./dated-waivers";
 
 // The owner policy allows at most 31 days between check and expiry.
 export const RENEWAL_DAYS = 30;
@@ -123,7 +118,6 @@ export const planDocRenewal = ({
     if (
       entry.kind !== "no-llms-txt" ||
       entry.source !== DOC_SOURCE_FILE ||
-      now.getTime() >= Date.parse(expiryInstant(entry.expiresAt)) ||
       matches.length !== 1 ||
       site?.checkedAt === undefined ||
       site.expiresAt === undefined ||
