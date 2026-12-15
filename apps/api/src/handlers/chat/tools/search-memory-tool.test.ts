@@ -10,7 +10,6 @@ import {
 } from "@/api/handlers/chat/tools/search-memory-tool";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
@@ -75,7 +74,7 @@ describe(SEARCH_MEMORY_TOOL_NAME, () => {
     expect(
       await rejectionOf(runSearchMemory(tool, { query: "   " })),
     ).toMatchObject({
-      _tag: ChatToolError.prototype._tag,
+      _tag: "ChatToolError",
       kind: "invalid-input",
     });
     expect(calls).toBe(0);
@@ -96,7 +95,7 @@ describe(SEARCH_MEMORY_TOOL_NAME, () => {
     expect(
       await rejectionOf(runSearchMemory(tool, { query: "OSCOLA" })),
     ).toMatchObject({
-      _tag: ChatToolError.prototype._tag,
+      _tag: "ChatToolError",
       kind: "unavailable",
     });
   });

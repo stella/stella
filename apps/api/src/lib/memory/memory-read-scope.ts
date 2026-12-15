@@ -109,7 +109,7 @@ type BuildMemoryScopePredicateOptions = {
  * for `workspace` memories in a global chat, or `user` memories in a shared
  * thread), allowing callers to short-circuit without issuing a dead query.
  */
-export const buildMemoryScopePredicate = ({
+const buildMemoryScopePredicate = ({
   contextMode,
   effectiveMatterIds,
   scopeFilter,

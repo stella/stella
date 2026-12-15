@@ -122,7 +122,7 @@ export const buildMemoryPromptParts = async ({
     // ordering (pinned -> createdAt -> id). Omitting `lastUsedAt` from the
     // sort prevents hourly usage stamps from shuffling the prompt prefix.
     const rows = yield* Result.await(
-      safeDb((tx) => {
+      safeDb(async (tx) => {
         const basePredicate = buildMemoryBaseReadPredicate({
           effectiveMatterIds,
           organizationId,
@@ -188,9 +188,11 @@ export const buildMemoryPromptParts = async ({
 
         const [first, second, ...rest] = branches;
         if (first === undefined) {
-          return Promise.resolve([]);
+          return [];
         }
-        return second === undefined ? first : unionAll(first, second, ...rest);
+        return await (second === undefined
+          ? first
+          : unionAll(first, second, ...rest));
       }),
     );
 
