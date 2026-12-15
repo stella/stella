@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { useFormatter, useTranslations } from "use-intl";
 
 import { Temporal } from "@stll/time";
@@ -9,55 +10,85 @@ import { STOP_REASON_KEYS } from "./activity-outages";
 import { useActivityTime } from "./activity-time";
 import type { ActivityRecordingState } from "./activity-types";
 
+/** The Activity window's header control: when a pause ends, then the
+ *  actions. Settings shows the same in its recording row. */
 export const ActivityRecordingControl = ({
   onChange,
   state,
 }: ActivityRecordingControlProps) => {
-  const t = useTranslations("activity");
-  const { time } = useActivityTime();
-  const { pause, persistence, recordingStatus, stoppedReason } = state;
-  if (recordingStatus === "off") {
+  const note = useRecordingPauseNote(state);
+  if (state.recordingStatus === "off") {
     return null;
   }
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {pause?.type === "timed" ? (
+      {note === null ? null : (
         <span className="text-muted-foreground text-xs" role="status">
-          {t("resumeAt", {
-            time: time(Temporal.Instant.from(pause.resumeAt).epochMilliseconds),
-          })}
+          {note}
         </span>
-      ) : null}
-      {pause?.type === "manual" ? (
-        <span className="text-muted-foreground text-xs" role="status">
-          {t("pauseNeedsResume", { reason: t(STOP_REASON_KEYS[pause.reason]) })}
-        </span>
-      ) : null}
-      {stoppedReason === null && recordingStatus === "paused" ? (
-        <Button
-          onClick={() => onChange({ status: "recording" })}
-          variant="outline"
-        >
-          <PlayIcon aria-hidden="true" />
-          {t("resume")}
-        </Button>
-      ) : null}
-      {stoppedReason === null && persistence === "encrypted" ? (
-        <TimedPauseMenu onChange={onChange} />
-      ) : null}
-      {stoppedReason === null &&
-      persistence === "memoryOnly" &&
-      recordingStatus === "recording" ? (
-        <Button
-          onClick={() => onChange({ status: "paused" })}
-          variant="outline"
-        >
-          <PauseIcon aria-hidden="true" />
-          {t("pause")}
-        </Button>
-      ) : null}
+      )}
+      <ActivityRecordingActions onChange={onChange} state={state} />
     </div>
+  );
+};
+
+/** How a pause ends, in words: at a time, or only when resumed by hand. */
+export const useRecordingPauseNote = ({
+  pause,
+}: ActivityRecordingState): string | null => {
+  const t = useTranslations("activity");
+  const { time } = useActivityTime();
+  switch (pause?.type) {
+    case undefined:
+      return null;
+    case "timed":
+      return t("resumeAt", {
+        time: time(Temporal.Instant.from(pause.resumeAt).epochMilliseconds),
+      });
+    case "manual":
+      return t("pauseNeedsResume", {
+        reason: t(STOP_REASON_KEYS[pause.reason]),
+      });
+    default:
+      pause satisfies never;
+      return panic("Unhandled activity pause");
+  }
+};
+
+/** The one control the recording's state allows: Resume while paused, Pause
+ *  while recording (with its lengths where history is saved), nothing while
+ *  Activity cannot record. */
+export const ActivityRecordingActions = ({
+  onChange,
+  state: { persistence, recordingStatus, stoppedReason },
+}: ActivityRecordingControlProps) => {
+  const t = useTranslations("activity");
+  if (recordingStatus === "off" || stoppedReason !== null) {
+    return null;
+  }
+  if (recordingStatus === "paused") {
+    return (
+      <Button
+        onClick={() => onChange({ status: "recording" })}
+        variant="outline"
+      >
+        <PlayIcon aria-hidden="true" />
+        {t("resume")}
+      </Button>
+    );
+  }
+  if (persistence === "encrypted") {
+    return <TimedPauseMenu onChange={onChange} />;
+  }
+  if (persistence !== "memoryOnly") {
+    return null;
+  }
+  return (
+    <Button onClick={() => onChange({ status: "paused" })} variant="outline">
+      <PauseIcon aria-hidden="true" />
+      {t("pause")}
+    </Button>
   );
 };
 

@@ -426,10 +426,12 @@
         "publishedOnWeb": "Published on web"
       },
       "statutes": "Applicable statutes",
+      "textLeftCorpus": "This decision is no longer available here",
       "textNotYetAvailable": "The court has not published the decision text, or it is not available here yet.",
       "textPending": "The decision text is still being retrieved",
       "textReadFailed": "The decision text could not be loaded",
       "textUnavailable": "No text is available for this decision",
+      "textWithheld": "The source’s terms do not allow this text to be shown here",
       "unnumberedParagraphReference": "Paragraph without a number",
       "versionAtDecisionDateInferred": "Version at decision date (inferred)",
       "versionBasisInferredCompact": "Decision date · inferred",

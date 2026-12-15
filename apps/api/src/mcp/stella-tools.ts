@@ -2429,16 +2429,22 @@ const DECISION_BODY_ABSENCE_TEXT = {
     "The judgment body is pending and this deployment cannot fetch it; metadata and citations remain available.",
   unavailable:
     "The publisher's judgment body is not available from this corpus; metadata and citations remain available.",
+  withheld:
+    "The source's terms keep the judgment body back; metadata and citations remain available.",
+  leftCorpus:
+    "This decision is not available from this corpus any more, so its text is not returned.",
 } satisfies Record<DecisionBodyUnavailableReason, string>;
 
-/** A text the completion check did not settle, and what settles it. */
-const DECISION_TEXT_RETRY_TEXT = {
+/** A text the completion check did not hand out, and what to do next. */
+const DECISION_TEXT_HOLD_TEXT = {
+  "left-corpus":
+    "This decision is not available from this corpus any more, so its text is not returned.",
   changed:
     "The decision's text changed while it was read. Read it again; metadata and citations remain available.",
   "check-failed":
     "The decision's text could not be checked right now. Retry this decision later; metadata and citations remain available.",
 } satisfies Record<
-  Extract<DecisionTextHold, "changed" | "check-failed">,
+  Extract<DecisionTextHold, "left-corpus" | "changed" | "check-failed">,
   string
 >;
 
@@ -2496,9 +2502,10 @@ const decisionTextAbsence = (
   // that is not there is never answered as one its licence keeps back.
   const hold = decisionTextHold(read);
   switch (hold) {
+    case DECISION_TEXT_HOLD.leftCorpus:
     case DECISION_TEXT_HOLD.changed:
     case DECISION_TEXT_HOLD.checkFailed:
-      return { textUnavailableReason: DECISION_TEXT_RETRY_TEXT[hold] };
+      return { textUnavailableReason: DECISION_TEXT_HOLD_TEXT[hold] };
     case DECISION_TEXT_HOLD.keptBack:
     case DECISION_TEXT_HOLD.none:
       break;

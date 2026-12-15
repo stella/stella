@@ -762,6 +762,8 @@
         "signReason": "Podpis používa certifikát vo vašom počítači, preto prebieha v aplikácii stella desktop.",
         "update": "Aktualizovať stella desktop"
       },
+      "docxInspection": "Pred zdieľaním kópiu skontrolujte. Skryté formátovanie: {hidden}. Komentáre: {comments}. Polia metadát: {metadata}.",
+      "docxInspectionUnavailable": "Kópiu sa nepodarilo preveriť. Pred zdieľaním ju skontrolujte.",
       "downloadAs": "Stiahnuť ako…",
       "downloadAsZip": "Stiahnuť .zip súbor",
       "downloadExtractedText": "Extrahovaný text (.txt)",

@@ -2,7 +2,11 @@ import { useIsFetching, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
 import { DECISION_TEXT_AVAILABILITY } from "@stll/api-contract/case-law-text-field";
-import { missingBodyRetryable } from "@stll/decision-reader/decision-body-state.logic";
+import {
+  MISSING_BODY_KIND,
+  missingBodyKind,
+  missingBodyRetryable,
+} from "@stll/decision-reader/decision-body-state.logic";
 import type { MissingBodyReason } from "@stll/decision-reader/decision-body-state.logic";
 import { Button } from "@stll/ui/button";
 
@@ -23,6 +27,8 @@ const MISSING_BODY_MESSAGE = {
   readFailed: "caseLaw.viewer.textReadFailed",
   unavailable: "caseLaw.viewer.textUnavailable",
   emptyPayload: "caseLaw.viewer.textUnavailable",
+  withheld: "caseLaw.viewer.textWithheld",
+  leftCorpus: "caseLaw.viewer.textLeftCorpus",
 } as const satisfies Record<MissingBodyReason, TranslationKey>;
 
 /**
@@ -43,7 +49,7 @@ export const MissingDecisionBody = ({
 
   return (
     <div className="reader-chrome flex flex-col items-center gap-3 py-16">
-      {!missingBodyRetryable(reason) && (
+      {missingBodyKind(reason) === MISSING_BODY_KIND.noText && (
         <DecisionTextAvailabilityMarker
           availability={DECISION_TEXT_AVAILABILITY.METADATA_ONLY}
         />

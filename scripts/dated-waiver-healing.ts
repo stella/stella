@@ -28,12 +28,14 @@ import {
   type RemovalAssessment,
 } from "./dated-waiver-fix-task";
 import {
+  createDocumentationPhase,
   createProbeBudget,
   PROBE_TIMEOUT_MS,
   ProbeInterruptedError,
   type ProbeResult,
   removeWaiver,
   runWaiverProbe,
+  timedOutSample,
 } from "./dated-waiver-probes";
 import {
   githubRequest,
@@ -128,12 +130,15 @@ const FAILURE_STAGES = {
   resolveFixTask: "resolveFixTask",
   armRemoval: "armRemoval",
   renewal: "renewal",
+  settleTasks: "settleTasks",
 } as const satisfies Record<
-  keyof HealingActions | "probe" | "evidence" | "renewal",
+  keyof HealingActions | "probe" | "evidence" | "renewal" | "settleTasks",
   string
 >;
 // Renewal is one proposal per run, so its failures carry one fixed key.
 export const RENEWAL_FAILURE_KEY = "evidence-renewal";
+// Closing settled tasks is one pass per run.
+export const SETTLE_FAILURE_KEY = "evidence-tasks";
 export type HealingFailure = {
   key: string;
   stage: keyof typeof FAILURE_STAGES;
@@ -291,12 +296,9 @@ const healEntry = async ({
       await effect("retireRemoval", async () => actions.retireRemoval(entry));
       return;
     // The run's single renewal proposal carries this entry; see applyHealing.
-    // A lapsed entry is never renewed: its confirmed absence needs an owner.
+    // The renewal may be held, so a task still open keeps its expiry alert.
     case "absent":
-      if (lapsed) {
-        await openFixTask(outcome.evidence);
-        return;
-      }
+      await findAndAlert();
       await effect("retireRemoval", async () => actions.retireRemoval(entry));
       return;
     case "expired":
@@ -322,20 +324,20 @@ type ApplyHealingOptions = {
     ) => Promise<PublishedRemoval | undefined>;
     retire: () => Promise<void>;
   };
+  /** Closes the tasks of entries that no longer need work. */
+  settleTasks?: () => Promise<void>;
 };
 
-// Entries the run may renew: confirmed absent on every sample, valid
-// evidence, and not yet lapsed when publication starts.
+// Entries the run may renew: confirmed absent on every sample, with valid
+// evidence. A lapsed entry renews too: the recheck its date asked for is done.
 export const renewalRecords = (
   entries: readonly HealingEntry[],
-  now: Date,
 ): RenewalRecord[] =>
   entries.flatMap(({ entry, outcome }) =>
     outcome.status === "absent" &&
     entry.kind === "no-llms-txt" &&
     outcome.evidence.passed === 0 &&
-    outcome.evidence.attempts === entry.probe.attempts &&
-    now.getTime() < Date.parse(expiryInstant(entry.expiresAt))
+    outcome.evidence.attempts === entry.probe.attempts
       ? [{ entry, evidence: outcome.evidence }]
       : [],
   );
@@ -356,7 +358,7 @@ export const renewalSignal = ({
 // What publication would renew, printed by the read-only probe phase so a
 // dispatched dry run shows the planned change without a write token.
 const renewalPreview = (entries: readonly HealingEntry[], now: Date) => {
-  const records = renewalRecords(entries, now);
+  const records = renewalRecords(entries);
   if (records.length === 0) {
     return { renew: [], held: [] };
   }
@@ -375,6 +377,7 @@ export const applyHealing = async ({
   now,
   reconciliation,
   renewal,
+  settleTasks,
 }: ApplyHealingOptions): Promise<void> => {
   const failures: HealingFailure[] = report.failures.map((failure) => ({
     ...failure,
@@ -416,7 +419,7 @@ export const applyHealing = async ({
     }
   }
   if (renewal) {
-    const renewable = renewalRecords(report.entries, now);
+    const renewable = renewalRecords(report.entries);
     // With nothing to renew, an earlier renewal proposal is superseded.
     const published = await Result.tryPromise(async () => {
       if (renewable.length > 0) {
@@ -451,6 +454,16 @@ export const applyHealing = async ({
           });
         }
       }
+    }
+  }
+  if (settleTasks) {
+    const settled = await Result.tryPromise(settleTasks);
+    if (Result.isError(settled)) {
+      failures.push({
+        key: SETTLE_FAILURE_KEY,
+        stage: "settleTasks",
+        cause: settled.error,
+      });
     }
   }
   if (reconciliation) {
@@ -631,14 +644,13 @@ export const executeProbeCommand = async ({
       throw settled.error;
     }
     const [stdout, stderr, exit] = settled.value;
-    const timedOut = controller.signal.aborted;
-    return {
-      passed: exit === 0 && !timedOut,
-      output: redactProbeOutput(
-        `${timedOut ? "Probe attempt timed out.\n" : ""}${stdout}\n${stderr}`,
-        secrets,
-      ),
-    };
+    const output = redactProbeOutput(
+      `${controller.signal.aborted ? "Probe attempt timed out.\n" : ""}${stdout}\n${stderr}`,
+      secrets,
+    );
+    return controller.signal.aborted
+      ? timedOutSample(timeoutMs, output)
+      : { passed: exit === 0, output };
   } finally {
     clearTimeout(timer);
     group.dispose();
@@ -670,27 +682,43 @@ const sourceFingerprint = (
   return probeSourceFingerprint(inputs);
 };
 
+/** Installed or generated inputs a probe command reads and git ignores. */
+const SHARED_INPUTS = ["node_modules", ".tailwind-cache"] as const;
+
+type ProbeBudget = ReturnType<typeof createProbeBudget>;
+
 type ProbeEntryOptions = {
   entry: DatedWaiver;
   sha: string;
-  budget: ReturnType<typeof createProbeBudget>;
+  budget: () => ProbeBudget;
+  documentation: ReturnType<typeof createDocumentationPhase>;
 };
 const probeEntry = async ({
   entry,
   sha,
   budget,
+  documentation,
 }: ProbeEntryOptions): Promise<HealingEntry["outcome"]> => {
   const temporary = mkdtempSync(path.join(tmpdir(), "dated-waiver-"));
-  const checkout = path.join(temporary, "checkout");
-  checkedGit(["worktree", "add", "--detach", checkout, sha]);
+  // A documentation probe asks a URL and reads no source, so it needs no
+  // checkout of its own.
+  const isolated = entry.kind !== "no-llms-txt";
+  const checkout = isolated ? path.join(temporary, "checkout") : root;
+  if (isolated) {
+    checkedGit(["worktree", "add", "--detach", checkout, sha]);
+  }
   try {
-    // Dependencies are read-only shared inputs; every source edit is isolated.
-    if (existsSync(path.join(root, "node_modules"))) {
-      symlinkSync(
-        path.join(root, "node_modules"),
-        path.join(checkout, "node_modules"),
-        "dir",
-      );
+    if (isolated) {
+      // Ignored inputs are read-only and shared; every source edit is isolated.
+      for (const shared of SHARED_INPUTS) {
+        if (existsSync(path.join(root, shared))) {
+          symlinkSync(
+            path.join(root, shared),
+            path.join(checkout, shared),
+            "dir",
+          );
+        }
+      }
     }
     const prepared = Result.try(() =>
       removeWaiver(entry, (source) =>
@@ -726,8 +754,10 @@ const probeEntry = async ({
       changes.map(({ source, before }) => [source, before]),
     );
     await validateRemovalModules(files);
-    for (const { source, after } of changes) {
-      writeFileSync(path.join(checkout, source), after);
+    if (isolated) {
+      for (const { source, after } of changes) {
+        writeFileSync(path.join(checkout, source), after);
+      }
     }
     const secrets = probeSecrets();
     const env = Object.fromEntries(
@@ -737,18 +767,23 @@ const probeEntry = async ({
         ),
       ),
     );
+    const execute = async ({
+      command,
+      timeoutMs,
+    }: {
+      command: readonly string[];
+      timeoutMs: number;
+    }) =>
+      executeProbeCommand({ command, timeoutMs, cwd: checkout, env, secrets });
     const result = await runWaiverProbe(entry, {
       run: async (command) =>
-        budget.run(command, async ({ command: executable, timeoutMs }) =>
-          executeProbeCommand({
-            command: executable,
-            timeoutMs,
-            cwd: checkout,
-            env,
-            secrets,
-          }),
-        ),
+        (isolated ? budget() : documentation).run(command, execute),
     });
+    if (result.status === "unanswered") {
+      throw new HealingError({
+        message: "The probe gave no answer within its time.",
+      });
+    }
     const evidence = {
       attempts: result.attempts,
       passed: result.passed,
@@ -764,7 +799,9 @@ const probeEntry = async ({
     };
     return { status: result.status, evidence, files, baseFiles };
   } finally {
-    checkedGit(["worktree", "remove", "--force", checkout]);
+    if (isolated) {
+      checkedGit(["worktree", "remove", "--force", checkout]);
+    }
     rmSync(temporary, { recursive: true, force: true });
   }
 };
@@ -772,7 +809,8 @@ const probeEntry = async ({
 /**
  * Lapsed entries probed per run. They share the probe phase's one time budget
  * with the entries still before their date, so the lapsed backlog is probed a
- * few at a time.
+ * few at a time. Documentation entries are outside it: each is a few small
+ * requests, and those that share a date renew only when one run confirms all.
  */
 export const LAPSED_PROBES_PER_RUN = 6;
 
@@ -795,7 +833,7 @@ export const lapsedProbeSelection = (
   perRun = LAPSED_PROBES_PER_RUN,
 ): ReadonlySet<string> => {
   const lapsed = due
-    .filter((entry) => isLapsed(entry, now))
+    .filter((entry) => isLapsed(entry, now) && entry.kind !== "no-llms-txt")
     .map((entry) => waiverKey(entry))
     // A waiver key is a hash prefix, so key order is a fixed hashed order.
     .toSorted();
@@ -815,12 +853,12 @@ export const lapsedProbeSelection = (
 
 type CollectProbeOptions = {
   due: readonly DatedWaiver[];
-  /** Lapsed entries to probe this run; any other lapsed entry is not probed. */
+  /** Lapsed entries to probe this run, beside every documentation entry. */
   probeLapsed?: ReadonlySet<string>;
   sha: string;
   now: Date;
+  /** Rejects when it could not answer for the entry. */
   probe: (entry: DatedWaiver) => Promise<HealingEntry["outcome"]>;
-  failedProbe: (entry: DatedWaiver, cause: unknown) => HealingEntry["outcome"];
 };
 export const collectProbeReport = async ({
   due,
@@ -828,13 +866,14 @@ export const collectProbeReport = async ({
   sha,
   now,
   probe,
-  failedProbe,
 }: CollectProbeOptions): Promise<HealingReport> => {
   const entries: HealingEntry[] = [];
   const failures: HealingFailureSummary[] = [];
   for (const entry of due) {
     const outcome = await Result.tryPromise(async () =>
-      isLapsed(entry, now) && !probeLapsed.has(waiverKey(entry))
+      isLapsed(entry, now) &&
+      entry.kind !== "no-llms-txt" &&
+      !probeLapsed.has(waiverKey(entry))
         ? { status: "expired" as const }
         : probe(entry),
     );
@@ -845,14 +884,10 @@ export const collectProbeReport = async ({
     if (outcome.error.cause instanceof ProbeInterruptedError) {
       throw outcome.error.cause;
     }
+    // A probe that could not answer is a failure of this run, reported by the
+    // run. It is no evidence about the waiver, so it opens no task.
     failures.push({ key: waiverKey(entry), stage: "probe" });
-    const fallback = Result.try(() => failedProbe(entry, outcome.error));
-    if (Result.isError(fallback)) {
-      failures.push({ key: waiverKey(entry), stage: "evidence" });
-      entries.push({ entry, outcome: { status: "unavailable" } });
-    } else {
-      entries.push({ entry, outcome: fallback.value });
-    }
+    entries.push({ entry, outcome: { status: "unavailable" } });
   }
   return { sha, observedAt: now.toISOString(), entries, failures };
 };
@@ -1159,40 +1194,29 @@ const main = async (): Promise<void> => {
     const inventory = loadWaivers(trackedPolicyFiles());
     const due = dueWaivers(inventory, now);
     const probeLapsed = lapsedProbeSelection(due, now);
-    const budget = createProbeBudget({
-      attempts: due
-        .filter(
-          (entry) => !isLapsed(entry, now) || probeLapsed.has(waiverKey(entry)),
-        )
-        .reduce((count, entry) => count + entry.probe.attempts, 0),
-    });
+    const [quick, costly] = [
+      due.filter(({ kind }) => kind === "no-llms-txt"),
+      due.filter(({ kind }) => kind !== "no-llms-txt"),
+    ];
+    // The shared deadline starts with the first probe that spends it, after the
+    // documentation probes.
+    let shared: ProbeBudget | undefined;
+    const budget = (): ProbeBudget =>
+      (shared ??= createProbeBudget({
+        attempts: costly
+          .filter(
+            (entry) =>
+              !isLapsed(entry, now) || probeLapsed.has(waiverKey(entry)),
+          )
+          .reduce((count, entry) => count + entry.probe.attempts, 0),
+      }));
+    const documentation = createDocumentationPhase();
     const report = await collectProbeReport({
-      due,
+      due: [...quick, ...costly],
       probeLapsed,
       sha,
       now,
-      probe: async (entry) => probeEntry({ entry, sha, budget }),
-      failedProbe: (entry, cause) => ({
-        status: "red",
-        evidence: {
-          attempts: 0,
-          passed: 0,
-          command: entry.probe.command,
-          output: redactProbeOutput(
-            `Probe setup or cleanup failed; no complete successful probe was recorded.\n${String(cause)}`,
-            probeSecrets(),
-          ),
-          runner: process.env["RUNNER_OS"] ?? process.platform,
-          sha,
-          sourceFingerprint: sourceFingerprint(entry, {}, root),
-          observedAt: new Date().toISOString(),
-          run: process.env["GITHUB_RUN_ID"]
-            ? `https://github.com/stella/stella/actions/runs/${process.env["GITHUB_RUN_ID"]}`
-            : "local",
-        },
-        files: {},
-        baseFiles: {},
-      }),
+      probe: async (entry) => probeEntry({ entry, sha, budget, documentation }),
     });
     // Discovery uses the read-only workflow token and the full inventory, even
     // when no entries are due. A failed discovery remains a recorded run failure.
@@ -1246,7 +1270,7 @@ const main = async (): Promise<void> => {
   if (!privateRepo) {
     panic("Private fix task repository required");
   }
-  const sink = await createPrivateTaskSink({
+  const { closeSettledTasks, ...taskActions } = await createPrivateTaskSink({
     repo: privateRepo,
     request: githubRequest,
   });
@@ -1260,6 +1284,8 @@ const main = async (): Promise<void> => {
   await applyHealing({
     report,
     now: new Date(),
+    settleTasks: async () =>
+      closeSettledTasks(dueWaivers(inventory, new Date())),
     renewal: {
       publish: async (records, now) => {
         const plan = planDocRenewal({
@@ -1303,7 +1329,7 @@ const main = async (): Promise<void> => {
         }),
     },
     actions: {
-      ...sink,
+      ...taskActions,
       openRemoval: async ({ entry, outcome }) =>
         publishRemoval({
           branch: `chore/dated-waiver-${waiverKey(entry)}`,

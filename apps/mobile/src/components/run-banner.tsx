@@ -55,18 +55,16 @@ export const RunBanners = () => {
   const onScreen = useThreadOnScreen();
   const openThread = useOpenThread();
   const untitled = useTranslations("chat")("untitled");
-  const dropOnScreen = useLatestCallback((threadId: string) => {
-    dismissBanner(threadId);
+  const dropOnScreen = useLatestCallback((banner: RunBanner) => {
+    dismissBanner(banner);
   });
 
-  const newsOnScreen =
-    onScreen !== undefined &&
-    banners.some(({ threadId }) => threadId === onScreen);
+  const newsOnScreen = banners.find(({ threadId }) => threadId === onScreen);
   useExternalSyncEffect(() => {
-    if (newsOnScreen) {
-      dropOnScreen(onScreen);
+    if (newsOnScreen !== undefined) {
+      dropOnScreen(newsOnScreen);
     }
-  }, [newsOnScreen, onScreen, dropOnScreen]);
+  }, [newsOnScreen, dropOnScreen]);
 
   const shown = banners.find(({ threadId }) => threadId !== onScreen);
   if (shown === undefined) {
@@ -78,12 +76,16 @@ export const RunBanners = () => {
       <Banner
         bannerType={shown.type}
         // A new banner comes in afresh, never in the place of the last one.
-        key={`${shown.type}:${shown.threadId}`}
+        key={
+          shown.type === RUN_BANNER_TYPE.needsYou
+            ? `${shown.type}:${shown.threadId}:${shown.waitId}`
+            : `${shown.type}:${shown.threadId}`
+        }
         onDismiss={() => {
-          dismissBanner(shown.threadId);
+          dismissBanner(shown);
         }}
         onOpen={() => {
-          dismissBanner(shown.threadId);
+          dismissBanner(shown);
           openThread({
             matterId: shown.matterId,
             threadId: shown.threadId,

@@ -498,6 +498,7 @@
       "search-across-matters": "Vyhledávání napříč spisy",
       "search-all-past-chats": "Prohledat všechny chaty",
       "search-chat-history": "Prohledávání historie chatu",
+      "search-memory": "Prohledávání paměti",
       "search-past-chats": "Prohledávání předchozích chatů",
       "set_field_value": "Nastavit hodnotu pole",
       "set_practice_jurisdictions": "Nastavit jurisdikce",
@@ -763,9 +764,11 @@
     "openSource": "Otevřít originál",
     "retry": "Zkusit znovu",
     "share": "Sdílet",
+    "textLeftCorpus": "Toto rozhodnutí zde již není k dispozici",
     "textPending": "Text rozhodnutí se stále načítá",
     "textReadFailed": "Text rozhodnutí se nepodařilo načíst",
     "textUnavailable": "K tomuto rozhodnutí není k dispozici text",
+    "textWithheld": "Podmínky zdroje nedovolují tento text zde zobrazit",
     "title": "Judikatura"
   },
   "link": {

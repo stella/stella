@@ -870,6 +870,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/me/professional-use": "crud",
   "POST /v1/me/two-factor/send-otp": "crud",
   "POST /v1/memories": "crud",
+  "POST /v1/memories/bulk": "batch",
   "POST /v1/memories/firm": "crud",
   "POST /v1/notifications/announcements": "crud",
   "POST /v1/notifications/read-all": "crud",

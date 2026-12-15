@@ -171,6 +171,22 @@ test("the sidebar names every page in order and marks only the open one as curre
       (page) => pages[page],
     ),
   );
+  // The features in the tray's order, then AI and agents, above the divider.
+  const [features, closing] = [...nav.querySelectorAll("ul")].map((list) =>
+    [...list.querySelectorAll("button")].map((button) => button.textContent),
+  );
+  expect(features).toEqual([
+    pages.general,
+    pages.clipboard,
+    pages.dictation,
+    pages.activity,
+    pages.agents,
+  ]);
+  expect(closing).toEqual([
+    pages.notifications,
+    pages.permissions,
+    pages.about,
+  ]);
   expect(currentEntries(nav)).toEqual([
     { current: "page", name: pages.general },
   ]);

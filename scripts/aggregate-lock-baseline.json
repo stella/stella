@@ -2014,12 +2014,6 @@
     "reason": "Existing processing-run identity is discovered under source locks and uses UPDATE; retained as automatic request coordination."
   },
   {
-    "file": "apps/api/src/lib/document-processing-queue.ts",
-    "fingerprint": "ce70ea606611387780f4bd6f8fe2a17e84c8c36106321e3fcaf7def64fe822ec",
-    "count": 1,
-    "reason": "Organization settings use UPDATE after workspace and entity acquisition; retained as OCR policy coordination."
-  },
-  {
     "file": "apps/api/src/lib/document-review/suggestion-finding-sync.ts",
     "fingerprint": "dacd7309045b46aa4f7d0a0b33540bb37fb33ce3403b0f90954894e68dd9269d",
     "count": 1,
@@ -2987,12 +2981,6 @@
     "fingerprint": "d44902e3c7c8dacf7cac784dd371fcb53f28674ab92555568fcca321d9437397",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/infosoud.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/scheduler/tasks/memory-curator.ts",
-    "fingerprint": "411a0296735521c22dd90869e681a0c637807f86e7802573fa1f72cea9b79f23",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/memory-curator.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/memory-extractor-queue.ts",

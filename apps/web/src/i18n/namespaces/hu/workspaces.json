@@ -762,6 +762,8 @@
         "signReason": "Az aláírás a számítógépén lévő tanúsítványt használja, ezért a stella desktopban történik.",
         "update": "stella desktop frissítése"
       },
+      "docxInspection": "Megosztás előtt ellenőrizze ezt a példányt. Rejtett formázások: {hidden}. Megjegyzések: {comments}. Metaadatmezők: {metadata}.",
+      "docxInspectionUnavailable": "A példány elemzése nem sikerült. Megosztás előtt ellenőrizze.",
       "downloadAs": "Letöltés másként…",
       "downloadAsZip": ".zip fájl letöltése",
       "downloadExtractedText": "Kinyert szöveg (.txt)",

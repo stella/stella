@@ -2,9 +2,13 @@ import { Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import {
+  type Node,
+  parseSource,
+  walk as walkSyntax,
+} from "@stll/scripts/src/syntax-tree";
 
 import type { createEuCompletionStore } from "@/api/handlers/case-law/ingestion/eu-completion-store";
 import {
@@ -90,6 +94,7 @@ const BATCH_LANE_TAKERS = {
 } as const satisfies Record<string, string>;
 
 const PERIODIC_MODE = /\bmode:\s*"periodic"/u;
+const LANE_SPECIFIER = /\/maintenance-lane(?:\.ts)?$/u;
 
 /** How far the resolver follows imports when looking for database reach. */
 const IMPORT_DEPTH_LIMIT = 6;
@@ -246,45 +251,79 @@ describe("case-law maintenance lane", () => {
       if (!source.includes("maintenance-lane")) {
         continue;
       }
-      const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest);
+      const { program, comments } = parseSource(name, source);
       const imports = new Set<string>();
-      const visit = (node: ts.Node) => {
+      // A computed specifier could name the lane: it fails closed.
+      const namesLane = (specifier: Node | undefined): boolean => {
+        if (specifier === undefined) {
+          return false;
+        }
+        let text: string | null | undefined;
         if (
-          ts.isImportDeclaration(node) &&
-          ts.isStringLiteral(node.moduleSpecifier) &&
-          /\/maintenance-lane(?:\.ts)?$/u.test(node.moduleSpecifier.text) &&
-          node.importClause?.phaseModifier !== ts.SyntaxKind.TypeKeyword
+          specifier.type === "Literal" &&
+          typeof specifier.value === "string"
         ) {
-          const bindings = node.importClause?.namedBindings;
-          if (bindings && ts.isNamedImports(bindings)) {
-            for (const item of bindings.elements) {
-              if (!item.isTypeOnly) {
-                imports.add((item.propertyName ?? item.name).text);
+          text = specifier.value;
+        } else if (
+          specifier.type === "TemplateLiteral" &&
+          specifier.expressions.length === 0
+        ) {
+          text = specifier.quasis[0]?.value.cooked;
+        }
+        return typeof text !== "string" || LANE_SPECIFIER.test(text);
+      };
+      walkSyntax(program, (node) => {
+        if (
+          node.type === "ImportDeclaration" &&
+          LANE_SPECIFIER.test(node.source.value) &&
+          node.importKind !== "type"
+        ) {
+          const named = node.specifiers.filter(
+            (specifier) => specifier.type === "ImportSpecifier",
+          );
+          // `import {} from` names nothing; a default or namespace import
+          // or a bare `import "…"` is unsupported.
+          const clause = comments
+            .filter(
+              (comment) =>
+                comment.start >= node.start && comment.end <= node.source.start,
+            )
+            .reduceRight(
+              (text, comment) =>
+                text.slice(0, comment.start - node.start) +
+                text.slice(comment.end - node.start),
+              source.slice(node.start, node.source.start),
+            );
+          const braces = clause.includes("{");
+          if (
+            node.specifiers.some(
+              (specifier) => specifier.type === "ImportNamespaceSpecifier",
+            ) ||
+            !braces
+          ) {
+            unsupported.push(name);
+          } else {
+            for (const item of named) {
+              if (item.importKind !== "type") {
+                imports.add(
+                  item.imported.type === "Identifier"
+                    ? item.imported.name
+                    : item.imported.value,
+                );
               }
             }
-          } else {
-            unsupported.push(name);
           }
         }
         if (
-          ts.isCallExpression(node) &&
-          (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-            (ts.isIdentifier(node.expression) &&
-              node.expression.text === "require")) &&
-          // A computed specifier could name the lane: it fails closed.
-          node.arguments
-            .slice(0, 1)
-            .some(
-              (arg) =>
-                !ts.isStringLiteralLike(arg) ||
-                /\/maintenance-lane(?:\.ts)?$/u.test(arg.text),
-            )
+          (node.type === "ImportExpression" && namesLane(node.source)) ||
+          (node.type === "CallExpression" &&
+            node.callee.type === "Identifier" &&
+            node.callee.name === "require" &&
+            namesLane(node.arguments.at(0)))
         ) {
           unsupported.push(name);
         }
-        ts.forEachChild(node, visit);
-      };
-      visit(file);
+      });
       if (imports.has("createMaintenanceSessionHandles")) {
         handles.push(name);
       }

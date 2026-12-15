@@ -12,6 +12,9 @@ import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import { ListEmpty } from "@stll/ui/list";
+import { ListItemSkeleton } from "@stll/ui/list-shell";
+import { SettingsPanel, SettingsSection } from "@stll/ui/settings";
 
 import { calendarDate, MINUTE_MS } from "./activity-logic";
 import type { MatterRule } from "./matter-learning";
@@ -117,64 +120,90 @@ const RuleRow = ({
   const changed =
     candidate !== null && candidate.length > 0 && candidate !== rule.value;
   return (
-    <li className="flex flex-col gap-2 rounded-lg border p-3">
-      <p className="text-sm text-pretty">
-        <bdi>{ruleLabel(rule)}</bdi>
-      </p>
-      {matter === null ? null : (
-        <p className="text-muted-foreground text-xs">
-          {t("matterRuleFiles", { matter })}
+    <SettingsPanel>
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-pretty">
+          <bdi>{ruleLabel(rule)}</bdi>
         </p>
-      )}
-      {review ? (
-        <p className="text-destructive text-xs text-pretty">
-          {t("matterRuleReview")}
-        </p>
-      ) : null}
-      <Form
-        density="compact"
-        layout="inline"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (changed) {
-            onSave(candidate);
-          }
-        }}
+        {matter === null ? null : (
+          <p className="text-muted-foreground text-xs">
+            {t("matterRuleFiles", { matter })}
+          </p>
+        )}
+        {review ? (
+          <p className="text-destructive text-xs text-pretty">
+            {t("matterRuleReview")}
+          </p>
+        ) : null}
+        <Form
+          density="compact"
+          layout="inline"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (changed) {
+              onSave(candidate);
+            }
+          }}
+        >
+          <Input
+            aria-describedby={invalidSite ? errorId : undefined}
+            aria-invalid={invalidSite}
+            aria-label={t("matterRuleValue")}
+            className="min-w-0 grow basis-48"
+            onChange={(event) => setValue(event.target.value)}
+            value={value}
+          />
+          {/* The actions wrap together, below the value when it needs the row. */}
+          <div className="flex gap-2">
+            <Button type="submit" variant="outline">
+              {tClipboard("save")}
+            </Button>
+            <Button onClick={onDelete} type="button" variant="ghost">
+              <Trash2Icon aria-hidden="true" />
+              {t("matterRuleDelete")}
+            </Button>
+          </div>
+        </Form>
+        {invalidSite ? (
+          <p className="text-destructive text-xs" id={errorId}>
+            {t("matterRuleInvalidSite")}
+          </p>
+        ) : null}
+        {changed ? (
+          <RulePreview
+            key={date}
+            date={date}
+            draft={{ ...rule, value: candidate }}
+            names={names}
+            rules={rules}
+          />
+        ) : null}
+      </div>
+    </SettingsPanel>
+  );
+};
+
+/** A read that failed, with the way to read again, on the rules' surface. */
+const RulesFailure = ({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) => {
+  const t = useTranslations("activity");
+  return (
+    <SettingsPanel>
+      <div
+        role="alert"
+        className="text-destructive flex items-center gap-2 text-sm"
       >
-        <Input
-          aria-describedby={invalidSite ? errorId : undefined}
-          aria-invalid={invalidSite}
-          aria-label={t("matterRuleValue")}
-          className="min-w-0 grow basis-48"
-          onChange={(event) => setValue(event.target.value)}
-          value={value}
-        />
-        {/* The actions wrap together, below the value when it needs the row. */}
-        <div className="flex gap-2">
-          <Button type="submit" variant="outline">
-            {tClipboard("save")}
-          </Button>
-          <Button onClick={onDelete} type="button" variant="ghost">
-            <Trash2Icon aria-hidden="true" />
-            {t("matterRuleDelete")}
-          </Button>
-        </div>
-      </Form>
-      {invalidSite ? (
-        <p className="text-destructive text-xs" id={errorId}>
-          {t("matterRuleInvalidSite")}
-        </p>
-      ) : null}
-      {changed ? (
-        <RulePreview
-          key={date}
-          date={date}
-          draft={{ ...rule, value: candidate }}
-          names={names}
-          rules={rules}
-        />
-      ) : null}
-    </li>
+        {message}
+        <Button onClick={onRetry} variant="ghost">
+          {t("retry")}
+        </Button>
+      </div>
+    </SettingsPanel>
   );
 };
 
@@ -203,86 +232,64 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
     return t("matterUnavailable");
   };
   return (
-    <section className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h3 className="text-sm font-medium">{t("matterRulesTitle")}</h3>
-        <p className="text-muted-foreground text-xs text-pretty">
-          {t("matterRulesDescription")}
-        </p>
-      </div>
+    <SettingsSection
+      description={t("matterRulesDescription")}
+      title={t("matterRulesTitle")}
+    >
+      {state.type === "loading" ? <ListItemSkeleton index={0} /> : null}
       {state.type === "unavailable" ? (
-        <p className="text-muted-foreground text-xs">
-          {t("matterRulesUnavailable")}
-        </p>
+        <ListEmpty>{t("matterRulesUnavailable")}</ListEmpty>
       ) : null}
       {state.type === "failed" ? (
-        <div
-          role="alert"
-          className="text-destructive flex items-center gap-2 text-sm"
-        >
-          {t("matterLearningFailed")}
-          <Button onClick={retry} variant="ghost">
-            {t("retry")}
-          </Button>
-        </div>
+        <RulesFailure message={t("matterLearningFailed")} onRetry={retry} />
       ) : null}
       {names.type === "failed" ? (
-        <div
-          role="alert"
-          className="text-destructive flex items-center gap-2 text-sm"
-        >
-          {t("matterNamesFailed")}
-          <Button onClick={retryNames} variant="ghost">
-            {t("retry")}
-          </Button>
-        </div>
+        <RulesFailure message={t("matterNamesFailed")} onRetry={retryNames} />
       ) : null}
       {saveFailed ? (
-        <p role="alert" className="text-destructive text-sm">
-          {t("matterLearningSaveFailed")}
-        </p>
+        <SettingsPanel>
+          <p role="alert" className="text-destructive text-sm">
+            {t("matterLearningSaveFailed")}
+          </p>
+        </SettingsPanel>
       ) : null}
       {state.type === "ready" && rules.length === 0 ? (
-        <p className="text-muted-foreground text-xs">{t("matterRulesEmpty")}</p>
+        <ListEmpty>{t("matterRulesEmpty")}</ListEmpty>
       ) : null}
-      {rules.length > 0 ? (
-        <ul className="flex flex-col gap-2">
-          {rules.map((rule) => (
-            <RuleRow
-              key={`${rule.id}:${rule.value}`}
-              date={date}
-              names={names}
-              rules={rules}
-              matter={matterLabel(rule.matterId)}
-              onDelete={() =>
-                update((current) => ({
-                  ...current,
-                  rules: current.rules.filter(({ id }) => id !== rule.id),
-                }))
-              }
-              onSave={(value) =>
-                update((current) => ({
-                  ...current,
-                  rules: current.rules.map((saved) =>
-                    saved.id === rule.id
-                      ? {
-                          id: saved.id,
-                          field: saved.field,
-                          op: saved.op,
-                          value,
-                          matterId: saved.matterId,
-                        }
-                      : saved,
-                  ),
-                }))
-              }
-              review={reviewRuleIds.has(rule.id)}
-              rule={rule}
-            />
-          ))}
-        </ul>
-      ) : null}
-    </section>
+      {rules.map((rule) => (
+        <RuleRow
+          key={`${rule.id}:${rule.value}`}
+          date={date}
+          names={names}
+          rules={rules}
+          matter={matterLabel(rule.matterId)}
+          onDelete={() =>
+            update((current) => ({
+              ...current,
+              rules: current.rules.filter(({ id }) => id !== rule.id),
+            }))
+          }
+          onSave={(value) =>
+            update((current) => ({
+              ...current,
+              rules: current.rules.map((saved) =>
+                saved.id === rule.id
+                  ? {
+                      id: saved.id,
+                      field: saved.field,
+                      op: saved.op,
+                      value,
+                      matterId: saved.matterId,
+                    }
+                  : saved,
+              ),
+            }))
+          }
+          review={reviewRuleIds.has(rule.id)}
+          rule={rule}
+        />
+      ))}
+    </SettingsSection>
   );
 };
 

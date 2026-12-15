@@ -603,6 +603,10 @@
     "kind": "support",
     "qualifier": "Prerequisites follow the workflow's execution conditions."
   },
+  "candidate:.github/workflows/publish-npm.yml/publication-wait": {
+    "kind": "ordinary",
+    "qualifier": "Marks a publication that waits for its release pull request; no publication, tag creation, or deployment."
+  },
   "candidate:.github/workflows/publish-npm.yml/release-agent-input": {
     "kind": "priority",
     "qualifier": "Publishes one selected npm package through the pinned reusable release workflow after its selected dependencies succeed."

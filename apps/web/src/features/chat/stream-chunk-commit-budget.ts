@@ -1,5 +1,6 @@
 import type { StreamChunk } from "@tanstack/ai";
 
+import type { MockAiStreamKind } from "@stll/api-contract/chat-mock-prompts";
 import { ownEntry } from "@stll/api-contract/own-key";
 
 // How often the thread page may commit while a response streams, by the kind
@@ -9,7 +10,7 @@ import { ownEntry } from "@stll/api-contract/own-key";
 // streams each kind in tiny deltas through the page's real runtime and holds
 // the commit rate to its budget, and the e2e spec
 // `chat-stream-commit-budget.spec.ts` does the same on the running app, with
-// the mock model streaming each kind (by its `mockAiMarker`). The DOM test
+// the mock model streaming each kind. The DOM test
 // also holds each commit's width: what it rendered that had not changed.
 //
 // Calibration: the canary (`lib/render-storm-canary.ts`) reports a storm above
@@ -20,8 +21,7 @@ import { ownEntry } from "@stll/api-contract/own-key";
 // so a page that commits per delta fails here long before it ships a storm.
 
 /** A kind of chunk that streams repeatedly while a response is written. */
-export type StreamChunkKind =
-  "reasoning" | "status" | "subagent" | "text" | "tool-input" | "tool-output";
+export type StreamChunkKind = MockAiStreamKind;
 
 /** The most the page may commit per second while `kind` streams. */
 const STREAMING_COMMITS_PER_SECOND = 45;
@@ -63,13 +63,6 @@ type StreamChunkBudget = {
    * `@stll/render-probe` in the DOM test.
    */
   unchangedPropsRendersPerCommit: number;
-  /**
-   * Text that makes the mock model (`apps/api/src/dev/mock-ai-stream-kinds.ts`,
-   * `MOCK_AI_STREAM_KIND_MARKERS`) stream this kind as tiny deltas. The web
-   * app cannot import the api, so the two maps are pinned together by
-   * `e2e/unit/stream-chunk-mock-markers.test.ts`.
-   */
-  mockAiMarker: string;
   /** What the stream of this kind is, for a reader of a failure. */
   streams: string;
 };
@@ -80,7 +73,6 @@ export const STREAM_CHUNK_COMMIT_BUDGET = {
     commitsPerSecond: STREAMING_COMMITS_PER_SECOND,
     unchangedPropsRendersPerCommit:
       STREAMING_UNCHANGED_PROPS_RENDERS_PER_COMMIT,
-    mockAiMarker: "Stream reasoning in tiny deltas please",
     streams: "reasoning deltas of a thinking block",
   },
   status: {
@@ -88,7 +80,6 @@ export const STREAM_CHUNK_COMMIT_BUDGET = {
     commitsPerSecond: STREAMING_COMMITS_PER_SECOND,
     unchangedPropsRendersPerCommit:
       STREAMING_UNCHANGED_PROPS_RENDERS_PER_COMMIT,
-    mockAiMarker: "Stream status updates in tiny deltas please",
     streams: "step, activity, state and custom progress events",
   },
   subagent: {
@@ -96,7 +87,6 @@ export const STREAM_CHUNK_COMMIT_BUDGET = {
     commitsPerSecond: STREAMING_COMMITS_PER_SECOND,
     unchangedPropsRendersPerCommit:
       STREAMING_UNCHANGED_PROPS_RENDERS_PER_COMMIT,
-    mockAiMarker: "Stream a subagent run in tiny deltas please",
     streams: "a subagent run's own text deltas, inside its card",
   },
   text: {
@@ -104,7 +94,6 @@ export const STREAM_CHUNK_COMMIT_BUDGET = {
     commitsPerSecond: STREAMING_COMMITS_PER_SECOND,
     unchangedPropsRendersPerCommit:
       STREAMING_UNCHANGED_PROPS_RENDERS_PER_COMMIT,
-    mockAiMarker: "Stream the answer text in tiny deltas please",
     streams: "text deltas of the answer",
   },
   "tool-input": {
@@ -112,7 +101,6 @@ export const STREAM_CHUNK_COMMIT_BUDGET = {
     commitsPerSecond: STREAMING_COMMITS_PER_SECOND,
     unchangedPropsRendersPerCommit:
       STREAMING_UNCHANGED_PROPS_RENDERS_PER_COMMIT,
-    mockAiMarker: "Stream a tool input in tiny deltas please",
     streams: "argument deltas of one tool call",
   },
   "tool-output": {
@@ -120,7 +108,6 @@ export const STREAM_CHUNK_COMMIT_BUDGET = {
     commitsPerSecond: STREAMING_COMMITS_PER_SECOND,
     unchangedPropsRendersPerCommit:
       STREAMING_UNCHANGED_PROPS_RENDERS_PER_COMMIT,
-    mockAiMarker: "Stream tool outputs in tiny deltas please",
     streams: "results of many small tool calls, one after another",
   },
 } as const satisfies Record<StreamChunkKind, StreamChunkBudget>;

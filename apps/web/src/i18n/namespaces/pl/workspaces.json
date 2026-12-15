@@ -762,6 +762,8 @@
         "signReason": "Podpis korzysta z certyfikatu na Twoim komputerze, dlatego odbywa się w stella desktop.",
         "update": "Zaktualizuj stella desktop"
       },
+      "docxInspection": "Sprawdź tę kopię przed udostępnieniem. Ukryte formatowanie: {hidden}. Komentarze: {comments}. Pola metadanych: {metadata}.",
+      "docxInspectionUnavailable": "Nie udało się przeanalizować tej kopii. Sprawdź ją przed udostępnieniem.",
       "downloadAs": "Pobierz jako…",
       "downloadAsZip": "Pobierz plik .zip",
       "downloadExtractedText": "Wyodrębniony tekst (.txt)",

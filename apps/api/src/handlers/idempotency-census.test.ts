@@ -894,6 +894,10 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "authorization-in-handler",
   },
+  "POST /v1/memories/bulk": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "POST /v1/memories/firm": {
     type: "non-replay",
     reason: "current-state",

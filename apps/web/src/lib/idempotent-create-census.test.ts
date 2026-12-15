@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 
 import { RESOURCE_MUTATION_ID_HEADER } from "@stll/api-contract";
 import { compareCodeUnit } from "@stll/collation";
@@ -9,6 +8,27 @@ import {
   SOURCE_TREE_SCAN_TIMEOUT_MS,
   sourceFileIndex,
 } from "@stll/scripts/src/source-file-index";
+import {
+  ancestorsOf,
+  type ArrowFunctionExpression,
+  type Expression,
+  type Function as FunctionNode,
+  identifierKeyName,
+  isKeyValueProperty,
+  isTypeSyntax,
+  type MemberExpression,
+  type ModuleExportName,
+  type Node,
+  type ObjectProperty,
+  type ParamPattern,
+  parentMap,
+  parseSource,
+  type Program,
+  type PropertyKey,
+  templateElementText,
+  type TSType,
+  walk,
+} from "@stll/scripts/src/syntax-tree";
 
 import { capabilityRequest } from "@/lib/capabilities/capability-request";
 import type { CapabilityRequest } from "@/lib/capabilities/capability-request";
@@ -20,145 +40,260 @@ import {
 } from "../../tests/helpers/idempotent-create-route-census";
 
 const sourceRoot = path.resolve(import.meta.dirname, "..");
-type ParseOptions = { file: string; text: string };
-const parse = ({ file, text }: ParseOptions) =>
-  ts.createSourceFile(
-    file,
-    text,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
-const walk = (node: ts.Node, visit: (node: ts.Node) => void) => {
-  visit(node);
-  ts.forEachChild(node, (child) => walk(child, visit));
+/** The node itself, then its ancestors up to the program. */
+const selfAndAncestors = function* (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): Generator<Node> {
+  yield node;
+  yield* ancestorsOf(node, parents);
 };
-// Parsed nodes have parents up to the SourceFile; its typed parent is not
-// optional even though it is absent at runtime.
-const ancestorsOf = (node: ts.Node) => {
-  const ancestors = [node];
-  let ancestor = node;
-  while (!ts.isSourceFile(ancestor)) {
-    ancestor = ancestor.parent;
-    ancestors.push(ancestor);
+/** An optional chain's outermost link, read as the call or access it wraps. */
+const unchain = (node: Node): Node =>
+  node.type === "ChainExpression" ? node.expression : node;
+/** A dotted member's name; a private name keeps its `#`. */
+const memberName = (node: MemberExpression): string | undefined => {
+  if (node.computed) {
+    return undefined;
   }
-  return ancestors;
+  return node.property.type === "PrivateIdentifier"
+    ? `#${node.property.name}`
+    : node.property.name;
+};
+const stringLiteralText = (node: Node | undefined): string | undefined => {
+  if (node?.type === "Literal" && typeof node.value === "string") {
+    return node.value;
+  }
+  if (node?.type === "TemplateLiteral" && node.expressions.length === 0) {
+    const quasi = node.quasis.at(0);
+    return quasi === undefined ? undefined : templateElementText(quasi);
+  }
+  return undefined;
+};
+/** Top-level statements, with an exported declaration read as itself. */
+const topLevelStatements = (program: Program): Node[] =>
+  program.body.map((statement): Node =>
+    statement.type === "ExportNamedDeclaration" && statement.declaration
+      ? statement.declaration
+      : statement,
+  );
+const importedName = (imported: ModuleExportName) =>
+  imported.type === "Literal" ? imported.value : imported.name;
+
+type PlainFunction = ArrowFunctionExpression | FunctionNode;
+/**
+ * Arrow functions, function expressions and function declarations; the
+ * function value of a method, accessor or constructor is not one.
+ */
+const isPlainFunction = (
+  node: Node,
+  parents: ReadonlyMap<Node, Node>,
+): node is PlainFunction => {
+  if (
+    node.type === "ArrowFunctionExpression" ||
+    node.type === "FunctionDeclaration" ||
+    node.type === "TSDeclareFunction"
+  ) {
+    return true;
+  }
+  if (node.type !== "FunctionExpression") {
+    return false;
+  }
+  const parent = parents.get(node);
+  return !(
+    parent?.type === "MethodDefinition" ||
+    parent?.type === "TSAbstractMethodDefinition" ||
+    (parent?.type === "Property" &&
+      parent.value === node &&
+      (parent.method || parent.kind !== "init"))
+  );
+};
+const isFunctionDeclaration = (node: Node) =>
+  node.type === "FunctionDeclaration" || node.type === "TSDeclareFunction";
+/** A parameter's binding (a name or a pattern) and its declared type. */
+const parameterParts = (
+  parameter: ParamPattern,
+): { name: Node | undefined; type: TSType | undefined } => {
+  if (parameter.type === "TSParameterProperty") {
+    return { name: undefined, type: undefined };
+  }
+  if (parameter.type === "RestElement") {
+    return {
+      name: parameter.argument,
+      type: parameter.typeAnnotation?.typeAnnotation,
+    };
+  }
+  const name =
+    parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+  return {
+    name,
+    type:
+      name.type === "AssignmentPattern"
+        ? undefined
+        : name.typeAnnotation?.typeAnnotation,
+  };
+};
+/** The bindings an object pattern names, each with the key it reads. */
+const objectPatternBindings = (
+  pattern: Node | undefined,
+  sourceText: string,
+): { name: Node; key: string | undefined }[] | undefined => {
+  if (pattern?.type !== "ObjectPattern") {
+    return undefined;
+  }
+  return pattern.properties.map((entry) => {
+    if (entry.type === "RestElement") {
+      return {
+        name: entry.argument,
+        key: sourceText.slice(entry.argument.start, entry.argument.end),
+      };
+    }
+    return {
+      name:
+        entry.value.type === "AssignmentPattern"
+          ? entry.value.left
+          : entry.value,
+      key: entry.computed
+        ? undefined
+        : sourceText.slice(entry.key.start, entry.key.end),
+    };
+  });
+};
+const bindsName = (binding: Node | undefined, name: string) =>
+  binding?.type === "Identifier" && binding.name === name;
+const parameterBindsName = (
+  parameter: ParamPattern,
+  name: string,
+  sourceText: string,
+) => {
+  const binding = parameterParts(parameter).name;
+  return (
+    bindsName(binding, name) ||
+    (objectPatternBindings(binding, sourceText)?.some((entry) =>
+      bindsName(entry.name, name),
+    ) ??
+      false)
+  );
 };
 
 type ClientEnvironment = {
-  declarations: Map<string, ts.Expression>;
+  declarations: Map<string, Expression>;
   roots: ReadonlyMap<string, readonly string[]>;
 };
 
 type ClientPathOptions = {
-  node: ts.Expression;
+  node: Node;
   environment: ClientEnvironment;
   seen?: Set<string>;
 };
 const clientPath = ({
-  node,
+  node: written,
   environment,
   seen = new Set<string>(),
 }: ClientPathOptions): readonly string[] | undefined => {
+  const node = unchain(written);
   if (
-    ts.isParenthesizedExpression(node) ||
-    ts.isAsExpression(node) ||
-    ts.isSatisfiesExpression(node)
+    node.type === "ParenthesizedExpression" ||
+    node.type === "TSAsExpression" ||
+    node.type === "TSSatisfiesExpression"
   ) {
     return clientPath({ node: node.expression, environment, seen });
   }
-  if (ts.isIdentifier(node)) {
-    if (seen.has(node.text)) {
+  // A JSX tag can name a client method too (`<api.things.post />`).
+  if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+    if (seen.has(node.name)) {
       return undefined;
     }
-    const declaration = environment.declarations.get(node.text);
+    const declaration = environment.declarations.get(node.name);
     if (declaration) {
-      seen.add(node.text);
+      seen.add(node.name);
       return clientPath({ node: declaration, environment, seen });
     }
-    return environment.roots.get(node.text);
+    return environment.roots.get(node.name);
   }
-  if (ts.isArrowFunction(node)) {
-    if (!ts.isBlock(node.body)) {
+  if (node.type === "ArrowFunctionExpression") {
+    if (node.body.type !== "BlockStatement") {
       return clientPath({ node: node.body, environment, seen });
     }
-    const returned = node.body.statements.find(
-      ts.isReturnStatement,
-    )?.expression;
-    return returned
-      ? clientPath({ node: returned, environment, seen })
+    const returned = node.body.body.find(
+      (statement) => statement.type === "ReturnStatement",
+    );
+    return returned?.type === "ReturnStatement" && returned.argument
+      ? clientPath({ node: returned.argument, environment, seen })
       : undefined;
   }
-  if (ts.isPropertyAccessExpression(node)) {
-    const parent = clientPath({ node: node.expression, environment, seen });
-    return parent ? [...parent, node.name.text] : undefined;
+  if (node.type === "JSXMemberExpression") {
+    const parent = clientPath({ node: node.object, environment, seen });
+    return parent ? [...parent, node.property.name] : undefined;
   }
-  if (ts.isElementAccessExpression(node)) {
-    const parent = clientPath({ node: node.expression, environment, seen });
-    return parent
-      ? [
-          ...parent,
-          ts.isStringLiteral(node.argumentExpression)
-            ? node.argumentExpression.text
-            : "*",
-        ]
-      : undefined;
+  if (node.type === "MemberExpression") {
+    const parent = clientPath({ node: node.object, environment, seen });
+    if (!parent) {
+      return undefined;
+    }
+    const name =
+      memberName(node) ??
+      (node.property.type === "Literal" &&
+      typeof node.property.value === "string"
+        ? node.property.value
+        : "*");
+    return [...parent, name];
   }
-  if (!ts.isCallExpression(node)) {
+  if (node.type !== "CallExpression") {
     return undefined;
   }
   if (
-    ts.isIdentifier(node.expression) &&
-    node.expression.text === "createApiClient"
+    node.callee.type === "Identifier" &&
+    node.callee.name === "createApiClient"
   ) {
     return [];
   }
-  const parent = clientPath({ node: node.expression, environment, seen });
+  const parent = clientPath({ node: node.callee, environment, seen });
   if (!parent) {
     return undefined;
   }
   if (
-    ts.isIdentifier(node.expression) &&
-    environment.declarations.get(node.expression.text)?.kind ===
-      ts.SyntaxKind.ArrowFunction
+    node.callee.type === "Identifier" &&
+    environment.declarations.get(node.callee.name)?.type ===
+      "ArrowFunctionExpression"
   ) {
     return parent;
   }
-  let args = node.arguments.at(0);
+  let args: Node | undefined = node.arguments.at(0);
   const argumentAliases = new Set<string>();
   while (args) {
     if (
-      ts.isParenthesizedExpression(args) ||
-      ts.isAsExpression(args) ||
-      ts.isSatisfiesExpression(args)
+      args.type === "ParenthesizedExpression" ||
+      args.type === "TSAsExpression" ||
+      args.type === "TSSatisfiesExpression"
     ) {
       args = args.expression;
       continue;
     }
-    if (!ts.isIdentifier(args)) {
+    if (args.type !== "Identifier") {
       break;
     }
-    if (argumentAliases.has(args.text)) {
+    if (argumentAliases.has(args.name)) {
       return undefined;
     }
-    argumentAliases.add(args.text);
-    args = environment.declarations.get(args.text);
+    argumentAliases.add(args.name);
+    args = environment.declarations.get(args.name);
   }
-  if (!args || !ts.isObjectLiteralExpression(args)) {
+  if (args?.type !== "ObjectExpression") {
     return undefined;
   }
   return [...parent, ...args.properties.map(() => "*")];
 };
 
-const declarationsIn = (tree: ts.SourceFile) => {
-  const declarations = new Map<string, ts.Expression>();
-  walk(tree, (node) => {
+const declarationsIn = (program: Program) => {
+  const declarations = new Map<string, Expression>();
+  walk(program, (node) => {
     if (
-      ts.isVariableDeclaration(node) &&
-      ts.isIdentifier(node.name) &&
-      node.initializer
+      node.type === "VariableDeclarator" &&
+      node.id.type === "Identifier" &&
+      node.init
     ) {
-      declarations.set(node.name.text, node.initializer);
+      declarations.set(node.id.name, node.init);
     }
   });
   return declarations;
@@ -166,11 +301,11 @@ const declarationsIn = (tree: ts.SourceFile) => {
 
 // Client entry paths come from the same native client exports used by the UI.
 const clientRoots = () => {
-  const tree = parse({
-    file: "api.ts",
-    text: readFileSync(path.join(sourceRoot, "lib/api.ts"), "utf-8"),
-  });
-  const declarations = declarationsIn(tree);
+  const { program } = parseSource(
+    "api.ts",
+    readFileSync(path.join(sourceRoot, "lib/api.ts"), "utf-8"),
+  );
+  const declarations = declarationsIn(program);
   const roots = new Map<string, readonly string[]>();
   for (const [name, expression] of declarations) {
     const route = clientPath({
@@ -208,26 +343,22 @@ const CONTRACT_HEADER_NAMES: ReadonlyMap<string, string> = new Map([
 const CONTRACT_MODULE = "@stll/api-contract";
 
 /** Local names bound to a known contract header constant by this file's imports. */
-const contractHeaderImports = (tree: ts.SourceFile) => {
+const contractHeaderImports = (program: Program) => {
   const imported = new Map<string, string>();
-  for (const statement of tree.statements) {
+  for (const statement of program.body) {
     if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier) ||
-      statement.moduleSpecifier.text !== CONTRACT_MODULE
+      statement.type !== "ImportDeclaration" ||
+      statement.source.value !== CONTRACT_MODULE
     ) {
       continue;
     }
-    const bindings = statement.importClause?.namedBindings;
-    if (bindings === undefined || !ts.isNamedImports(bindings)) {
-      continue;
-    }
-    for (const element of bindings.elements) {
-      const value = CONTRACT_HEADER_NAMES.get(
-        (element.propertyName ?? element.name).text,
-      );
+    for (const element of statement.specifiers) {
+      if (element.type !== "ImportSpecifier") {
+        continue;
+      }
+      const value = CONTRACT_HEADER_NAMES.get(importedName(element.imported));
       if (value !== undefined) {
-        imported.set(element.name.text, value);
+        imported.set(element.local.name, value);
       }
     }
   }
@@ -235,25 +366,23 @@ const contractHeaderImports = (tree: ts.SourceFile) => {
 };
 
 const propertyName = (
-  name: ts.PropertyName,
+  { computed, key }: { computed: boolean; key: PropertyKey },
   contractHeaders: ReadonlyMap<string, string> = new Map(),
 ): string | undefined => {
-  if (
-    ts.isIdentifier(name) ||
-    ts.isStringLiteralLike(name) ||
-    ts.isNumericLiteral(name)
-  ) {
-    return name.text;
+  if (!computed) {
+    if (key.type === "Identifier") {
+      return key.name;
+    }
+    if (key.type === "Literal" && typeof key.value === "number") {
+      return String(key.value);
+    }
+    return stringLiteralText(key);
   }
-  if (!ts.isComputedPropertyName(name)) {
-    return undefined;
+  const text = stringLiteralText(key);
+  if (text !== undefined) {
+    return text;
   }
-  if (ts.isStringLiteralLike(name.expression)) {
-    return name.expression.text;
-  }
-  return ts.isIdentifier(name.expression)
-    ? contractHeaders.get(name.expression.text)
-    : undefined;
+  return key.type === "Identifier" ? contractHeaders.get(key.name) : undefined;
 };
 
 type CreateMutationViolationsOptions = {
@@ -270,41 +399,48 @@ const createMutationViolations = ({
   allCreates = creates,
   roots = new Map([["api", []]]),
 }: CreateMutationViolationsOptions) => {
-  const tree = parse({ file, text });
-  const contractHeaders = contractHeaderImports(tree);
+  const { program, locate } = parseSource(file, text);
+  const parents = parentMap(program);
+  const contractHeaders = contractHeaderImports(program);
   const environment = {
-    declarations: declarationsIn(tree),
+    declarations: declarationsIn(program),
     roots: new Map(roots),
   };
-  const scopedDeclarations = new Map<ts.Node, Map<string, ts.Expression>>();
-  walk(tree, (node) => {
+  const scopedDeclarations = new Map<Node, Map<string, Expression>>();
+  walk(program, (node) => {
     if (
-      !ts.isVariableDeclaration(node) ||
-      !ts.isIdentifier(node.name) ||
-      !node.initializer
+      node.type !== "VariableDeclarator" ||
+      node.id.type !== "Identifier" ||
+      !node.init
     ) {
       return;
     }
-    let scope: ts.Node = node;
-    while (!ts.isBlock(scope) && !ts.isSourceFile(scope)) {
-      scope = scope.parent;
+    let scope: Node = node;
+    for (const ancestor of ancestorsOf(node, parents)) {
+      scope = ancestor;
+      if (
+        ancestor.type === "BlockStatement" ||
+        ancestor.type === "StaticBlock"
+      ) {
+        break;
+      }
     }
     let declarations = scopedDeclarations.get(scope);
     if (!declarations) {
       declarations = new Map();
       scopedDeclarations.set(scope, declarations);
     }
-    declarations.set(node.name.text, node.initializer);
+    declarations.set(node.id.name, node.init);
   });
-  const declarationsAt = (node: ts.Node) => {
-    const scopes: Map<string, ts.Expression>[] = [];
-    for (const ancestor of ancestorsOf(node)) {
+  const declarationsAt = (node: Node) => {
+    const scopes: Map<string, Expression>[] = [];
+    for (const ancestor of selfAndAncestors(node, parents)) {
       const declarations = scopedDeclarations.get(ancestor);
       if (declarations) {
         scopes.push(declarations);
       }
     }
-    const declarations = new Map<string, ts.Expression>();
+    const declarations = new Map<string, Expression>();
     for (const scope of scopes.toReversed()) {
       for (const [name, initializer] of scope) {
         declarations.set(name, initializer);
@@ -319,7 +455,7 @@ const createMutationViolations = ({
   const requestTypes = new Set<string>();
   const capabilityInvokers = new Set<string>();
   const derivedRequests = new Set<string>();
-  const typeAliases = new Map<string, ts.TypeNode>();
+  const typeAliases = new Map<string, TSType>();
   type ModuleOwnerOptions = { module: string; owner: string };
   const isModule = ({ module, owner }: ModuleOwnerOptions) => {
     if (module.startsWith("@/")) {
@@ -336,28 +472,25 @@ const createMutationViolations = ({
     }
     return false;
   };
-  for (const statement of tree.statements) {
-    if (ts.isTypeAliasDeclaration(statement)) {
-      typeAliases.set(statement.name.text, statement.type);
+  for (const statement of topLevelStatements(program)) {
+    if (statement.type === "TSTypeAliasDeclaration") {
+      typeAliases.set(statement.id.name, statement.typeAnnotation);
     }
-    if (
-      !ts.isImportDeclaration(statement) ||
-      !ts.isStringLiteral(statement.moduleSpecifier)
-    ) {
+    if (statement.type !== "ImportDeclaration") {
       continue;
     }
-    const bindings = statement.importClause?.namedBindings;
-    if (!bindings || !ts.isNamedImports(bindings)) {
-      continue;
-    }
-    const module = statement.moduleSpecifier.text;
-    for (const binding of bindings.elements) {
-      const name = (binding.propertyName ?? binding.name).text;
+    const module = statement.source.value;
+    for (const binding of statement.specifiers) {
+      if (binding.type !== "ImportSpecifier") {
+        continue;
+      }
+      const name = importedName(binding.imported);
+      const local = binding.local.name;
       if (
         isModule({ module, owner: "lib/capabilities/capability-request" }) &&
         name === "invokeCapability"
       ) {
-        capabilityInvokers.add(binding.name.text);
+        capabilityInvokers.add(local);
       }
 
       if (
@@ -367,17 +500,17 @@ const createMutationViolations = ({
         }) &&
         name === "useCategoryOps"
       ) {
-        factories.set(binding.name.text, "category");
+        factories.set(local, "category");
       }
       if (
         isModule({ module, owner: "lib/idempotency/idempotent-subrequest" }) &&
         name === "deriveIdempotentRequest"
       ) {
-        derivedRequests.add(binding.name.text);
+        derivedRequests.add(local);
       }
       const root = roots.get(name);
       if (isModule({ module, owner: "lib/api" }) && root) {
-        environment.roots.set(binding.name.text, root);
+        environment.roots.set(local, root);
       }
       if (
         isModule({
@@ -386,16 +519,16 @@ const createMutationViolations = ({
         }) &&
         name === "createSubmitIntent"
       ) {
-        factories.set(binding.name.text, "intent");
+        factories.set(local, "intent");
       }
       if (
         isModule({ module, owner: "lib/idempotency/use-idempotent-submit" })
       ) {
         if (name === "useIdempotentSubmit") {
-          factories.set(binding.name.text, "submit");
+          factories.set(local, "submit");
         }
         if (name === "IdempotentRequest") {
-          requestTypes.add(binding.name.text);
+          requestTypes.add(local);
         }
       }
       if (
@@ -416,186 +549,162 @@ const createMutationViolations = ({
         }) &&
           name === "useCapabilityMutation")
       ) {
-        factories.set(binding.name.text, "mutation");
+        factories.set(local, "mutation");
       }
     }
   }
-  const parameterBindingType = (
-    parameter: ts.ParameterDeclaration,
-    name: string,
-  ) => {
-    if (ts.isIdentifier(parameter.name)) {
-      return parameter.name.text === name ? parameter.type : undefined;
+  const parameterBindingType = (parameter: ParamPattern, name: string) => {
+    const { name: binding, type: written } = parameterParts(parameter);
+    if (binding?.type === "Identifier") {
+      return binding.name === name ? written : undefined;
     }
-    if (!ts.isObjectBindingPattern(parameter.name) || !parameter.type) {
+    if (binding?.type !== "ObjectPattern" || !written) {
       return undefined;
     }
-    const binding = parameter.name.elements.find(
-      (entry) => ts.isIdentifier(entry.name) && entry.name.text === name,
+    const entry = objectPatternBindings(binding, text)?.find((candidate) =>
+      bindsName(candidate.name, name),
     );
-    if (!binding) {
+    if (!entry) {
       return undefined;
     }
     const type =
-      ts.isTypeReferenceNode(parameter.type) &&
-      ts.isIdentifier(parameter.type.typeName)
-        ? typeAliases.get(parameter.type.typeName.text)
-        : parameter.type;
-    if (!type || !ts.isTypeLiteralNode(type)) {
+      written.type === "TSTypeReference" &&
+      written.typeName.type === "Identifier"
+        ? typeAliases.get(written.typeName.name)
+        : written;
+    if (type?.type !== "TSTypeLiteral") {
       return undefined;
     }
-    const key = (binding.propertyName ?? binding.name).getText(tree);
-    return type.members.find(
-      (entry): entry is ts.PropertySignature =>
-        ts.isPropertySignature(entry) &&
-        ts.isIdentifier(entry.name) &&
-        entry.name.text === key,
-    )?.type;
+    for (const member of type.members) {
+      if (
+        member.type === "TSPropertySignature" &&
+        !member.computed &&
+        member.key.type === "Identifier" &&
+        member.key.name === entry.key
+      ) {
+        return member.typeAnnotation?.typeAnnotation;
+      }
+    }
+    return undefined;
   };
   const ownedSubmitCall = (
-    node: ts.Node,
+    written: Node,
     method: "run" | "prepare" = "run",
   ): boolean => {
+    const node = unchain(written);
     if (
-      !ts.isCallExpression(node) ||
-      !ts.isPropertyAccessExpression(node.expression) ||
-      node.expression.name.text !== method ||
-      !ts.isIdentifier(node.expression.expression)
+      node.type !== "CallExpression" ||
+      node.callee.type !== "MemberExpression" ||
+      memberName(node.callee) !== method ||
+      node.callee.object.type !== "Identifier"
     ) {
       return false;
     }
-    const name = node.expression.expression.text;
-    for (const ancestor of ancestorsOf(node)) {
+    const name = node.callee.object.name;
+    for (const ancestor of selfAndAncestors(node, parents)) {
       const receiver = scopedDeclarations.get(ancestor)?.get(name);
       if (receiver) {
+        const call = unchain(receiver);
         return (
-          ts.isCallExpression(receiver) &&
-          ts.isIdentifier(receiver.expression) &&
-          factories.get(receiver.expression.text) === "submit"
+          call.type === "CallExpression" &&
+          call.callee.type === "Identifier" &&
+          factories.get(call.callee.name) === "submit"
         );
       }
-      if (
-        ts.isArrowFunction(ancestor) ||
-        ts.isFunctionExpression(ancestor) ||
-        ts.isFunctionDeclaration(ancestor)
-      ) {
-        for (const parameter of ancestor.parameters) {
-          const shadowsOwner = ts.isIdentifier(parameter.name)
-            ? parameter.name.text === name
-            : ts.isObjectBindingPattern(parameter.name) &&
-              parameter.name.elements.some(
-                (binding) =>
-                  ts.isIdentifier(binding.name) && binding.name.text === name,
-              );
-          if (!shadowsOwner) {
+      if (isPlainFunction(ancestor, parents)) {
+        for (const parameter of ancestor.params) {
+          if (!parameterBindsName(parameter, name, text)) {
             continue;
           }
           const type = parameterBindingType(parameter, name);
           if (
-            !type ||
-            !ts.isTypeReferenceNode(type) ||
-            !ts.isIdentifier(type.typeName) ||
-            type.typeName.text !== "ReturnType"
+            type?.type !== "TSTypeReference" ||
+            type.typeName.type !== "Identifier" ||
+            type.typeName.name !== "ReturnType"
           ) {
             return false;
           }
-          const query = type.typeArguments?.at(0);
-          if (
-            query &&
-            ts.isTypeQueryNode(query) &&
-            ts.isIdentifier(query.exprName) &&
-            factories.get(query.exprName.text) === "submit"
-          ) {
-            return true;
-          }
-          return false;
+          const query = type.typeArguments?.params.at(0);
+          return (
+            query?.type === "TSTypeQuery" &&
+            query.exprName.type === "Identifier" &&
+            factories.get(query.exprName.name) === "submit"
+          );
         }
       }
     }
     return false;
   };
-  const ownedCallback = (
-    node: ts.ArrowFunction | ts.FunctionExpression,
-  ): boolean => {
-    const assignment = node.parent;
+  const ownedCallback = (node: PlainFunction): boolean => {
+    const assignment = parents.get(node);
+    const object = assignment && parents.get(assignment);
     if (
-      !ts.isPropertyAssignment(assignment) ||
-      !ts.isIdentifier(assignment.name) ||
-      !ts.isObjectLiteralExpression(assignment.parent)
+      !assignment ||
+      !isKeyValueProperty(assignment, object) ||
+      assignment.value !== node
     ) {
       return false;
     }
-    const call = assignment.parent.parent;
-    if (!ts.isCallExpression(call)) {
+    const key = identifierKeyName(assignment);
+    const call = object && parents.get(object);
+    if (key === undefined || call?.type !== "CallExpression") {
       return false;
     }
-    if (assignment.name.text === "send") {
+    if (key === "send") {
       return ownedSubmitCall(call);
     }
-    if (!ts.isIdentifier(call.expression)) {
+    if (call.callee.type !== "Identifier") {
       return false;
     }
-    const factory = factories.get(call.expression.text);
+    const factory = factories.get(call.callee.name);
     return (
-      (assignment.name.text === "mutationFn" && factory === "mutation") ||
-      (assignment.name.text === "create" && factory === "category")
+      (key === "mutationFn" && factory === "mutation") ||
+      (key === "create" && factory === "category")
     );
   };
-  const requestType = (type: ts.TypeNode | undefined): boolean =>
-    type !== undefined &&
-    ts.isTypeReferenceNode(type) &&
-    ts.isIdentifier(type.typeName) &&
-    requestTypes.has(type.typeName.text);
-  const parameterOwns = (
-    parameter: ts.ParameterDeclaration,
-    name: string,
-  ): boolean => requestType(parameterBindingType(parameter, name));
-  const requestIdentifier = (name: string, node: ts.Node): boolean => {
-    for (const ancestor of ancestorsOf(node)) {
-      const initializer = scopedDeclarations.get(ancestor)?.get(name);
-      if (initializer) {
-        if (ownedSubmitCall(initializer, "prepare")) {
+  const requestType = (type: TSType | undefined): boolean =>
+    type?.type === "TSTypeReference" &&
+    type.typeName.type === "Identifier" &&
+    requestTypes.has(type.typeName.name);
+  const parameterOwns = (parameter: ParamPattern, name: string): boolean =>
+    requestType(parameterBindingType(parameter, name));
+  const requestIdentifier = (name: string, node: Node): boolean => {
+    for (const ancestor of selfAndAncestors(node, parents)) {
+      const written = scopedDeclarations.get(ancestor)?.get(name);
+      if (written) {
+        if (ownedSubmitCall(written, "prepare")) {
           return true;
         }
+        const initializer = unchain(written);
         if (
-          !ts.isCallExpression(initializer) ||
-          !ts.isPropertyAccessExpression(initializer.expression) ||
-          initializer.expression.name.text !== "request" ||
-          !ts.isIdentifier(initializer.expression.expression)
+          initializer.type !== "CallExpression" ||
+          initializer.callee.type !== "MemberExpression" ||
+          memberName(initializer.callee) !== "request" ||
+          initializer.callee.object.type !== "Identifier"
         ) {
           return false;
         }
-        const intent = declarationsAt(initializer).get(
-          initializer.expression.expression.text,
+        const declared = declarationsAt(initializer).get(
+          initializer.callee.object.name,
         );
+        const intent = declared && unchain(declared);
         return (
-          intent !== undefined &&
-          ts.isCallExpression(intent) &&
-          ts.isIdentifier(intent.expression) &&
-          factories.get(intent.expression.text) === "intent"
+          intent?.type === "CallExpression" &&
+          intent.callee.type === "Identifier" &&
+          factories.get(intent.callee.name) === "intent"
         );
       }
-      if (
-        ts.isArrowFunction(ancestor) ||
-        ts.isFunctionExpression(ancestor) ||
-        ts.isFunctionDeclaration(ancestor)
-      ) {
-        const parameter = ancestor.parameters.find((entry) =>
-          ts.isIdentifier(entry.name)
-            ? entry.name.text === name
-            : ts.isObjectBindingPattern(entry.name) &&
-              entry.name.elements.some(
-                (binding) =>
-                  ts.isIdentifier(binding.name) && binding.name.text === name,
-              ),
+      if (isPlainFunction(ancestor, parents)) {
+        const parameter = ancestor.params.find((entry) =>
+          parameterBindsName(entry, name, text),
         );
         if (parameter) {
           if (parameterOwns(parameter, name)) {
             return true;
           }
           return (
-            ancestor.parameters.at(1) === parameter &&
-            !ts.isFunctionDeclaration(ancestor) &&
+            ancestor.params.at(1) === parameter &&
+            !isFunctionDeclaration(ancestor) &&
             ownedCallback(ancestor)
           );
         }
@@ -603,62 +712,54 @@ const createMutationViolations = ({
     }
     return false;
   };
-  const capabilityIdentifier = (name: string, node: ts.Node): boolean => {
-    for (const ancestor of ancestorsOf(node)) {
+  const capabilityIdentifier = (name: string, node: Node): boolean => {
+    for (const ancestor of selfAndAncestors(node, parents)) {
       if (scopedDeclarations.get(ancestor)?.has(name)) {
         return false;
       }
-      if (
-        !ts.isArrowFunction(ancestor) &&
-        !ts.isFunctionExpression(ancestor) &&
-        !ts.isFunctionDeclaration(ancestor)
-      ) {
+      if (!isPlainFunction(ancestor, parents)) {
         continue;
       }
-      const parameter = ancestor.parameters.find(
-        (entry) => ts.isIdentifier(entry.name) && entry.name.text === name,
+      const parameter = ancestor.params.find((entry) =>
+        bindsName(parameterParts(entry).name, name),
       );
       if (parameter === undefined) {
         continue;
       }
-      const call = ancestor.parent;
+      const call = parents.get(ancestor);
       return (
-        ancestor.parameters.at(0) === parameter &&
-        ts.isCallExpression(call) &&
+        ancestor.params.at(0) === parameter &&
+        call?.type === "CallExpression" &&
         call.arguments.at(1) === ancestor &&
-        ts.isIdentifier(call.expression) &&
-        capabilityInvokers.has(call.expression.text)
+        call.callee.type === "Identifier" &&
+        capabilityInvokers.has(call.callee.name)
       );
     }
     return false;
   };
-  const headerValueLineage = (
-    node: ts.Expression,
-    at: ts.Node,
-  ): ReplayHeaderLineage => {
+  const headerValueLineage = (written: Node, at: Node): ReplayHeaderLineage => {
+    const node = unchain(written);
     if (
-      !ts.isElementAccessExpression(node) ||
-      !ts.isStringLiteralLike(node.argumentExpression) ||
-      node.argumentExpression.text !== "Idempotency-Key" ||
-      !ts.isPropertyAccessExpression(node.expression) ||
-      node.expression.name.text !== "headers"
+      node.type !== "MemberExpression" ||
+      !node.computed ||
+      stringLiteralText(node.property) !== "Idempotency-Key" ||
+      node.object.type !== "MemberExpression" ||
+      memberName(node.object) !== "headers"
     ) {
       return "untrusted";
     }
-    const projection = projectHeaders(node.expression, at);
+    const projection = projectHeaders(node.object, at);
     return projection.provenance === "known" &&
       projection.keys.get("Idempotency-Key") === "owned"
       ? "owned"
       : "untrusted";
   };
-  const projectHeaders = (
-    node: ts.Expression,
-    at: ts.Node,
-  ): HeaderProjection => {
+  const projectHeaders = (written: Node, at: Node): HeaderProjection => {
+    const node = unchain(written);
     if (
-      ts.isPropertyAccessExpression(node) &&
-      node.name.text === "headers" &&
-      ownedSubmitCall(node.expression, "prepare")
+      node.type === "MemberExpression" &&
+      memberName(node) === "headers" &&
+      ownedSubmitCall(node.object, "prepare")
     ) {
       return {
         keys: new Map([["Idempotency-Key", "owned"]]),
@@ -666,24 +767,24 @@ const createMutationViolations = ({
       };
     }
     if (
-      ts.isPropertyAccessExpression(node) &&
-      node.name.text === "headers" &&
-      ts.isIdentifier(node.expression)
+      node.type === "MemberExpression" &&
+      memberName(node) === "headers" &&
+      node.object.type === "Identifier"
     ) {
-      if (requestIdentifier(node.expression.text, at)) {
+      if (requestIdentifier(node.object.name, at)) {
         return {
           keys: new Map([["Idempotency-Key", "owned"]]),
           provenance: "known",
         };
       }
       if (
-        capabilityIdentifier(node.expression.text, at) &&
+        capabilityIdentifier(node.object.name, at) &&
         capabilityLineage.headers === "absent"
       ) {
         return { keys: new Map(), provenance: "known" };
       }
     }
-    if (!ts.isObjectLiteralExpression(node)) {
+    if (node.type !== "ObjectExpression") {
       return { keys: new Map(), provenance: "untrusted" };
     }
     // Headers ignore case; object spreads preserve exact key insertion order,
@@ -691,8 +792,8 @@ const createMutationViolations = ({
     const keys = new Map<string, ReplayHeaderLineage>();
     let unknownSpread = false;
     for (const entry of node.properties) {
-      if (ts.isSpreadAssignment(entry)) {
-        const spread = projectHeaders(entry.expression, at);
+      if (entry.type === "SpreadElement") {
+        const spread = projectHeaders(entry.argument, at);
         if (spread.provenance === "untrusted") {
           unknownSpread = true;
         }
@@ -701,67 +802,67 @@ const createMutationViolations = ({
         }
         continue;
       }
-      const name = propertyName(entry.name, contractHeaders);
+      const name = propertyName(entry, contractHeaders);
       if (name === undefined) {
         unknownSpread = true;
       } else if (name.toLowerCase() === "idempotency-key") {
         keys.set(
           name,
-          ts.isPropertyAssignment(entry)
-            ? headerValueLineage(entry.initializer, at)
+          isKeyValueProperty(entry, node)
+            ? headerValueLineage(entry.value, at)
             : "untrusted",
         );
       }
     }
     return { keys, provenance: unknownSpread ? "untrusted" : "known" };
   };
-  const headersLineage = (
-    node: ts.Expression,
-    at: ts.Node,
-  ): ReplayHeaderLineage => {
+  const headersLineage = (node: Node, at: Node): ReplayHeaderLineage => {
     const projection = projectHeaders(node, at);
     return projection.provenance === "untrusted"
       ? "untrusted"
       : ([...projection.keys.values()].at(-1) ?? "absent");
   };
   const optionsLineage = (
-    node: ts.Expression | undefined,
-    at: ts.Node,
+    written: Node | undefined,
+    at: Node,
   ): RequestHeaderLineage => {
-    if (node === undefined) {
+    if (written === undefined) {
       return {};
     }
+    const node = unchain(written);
+    if (node.type === "AwaitExpression") {
+      return optionsLineage(node.argument, at);
+    }
     if (
-      ts.isAwaitExpression(node) ||
-      ts.isParenthesizedExpression(node) ||
-      ts.isAsExpression(node) ||
-      ts.isSatisfiesExpression(node)
+      node.type === "ParenthesizedExpression" ||
+      node.type === "TSAsExpression" ||
+      node.type === "TSSatisfiesExpression"
     ) {
       return optionsLineage(node.expression, at);
     }
     if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      derivedRequests.has(node.expression.text)
+      node.type === "CallExpression" &&
+      node.callee.type === "Identifier" &&
+      derivedRequests.has(node.callee.name)
     ) {
       return optionsLineage(node.arguments.at(0), at);
     }
-    if (ts.isIdentifier(node)) {
-      if (requestIdentifier(node.text, at)) {
+    if (node.type === "Identifier") {
+      if (requestIdentifier(node.name, at)) {
         return { headers: "owned" };
       }
-      if (capabilityIdentifier(node.text, at)) {
+      if (capabilityIdentifier(node.name, at)) {
         return capabilityLineage;
       }
       return { headers: "untrusted", fetch: "untrusted" };
     }
-    if (!ts.isObjectLiteralExpression(node)) {
+    if (node.type !== "ObjectExpression") {
       return { headers: "untrusted", fetch: "untrusted" };
     }
     const lineage: RequestHeaderLineage = {};
     for (const entry of node.properties) {
-      if (ts.isSpreadAssignment(entry)) {
-        const spread = optionsLineage(entry.expression, at);
+      if (entry.type === "SpreadElement") {
+        const spread = optionsLineage(entry.argument, at);
         if (spread.headers !== undefined) {
           lineage.headers = spread.headers;
         }
@@ -770,29 +871,26 @@ const createMutationViolations = ({
         }
         continue;
       }
-      const name = propertyName(entry.name, contractHeaders);
+      const name = propertyName(entry, contractHeaders);
       if (name === undefined) {
         lineage.headers = "untrusted";
         lineage.fetch = "untrusted";
         continue;
       }
       if (name === "headers") {
-        lineage.headers = ts.isPropertyAssignment(entry)
-          ? headersLineage(entry.initializer, at)
+        lineage.headers = isKeyValueProperty(entry, node)
+          ? headersLineage(entry.value, at)
           : "untrusted";
       }
       if (name === "fetch") {
-        lineage.fetch = ts.isPropertyAssignment(entry)
-          ? (optionsLineage(entry.initializer, at).headers ?? "absent")
+        lineage.fetch = isKeyValueProperty(entry, node)
+          ? (optionsLineage(entry.value, at).headers ?? "absent")
           : "untrusted";
       }
     }
     return lineage;
   };
-  const requestOptions = (
-    node: ts.Expression | undefined,
-    at: ts.Node,
-  ): boolean => {
+  const requestOptions = (node: Node | undefined, at: Node): boolean => {
     const lineage = optionsLineage(node, at);
     // The native API client applies outer headers after fetch.headers.
     return (
@@ -801,72 +899,83 @@ const createMutationViolations = ({
         : lineage.headers) === "owned"
     );
   };
+  // TypeScript reads a class's `extends` expression and an instantiation
+  // expression (`f<T>`) as type syntax.
+  const isTypeAncestor = (node: Node) =>
+    node.type === "TSInstantiationExpression" ||
+    isTypeSyntax(node, parents.get(node));
   const violations: string[] = [];
   let createCalls = 0;
-  walk(tree, (node) => {
+  walk(program, (node) => {
     if (
-      !ts.isPropertyAccessExpression(node) ||
-      (node.name.text !== "put" && node.name.text !== "post")
+      node.type !== "MemberExpression" &&
+      node.type !== "JSXMemberExpression"
     ) {
       return;
     }
-    for (const ancestor of ancestorsOf(node.parent)) {
-      if (ts.isTypeNode(ancestor)) {
+    const method =
+      node.type === "MemberExpression" ? memberName(node) : node.property.name;
+    if (method !== "put" && method !== "post") {
+      return;
+    }
+    for (const ancestor of selfAndAncestors(node, parents)) {
+      if (isTypeAncestor(ancestor)) {
         return;
       }
     }
     const route = clientPath({
-      node: node.expression,
+      node: node.object,
       environment: {
         declarations: declarationsAt(node),
         roots: environment.roots,
       },
     });
-    if (!route || !allCreates.has(`${node.name.text}:${route.join("/")}`)) {
+    if (!route || !allCreates.has(`${method}:${route.join("/")}`)) {
       return;
     }
     createCalls += 1;
-    if (!creates.has(`${node.name.text}:${route.join("/")}`)) {
+    if (!creates.has(`${method}:${route.join("/")}`)) {
       return;
     }
-    const call = node.parent;
+    // An optional chain's outermost link sits inside the chain node.
+    const chain = parents.get(node);
+    const written = chain?.type === "ChainExpression" ? chain : node;
+    const call = parents.get(written);
     let protectedCall =
-      ts.isCallExpression(call) &&
-      call.expression === node &&
+      call?.type === "CallExpression" &&
+      call.callee === written &&
       requestOptions(call.arguments.at(1), node);
+    const object = call && parents.get(call);
     if (
-      ts.isPropertyAssignment(call) &&
-      ts.isIdentifier(call.name) &&
-      call.name.text === "send" &&
-      ts.isObjectLiteralExpression(call.parent)
+      call &&
+      isKeyValueProperty(call, object) &&
+      call.value === written &&
+      identifierKeyName(call) === "send" &&
+      object?.type === "ObjectExpression"
     ) {
-      protectedCall = ownedSubmitCall(call.parent.parent);
+      const owner = parents.get(object);
+      protectedCall = owner !== undefined && ownedSubmitCall(owner);
       // The server fingerprints the path with the body, so one operation
       // shared by every path would replay a key minted for another target.
-      const operation = call.parent.properties.find(
-        (entry): entry is ts.PropertyAssignment =>
-          ts.isPropertyAssignment(entry) &&
-          ts.isIdentifier(entry.name) &&
-          entry.name.text === "operation",
-      )?.initializer;
+      const operation = object.properties.find(
+        (entry): entry is ObjectProperty =>
+          isKeyValueProperty(entry, object) &&
+          identifierKeyName(entry) === "operation",
+      )?.value;
       if (
         protectedCall &&
         route.includes("*") &&
         operation !== undefined &&
-        ts.isStringLiteralLike(operation)
+        stringLiteralText(operation) !== undefined
       ) {
-        const position = tree.getLineAndCharacterOfPosition(
-          node.getStart(tree),
-        );
         violations.push(
-          `${file}:${position.line + 1}: ${node.name.text}:${route.join("/")} needs an operation that names its path parameters`,
+          `${file}:${locate(node.start).line}: ${method}:${route.join("/")} needs an operation that names its path parameters`,
         );
       }
     }
     if (!protectedCall) {
-      const position = tree.getLineAndCharacterOfPosition(node.getStart(tree));
       violations.push(
-        `${file}:${position.line + 1}: ${node.name.text}:${route.join("/")} needs submit-intent headers`,
+        `${file}:${locate(node.start).line}: ${method}:${route.join("/")} needs submit-intent headers`,
       );
     }
   });
@@ -1342,75 +1451,79 @@ test("create census projects mounted native routes into browser paths and replay
 });
 
 const usesGeneratedReplayPolicy = (text: string): boolean => {
-  const tree = parse({ file: "api.ts", text });
-  const imports = tree.statements.filter(ts.isImportDeclaration);
-  const generated = imports.find(
+  const { program } = parseSource("api.ts", text);
+  const statements = topLevelStatements(program);
+  const generated = statements.find(
     (statement) =>
-      ts.isStringLiteral(statement.moduleSpecifier) &&
-      statement.moduleSpecifier.text === "@/lib/idempotency/replay-routes.gen",
+      statement.type === "ImportDeclaration" &&
+      statement.source.value === "@/lib/idempotency/replay-routes.gen",
   );
-  const bindings = generated?.importClause?.namedBindings;
   const replayImport =
-    bindings && ts.isNamedImports(bindings)
-      ? bindings.elements.find(
+    generated?.type === "ImportDeclaration"
+      ? generated.specifiers.find(
           (binding) =>
-            (binding.propertyName ?? binding.name).text ===
-            "REPLAY_CAPABLE_ROUTES",
-        )?.name.text
+            binding.type === "ImportSpecifier" &&
+            importedName(binding.imported) === "REPLAY_CAPABLE_ROUTES",
+        )?.local.name
       : undefined;
   if (replayImport === undefined) {
     return false;
   }
-  const declarations = tree.statements
-    .filter(ts.isVariableStatement)
-    .flatMap((statement) => [...statement.declarationList.declarations]);
+  const declarations = statements.flatMap((statement) =>
+    statement.type === "VariableDeclaration" ? statement.declarations : [],
+  );
   const options = declarations.find(
     (declaration) =>
-      ts.isIdentifier(declaration.name) &&
-      declaration.name.text === "webApiClientOptions",
+      declaration.id.type === "Identifier" &&
+      declaration.id.name === "webApiClientOptions",
   );
-  let value = options?.initializer;
+  let value: Node | undefined = options?.init ?? undefined;
   while (
     value &&
-    (ts.isSatisfiesExpression(value) ||
-      ts.isAsExpression(value) ||
-      ts.isParenthesizedExpression(value))
+    (value.type === "TSSatisfiesExpression" ||
+      value.type === "TSAsExpression" ||
+      value.type === "ParenthesizedExpression")
   ) {
     value = value.expression;
   }
   if (
-    !value ||
-    !ts.isObjectLiteralExpression(value) ||
-    value.properties.some(ts.isSpreadAssignment)
+    value?.type !== "ObjectExpression" ||
+    value.properties.some((property) => property.type === "SpreadElement")
   ) {
     return false;
   }
-  const policies = value.properties.filter(
+  const object = value;
+  const policies = object.properties.filter(
     (property) =>
-      ts.isPropertyAssignment(property) &&
-      property.name.getText(tree) === "requestReplayRoutes",
+      isKeyValueProperty(property, object) &&
+      !property.computed &&
+      text.slice(property.key.start, property.key.end) ===
+        "requestReplayRoutes",
   );
   const policy = policies.at(0);
   if (
     policies.length !== 1 ||
     !policy ||
-    !ts.isPropertyAssignment(policy) ||
-    !ts.isIdentifier(policy.initializer) ||
-    policy.initializer.text !== replayImport
+    !isKeyValueProperty(policy, object) ||
+    policy.value.type !== "Identifier" ||
+    policy.value.name !== replayImport
   ) {
     return false;
   }
-  const client = declarations.find(
+  const declared = declarations.find(
     (declaration) =>
-      ts.isIdentifier(declaration.name) &&
-      declaration.name.text === "apiClient",
-  )?.initializer;
+      declaration.id.type === "Identifier" &&
+      declaration.id.name === "apiClient",
+  )?.init;
+  const client = declared ? unchain(declared) : undefined;
+  const clientOptions =
+    client?.type === "CallExpression" ? client.arguments.at(1) : undefined;
   return (
-    client !== undefined &&
-    ts.isCallExpression(client) &&
-    ts.isIdentifier(client.expression) &&
-    client.expression.text === "createApiClient" &&
-    client.arguments.at(1)?.getText(tree) === "webApiClientOptions"
+    client?.type === "CallExpression" &&
+    client.callee.type === "Identifier" &&
+    client.callee.name === "createApiClient" &&
+    clientOptions !== undefined &&
+    text.slice(clientOptions.start, clientOptions.end) === "webApiClientOptions"
   );
 };
 

@@ -2,7 +2,6 @@ import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
 
 import { valueImportClosure } from "../.oxlint-plugins/case-law-replay-imports.ts";
 import apiManifest from "../apps/api/package.json" with { type: "json" };
@@ -14,6 +13,13 @@ import { LOCAL_SEED_SCRIPTS } from "../apps/api/scripts/seed-local-scripts";
 import { API_TEST_PRELOADS } from "../apps/api/scripts/test-preloads";
 import { CI_GENERATION_COMMANDS } from "../packages/scripts/src/generated-files";
 import {
+  isFunctionLike,
+  type Node,
+  parseSource,
+  templateElementText,
+  walk,
+} from "../packages/scripts/src/syntax-tree.ts";
+import {
   apiBatchPreloads,
   type Configuration,
   discover,
@@ -23,18 +29,24 @@ import {
 const root = path.resolve(import.meta.dir, "..");
 const validators = ["createEnv", "secretExampleInvariantViolation"];
 
-const validatesOnLoad = (node: ts.Node): boolean => {
-  if (ts.isFunctionLike(node)) {
-    return false;
-  }
-  if (ts.isCallExpression(node)) {
-    const callee = node.expression;
-    const name = ts.isPropertyAccessExpression(callee) ? callee.name : callee;
-    if (ts.isIdentifier(name) && validators.includes(name.text)) {
-      return true;
+/** Whether a validator runs at module load: called outside every function. */
+const validatesOnLoad = (file: string, source: string): boolean => {
+  let found = false;
+  walk(parseSource(file, source).program, (node) => {
+    if (found || isFunctionLike(node)) {
+      return "skip-children";
     }
-  }
-  return ts.forEachChild(node, validatesOnLoad) ?? false;
+    if (node.type === "CallExpression") {
+      const { callee } = node;
+      const name: Node =
+        callee.type === "MemberExpression" && !callee.computed
+          ? callee.property
+          : callee;
+      found = name.type === "Identifier" && validators.includes(name.name);
+    }
+    return undefined;
+  });
+  return found;
 };
 
 const apiModules = new Bun.Glob(
@@ -45,17 +57,14 @@ for (const file of apiModules.scanSync({ cwd: root })) {
   const source = readFileSync(path.join(root, file), "utf-8");
   if (
     validators.some((name) => source.includes(name)) &&
-    validatesOnLoad(ts.createSourceFile(file, source, ts.ScriptTarget.Latest))
+    validatesOnLoad(file, source)
   ) {
     runtimeEnv.add(file);
   }
 }
 
 test.each(validators)("%s counts only in module scope", (name) => {
-  const detects = (source: string) =>
-    validatesOnLoad(
-      ts.createSourceFile("worker.ts", source, ts.ScriptTarget.Latest),
-    );
+  const detects = (source: string) => validatesOnLoad("worker.ts", source);
   expect(detects(`export const settings = ${name} ({});`)).toBe(true);
   expect(detects(`export const load = () => ${name}({});`)).toBe(false);
   expect(detects(`const text = "${name}(";`)).toBe(false);
@@ -282,6 +291,16 @@ const packageLaunches = [
 // Development commands are assembled as steps before reaching the
 // generic process launcher. Read direct operands and expand API script names.
 const packageTargets = new Set<string>();
+/** The value of a string literal or a template without substitutions. */
+const stringLike = (node: Node | null): string | undefined => {
+  if (node?.type === "Literal") {
+    return typeof node.value === "string" ? node.value : undefined;
+  }
+  return node?.type === "TemplateLiteral" && node.expressions.length === 0
+    ? node.quasis.map(templateElementText).join("")
+    : undefined;
+};
+
 const addTarget = (word: string) => {
   if (/^(?:\.\/)?(?:src|scripts)\/.*\.ts$/u.test(word)) {
     packageTargets.add(path.normalize(word));
@@ -289,20 +308,18 @@ const addTarget = (word: string) => {
 };
 for (const runner of ["dev-runner", "agent-session"]) {
   const file = `packages/scripts/src/${runner}.ts`;
-  const tree = ts.createSourceFile(
+  const { program } = parseSource(
     file,
     readFileSync(path.join(root, file), "utf-8"),
-    ts.ScriptTarget.Latest,
   );
   const scriptsByName = new Map(Object.entries(apiManifest.scripts));
-  const readStep = (node: ts.Node): void => {
-    if (ts.isStringLiteralLike(node)) {
-      addTarget(node.text);
+  walk(program, (node) => {
+    const text = stringLike(node);
+    if (text !== undefined) {
+      addTarget(text);
     }
-    if (ts.isArrayLiteralExpression(node)) {
-      const args = node.elements.map((arg) =>
-        ts.isStringLiteralLike(arg) ? arg.text : undefined,
-      );
+    if (node.type === "ArrayExpression") {
+      const args = node.elements.map(stringLike);
       const index = args.indexOf("run");
       const script = index !== -1 && args.at(index + 1);
       if (script) {
@@ -314,9 +331,7 @@ for (const runner of ["dev-runner", "agent-session"]) {
         }
       }
     }
-    ts.forEachChild(node, readStep);
-  };
-  readStep(tree);
+  });
 }
 if (packageTargets.has("scripts/seed-local.ts")) {
   for (const file of LOCAL_SEED_SCRIPTS) {
@@ -457,6 +472,16 @@ test("the setup preload must precede the test entrypoint", () => {
 
 const fixture = "__fixtures__/sk-us-raw-resume-worker.ts";
 const caller = "apps/api/src/scripts/example.test.ts";
+test("Tear needs a literal Bun host command", () => {
+  const source = (host: string) =>
+    `Bun.spawn([process.execPath, "--bun", "tear", "test", "--host", ${host}])`;
+  expect(discover(caller, source('"bun ./model.ts"')).workers).toEqual([
+    `${api}scripts/model.ts`,
+  ]);
+  for (const host of ["getHost()", '"bun ./model.ts && other"']) {
+    expect(discover(caller, source(host)).unresolved).toHaveLength(1);
+  }
+});
 test.each([
   [
     "execFile",
@@ -569,6 +594,12 @@ const account = [
 ];
 const configuredTests = [
   {
+    module: "tests/sharepoint/push-settlement-model.ts",
+    env: [...database, "env"],
+    site: "tests/sharepoint/push-settlement.postgres.test.ts:10",
+    configuration: "inherited",
+  },
+  {
     module: "tests/helpers/case-law-ingest-crash-child.ts",
     env: database,
     site: "handlers/case-law/ingestion/batch-concurrency.postgres.test.ts:490",
@@ -614,23 +645,20 @@ for (const { module, site, configuration, env } of configuredTests) {
 test("API test batches preload the local development environment", () => {
   const read = (file: string) =>
     readFileSync(path.resolve(root, "apps/api", file), "utf-8");
-  const setup = ts.createSourceFile(
+  const setup = parseSource(
     API_TEST_PRELOADS.environment,
     read(API_TEST_PRELOADS.environment),
-    ts.ScriptTarget.Latest,
-    true,
   );
+  const textOf = (node: Node) => setup.sourceText.slice(node.start, node.end);
 
   expect(
-    setup.statements.some(
+    setup.program.body.some(
       (stmt) =>
-        ts.isExpressionStatement(stmt) &&
-        ts.isBinaryExpression(stmt.expression) &&
-        stmt.expression.left.getText(setup) ===
-          'process.env["STELLA_LOCAL_DEV"]' &&
-        stmt.expression.operatorToken.kind ===
-          ts.SyntaxKind.QuestionQuestionEqualsToken &&
-        stmt.expression.right.getText(setup) === '"1"',
+        stmt.type === "ExpressionStatement" &&
+        stmt.expression.type === "AssignmentExpression" &&
+        stmt.expression.operator === "??=" &&
+        textOf(stmt.expression.left) === 'process.env["STELLA_LOCAL_DEV"]' &&
+        textOf(stmt.expression.right) === '"1"',
     ),
   ).toBe(true);
   // The runner builds a memory baseline command and a file batch command.

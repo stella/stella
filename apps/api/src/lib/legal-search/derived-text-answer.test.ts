@@ -5,6 +5,8 @@ import { derivedTextAnswer } from "./derived-text-answer";
 test.each([
   [true, { type: "pending" }, { type: "pending" }],
   [false, { type: "pending" }, { type: "pending" }],
+  [true, { type: "retry" }, { type: "retry" }],
+  [false, { type: "retry" }, { type: "retry" }],
   [true, { type: "unavailable" }, { type: "unavailable" }],
   [false, { type: "unavailable" }, { type: "unavailable" }],
   [true, { type: "read", text: "wording" }, { type: "text", text: "wording" }],

@@ -1,3 +1,5 @@
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -406,7 +408,7 @@ test("a client-executed draft tool pauses the turn, opens the draft, and resumes
   await expect(composer).toBeVisible({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await composer.fill("Draft it as a document please: a mutual NDA.");
+  await composer.fill(`${MOCK_CHAT_PROMPT.createDocument}: a mutual NDA.`);
   await page.getByRole("button", { name: "Send message" }).click();
   await expect(page).toHaveURL(/\/chat\/[0-9a-f-]+$/u, {
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,

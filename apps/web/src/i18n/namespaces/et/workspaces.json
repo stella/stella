@@ -762,6 +762,8 @@
         "signReason": "Allkirjastamine kasutab teie arvutis olevat sertifikaati, seega toimub see stella desktopis.",
         "update": "Uuenda stella desktop"
       },
+      "docxInspection": "Vaadake see koopia enne jagamist üle. Peidetud vorminguid: {hidden}. Kommentaare: {comments}. Metaandmevälju: {metadata}.",
+      "docxInspectionUnavailable": "Koopiat ei saanud analüüsida. Vaadake see enne jagamist üle.",
       "downloadAs": "Laadi alla kujul…",
       "downloadAsZip": "Laadi alla .zip-fail",
       "downloadExtractedText": "Eraldatud tekst (.txt)",

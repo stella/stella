@@ -1,7 +1,9 @@
 import { Result } from "better-result";
 
+import { DOCUMENT_PROPERTIES_MAX_BYTES } from "@stll/api-contract";
 import type { MarkedPdfExportMode } from "@stll/api-contract/marked-pdf-export";
 import { fetchWithTimeout } from "@stll/fetch";
+import { stripDirectionalControls } from "@stll/ui/bidi-text";
 import { stellaToast } from "@stll/ui/toast";
 
 import {
@@ -13,6 +15,7 @@ import { getTranslator } from "@/i18n/i18n-store";
 import { api } from "@/lib/api";
 import { toBrowserApiUrl } from "@/lib/api-origins";
 import { apiUrl } from "@/lib/api-url";
+import { isDocxFile } from "@/lib/consts";
 import { toAPIError } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 import { downloadFile } from "@/lib/utils";
@@ -104,6 +107,41 @@ const isBuiltRendition = (
   variant === "reference-scrubbed" ||
   variant === "scrubbed";
 
+// Inspect the exact rendition, including copies rebuilt by the API. A warning
+// retains those bytes so confirmation cannot download a later revision.
+const offerDownload = async (blob: Blob, fileName: string) => {
+  const save = () => downloadFile(blob, fileName);
+  if (!isDocxFile({ name: fileName, type: blob.type })) {
+    save();
+    return;
+  }
+  const inspection = await Result.tryPromise(async () => {
+    if (blob.size > DOCUMENT_PROPERTIES_MAX_BYTES) {
+      return { status: "unavailable" } as const;
+    }
+    const { inspectDocxExport } =
+      await import("@stll/docx-utils/office-metadata");
+    return await inspectDocxExport(await blob.arrayBuffer());
+  });
+  const t = getTranslator();
+  const report = inspection.isOk() ? inspection.value : undefined;
+  if (report?.status === "inspected") {
+    const { hidden, comments, metadata } = report.counts;
+    if (hidden + comments + metadata === 0) {
+      save();
+      return;
+    }
+  }
+  stellaToast.warning(stripDirectionalControls(fileName), {
+    description:
+      report?.status === "inspected"
+        ? t("workspaces.files.docxInspection", report.counts)
+        : t("workspaces.files.docxInspectionUnavailable"),
+    timeout: 0,
+    action: { label: t("common.download"), onClick: save },
+  });
+};
+
 /**
  * Downloads one field's file in the requested copy: the uploaded original and
  * the stored PDF conversion through a presigned URL, the PDF with the
@@ -140,7 +178,7 @@ export const downloadTabFile = async ({
       );
       return;
     }
-    downloadFile(blobResult.value, fileName);
+    await offerDownload(blobResult.value, fileName);
     return;
   }
 
@@ -175,7 +213,7 @@ export const downloadTabFile = async ({
     return;
   }
 
-  downloadFile(
+  await offerDownload(
     downloaded.value,
     asPdf ? getPdfDownloadFileName(fileName) : fileName,
   );

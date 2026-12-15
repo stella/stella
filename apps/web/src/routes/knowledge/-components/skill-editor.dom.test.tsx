@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -32,6 +33,9 @@ const { IntlProvider } = await import("use-intl");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
+const { AIAvailabilityProvider } = await import("@/components/require-ai-key");
+const { aiAvailabilityOptions } =
+  await import("@/lib/organization/ai-config-queries");
 const { roleOptions } = await import("@/lib/auth-queries");
 const { skillDetailOptions, skillProposalsOptions, skillRevisionsOptions } =
   await import("@/lib/knowledge/queries");
@@ -94,6 +98,16 @@ const skillDetail = (
 
 type PatchRequest = { method: string; pathname: string; body: unknown };
 
+const AI_AVAILABLE: OrganizationAIAvailability = {
+  available: true,
+  instanceProvisioned: true,
+  orgConfigured: false,
+  unavailableReason: null,
+  providerConfiguration: "allowed",
+  deferredServiceTierAvailable: false,
+  mockAnswers: false,
+};
+
 const clients: InstanceType<typeof QueryClient>[] = [];
 const spies: { mockRestore: () => void }[] = [];
 
@@ -126,12 +140,14 @@ type MountOptions = {
   patchStatus?: number;
   /** What the skill is bound to. */
   binding?: Binding;
+  aiAvailability?: OrganizationAIAvailability;
 };
 
 const mount = ({
   ownerUserId = user.id,
   patchStatus = 200,
   binding = UNBOUND,
+  aiAvailability = AI_AVAILABLE,
 }: MountOptions = {}) => {
   const client = new QueryClient({
     defaultOptions: {
@@ -141,6 +157,11 @@ const mount = ({
   });
   clients.push(client);
   client.setQueryData(roleOptions.queryKey, "member");
+  client.setQueryData(
+    aiAvailabilityOptions({ organizationId: user.activeOrganizationId })
+      .queryKey,
+    aiAvailability,
+  );
   client.setQueryData(
     workspacesNavigationOptions({
       organizationId: user.activeOrganizationId,
@@ -187,11 +208,15 @@ const mount = ({
     slug: "harbrook-partners",
   });
   const patches: PatchRequest[] = [];
+  const posts: string[] = [];
   const boundary = spyOn(globalThis, "fetch").mockImplementation(
     Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const request = new Request(input, init);
         const pathname = new URL(request.url).pathname;
+        if (request.method === "POST") {
+          posts.push(pathname);
+        }
         if (pathname === `/v1/skills/${SKILL_ID}`) {
           if (request.method === "PATCH") {
             const body: unknown = await request.json();
@@ -228,13 +253,15 @@ const mount = ({
       <FormattingProvider locale="en" timeZone="UTC">
         <AuthenticatedUserProvider user={user}>
           <QueryClientProvider client={client}>
-            <SkillEditor skillId={SKILL_ID} />
+            <AIAvailabilityProvider>
+              <SkillEditor skillId={SKILL_ID} />
+            </AIAvailabilityProvider>
           </QueryClientProvider>
         </AuthenticatedUserProvider>
       </FormattingProvider>
     </IntlProvider>,
   );
-  return patches;
+  return { patches, posts };
 };
 
 const openViewSelect = async () => {
@@ -288,7 +315,7 @@ test("the invocation control shows the skill's current setting", async () => {
 });
 
 test("choosing only when invoked saves the manual invocation", async () => {
-  const patches = mount();
+  const { patches } = mount();
   await openSettings();
   await choose(messages.knowledge.agentSkills.invocationManual);
   await waitFor(() => {
@@ -313,7 +340,7 @@ test("choosing only when invoked saves the manual invocation", async () => {
 test("a refused invocation change snaps back to the saved setting", async () => {
   const toast = spyOn(stellaToast, "add").mockReturnValue("failure");
   spies.push(toast);
-  const patches = mount({ patchStatus: 500 });
+  const { patches } = mount({ patchStatus: 500 });
   await openSettings();
   await choose(messages.knowledge.agentSkills.invocationManual);
   await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
@@ -326,7 +353,7 @@ test("a refused invocation change snaps back to the saved setting", async () => 
 });
 
 test("the invocation control is disabled for someone who cannot edit the skill", async () => {
-  const patches = mount({ ownerUserId: "someone-else" });
+  const { patches } = mount({ ownerUserId: "someone-else" });
   await openSettings();
   expect(invocationControl().hasAttribute("disabled")).toBe(true);
   expect(patches).toEqual([]);
@@ -391,4 +418,44 @@ test("hides the Monitor option for someone who cannot manage the skill", async (
       name: messages.knowledge.agentSkills.tabMonitor,
     }),
   ).toBeNull();
+});
+
+test("suggesting improvements without AI says why and sends no request", async () => {
+  const toast = spyOn(stellaToast, "add").mockReturnValue("ai-unavailable");
+  spies.push(toast);
+  const { posts } = mount({
+    aiAvailability: {
+      ...AI_AVAILABLE,
+      available: false,
+      instanceProvisioned: false,
+      unavailableReason: "provider_not_configured",
+      providerConfiguration: "permission_required",
+    },
+  });
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.skillHistory.suggestImprovements,
+    }),
+  );
+  await waitFor(() => {
+    expect(toast).toHaveBeenCalledWith({
+      title: messages.ai.keyRequired.permissionRequired,
+      type: "info",
+    });
+  });
+  expect(posts).toEqual([]);
+});
+
+test("suggesting improvements with AI available sends the request", async () => {
+  const { posts } = mount();
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: messages.skillHistory.suggestImprovements,
+    }),
+  );
+  await waitFor(() => {
+    expect(posts).toEqual([
+      `/v1/skills/${SKILL_ID}/proposals/suggest-improvements`,
+    ]);
+  });
 });

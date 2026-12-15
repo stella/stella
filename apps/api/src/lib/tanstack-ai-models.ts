@@ -464,7 +464,7 @@ export const modelImageInputCapability = (
 
 /** A resolved model as the capability checks read it. */
 export const modelRuntimeTarget = (
-  model: ResolvedTanStackTextModel,
+  model: ModelRuntimeTarget,
 ): ModelRuntimeTarget =>
   model.deployment === undefined
     ? { provider: model.provider, modelId: model.modelId }

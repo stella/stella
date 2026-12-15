@@ -187,7 +187,7 @@
             "textState": {
               "examples": ["pending", "retry", "unavailable"],
               "type": "string",
-              "description": "Why text is empty. pending: not stored yet, fetch again later; retry: it changed during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher."
+              "description": "Why text is empty. pending: not stored yet, fetch again later; retry: it changed or could not be checked during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher."
             },
             "wordingCheck": {
               "examples": [
@@ -1598,7 +1598,8 @@
                       "absent_ast",
                       "gate_failed",
                       "text_changed",
-                      "missing_text"
+                      "not_published",
+                      "redistribution_withheld"
                     ],
                     "type": "string"
                   },

@@ -29,8 +29,8 @@ type ActiveChatRuns = {
   readonly reread: () => void;
   /** News the reads brought, oldest first, one banner per chat at most. */
   readonly banners: readonly RunBanner[];
-  /** Puts away the banner for a chat, if one is waiting. */
-  readonly dismissBanner: (threadId: string) => void;
+  /** Puts away this banner if it has not already been replaced. */
+  readonly dismissBanner: (banner: RunBanner) => void;
 };
 
 const ActiveChatRunsContext = createContext<ActiveChatRuns | null>(null);
@@ -136,16 +136,12 @@ const useRunsStream = (
   const reread = () => {
     void read();
   };
-  const dismissBanner = (threadId: string) => {
-    update((current) =>
-      current.banners.some((banner) => banner.threadId === threadId)
+  const dismissBanner = (dismissed: RunBanner) => {
+    setReading((current) =>
+      current.source === source && current.banners.includes(dismissed)
         ? {
-            banners: current.banners.filter(
-              (banner) => banner.threadId !== threadId,
-            ),
-            baseline: current.baseline,
-            runs: current.runs,
-            source: current.source,
+            ...current,
+            banners: current.banners.filter((banner) => banner !== dismissed),
           }
         : current,
     );

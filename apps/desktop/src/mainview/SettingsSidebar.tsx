@@ -21,7 +21,7 @@ import { DesktopSidebarFooter } from "../shared/DesktopSidebarFooter";
 import type { SidebarAccount } from "../shared/DesktopSidebarFooter";
 import { accountDisplay, accountStatusTone } from "./account-presentation";
 import type { DesktopAccountState } from "./account-presentation";
-import { SETTINGS_PAGES_AFTER_DIVIDER } from "./settings-pages";
+import { isClosingPage } from "./settings-pages";
 import type { SettingsPage } from "./settings-pages";
 
 /**
@@ -46,8 +46,8 @@ export const SettingsSidebar = ({
 }) => {
   const t = useTranslations("settings");
   const sidebarAccount = useSettingsAccount(accountState);
-  const before = pages.filter((page) => !isAfterDivider(page));
-  const after = pages.filter(isAfterDivider);
+  const before = pages.filter((page) => !isClosingPage(page));
+  const after = pages.filter(isClosingPage);
 
   return (
     <aside
@@ -84,9 +84,6 @@ export const SettingsSidebar = ({
     </aside>
   );
 };
-
-const isAfterDivider = (page: SettingsPage) =>
-  SETTINGS_PAGES_AFTER_DIVIDER.some((after) => after === page);
 
 const PAGE_ICONS = {
   about: InfoIcon,
