@@ -3,7 +3,7 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-export const CASE_LAW_DECISION_REVIEW_CONSTRAINTS_INTRODUCED_BY =
+const CASE_LAW_DECISION_REVIEW_CONSTRAINTS_INTRODUCED_BY =
   "20261215030319_case_law_decision_review_set_aside";
 
 /**
