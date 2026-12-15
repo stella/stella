@@ -794,7 +794,7 @@ test("a planned continuation that expires while taking the lease is discarded", 
     sourceId,
     slice: OWED_SLICE,
     reason: "retry",
-    readerRevision: "drain:engine-fixture",
+    readerRevision: "owed:engine-fixture",
     observedAt: NOW,
     expiresAt,
     phase: "listing",
@@ -5902,6 +5902,29 @@ test(
   propertyTestTimeout(60_000),
 );
 
+/**
+ * A governor that lets a walk write one owed batch a turn and then holds it,
+ * so a walk stages across turns; the due retries between run unheld.
+ */
+const oneWalkBatchPerTurn = () => {
+  let admitted = 0;
+  let retrying = false;
+  const onPlan: NonNullable<RunUnitOptions["onPlan"]> = ({ candidate }) => {
+    admitted = 0;
+    retrying = candidate === RECONCILIATION_CANDIDATE.PARKED_RETRIES;
+  };
+  const admitOwedBatch: ReconciliationWorkUnitOptions["admitOwedBatch"] =
+    async () => {
+      admitted += 1;
+      return await Promise.resolve(
+        admitted > 1 && !retrying
+          ? ({ type: "hold" } as const)
+          : ({ type: "run", gapMs: 0 } as const),
+      );
+    };
+  return { onPlan, admitOwedBatch };
+};
+
 test("both large tips and due retries get a turn, the staged tip finishing before the other lists", async () => {
   const sourceId = await seedSource();
   const sliceRetries: SliceRetrySchedule = new Map();
@@ -5927,32 +5950,22 @@ test("both large tips and due retries get a turn, the staged tip finishing befor
   await settleHistory(sourceId);
   const chosen: (string | undefined)[] = [];
   const blocked: (readonly string[])[] = [];
-  // Each turn writes one batch of two owed rows and is then held, so a walk
-  // of four items is staged across two turns.
-  let admitted = 0;
-  const oneBatchPerTurn: ReconciliationWorkUnitOptions["admitOwedBatch"] =
-    async () => {
-      admitted += 1;
-      return await Promise.resolve(
-        admitted > 1
-          ? ({ type: "hold" } as const)
-          : ({ type: "run", gapMs: 0 } as const),
-      );
-    };
-  const run = async () => {
-    admitted = 0;
-    return await runUnitWith({
+  // Each walk turn writes one batch of two owed rows and is then held, so a
+  // walk of four items is staged across two turns.
+  const governor = oneWalkBatchPerTurn();
+  const run = async () =>
+    await runUnitWith({
       sourceId,
       reconciliation,
       sliceRetries,
       owedBatchLimits: { rows: 2, bytes: 1024 * 1024 },
-      admitOwedBatch: oneBatchPerTurn,
+      admitOwedBatch: governor.admitOwedBatch,
       onPlan: (plan) => {
+        governor.onPlan(plan);
         chosen.push(plan.candidate);
         blocked.push(plan.blocked);
       },
     });
-  };
   expect(await run()).toMatchObject({
     type: "yielded",
     summary: { slice: day(0) },
@@ -6054,28 +6067,18 @@ test("of two unfinished tips, the one holding the staged walk finishes before th
       })),
     }),
   };
-  // One owed row per batch and one batch per turn: a walk of two items is
-  // staged across two turns.
-  let admitted = 0;
-  const oneBatchPerTurn: ReconciliationWorkUnitOptions["admitOwedBatch"] =
-    async () => {
-      admitted += 1;
-      return await Promise.resolve(
-        admitted > 1
-          ? ({ type: "hold" } as const)
-          : ({ type: "run", gapMs: 0 } as const),
-      );
-    };
-  const run = async () => {
-    admitted = 0;
-    return await runUnitWith({
+  // One owed row per batch and one batch per walk turn: a walk of two items
+  // is staged across two turns.
+  const governor = oneWalkBatchPerTurn();
+  const run = async () =>
+    await runUnitWith({
       sourceId,
       reconciliation,
       sliceRetries,
       owedBatchLimits: { rows: 1, bytes: 1024 * 1024 },
-      admitOwedBatch: oneBatchPerTurn,
+      admitOwedBatch: governor.admitOwedBatch,
+      onPlan: governor.onPlan,
     });
-  };
   expect(await run()).toMatchObject({
     type: "yielded",
     summary: { slice: day(0) },
@@ -6237,7 +6240,7 @@ test("a unit that finds another candidate's walk staged after its plan asks the 
           sourceId,
           reason: SLICE_WALK_REASON.TIP,
           slice: day(-1),
-          readerRevision: "drain:engine-fixture",
+          readerRevision: "owed:engine-fixture",
           observedAt: NOW,
           expiresAt: addUtcDays(NOW, 1),
           // A walk stages only while it lists; nothing writes "applying".
@@ -6487,44 +6490,62 @@ test("publication due retries stop at the turn's deadline and resume without ano
   expect(builds).toEqual(LISTING_ITEMS);
 });
 
-test("a reader change fences unfinished walks in both rollout directions", async () => {
-  const sourceId = await seedSource();
-  // Two pages, so a walk held before its first owed batch stays staged.
-  listing.totalPages = 2;
-  expect(
-    await runUnitWith({
-      sourceId,
-      admitOwedBatch: async () =>
-        await Promise.resolve({ type: "hold" } as const),
-    }),
-  ).toMatchObject({
-    type: "yielded",
-  });
-  const walk = await activeWalk(sourceId);
-  if (walk === undefined) {
-    panic("Expected an unfinished walk");
-  }
-  // The earlier importer compares the revision with the bare adapter key.
-  const legacyRevision = "engine-fixture";
-  expect(walk.readerRevision).not.toBe(legacyRevision);
-  await db
-    .update(caseLawReconciliationWalks)
-    .set({ readerRevision: legacyRevision })
-    .where(eq(caseLawReconciliationWalks.id, walk.id));
-  // The fenced walk is not replayed: a fresh listing owes both items.
-  expect(await runUnitWith({ sourceId })).toMatchObject({
-    type: "worked",
-    summary: { scheduled: 2, parked: 0 },
-  });
-  expect(listed).toHaveLength(8);
-  expect(builds).toEqual([]);
-  expect(await activeWalk(sourceId)).toBeUndefined();
-  expect(await runUnitWith({ sourceId })).toMatchObject({
-    type: "worked",
-    summary: { unit: "parked-retries", parked: 2 },
-  });
-  expect(builds).toEqual(LISTING_ITEMS);
-});
+// The revisions earlier importers wrote and compare with: the bare adapter
+// key, and the one that applied items inside the walk.
+test.each([
+  { earlierRevision: "engine-fixture", held: false },
+  { earlierRevision: "drain:engine-fixture", held: false },
+  { earlierRevision: "drain:engine-fixture", held: true },
+])(
+  "a walk of reader $earlierRevision (held: $held) is discarded, and that reader would discard this one's",
+  async ({ earlierRevision, held }) => {
+    const sourceId = await seedSource();
+    // Two pages, so a walk held before its first owed batch stays staged.
+    listing.totalPages = 2;
+    expect(
+      await runUnitWith({
+        sourceId,
+        admitOwedBatch: async () =>
+          await Promise.resolve({ type: "hold" } as const),
+      }),
+    ).toMatchObject({
+      type: "yielded",
+    });
+    const walk = await activeWalk(sourceId);
+    if (walk === undefined) {
+      panic("Expected an unfinished walk");
+    }
+    expect(walk.readerRevision).not.toBe(earlierRevision);
+    await db
+      .update(caseLawReconciliationWalks)
+      .set({
+        readerRevision: earlierRevision,
+        heldAt: held ? walk.observedAt : null,
+      })
+      .where(eq(caseLawReconciliationWalks.id, walk.id));
+    // The fenced walk is not replayed: a fresh listing owes both items.
+    expect(await runUnitWith({ sourceId })).toMatchObject({
+      type: "worked",
+      summary: { scheduled: 2, parked: 0 },
+    });
+    expect(
+      logs.records.some(
+        ({ message, attributes }) =>
+          message === "case_law.reconciliation.continuation_discarded" &&
+          attributes?.["sourceId"] === sourceId &&
+          attributes["reason"] === "reader-changed",
+      ),
+    ).toBe(true);
+    expect(listed).toHaveLength(8);
+    expect(builds).toEqual([]);
+    expect(await activeWalk(sourceId)).toBeUndefined();
+    expect(await runUnitWith({ sourceId })).toMatchObject({
+      type: "worked",
+      summary: { unit: "parked-retries", parked: 2 },
+    });
+    expect(builds).toEqual(LISTING_ITEMS);
+  },
+);
 
 test("a single page that fits the turn never stages a walk", async () => {
   const sourceId = await seedSource();
@@ -7069,14 +7090,14 @@ test("a governor hold costs no page read, row lock or listing request over 100 h
   expect(listed.length).toBe(listedBefore);
   expect(pageReads).not.toHaveBeenCalled();
   expect(rowLocks).not.toHaveBeenCalled();
-  // The twenty written rows were due at once and read no listing: their
-  // retry ran beside the hold once, and parked them past the window.
-  expect(units.filter((unit) => unit === "parked-retries")).toEqual([
-    "parked-retries",
-  ]);
-  expect(units.filter((unit) => unit !== "parked-retries")).toEqual(
-    Array.from({ length: 99 }, () => "idle"),
-  );
+  // The twenty written rows are due, but a hold stops their retry too.
+  expect(units).toEqual(Array.from({ length: 100 }, () => "idle"));
+  expect(
+    (await itemStates(sourceId)).filter(
+      ({ status, attempts }) =>
+        status !== RECONCILIATION_ITEM_STATUS.OWED || attempts !== 0,
+    ),
+  ).toEqual([]);
   // Held answers come from memory: the verdict is read again only when a
   // hold ends, and each hold in a row is longer (30 s doubling to 30 min),
   // so 55 minutes of rotations end at most six holds.
@@ -7085,10 +7106,15 @@ test("a governor hold costs no page read, row lock or listing request over 100 h
   expect(await walkExpiry(sourceId)).toBe(staged?.expiresAt.getTime());
   mock.restore();
 
-  // The database recovers: the walk resumes from its staged pages, writes
-  // the ten rows still missing and settles.
+  // The database recovers: the twenty owed rows, never tried, go first; then
+  // the walk resumes from its staged pages, writes the ten rows still missing
+  // and settles.
   governor.state.healthyReads = Number.POSITIVE_INFINITY;
   at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 20, deferred: 0 },
+  });
   expect(await run()).toMatchObject({
     type: "worked",
     summary: { slice: day(0) },
@@ -7096,6 +7122,221 @@ test("a governor hold costs no page read, row lock or listing request over 100 h
   expect(await itemStates(sourceId)).toHaveLength(30);
   expect(await activeWalk(sourceId)).toBeUndefined();
   expect(listed.length).toBe(listedBefore);
+});
+
+test("under a governor hold nothing is planned, listed or retried, and the first turn after it runs the due retries", async () => {
+  const sourceId = await seedSource();
+  // Listing work is owed: no tip was read, and one slice is short.
+  await seedSlice({
+    sourceId,
+    slice: OWED_SLICE,
+    reported: 5,
+    collected: 0,
+    checkedAt: addUtcDays(NOW, -2),
+  });
+  await seedItem(sourceId, "document:8101", {
+    status: RECONCILIATION_ITEM_STATUS.OWED,
+    attempts: 0,
+    nextAttemptAt: addUtcDays(NOW, -1),
+  });
+  await seedItem(sourceId, "document:8102", {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: NOW,
+  });
+  const statements: string[] = [];
+  const observed = drizzle({
+    client,
+    relations: { ...relations, ...authRelationsPart },
+    logger: {
+      logQuery: (query) => {
+        statements.push(query);
+      },
+    },
+  });
+  const scope: ScopedDb = async (callback) =>
+    await transactionScopedDb(observed)(callback);
+  const ledgerReads = () =>
+    statements
+      .splice(0)
+      .filter((query) => query.includes('"case_law_coverage_slices"'));
+  const readsPerPlan: number[] = [];
+  let at = NOW;
+  const governor = busyAfter(0, () => at.getTime());
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      scope,
+      now: () => at,
+      onPlan: () => {
+        readsPerPlan.push(ledgerReads().length);
+      },
+      admitOwedBatch: governor.admitOwedBatch,
+      listingAdmission: governor.listingAdmission,
+    });
+  expect(await governor.listingAdmission.admit()).toBe("hold");
+  const before = await itemStates(sourceId);
+  for (let turn = 0; turn < 3; turn += 1) {
+    // Within the hold's first backoff.
+    at = new Date(at.getTime() + 5000);
+    // db-await-in-loop: one held turn of the source after another
+    expect(await run()).toEqual({ type: "idle" });
+  }
+  expect(readsPerPlan).toEqual([]);
+  expect(ledgerReads()).toEqual([]);
+  expect(listed).toEqual([]);
+  expect(builds).toEqual([]);
+  // Neither row lost an attempt or moved its due time.
+  expect(await itemStates(sourceId)).toEqual(before);
+  // The first turn after the hold plans with the five ledger reads and
+  // retries both rows.
+  governor.state.healthyReads = Number.POSITIVE_INFINITY;
+  at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 2, parked: 2, deferred: 0 },
+  });
+  expect(readsPerPlan).toEqual([5]);
+  expect(builds).toHaveLength(2);
+});
+
+test("a hold that begins during a due-retry turn leaves the remaining rows untried, the parked one too, and the first turn after it runs them", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  await settleHistory(sourceId);
+  for (const [index, id] of ["8201", "8202", "8203"].entries()) {
+    // db-await-in-loop: three owed rows, due in this order
+    await seedItem(sourceId, `document:${id}`, {
+      status: RECONCILIATION_ITEM_STATUS.OWED,
+      attempts: 0,
+      nextAttemptAt: new Date(NOW.getTime() - 10_000 + index),
+      payload: id,
+    });
+  }
+  await seedItem(sourceId, "document:8204", {
+    status: RECONCILIATION_ITEM_STATUS.PARKED,
+    attempts: 1,
+    nextAttemptAt: NOW,
+    payload: "8204",
+  });
+  const asked: (number | null)[] = [];
+  const gaps: number[] = [];
+  let at = NOW;
+  // One verdict admits the turn and one each of two rows; the next holds.
+  const governor = busyAfter(3, () => at.getTime());
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      now: () => at,
+      sleep: async (ms) => {
+        gaps.push(ms);
+        await Promise.resolve();
+      },
+      admitOwedBatch: async (input) => {
+        asked.push(input.lastBatchMs);
+        return await governor.admitOwedBatch(input);
+      },
+      listingAdmission: governor.listingAdmission,
+    });
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 4, parked: 2, deferred: 2 },
+  });
+  expect(builds).toEqual(["8201", "8202"]);
+  // Asked before each row, with the governor's gap between two and none
+  // before the first.
+  expect(asked).toEqual([null, expect.any(Number), expect.any(Number)]);
+  expect(gaps.filter((ms) => ms >= defaultConfig.minSleepMs)).toHaveLength(1);
+  const untried = async () =>
+    (await itemStates(sourceId))
+      .filter(
+        ({ nextAttemptAt }) =>
+          nextAttemptAt !== null && nextAttemptAt.getTime() <= NOW.getTime(),
+      )
+      .map(({ status, attempts }) => ({ status, attempts }))
+      .toSorted((left, right) => left.attempts - right.attempts);
+  const waiting = [
+    { status: RECONCILIATION_ITEM_STATUS.OWED, attempts: 0 },
+    { status: RECONCILIATION_ITEM_STATUS.PARKED, attempts: 1 },
+  ];
+  expect(await untried()).toEqual(waiting);
+  at = new Date(at.getTime() + 5000);
+  expect(await run()).toEqual({ type: "idle" });
+  expect(await untried()).toEqual(waiting);
+  expect(builds).toHaveLength(2);
+  // Both were due all along, so the first turn after the hold takes them.
+  governor.state.healthyReads = Number.POSITIVE_INFINITY;
+  at = new Date(at.getTime() + 2 * defaultConfig.holdBackoffMs);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 2, parked: 2, deferred: 0 },
+  });
+  expect(builds).toEqual(["8201", "8202", "8203", "8204"]);
+});
+
+test("a hold during a verified retry keeps its staged proof, and the next turn finishes without listing again", async () => {
+  const sourceId = await seedSource();
+  await seedFreshTip(sourceId);
+  await settleHistory(sourceId);
+  const rows = [hudocListing("001-181830"), hudocListing("001-181831")];
+  const walk = hudocReviewWalk(rows);
+  const reconciliation: SourceReconciliation = {
+    ...walk,
+    // Two pages, so the verification is staged.
+    listSlicePage: async (options) => {
+      listed.push(options);
+      const page = await walk.listSlicePage(options);
+      return {
+        ...page,
+        totalPages: 2,
+        items: options.page === 0 ? page.items : [],
+      };
+    },
+    buildDecision: async (payload) => {
+      builds.push(payload);
+      return await Promise.resolve({ type: "unkeyable" });
+    },
+  };
+  for (const [index, payload] of rows.entries()) {
+    // db-await-in-loop: two owed rows of one slice, due in this order
+    await seedItem(sourceId, `document:${payload.columns.itemid}`, {
+      status: RECONCILIATION_ITEM_STATUS.OWED,
+      attempts: 0,
+      nextAttemptAt: new Date(NOW.getTime() - 10_000 + index),
+      payload,
+    });
+  }
+  let at = NOW;
+  // One verdict admits the turn and one the first owed row, which lists the
+  // slice; the second row is held.
+  const governor = busyAfter(2, () => at.getTime());
+  const run = async () =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => at,
+      admitOwedBatch: governor.admitOwedBatch,
+      listingAdmission: governor.listingAdmission,
+    });
+  expect(await run()).toMatchObject({
+    type: "yielded",
+    summary: { unit: "parked-retries" },
+  });
+  expect(builds).toHaveLength(1);
+  const staged = (await activeWalk(sourceId)) ?? panic("Expected the proof");
+  expect(staged.reason).toBe("parked-retries");
+  expect(staged.heldAt?.getTime()).toBe(NOW.getTime());
+  const listedBefore = listed.length;
+  expect(await run()).toEqual({ type: "idle" });
+  governor.state.healthyReads = Number.POSITIVE_INFINITY;
+  at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", terminal: 1, deferred: 0 },
+  });
+  expect(builds).toHaveLength(2);
+  expect(listed.length).toBe(listedBefore);
+  expect(await activeWalk(sourceId)).toBeUndefined();
 });
 
 test("a staged walk held by the governor past its day does not expire into a new listing", async () => {
@@ -7138,6 +7379,11 @@ test("a staged walk held by the governor past its day does not expire into a new
   expect(staged.expiresAt.getTime()).toBeLessThan(at.getTime());
   governor.state.healthyReads = Number.POSITIVE_INFINITY;
   at = new Date(at.getTime() + defaultConfig.holdBackoffCapMs);
+  // The twenty owed rows waited out the hold and, never tried, go first.
+  expect(await run()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries", keyable: 20 },
+  });
   expect(await run()).toMatchObject({
     type: "worked",
     summary: { slice: day(0) },
@@ -8594,7 +8840,7 @@ test("a staged walk of a spent whole-source day gives its slot back to the next 
     sourceId,
     reason: SLICE_WALK_REASON.BACKLOG,
     slice: OWED_SLICE,
-    readerRevision: "drain:engine-fixture",
+    readerRevision: "owed:engine-fixture",
     observedAt: NOW,
     expiresAt: addUtcDays(NOW, 1),
     phase: "listing",
@@ -9023,7 +9269,7 @@ test(
                 sourceId,
                 reason: "parked-retries",
                 slice: OWED_SLICE,
-                readerRevision: "drain:engine-fixture",
+                readerRevision: "owed:engine-fixture",
                 observedAt: at,
                 expiresAt: addUtcDays(at, 1),
                 phase: "listing",

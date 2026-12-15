@@ -2041,9 +2041,6 @@ describe("a listed item whose read stays unavailable", () => {
       unusable: true,
     },
   ];
-  // timeout: unzips and parses the recorded Findok decision in each crawl
-  // cycle; 3.3 s alone on the mini (load 4), past 5 s in the full file at
-  // load ~21 on the MacBook. 20 s is 6x the mini run, 4x the loaded one.
   test.each(
     findokArchiveFaults.flatMap(
       (fault) =>
@@ -2267,10 +2264,9 @@ describe("a listed item whose read stays unavailable", () => {
         buildSpy.mockRestore();
       }
     },
-    20_000,
   );
 
-  const euNoticeFaults = [
+  test.each([
     "refusal",
     "standard stand-in",
     "reconciliation discovery",
@@ -2288,16 +2284,9 @@ describe("a listed item whose read stays unavailable", () => {
     "refused Formex canary",
     "gone Formex canary",
     "served Formex canary",
-  ] as const;
-  // Spelled out: with a timeout argument, inference through the generic
-  // wrapper would leave the case unknown.
-  type EuNoticeFault = (typeof euNoticeFaults)[number];
-  // timeout: parses the recorded EU judgment and its Formex in each turn;
-  // 2.3 s alone on the mini (load 6), still running at 6.4 s alone at load
-  // ~20 on the MacBook. 20 s is 9x the mini run, 3x the loaded one.
-  test.each(euNoticeFaults)(
+  ] as const)(
     "an EU notice %s defers the listed variant under a bounded revision retry",
-    withLogicalPublisherWaits(async (noticeFault: EuNoticeFault) => {
+    withLogicalPublisherWaits(async (noticeFault) => {
       resetPublisherGateFixtures();
       const observedAt = new Date("2023-12-07T12:00:00Z");
       setSystemTime(observedAt);
@@ -3401,7 +3390,6 @@ describe("a listed item whose read stays unavailable", () => {
       });
       expect(noticeRequests).toBe(3);
     }),
-    20_000,
   );
 
   test.each(["reconciliation", "unchanged decision"] as const)(

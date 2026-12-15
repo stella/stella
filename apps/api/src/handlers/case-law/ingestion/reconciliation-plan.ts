@@ -406,13 +406,6 @@ export type SelectReconciliationWorkUnitInput = {
    */
   parkedRetriesReadListing: boolean;
   /**
-   * The shared load governor holds listing work: no candidate that reads a
-   * listing is due, the staged walk's owner included, so no page is read, no
-   * row locked and no publisher asked until the hold ends. Work that reads no
-   * listing keeps its turns.
-   */
-  listingHeld?: boolean | undefined;
-  /**
    * When each candidate last took a turn, keyed by `RECONCILIATION_CANDIDATE`
    * or `tipCandidateKey`. Absent means never; with no map at all every
    * candidate ties and the order below decides.
@@ -587,15 +580,12 @@ export const selectReconciliationCandidate = (
   // for that the source's one staging slot could not keep. Work that needs no
   // listing keeps taking turns beside it.
   const owner = walkOwnerOf(pendingWalk, tipSlices);
-  const eligible = candidates.filter(({ key, unit }) => {
-    if (!readsListing(unit, input.parkedRetriesReadListing)) {
-      return true;
-    }
-    if (input.listingHeld === true) {
-      return false;
-    }
-    return owner === undefined || key === owner;
-  });
+  const eligible = candidates.filter(
+    ({ key, unit }) =>
+      owner === undefined ||
+      key === owner ||
+      !readsListing(unit, input.parkedRetriesReadListing),
+  );
   const lastAttempt = (key: string) =>
     attempts?.get(key) ?? Number.NEGATIVE_INFINITY;
   let chosen: Candidate | undefined;

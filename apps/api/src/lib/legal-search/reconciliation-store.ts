@@ -1186,7 +1186,7 @@ export const owedReconciliationBatches = <T extends { payload: unknown }>(
   return batches;
 };
 
-export type RecordOwedReconciliationItemsInput = Pick<
+type RecordOwedReconciliationItemsInput = Pick<
   SourceReconciliation,
   "revisionOf" | "revisionCompatibility"
 > & {

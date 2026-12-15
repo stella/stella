@@ -450,7 +450,7 @@ const describeWalkError = (error: unknown): string => {
  */
 export type SliceRetrySchedule = Map<string, number>;
 
-/** The shared load governor's word on the next owed-item batch. */
+/** The shared load governor's word on the next owed batch, retry or recheck. */
 export type OwedBatchAdmission =
   { type: "run"; gapMs: number } | { type: "hold" };
 
@@ -460,10 +460,10 @@ export type AdmitOwedBatch = (input: {
 }) => Promise<OwedBatchAdmission>;
 
 /**
- * The shared load governor's word on listing work: a walk asks before it
- * reads a page, locks a row or asks the publisher. A hold lasts a growing,
- * bounded time, during which the planner leaves listing work out without
- * asking the database again.
+ * The shared load governor's word on a turn: every unit asks before it reads
+ * a page, locks a row or asks the publisher, whether it reads a listing or
+ * not. A hold lasts a growing, bounded time, during which a turn ends before
+ * it plans, without asking the database again.
  */
 export type ListingAdmission = {
   /** Whether a hold is in force at `nowMs`; answered from memory. */
@@ -475,7 +475,7 @@ export type ListingAdmission = {
    * records that time (`markReconciliationWalkHeld`).
    */
   holdStartedAt: (nowMs: number) => number | null;
-  /** One verdict before a walk; a verdict that holds starts a hold. */
+  /** One verdict before a unit; a verdict that holds starts a hold. */
   admit: () => Promise<"run" | "hold">;
   /**
    * The governor's verdict, read now unless a hold is answered from memory:
@@ -518,14 +518,14 @@ export type ReconciliationWorkUnitOptions = {
   /** Existing wall-clock budget for the runner's database lane and transaction. */
   databaseWindowMs?: number | undefined;
   /**
-   * The shared load governor's word before each owed-item batch: run after
-   * its gap, or hold, which ends the turn's writing. Absent, every batch runs
-   * at once.
+   * The shared load governor's word before each owed-item batch, retried item
+   * and rechecked row: run after its gap, or hold, which ends the turn's
+   * work. Absent, every one runs at once.
    */
   admitOwedBatch?: AdmitOwedBatch | undefined;
   /**
-   * The shared load governor's word on listing work. Absent, listing work is
-   * always admitted.
+   * The shared load governor's word on a turn. Absent, every turn is
+   * admitted.
    */
   listingAdmission?: ListingAdmission | undefined;
   /** Bounds of one owed-item batch; `OWED_BATCH_LIMITS` when absent. */
@@ -716,6 +716,7 @@ export const textlessHeldRecheckSelection = ({
       sourceRawContentType: caseLawDecisions.sourceRawContentType,
       sourceRaw: caseLawDecisions.sourceRaw,
       updatedAt: caseLawDecisions.updatedAt,
+      recheckedAt: caseLawDecisions.textlessDetailRecheckedAt,
       updateToken: timestampCasToken(caseLawDecisions.updatedAt),
       ...decisionTextAvailabilitySelection(caseLawDecisions),
     })
@@ -770,6 +771,48 @@ const selectDueTextlessHeldRechecks = async ({
         limit: recheck.perWorkUnitLimit,
       }),
   );
+};
+
+/**
+ * Give claimed rows their previous recheck time back, so the ones a governor
+ * hold left untried are due again at once.
+ */
+const releaseTextlessHeldRechecks = async ({
+  claimedAt,
+  rows,
+  scopedDb,
+}: {
+  claimedAt: Date;
+  rows: readonly { id: SafeId<"caseLawDecision">; recheckedAt: Date | null }[];
+  scopedDb: ScopedDb;
+}) => {
+  // Rows of one earlier page share its claim time, so few times differ.
+  const byTime = Map.groupBy(
+    rows,
+    ({ recheckedAt }) => recheckedAt?.getTime() ?? null,
+  );
+  await scopedDb(async (tx) => {
+    for (const released of byTime.values()) {
+      // db-await-in-loop: one update per distinct recheck time of a bounded page
+      // audit: skip - durable per-row scheduler backoff bookkeeping
+      await tx
+        .update(caseLawDecisions)
+        .set({
+          textlessDetailRecheckedAt: released.at(0)?.recheckedAt ?? null,
+          updatedAt: sql`${caseLawDecisions.updatedAt}`,
+        })
+        .where(
+          and(
+            inArray(
+              caseLawDecisions.id,
+              released.map(({ id }) => id),
+            ),
+            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- the claim of this page wrote this same millisecond Date to the column
+            eq(caseLawDecisions.textlessDetailRecheckedAt, claimedAt),
+          ),
+        );
+    }
+  });
 };
 
 type ClaimTextlessHeldRecheckOptions = TextlessHeldRecheckQueryOptions & {
@@ -2490,9 +2533,10 @@ const RECONCILIATION_READER_REVISIONS = new Map<string, string>(
 );
 
 const readerRevisionOf = (adapterKey: string): string =>
-  // An earlier reader may settle a count-limited application. Each version
-  // discards the other's private proof and verifies a fresh listing instead.
-  `drain:${RECONCILIATION_READER_REVISIONS.get(adapterKey) ?? adapterKey}`;
+  // The prefix names how a staged walk lives: this one records the holds that
+  // stopped it and owes its items in batches. A reader that keeps walks
+  // another way discards it and lists afresh, as this one does with its walks.
+  `owed:${RECONCILIATION_READER_REVISIONS.get(adapterKey) ?? adapterKey}`;
 
 type SliceWalkCheckpoint = {
   checkpoint: SliceListingCheckpoint;
@@ -2922,6 +2966,81 @@ const settleListedSlice = async ({
 };
 
 /**
+ * Ask the shared load governor before one batch of owed work, and wait its gap
+ * between two batches. "ended" means the turn ran out during that gap.
+ */
+const admitOwedWork = async ({
+  admitOwedBatch,
+  lastBatchMs,
+  outOfTurn,
+  signal,
+  sleep,
+}: {
+  admitOwedBatch: AdmitOwedBatch | undefined;
+  /** How long this turn's previous batch took; null before the first. */
+  lastBatchMs: number | null;
+  outOfTurn: () => boolean;
+  signal: AbortSignal;
+  sleep: (ms: number) => Promise<void>;
+}): Promise<"run" | "hold" | "ended"> => {
+  const admission: OwedBatchAdmission = (await admitOwedBatch?.({
+    lastBatchMs,
+  })) ?? {
+    type: "run",
+    gapMs: 0,
+  };
+  if (admission.type === "hold") {
+    return "hold";
+  }
+  if (lastBatchMs === null || admission.gapMs <= 0) {
+    return "run";
+  }
+  // Cut short by an abort.
+  await abortableSleep(sleep, admission.gapMs, signal);
+  return outOfTurn() ? "ended" : "run";
+};
+
+/**
+ * The governor's word before each item of a retry or recheck turn. A batch
+ * here is one item with the publisher pause after it.
+ */
+const createItemAdmission = ({
+  admitOwedBatch,
+  fetchDelayMs,
+  now,
+  outOfTurn,
+  signal,
+  sleep,
+  turn,
+}: Pick<ReconciliationWorkUnitOptions, "admitOwedBatch"> & {
+  fetchDelayMs: number;
+  now: () => Date;
+  /** Whether the turn's item budget ran out. */
+  outOfTurn: () => boolean;
+  signal: AbortSignal;
+  sleep: (ms: number) => Promise<void>;
+  turn: ReconciliationTurn;
+}) => {
+  let admittedAtMs: number | null = null;
+  return async (): Promise<"run" | "hold" | "ended"> => {
+    if (outOfTurn()) {
+      return "ended";
+    }
+    turn.enter("applying", applyProgressWindowMs(fetchDelayMs));
+    const admission = await admitOwedWork({
+      admitOwedBatch,
+      lastBatchMs:
+        admittedAtMs === null ? null : now().getTime() - admittedAtMs,
+      outOfTurn,
+      signal,
+      sleep,
+    });
+    admittedAtMs = now().getTime();
+    return admission;
+  };
+};
+
+/**
  * Write the owed rows of a proven listing, one batch per transaction, with
  * the shared load governor's gap between batches. Stops at the turn's end or
  * a governor hold; the next turn derives what is still missing from the rows
@@ -2972,12 +3091,15 @@ const writeOwedItems = async ({
     if (outOfTurn()) {
       return { type: "yielded" };
     }
-    let admission: OwedBatchAdmission = { type: "run", gapMs: 0 };
-    if (admitOwedBatch !== undefined) {
-      // db-await-in-loop: the governor's verdict before each batch
-      admission = await admitOwedBatch({ lastBatchMs });
-    }
-    if (admission.type === "hold") {
+    // db-await-in-loop: the governor's verdict and gap before each batch
+    const admission = await admitOwedWork({
+      admitOwedBatch,
+      lastBatchMs,
+      outOfTurn,
+      signal,
+      sleep,
+    });
+    if (admission === "hold") {
       // The governor's hold ends the turn; its leased walk records when the
       // hold began, under the lease.
       const heldSince = holdStartOf(listingAdmission, now());
@@ -2987,12 +3109,8 @@ const writeOwedItems = async ({
       }
       return { type: "yielded" };
     }
-    if (lastBatchMs !== null && admission.gapMs > 0) {
-      // db-await-in-loop: the governor's gap between two batches, cut short by an abort
-      await abortableSleep(sleep, admission.gapMs, signal);
-      if (outOfTurn()) {
-        return { type: "yielded" };
-      }
+    if (admission === "ended") {
+      return { type: "yielded" };
     }
     turn.enter("lease-renewal", SOURCE_LEASE_RENEWAL_TIMEOUT_MS);
     // db-await-in-loop: one fenced transaction per bounded batch
@@ -3302,7 +3420,10 @@ const listingRevisionStillOwed = async (
     })
   ).revised.has(item.identityKey);
 
-type RecheckTextlessHeldOptions = {
+type RecheckTextlessHeldOptions = Pick<
+  ReconciliationWorkUnitOptions,
+  "admitOwedBatch"
+> & {
   adapterKey: string;
   fetchDelayMs: number;
   holdOnRefusal: HoldOnRefusal | undefined;
@@ -3320,6 +3441,7 @@ type RecheckTextlessHeldOptions = {
 };
 
 const recheckTextlessHeldRows = async ({
+  admitOwedBatch,
   adapterKey,
   fetchDelayMs,
   holdOnRefusal,
@@ -3349,28 +3471,56 @@ const recheckTextlessHeldRows = async ({
   });
   turn.progress();
   summary.keyable = candidates.length;
+  const ingestEndsAtMs = now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
+  const admitRow = createItemAdmission({
+    admitOwedBatch,
+    fetchDelayMs,
+    now,
+    outOfTurn: () => now().getTime() >= ingestEndsAtMs,
+    signal,
+    sleep,
+    turn,
+  });
+  // The first row's admission, before the claim moves any row.
+  if ((await admitRow()) !== "run") {
+    summary.deferred = candidates.length;
+    return summary;
+  }
   await lease.beforeDatabaseMark();
   // Claim the page once before external I/O. If the run dies before reaching
   // a claimed row, that row retries after the seven-day backoff; this delay
   // is acceptable for a completeness sweep and prevents rapid retry loops.
+  const claimedAt = now();
   const claimed = await claimTextlessHeldRechecks({
     scopedDb: lease.fencedDb,
     sourceId,
-    now: now(),
+    now: claimedAt,
     recheck,
     decisionIds: candidates.map(({ id }) => id),
   });
 
   const rows = candidates.filter(({ id }) => claimed.has(id));
-  const ingestEndsAtMs = now().getTime() + RECONCILIATION_INGEST_BUDGET_MS;
   for (const [index, row] of rows.entries()) {
     turn.progress(index === 0 ? undefined : "item");
     signal.throwIfAborted();
     if (index > 0) {
       await abortableSleep(sleep, fetchDelayMs, signal);
     }
+    // db-await-in-loop: the governor's verdict and gap before each later row
+    const admission = index === 0 ? "run" : await admitRow();
+    if (admission === "hold") {
+      await lease.beforeDatabaseMark();
+      // db-await-in-loop: the page's last statement, after which the turn ends
+      await releaseTextlessHeldRechecks({
+        claimedAt,
+        rows: rows.slice(index),
+        scopedDb: lease.fencedDb,
+      });
+      summary.deferred += rows.length - index;
+      break;
+    }
     const attemptedAt = now();
-    if (attemptedAt.getTime() >= ingestEndsAtMs) {
+    if (admission === "ended" || attemptedAt.getTime() >= ingestEndsAtMs) {
       summary.deferred += rows.length - index;
       break;
     }
@@ -3490,7 +3640,10 @@ const recheckTextlessHeldRows = async ({
   return summary;
 };
 
-type RetryParkedOptions = {
+type RetryParkedOptions = Pick<
+  ReconciliationWorkUnitOptions,
+  "admitOwedBatch" | "listingAdmission"
+> & {
   adapterKey: string;
   fetchDelayMs: number;
   holdOnRefusal: HoldOnRefusal | undefined;
@@ -3734,12 +3887,49 @@ const settledParkedRetries = async ({
   );
 };
 
+/**
+ * A governor hold ends a retry turn. A staged proof records when the hold
+ * began and waits for the next turn; with none staged, the rest stays due.
+ */
+const holdRetry = async ({
+  lease,
+  listingAdmission,
+  now,
+  remaining,
+  summary,
+  continuation,
+}: Pick<RetryParkedOptions, "lease" | "listingAdmission" | "now"> & {
+  remaining: number;
+  summary: ReconciliationUnitSummary;
+  continuation: SliceWalkCheckpoint | undefined;
+}): Promise<Result<ReconciliationUnitSummary, unknown>> => {
+  const walk = continuation?.current();
+  if (walk === undefined) {
+    summary.deferred += remaining;
+    return Result.ok(summary);
+  }
+  const heldSince = holdStartOf(listingAdmission, now());
+  if (heldSince !== null) {
+    await markReconciliationWalkHeld(lease.fencedDb, {
+      walkId: walk.id,
+      heldSince,
+    });
+  }
+  return Result.err(RECONCILIATION_WALK_YIELD);
+};
+
+/**
+ * Attempt the batch's items one after another, each admitted by the shared
+ * load governor. A hold ends the turn.
+ */
 const runParkedRetryBatch = async ({
+  options,
   options: {
     adapterKey,
     fetchDelayMs,
     holdOnRefusal,
     lease,
+    listingAdmission,
     now,
     reconciliation,
     reparseStoredRaw,
@@ -3774,6 +3964,9 @@ const runParkedRetryBatch = async ({
   // do; once the day is spent, the slice's remaining items stay due.
   const wholeSource = reconciliation.wholeSource;
   let wholeSourceSpent = false;
+  const outOfTurn = () =>
+    ingestEndsAtMs !== undefined && now().getTime() >= ingestEndsAtMs;
+  const admitItem = createItemAdmission({ ...options, outOfTurn });
   // A batch of owed items is a listing's worth of first attempts: one shared
   // internal defect across the first of them stops the batch.
   const sample = initialReconciliationFailures(
@@ -3781,6 +3974,12 @@ const runParkedRetryBatch = async ({
   );
   for (const [index, cached] of outstanding.entries()) {
     signal.throwIfAborted();
+    const itemWholeSource =
+      wholeSource?.slice === cached.slice ? wholeSource : undefined;
+    if (itemWholeSource !== undefined && wholeSourceSpent) {
+      summary.deferred += 1;
+      continue;
+    }
     turn.activeSlice(cached.slice);
     // A revision-aware retry paces after its verification instead.
     if (fetched > 0 && !revisionAware) {
@@ -3789,15 +3988,22 @@ const runParkedRetryBatch = async ({
     // After the pause, for the reason given in `walkSlice`. Their backoff
     // already decides when each is asked again, so the ones this unit did not
     // reach simply stay due for the next.
-    if (ingestEndsAtMs !== undefined && now().getTime() >= ingestEndsAtMs) {
+    // db-await-in-loop: the governor's verdict and gap before each item
+    const admission = await admitItem();
+    if (admission === "ended") {
       summary.deferred += outstanding.length - index;
       break;
     }
-    const itemWholeSource =
-      wholeSource?.slice === cached.slice ? wholeSource : undefined;
-    if (itemWholeSource !== undefined && wholeSourceSpent) {
-      summary.deferred += 1;
-      continue;
+    if (admission === "hold") {
+      // db-await-in-loop: the batch's last statement, after which it ends
+      return await holdRetry({
+        continuation,
+        lease,
+        listingAdmission,
+        now,
+        remaining: outstanding.length - index,
+        summary,
+      });
     }
     let item = cached;
     if (revisionAware) {
@@ -3911,7 +4117,9 @@ const runParkedRetryBatch = async ({
 };
 
 /**
- * Re-attempt the parked items that have come due.
+ * Attempt the owed and parked items that have come due, as the shared load
+ * governor admits them. Under its hold every one stays due, its backoff
+ * unchanged.
  *
  * Revision-aware sources verify the current listing before resolving a held
  * identity or rebuilding a decision. Other sources use the queued payload.
@@ -3933,6 +4141,7 @@ const retryParkedItems = async (
   } = options;
   const summary = emptySummary("parked-retries");
   turn.counts(summary);
+  const revisionAware = reconciliation.storedListingRevisionKey !== undefined;
   const due = await selectDueReconciliationItems(scopedDb, {
     sourceId,
     now: now(),
@@ -3944,7 +4153,6 @@ const retryParkedItems = async (
   });
   turn.progress();
   summary.keyable = due.length;
-  const revisionAware = reconciliation.storedListingRevisionKey !== undefined;
   // The runner deadline reserves one whole listing. Pick the oldest due
   // slice and leave other slices on their existing retry schedule.
   const retrySlice = revisionAware ? due.at(0)?.slice : undefined;
@@ -4650,18 +4858,12 @@ const executeReconciliationUnit = async (
   if (closed !== undefined) {
     return Result.ok(closed);
   }
-  // Listing work asks the shared load governor before anything else: no
-  // lease row, no staged page, no row lock and no publisher request while it
-  // holds. A hold ends the turn here; the planner then leaves listing work
-  // out until the hold's end, and the candidate keeps its place. The staged
-  // walk, unleased, records the hold at the runner's next sweep
-  // (`discardExpiredReconciliationWalk`).
-  const { listingAdmission } = options;
-  if (
-    listingAdmission !== undefined &&
-    readsListing(unit, reconciliation.storedListingRevisionKey !== undefined) &&
-    (await listingAdmission.admit()) === "hold"
-  ) {
+  // Every unit asks the shared load governor before anything else: no lease
+  // row, no staged page, no row lock and no publisher request while it holds.
+  // A hold ends the turn here, the ones after it end before they plan, and
+  // the candidate keeps its place. The staged walk, unleased, records the
+  // hold at the runner's next sweep (`discardExpiredReconciliationWalk`).
+  if ((await options.listingAdmission?.admit()) === "hold") {
     return Result.ok({ type: "idle" });
   }
   turn.enter("acquiring-lease", turn.databaseWindowMs);
@@ -4870,7 +5072,6 @@ const planLegacyReconciliationUnit = async ({
   scopedDb,
   sourceId,
   heldSlices,
-  listingHeld,
   signal,
   sliceRetries,
   turn,
@@ -4882,8 +5083,6 @@ const planLegacyReconciliationUnit = async ({
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
   heldSlices: string[];
-  /** The shared load governor holds listing work; see the selection. */
-  listingHeld: boolean;
   signal: AbortSignal | undefined;
   sliceRetries: SliceRetrySchedule;
   turn: ReconciliationTurn;
@@ -4993,7 +5192,6 @@ const planLegacyReconciliationUnit = async ({
     pendingWalk: resumed?.slice === spentWholeSourceSlice ? undefined : resumed,
     parkedRetriesReadListing:
       reconciliation.storedListingRevisionKey !== undefined,
-    listingHeld,
     hasDueParkedItems: dueParked,
     hasDueTextlessDetailRechecks: dueTextlessHeldRechecks,
     tipSlices,
@@ -5025,9 +5223,6 @@ const planLegacyReconciliationUnit = async ({
   const wholeSource = reconciliation.wholeSource;
   if (
     unit.type === "idle" &&
-    // A crawl recovery reads a listing too; under a hold it waits like the
-    // rest, without reading the crawl proof on every held rotation.
-    !listingHeld &&
     wholeSource?.crawlRecovery === "same-complete-listing" &&
     spentWholeSourceSlice === undefined &&
     wholeSourceCrawlProofIsUsable(
@@ -5077,23 +5272,11 @@ const reconciliationPlanForTurn = async ({
   if (!publicationPilot) {
     return await planLegacyReconciliationUnit(options);
   }
-  const {
-    resumed,
-    reconciliation,
-    scopedDb,
-    sourceId,
-    startedAt,
-    heldSlices,
-    listingHeld,
-  } = options;
+  const { resumed, reconciliation, scopedDb, sourceId, startedAt, heldSlices } =
+    options;
   // The publication pilot walks one range at a time and finishes it first.
-  // Under a governor hold only its retries that read no listing may run.
   const planned = (unit: ReconciliationWorkUnit) => ({
-    unit:
-      listingHeld &&
-      readsListing(unit, reconciliation.storedListingRevisionKey !== undefined)
-        ? ({ type: "idle" } as const)
-        : unit,
+    unit,
     spentWholeSourceSlice: undefined,
     candidate: undefined,
     due: [],
@@ -5207,10 +5390,14 @@ const planAndRunReconciliationUnit = async (
   }
   const heldSlices = [...sliceRetries.keys()];
 
+  // A hold of the shared load governor stops every turn before it plans, the
+  // ones that read no listing too: nothing is asked of the publisher and no
+  // row changes, so what is due now is due at the first turn after it. The
+  // runner's sweep records the hold on a staged walk.
   const { listingAdmission } = options;
-  const listingHeld = listingAdmission?.holding(startedAt.getTime()) === true;
-  // The plan writes nothing: a hold in force reaches the walk through the
-  // sweep, or through the walk's own leased turn.
+  if (listingAdmission?.holding(startedAt.getTime()) === true) {
+    return { type: "idle" };
+  }
   const pendingWalk = await readReconciliationWalk(scopedDb, sourceId);
   const resumed =
     pendingWalk !== undefined &&
@@ -5236,7 +5423,6 @@ const planAndRunReconciliationUnit = async (
     scopedDb,
     sourceId,
     heldSlices,
-    listingHeld,
     signal,
     sliceRetries,
     turn,

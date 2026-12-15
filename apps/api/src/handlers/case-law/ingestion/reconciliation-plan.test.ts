@@ -852,46 +852,6 @@ describe("a staged walk", () => {
       );
     },
   );
-
-  test.each(
-    [undefined, ...owners].flatMap((owned) =>
-      [true, false].map((parkedListing) => ({
-        walk: owned?.walk,
-        name: owned?.name ?? "no walk",
-        parkedListing,
-      })),
-    ),
-  )(
-    "a governor hold leaves every listing out, the walk's owner too, beside $name (parked retries list: $parkedListing)",
-    ({ walk, parkedListing }) => {
-      const readsListing = (key: string) =>
-        key !== RECONCILIATION_CANDIDATE.TEXTLESS_DETAIL_RECHECKS &&
-        (key !== RECONCILIATION_CANDIDATE.PARKED_RETRIES || parkedListing);
-      const input = baseInput({
-        tipSlices: tips,
-        hasDueParkedItems: true,
-        hasDueTextlessDetailRechecks: true,
-        sweepSlice: "2024-01-10",
-        parkedRetriesReadListing: parkedListing,
-        pendingWalk: walk,
-      });
-      const free = selectReconciliationCandidate(input);
-      const { candidate, due, blocked } = selectReconciliationCandidate({
-        ...input,
-        listingHeld: true,
-      });
-      expect(due.filter(readsListing)).toEqual([]);
-      expect(due.length).toBeGreaterThan(0);
-      expect(blocked.toSorted()).toEqual(
-        [...free.due, ...free.blocked].filter(readsListing).toSorted(),
-      );
-      expect(candidate).toBe(
-        parkedListing
-          ? RECONCILIATION_CANDIDATE.TEXTLESS_DETAIL_RECHECKS
-          : RECONCILIATION_CANDIDATE.PARKED_RETRIES,
-      );
-    },
-  );
 });
 
 describe("RECONCILIATION_SETTLED_RECHECK_MS", () => {
