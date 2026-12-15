@@ -2,6 +2,7 @@
 // parser-output-unchanged: source-fields-courtlistener: Snapshot column retention declarations leave imported decision projections unchanged.
 // parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
 // parser-output-unchanged: [us-courtlistener] canonical ID helpers and OpinionRow moved to parser modules; output is identical.
+// parser-output-unchanged: [us-courtlistener] the opinion field dispositions are checked against each key set separately; types only.
 /**
  * The CourtListener bulk CSV columns of the pinned 2026-06-30 snapshot, one
  * map per table in header order, each column with what becomes of it.
@@ -383,9 +384,7 @@ export const OPINION_COLUMNS = [
   "cluster_id",
 ] as const;
 
-type OpinionPublisherRecord = OpinionRow &
-  CsvRow<(typeof OPINION_COLUMNS)[number]>;
-
+// Every parsed opinion field and every published column has a disposition.
 export const OPINION_FIELDS = {
   id: meta("courtListener"),
   date_created: TIMESTAMP,
@@ -412,9 +411,9 @@ export const OPINION_FIELDS = {
   author_id: result("judges"),
   cluster_id: JOIN_KEY,
 } as const satisfies Record<
-  keyof OpinionPublisherRecord,
+  keyof OpinionRow,
   SnapshotColumnDisposition
->;
+> satisfies Record<(typeof OPINION_COLUMNS)[number], SnapshotColumnDisposition>;
 
 /** `citations-2026-06-30.csv` */
 export const CITATION_COLUMNS = [
