@@ -25,10 +25,23 @@ import { panic, Result } from "better-result";
  * picks its door after parsing arguments and runs one body against either.
  *
  * A cancellable job enters with a named mode instead. `bounded` is an
- * operator pass: it waits in the server's lock queue, in arrival order, for
- * up to its budget and then refuses naming the holder. `periodic` is a
- * scheduled tick: it tries once and skips a held lane, so a tick never holds
- * the lane ahead of a queued operator pass.
+ * operator pass: it waits in line for up to its budget and then refuses
+ * naming the holder. `periodic` is a scheduled tick: it tries once and skips
+ * a held lane or a lane somebody is waiting for, so a tick never takes the
+ * lane ahead of a waiting operator pass.
+ *
+ * Nobody waits in a blocked statement. A session blocked in
+ * `pg_advisory_lock` is an active backend, and the load brakes read it as
+ * database load for as long as another pass holds the lane. A waiter instead
+ * tries `pg_try_advisory_lock` and sleeps in the process between tries (see
+ * `db/advisory-lock-poll.ts`), so its session stays idle. Polling loses the
+ * server's arrival order, so the lane keeps a line of its own: a waiter that
+ * was refused holds the line key shared while it polls, and every *first*
+ * try of an entry is refused while somebody else is in line. A pass that
+ * releases the lane and comes straight back (a batch loop, a reusable
+ * session) therefore joins the back of the line instead of taking the lane
+ * again ahead of a waiter; waiters already in line take their turns without
+ * deferring, so the line never blocks itself.
  *
  * This is a different lock from the citation-graph transaction owner. That one
  * is transaction-scoped and serializes the standing walk's batches against
@@ -50,28 +63,25 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { Temporal } from "@stll/time";
 
 import { runUnderCorpusSchemaLane } from "@/api/db/corpus-schema-lane";
-import {
-  positiveDedicatedTimeoutMilliseconds,
-  setDedicatedLockTimeout,
-  setDedicatedStatementTimeout,
-} from "@/api/db/dedicated-connection-timeouts";
+import { positiveDedicatedTimeoutMilliseconds } from "@/api/db/dedicated-connection-timeouts";
 import type { createLongRunningSession } from "@/api/db/long-running-connection";
 import type { rootDb as rootDatabase, Transaction } from "@/api/db/root";
-import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
-
-/**
- * The lane's advisory-lock key, as the `(int, int)` form of
- * `pg_advisory_lock`. The two halves name the domain and the lane so a reader
- * of `pg_locks` can tell it from the resolver's graph lock.
- */
-export const CASE_LAW_MAINTENANCE_LANE = {
-  domain: "case_law",
-  lane: "maintenance",
-} as const;
-
-/** The one blocking acquisition, shared by the session door and bounded passes. */
-const LANE_LOCK_STATEMENT =
-  "SELECT pg_advisory_lock(hashtext($1), hashtext($2))";
+import { terminateReserved } from "@/api/db/sql-close";
+import {
+  type AdvisoryLockLine,
+  type AdvisoryLockPollOutcome,
+  pollAdvisoryLockInLine,
+} from "@/api/lib/db/advisory-lock-poll";
+import {
+  CASE_LAW_MAINTENANCE_LANE_CHANNEL,
+  type CaseLawMaintenanceLaneSession,
+  joinCaseLawMaintenanceLaneLine,
+  leaveCaseLawMaintenanceLaneLine,
+  releaseCaseLawMaintenanceLane,
+  tryCaseLawMaintenanceLane,
+  tryCaseLawMaintenanceLaneBehindLine,
+} from "@/api/lib/db/aggregate-lock";
+import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
 
 /** Waits longer than this are logged so a stuck pass is visible. */
 const MAINTENANCE_LANE_WAIT_LOG_MS = 30_000;
@@ -143,6 +153,88 @@ type HoldLaneOptions = {
   openConnection?: () => Promise<MaintenanceLaneSql>;
   /** Clock override for tests. */
   now?: () => number;
+  /** How a refused try waits before the next; tests inject it. */
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+  /** The release signal; null polls only. Tests on a fake lock connection pass null. */
+  listen?: LaneReleaseListener | null;
+};
+
+type LaneReleaseListener = NonNullable<AdvisoryLockLine["listen"]>;
+
+/** Hears every release of the lane that a holder announces to its line. */
+const listenForLaneRelease: LaneReleaseListener = async (onRelease) => {
+  const { listenForLineRelease } =
+    await import("@/api/db/advisory-line-signals");
+  return await listenForLineRelease(
+    CASE_LAW_MAINTENANCE_LANE_CHANNEL,
+    onRelease,
+  );
+};
+
+type LaneWaitOptions = {
+  connection: CaseLawMaintenanceLaneSession;
+  /** Null waits until granted: the script door has no budget. */
+  waitMs: number | null;
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  random?: (() => number) | undefined;
+  /** The release signal; null polls only. */
+  listen?: LaneReleaseListener | null | undefined;
+  /** Runs once, when the first try is refused and the waiter has joined the line. */
+  onQueued?: () => Promise<void>;
+  /** Ends `connection` at once, for a session that could not leave the line. */
+  retire: () => Promise<void>;
+};
+
+/**
+ * The one wait for the lane, shared by every door that waits: a first try
+ * behind the line, then tries from the line until granted or out of time.
+ * The line is left on every way out of the wait, a throw included, so it
+ * does not rest on the caller ending the session; a session that cannot
+ * leave it is retired.
+ */
+const waitForMaintenanceLane = async ({
+  connection,
+  waitMs,
+  now,
+  sleep: pause,
+  random,
+  listen = listenForLaneRelease,
+  onQueued,
+  retire,
+}: LaneWaitOptions): Promise<AdvisoryLockPollOutcome> =>
+  await pollAdvisoryLockInLine({
+    waitMs,
+    now,
+    sleep: pause,
+    ...(random === undefined ? {} : { random }),
+    ...(onQueued === undefined ? {} : { onQueued }),
+    captureLineFailure: captureLaneLineFailure,
+    line: {
+      tryBehindLine: async () =>
+        await tryCaseLawMaintenanceLaneBehindLine(connection),
+      tryInLine: async () => await tryCaseLawMaintenanceLane(connection),
+      enter: async () => await joinCaseLawMaintenanceLaneLine(connection),
+      leave: async () => {
+        await leaveCaseLawMaintenanceLaneLine(connection);
+      },
+      retire,
+      ...(listen === null ? {} : { listen }),
+    },
+  });
+
+/** The record of a line failure the caller never sees. */
+const captureLaneLineFailure = async (error: unknown) => {
+  const { captureError } = await import("@/api/lib/analytics/capture");
+  const { handlerErrorContext } =
+    await import("@/api/lib/observability/exception-context");
+  captureError(
+    error,
+    handlerErrorContext("case_law.maintenance_lane.line_failed", {
+      feature: "case_law.maintenance_lane",
+    }),
+  );
 };
 
 // Read lazily, not at import: the env and root modules connect on load, and a
@@ -265,6 +357,11 @@ export const holdCaseLawMaintenanceLane = async ({
   sql: providedSql,
   openConnection = openLaneConnection,
   now = () => Temporal.Now.instant().epochMilliseconds,
+  sleep: pause = async (milliseconds) => {
+    await sleep(milliseconds);
+  },
+  random,
+  listen,
 }: HoldLaneOptions = {}): Promise<MaintenanceLaneHold> => {
   const { logger } = await import("@/api/lib/observability/logger");
   const startedAt = now();
@@ -279,10 +376,19 @@ export const holdCaseLawMaintenanceLane = async ({
   let acquisition: "waiting" | "held" = "waiting";
   try {
     lock = providedSql ?? (await openConnection());
-    await lock.unsafe(LANE_LOCK_STATEMENT, [
-      CASE_LAW_MAINTENANCE_LANE.domain,
-      CASE_LAW_MAINTENANCE_LANE.lane,
-    ]);
+    // No budget: a script waits for the lane as long as it takes, idle.
+    const session = lock;
+    await waitForMaintenanceLane({
+      connection: session,
+      waitMs: null,
+      now,
+      sleep: pause,
+      random,
+      listen,
+      retire: async () => {
+        await session.end();
+      },
+    });
     acquisition = "held";
   } finally {
     clearTimeout(warnTimer);
@@ -310,13 +416,9 @@ export const holdCaseLawMaintenanceLane = async ({
 };
 
 const releaseMaintenanceLock = async (
-  session: Pick<MaintenanceLaneSql, "unsafe">,
+  session: CaseLawMaintenanceLaneSession,
 ) => {
-  const rows = await session.unsafe(
-    "SELECT pg_advisory_unlock(hashtext($1), hashtext($2)) AS released",
-    [...LANE_KEY],
-  );
-  if (rows.at(0)?.["released"] !== true) {
+  if (!(await releaseCaseLawMaintenanceLane(session))) {
     panic("Maintenance lane was not held by this session at release");
   }
 };
@@ -379,10 +481,54 @@ type MaintenanceLaneHolder = {
   clientAddr: string | null;
 };
 
-/** A scoped pass either ran its work or found the lane held. */
+/**
+ * A scoped pass ran its work, found the lane held, or held it past its work
+ * budget: the work was cancelled at the deadline and its session ended, so
+ * nothing it left half done is committed or reused.
+ */
 type MaintenanceLaneOutcome<T> =
   | { status: "ran"; value: T }
-  | { status: "busy"; holder: MaintenanceLaneHolder | null };
+  | { status: "busy"; holder: MaintenanceLaneHolder | null }
+  | { status: "overran"; workTimeoutMs: number };
+
+/**
+ * Ends an operator pass whose work outlived its budget. The work was
+ * cancelled and its session ended, so a rerun starts from committed state.
+ */
+export const failOverranMaintenancePass = ({
+  workTimeoutMs,
+}: Extract<MaintenanceLaneOutcome<unknown>, { status: "overran" }>): never =>
+  panic(
+    `Case-law maintenance work outlived its ${String(workTimeoutMs)} ms budget and was cancelled; nothing it left open was committed, so rerun the pass`,
+  );
+
+/**
+ * What a failed lane entry means. Overran when the work deadline fired and
+ * the caller did not stop it, unless the entry failed because the session's
+ * backend did not release: that cleanup failure is raised, never folded
+ * into overran. Anything else reaches the caller unchanged.
+ */
+export const laneEntryFailure = ({
+  error,
+  workTimeoutMs,
+  deadlineFired,
+  callerAborted,
+  releaseFailure,
+}: {
+  error: Error;
+  workTimeoutMs: number | null;
+  deadlineFired: boolean;
+  callerAborted: boolean;
+  releaseFailure: Error | undefined;
+}):
+  | { status: "overran"; workTimeoutMs: number }
+  | { status: "failed"; error: Error } =>
+  workTimeoutMs !== null &&
+  deadlineFired &&
+  !callerAborted &&
+  error !== releaseFailure
+    ? { status: "overran", workTimeoutMs }
+    : { status: "failed", error };
 
 type ScopedMaintenanceLaneBudget<T> = {
   /** Cancels the lane wait and the work alike. */
@@ -394,10 +540,10 @@ type ScopedMaintenanceLaneBudget<T> = {
 };
 
 /**
- * An operator pass. It waits for the lane in the server's lock queue, so
- * waiters are served in arrival order and a periodic tick cannot slip in
- * ahead, and refuses once `laneWaitMs` has passed, so a write never queues
- * for hours behind a long pass.
+ * An operator pass. It waits for the lane in line, idle between tries, so a
+ * periodic tick or a returning batch loop cannot slip in ahead, and refuses
+ * once `laneWaitMs` has passed, so a write never waits for hours behind a
+ * long pass.
  */
 type BoundedMaintenanceLaneOptions<T> = ScopedMaintenanceLaneBudget<T> & {
   mode: "bounded";
@@ -409,8 +555,8 @@ type BoundedMaintenanceLaneOptions<T> = ScopedMaintenanceLaneBudget<T> & {
 
 /**
  * A scheduled tick. It tries the lane once and skips a held lane, since the
- * next tick catches up; it never queues, so it never holds the lane ahead of
- * an operator pass waiting for it.
+ * next tick catches up; its try is refused while anyone is in line, so it
+ * never takes the lane ahead of an operator pass waiting for it.
  */
 type PeriodicMaintenanceLaneOptions<T> = ScopedMaintenanceLaneBudget<T> & {
   mode: "periodic";
@@ -418,9 +564,6 @@ type PeriodicMaintenanceLaneOptions<T> = ScopedMaintenanceLaneBudget<T> & {
 
 type ScopedMaintenanceLaneOptions<T> =
   BoundedMaintenanceLaneOptions<T> | PeriodicMaintenanceLaneOptions<T>;
-
-/** The lane wait's statement budget beyond its lock budget, so `lock_timeout` fires first. */
-const LANE_WAIT_STATEMENT_MARGIN_MS = 5000;
 
 const LANE_KEY = [
   CASE_LAW_MAINTENANCE_LANE.domain,
@@ -451,7 +594,8 @@ type LaneHolderRow = {
   client_addr: string | null;
 };
 
-type LaneConnection = Pick<ReservedSQL, "unsafe" | "begin">;
+/** A reserved session: one that cannot leave the line is closed, never released. */
+type LaneConnection = Pick<ReservedSQL, "unsafe" | "close" | "release">;
 
 const readLaneHolder = async (
   connection: LaneConnection,
@@ -495,81 +639,56 @@ const holderAttributes = (holder: MaintenanceLaneHolder | null) =>
         "maintenanceLane.holderClientAddr": holder.clientAddr,
       };
 
-/**
- * Takes the lane as one transaction with its own LOCAL budgets, so the wait
- * outlasts the session's statement budget and the work after it runs under
- * that budget unchanged. A session-level advisory lock outlives the
- * transaction that took it.
- */
-const lockLaneWithin = async (
-  connection: LaneConnection,
-  waitMs: number,
-): Promise<void> => {
-  await connection.begin(async (tx) => {
-    const execute = async (statement: string) =>
-      await tx.unsafe<unknown[]>(statement);
-    await setDedicatedLockTimeout(execute, waitMs);
-    await setDedicatedStatementTimeout(
-      execute,
-      waitMs + LANE_WAIT_STATEMENT_MARGIN_MS,
-    );
-    await tx.unsafe<unknown[]>(LANE_LOCK_STATEMENT, [...LANE_KEY]);
-  });
-};
-
 type LaneAcquisition =
   { status: "held" } | { status: "busy"; holder: MaintenanceLaneHolder | null };
 
 type WaitForLaneOptions = {
   connection: LaneConnection;
   laneWaitMs: number;
-  queuedBehind: MaintenanceLaneHolder | null;
-  startedAt: number;
   now: () => number;
+  sleep: (ms: number) => Promise<void>;
 };
 
-/** Waits in the server's lock queue until granted or the budget runs out. */
+/** Waits in line until granted or the budget, counted from the first try, runs out. */
 const waitForLane = async ({
   connection,
   laneWaitMs,
-  queuedBehind,
-  startedAt,
   now,
+  sleep: pause,
 }: WaitForLaneOptions): Promise<LaneAcquisition> => {
-  const remainingMs = Math.floor(laneWaitMs - (now() - startedAt));
-  if (remainingMs <= 0) {
-    return { status: "busy", holder: await readLaneHolder(connection) };
-  }
+  const startedAt = now();
   const { logger } = await import("@/api/lib/observability/logger");
-  // One warning while still queued, naming the pass this one waits behind.
+  let queuedBehind: MaintenanceLaneHolder | null = null;
+  // One warning while still waiting, naming the pass this one waits behind.
   const warnTimer = setTimeout(() => {
     logger.warn("case_law.maintenance_lane.waiting", {
       "maintenanceLane.waitMs": now() - startedAt,
       ...holderAttributes(queuedBehind),
     });
   }, MAINTENANCE_LANE_WAIT_LOG_MS);
+  let waited: AdvisoryLockPollOutcome;
   try {
-    const waited = await Result.tryPromise({
-      try: async () => {
-        await lockLaneWithin(connection, remainingMs);
+    waited = await waitForMaintenanceLane({
+      connection,
+      waitMs: laneWaitMs,
+      now,
+      sleep: pause,
+      onQueued: async () => {
+        queuedBehind = await readLaneHolder(connection);
       },
-      catch: (cause) =>
-        cause instanceof Error
-          ? cause
-          : new Error("Maintenance lane wait failed", { cause }),
+      retire: async () => {
+        await terminateReserved(connection);
+      },
     });
-    if (waited.isErr()) {
-      return isPgError(waited.error, PG_ERROR.LOCK_NOT_AVAILABLE)
-        ? { status: "busy", holder: await readLaneHolder(connection) }
-        : await Promise.reject(waited.error);
-    }
   } finally {
     clearTimeout(warnTimer);
   }
-  const waitedMs = now() - startedAt;
-  if (waitedMs >= MAINTENANCE_LANE_WAIT_LOG_MS) {
+  if (waited.status === "timed-out") {
+    return { status: "busy", holder: await readLaneHolder(connection) };
+  }
+  if (waited.waitedMs >= MAINTENANCE_LANE_WAIT_LOG_MS) {
     logger.info("case_law.maintenance_lane.acquired", {
-      "maintenanceLane.waitMs": waitedMs,
+      "maintenanceLane.waitMs": waited.waitedMs,
     });
   }
   return { status: "held" };
@@ -580,6 +699,7 @@ type AcquireScopedLaneOptions = {
   mode: ScopedMaintenanceLaneOptions<unknown>["mode"];
   laneWaitMs: number;
   now: () => number;
+  sleep: (ms: number) => Promise<void>;
 };
 
 /** The wait budget counts from the first try, never connection admission. */
@@ -588,20 +708,14 @@ const acquireScopedLane = async ({
   mode,
   laneWaitMs,
   now,
+  sleep: pause,
 }: AcquireScopedLaneOptions): Promise<LaneAcquisition> => {
-  const startedAt = now();
-  const acquired = (
-    await connection.unsafe<{ acquired: boolean }[]>(
-      "SELECT pg_try_advisory_lock(hashtext($1), hashtext($2)) AS acquired",
-      [...LANE_KEY],
-    )
-  ).at(0)?.acquired;
-  if (acquired === true) {
-    return { status: "held" };
-  }
-  const holder = await readLaneHolder(connection);
   switch (mode) {
     case "periodic": {
+      if (await tryCaseLawMaintenanceLaneBehindLine(connection)) {
+        return { status: "held" };
+      }
+      const holder = await readLaneHolder(connection);
       const { logger } = await import("@/api/lib/observability/logger");
       logger.info("case_law.maintenance_lane.skipped", {
         "maintenanceLane.outcome": "skipped: lane busy",
@@ -610,13 +724,7 @@ const acquireScopedLane = async ({
       return { status: "busy", holder };
     }
     case "bounded":
-      return await waitForLane({
-        connection,
-        laneWaitMs,
-        queuedBehind: holder,
-        startedAt,
-        now,
-      });
+      return await waitForLane({ connection, laneWaitMs, now, sleep: pause });
     default:
       mode satisfies never;
       return panic(`Unhandled maintenance lane mode: ${String(mode)}`);
@@ -736,17 +844,23 @@ export const createMaintenanceSessionHandles = async ({
   };
 };
 
-/** A repeated pass keeps its reserved backend but yields the lock between units. */
+/**
+ * A repeated pass keeps its reserved backend but yields the lock between
+ * units. Each unit's first try is behind the line, so the pass takes the lane
+ * again only when nobody is waiting for it.
+ */
 export const acquireMaintenanceBatchLane = async ({
   connection,
   laneWaitMs,
   now,
+  sleep: pause,
 }: Omit<AcquireScopedLaneOptions, "mode">) => {
   const acquisition = await acquireScopedLane({
     connection,
     mode: "bounded",
     laneWaitMs: positiveDedicatedTimeoutMilliseconds(laneWaitMs, "laneWaitMs"),
     now,
+    sleep: pause,
   });
   if (acquisition.status === "busy") {
     return null;
@@ -820,7 +934,7 @@ const runScopedMaintenanceLane = async <T>(
     reuse?.session ??
     connections.createLongRunningSession({ statementTimeout, lockTimeout });
   const opening = now();
-  return await session.run(
+  const entry = session.run(
     signal,
     async (
       { db, connection },
@@ -835,6 +949,9 @@ const runScopedMaintenanceLane = async <T>(
         mode: options.mode,
         laneWaitMs,
         now,
+        sleep: async (milliseconds) => {
+          await sleep(milliseconds, undefined, { signal });
+        },
       });
       if (reuse) {
         reuse.timings.laneMs = Math.max(0, now() - waiting);
@@ -863,20 +980,47 @@ const runScopedMaintenanceLane = async <T>(
           // result. Never return that backend to the next entry.
           onTransactionFailure: retire,
         });
+        let value: T;
         try {
-          return {
-            status: "ran",
-            value: await work(handles, signal),
-          };
+          value = await work(handles, signal);
         } finally {
           await settle();
         }
+        // Released here rather than by the session's reset or close, so the
+        // release is announced and a waiter in line takes the lane at once.
+        await releaseMaintenanceLock(connection);
+        return { status: "ran", value };
       } finally {
         clearTimeout(workTimer);
       }
     },
     reuse ? "reusable" : "single",
   );
+  const ran = await Result.tryPromise({
+    try: async () => await entry,
+    // Any other failure reaches the caller unchanged.
+    catch: (cause) =>
+      cause instanceof Error
+        ? cause
+        : new Error("Maintenance lane entry failed", { cause }),
+  });
+  if (ran.isOk()) {
+    return ran.value;
+  }
+  // The deadline only starts at the grant. However the entry then ended (the
+  // work's cancelled statement, its settle, or the session's own check), the
+  // session discarded its backend, which dropped the lane and every
+  // transaction the work left open; a discard that failed is raised instead.
+  const failure = laneEntryFailure({
+    error: ran.error,
+    workTimeoutMs,
+    deadlineFired: workDeadline.signal.aborted,
+    callerAborted: callerSignal.aborted,
+    releaseFailure: session.releaseFailure(),
+  });
+  return failure.status === "overran"
+    ? failure
+    : await Promise.reject(failure.error);
 };
 
 type MaintenanceLaneSessionOptions = {
@@ -903,9 +1047,9 @@ export const createMaintenanceLaneSession = async ({
 };
 
 /**
- * Operator calls wait for the lane. A bounded operator pass waits in the
- * lock queue within its budget; a periodic tick tries once and skips. Both
- * close their session on return.
+ * Operator calls wait for the lane. A bounded operator pass waits in line
+ * within its budget, trying without blocking; a periodic tick tries once and
+ * skips. Both close their session on return.
  */
 export function enterCaseLawMaintenanceLane(): Promise<MaintenanceLaneSession>;
 export function enterCaseLawMaintenanceLane<T>(

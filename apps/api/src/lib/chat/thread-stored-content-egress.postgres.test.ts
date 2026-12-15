@@ -4,6 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { MEMBER_REMOVAL_BUSY_CODE } from "@stll/api-contract";
+import { waitForExternalState } from "@stll/property-testing/external-state";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred, settledWithin } from "@stll/test-kit";
 
@@ -28,6 +29,7 @@ import {
 } from "@/api/lib/chat/thread-stored-content-egress";
 import type { WithThreadStoredContentEgress } from "@/api/lib/chat/thread-stored-content-egress";
 import {
+  AggregateLockBusy,
   withAggregateLock,
   withChatStoredContentEgressSessionLock,
 } from "@/api/lib/db/aggregate-lock";
@@ -48,6 +50,18 @@ import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+/** Line failures the fence captured; none of these tests provokes one. */
+const lineFailures: unknown[] = [];
+
+/** The fence's own wait budget, as the production caller gives it. */
+const EGRESS_WAIT = {
+  waitMs: 60_000,
+  captureLineFailure: async (failure: unknown) => {
+    lineFailures.push(failure);
+    await Promise.resolve();
+  },
+};
 
 const SUMMARY_MARKDOWN = [
   "## Goal",
@@ -239,7 +253,7 @@ if (!databaseUrl || !runPostgresTests) {
         }: FencedTransitionOptions) => {
           const releaseProvider = deferred();
           const providerEntered = deferred();
-          let dispatch: Promise<void> | undefined;
+          let dispatch: Promise<Result<void, AggregateLockBusy>> | undefined;
           let mutation: Promise<unknown> | undefined;
           try {
             dispatch = withChatStoredContentEgressSessionLock({
@@ -247,6 +261,7 @@ if (!databaseUrl || !runPostgresTests) {
               organizationId,
               threadId: transitionedThreadId,
               userId,
+              ...EGRESS_WAIT,
               work: async () => {
                 providerEntered.resolve();
                 await releaseProvider.promise;
@@ -267,7 +282,7 @@ if (!databaseUrl || !runPostgresTests) {
             });
             await assertUnchanged();
             releaseProvider.resolve();
-            await dispatch;
+            expect((await dispatch).isOk()).toBe(true);
             await mutation;
           } finally {
             releaseProvider.resolve();
@@ -407,7 +422,7 @@ if (!databaseUrl || !runPostgresTests) {
         const reserved = await egress.sql.reserve();
         const releaseProvider = deferred();
         const providerEntered = deferred();
-        let dispatch: Promise<void> | undefined;
+        let dispatch: Promise<Result<void, AggregateLockBusy>> | undefined;
         const membershipCount = async () =>
           await observer.db.$count(
             workspaceMembers,
@@ -419,6 +434,7 @@ if (!databaseUrl || !runPostgresTests) {
             organizationId,
             threadId,
             userId,
+            ...EGRESS_WAIT,
             work: async () => {
               providerEntered.resolve();
               await releaseProvider.promise;
@@ -441,7 +457,7 @@ if (!databaseUrl || !runPostgresTests) {
             ),
           ).toBe(1);
           releaseProvider.resolve();
-          await dispatch;
+          expect((await dispatch).isOk()).toBe(true);
 
           await writer.db
             .delete(workspaces)
@@ -451,7 +467,8 @@ if (!databaseUrl || !runPostgresTests) {
           releaseProvider.resolve();
           await Promise.allSettled(
             [dispatch].filter(
-              (pending): pending is Promise<void> => pending !== undefined,
+              (pending): pending is Promise<Result<void, AggregateLockBusy>> =>
+                pending !== undefined,
             ),
           );
           await reserved.release();
@@ -472,13 +489,14 @@ if (!databaseUrl || !runPostgresTests) {
         const reserved = await egress.sql.reserve();
         const releaseProvider = deferred();
         const providerEntered = deferred();
-        let dispatch: Promise<void> | undefined;
+        let dispatch: Promise<Result<void, AggregateLockBusy>> | undefined;
         try {
           dispatch = withChatStoredContentEgressSessionLock({
             connection: reserved,
             organizationId,
             threadId,
             userId,
+            ...EGRESS_WAIT,
             work: async () => {
               providerEntered.resolve();
               await releaseProvider.promise;
@@ -503,7 +521,7 @@ if (!databaseUrl || !runPostgresTests) {
             await observer.db.$count(member, eq(member.id, memberId)),
           ).toBe(1);
           releaseProvider.resolve();
-          await dispatch;
+          expect((await dispatch).isOk()).toBe(true);
 
           await writer.db.transaction(async (tx) => {
             await tryLockAccountMemberCleanup(tx, userId);
@@ -512,7 +530,8 @@ if (!databaseUrl || !runPostgresTests) {
           releaseProvider.resolve();
           await Promise.allSettled(
             [dispatch].filter(
-              (pending): pending is Promise<void> => pending !== undefined,
+              (pending): pending is Promise<Result<void, AggregateLockBusy>> =>
+                pending !== undefined,
             ),
           );
           await reserved.release();
@@ -547,6 +566,7 @@ if (!databaseUrl || !runPostgresTests) {
             organizationId: fencedOrganizationId,
             threadId,
             userId: fencedUserId,
+            ...EGRESS_WAIT,
             work,
           });
 
@@ -671,5 +691,137 @@ if (!databaseUrl || !runPostgresTests) {
         }
       });
     });
+
+    // timeout: the waiter spends its full 3 s real-clock budget before it
+    // refuses, on top of opening three sessions.
+    test("a second egress waits for the fence idle in Postgres and refuses at its budget", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient();
+        const first = await openClient().sql.reserve();
+        const second = await openClient().sql.reserve();
+        const secondPid = await backendPid(second);
+        const fence = {
+          organizationId: mintAuthProviderId<"organization">(),
+          threadId: createSafeId<"chatThread">(),
+          userId: mintAuthProviderId<"user">(),
+        };
+        const providerEntered = deferred();
+        const releaseProvider = deferred();
+        const holding = withChatStoredContentEgressSessionLock({
+          connection: first,
+          ...fence,
+          ...EGRESS_WAIT,
+          work: async () => {
+            providerEntered.resolve();
+            await releaseProvider.promise;
+          },
+        });
+        try {
+          await providerEntered.promise;
+          let secondRan = false;
+          const waiting = withChatStoredContentEgressSessionLock({
+            connection: second,
+            ...fence,
+            ...EGRESS_WAIT,
+            waitMs: 3000,
+            work: async () => {
+              secondRan = true;
+            },
+          });
+          // Through its wait, sampled while its tries go on: the waiter's
+          // backend is never waiting inside Postgres on any lock.
+          let samples = 0;
+          await waitForExternalState({
+            description: "five samples of the waiting egress",
+            intervalMs: 300,
+            read: async () => {
+              const activity = await observer.sql<
+                { waitEventType: string | null }[]
+              >`SELECT wait_event_type AS "waitEventType" FROM pg_stat_activity WHERE pid = ${secondPid}`;
+              expect(activity).toHaveLength(1);
+              expect(activity.at(0)?.waitEventType).not.toBe("Lock");
+              samples += 1;
+              return samples >= 5;
+            },
+          });
+          const refused = await waiting;
+          expect(refused.isErr() ? refused.error : null).toBeInstanceOf(
+            AggregateLockBusy,
+          );
+          expect(secondRan).toBe(false);
+        } finally {
+          releaseProvider.resolve();
+          await holding;
+        }
+        // Released, the fence is free for the next egress at once.
+        let thirdRan = false;
+        await withChatStoredContentEgressSessionLock({
+          connection: second,
+          ...fence,
+          ...EGRESS_WAIT,
+          waitMs: 0,
+          work: async () => {
+            thirdRan = true;
+          },
+        });
+        expect(thirdRan).toBe(true);
+        await first.release();
+        await second.release();
+      });
+    }, 30_000);
+
+    // timeout: the waiter spends its full 1.5 s real-clock budget on the
+    // thread key before it refuses, on top of opening three sessions.
+    test("an egress that runs out on the thread key frees the owner key and leaves both lines", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient();
+        const writer = openClient();
+        const waiter = await openClient().sql.reserve();
+        const waiterPid = await backendPid(waiter);
+        const fence = {
+          organizationId: mintAuthProviderId<"organization">(),
+          threadId: createSafeId<"chatThread">(),
+          userId: mintAuthProviderId<"user">(),
+        };
+        // A thread transition holds the thread key in its transaction; the
+        // owner key stays free, so the waiter takes it and then waits.
+        const transitionLocked = deferred();
+        const endTransition = deferred();
+        const transition = writer.db.transaction(async (tx) => {
+          await lockThreadStoredContentTransitionOnTx(tx, fence.threadId);
+          transitionLocked.resolve();
+          await endTransition.promise;
+        });
+        try {
+          await transitionLocked.promise;
+          let ran = false;
+          const refused = await withChatStoredContentEgressSessionLock({
+            connection: waiter,
+            ...fence,
+            ...EGRESS_WAIT,
+            waitMs: 1500,
+            work: async () => {
+              ran = true;
+            },
+          });
+          const refusal = refused.isErr() ? refused.error : null;
+          expect(refusal).toBeInstanceOf(AggregateLockBusy);
+          expect(refusal).toMatchObject({
+            aggregate: "chatStoredContentEgress",
+          });
+          expect(ran).toBe(false);
+          // Neither fence key nor either line key outlives the refusal on the
+          // session the caller keeps.
+          const held = await observer.sql<{ held: number }[]>`
+            SELECT count(*)::integer AS held FROM pg_locks
+             WHERE locktype = 'advisory' AND pid = ${waiterPid}`;
+          expect(held.at(0)?.held).toBe(0);
+        } finally {
+          endTransition.resolve();
+          await transition;
+          await waiter.release();
+        }
+      });
+    }, 30_000);
   });
 }

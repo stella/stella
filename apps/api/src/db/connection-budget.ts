@@ -175,6 +175,16 @@ const DATABASE_POOLS = [
     admission: "dedicated",
   },
   {
+    // The release listener of the case-law maintenance lane's line: opened
+    // by the first waiter in line, closed once the last one stops listening.
+    // Only background jobs and operator passes wait in that line.
+    file: "src/db/advisory-line-signals.ts",
+    constructor: 1,
+    maximum: { type: "fixed", value: 1 },
+    processes: ["backgroundWorker", "operator"],
+    admission: "pooled",
+  },
+  {
     file: "src/lib/health/database-login-probe.ts",
     constructor: 1,
     maximum: { type: "fixed", value: 1 },

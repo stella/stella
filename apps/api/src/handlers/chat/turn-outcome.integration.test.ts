@@ -414,7 +414,7 @@ const prepareThread = async (
         threadId,
         triggerTokens: 1,
         userId: ids.userA1,
-        withStoredContentEgress: async ({ work }) => await work(),
+        withStoredContentEgress: async ({ work }) => Result.ok(await work()),
       });
       replay.takeFindings();
       expect(
