@@ -116,7 +116,7 @@ const LAW_COMPAT_TOOL_DEFINITIONS = [
     description:
       "Fetch one public-corpus document by id using the OpenAI-compatible fetch " +
       `tool shape. ${COMPAT_CORPUS_ID_VOCABULARY} A decision answers with its text, a ` +
-      "statute with the text in force today, and `metadata.kind` says which. Long text " +
+      "statute with stored wording for today, and `metadata.kind` says which. Long text " +
       "is returned in windows; pass the returned nextCursor back as cursor to read more. " +
       "Use `url` for the reader and `source_url` for the publisher.",
     feature: "FEATURE_PUBLIC_LAW",

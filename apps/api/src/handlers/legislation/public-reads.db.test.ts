@@ -1713,8 +1713,7 @@ describe("point-in-time statute read", () => {
     expect(await readEliAsOf("CZ/1998/222", today)).toMatchObject({
       code: 404,
       response: {
-        message:
-          "No version of this legislation was in force on the given date",
+        reason: "after_last_wording",
       },
     });
   });
@@ -1734,8 +1733,7 @@ describe("point-in-time statute read", () => {
     expect(await readAsOf("2013-01-01")).toMatchObject({
       code: 404,
       response: {
-        message:
-          "No version of this legislation was in force on the given date",
+        reason: "before_first_wording",
       },
     });
   });
@@ -1997,7 +1995,7 @@ describe("statute work resolution", () => {
         legislationDb,
         "pages",
       ),
-    ).toEqual({ type: "expression", id: sunsetAct });
+    ).toEqual({ type: "expression", asOf: null, id: sunsetAct });
     expect(
       await readStatuteByEliHandler({ eli: "CZ/1998/222" }, legislationDb),
     ).toMatchObject({ code: 404 });
@@ -2012,7 +2010,7 @@ describe("statute work resolution", () => {
         legislationDb,
         "pages",
       ),
-    ).toEqual({ type: "expression", id: civilCodeFuture });
+    ).toEqual({ type: "expression", asOf: null, id: civilCodeFuture });
   });
 
   test("reads as unknown for an ELI the corpus does not hold", async () => {
@@ -2022,7 +2020,7 @@ describe("statute work resolution", () => {
         legislationDb,
         "pages",
       ),
-    ).toEqual({ type: "unknown-work" });
+    ).toMatchObject({ type: "unknown-work" });
   });
 
   test("reads as unknown for a source not cleared for redistribution", async () => {
@@ -2032,7 +2030,7 @@ describe("statute work resolution", () => {
         legislationDb,
         "pages",
       ),
-    ).toEqual({ type: "unknown-work" });
+    ).toMatchObject({ type: "unknown-work" });
   });
 });
 

@@ -1,8 +1,7 @@
-import { sql } from "drizzle-orm";
-
 import { legislationDocuments } from "@/api/db/schema";
 import {
   isVersionOfWorkAt,
+  legalDayAt,
   legislationStatusToday,
   legislationVersionRef,
   legislationVersionRow,
@@ -16,7 +15,7 @@ import {
  */
 export const isCurrentVersionOfWork = isVersionOfWorkAt(
   legislationVersionRow(legislationDocuments),
-  sql`CURRENT_DATE`,
+  legalDayAt(legislationDocuments.country),
 );
 
 /**

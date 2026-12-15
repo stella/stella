@@ -36,6 +36,7 @@ import {
   READ_PROVISION_HISTORY_PROJECTION,
   READ_STATUTE_PROVISIONS_PROJECTION,
 } from "../lib/chat/legislation-result-projections";
+import { wordingCheck } from "../lib/legal-search/legal-answer-basis";
 import { MCP_APP_CONSUMED_FIELDS } from "./app-consumed-fields";
 import { MCP_APP_OUTPUT_CONTRACTS } from "./app-contracts";
 import { inspectAppManifest, inspectAppSchemas } from "./app-guards";
@@ -98,6 +99,14 @@ const PROVISION_HISTORY_FIXTURE = v.parse(READ_PROVISION_HISTORY_PROJECTION, {
   nextCursor: "history-next-page",
 }) satisfies ProvisionHistoryFixture;
 
+const READ_WORDING = {
+  versionValidFrom: "2020-01-01",
+  versionValidTo: "2020-12-31",
+  expressionKind: "consolidation",
+  windowDisposition: "effective",
+  windowDispositionBasis: null,
+} as const;
+
 const STATUTE_PROVISIONS_FIXTURE = v.parse(READ_STATUTE_PROVISIONS_PROJECTION, {
   items: [
     {
@@ -112,11 +121,9 @@ const STATUTE_PROVISIONS_FIXTURE = v.parse(READ_STATUTE_PROVISIONS_PROJECTION, {
       text: "The full provision wording.",
       governingText: [],
       truncated: false,
-      versionValidFrom: "2020-01-01",
-      versionValidTo: "2020-12-31",
-      expressionKind: "consolidation",
-      windowDisposition: "effective",
-      windowDispositionBasis: null,
+      ...READ_WORDING,
+      // The sample answers a read as of a day inside the stated window.
+      wordingCheck: wordingCheck(READ_WORDING, "2020-06-01"),
     },
     {
       eli: "cz:act:2012:89",
@@ -124,6 +131,13 @@ const STATUTE_PROVISIONS_FIXTURE = v.parse(READ_STATUTE_PROVISIONS_PROJECTION, {
       url: null,
       status: "text_withheld",
       message: "The source does not permit displaying this wording.",
+      basis: {
+        read: "licence",
+        scope: "cz:act:2012:89",
+        sourceDocument: "provision-version-withheld",
+        asOf: "2020-06-01",
+        completeness: "unchecked",
+      },
     },
   ],
 }) satisfies StatuteProvisionsFixture;

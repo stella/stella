@@ -112,7 +112,9 @@ describe("a source's verdict over the years a decision can carry", () => {
             everyYearComplete &&=
               ledgerYears.includes(year) && !gapYears.includes(year);
           }
-          expect(verdict.verdict === "not_published").toBe(everyYearComplete);
+          expect(verdict.verdict === "listing_reconciled").toBe(
+            everyYearComplete,
+          );
           if (verdict.verdict === "incomplete") {
             // Every open year is named, once, as a gap or an unreconciled run.
             const named = [
@@ -167,7 +169,7 @@ describe("a source's verdict over the years a decision can carry", () => {
 });
 
 describe("the absence of a cited decision", () => {
-  test("at a named court whose listing is complete is not published", () => {
+  test("a reconciled listing scopes the identity miss", () => {
     const coverage = decisionAbsenceCoverage({
       snapshot: SNAPSHOT,
       country: "CZE",
@@ -177,13 +179,13 @@ describe("the absence of a cited decision", () => {
     });
     expect(coverage.sources).toEqual([
       {
-        verdict: "not_published",
+        verdict: "listing_reconciled",
         source: "cz-regional",
         sourceName: "Okresní, krajské a vrchní soudy",
         years: { from: 2025, to: 2026 },
       },
     ]);
-    expect(decisionAbsenceHint(coverage)).toContain("Do not scan");
+    expect(decisionAbsenceHint(coverage)).toContain("Check the identifier");
   });
 
   test("under a register one court keeps names that court's open years", () => {
@@ -208,8 +210,8 @@ describe("the absence of a cited decision", () => {
         unreconciledYears: [{ from: 2009, to: 2009 }],
       },
     ]);
-    expect(decisionAbsenceHint(coverage)).toBe(
-      "coverage: stella may lack it only in cz-ns 2016, 2019, 2023, 2009; elsewhere the publisher listing is reconciled complete.",
+    expect(decisionAbsenceHint(coverage)).toContain(
+      "cz-ns 2009–2026 (open years: 2016, 2019, 2023, 2009)",
     );
   });
 
@@ -242,6 +244,30 @@ describe("a 1970 Supreme Court docket", () => {
   const declaredFrom = Number(
     ADAPTER_MANIFESTS["cz-ns-sbirka"].dateRange.fromInclusive.slice(0, 4),
   );
+
+  test("a complete snapshot year supplies no missing lower bound", () => {
+    const source = {
+      ...COLLECTION,
+      adapterKey: "undated",
+      knownGaps: reconciled([{ year: 2026 }]),
+    };
+    const coverage = decisionAbsenceCoverage({
+      snapshot: {
+        ...SNAPSHOT,
+        countries: [{ country: "CZE", sources: [source] }],
+      },
+      country: "CZE",
+      intent: docketIntent("6 Cz 90/70"),
+      grammar: CZE,
+      namedCourts: [],
+    });
+    expect(coverage.sources).toMatchObject([
+      { verdict: "not_reconciled", reason: "First decision year unknown." },
+    ]);
+    expect(decisionAbsenceHint(coverage)).toContain(
+      "First decision year unknown",
+    );
+  });
 
   test("the collection declares decisions from before 1970", () => {
     expect(ADAPTER_MANIFESTS["cz-ns-sbirka"].dateRange.type).toBe(

@@ -453,6 +453,7 @@ describe("publisher legislation identity", () => {
         await resolveStatuteWorkVersion({ eli: alias }, legislationDb, surface),
       ).toEqual({
         type: "expression",
+        asOf: null,
         id: published.id,
       });
     }
@@ -470,7 +471,7 @@ describe("publisher legislation identity", () => {
     for (const surface of ["pages", "search"] as const) {
       expect(
         await resolveStatuteWorkVersion({ eli: alias }, legislationDb, surface),
-      ).toEqual({ type: "unknown-work" });
+      ).toMatchObject({ type: "unknown-work" });
     }
     await db
       .update(legislationSources)
@@ -478,7 +479,7 @@ describe("publisher legislation identity", () => {
       .where(eq(legislationSources.id, sourceId));
     expect(
       await resolveStatuteWorkVersion({ eli: alias }, legislationDb, "search"),
-    ).toEqual({ type: "expression", id: published.id });
+    ).toEqual({ type: "expression", asOf: null, id: published.id });
 
     const euSourceId = await source();
     const euAlias = `publisher-alias:${euSourceId}`;
@@ -493,7 +494,7 @@ describe("publisher legislation identity", () => {
           legislationDb,
           surface,
         ),
-      ).toEqual({ type: "unknown-work" });
+      ).toMatchObject({ type: "unknown-work" });
     }
   });
 

@@ -128,6 +128,7 @@ const responses = {
         readerUrl:
           "https://app.stella.law/legislation/00000000-0000-4000-8000-0000000d0042",
         inForce: { from: "2014-01-01", to: null },
+        wordingCheck: "dated_wording",
         versionStatus: "current",
         blocks: [],
       },
@@ -136,6 +137,12 @@ const responses = {
   not_found: [
     {
       status: "not_found",
+      basis: {
+        read: "decision_index",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
       reason: "not_at_this_court",
       otherCourtCandidates: [
         {
@@ -150,14 +157,47 @@ const responses = {
         },
       ],
     },
-    { status: "not_found", reason: "unknown_document" },
     {
       status: "not_found",
+      basis: {
+        read: "wordings",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
+      reason: "unknown_document",
+    },
+    {
+      status: "not_found",
+      basis: {
+        read: "wordings",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
       reason: "unknown_document",
       hint: "Use collection Zb. for 513/1991.",
     },
-    { status: "not_found", reason: "unknown_section" },
-    { status: "not_found", reason: "no_exact_identity" },
+    {
+      status: "not_found",
+      basis: {
+        read: "provision",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
+      reason: "unknown_section",
+    },
+    {
+      status: "not_found",
+      basis: {
+        read: "decision_index",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
+      reason: "no_exact_identity",
+    },
   ],
   ambiguous: [
     {
@@ -267,7 +307,16 @@ describe("legal resolve MCP and HTTP envelopes stay identical", () => {
       context: contextWith({
         resolveDecision: async (...serviceArgs) => {
           calls.push(serviceArgs);
-          return { status: "not_found", reason: "no_exact_identity" };
+          return {
+            status: "not_found",
+            basis: {
+              read: "decision_index",
+              scope: "CZE",
+              asOf: null,
+              completeness: "complete",
+            },
+            reason: "no_exact_identity",
+          };
         },
       }),
     });
@@ -562,6 +611,12 @@ describe("resolve_case_law_decision keeps its court promise", () => {
         status: "success",
         data: {
           status: "not_found",
+          basis: {
+            read: "decision_index",
+            scope: "CZE",
+            asOf: null,
+            completeness: "complete",
+          },
           reason: "not_at_this_court",
           otherCourtCandidates: [
             expect.objectContaining({

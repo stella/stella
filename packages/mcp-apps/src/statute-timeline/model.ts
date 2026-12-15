@@ -40,6 +40,8 @@ export const versionWording = (version: ProvisionVersion) => {
       } as const;
     case "text_withheld":
       return { type: "withheld", message: version.message } as const;
+    case "unavailable":
+      return { type: "unavailable", message: version.message } as const;
     default:
       return panic("Unknown provision status", version satisfies never);
   }

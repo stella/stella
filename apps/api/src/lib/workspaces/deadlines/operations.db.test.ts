@@ -6,12 +6,15 @@ import {
   MATTER_DEADLINE_REFUSAL_CODE,
   type MatterDeadline,
 } from "@stll/api-contract/matter-deadlines";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db";
 import {
   entities,
   entityVersions,
   fields,
+  legislationDocuments,
+  legislationSources,
   matterDeadlines,
   workObligations,
 } from "@/api/db/schema";
@@ -19,7 +22,10 @@ import { createSafeDb } from "@/api/db/scoped";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
+import type {
+  LegislationReadDb,
+  LegislationReadTransaction,
+} from "@/api/lib/legislation-public-read-db";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -46,8 +52,9 @@ const audited: AuditEvent[] = [];
 const recordAuditEvent = auditRecorderDouble((events) => {
   audited.push(...events);
 });
-// No case here cites a provision, so the corpus is never read.
-const legislationDb = asTestRaw<LegislationReadDb>({});
+const legislationDb: LegislationReadDb = async (fn) =>
+  await fn(asTestRaw<LegislationReadTransaction>(testDb));
+const legislationSourceId = createSafeId<"legislationSource">();
 
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
@@ -67,6 +74,12 @@ afterAll(async () => {
   if (tasks.length > 0) {
     await testDb.delete(entities).where(inArray(entities.id, tasks));
   }
+  await testDb
+    .delete(legislationDocuments)
+    .where(eq(legislationDocuments.sourceId, legislationSourceId));
+  await testDb
+    .delete(legislationSources)
+    .where(eq(legislationSources.id, legislationSourceId));
   await releaseRlsFixture();
 });
 
@@ -177,6 +190,80 @@ describe("matter deadlines", () => {
     expect(refusalCode(result)).toBe(
       MATTER_DEADLINE_REFUSAL_CODE.quoteNotFound,
     );
+  });
+
+  test("a provision the stored version could not be checked for is refused as unchecked, not missing", async () => {
+    await testDb.insert(legislationSources).values({
+      id: legislationSourceId,
+      adapterKey: "deadline-provisions",
+      name: "Deadline provisions",
+    });
+    const cases = [
+      {
+        // Read, and the cited provision is not in it.
+        documentAst: {
+          version: 1,
+          source: { system: "test", documentId: "t", webUrl: "", printUrl: "" },
+          metadata: {
+            caseNumber: null,
+            ecli: null,
+            court: null,
+            decisionDate: null,
+            decisionType: null,
+            keywords: [],
+            statutes: [],
+          },
+          blocks: [
+            {
+              id: "p1",
+              anchorId: "par_1",
+              type: "paragraph",
+              inlines: [{ type: "text", text: "§ 1" }],
+              plainText: "§ 1",
+            },
+          ],
+        } as const satisfies DocumentAst,
+        code: MATTER_DEADLINE_REFUSAL_CODE.provisionNotFound,
+      },
+      {
+        documentAst: asTestRaw<DocumentAst>({
+          version: 1,
+          blocks: [{ id: "p1", type: "paragraph" }],
+        }),
+        code: MATTER_DEADLINE_REFUSAL_CODE.provisionUnchecked,
+      },
+      {
+        documentAst: null,
+        code: MATTER_DEADLINE_REFUSAL_CODE.provisionUnchecked,
+      },
+    ];
+    for (const [index, { documentAst, code }] of cases.entries()) {
+      const eli = `https://example.test/deadline/${index}`;
+      await testDb.insert(legislationDocuments).values({
+        id: createSafeId<"legislationDocument">(),
+        sourceId: legislationSourceId,
+        eli,
+        title: `Act ${index}`,
+        country: "CZE",
+        language: "cs",
+        versionValidFrom: "2024-01-01",
+        documentAst,
+      });
+      const result = await propose(scopeA(), {
+        ...appeal({
+          type: "document_excerpt",
+          documentId: ids.entityA1,
+          quote: "extracted text a1",
+        }),
+        provision: {
+          statuteId: eli,
+          provisionId: "par_2",
+          version: "2024-01-01",
+          jurisdiction: "CZE",
+        },
+      });
+      expect(refusal(result)).toEqual({ status: 422, code });
+    }
   });
 
   test("a matter document whose text is not extracted yet is refused as unavailable, not missing", async () => {

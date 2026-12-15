@@ -254,35 +254,35 @@
   {
     "access": "read",
     "command": ["legislation", "search"],
-    "description": "Search the stella legislation corpus within one country: consolidated statutes, each with its ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` searches text in force on that date; omit it to include historical wording. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
+    "description": "Search legislation in one country: ELI, title, language, document type, publication status, effective date and a matched snippet. Filters: document type, status, language, and an effective-date range (ISO YYYY-MM-DD). `as_of` selects stored wording by date. Undated hits carry date_unchecked. No facets are returned; `total` is not counted, so page with nextCursor. A hit is metadata only: pass its `eli` to read_statute for the text, the outline of anchors and the consolidated versions. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. Under load it may answer status \"running\": not a failure. After retryAfterMs, repeat the call with continuation_token.",
     "name": "search_legislation",
     "title": "Search legislation"
   },
   {
     "access": "read",
     "command": ["legislation", "read"],
-    "description": "Read one statute by ELI in force on `as_of` (default today): metadata, validity window, `pendingChanges`, `versions`, `outline` (anchors for read_statute_provisions; divisions first, `outlineOmitted` counts the rest) and text; nextCursor pages omit outline and versions. `query` returns `matches` instead: each provision holding the phrase, with anchor, headingPath, snippet; its nextCursor pages them. Barred AI use: `textWithheldReason` replaces text and snippets. `url`: stella reader when served, else publisher; `source_url`: publisher.",
+    "description": "Read one statute by ELI for `as_of` (default today). wordingCheck flags original wording or an unchecked date. Dates, `pendingChanges`, `versions`, `outline` (anchors for read_statute_provisions; divisions first, `outlineOmitted` counts the rest) and text; nextCursor pages omit both. `query` pages `matches`: each provision holding the phrase, with anchor, headingPath, snippet; nextCursor continues. Barred AI use: `textWithheldReason` replaces text and snippets. `url`: stella reader when served, else publisher; `source_url`: publisher.",
     "name": "read_statute",
     "title": "Read statute"
   },
   {
     "access": "read",
     "command": ["legislation", "provisions"],
-    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation, including inconsistent publisher dates), provision_not_found and text_withheld (AI use barred) carry messages. Continue long text with nextTextCursor as text_cursor on the same entry until null. url opens the stella reader when served, otherwise the publisher; source_url is the publisher source.",
+    "description": "Read statute provisions: items[] entries are { eli, anchor } with optional as_of and language, or consolidation_id from read_provision_history for an exact consolidation. consolidation_id and as_of are mutually exclusive. Use publisher anchors from read_statute's outline (par_1729, par_1729-odst_1). Entries return in input order: found carries text and governingText (enclosing units' lead-in and closing wording; governingTextTruncated if cut); invalid, not_found, uncovered_date (no applicable consolidation or inconsistent publisher dates), provision_not_found, text_withheld (AI use barred) and unavailable (provision not checked) carry messages. Continue long text with nextTextCursor as text_cursor on that entry until null. `url`: stella reader when served, else publisher; `source_url`: publisher.",
     "name": "read_statute_provisions",
     "title": "Read statute provisions"
   },
   {
     "access": "read",
     "command": ["legislation", "history"],
-    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, so two wordings can be compared without downloading whole statutes. Takes the work's `eli` and an `anchor` from read_statute's outline. A consolidation that does not carry the anchor is left out of `items`. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source.",
+    "description": "Read one provision's wording in each consolidation of the work, newest validity window first, to compare wordings without downloading whole statutes. Takes the work's `eli` and an `anchor` from read_statute's outline. A consolidation that does not carry the anchor is left out of `items`; an unavailable one was not checked. Pass the returned nextCursor back as cursor for older versions. Long wording returns nextTextCursor on its item; pass it back as text_cursor with the same eli, anchor, and version-page cursor until it is null. Items carry governingText as read_statute_provisions does. `url`: stella reader when served, else publisher; `source_url`: publisher.",
     "name": "read_provision_history",
     "title": "Read provision history"
   },
   {
     "access": "read",
     "command": ["legislation", "resolve"],
-    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; unrecognized or unsupported countries return country_unavailable. Omit as_of for the current expression. Returns the legal resolve API envelope: resolved carries a provision, readerUrl, force dates, versionStatus and blocks; not_found names unknown_document or unknown_section; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for unknown_section search then read_statute_provisions. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
+    "description": "Resolve one statute provision from a citation or structured gazette identity and section. Supported countries: CZE, SVK; unrecognized or unsupported countries return country_unavailable. Omit as_of for today. Returns the legal resolve API envelope: resolved carries a provision, readerUrl, dates, wordingCheck, versionStatus and blocks; not_found gives reason and basis; incomplete_identifier lists missing parts; ambiguous lists candidates without choosing. Open through readerUrl; supply missing parts and retry. For unknown_document use search_legislation; for section syntax or missing wording check read_statute. Add missing stella:search (search) or stella:read (read) through OAuth consent before recovery calls.",
     "name": "resolve_law_citation",
     "title": "Resolve a statute provision"
   },
@@ -1833,7 +1833,7 @@
   {
     "access": "read",
     "command": ["capability", "legislation", "search"],
-    "description": "Full-text search the stella legislation corpus, returning ranked results with strict or relaxed match metadata, a highlighted snippet and each document's ELI, title, country, language, type, status, effective date, and the matched version's validity window. Use asOf to search the consolidation in force on an ISO date; omit it to include historical wording. Filter by jurisdiction, document type, status, source, language, and effective-date range; paginate with limit and cursor. Admitted jurisdiction codes (uppercase): CZE, SVK. Omit jurisdiction to search all admitted jurisdictions. Only admitted jurisdictions and sources cleared for redistribution are searched. Read a hit in full with legislation.read; use legislation.boe.search to query the Spanish BOE service directly instead.",
+    "description": "Full-text search the stella legislation corpus, returning ranked results with strict or relaxed match metadata, a highlighted snippet and each document's ELI, title, country, language, type, status, effective date, and the matched version's validity window. Use asOf to select stored wording by ISO date. Undated hits carry date_unchecked. Filter by jurisdiction, document type, status, source, language, and effective-date range; paginate with limit and cursor. Admitted jurisdiction codes (uppercase): CZE, SVK. Omit jurisdiction to search all admitted jurisdictions. Only admitted jurisdictions and sources cleared for redistribution are searched. Read a hit in full with legislation.read; use legislation.boe.search to query the Spanish BOE service directly instead.",
     "name": "capability:legislation.search",
     "title": "legislation.search"
   },

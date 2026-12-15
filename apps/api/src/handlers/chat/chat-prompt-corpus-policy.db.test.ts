@@ -21,6 +21,7 @@ import {
   buildActiveStatuteSection,
 } from "@/api/handlers/chat/chat-prompt";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type {
   CaseLawPublicReadDb,
@@ -35,6 +36,7 @@ import type {
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -139,6 +141,15 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let caseLawDb: CaseLawPublicReadDb;
 let legislationDb: LegislationPublicReadDb;
 let revokeStatuteAi: () => Promise<void>;
+let setStatuteAst: (
+  id: SafeId<"legislationDocument">,
+  documentAst: DocumentAst | null,
+) => Promise<void>;
+/** Structure no reader can read: the block lacks its inlines. */
+const UNREADABLE_AST = asTestRaw<DocumentAst>({
+  version: 1,
+  blocks: [{ id: "p", anchorId: "p", type: "paragraph" }],
+});
 beforeAll(
   async () => {
     client = await createTestPglite();
@@ -206,6 +217,12 @@ beforeAll(
     const open =
       fixtures.find((fixture) => fixture.name === "open-CZE") ??
       panic("Open fixture missing");
+    setStatuteAst = async (id, documentAst) => {
+      await db
+        .update(legislationDocuments)
+        .set({ documentAst })
+        .where(eq(legislationDocuments.id, id));
+    };
     revokeStatuteAi = async () => {
       await db
         .update(legislationSources)
@@ -342,6 +359,28 @@ test("court paragraph numbers load in one gated batch, only for decisions the pu
     ),
   );
 });
+
+test.each([
+  { structure: "unreadable", documentAst: UNREADABLE_AST },
+  { structure: "missing", documentAst: null },
+])(
+  "an open statute whose structure is $structure is quoted from its flat text",
+  async ({ documentAst }) => {
+    const open =
+      fixtures.find((fixture) => fixture.name === "open-CZE") ??
+      panic("Open fixture missing");
+    await setStatuteAst(open.statuteId, documentAst);
+    const section = await buildActiveStatuteSection({
+      activeStatute: { documentId: open.statuteId },
+      legislationDb,
+      organizationId: undefined,
+      userId: undefined,
+      safeDb: tenantDb,
+    });
+    expect(section.unwrap()).toContain(WORDING);
+    expect(section.unwrap()).toContain("stored as flat text without structure");
+  },
+);
 
 test("statute fallback withholds wording and marks when AI permission changes between reads", async () => {
   const open =

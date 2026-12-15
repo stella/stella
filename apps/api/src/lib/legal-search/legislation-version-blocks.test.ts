@@ -65,18 +65,29 @@ test.each(CORPUS_STORAGE_MODES)(
 );
 
 describe("stored legislation version ASTs", () => {
-  test("a stored AST no reader can read is answered as absent, not thrown", async () => {
+  test("a stored AST no reader can read is answered as unreadable, never as empty", async () => {
     const unreadable = {
       version: 1,
       blocks: [{ id: "p", anchorId: "p", type: "paragraph" }],
     };
 
-    expect(await readVersionAst(versionRead(unreadable))).toBeNull();
-    expect(await readVersionBlocks(versionRead(unreadable))).toEqual([]);
+    expect((await readVersionAst(versionRead(unreadable))).isErr()).toBe(true);
+    expect(await readVersionBlocks(versionRead(unreadable))).toEqual({
+      type: "unreadable",
+    });
   });
 
+  test.each([null, { version: 1, blocks: [] }])(
+    "a version held without blocks says so (%p)",
+    async (documentAst) => {
+      expect(await readVersionBlocks(versionRead(documentAst))).toEqual({
+        type: "no-blocks",
+      });
+    },
+  );
+
   test("a stored AST repeating an anchor is served with the repeat re-keyed", async () => {
-    const blocks = await readVersionBlocks(
+    const structure = await readVersionBlocks(
       versionRead({
         version: 1,
         blocks: [
@@ -87,7 +98,11 @@ describe("stored legislation version ASTs", () => {
     );
 
     expect(
-      blocks.map(({ anchorId, plainText }) => [anchorId, plainText]),
+      structure.type === "blocks" &&
+        structure.blocks.map(({ anchorId, plainText }) => [
+          anchorId,
+          plainText,
+        ]),
     ).toEqual([
       ["par_1", "§ 1"],
       ["par_1-2", "§ 1 continued"],

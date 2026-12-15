@@ -3,6 +3,7 @@ import * as v from "valibot";
 import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 
 import { DECISION_REVIEWS_PROJECTION } from "./decision-review-projection";
+import { legalAnswerBasisProjection } from "./legislation-result-projections";
 import {
   passthroughId,
   projectionBranch,
@@ -23,7 +24,7 @@ const [readableText, withheldText, unavailableText] =
   decisionDocument.entries.text.options;
 const [coverageRead, coverageUnavailable] =
   notFound.entries.coverage.wrapped.options;
-const [notPublished, incompleteListing, notReconciled] =
+const [reconciledListing, incompleteListing, notReconciled] =
   coverageRead.entries.sources.item.options;
 
 const candidate = v.strictObject({
@@ -86,7 +87,7 @@ const coverage = v.optional(
         ...coverageRead.entries,
         sources: v.array(
           v.variant("verdict", [
-            projectionBranch(notPublished),
+            projectionBranch(reconciledListing),
             projectionBranch(incompleteListing),
             projectionBranch(notReconciled),
           ]),
@@ -117,6 +118,7 @@ export const LEGAL_RESOLVE_PROJECTION = v.variant("status", [
   projectionBranch(
     v.strictObject({
       ...notFound.entries,
+      basis: legalAnswerBasisProjection,
       otherCourtCandidates,
       coverage,
       heldDecisions,

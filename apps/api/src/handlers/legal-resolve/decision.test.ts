@@ -158,6 +158,14 @@ const licensedDecision: typeof readDecisionReaderSource = async ({
   return { ...readable, textAccess: "withheld", ast: null };
 };
 
+const bodylessDecision: typeof readDecisionReaderSource = async (options) => {
+  const withheld = await licensedDecision(options);
+  if (withheld?.status !== "read") {
+    return panic("Fixture decision is not readable");
+  }
+  return { ...withheld, textAccess: "unavailable" };
+};
+
 /** A coverage snapshot that could not be read. */
 const noCoverage = async () => await Promise.resolve(null);
 
@@ -206,7 +214,7 @@ describe("decision legal resolution", () => {
           lookup: lookupRows([]),
         },
       }),
-    ).toEqual({
+    ).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -260,16 +268,16 @@ describe("decision legal resolution", () => {
           }),
       },
     });
-    expect(v.parse(legalResolveResponseSchema, result)).toEqual({
+    expect(v.parse(legalResolveResponseSchema, result)).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
-      hint: "coverage: every candidate publisher listing is reconciled complete for these years; the publisher has not published this decision. Do not scan the publisher.",
+      hint: "No stored entry matched this identifier. Publisher listing reconciliation with the corpus as of 2026-11-17T19:00:00.000Z: cz-regional 2025–2026 (reconciled). Check the identifier, alternate references and the publisher's records.",
       coverage: {
         status: "read",
         asOf: "2026-11-17T19:00:00.000Z",
         sources: [
           {
-            verdict: "not_published",
+            verdict: "listing_reconciled",
             source: "cz-regional",
             sourceName: "Okresní, krajské a vrchní soudy",
             years: { from: 2025, to: 2026 },
@@ -356,6 +364,23 @@ describe("decision legal resolution", () => {
         },
       ),
     );
+  });
+
+  test("a decision without a body is unavailable whatever its licence", async () => {
+    const result = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "3 Afs 41/2008 - 98",
+      dependencies: {
+        lookup: lookupRows([row()]),
+        read: bodylessDecision,
+      },
+    });
+    expect(result).toMatchObject({
+      status: "resolved",
+      document: { text: { status: "unavailable" } },
+    });
   });
 
   test("marks only licensed text as withheld", async () => {
@@ -745,7 +770,7 @@ describe("decision legal resolution", () => {
           read: readableDecision,
         },
       }),
-    ).toEqual({
+    ).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -766,7 +791,7 @@ describe("decision legal resolution", () => {
           lookup: lookupRows([first, second]),
         },
       }),
-    ).toEqual({
+    ).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -883,7 +908,7 @@ describe("decision legal resolution", () => {
             lookup: lookupRows([row()]),
           },
         }),
-      ).toEqual({
+      ).toMatchObject({
         status: "not_found",
         reason: "no_exact_identity",
         coverage: { status: "unavailable" },
@@ -1289,7 +1314,7 @@ describe("a docket at other courts", () => {
         lookup: lookupRows([{ ...row("65 As 3/2025"), ecli: null }]),
       },
     });
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
       coverage: { status: "unavailable" },
@@ -1367,7 +1392,7 @@ describe("a district court named around the docket", () => {
       expect(v.safeParse(legalResolveResponseSchema, result).success).toBe(
         true,
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         status: "not_found",
         reason: "not_at_this_court",
         otherCourtCandidates: [

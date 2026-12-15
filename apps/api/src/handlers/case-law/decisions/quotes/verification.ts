@@ -1,5 +1,9 @@
+import { panic } from "better-result";
+
 import {
+  DECISION_TEXT_HOLD,
   decisionDocumentState,
+  decisionTextHold,
   readsSharedPublicLawCorpus,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { parseCachedDecisionAst } from "@/api/lib/case-law/decision-ast-normalization";
@@ -38,15 +42,34 @@ export const verifyDecisionQuotation = ({
       verified: false as const,
       decisionId: read.id.toString(),
       textState: (() => {
-        if (!read.source.allowsDerivedAi) {
-          return "withheld" as const;
+        const hold = decisionTextHold(read);
+        switch (hold) {
+          case DECISION_TEXT_HOLD.keptBack:
+            return "withheld" as const;
+          case DECISION_TEXT_HOLD.changed:
+          case DECISION_TEXT_HOLD.checkFailed:
+            return "failed" as const;
+          case DECISION_TEXT_HOLD.none:
+            break;
+          default:
+            hold satisfies never;
+            return panic("Unhandled decision text hold");
         }
+        // The text's own state comes before the licence: "withheld" says the
+        // text is there.
         if (read.documentReadFailed) {
           return "failed" as const;
         }
-        return state === "pending"
-          ? ("pending" as const)
-          : ("unavailable" as const);
+        switch (state) {
+          case "pending":
+          case "unavailable":
+            return state;
+          case "available":
+            return "withheld" as const;
+          default:
+            state satisfies never;
+            return panic("Unhandled decision document state");
+        }
       })(),
       hint: "Open the publisher document through read_case_law_decision; retry verify_quote after stored text becomes available.",
     };

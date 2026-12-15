@@ -8,8 +8,10 @@ import {
 import type { DecisionAnalysis } from "@stll/legal-ast/analysis";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
+import { wordingReadOn } from "../../src/__fixtures__/wording-check";
 import { E2E_API_ORIGIN } from "./api";
 import { openMemberDecision } from "./decision-reader";
+import { DOCKED_LEGAL_DAY } from "./docked-chat-legal-fixtures";
 import { dockedChatLegalPayloads } from "./docked-chat-legal-payloads";
 import { apiJson, respond } from "./route-mock";
 import type { RouteReply } from "./route-mock";
@@ -235,7 +237,13 @@ export const installProvisionLayoutFixture = async (
               asOf: historical.versionValidFrom,
               country: historical.country,
               eli: historical.eli,
-              statute: historical,
+              basis: {
+                read: "wordings",
+                scope: historical.eli,
+                asOf: historical.versionValidFrom,
+                completeness: "unchecked",
+              },
+              statute: wordingReadOn(historical, historical.versionValidFrom),
               unresolvedReason: null,
             },
           ],
@@ -264,11 +272,21 @@ export const installProvisionLayoutFixture = async (
       return;
     }
     for (const statute of [historical, current]) {
-      if (
-        path === `/v1/law/statutes/${statute.id}` ||
-        path === `/v1/law/statutes/by-slug/${statute.slug}`
-      ) {
+      if (path === `/v1/law/statutes/${statute.id}`) {
         await answer(apiJson("v1/law/statutes/:documentId", "get", statute));
+        return;
+      }
+      if (path === `/v1/law/statutes/by-slug/${statute.slug}`) {
+        await answer(
+          apiJson(
+            "v1/law/statutes/by-slug/:slug",
+            "get",
+            wordingReadOn(
+              statute,
+              url.searchParams.get("asOf") ?? DOCKED_LEGAL_DAY,
+            ),
+          ),
+        );
         return;
       }
       if (

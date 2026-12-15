@@ -156,6 +156,8 @@ export const MATTER_DEADLINE_REFUSAL_CODE = {
   quoteNotFound: "matter_deadline_quote_not_found",
   /** The provision is not in the legislation corpus at that version. */
   provisionNotFound: "matter_deadline_provision_not_found",
+  /** The version is held, but gave no structure to look the provision up in. */
+  provisionUnchecked: "matter_deadline_provision_unchecked",
   /** No such deadline on this matter. */
   notFound: "matter_deadline_not_found",
   /** The deadline was already confirmed or dismissed. */

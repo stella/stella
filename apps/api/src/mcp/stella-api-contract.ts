@@ -7,7 +7,8 @@ export const STELLA_API_CONTRACT = {
   // 3: capability execution is split into read_capability and write_capability.
   // Clients built for the mixed executor refuse this protocol before dispatch.
   protocol: 3,
-  revision: 1,
+  // 2: legal lookups report the read, scope and date behind a miss.
+  revision: 2,
   capabilities: {
     // 1: the caller's capability catalog is one read with a digest, and a
     // capability call carrying a digest runs only against that catalog.

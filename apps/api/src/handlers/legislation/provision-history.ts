@@ -26,6 +26,7 @@ import {
   paginationLimitSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
+import { documentMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationExpressionLabelColumns } from "@/api/lib/legal-search/legislation-expression-label";
 import { derivedAiLegislationSource } from "@/api/lib/legal-search/legislation-redistribution";
 import {
@@ -33,7 +34,7 @@ import {
   versionSortKey,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import {
-  readVersionAst,
+  readVersionBlocks,
   versionAstColumns,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
@@ -204,7 +205,7 @@ export const readProvisionHistoryHandler = async ({
   });
 
   if (versions === null) {
-    return status(404, { message: "Legislation document not found" });
+    return status(404, documentMiss(documentId));
   }
 
   // One object-storage read per version, bounded rather than one request per
@@ -214,7 +215,7 @@ export const readProvisionHistoryHandler = async ({
     items: versions,
     limit: LIMITS.legislationProvisionReadConcurrency,
     operation: async (version): Promise<VersionProvisionReading> => {
-      const ast = await readVersionAst({
+      const structure = await readVersionBlocks({
         surface,
         row: version,
         legislationDb,
@@ -222,11 +223,14 @@ export const readProvisionHistoryHandler = async ({
       });
       // No structure (unreadable, or a source without a parser) says nothing
       // about whether the provision is there.
-      if (ast === null || !("blocks" in ast)) {
+      if (structure.type !== "blocks") {
         return { type: "unavailable" };
       }
       const reading = readProvision(
-        { blocks: ast.blocks, scheme: statuteAnchorSchemeFor(version.country) },
+        {
+          blocks: structure.blocks,
+          scheme: statuteAnchorSchemeFor(version.country),
+        },
         anchor,
       );
       return reading === null ? { type: "absent" } : { type: "found", reading };
@@ -295,7 +299,7 @@ export const readProvisionHistoryHandler = async ({
     items.length === 0 &&
     page.nextCursor === null
   ) {
-    return status(404, { message: "Provision not found" });
+    return status(404, documentMiss(documentId, anchor));
   }
 
   return { ...page, items };

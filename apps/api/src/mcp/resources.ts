@@ -287,7 +287,7 @@ const STATIC_RESOURCES: readonly StaticResource[] = [
     title: "Legislation workflow",
     description:
       "The order to read the stella legislation corpus in: find an act, read " +
-      "the consolidation in force on a date, read named provisions in bulk, " +
+      "stored wording for a date, read named provisions in bulk, " +
       "follow one provision across amendments. Read this before the first " +
       "search_legislation call.",
     mimeType: "text/markdown",

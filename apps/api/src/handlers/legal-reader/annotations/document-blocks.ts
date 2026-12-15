@@ -11,7 +11,7 @@ import {
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
-import { type Block, hasUsableAst } from "@stll/legal-ast/document-ast";
+import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { ReaderTextPiece } from "@stll/legal-ast/reader-text-quote";
 
 import {
@@ -45,6 +45,7 @@ import { publishedLegislationDocumentFor } from "@/api/lib/legal-search/legislat
 import {
   readVersionBlocks,
   versionAstColumns,
+  type VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import {
@@ -69,13 +70,17 @@ type AnnotationTarget = {
  * document held to the anchor holding its text now, for anchors the current
  * blocks lack and a reparse moved; anything else is left out.
  */
+export type AnnotationTextRead =
+  | { type: "pieces"; pieces: readonly ReaderTextPiece[] }
+  | { type: "unreadable" };
+
 type AnnotationTargetAccess =
   | { status: "not_found" }
   | { status: "withheld" }
   | {
       status: "available";
-      readBlocks: () => Promise<readonly Block[]>;
-      readTextPieces: () => Promise<readonly ReaderTextPiece[]>;
+      readBlocks: () => Promise<VersionStructure>;
+      readTextPieces: () => Promise<AnnotationTextRead>;
       resolveHeldAnchors: (
         anchors: readonly string[],
         currentAnchors: ReadonlySet<string>,
@@ -173,16 +178,26 @@ const resolveDecision = async (
       // No usable AST is a decision the reader shows as flat text: no blocks.
       // A mark lands only on text the reader shows, never on a hidden block.
       const ast = await readAst();
-      return visibleDecisionBlocks(ast, row.caseNumberType);
+      const blocks = visibleDecisionBlocks(ast, row.caseNumberType);
+      return blocks.length === 0
+        ? { type: "no-blocks" }
+        : { type: "blocks", blocks };
     },
     readTextPieces: async () => {
       const ast = await readAst();
-      return decisionAnnotationTextPieces({
-        ast,
-        caseNumberType: row.caseNumberType,
-        fulltext: hasUsableAst(ast) ? null : await readFulltext(),
-        metadata: row.metadata,
-      });
+      const fulltext = hasUsableAst(ast) ? null : await readFulltext();
+      if (!hasUsableAst(ast) && fulltext === null) {
+        return { type: "unreadable" };
+      }
+      return {
+        type: "pieces",
+        pieces: decisionAnnotationTextPieces({
+          ast,
+          caseNumberType: row.caseNumberType,
+          fulltext,
+          metadata: row.metadata,
+        }),
+      };
     },
     resolveHeldAnchors: async (anchors, currentAnchors) =>
       await resolveMovedDecisionAnchors({
@@ -287,9 +302,25 @@ const resolveStatute = async (
   return {
     status: "available",
     readBlocks: readStatuteBlocks,
-    // The statute reader draws marks in its blocks' anchored text alone.
-    readTextPieces: async () =>
-      (await readStatuteBlocks()).flatMap(readerAnchorPiecesOf),
+    // The statute reader draws marks in its blocks' anchored text alone, so a
+    // version without blocks holds no passage; an unreadable one is unknown.
+    readTextPieces: async () => {
+      const structure = await readStatuteBlocks();
+      switch (structure.type) {
+        case "blocks":
+          return {
+            type: "pieces",
+            pieces: structure.blocks.flatMap(readerAnchorPiecesOf),
+          };
+        case "no-blocks":
+          return { type: "pieces", pieces: [] };
+        case "unreadable":
+          return structure;
+        default:
+          structure satisfies never;
+          return panic("Unhandled version structure");
+      }
+    },
     // Statute anchors name provisions, which a reparse does not renumber.
     resolveHeldAnchors: NO_HELD_ANCHORS,
   };

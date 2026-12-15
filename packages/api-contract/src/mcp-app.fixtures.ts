@@ -114,7 +114,16 @@ export const APP_RESOLVE_STATUS_FIXTURES = [
       },
     ],
   },
-  { status: "not_found" as const, reason: "no_exact_identity" as const },
+  {
+    status: "not_found" as const,
+    basis: {
+      read: "decision_index",
+      scope: "CZE",
+      asOf: null,
+      completeness: "complete",
+    },
+    reason: "no_exact_identity" as const,
+  },
   { status: "incomplete_identifier" as const, missing: ["sheet"] },
   { status: "country_unavailable" as const },
 ] satisfies LegalResolveResponse[];

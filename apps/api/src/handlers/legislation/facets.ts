@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
+import { isPublicCountry } from "@stll/api-contract/public-country-capability";
 
 import {
   legislationDocuments,
@@ -24,6 +25,7 @@ import {
   publishedLegislationDocumentFor,
   publishedLegislationProjectionFor,
 } from "@/api/lib/legal-search/legislation-redistribution";
+import { legalDayAt } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
@@ -224,7 +226,7 @@ export const buildLegislationFacetsQuery = (
       and(
         publishedLegislationDocumentFor("search"),
         eq(legislationDocuments.country, country),
-        isLatestOpenedVersionOfWorkAt(sql`CURRENT_DATE`),
+        isLatestOpenedVersionOfWorkAt(legalDayAt(sql`${country}::text`)),
         sql`${legislationDocuments.documentType} <> ''`,
       ),
     )
@@ -248,6 +250,10 @@ export const readLegislationFacetsHandler = async (
   }
   if (countryRead.kind === "unreadable") {
     return status(400, { message: countryRead.message });
+  }
+  // No statute is published for it, so there is no legal day to count on.
+  if (!isPublicCountry(countryRead.country)) {
+    return NO_FACETS;
   }
 
   // The facets narrow a listing that works without them, so an unreadable
