@@ -20,7 +20,7 @@ import { unenumeratedJsonList } from "./projection-schema";
 const [resolved, notFound, ambiguous, incomplete, countryUnavailable] =
   legalResolveResponseSchema.options;
 const [decisionDocument, provisionDocument] = resolved.entries.document.options;
-const [readableText, withheldText, unavailableText] =
+const [readableText, withheldText, pendingText, unavailableText] =
   decisionDocument.entries.text.options;
 const [coverageRead, coverageUnavailable] =
   notFound.entries.coverage.wrapped.options;
@@ -66,6 +66,7 @@ const decision = v.strictObject({
   text: v.variant("status", [
     projectionBranch(readableText),
     projectionBranch(withheldText),
+    projectionBranch(pendingText),
     projectionBranch(unavailableText),
   ]),
   appealReviews: DECISION_REVIEWS_PROJECTION,
