@@ -68,6 +68,25 @@ describe("logger attributes", () => {
     });
   });
 
+  test("uses the attribute policy at every level of a structured value", () => {
+    expect(
+      sanitizeLogAttributes({
+        accessToken: "example",
+        details: {
+          items: [{ count: 2, email: "example", refresh_token: "example" }],
+          request: {
+            signedUrl: "example",
+            tokenCount: 3,
+            privateKey: "example",
+          },
+        },
+      }),
+    ).toEqual({
+      details: '{"items":[{"count":2}],"request":{"tokenCount":3}}',
+      "log.attributes_dropped": 1,
+    });
+  });
+
   test("redacts prompt content keys but keeps prompt token metrics", () => {
     expect(
       sanitizeLogAttributes({

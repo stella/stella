@@ -14,6 +14,7 @@ import { errorFields } from "@/api/lib/observability/failure";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import {
   classifySubprocessTermination,
+  documentWorkerCommand,
   drainStreamTail,
   readProcessRss,
   spawnBinaryWorker,
@@ -33,6 +34,18 @@ const SIGTERM_WORKER = path.resolve(FIXTURES_DIR, "sigterm-worker.ts");
 const SLEEP_WORKER = path.resolve(FIXTURES_DIR, "sleep-worker.ts");
 
 describe("spawnWorker", () => {
+  test("runs bundled document workers through the image launcher", () => {
+    const bundle = "/app/runtime/workers/pdf-worker.js";
+    expect(documentWorkerCommand(bundle, ["render"])).toEqual([
+      "/usr/local/bin/document-worker",
+      "run",
+      "--no-env-file",
+      bundle,
+      "render",
+    ]);
+    expect(documentWorkerCommand(ECHO_WORKER, [])[0]).toBe("bun");
+  });
+
   test("returns stdout on success", async () => {
     const result = await spawnWorker({
       workerPath: ECHO_WORKER,
