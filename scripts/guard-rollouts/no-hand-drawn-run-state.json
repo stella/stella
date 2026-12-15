@@ -1,8 +1,7 @@
 {
   "id": "no-hand-drawn-run-state",
   "rules": ["no-hand-drawn-run-state/no-hand-drawn-run-state"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-17T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

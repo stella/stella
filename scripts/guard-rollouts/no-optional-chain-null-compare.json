@@ -1,8 +1,7 @@
 {
   "id": "no-optional-chain-null-compare",
   "rules": ["no-optional-chain-null-compare/no-optional-chain-null-compare"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-07T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

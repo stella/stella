@@ -5,8 +5,7 @@
     "route-pending-component/pending-module-imports",
     "route-pending-component/route-pending-component"
   ],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-25T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",
