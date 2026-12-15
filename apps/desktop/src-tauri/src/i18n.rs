@@ -312,8 +312,6 @@ pub fn t_plural(key: &str, count: usize) -> String {
   template.replace("{count}", &count.to_string())
 }
 
-/// CLDR plural category for Arabic, whose six categories the branch probe
-/// below cannot express: it knows only one/few/other.
 /// CLDR plural rules, for whole numbers. The tray formats counts, never
 /// fractions, so the categories a fraction can select (`many` in Czech, in
 /// Lithuanian) are outside every rule here.
@@ -425,9 +423,9 @@ impl PluralRule {
     }
   }
 
-  /// The branches a catalogue must spell out: every category the rule selects,
-  /// plus `other`, which ICU requires even where nothing selects it. This is
-  /// what the catalogues are checked against; nothing reads it at run time.
+  /// Every category the rule selects, plus `other`, which ICU requires even
+  /// where nothing selects it. The tests hold each rule to it; the catalogues
+  /// themselves are checked by the shared i18n lint against CLDR.
   #[cfg(test)]
   fn categories(self) -> &'static [&'static str] {
     match self {
@@ -463,41 +461,6 @@ fn balanced_group_len(s: &str) -> Option<usize> {
     }
   }
   None
-}
-
-/// The branch names an ICU plural message spells out, in order. Empty for a
-/// message that is not a plural. Only the catalogue guard reads this: at run
-/// time a branch is looked up by name, never enumerated.
-#[cfg(test)]
-fn plural_branch_names(icu: &str) -> Vec<String> {
-  let Some(start) = icu.find(PLURAL_PREFIX) else {
-    return Vec::new();
-  };
-
-  let mut rest = &icu[start + PLURAL_PREFIX.len()..];
-  let mut names = Vec::new();
-  loop {
-    let trimmed = rest.trim_start();
-    let Some(brace) = trimmed.find('{') else {
-      break;
-    };
-    let name = trimmed[..brace].trim();
-    // Anything else is the text after the plural argument, not a branch.
-    if name.is_empty()
-      || !name
-        .chars()
-        .all(|character| character.is_ascii_alphanumeric() || character == '=')
-    {
-      break;
-    }
-    let body = &trimmed[brace..];
-    let Some(length) = balanced_group_len(body) else {
-      break;
-    };
-    names.push(name.to_string());
-    rest = &body[length..];
-  }
-  names
 }
 
 /// Extract a branch from an ICU plural pattern.
@@ -794,53 +757,6 @@ mod tests {
           "{rule:?} never selects {category}"
         );
       }
-    }
-  }
-
-  // -- plural_branch_names --
-
-  #[test]
-  fn plural_branch_names_reads_every_branch() {
-    let icu = "{count, plural, zero {none} one {1 item} other {{count} items}}";
-    assert_eq!(plural_branch_names(icu), ["zero", "one", "other"]);
-  }
-
-  #[test]
-  fn plural_branch_names_stops_at_the_end_of_the_argument() {
-    let icu = "{count, plural, one {1 item} other {{count} items}} in {folder}";
-    assert_eq!(plural_branch_names(icu), ["one", "other"]);
-  }
-
-  #[test]
-  fn plural_branch_names_is_empty_for_a_plain_message() {
-    assert_eq!(plural_branch_names("Open file").len(), 0);
-  }
-
-  /// Every plural message spells out exactly the categories its locale's rule
-  /// can select, so a count never falls through to a branch written for
-  /// another number. Fails on a new plural message, a new locale, or a rule
-  /// that gains a category.
-  #[test]
-  fn every_plural_message_names_its_locale_s_categories() {
-    for (locale, source) in LOCALES {
-      let rule = plural_rule(locale).expect("plural rule for a shipped locale");
-      let expected: BTreeSet<String> = rule
-        .categories()
-        .iter()
-        .map(|category| (*category).to_string())
-        .collect();
-
-      let mut checked = 0usize;
-      for (key, message) in parse_locale(source) {
-        if !message.contains(PLURAL_PREFIX) {
-          continue;
-        }
-        let named: BTreeSet<String> =
-          plural_branch_names(&message).into_iter().collect();
-        assert_eq!(named, expected, "{locale} {key}");
-        checked += 1;
-      }
-      assert!(checked > 0, "{locale} has no plural messages to check");
     }
   }
 
