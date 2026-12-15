@@ -111,17 +111,6 @@ export const apportionWhole = (
   return floors;
 };
 
-/** Whole minutes for each recorded duration, together never more than the
- * minutes recorded in all of them: each rounds down, and the minutes the
- * total still holds go to the largest remainders. */
-export const recordedMinutes = (durationsMs: readonly number[]): number[] =>
-  apportionWhole(
-    durationsMs.map((durationMs) => durationMs / MINUTE_MS),
-    Math.floor(
-      durationsMs.reduce((sum, durationMs) => sum + durationMs, 0) / MINUTE_MS,
-    ),
-  );
-
 /** A `YYYY-MM-DD` calendar date moved by whole days. */
 export const shiftDate = (date: string, days: number) =>
   Temporal.PlainDate.from(date).add({ days }).toString();
