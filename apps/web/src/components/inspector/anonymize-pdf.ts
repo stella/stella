@@ -1,5 +1,5 @@
 import { type QueryClient, useQuery } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import { useInspectorAnonymizationStore } from "@/components/inspector/inspector-anonymization-store";
 import {
@@ -29,6 +29,10 @@ import { useQueryViewError } from "@/lib/use-query-view";
 import { anonymizationAllowlistOptions } from "@/lib/workspaces/queries/anonymization-allowlist";
 import { anonymizationTermsOptions } from "@/lib/workspaces/queries/anonymization-terms";
 
+/** How a finished run ended: its terms were committed, or there was no text
+ *  to look for them in. */
+type AnonymizePdfOutcome = "complete" | "no-text";
+
 const pipelineRuns = createPipelineRunRegistry();
 const anonymizePdf = async ({
   workspaceId,
@@ -48,24 +52,33 @@ const anonymizePdf = async ({
   useInspectorAnonymizationStore
     .getState()
     .markAnonymizationPipelineStarted(fieldId);
-  const result = await Result.tryPromise(async () => {
-    await runPipelineAndCommit({
-      workspaceId,
-      fieldId,
-      entityId,
-      queryClient,
-      run,
-    });
-  });
+  const result = await Result.tryPromise(
+    async () =>
+      await runPipelineAndCommit({
+        workspaceId,
+        fieldId,
+        entityId,
+        queryClient,
+        run,
+      }),
+  );
   if (pipelineRuns.canCommit(fieldId, run)) {
+    const store = useInspectorAnonymizationStore.getState();
     if (Result.isError(result)) {
-      useInspectorAnonymizationStore
-        .getState()
-        .markAnonymizationPipelineFailed(fieldId);
+      store.markAnonymizationPipelineFailed(fieldId);
     } else {
-      useInspectorAnonymizationStore
-        .getState()
-        .markAnonymizationPipelineRan(fieldId);
+      switch (result.value) {
+        case "complete":
+          store.markAnonymizationPipelineRan(fieldId);
+          break;
+        case "no-text":
+          clearAnonymizationForField(fieldId);
+          store.markAnonymizationPipelineNoText(fieldId);
+          break;
+        default:
+          result.value satisfies never;
+          panic(`Unhandled anonymization outcome: ${String(result.value)}`);
+      }
     }
   }
   // Release ownership before propagating an error. A cancelled run cannot
@@ -130,8 +143,7 @@ export const useFileAnonymizationPipeline = ({
           },
         });
       }
-      readQueryResult(result);
-      return "complete" as const;
+      return readQueryResult(result);
     },
     queryKey: [
       "file-anonymization",
@@ -163,7 +175,7 @@ const runPipelineAndCommit = async ({
   entityId: string | null;
   queryClient: QueryClient;
   run: PipelineRun;
-}): Promise<void> => {
+}): Promise<AnonymizePdfOutcome> => {
   const [buffer, { PDF }] = await Promise.all([
     fetchPrintPdf({ workspaceId, fieldId }),
     import("@libpdf/core"),
@@ -171,13 +183,7 @@ const runPipelineAndCommit = async ({
   const pdf = await PDF.load(new Uint8Array(buffer));
   const extraction = extractPdfAnonymizationText(pdf.getPages());
   if (!extraction.text.trim()) {
-    await Promise.reject(
-      new ClientOperationError({
-        action: "anonymizePdf",
-        message: "The file has no readable text to anonymize",
-      }),
-    );
-    return;
+    return "no-text";
   }
   const terms = await detectFileAnonymizationTerms({
     text: extraction.text,
@@ -198,20 +204,19 @@ const runPipelineAndCommit = async ({
     if (located.isErr()) {
       // Fail closed, as the export does: an overlay that leaves part of a
       // term uncovered would read as anonymized while it is not.
-      await Promise.reject(
+      return await Promise.reject(
         new ClientOperationError({
           action: "anonymizePdf",
           message: "An anonymized term could not be positioned on the page",
           cause: located.error,
         }),
       );
-      return;
     }
     overlayEntities.push(...located.value);
   }
 
   if (!pipelineRuns.canCommit(fieldId, run)) {
-    return;
+    return "complete";
   }
 
   const perPage = buildPerPage(overlayEntities);
@@ -248,6 +253,7 @@ const runPipelineAndCommit = async ({
       countByCanonical,
       labelByCanonical,
     });
+  return "complete";
 };
 
 export const clearAnonymization = (fieldId: string): void => {

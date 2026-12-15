@@ -11,6 +11,7 @@ import {
   sessionOptions,
 } from "@/lib/auth-queries";
 import { rootKeys } from "@/lib/auth-query-options";
+import { AuthClientError } from "@/lib/errors/auth";
 import {
   installSessionCacheGuard,
   resetAuthTransition,
@@ -41,6 +42,7 @@ let heldSession: ReturnType<typeof deferred<Response>> | undefined;
 let sessionReached: ReturnType<typeof deferred<undefined>> | undefined;
 let sessionStatus: number;
 let roleStatus: number;
+let memberRefusal: "NO_ACTIVE_ORGANIZATION" | "MEMBER_NOT_FOUND" | undefined;
 
 beforeEach(() => {
   requests.length = 0;
@@ -52,6 +54,7 @@ beforeEach(() => {
   sessionReached = undefined;
   sessionStatus = 200;
   roleStatus = 200;
+  memberRefusal = undefined;
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
@@ -61,6 +64,12 @@ beforeEach(() => {
         return heldSession === undefined
           ? Response.json(serverSession, { status: sessionStatus })
           : await heldSession.promise;
+      }
+      if (
+        memberRefusal !== undefined &&
+        url.pathname.includes("/get-active-member")
+      ) {
+        return Response.json({ code: memberRefusal }, { status: 400 });
       }
       if (url.pathname.endsWith("/get-active-member-role")) {
         roleReached?.resolve(init?.signal ?? null);
@@ -265,6 +274,50 @@ describe("session-owned auth queries", () => {
         .catch((error: unknown) => error),
     ).toBeInstanceOf(CancelledError);
     expect(requests).toEqual([]);
+  });
+
+  test.each([
+    {
+      name: "role",
+      read: async (queryClient: QueryClient) =>
+        await queryClient.query(roleOptions),
+    },
+    {
+      name: "membership",
+      read: async (queryClient: QueryClient) =>
+        await queryClient.query(activeMemberOptions),
+    },
+  ])(
+    "a $name read ends as cancelled once the server's session has no organization",
+    async ({ read }) => {
+      const queryClient = createClient();
+      queryClient.setQueryData(sessionOptions.queryKey, serverSession);
+      serverSession = sessionFor({ organizationId: null });
+      memberRefusal = "NO_ACTIVE_ORGANIZATION";
+      const outcome = await read(queryClient).catch((error: unknown) => error);
+      expect(outcome).toBeInstanceOf(CancelledError);
+      expect(
+        queryClient.getQueryData(sessionOptions.queryKey)?.session
+          .activeOrganizationId,
+      ).toBeNull();
+    },
+  );
+
+  test.each([
+    {
+      name: "a refusal the fresh session contradicts",
+      refusal: "NO_ACTIVE_ORGANIZATION",
+    },
+    { name: "any other refusal", refusal: "MEMBER_NOT_FOUND" },
+  ] as const)("$name stays a failure", async ({ refusal }) => {
+    const queryClient = createClient();
+    queryClient.setQueryData(sessionOptions.queryKey, serverSession);
+    memberRefusal = refusal;
+    const outcome = await queryClient
+      .query(roleOptions)
+      .catch((error: unknown) => error);
+    expect(outcome).toBeInstanceOf(AuthClientError);
+    expect(outcome).toMatchObject({ code: refusal });
   });
 
   test("first sign-in refresh does not add an eager role or member request", async () => {
