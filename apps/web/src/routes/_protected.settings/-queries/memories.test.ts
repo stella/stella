@@ -13,6 +13,15 @@ const base = {
 } as const;
 const previousList = { pages: [] };
 
+describe("memoriesKeys.list", () => {
+  test("a search for any text is its own list, apart from the unsearched one", () => {
+    const unsearched = memoriesKeys.list(base);
+    for (const query of ["any-text", "null", "undefined", "fee"]) {
+      expect(memoriesKeys.list({ ...base, query })).not.toEqual(unsearched);
+    }
+  });
+});
+
 describe("keepListWhileSearching", () => {
   test("keeps the list on screen while only the search changes", () => {
     expect(

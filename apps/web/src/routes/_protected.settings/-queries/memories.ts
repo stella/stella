@@ -53,7 +53,8 @@ export const memoriesKeys = {
     key.scope ?? "any-scope",
     key.status ?? "any-status",
     key.workspaceId ?? "any-workspace",
-    key.query ?? "any-text",
+    // No search is null: any text, "any-text" included, is a search.
+    key.query ?? null,
   ],
 };
 
