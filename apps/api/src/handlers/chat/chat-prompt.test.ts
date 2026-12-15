@@ -145,7 +145,7 @@ describe("chat answer language in the prompt", () => {
   const userContext = {
     locale: "cs",
     timezone: "Europe/Prague",
-    userName: "Sample User",
+    userName: "Petra Harbrook",
   };
   const builders = {
     global: (answerLanguage?: ChatAnswerLanguage) =>

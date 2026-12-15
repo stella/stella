@@ -173,6 +173,7 @@ describe("the account pages' pending views", () => {
       ...chat.querySelectorAll('[data-slot="settings-row-title"]'),
     ].map((title) => title.textContent);
     expect(chatRows).toEqual([
+      messages.settings.account.chatAnswerLanguage,
       messages.settings.account.chatNotifications,
       messages.settings.account.chatTechnicalDetails,
     ]);

@@ -162,7 +162,7 @@ const send = async (text: string) => {
     userContext: {
       locale: "en",
       timezone: "Europe/Prague",
-      userName: "Sample User",
+      userName: "Petra Harbrook",
     },
   };
   streamChatMock.mockClear();
