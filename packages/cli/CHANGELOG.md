@@ -1,5 +1,31 @@
 # @stll/cli
 
+## 9.5.0
+
+### Minor Changes
+
+- [#11133](https://github.com/stella/stella/pull/11133) [`3d6b207`](https://github.com/stella/stella/commit/3d6b207b9335b03b734b67b57acf8f644c2fddb4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Show the read, scope and date behind a legal lookup that found no stored wording.
+
+  A provision read and a provision's history name a stored wording that was not checked for the provision.
+
+- [#11126](https://github.com/stella/stella/pull/11126) [`9ce8df3`](https://github.com/stella/stella/commit/9ce8df325f23304eae1e912b2b00ce4cd82cf5f9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `stella library import` CLI command backed by presigned S3 upload MCP capabilities (`library.imports.uploads.create`, `library.imports.uploads.previews.create`, `library.imports.uploads.commits.create`, and `library.works.collections.update`).
+
+- [#11147](https://github.com/stella/stella/pull/11147) [`750e7ab`](https://github.com/stella/stella/commit/750e7ab048267b950204f50253a4ecfc06454367) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `fetch` says why a decision came back without text: `textState` is `pending` while the text is still being retrieved and `unavailable` when there is none. A pending decision always carries its details and the publisher link.
+
+- [#11223](https://github.com/stella/stella/pull/11223) [`b065986`](https://github.com/stella/stella/commit/b065986e8158d5442c100f318165c539360f311a) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Say why a decision's text was held back during a read: the decision left the corpus, or its source stopped redistribution. The read's body reason names the hold (`withheld`, `leftCorpus`, or `readFailed` when reading again answers it). A quote that cannot be checked now says what to do next for each reason.
+
+- [#11200](https://github.com/stella/stella/pull/11200) [`a9e712a`](https://github.com/stella/stella/commit/a9e712a69f8e76bf3356919a8223a9987b7f0772) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Say when a case-law or statute search stopped before it read every match, and that a narrower search reaches the rest.
+
+### Patch Changes
+
+- [#11169](https://github.com/stella/stella/pull/11169) [`02d3e98`](https://github.com/stella/stella/commit/02d3e9884bd70de288e0874c113dc11829c6d3be) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Describe searching memories by the words they contain in the tool reference.
+
+- [#11186](https://github.com/stella/stella/pull/11186) [`b41d904`](https://github.com/stella/stella/commit/b41d904e1283148983b852612afc00bbea1c61aa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - MCP SDK diagnostics no longer reach stdout: warnings go to stderr with the `stella:` prefix and debug notes are dropped, so command output stays parseable.
+
+- [#10887](https://github.com/stella/stella/pull/10887) [`0ca3680`](https://github.com/stella/stella/commit/0ca3680548beb915e06f0d928741f043768099ba) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Document permanent suggestion dismissal in the `memories.update` capability reference.
+- Updated dependencies [[`339aefb`](https://github.com/stella/stella/commit/339aefb1eeadbe09f2f5f05c696aaace4972363e)]:
+  - @stll/agent-input@0.6.4
+
 ## 9.4.3
 
 ### Patch Changes

@@ -1,5 +1,15 @@
 # @stll/docx-utils
 
+## 0.4.0
+
+### Minor Changes
+
+- [#11221](https://github.com/stella/stella/pull/11221) [`c216e9f`](https://github.com/stella/stella/commit/c216e9f888c59c114180c0f94caae3b5d2d8aa2e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Inspect outgoing DOCX files for hidden formatting, comments and identifying metadata.
+
+### Patch Changes
+
+- [#11182](https://github.com/stella/stella/pull/11182) [`339aefb`](https://github.com/stella/stella/commit/339aefb1eeadbe09f2f5f05c696aaace4972363e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Update `@stll/docx-core` to `0.55.6`.
+
 ## 0.3.14
 
 ### Patch Changes
