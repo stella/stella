@@ -623,6 +623,10 @@ const retainLock = (history: LockHistory, lock: HeldLock): void => {
   );
 };
 
+/** Postgres prints a uuid in lower case; the key hashes that text. */
+const matterKeyId = (workspaceId: SafeId<"workspace">): string =>
+  workspaceId.toLowerCase();
+
 /**
  * A matter's key comes before its row: a holder of both waits for neither.
  * Waiting for the key while holding the row deadlocks with every transaction
@@ -649,8 +653,10 @@ const assertMatterKeysBeforeRows = (
   if (keyed.has(QUERIED_MATTERS)) {
     return;
   }
-  const heldRows = new Set(allHeldLocks(history).map(({ key }) => key));
-  const inverted = workspaceIds.some(
+  const heldRows = new Set(
+    allHeldLocks(history).map(({ key }) => key.toLowerCase()),
+  );
+  const inverted = workspaceIds.map(matterKeyId).some(
     (id) =>
       !keyed.has(id) &&
       heldRows.has(
@@ -672,20 +678,25 @@ const retainMatterKeys = (
 ): void => {
   const { matterKeys } = lockHistory(tx);
   for (const matter of matters) {
-    matterKeys.add(matter);
+    matterKeys.add(
+      matter === QUERIED_MATTERS ? QUERIED_MATTERS : matterKeyId(matter),
+    );
   }
 };
 
 /**
  * The matter's key: one fence for its deletion, archive, property writes,
- * timers and billing. Take it before the matter row.
+ * timers and billing. Take it before the matter row, and the keys of several
+ * matters together through `lockWorkspaceLifecycles`.
  */
 export const lockWorkspaceLifecycle = async (
   tx: ExecuteTransaction,
   workspaceId: SafeId<"workspace">,
 ): Promise<void> => {
   assertMatterKeysBeforeRows(tx, [workspaceId]);
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext(${matterKeyId(workspaceId)}))`,
+  );
   retainMatterKeys(tx, [workspaceId]);
 };
 
@@ -3884,10 +3895,13 @@ export const lockBillingArrangement = async (
 };
 
 /** One statement, in key order, so holders of several matter locks cannot deadlock. */
-const lockMattersInKeyOrder = async (
+export const lockWorkspaceLifecycles = async (
   tx: ExecuteTransaction,
   workspaceIds: readonly SafeId<"workspace">[],
-) => {
+): Promise<void> => {
+  if (workspaceIds.length === 0) {
+    return;
+  }
   assertMatterKeysBeforeRows(tx, workspaceIds);
   await tx.execute(
     sql`SELECT pg_advisory_xact_lock(keys.key) FROM (SELECT DISTINCT hashtext(matter_id::text) AS key FROM unnest(ARRAY[${sql.join(
@@ -3907,7 +3921,7 @@ export const withInvoiceMatterLocks = async (
   if (ids.length === 0) {
     panic("Invoice matter locks require at least one matter");
   }
-  await lockMattersInKeyOrder(tx, ids);
+  await lockWorkspaceLifecycles(tx, ids);
   await withAggregateParentBatch({
     tx,
     organizationIds: [],
@@ -4562,7 +4576,7 @@ export const holdLiveSourceWorkspaces = async ({
   if (workspaceIds.length === 0) {
     return true;
   }
-  await lockMattersInKeyOrder(tx, workspaceIds);
+  await lockWorkspaceLifecycles(tx, workspaceIds);
   const live = await tx
     .select({ id: workspaces.id })
     .from(workspaces)
