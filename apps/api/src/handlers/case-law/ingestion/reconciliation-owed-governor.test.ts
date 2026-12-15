@@ -4,21 +4,21 @@ import { defaultConfig } from "@stll/db-load-gate/health";
 import type { Verdict } from "@stll/db-load-gate/health";
 
 import { createReconciliationLoadGovernor } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
+import { createSafeId } from "@/api/lib/branded-types";
 
 const verdictOf = (kind: Verdict["kind"]): Verdict => ({ kind, signals: [] });
-/** The runner's longest idle sleep between two turns of a source. */
-const PLANNING_STEP_MS = 15 * 60_000;
+const SOURCE = createSafeId<"caseLawSource">();
+const OTHER = createSafeId<"caseLawSource">();
 
 test("a healthy database runs the next owed batch after the governor's gap", async () => {
   const { admitOwedBatch } = createReconciliationLoadGovernor({
     readVerdict: async () => await Promise.resolve(verdictOf("normal")),
     config: defaultConfig,
     clock: () => 0,
-    planningStepMs: PLANNING_STEP_MS,
   });
-  const first = await admitOwedBatch({ lastBatchMs: null });
+  const first = await admitOwedBatch({ lastBatchMs: null, sourceId: SOURCE });
   expect(first.type).toBe("run");
-  const second = await admitOwedBatch({ lastBatchMs: 10 });
+  const second = await admitOwedBatch({ lastBatchMs: 10, sourceId: SOURCE });
   expect(second).toMatchObject({ type: "run" });
   expect(second.type === "run" && second.gapMs >= 0).toBe(true);
 });
@@ -28,11 +28,10 @@ test("a stopped database holds the next owed batch", async () => {
     readVerdict: async () => await Promise.resolve(verdictOf("stop")),
     config: defaultConfig,
     clock: () => 0,
-    planningStepMs: PLANNING_STEP_MS,
   });
-  expect(await admitOwedBatch({ lastBatchMs: null })).toEqual({
-    type: "hold",
-  });
+  expect(await admitOwedBatch({ lastBatchMs: null, sourceId: SOURCE })).toEqual(
+    { type: "hold" },
+  );
 });
 
 test("a hold is answered from memory until it ends, and each hold in a row lasts longer up to the cap", async () => {
@@ -47,10 +46,9 @@ test("a hold is answered from memory until it ends, and each hold in a row lasts
       },
       config: defaultConfig,
       clock: () => nowMs,
-      planningStepMs: PLANNING_STEP_MS,
     },
   );
-  expect(await listingAdmission.admit()).toBe("hold");
+  expect(await listingAdmission.admit(SOURCE)).toBe("hold");
   expect(reads).toBe(1);
   const holds: number[] = [];
   let start = nowMs;
@@ -58,11 +56,11 @@ test("a hold is answered from memory until it ends, and each hold in a row lasts
     // Asked every rotation while held: no verdict is read.
     for (let step = 0; step < 5 && listingAdmission.holding(nowMs); step += 1) {
       // db-await-in-loop: rotations of one held source, in order
-      expect(await listingAdmission.admit()).toBe("hold");
+      expect(await listingAdmission.admit(SOURCE)).toBe("hold");
       // db-await-in-loop: rotations of one held source, in order
-      expect(await admitOwedBatch({ lastBatchMs: null })).toEqual({
-        type: "hold",
-      });
+      expect(
+        await admitOwedBatch({ lastBatchMs: null, sourceId: SOURCE }),
+      ).toEqual({ type: "hold" });
       nowMs += 1000;
     }
     expect(reads).toBe(round + 1);
@@ -72,7 +70,7 @@ test("a hold is answered from memory until it ends, and each hold in a row lasts
     holds.push(nowMs - start);
     start = nowMs;
     // db-await-in-loop: the next question after the hold's end reads once
-    expect(await listingAdmission.admit()).toBe("hold");
+    expect(await listingAdmission.admit(SOURCE)).toBe("hold");
   }
   for (const [index, held] of holds.entries()) {
     expect(held).toBeLessThanOrEqual(defaultConfig.holdBackoffCapMs + 1000);
@@ -86,19 +84,58 @@ test("a hold is answered from memory until it ends, and each hold in a row lasts
   while (listingAdmission.holding(nowMs)) {
     nowMs += 1000;
   }
-  expect(await listingAdmission.admit()).toBe("run");
+  expect(await listingAdmission.admit(SOURCE)).toBe("run");
 });
 
-test("a held walk's grace is the configured hold cap plus one planning step", () => {
-  for (const holdBackoffCapMs of [60_000, defaultConfig.holdBackoffCapMs]) {
-    const { listingAdmission } = createReconciliationLoadGovernor({
-      readVerdict: async () => await Promise.resolve(verdictOf("stop")),
-      config: { ...defaultConfig, holdBackoffCapMs },
-      clock: () => 0,
-      planningStepMs: PLANNING_STEP_MS,
-    });
-    expect(listingAdmission.holdGraceMs).toBe(
-      holdBackoffCapMs + PLANNING_STEP_MS,
-    );
+test("a source an owed-batch hold stopped stays held after the database recovers, until its own turn releases it", async () => {
+  let nowMs = 1_000_000;
+  let verdict: Verdict["kind"] = "stop";
+  const { listingAdmission, admitOwedBatch } = createReconciliationLoadGovernor(
+    {
+      readVerdict: async () => await Promise.resolve(verdictOf(verdict)),
+      config: defaultConfig,
+      clock: () => nowMs,
+    },
+  );
+  expect(listingAdmission.heldSource(SOURCE)).toBe(false);
+  expect(await admitOwedBatch({ lastBatchMs: null, sourceId: SOURCE })).toEqual(
+    { type: "hold" },
+  );
+  expect(listingAdmission.heldSource(SOURCE)).toBe(true);
+  expect(listingAdmission.heldSource(OTHER)).toBe(false);
+  while (listingAdmission.holding(nowMs)) {
+    nowMs += 1000;
   }
+  verdict = "normal";
+  // Another source runs once the hold is over; the stopped one stays held.
+  expect(await listingAdmission.admit(OTHER)).toBe("run");
+  expect(await listingAdmission.expiryHolds()).toEqual({
+    holding: false,
+    heldSourceIds: [SOURCE],
+  });
+  listingAdmission.releaseSource(SOURCE);
+  expect(listingAdmission.heldSource(SOURCE)).toBe(false);
+  expect(await listingAdmission.expiryHolds()).toEqual({
+    holding: false,
+    heldSourceIds: [],
+  });
+});
+
+test("a fresh governor reads the verdict before an expiry sweep and learns of a hold in force; a held one reads nothing more", async () => {
+  let reads = 0;
+  const { listingAdmission } = createReconciliationLoadGovernor({
+    readVerdict: async () => {
+      reads += 1;
+      return await Promise.resolve(verdictOf("stop"));
+    },
+    config: defaultConfig,
+    clock: () => 1_000_000,
+  });
+  expect(await listingAdmission.expiryHolds()).toEqual({
+    holding: true,
+    heldSourceIds: [],
+  });
+  expect(reads).toBe(1);
+  expect((await listingAdmission.expiryHolds()).holding).toBe(true);
+  expect(reads).toBe(1);
 });

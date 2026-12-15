@@ -1608,15 +1608,17 @@ export const runCaseLawIngest = async (
     // are serial, and the database they read and write is shared. A held
     // source's turns come back no later than the loop's longest idle sleep.
     const { admitOwedBatch, listingAdmission } =
-      createReconciliationLoadGovernorRuntime(ingestionDb, {
-        planningStepMs: RECONCILIATION_LOOP_TIMING.idleSleepMaxMs,
-      });
+      createReconciliationLoadGovernorRuntime(ingestionDb);
     let nextExpirySweep = 0;
     const expire = async () => {
       const at = new Date();
       if (at.getTime() >= nextExpirySweep) {
         nextExpirySweep = at.getTime() + SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
-        await expireReconciliationContinuations(backfillDb, at);
+        await expireReconciliationContinuations(
+          backfillDb,
+          at,
+          listingAdmission,
+        );
       }
     };
     for (const { adapterKey, name } of SOURCES) {

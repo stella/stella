@@ -202,43 +202,35 @@ export const settleReconciliationWalk = async (
  */
 export const WALK_MAX_AGE_MS = 3 * DAY_IN_MS;
 
+/** What a walk's expiry must respect at one sweep. */
+export type WalkExpiryHolds = {
+  /** A hold is in force: no walk expires before its maximum age. */
+  holding: boolean;
+  /** Sources a hold ended the last turn of, their walks not resumed since. */
+  heldSourceIds: readonly SafeId<"caseLawSource">[];
+};
+
 /**
- * Keep a live staged walk alive while the governor holds it: its expiry
- * becomes `least(observed_at + WALK_MAX_AGE_MS, greatest(expires_at,
- * heldThrough))`. The value is absolute, so two owners writing it for the
- * same hold write the same expiry, time not held earns nothing, and the
- * walk never outlives its maximum age. An expired walk stays expired. One
- * row and no page read, written only when the expiry moves. Returns the new
- * expiry, or undefined when nothing moved.
+ * Whether a staged walk has expired. Its ordinary expiry holds, except that
+ * a hold of the load governor never ends a walk: while a hold is in force,
+ * or after one ended its source's last turn until a turn of its own resumes
+ * it (`heldByGovernor`), the walk is kept, up to its maximum age. The rule
+ * is read, never written, so no estimate of how long a hold or a rotation
+ * lasts goes into it, and both places that expire a walk (the sweep and the
+ * leased turn) apply this one.
  */
-export const extendHeldReconciliationWalk = async (
-  scopedDb: ScopedDb,
-  {
-    walkId,
-    heldAt,
-    heldThrough,
-  }: { walkId: WalkId; heldAt: Date; heldThrough: Date },
-): Promise<Date | undefined> =>
-  await scopedDb(async (tx) => {
-    const extended = sql`least(
-      ${walks.observedAt} + make_interval(secs => ${WALK_MAX_AGE_MS / 1000}),
-      greatest(${walks.expiresAt}, ${heldThrough.toISOString()}::timestamptz)
-    )`;
-    // audit: skip — crawl bookkeeping, not a user action
-    const [row] = await tx
-      .update(walks)
-      .set({ expiresAt: extended })
-      .where(
-        and(
-          eq(walks.id, walkId),
-          sql`${walks.expiresAt} > ${heldAt.toISOString()}::timestamptz`,
-          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- skips only a write that would not move the expiry; a sub-millisecond difference to the clock-derived grace end writes one row more or less, never a wrong expiry
-          sql`${walks.expiresAt} < ${extended}`,
-        ),
-      )
-      .returning({ expiresAt: walks.expiresAt });
-    return row?.expiresAt;
-  });
+export const reconciliationWalkExpired = (
+  walk: Pick<ReconciliationWalk, "expiresAt" | "observedAt">,
+  nowMs: number,
+  heldByGovernor: boolean,
+): boolean => {
+  if (walk.expiresAt.getTime() > nowMs) {
+    return false;
+  }
+  return (
+    !heldByGovernor || nowMs >= walk.observedAt.getTime() + WALK_MAX_AGE_MS
+  );
+};
 
 export const discardReconciliationWalk = async (
   fencedDb: ScopedDb,
@@ -301,13 +293,21 @@ export const reportStoppedReconciliationWalk = (
   reportDiscard(walk, "turn-stopped");
 };
 
-/** Each rotation can remove an expired walk even if its own source is disabled. */
+/**
+ * Each rotation can remove an expired walk even if its own source is
+ * disabled. Expired is `reconciliationWalkExpired`: a walk the governor
+ * holds is kept, up to its maximum age.
+ */
 export const discardExpiredReconciliationWalk = async (
   scopedDb: ScopedDb,
   now: Date,
+  holds: WalkExpiryHolds,
 ): Promise<void> => {
   const removed = await scopedDb(async (tx) => {
-    const expired = await lockExpiredCaseLawReconciliationWalk(tx, now);
+    const expired = await lockExpiredCaseLawReconciliationWalk(tx, now, {
+      ...holds,
+      maxAgeMs: WALK_MAX_AGE_MS,
+    });
     if (expired === undefined) {
       return undefined;
     }

@@ -14,6 +14,7 @@ import type {
   AdmitOwedBatch,
   ListingAdmission,
 } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
+import type { SafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
 import { schedulerBackfillConfig } from "@/api/lib/scheduler/backfill-config";
 
@@ -30,21 +31,21 @@ export type ReconciliationLoadGovernor = {
  * answered from memory, so a held source costs the database nothing. Its
  * state lives with the process, like every other governed loop.
  *
- * `planningStepMs` is the longest the caller waits between two turns of a
- * source; with the hold cap it bounds how long a held walk must stay alive.
+ * It also remembers which sources a hold stopped, listing or owed batch,
+ * until a turn of their own reaches their walk: no hold expires a walk
+ * (`reconciliationWalkExpired`). One entry per source at most.
  */
 export const createReconciliationLoadGovernor = ({
   readVerdict,
   config,
   clock,
-  planningStepMs,
 }: {
   readVerdict: () => Promise<Verdict>;
   config: HealthConfig;
   clock: () => number;
-  planningStepMs: number;
 }): ReconciliationLoadGovernor => {
   let state = initialBatchState(config);
+  const heldSources = new Set<SafeId<"caseLawSource">>();
   const holding = (nowMs: number) =>
     state.holdUntil !== null && nowMs < state.holdUntil;
   const decide = async (lastDurationMs: number | null) => {
@@ -58,25 +59,50 @@ export const createReconciliationLoadGovernor = ({
     state = decision.state;
     return decision;
   };
+  const admitted = async (
+    sourceId: SafeId<"caseLawSource">,
+    lastDurationMs: number | null,
+  ) => {
+    const decision = holding(clock())
+      ? undefined
+      : await decide(lastDurationMs);
+    if (decision?.action === "run") {
+      return decision;
+    }
+    heldSources.add(sourceId);
+    return undefined;
+  };
   return {
-    admitOwedBatch: async ({ lastBatchMs }) => {
-      if (holding(clock())) {
-        return { type: "hold" };
-      }
-      const decision = await decide(lastBatchMs);
-      return decision.action === "run"
-        ? { type: "run", gapMs: decision.sleepMs }
-        : { type: "hold" };
+    admitOwedBatch: async ({ lastBatchMs, sourceId }) => {
+      const decision = await admitted(sourceId, lastBatchMs);
+      return decision === undefined
+        ? { type: "hold" }
+        : { type: "run", gapMs: decision.sleepMs };
     },
     listingAdmission: {
       holding,
-      admit: async () => {
-        if (holding(clock())) {
-          return "hold";
+      holdsTurn: (sourceId, nowMs) => {
+        if (!holding(nowMs)) {
+          return false;
         }
-        return (await decide(null)).action === "run" ? "run" : "hold";
+        heldSources.add(sourceId);
+        return true;
       },
-      holdGraceMs: config.holdBackoffCapMs + planningStepMs,
+      admit: async (sourceId) =>
+        (await admitted(sourceId, null)) === undefined ? "hold" : "run",
+      heldSource: (sourceId) => heldSources.has(sourceId),
+      releaseSource: (sourceId) => {
+        heldSources.delete(sourceId);
+      },
+      expiryHolds: async () => {
+        if (!holding(clock())) {
+          await decide(null);
+        }
+        return {
+          holding: holding(clock()),
+          heldSourceIds: [...heldSources],
+        };
+      },
     },
   };
 };
@@ -84,7 +110,6 @@ export const createReconciliationLoadGovernor = ({
 /** The governor on the ingestion role, with the scheduler backfills' floors. */
 export const createReconciliationLoadGovernorRuntime = (
   db: IngestionScopedDb,
-  { planningStepMs }: { planningStepMs: number },
 ): ReconciliationLoadGovernor => {
   const config = schedulerBackfillConfig();
   const clock = () => Temporal.Now.instant().epochMilliseconds;
@@ -99,6 +124,5 @@ export const createReconciliationLoadGovernorRuntime = (
     readVerdict: async () => await readVerdict(),
     config,
     clock,
-    planningStepMs,
   });
 };

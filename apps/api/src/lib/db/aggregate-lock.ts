@@ -5070,11 +5070,34 @@ export const lockUnleasedCaseLawSourceForReconciliation = async (
   return rows.length === 1;
 };
 
-/** Select one expired continuation while excluding a live source owner. */
+/**
+ * Select one expired continuation while excluding a live source owner. While
+ * a load hold is in force, or for a source a hold ended the last turn of, a
+ * walk expires only `maxAgeMs` after its observation.
+ */
 export const lockExpiredCaseLawReconciliationWalk = async (
   tx: Transaction,
   cutoff: Date,
+  {
+    holding,
+    heldSourceIds,
+    maxAgeMs,
+  }: {
+    holding: boolean;
+    heldSourceIds: readonly SafeId<"caseLawSource">[];
+    maxAgeMs: number;
+  },
 ) => {
+  const pastMaxAge = sql`${caseLawReconciliationWalks.observedAt} + make_interval(secs => ${maxAgeMs / 1000}) <= ${cutoff.toISOString()}::timestamptz`;
+  let heldKept: SQL | undefined;
+  if (holding) {
+    heldKept = pastMaxAge;
+  } else if (heldSourceIds.length > 0) {
+    heldKept = or(
+      notInArray(caseLawReconciliationWalks.sourceId, [...heldSourceIds]),
+      pastMaxAge,
+    );
+  }
   const walk = (
     await tx
       .select({
@@ -5089,6 +5112,7 @@ export const lockExpiredCaseLawReconciliationWalk = async (
       .where(
         and(
           sql`${caseLawReconciliationWalks.expiresAt} <= ${cutoff.toISOString()}::timestamptz`,
+          heldKept,
           sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
         ),
       )
