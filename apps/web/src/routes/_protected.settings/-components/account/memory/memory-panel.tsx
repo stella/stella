@@ -30,7 +30,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
-import { notifyUserError } from "@/lib/errors/user-toast";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { bulkMutateMemories } from "@/lib/memory-api";
 import type { BulkMemoryAction } from "@/lib/memory-api";
 import { resourceMutation } from "@/lib/workspace-realtime";
@@ -415,40 +415,39 @@ const MemoryListBody = ({
   const someVisibleSelected =
     activeSelectedIds.length > 0 && !allVisibleSelected;
 
-  const bulkMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "bulkMutateMemories",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (action: BulkMemoryAction) => {
-        const combinedResults: Awaited<
-          ReturnType<typeof bulkMutateMemories>
-        >["results"] = [];
-        for (
-          let offset = 0;
-          offset < activeSelectedIds.length;
-          offset += BULK_MEMORY_BATCH_SIZE
-        ) {
-          const batch = activeSelectedIds.slice(
-            offset,
-            offset + BULK_MEMORY_BATCH_SIZE,
-          );
-          const { results } = await bulkMutateMemories({ action, ids: batch });
-          combinedResults.push(...results);
+  const runBulkMutation = resourceMutation({
+    mutation: "bulkMutateMemories",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (action: BulkMemoryAction) => {
+      const failedIds: MemoryListItem["id"][] = [];
+      for (
+        let offset = 0;
+        offset < activeSelectedIds.length;
+        offset += BULK_MEMORY_BATCH_SIZE
+      ) {
+        const batch = activeSelectedIds.slice(
+          offset,
+          offset + BULK_MEMORY_BATCH_SIZE,
+        );
+        const { results } = await bulkMutateMemories({ action, ids: batch });
+        for (const entry of results) {
+          if (entry.outcome !== "updated" && entry.outcome !== "deleted") {
+            failedIds.push(entry.id);
+          }
         }
-        return combinedResults;
-      },
-    }),
-    onSuccess: (results) => {
-      const failedIds = results
-        .filter(
-          (entry) => entry.outcome !== "updated" && entry.outcome !== "deleted",
-        )
-        .map((entry) => entry.id);
+      }
+      return failedIds;
+    },
+  });
+
+  const bulkMutation = useMutation({
+    mutationFn: runBulkMutation,
+    onSuccess: (failedIds) => {
       setSelectedIds(failedIds);
       setConfirmDeleteOpen(false);
       if (failedIds.length > 0) {
-        notifyUserError(undefined, tErrors("actionFailed"));
+        notifyUserProblem(tErrors("actionFailed"));
       }
     },
     onError: (error) => {
