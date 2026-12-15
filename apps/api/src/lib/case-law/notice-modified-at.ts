@@ -12,7 +12,9 @@ export const NOTICE_MODIFIED_AT_METADATA_KEY = "noticeModifiedAt";
  *   `damaged` or `foreign` (another work's), its request is `pending` or was
  *   `refused`, or it is `absent`: the row's payload holds none.
  *
- * A row parsed before the date was kept has no value, and reads as `unread`.
+ * A row without a value was parsed before the date was kept and waits for its
+ * replay. Its notice may be the newest of its work, so the work's reviews are
+ * held back until every language version states one.
  */
 export type NoticeDate =
   | { type: "dated"; at: string }

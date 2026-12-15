@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { and, asc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, type PgColumn } from "drizzle-orm/pg-core";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import {
@@ -84,11 +84,59 @@ const ofProceeding = sql`OVER (PARTITION BY ${sql.join([...proceeding], sql`, `)
  * Whether a version takes part in its proceeding's answer. The newest notice
  * does, and so does one that states no date, which nothing places in time.
  * A version whose last notice was not read holds reviews of an unknown age:
- * it answers only where no version's notice was read.
+ * it answers only where no version's notice was read. A work with a version
+ * not yet replayed shows no review at all, so its order never decides here.
  */
 const isCurrentVersion = sql<boolean>`(CASE WHEN ${noticeRead}
   THEN ${noticeInstant} IS NULL OR ${noticeInstant} = max(${noticeInstant}) ${ofProceeding}
   ELSE NOT bool_or(${noticeRead}) ${ofProceeding} END)`;
+
+/**
+ * Indexed lookups of an EU decision's published language versions: same
+ * source and CELEX (reached through the case number index), or the same
+ * ECLI. A docket alone is no work identity; it also holds opinions and orders.
+ */
+const languageVersionsOf = (
+  tx: Pick<CaseLawPublicReadTransaction, "select">,
+  decision: Record<
+    | "caseNumber"
+    | "country"
+    | "ecli"
+    | "languageGroupKey"
+    | "metadata"
+    | "sourceId",
+    PgColumn
+  >,
+  only?: SQL,
+) => {
+  const where = (sameWork: SQL | undefined) =>
+    tx
+      .select({ id: variant.id })
+      .from(variant)
+      .where(
+        and(
+          eq(decision.country, "EU"),
+          eq(variant.country, "EU"),
+          eq(variant.sourceId, decision.sourceId),
+          sameWork,
+          only,
+        ),
+      );
+  return {
+    sameCelex: where(
+      and(
+        eq(variant.caseNumber, decision.caseNumber),
+        sql`${variant.metadata}->>'celex' = ${decision.metadata}->>'celex'`,
+      ),
+    ),
+    sameEcli: where(
+      and(
+        eq(variant.languageGroupKey, decision.languageGroupKey),
+        eq(variant.ecli, decision.ecli),
+      ),
+    ),
+  };
+};
 
 type ReadDecisionReviewsWithinOptions = {
   decisionIds: readonly SafeId<"caseLawDecision">[];
@@ -108,32 +156,17 @@ const readReviewRows = async (
     direction === "incoming"
       ? caseLawDecisionReviews.reviewedDecisionId
       : caseLawDecisionReviews.reviewingDecisionId;
-  // EU language versions of one work share their links: same source and
-  // CELEX (reached through the case number index), or the same ECLI. A
-  // docket alone is no work identity; it also holds opinions and orders.
-  const variantsWhere = (sameWork: SQL | undefined) =>
-    tx
-      .select({ id: variant.id })
-      .from(variant)
-      .where(
-        and(
-          eq(publishedCaseLawDecisions.country, "EU"),
-          eq(variant.country, "EU"),
-          eq(variant.sourceId, publishedCaseLawDecisions.sourceId),
-          sameWork,
-        ),
-      );
-  const sameCelex = variantsWhere(
-    and(
-      eq(variant.caseNumber, publishedCaseLawDecisions.caseNumber),
-      sql`${variant.metadata}->>'celex' = ${publishedCaseLawDecisions.metadata}->>'celex'`,
-    ),
+  // EU language versions of one work share their links.
+  const { sameCelex, sameEcli } = languageVersionsOf(
+    tx,
+    publishedCaseLawDecisions,
   );
-  const sameEcli = variantsWhere(
-    and(
-      eq(variant.languageGroupKey, publishedCaseLawDecisions.languageGroupKey),
-      eq(variant.ecli, publishedCaseLawDecisions.ecli),
-    ),
+  // One version not yet replayed may have the newest notice of its work, and
+  // it holds no edge that would say so. Looked up once per proceeding.
+  const unreplayed = languageVersionsOf(
+    tx,
+    higher,
+    sql`${variant.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text IS NULL`,
   );
   // Translations of one proceeding collapse to a single row before the cap,
   // so the cap counts proceedings, never language versions. Each subject's
@@ -231,6 +264,7 @@ const readReviewRows = async (
             reviewingCourt: higher.court,
           },
           visible: sql<boolean>`${higherSource.id} IS NOT NULL`,
+          pendingReplay: sql<boolean>`(EXISTS ${unreplayed.sameCelex} OR EXISTS ${unreplayed.sameEcli})`,
           link: {
             // A public header can name an unavailable target; its private id cannot escape.
             reviewedDecisionId: sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${lowerSource.id} IS NOT NULL THEN ${lower.id} ELSE NULL END`,
@@ -310,6 +344,8 @@ export const readDecisionReviewsWithin = async (
     {
       /** The negative answer the jurisdiction permits, or null for none. */
       empty: ReturnType<typeof emptyReviewAnswerOf>;
+      /** A review is held back until every version of its work is replayed. */
+      pendingReplay: boolean;
       reviewedBy: DecisionReviewLink[];
       reviews: DecisionReviewLink[];
     }
@@ -317,6 +353,7 @@ export const readDecisionReviewsWithin = async (
   for (const id of decisionIds) {
     bySubject.set(id, {
       empty: null,
+      pendingReplay: false,
       reviewedBy: [],
       reviews: [],
     });
@@ -331,6 +368,7 @@ export const readDecisionReviewsWithin = async (
       reviewer,
       reviewerWork,
       visible,
+      pendingReplay,
       country,
       court,
     } of rows) {
@@ -338,6 +376,10 @@ export const readDecisionReviewsWithin = async (
         bySubject.get(subjectId) ?? panic("Unrequested review subject");
       evidence.empty ??= emptyReviewAnswerOf({ country, court });
       if (!visible || reviewer === null || link === null) {
+        continue;
+      }
+      if (pendingReplay) {
+        evidence.pendingReplay ||= direction === "reviewedBy";
         continue;
       }
       const edge = { ...link, ...reviewer };
@@ -355,7 +397,11 @@ export const readDecisionReviewsWithin = async (
   }
   for (const [id, evidence] of bySubject) {
     const reviewedByTruncated = incoming.overflowed.has(id);
-    const status = reviewedByTruncated
+    // The reviews shown do not settle the ruling while another is held back.
+    const isPartial =
+      reviewedByTruncated ||
+      (evidence.pendingReplay && evidence.reviewedBy.length > 0);
+    const status = isPartial
       ? "unknown"
       : decisionReviewStatus(evidence.reviewedBy);
     const fields = {
@@ -369,7 +415,9 @@ export const readDecisionReviewsWithin = async (
       result.set(id, { status, ...fields });
       continue;
     }
-    switch (evidence.empty) {
+    // A review held back is no negative answer: the ruling is not read yet.
+    const empty = evidence.pendingReplay ? null : evidence.empty;
+    switch (empty) {
       case null:
         result.set(id, {
           status: "not_read",
@@ -399,7 +447,7 @@ export const readDecisionReviewsWithin = async (
         });
         break;
       default:
-        evidence.empty satisfies never;
+        empty satisfies never;
         return panic("Unhandled empty review answer");
     }
   }
