@@ -3,6 +3,8 @@ import { expect, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { valueImportClosure } from "../.oxlint-plugins/case-law-replay-imports.ts";
 import apiManifest from "../apps/api/package.json" with { type: "json" };
 import {
@@ -558,6 +560,32 @@ test("reports unresolved module arguments", async () => {
   expect(
     (await discover(caller, 'Bun.spawn(["bun", getModule()])')).unresolved,
   ).toEqual([`${caller}:1`]);
+});
+
+test("a declaration file in the batch binds no name in another file", async () => {
+  const results = await discoverEach([
+    [
+      "apps/api/src/ambient.d.ts",
+      "declare const Bun: { spawn: (...a: any[]) => void };",
+    ],
+    ["apps/api/src/caller.ts", 'Bun.spawn(["bun", "./child.ts"]);'],
+  ]);
+  expect(results.map((result) => result.workers)).toEqual([
+    [],
+    ["apps/api/src/child.ts"],
+  ]);
+});
+
+test("a batch refuses two different sources for one file", async () => {
+  const file = "apps/api/src/caller.ts";
+  const rejection = await rejectionOf(
+    discoverEach([
+      [file, 'Bun.spawn(["bun", "./child.ts"]);'],
+      [file, 'Bun.spawn(["bun", "./other.ts"]);'],
+    ]),
+  );
+  expect(rejection).toBeInstanceOf(Error);
+  expect(String(rejection)).toContain(`Two different sources for ${file}`);
 });
 
 test("worker discovery includes the raw resume subprocess", () => {

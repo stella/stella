@@ -123,6 +123,13 @@ const ISOLATED_COMPILER_OPTIONS = {
 // share one wrongly.
 const GLOBAL_SCOPE_DECLARATION = /\bglobal\s*\{|\bas\s+namespace\b/u;
 
+// Module detection never forces a declaration file into a module: one
+// without imports or exports declares globals, so it gets a program too.
+// TypeScript reads `.d.ts`, `.d.mts`, `.d.cts` and `name.d.ext.ts` so.
+const isDeclarationFile = (file: string) =>
+  /\.d\.[cm]?ts$/u.test(file) ||
+  (file.endsWith(".ts") && path.basename(file).includes(".d."));
+
 type OpenIsolatedSourcesOptions = {
   /** Source text by absolute path; nothing is read from disk. */
   readonly sources: ReadonlyMap<string, string>;
@@ -136,7 +143,7 @@ export const openIsolatedSources = async ({
   const shared: string[] = [];
   const groups: string[][] = [shared];
   for (const [file, text] of sources) {
-    if (GLOBAL_SCOPE_DECLARATION.test(text)) {
+    if (isDeclarationFile(file) || GLOBAL_SCOPE_DECLARATION.test(text)) {
       groups.push([file]);
     } else {
       shared.push(file);

@@ -793,12 +793,15 @@ const readEach = async <Read>(
   sources: readonly (readonly [file: string, source: string])[],
   read: (context: Resolver) => Read,
 ): Promise<Read[]> => {
-  const program = await openIsolatedSources({
-    sources: new Map(
-      sources.map(([file, source]) => [path.resolve(root, file), source]),
-    ),
-    allowJs: true,
-  });
+  const texts = new Map<string, string>();
+  for (const [file, source] of sources) {
+    const absolute = path.resolve(root, file);
+    if ((texts.get(absolute) ?? source) !== source) {
+      panic(`Two different sources for ${file}`);
+    }
+    texts.set(absolute, source);
+  }
+  const program = await openIsolatedSources({ sources: texts, allowJs: true });
   try {
     const results: Read[] = [];
     for (const [file] of sources) {
