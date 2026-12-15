@@ -528,6 +528,7 @@
       "accountDeletionSoleOwner": "Übertragen Sie die Inhaberschaft oder löschen Sie Organisationen, deren alleiniger Inhaber Sie sind, bevor Sie Ihr Konto löschen.",
       "accountDeletionTaskReassignmentInvalid": "Prüfen Sie jede Neuzuweisung einer aktiven Aufgabe. Jede Zielperson muss ein anderes Mitglied der Akte sein und darf der Aufgabe noch nicht zugewiesen sein.",
       "accountDeletionTaskReassignmentLimitExceeded": "Zu viele aktive Aufgabenzuweisungen müssen geändert werden. Schließen Sie einige Aufgaben ab oder weisen Sie sie neu zu, bevor Sie Ihr Konto löschen.",
+      "agentRunAnonymizedRefusal": "Der Agent liest Ihre Dokumente so, wie sie sind, daher kann eine Nachricht an ihn nicht anonymisiert werden. Senden Sie sie ohne Anonymisierung.",
       "aiConfigDecisionInvalid": "Die Konfiguration des Entscheidungsmodells ist ungültig. Prüfen Sie Anbieter und Modell.",
       "aiConfigDecisionValidationFailed": "Das Entscheidungsmodell hat die Konfiguration abgelehnt. Prüfen Sie API-Schlüssel und Modell.",
       "aiConfigModelInvalid": "Die KI-Modellkonfiguration ist ungültig. Prüfen Sie die ausgewählten Modelle.",

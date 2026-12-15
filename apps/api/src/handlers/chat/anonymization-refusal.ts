@@ -21,8 +21,16 @@ const BOUNDARY_REFUSAL_FAILURE_CODE =
  */
 export const TOOL_REQUIRES_ANONYMIZATION_CODE = "tool_requires_anonymization";
 
-type AnonymizationRefusalCode =
-  ChatTransportErrorCode | typeof TOOL_REQUIRES_ANONYMIZATION_CODE;
+/**
+ * A connector's tool whose name anonymizing would change. It fails the listing
+ * a running turn reads, so it is no code a chat turn answers the client with.
+ */
+export const CONNECTOR_TOOL_NAME_REFUSAL_CODE = "connector_tool_name_refusal";
+
+export type AnonymizationRefusalCode =
+  | ChatTransportErrorCode
+  | typeof CONNECTOR_TOOL_NAME_REFUSAL_CODE
+  | typeof TOOL_REQUIRES_ANONYMIZATION_CODE;
 
 type AnonymizationRefusalProps<
   TStatus extends AnonymizationRefusalStatus,

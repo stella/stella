@@ -23,7 +23,15 @@ describe("a send refused at the anonymized boundary", () => {
     ).toBe("errors.apiCodes.localRunAnonymizedRefusal");
   });
 
-  test("keeps the attachment copy for content stella cannot anonymize", () => {
+  test("says the agent is why, and names no file, for a turn in the agent sandbox", () => {
+    expect(
+      chatErrorTranslationKey(
+        refusedWith(CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal),
+      ),
+    ).toBe("errors.apiCodes.agentRunAnonymizedRefusal");
+  });
+
+  test("keeps the attachment copy for an attachment stella cannot anonymize", () => {
     expect(
       chatErrorTranslationKey(
         refusedWith(CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal),

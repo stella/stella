@@ -512,6 +512,8 @@ export const CHAT_TRANSPORT_ERROR_KEYS = {
     "chat.sendErrorAnonymizationBlocked",
   [CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal]:
     "chat.sendErrorAnonymizedToolMedia",
+  [CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal]:
+    "errors.apiCodes.agentRunAnonymizedRefusal",
   [CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal]:
     "errors.apiCodes.localRunAnonymizedRefusal",
   [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]:

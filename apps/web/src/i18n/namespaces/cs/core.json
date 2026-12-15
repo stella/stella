@@ -528,6 +528,7 @@
       "accountDeletionSoleOwner": "Před odstraněním účtu převeďte vlastnictví organizací, jejichž jste jediným vlastníkem, nebo je odstraňte.",
       "accountDeletionTaskReassignmentInvalid": "Zkontrolujte přeřazení každého aktivního úkolu. Každý nový řešitel musí být jiným členem spisu, který ještě není k úkolu přiřazen.",
       "accountDeletionTaskReassignmentLimitExceeded": "Je nutné přeřadit příliš mnoho aktivních úkolů. Před odstraněním účtu některé úkoly dokončete nebo přeřaďte.",
+      "agentRunAnonymizedRefusal": "Agent čte vaše dokumenty tak, jak jsou, takže zprávu pro něj nelze anonymizovat. Odešlete ji bez anonymizace.",
       "aiConfigDecisionInvalid": "Konfigurace rozhodovacího modelu je neplatná. Zkontrolujte poskytovatele a model.",
       "aiConfigDecisionValidationFailed": "Rozhodovací model konfiguraci odmítl. Zkontrolujte klíč API a model.",
       "aiConfigModelInvalid": "Konfigurace modelu AI je neplatná. Zkontrolujte vybrané modely.",

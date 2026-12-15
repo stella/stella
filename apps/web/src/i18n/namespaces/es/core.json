@@ -528,6 +528,7 @@
       "accountDeletionSoleOwner": "Transfiere la propiedad o elimina las organizaciones de las que seas el único propietario antes de eliminar tu cuenta.",
       "accountDeletionTaskReassignmentInvalid": "Revisa cada reasignación de tarea activa. Cada destinatario debe ser otro miembro del asunto que aún no esté asignado a la tarea.",
       "accountDeletionTaskReassignmentLimitExceeded": "Hay demasiadas asignaciones de tareas activas que deben reasignarse. Completa o reasigna algunas tareas antes de eliminar tu cuenta.",
+      "agentRunAnonymizedRefusal": "El agente lee tus documentos tal como están, así que un mensaje para él no se puede anonimizar. Envíalo sin anonimización.",
       "aiConfigDecisionInvalid": "La configuración del modelo de decisión no es válida. Revisa el proveedor y el modelo.",
       "aiConfigDecisionValidationFailed": "El modelo de decisión rechazó la configuración. Revisa la clave de API y el modelo.",
       "aiConfigModelInvalid": "La configuración del modelo de IA no es válida. Revisa los modelos seleccionados.",

@@ -528,6 +528,7 @@
       "accountDeletionSoleOwner": "A fiók törlése előtt adja át a kizárólagos tulajdonában lévő szervezetek tulajdonjogát, vagy törölje őket.",
       "accountDeletionTaskReassignmentInvalid": "Ellenőrizze minden aktív feladat átadását. Minden célszemélynek az ügy másik, a feladathoz még nem rendelt tagjának kell lennie.",
       "accountDeletionTaskReassignmentLimitExceeded": "Túl sok aktív feladatot kell átadni. A fiók törlése előtt fejezzen be vagy adjon át néhány feladatot.",
+      "agentRunAnonymizedRefusal": "Az ügynök a dokumentumait eredeti formájukban olvassa, ezért a neki szóló üzenet nem anonimizálható. Küldje el anonimizálás nélkül.",
       "aiConfigDecisionInvalid": "A döntési modell beállítása érvénytelen. Ellenőrizze a szolgáltatót és a modellt.",
       "aiConfigDecisionValidationFailed": "A döntési modell elutasította a beállítást. Ellenőrizze az API-kulcsot és a modellt.",
       "aiConfigModelInvalid": "Az AI-modell beállítása érvénytelen. Ellenőrizze a kiválasztott modelleket.",

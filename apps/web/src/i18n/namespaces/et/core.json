@@ -528,6 +528,7 @@
       "accountDeletionSoleOwner": "Enne konto kustutamist andke ainuomandis organisatsioonide omandiõigus üle või kustutage need.",
       "accountDeletionTaskReassignmentInvalid": "Kontrollige iga aktiivse ülesande ümbermääramist. Iga uus vastutaja peab olema toimiku teine liige, kes pole veel ülesandele määratud.",
       "accountDeletionTaskReassignmentLimitExceeded": "Ümber tuleb määrata liiga palju aktiivseid ülesandeid. Enne konto kustutamist lõpetage või määrake ümber mõned ülesanded.",
+      "agentRunAnonymizedRefusal": "Agent loeb teie dokumente sellisena, nagu need on, seega ei saa talle saadetavat sõnumit anonüümida. Saatke see anonüümimiseta.",
       "aiConfigDecisionInvalid": "Otsustusmudeli seadistus ei kehti. Kontrollige teenusepakkujat ja mudelit.",
       "aiConfigDecisionValidationFailed": "Otsustusmudel lükkas seadistuse tagasi. Kontrollige API-võtit ja mudelit.",
       "aiConfigModelInvalid": "AI-mudeli seadistus ei kehti. Kontrollige valitud mudeleid.",

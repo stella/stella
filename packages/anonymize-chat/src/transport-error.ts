@@ -1,14 +1,16 @@
 /**
  * Wire codes for chat turns refused at the anonymized boundary, each naming
- * why: `third_party_boundary_refusal` for content stella cannot anonymize,
- * `anonymized_tool_media_refusal` for an image or file a tool returned earlier
- * in the chat, `local_run_anonymized_refusal` for a turn on the member's
- * computer, whose agent reads their matters as they are and so never runs
+ * why: `third_party_boundary_refusal` for an attachment stella cannot
+ * anonymize, `anonymized_tool_media_refusal` for an image or file the chat
+ * already holds from a tool, `agent_run_anonymized_refusal` for a turn in the
+ * agent sandbox and `local_run_anonymized_refusal` for one on the member's
+ * computer, whose agents read their matters as they are and so never run
  * anonymized, and `anonymization_failed` for an anonymizer that did not finish.
  */
 export const CHAT_TRANSPORT_ERROR_CODE = {
   thirdPartyBoundaryRefusal: "third_party_boundary_refusal",
   anonymizedToolMediaRefusal: "anonymized_tool_media_refusal",
+  agentRunAnonymizedRefusal: "agent_run_anonymized_refusal",
   localRunAnonymizedRefusal: "local_run_anonymized_refusal",
   anonymizationFailed: "anonymization_failed",
 } as const;
@@ -16,6 +18,7 @@ export const CHAT_TRANSPORT_ERROR_CODE = {
 const CHAT_TRANSPORT_ERROR_CODE_VALUES = [
   CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
   CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
+  CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal,
   CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal,
   CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
 ] as const;
@@ -40,6 +43,7 @@ export type ChatTransportErrorCode = ChatTransportErrorCodeValue;
 export const CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND = {
   [CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal]: true,
   [CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal]: true,
+  [CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal]: true,
   [CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal]: true,
   [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]: false,
 } as const satisfies Record<ChatTransportErrorCode, boolean>;

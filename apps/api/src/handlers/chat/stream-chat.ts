@@ -1803,7 +1803,7 @@ export const resolveAgentRunBoundaryError = ({
   return refuseAnonymizedCrossing({
     message:
       "Agent sandbox access is not available in anonymized mode because its MCP tools can return raw workspace data.",
-    code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
+    code: CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal,
     reason: "mode_policy",
     site: "agent_run",
     status: 422,

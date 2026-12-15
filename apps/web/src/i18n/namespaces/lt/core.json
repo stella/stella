@@ -528,6 +528,7 @@
       "accountDeletionSoleOwner": "Prieš ištrindami paskyrą perduokite vien tik jums priklausančių organizacijų nuosavybę arba jas ištrinkite.",
       "accountDeletionTaskReassignmentInvalid": "Patikrinkite kiekvienos aktyvios užduoties perskyrimą. Kiekvienas gavėjas turi būti kitas bylos narys, dar nepriskirtas užduočiai.",
       "accountDeletionTaskReassignmentLimitExceeded": "Reikia perskirti per daug aktyvių užduočių. Prieš ištrindami paskyrą užbaikite arba perskirkite dalį užduočių.",
+      "agentRunAnonymizedRefusal": "Agentas skaito jūsų dokumentus tokius, kokie jie yra, todėl jam skirtos žinutės negalima anonimizuoti. Siųskite ją be anonimizavimo.",
       "aiConfigDecisionInvalid": "Sprendimų modelio konfigūracija netinkama. Patikrinkite teikėją ir modelį.",
       "aiConfigDecisionValidationFailed": "Sprendimų modelis atmetė konfigūraciją. Patikrinkite API raktą ir modelį.",
       "aiConfigModelInvalid": "DI modelio konfigūracija netinkama. Patikrinkite pasirinktus modelius.",
