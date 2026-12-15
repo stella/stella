@@ -121,7 +121,7 @@ test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", ()
 
 test("a parse handed the check's load gives what a parse of its own gives, with or without an unset leading label", () => {
   assertProperty(
-    "a parse reusing the check's load equals its own",
+    "a parse handed the check's load gives what a parse of its own gives, with or without an unset leading label",
     fc.property(
       fc.array(keyword, { minLength: 1, maxLength: 4 }),
       fc.constantFrom(...SEPARATING_DASHES),
