@@ -53,10 +53,29 @@ const PUBLISH_DELAY_MS = corpusIndexAppendPublishDelayMs(MANIFEST);
 const SOURCE_ID = "0198e331-e578-7000-8000-0000000000c1";
 const DOCUMENT_ID = "0198e331-e578-7000-8000-0000000000c2";
 const EPOCH = 5n;
+/** Large enough for three requests at the 8 MiB request cap. */
 const TEXT = Array.from(
-  { length: 11 },
+  { length: 19 },
   (_, index) => `${index}\n${"a".repeat(980_000)}\n\n`,
 ).join("");
+const APPEND_START_IMMUTABLE =
+  "corpus index append start is immutable once recorded";
+
+const errorMessageChain = (error: unknown): string => {
+  const messages: string[] = [];
+  let current = error;
+  while (current instanceof Error) {
+    messages.push(current.message);
+    current = current.cause;
+  }
+  return messages.join(" | ");
+};
+
+const rejectionMessage = async (run: PromiseLike<unknown>): Promise<string> =>
+  await Promise.resolve(run).then(
+    () => "no rejection",
+    (error: unknown) => errorMessageChain(error),
+  );
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -241,6 +260,7 @@ afterAll(async () => {
 
 test("an oversized act without an AST commits all text passages after the last part", async () => {
   const accepted: Record<string, unknown>[][] = [];
+  const partStarts: number[] = [];
   const { result, published } = await runCycle(async (_indexId, ndjson) => {
     accepted.push(
       ndjson.split("\n").map((line) => {
@@ -249,14 +269,28 @@ test("an oversized act without an AST commits all text passages after the last p
       }),
     );
     const intent = await db
-      .select({ status: corpusIndexProjectionIntents.status })
+      .select({
+        status: corpusIndexProjectionIntents.status,
+        appendStartedAt: corpusIndexProjectionIntents.appendStartedAt,
+      })
       .from(corpusIndexProjectionIntents);
-    expect(intent).toEqual([{ status: "append_started" }]);
+    expect(intent.map(({ status }) => status)).toEqual(["append_started"]);
+    partStarts.push(
+      intent.at(0)?.appendStartedAt?.getTime() ??
+        panic("A sent part has no recorded start"),
+    );
     return Result.ok();
   });
 
   const documents = accepted.flat();
-  expect(result.requestCount).toBeGreaterThan(1);
+  expect(result.requestCount).toBeGreaterThanOrEqual(3);
+  // Each part's start was recorded before it was sent, strictly later than
+  // the part before it: the barrier always covers the last part sent.
+  expect(partStarts).toHaveLength(result.requestCount);
+  expect(partStarts).toEqual(
+    partStarts.toSorted((left, right) => left - right),
+  );
+  expect(new Set(partStarts).size).toBe(partStarts.length);
   expect(result.accepted).toBe(1);
   expect(documents.length).toBeGreaterThan(1);
   expect(documents.map(({ text }) => text).join("")).toBe(TEXT);
@@ -285,10 +319,8 @@ test("an oversized act without an AST commits all text passages after the last p
   ]);
 });
 
-test("a later part failure leaves the whole revision pending cleanup", async () => {
-  // The second fixture is added only after the successful revision has left
-  // the work queue, keeping this test's accepted rows distinct.
-  const nextId = "0198e331-e578-7000-8000-0000000000c3";
+/** Another law with the seeded text and its upsert state, queued for the next cycle. */
+const queueLaw = async (id: string, eli: string) => {
   const original = await db
     .select()
     .from(legislationDocuments)
@@ -298,13 +330,13 @@ test("a later part failure leaves the whole revision pending cleanup", async () 
   const row = original.at(0) ?? panic("Missing seeded legislation row");
   await db.insert(legislationDocuments).values({
     ...row,
-    id: toSafeId<"legislationDocument">(nextId),
-    eli: "eli/cz/sb/2015/101",
+    id: toSafeId<"legislationDocument">(id),
+    eli,
   });
-  const nextDescriptor = deriveCorpusIndexProjectionDescriptor(
+  const descriptor = deriveCorpusIndexProjectionDescriptor(
     MANIFEST,
     legislationProjectionInputFromCanonical({
-      documentId: toSafeId<"legislationDocument">(nextId),
+      documentId: toSafeId<"legislationDocument">(id),
       sourceId: row.sourceId,
       jurisdiction: row.country,
       language: row.language,
@@ -315,133 +347,224 @@ test("a later part failure leaves the whole revision pending cleanup", async () 
       effectiveDate: row.effectiveDate,
       versionValidFrom: row.versionValidFrom,
       versionValidTo: row.versionValidTo,
-      eli: "eli/cz/sb/2015/101",
+      eli,
       sourceDescriptor: null,
       ...EFFECTIVE_CONSOLIDATION,
     }),
   );
-  if (nextDescriptor.action !== "upsert") {
-    panic("Second legislation row is not projectable");
+  if (descriptor.action !== "upsert") {
+    return panic("Queued legislation row is not projectable");
   }
   await db.insert(corpusIndexProjectionStates).values({
     family: TARGET.family,
     generation: TARGET.generation,
-    entityId: nextId,
+    entityId: id,
     desiredAction: "upsert",
     desiredEpoch: EPOCH,
-    desiredFingerprint: nextDescriptor.fingerprint,
-    desiredIndexId: nextDescriptor.indexId,
+    desiredFingerprint: descriptor.fingerprint,
+    desiredIndexId: descriptor.indexId,
   });
-  let accepted: Record<string, unknown>[] = [];
-  const partStarts: Date[] = [];
-  let calls = 0;
-  const { result } = await runCycle(async (_indexId, ndjson) => {
-    calls += 1;
-    const started = await db
-      .select({ appendStartedAt: corpusIndexProjectionIntents.appendStartedAt })
+  return descriptor;
+};
+
+test.each([
+  { failAt: 2, suffix: "c3" },
+  { failAt: 3, suffix: "c4" },
+])(
+  "a failure at part $failAt sends the whole revision to cleanup behind that part's barrier",
+  async ({ failAt, suffix }) => {
+    // Each fixture is added only after the earlier revisions have left the
+    // work queue, keeping this test's accepted rows distinct.
+    const nextId = `0198e331-e578-7000-8000-0000000000${suffix}`;
+    const eli = `eli/cz/sb/2015/10${failAt}`;
+    const nextDescriptor = await queueLaw(nextId, eli);
+    let accepted: Record<string, unknown>[] = [];
+    const partStarts: Date[] = [];
+    let calls = 0;
+    const { result } = await runCycle(async (_indexId, ndjson) => {
+      calls += 1;
+      const started = await db
+        .select({
+          appendStartedAt: corpusIndexProjectionIntents.appendStartedAt,
+        })
+        .from(corpusIndexProjectionIntents)
+        .where(eq(corpusIndexProjectionIntents.entityId, nextId));
+      const start = started.at(0)?.appendStartedAt;
+      if (start === null || start === undefined) {
+        panic("Multipart request has no durable start");
+      }
+      partStarts.push(start);
+      if (calls === failAt) {
+        return Result.err(
+          new CorpusIndexError({ message: `part ${failAt} failed` }),
+        );
+      }
+      accepted.push(
+        ...ndjson.split("\n").map((line) => {
+          const doc: Record<string, unknown> = JSON.parse(line);
+          return doc;
+        }),
+      );
+      return Result.ok();
+    });
+
+    expect(calls).toBe(failAt);
+    // Every part's start is strictly later than the one before it.
+    for (const [index, start] of partStarts.entries()) {
+      expect(start.getTime()).toBeGreaterThan(
+        partStarts[index - 1]?.getTime() ?? -Infinity,
+      );
+    }
+    expect(accepted.length).toBeGreaterThan(0);
+    expect(result.status).toBe("append_unknown");
+    expect(result.unknownCleanupPending).toBe(1);
+    const intents = await db
+      .select({
+        entityId: corpusIndexProjectionIntents.entityId,
+        status: corpusIndexProjectionIntents.status,
+        expectedDocumentCount:
+          corpusIndexProjectionIntents.expectedDocumentCount,
+        appendStartedAt: corpusIndexProjectionIntents.appendStartedAt,
+        cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
+      })
       .from(corpusIndexProjectionIntents)
       .where(eq(corpusIndexProjectionIntents.entityId, nextId));
-    const start = started.at(0)?.appendStartedAt;
-    if (start === null || start === undefined) {
-      panic("Multipart request has no durable start");
-    }
-    partStarts.push(start);
-    if (calls > 1) {
-      return Result.err(
-        new CorpusIndexError({ message: "second part failed" }),
-      );
-    }
-    accepted.push(
-      ...ndjson.split("\n").map((line) => {
-        const doc: Record<string, unknown> = JSON.parse(line);
-        return doc;
-      }),
+    expect(intents).toHaveLength(1);
+    expect(intents[0]?.status).toBe("cleanup_pending");
+    expect(intents[0]?.expectedDocumentCount).toBeNull();
+    // The barrier follows the last part sent, the one whose outcome is unknown.
+    const lastSent = partStarts.at(-1) ?? panic("Missing last part start");
+    expect(intents[0]?.appendStartedAt).toEqual(lastSent);
+    expect(intents[0]?.cleanupNotBefore).toEqual(
+      corpusProjectionAppendPublishBarrier(
+        { type: "unknown", appendStartedAt: lastSent },
+        MANIFEST,
+      ),
     );
-    const backdated = new Date(start.getTime() - 10_000);
-    partStarts[0] = backdated;
-    await db
-      .update(corpusIndexProjectionIntents)
-      .set({ appendStartedAt: backdated })
-      .where(eq(corpusIndexProjectionIntents.entityId, nextId));
+
+    const revision = toSafeId<"corpusIndexProjectionIntent">(
+      String(accepted.at(0)?.["projection_revision"]),
+    );
+    const indexId = nextDescriptor.indexId;
+    const indexed = {
+      aggregate: async ({ query }: { query: string }) => {
+        expect(query).toBe(corpusProjectionRevisionsQuery([revision]));
+        return Result.ok({
+          projection_revisions: {
+            buckets:
+              accepted.length === 0
+                ? []
+                : [{ key: revision, doc_count: accepted.length }],
+            doc_count_error_upper_bound: 0,
+            sum_other_doc_count: 0,
+          },
+        });
+      },
+      deleteByQuery: async (request: CorpusProjectionDeleteRequest) => {
+        expect(request.indexId).toBe(indexId);
+        expect(request.revisions).toEqual([revision]);
+        expect(request.query).toBe(corpusProjectionRevisionsQuery([revision]));
+        accepted = accepted.filter(
+          ({ projection_revision }) => projection_revision !== revision,
+        );
+        return Result.ok({ opstamp: 1, createdAt: Temporal.Now.instant() });
+      },
+    };
+    const beforeCleanup = await censusCorpusProjectionRevisions({
+      client: indexed,
+      indexId,
+      revisions: [revision],
+    });
+    expect(
+      beforeCleanup.isOk() && beforeCleanup.value.present[0]?.documentCount,
+    ).toBeGreaterThan(0);
+    const deleted = await deleteCorpusProjectionRevisions({
+      client: indexed,
+      request: coalescedCorpusProjectionDeleteBatch(indexId, [revision]),
+    });
+    expect(deleted.isOk()).toBe(true);
+    const afterCleanup = await censusCorpusProjectionRevisions({
+      client: indexed,
+      indexId,
+      revisions: [revision],
+    });
+    expect(afterCleanup).toEqual(
+      Result.ok({ present: [], missing: [revision] }),
+    );
+  },
+);
+
+// Only the next part of a live multipart ingest revision moves its start, and
+// only forward to the transaction's clock. Each refused write below is one
+// statement on its own, run while the revision really is between parts.
+test("no other write moves a recorded append start", async () => {
+  const id = "0198e331-e578-7000-8000-0000000000c5";
+  await queueLaw(id, "eli/cz/sb/2015/105");
+  const refusals: Record<string, string> = {};
+  let calls = 0;
+  const { result } = await runCycle(async () => {
+    calls += 1;
+    if (calls > 1) {
+      return Result.ok();
+    }
+    const attempt = async (name: string, set: ReturnType<typeof sql>) => {
+      refusals[name] = await rejectionMessage(
+        db.execute(
+          sql`UPDATE corpus_index_projection_intents SET ${set} WHERE entity_id = ${id}`,
+        ),
+      );
+    };
+    await attempt(
+      "backward",
+      sql`append_started_at = append_started_at - interval '1 second'`,
+    );
+    await attempt("cleared", sql`append_started_at = NULL`);
+    await attempt(
+      "future",
+      sql`append_started_at = clock_timestamp() + interval '1 hour'`,
+    );
+    await attempt(
+      "another lease",
+      sql`append_started_at = clock_timestamp(), lease_token = gen_random_uuid()`,
+    );
+    await attempt(
+      "leaving the started state",
+      sql`append_started_at = clock_timestamp(), status = 'cleanup_pending', lease_token = NULL, lease_expires_at = NULL, cleanup_not_before = clock_timestamp()`,
+    );
+    // A lease that ended before the new instant: shorten it, try, restore it
+    // at its own precision.
+    const { rows } = await db.execute<{ expiresAt: string | null }>(
+      sql`SELECT lease_expires_at::text AS "expiresAt" FROM corpus_index_projection_intents WHERE entity_id = ${id}`,
+    );
+    const expiresAt =
+      rows.at(0)?.expiresAt ?? panic("Started revision has no lease");
+    await db.execute(
+      sql`UPDATE corpus_index_projection_intents SET lease_expires_at = append_started_at + interval '1 millisecond' WHERE entity_id = ${id}`,
+    );
+    await attempt(
+      "an expired lease",
+      sql`append_started_at = clock_timestamp()`,
+    );
+    await db.execute(
+      sql`UPDATE corpus_index_projection_intents SET lease_expires_at = ${expiresAt}::timestamptz WHERE entity_id = ${id}`,
+    );
     return Result.ok();
   });
+  expect(calls).toBeGreaterThanOrEqual(3);
+  expect(result.accepted).toBe(1);
+  for (const [name, message] of Object.entries(refusals)) {
+    expect({ name, refused: message.includes(APPEND_START_IMMUTABLE) }).toEqual(
+      { name, refused: true },
+    );
+  }
+  expect(Object.keys(refusals)).toHaveLength(6);
 
-  expect(calls).toBe(2);
-  expect(partStarts[1]?.getTime()).toBeGreaterThan(
-    partStarts[0]?.getTime() ?? Infinity,
-  );
-  expect(accepted.length).toBeGreaterThan(0);
-  expect(result.status).toBe("append_unknown");
-  expect(result.unknownCleanupPending).toBe(1);
-  const intents = await db
-    .select({
-      entityId: corpusIndexProjectionIntents.entityId,
-      status: corpusIndexProjectionIntents.status,
-      expectedDocumentCount: corpusIndexProjectionIntents.expectedDocumentCount,
-      appendStartedAt: corpusIndexProjectionIntents.appendStartedAt,
-      cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
-    })
-    .from(corpusIndexProjectionIntents)
-    .where(eq(corpusIndexProjectionIntents.entityId, nextId));
-  expect(intents).toHaveLength(1);
-  expect(intents[0]?.status).toBe("cleanup_pending");
-  expect(intents[0]?.expectedDocumentCount).toBeNull();
-  expect(intents[0]?.appendStartedAt).toEqual(partStarts[1]);
-  expect(intents[0]?.cleanupNotBefore).toEqual(
-    corpusProjectionAppendPublishBarrier(
-      {
-        type: "unknown",
-        appendStartedAt: partStarts[1] ?? panic("Missing last part start"),
-      },
-      MANIFEST,
-    ),
-  );
-
-  const revision = toSafeId<"corpusIndexProjectionIntent">(
-    String(accepted.at(0)?.["projection_revision"]),
-  );
-  const indexId = nextDescriptor.indexId;
-  const indexed = {
-    aggregate: async ({ query }: { query: string }) => {
-      expect(query).toBe(corpusProjectionRevisionsQuery([revision]));
-      return Result.ok({
-        projection_revisions: {
-          buckets:
-            accepted.length === 0
-              ? []
-              : [{ key: revision, doc_count: accepted.length }],
-          doc_count_error_upper_bound: 0,
-          sum_other_doc_count: 0,
-        },
-      });
-    },
-    deleteByQuery: async (request: CorpusProjectionDeleteRequest) => {
-      expect(request.indexId).toBe(indexId);
-      expect(request.revisions).toEqual([revision]);
-      expect(request.query).toBe(corpusProjectionRevisionsQuery([revision]));
-      accepted = accepted.filter(
-        ({ projection_revision }) => projection_revision !== revision,
-      );
-      return Result.ok({ opstamp: 1, createdAt: Temporal.Now.instant() });
-    },
-  };
-  const beforeCleanup = await censusCorpusProjectionRevisions({
-    client: indexed,
-    indexId,
-    revisions: [revision],
-  });
+  // A committed revision's start never moves again, under any lease.
   expect(
-    beforeCleanup.isOk() && beforeCleanup.value.present[0]?.documentCount,
-  ).toBeGreaterThan(0);
-  const deleted = await deleteCorpusProjectionRevisions({
-    client: indexed,
-    request: coalescedCorpusProjectionDeleteBatch(indexId, [revision]),
-  });
-  expect(deleted.isOk()).toBe(true);
-  const afterCleanup = await censusCorpusProjectionRevisions({
-    client: indexed,
-    indexId,
-    revisions: [revision],
-  });
-  expect(afterCleanup).toEqual(Result.ok({ present: [], missing: [revision] }));
+    await rejectionMessage(
+      db.execute(
+        sql`UPDATE corpus_index_projection_intents SET append_started_at = clock_timestamp() WHERE entity_id = ${id}`,
+      ),
+    ),
+  ).toContain(APPEND_START_IMMUTABLE);
 });

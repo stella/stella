@@ -654,24 +654,42 @@ describe("a search the tool's latency budget ends is a timeout", () => {
 
       // A query of its own: this engine never answers, and a later test must
       // not join the search it leaves behind.
-      const result = await callWithinBudget(tool, 50, "slow engine");
+      const logs = installRecordingLogger();
+      const { result, outcomes } = await (async () => {
+        try {
+          const answered = await callWithinBudget(tool, 50, "slow engine");
+          return {
+            result: answered,
+            // What the call's own record says it ended as.
+            outcomes: logs.records
+              .filter(({ message }) => message === "mcp.tool_call.completed")
+              .map(({ attributes }) => attributes?.["outcome"]),
+          };
+        } finally {
+          logs.restore();
+        }
+      })();
       if (tool.toolName === "search") {
         expect(result.isError).not.toBe(true);
         expect(payloadOf(result)).toMatchObject({
           paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
           nextCursor: expect.any(String),
         });
+        expect(outcomes).toEqual(["ok"]);
         return;
       }
       if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
         expect(result.isError).not.toBe(true);
         expect(payloadOf(result)).toMatchObject({ status: "running" });
+        // "Ask again" is not a result: its call is never logged as one.
+        expect(outcomes).toEqual(["still_running"]);
         return;
       }
       expect(result.isError).toBe(true);
       expect(payloadOf(result)).toMatchObject({
         error: { code: "public_read_timeout", retryable: true },
       });
+      expect(outcomes).toEqual(["tool_error"]);
     });
 
     test(`${tool.toolName} (${tool.mode}) still answers search_index_unavailable for a refused connection within budget`, async () => {

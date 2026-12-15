@@ -4929,6 +4929,7 @@ const planLegacyReconciliationUnit = async ({
     hasDueTextlessDetailRechecks: dueTextlessHeldRechecks,
     tipSlices,
     drainingTip: sliceRetries.drainingTip,
+    tipCadence: reconciliation.tipCadence,
     tipCheckedAt: new Map(
       tipCheckedAt.map(({ slice, checkedAt }) => [slice, checkedAt]),
     ),

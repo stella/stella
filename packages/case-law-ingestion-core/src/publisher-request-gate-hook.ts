@@ -1,6 +1,6 @@
 // parser-output-unchanged: The gate represents an absent cooldown with null and leaves response payloads unchanged.
 // parser-output-unchanged: adaptive pacing changes when a request is sent, never what an answer parses to.
-import { TaggedError } from "better-result";
+// parser-output-unchanged: every request waits for its slot; what an answer parses to is unchanged.
 
 import { DAY_IN_MS } from "@stll/time";
 
@@ -173,17 +173,8 @@ export type PublisherRequestGateDependencies = {
   sleep: (durationMs: number, signal?: AbortSignal) => Promise<void>;
 };
 
-export class PublisherPacingStopped extends TaggedError(
-  "PublisherPacingStopped",
-)<{
-  message: string;
-  status: "pacing-deferred" | "pacing-unavailable";
-  cause?: unknown;
-}> {}
-
 export type PublisherRequestSlot = ((signal?: AbortSignal) => Promise<void>) & {
   tryReserve: (signal?: AbortSignal) => Promise<boolean>;
-  reserveImmediately: (signal?: AbortSignal) => Promise<void>;
   readCooldown: () => Promise<number | null>;
   defer: (durationMs: number, signal?: AbortSignal) => Promise<number | null>;
   /** Null when the gate does not pace adaptively. */
@@ -209,9 +200,6 @@ const createPassthroughSlot = (): PublisherRequestSlot =>
     {
       tryReserve: async (_signal?: AbortSignal): Promise<boolean> =>
         await Promise.resolve(true),
-      reserveImmediately: async (_signal?: AbortSignal): Promise<void> => {
-        await Promise.resolve(undefined);
-      },
       readCooldown: async (): Promise<number | null> =>
         await Promise.resolve(null),
       defer: async (

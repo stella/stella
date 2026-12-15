@@ -105,18 +105,13 @@ export const readServedDecisionAst = async ({
   return await projection;
 };
 
-/** A deferred fetch or local reparse replaces the AST after the stored read.
+/**
+ * The projection of an AST that replaces the stored one for one response.
  * Neither the store nor the row served the replacement, so its source is null.
  */
-type TransientDecisionAstProjectionOptions = {
-  resolvedAst: DocumentAst;
-  plainText: "include" | "omit";
-};
-
-export const transientDecisionAstProjection = async ({
-  resolvedAst,
-  plainText,
-}: TransientDecisionAstProjectionOptions) => {
+export const transientDecisionAstProjection = async (
+  resolvedAst: DocumentAst,
+) => {
   const normalized = parseCachedDecisionAst(resolvedAst);
   if (normalized === null) {
     return {
@@ -128,8 +123,7 @@ export const transientDecisionAstProjection = async ({
   }
   return {
     sections: null,
-    documentAst:
-      plainText === "include" ? normalized : omitDerivablePlainText(normalized),
+    documentAst: omitDerivablePlainText(normalized),
     projectionDigest: await projectionDigest(normalized),
     documentAstSource: null,
   };

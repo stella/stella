@@ -4332,3 +4332,34 @@ test("a printed citation keeps every letter whole when marks are decomposed or t
     ),
   );
 });
+
+test("Polish docket labels retain bounded gaps across line endings", () => {
+  for (const gap of [" ", "\n\n\n ", "\r\n\r\n", "\t \n "]) {
+    const text = `sygn.${gap}XVII AmC 3357/10`;
+    const found = extractCitations([{ index: 0, text }]);
+    expect(found.map((item) => item.citationText)).toEqual([text]);
+    expect(bareCitationKey(text)).toBe(bareCitationKey("XVII AmC 3357/10"));
+  }
+});
+
+test("a slashed WSA division is retained and keys with its spaced form", () => {
+  for (const chamber of ["I", "II", "VIII"]) {
+    const text = `sygn. akt ${chamber}/SA/WR 439/11`;
+    expect(
+      extractCitations([{ index: 0, text }]).map((item) => item.citationText),
+    ).toEqual([text]);
+    expect(bareCitationKey(text)).toBe(
+      bareCitationKey(`${chamber} SA/Wr 439/11`),
+    );
+  }
+});
+
+test("Slovak Special Court branch prefixes remain distinct in the printed citation and key", () => {
+  for (const branch of ["BB", "PK"]) {
+    const text = `sp. zn. ${branch} 4 T 13/2007`;
+    expect(
+      extractCitations([{ index: 0, text }]).map((item) => item.citationText),
+    ).toEqual([text]);
+    expect(bareCitationKey(text)).not.toBe(bareCitationKey("4 T 13/2007"));
+  }
+});

@@ -256,7 +256,6 @@ export const TAGGED_FAILURE_REASON = {
   DocumentDeadlineScoutError: "tagged_failure",
   DocumentNamingError: "tagged_failure",
   DocumentOcrError: "tagged_failure",
-  DocumentPacingOutcome: "tagged_failure",
   DocumentProcessingJobError: "tagged_failure",
   DocumentProcessingRunSettledError: "tagged_failure",
   DocumentStructureMissingError: "tagged_failure",
@@ -487,7 +486,6 @@ export const TAGGED_FAILURE_REASON = {
   PublicReadAdmissionCoordinationError: "tagged_failure",
   PublicReadCleanupError: "tagged_failure",
   PublisherGateReplyError: "tagged_failure",
-  PublisherPacingStopped: "tagged_failure",
   PublisherTargetError: "tagged_failure",
   PushDeliveryRejectedError: "tagged_failure",
   PushDeliveryRetryError: "upstream_unavailable",
@@ -731,6 +729,8 @@ export const TAGGED_FAILURE_REASON = {
   IngestDocxError: "tagged_failure",
   IngestEpubError: "tagged_failure",
   IngestPdfError: "tagged_failure",
+  // A second primary practice jurisdiction is the caller's input to correct.
+  MultiplePrimaryJurisdictionsError: "request_invalid",
 } as const satisfies Record<FailureTag, FailureReason>;
 
 const reasons = new Map<string, FailureReason>(

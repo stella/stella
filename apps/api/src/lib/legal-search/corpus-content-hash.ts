@@ -1,4 +1,3 @@
-import { hasUsableAst } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import type { DecisionSection, EmptyAst } from "@stll/legal-ast/document-types";
@@ -9,14 +8,6 @@ export type CorpusPayload = {
   sections: DecisionSection[] | null;
   ast: DocumentAst | EmptyAst | null;
 };
-
-/** Metadata in an AST envelope does not make its empty document readable. */
-export const payloadCarriesDocument = ({
-  text,
-  sections,
-  ast,
-}: CorpusPayload): boolean =>
-  (text ?? "") !== "" || hasUsableAst(ast) || (sections?.length ?? 0) > 0;
 
 /**
  * Separates the payload's fields inside the hash, so a document whose

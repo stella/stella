@@ -2,11 +2,16 @@ import { panic, Result, UnhandledException } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import { PgDialect } from "drizzle-orm/pg-core";
 
+import {
+  CASE_LAW_HIT_ORDERS,
+  caseLawHitGroup,
+} from "@stll/api-contract/search";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 
 import { envBase } from "@/api/env-base";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
+  readsCaseLawHitWords,
   searchCorpusIndexDecisions,
   searchDecisionsHandler,
 } from "@/api/handlers/case-law/decisions/search";
@@ -29,9 +34,38 @@ import {
   SEARCH_INDEX_UNAVAILABLE_CODE,
   searchIndexUnavailableError,
 } from "@/api/lib/legal-search/search-index-unavailable";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 
 const testFetchState = createTestFetch();
+
+describe("which pages read their hits' words", () => {
+  test.each(CASE_LAW_HIT_ORDERS)(
+    "a caller that shows them reads them on a page in %s order",
+    (order) => {
+      expect(readsCaseLawHitWords(undefined, order)).toBe(true);
+      expect(readsCaseLawHitWords(LEGAL_SEARCH_PROJECTION.reading, order)).toBe(
+        true,
+      );
+    },
+  );
+
+  test.each([
+    LEGAL_SEARCH_PROJECTION.preview,
+    LEGAL_SEARCH_PROJECTION.citation,
+  ])("a %s caller reads them only where they order the page", (projection) => {
+    for (const order of CASE_LAW_HIT_ORDERS) {
+      // The order reads the words exactly when a full and a partial
+      // match fall in different groups of it.
+      expect(readsCaseLawHitWords(projection, order)).toBe(
+        caseLawHitGroup("all_terms", order) !==
+          caseLawHitGroup("some_terms", order),
+      );
+    }
+    expect(readsCaseLawHitWords(projection, "all_words_first")).toBe(true);
+    expect(readsCaseLawHitWords(projection, "score")).toBe(false);
+  });
+});
 
 describe("case-law search body preview SQL", () => {
   test("does not expand non-array sections JSONB values", () => {

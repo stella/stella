@@ -26,6 +26,7 @@ export const EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS: ReadonlySet<string> =
     "src/db/online-repairs-beside-writer.postgres.test.ts",
     "src/db/space-reclaim-maintenance.postgres.test.ts",
     "src/handlers/case-law/decisions/coverage-counts.postgres.test.ts",
+    "src/handlers/case-law/decisions/document-demand.postgres.test.ts",
     "src/handlers/case-law/ingestion/background-replay-store.postgres.test.ts",
     "src/handlers/case-law/ingestion/background-replay.postgres.test.ts",
     "src/handlers/case-law/ingestion/corpus-stage-fences.postgres.test.ts",

@@ -44,7 +44,7 @@ import { env } from "@/api/env";
 import type { readGatedDecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { readGatedDecisionCitations } from "@/api/handlers/case-law/decisions/citation-passages";
 import type { readGatedDecisionWithDocument } from "@/api/handlers/case-law/decisions/get-deferred-document";
-import type { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawSearchHandlerAnswer } from "@/api/handlers/case-law/decisions/search";
 import { resolveToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { CHAT_READ_SCRIPT_POLICY } from "@/api/handlers/chat/tools/execute/chat-read-script-policy";
 import type { readWorkspaceHandler } from "@/api/handlers/workspaces/get";
@@ -2082,7 +2082,7 @@ const CONTRACT_CORPUS = {
           hitOrder: "all_words_first",
           relaxedHitCount: 0,
           termDecisionCounts: null,
-        } satisfies Awaited<ReturnType<typeof searchDecisionsHandler>>);
+        } satisfies CaseLawSearchHandlerAnswer);
       },
       expectRefPaths: [],
       expectPayloadContains: [JSON.stringify({ match }).slice(1, -1)],
@@ -2168,7 +2168,7 @@ const CONTRACT_CORPUS = {
           hitOrder: "all_words_first",
           relaxedHitCount: 0,
           termDecisionCounts: null,
-        } satisfies Awaited<ReturnType<typeof searchDecisionsHandler>>);
+        } satisfies CaseLawSearchHandlerAnswer);
       },
       expectRefPaths: [],
     },

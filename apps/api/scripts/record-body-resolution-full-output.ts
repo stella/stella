@@ -78,10 +78,10 @@ const frames = rerecordFullOutputFrames(reference, {
   },
 });
 // The recorded hydration counters are expectations, not rendered output: a
-// re-record keeps them, and a replay that starts a different number of
-// hydrations is a behaviour change the oracle must report, never re-record.
+// re-record keeps them, and a replay that replaces a different number of
+// documents is a behaviour change the oracle must report, never re-record.
 const changedHydrations = [...reference.hydrations].filter(
-  ([cell, starts]) => rowOf(cell).result.fetchStarts !== starts,
+  ([cell, starts]) => rowOf(cell).result.replacements !== starts,
 );
 if (changedHydrations.length > 0) {
   panic(

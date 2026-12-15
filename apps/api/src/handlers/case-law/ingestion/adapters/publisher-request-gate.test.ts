@@ -7,10 +7,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 
-import {
-  createPublisherRequestSlot,
-  PublisherPacingStopped,
-} from "./publisher-request-gate";
+import { createPublisherRequestSlot } from "./publisher-request-gate";
 
 const CONFIG = {
   intervalMs: 100,
@@ -62,12 +59,6 @@ for (const failure of ["connect", "command", "timeout", "reply"] as const) {
         }
       }
     }
-    const immediate = await rejectionOf(slot.reserveImmediately());
-    expect(immediate).toBeInstanceOf(PublisherPacingStopped);
-    if (PublisherPacingStopped.is(immediate)) {
-      expect(immediate.status).toBe("pacing-unavailable");
-      expect(immediate.cause).toBeInstanceOf(LimiterStoreUnavailableError);
-    }
   });
 }
 
@@ -83,11 +74,6 @@ test("publisher configuration refusals preserve their identity", async () => {
     sleep: async () => {},
   });
   expect(await rejectionOf(slot())).toBe(cause);
-  const immediate = await rejectionOf(slot.reserveImmediately());
-  expect(immediate).toBeInstanceOf(PublisherPacingStopped);
-  if (PublisherPacingStopped.is(immediate)) {
-    expect(immediate.cause).toBe(cause);
-  }
 });
 
 test("publisher cancellation preserves the abort reason", async () => {
@@ -101,7 +87,5 @@ test("publisher cancellation preserves the abort reason", async () => {
     sleep: async () => {},
   });
   expect(await rejectionOf(slot(controller.signal))).toBe(reason);
-  expect(await rejectionOf(slot.reserveImmediately(controller.signal))).toBe(
-    reason,
-  );
+  expect(await rejectionOf(slot.tryReserve(controller.signal))).toBe(reason);
 });

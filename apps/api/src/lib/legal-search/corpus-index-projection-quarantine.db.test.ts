@@ -122,6 +122,7 @@ import {
 } from "@/api/scripts/corpus-generation";
 import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
@@ -2160,12 +2161,7 @@ describe("a canonical write to a state that names a stalled copy", () => {
       });
 
       // The requeued delete takes the old copy out of the engine.
-      await db.execute(sql`
-        UPDATE corpus_index_projection_intents
-        SET append_publish_barrier_at = append_committed_at,
-            cleanup_not_before = append_committed_at
-        WHERE id = ${stalled} AND status = 'cleanup_pending'
-      `);
+      await cleanupDueNow(stalled);
       expect(
         (await cleanUp(indexId)).leases.map(({ intentId }) => intentId),
       ).toEqual([stalled]);
@@ -2334,14 +2330,20 @@ const stalledCopyErasedEvent = (entityId: string) => ({
   awaits: "stalled_cleanup_requeue",
 });
 
-/** The requeued delete of `revision` due now, its publish barrier passed. */
-const cleanupDueNow = async (revision: string) => {
-  await db.execute(sql`
-    UPDATE corpus_index_projection_intents
-    SET append_publish_barrier_at = append_committed_at,
-        cleanup_not_before = append_committed_at
-    WHERE id = ${revision} AND status = 'cleanup_pending'
-  `);
+/**
+ * The requeued delete of `revision` (every queued delete when omitted) due
+ * now, its publish barrier passed.
+ */
+const cleanupDueNow = async (revision?: string) => {
+  await travelCorpusProjectionClock(client, async () => {
+    await db.execute(sql`
+      UPDATE corpus_index_projection_intents
+      SET append_publish_barrier_at = append_committed_at,
+          cleanup_not_before = append_committed_at
+      WHERE status = 'cleanup_pending'
+        AND (${revision ?? null}::uuid IS NULL OR id = ${revision ?? null}::uuid)
+    `);
+  });
 };
 
 describe("a canonical erasure of a state that names a stalled copy", () => {
@@ -2583,12 +2585,7 @@ describe("a decision over the cap", () => {
     expect(erased.claimedCount).toBe(2);
     // The engine published the copy as it committed it, so its cleanup
     // fence is already behind.
-    await db.execute(sql`
-      UPDATE corpus_index_projection_intents
-      SET append_publish_barrier_at = append_committed_at,
-          cleanup_not_before = append_committed_at
-      WHERE status = 'cleanup_pending'
-    `);
+    await cleanupDueNow();
     expect(
       (await cleanUp(desiredIndexId ?? panic("No index"))).leases,
     ).toHaveLength(1);

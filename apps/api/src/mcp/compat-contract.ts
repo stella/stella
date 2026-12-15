@@ -30,8 +30,19 @@ const DOCUMENT_FETCH_METADATA = v.strictObject({
   workspaceId: v.string(),
 });
 
+/** Why a decision's `text` is empty, when it is. */
+export const COMPAT_DECISION_TEXT_STATES = ["pending", "unavailable"] as const;
+
 const DECISION_FETCH_METADATA = v.strictObject({
   kind: v.literal("decision"),
+  textState: v.optional(
+    v.pipe(
+      v.picklist(COMPAT_DECISION_TEXT_STATES),
+      v.description(
+        "Why text is empty. pending: not stored yet, fetch again later; unavailable: this corpus has none. source_url opens the decision at the publisher.",
+      ),
+    ),
+  ),
   ...fetchMetadataCommonEntries,
 });
 

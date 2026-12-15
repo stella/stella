@@ -570,6 +570,12 @@ const compatFetchSubjectMetadata = (subject: McpCompatFetchSubject) => {
     case "document":
       return { kind: subject.kind, workspaceId: subject.workspaceId };
     case "decision":
+      return {
+        kind: subject.kind,
+        ...(subject.textState === undefined
+          ? {}
+          : { textState: subject.textState }),
+      };
     case "statute":
       return subject;
     default:

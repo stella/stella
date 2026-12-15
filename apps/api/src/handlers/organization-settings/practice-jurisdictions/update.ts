@@ -1,18 +1,11 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  identifyOrganizationJurisdictions,
-  normalizePracticeJurisdictions,
-  upsertPracticeJurisdictions,
-} from "@/api/handlers/organization-settings/practice-jurisdictions";
-import { detached } from "@/api/lib/analytics/capture";
+import { savePracticeJurisdictions } from "@/api/handlers/organization-settings/practice-jurisdictions";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { LIMITS } from "@/api/lib/limits";
-import { publishMcpToolProjectionChange } from "@/api/mcp/tool-freshness";
 
 const practiceJurisdictionSchema = v.object({
   countryCode: v.pipe(
@@ -60,49 +53,23 @@ const config = {
 const updatePracticeJurisdictions = createSafeRootHandler(
   config,
   async function* ({ safeDb, session, body, recordAuditEvent }) {
-    const primaryCount = body.practiceJurisdictions.filter(
-      (jurisdiction) => jurisdiction.isPrimary,
-    ).length;
-
-    if (primaryCount > 1) {
+    const saved = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await savePracticeJurisdictions({
+            organizationId: session.activeOrganizationId,
+            requested: body.practiceJurisdictions,
+            recordAuditEvent,
+            tx,
+          }),
+      ),
+    );
+    if (Result.isError(saved)) {
       return Result.err(
-        new HandlerError({
-          status: 400,
-          message: "Only one jurisdiction can be primary",
-        }),
+        new HandlerError({ status: 400, message: saved.error.message }),
       );
     }
-
-    const practiceJurisdictions = normalizePracticeJurisdictions(
-      body.practiceJurisdictions,
-    );
-
-    yield* Result.await(
-      safeDb(async (tx) => {
-        await upsertPracticeJurisdictions({
-          organizationId: session.activeOrganizationId,
-          practiceJurisdictions,
-          recordAuditEvent,
-          tx,
-        });
-      }),
-    );
-
-    identifyOrganizationJurisdictions(
-      session.activeOrganizationId,
-      practiceJurisdictions,
-    );
-    afterCommit(() => {
-      detached(
-        async () =>
-          await publishMcpToolProjectionChange({
-            organizationId: session.activeOrganizationId,
-          }),
-        "mcp.practice-jurisdiction-tool-projection",
-      );
-    });
-
-    return Result.ok({ practiceJurisdictions });
+    return Result.ok({ practiceJurisdictions: saved.value });
   },
 );
 

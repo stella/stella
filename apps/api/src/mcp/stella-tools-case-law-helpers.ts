@@ -98,6 +98,7 @@ import { statusCodeToErrorCode } from "@/api/mcp/error-codes";
 import {
   defaultListCaseLawProvisionDecisions,
   isSearchCaseLawSuccess,
+  type SearchCaseLawAnswer,
   type SearchCaseLawSuccess,
 } from "@/api/mcp/public-law-handlers";
 import { createToolContinuation } from "@/api/mcp/public-read-continuation";
@@ -397,7 +398,7 @@ const caseLawSearchFailedResult = (
 };
 
 const readCaseLawSearchAnswer = (
-  answer: Parameters<typeof isSearchCaseLawSuccess>[0],
+  answer: SearchCaseLawAnswer,
   cursor: string | undefined,
 ): CaseLawSearchAnswer => {
   const timeout = caseLawSearchTimeoutResult(answer);

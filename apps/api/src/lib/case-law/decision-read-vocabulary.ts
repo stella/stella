@@ -19,8 +19,8 @@ export const DECISION_READ_STATUS = {
   /** No decision the public may read has that id. */
   notFound: "not_found",
   /**
-   * The publisher document has not been fetched yet and this call's fetch
-   * budget was spent on earlier entries.
+   * The text is not stored yet: the entry carries the decision's metadata and
+   * publisher link, and the ingestion queue fetches the document later.
    */
   pending: "pending",
   /**
@@ -32,11 +32,10 @@ export const DECISION_READ_STATUS = {
 
 /**
  * Why an entry carries no decision. Distinct answers because the next call
- * differs: an unknown id is a search, a pending document is the same read
- * again on its own, and a failed read is a report rather than a retry.
+ * differs: an unknown id is a search, and a failed read is a report rather
+ * than a retry.
  */
 export const DECISION_READ_ABSENCE_STATUSES = [
   DECISION_READ_STATUS.notFound,
-  DECISION_READ_STATUS.pending,
   DECISION_READ_STATUS.readFailed,
 ] as const;

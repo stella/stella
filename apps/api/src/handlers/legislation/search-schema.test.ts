@@ -6,11 +6,12 @@ import {
   SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
 
-import type { searchLegislationHandler } from "@/api/handlers/legislation/search";
+import type { LegislationSearchHandlerAnswer } from "@/api/handlers/legislation/search";
 import { searchLegislationSuccessResponseSchema } from "@/api/handlers/legislation/search-schema";
 
+// The public search's answer: it names no projection, so every field.
 type SearchLegislationSuccess = Extract<
-  Awaited<ReturnType<typeof searchLegislationHandler>>,
+  LegislationSearchHandlerAnswer,
   { items: readonly unknown[] }
 >;
 

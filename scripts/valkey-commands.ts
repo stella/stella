@@ -533,8 +533,6 @@ export const COMPUTED_CALLS: Readonly<Record<string, string>> = {
     "a publisher read record, whose binding shares its name with a called function",
   "apps/api/src/handlers/case-law/decisions/list.ts: DECISION_DATE_DIRECTIONS[walkOptions.sort]":
     "a date ordering from its table",
-  "apps/api/src/handlers/case-law/decisions/document-on-demand-deps.ts: DEFERRED_DOCUMENT_READERS[adapterKey]":
-    "a deferred document reader from its table",
   "apps/api/src/handlers/case-law/ingestion/pipeline/decision-plan.ts: logger[level]":
     "a logger level",
   "apps/api/src/handlers/chat/turns/adopt.ts: logger[ADOPTION_SKIP_LEVEL[reason]]":

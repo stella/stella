@@ -1,27 +1,14 @@
-import {
-  afterEach,
-  describe,
-  expect,
-  mock,
-  setSystemTime,
-  test,
-} from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 
 import {
   createPublisherGateSlot,
   PUBLISHER_GATES,
   readPublisherCooldown,
-  withImmediatePublisherSlot,
 } from "@stll/case-law-adapters/publisher-policy";
-import { fetchPublisher } from "@stll/case-law-adapters/retry";
-import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import { publisherGateRedisFixture } from "@/api/tests/helpers/publisher-gate-redis-fixture";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import {
   createPublisherRequestSlot,
@@ -29,8 +16,6 @@ import {
   resetPublisherGateFixtures,
   withPublisherGateFixture,
 } from "./publisher-request-gate";
-
-const testFetchState = createTestFetch();
 
 // Redis Cluster uses CRC16/XMODEM over the first nonempty hash tag, or the full key.
 const redisKeySlot = (key: string) => {
@@ -451,84 +436,6 @@ for (const reply of [-1, 2, "invalid"]) {
     );
   });
 }
-
-test("read-through requests observe competing requests during preparation", async () => {
-  const clock = createGateClock();
-  const adapterKey = ADAPTER_KEYS.SK_COURTS;
-  const intervalMs = PUBLISHER_GATES["justice-sk"].intervalMs;
-  let now = 0;
-  const sent: number[] = [];
-
-  testFetchState.set(
-    asFetchMock(
-      mock(async () => {
-        sent.push(now);
-        return new Response("document");
-      }),
-    ),
-  );
-  const request = async () =>
-    await fetchPublisher("https://obcan.justice.sk/document.pdf", {
-      adapterKey,
-      fetchStage: "document",
-      timeoutMs: HAPPY_PATH_TIMEOUT_MS,
-    });
-  try {
-    const result = await withImmediatePublisherSlot({
-      adapterKey,
-      dependencies: clock.dependencies,
-      operation: async () => {
-        // Preparation spans the interval; another worker sends before it finishes.
-        now = intervalMs + 100;
-        clock.advanceTo(now);
-        const competitor = await withImmediatePublisherSlot({
-          adapterKey,
-          dependencies: clock.dependencies,
-          operation: request,
-        });
-        expect(competitor.status).toBe("completed");
-        now += 50;
-        clock.advanceTo(now);
-        return await request();
-      },
-    });
-    expect(result).toEqual({ status: "pacing-deferred" });
-    expect(sent).toEqual([intervalMs + 100]);
-    expect(clock.sleeps).toEqual([]);
-    now = intervalMs * 2 + 100;
-    clock.advanceTo(now);
-    expect(
-      (
-        await withImmediatePublisherSlot({
-          adapterKey,
-          dependencies: clock.dependencies,
-          operation: request,
-        })
-      ).status,
-    ).toBe("completed");
-    expect(sent).toEqual([intervalMs + 100, intervalMs * 2 + 100]);
-  } finally {
-    testFetchState.restore();
-  }
-});
-
-test("preparation without an outbound request leaves the shared gate available", async () => {
-  const clock = createGateClock();
-  const adapterKey = ADAPTER_KEYS.SK_COURTS;
-  expect(
-    await withImmediatePublisherSlot({
-      adapterKey,
-      dependencies: clock.dependencies,
-      operation: async () => "claimed",
-    }),
-  ).toEqual({ status: "completed", value: "claimed" });
-  expect(
-    await createPublisherGateSlot(
-      "justice-sk",
-      clock.dependencies,
-    ).tryReserve(),
-  ).toBe(true);
-});
 
 test("non-shared cooldown permits immediate and queued reservations", async () => {
   const clock = createGateClock();

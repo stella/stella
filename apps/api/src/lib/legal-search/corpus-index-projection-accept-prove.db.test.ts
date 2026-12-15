@@ -82,6 +82,7 @@ import {
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import {
   caughtUpShardPositions,
   laggingShardPositions,
@@ -883,16 +884,20 @@ const elapseDatabaseClock = async (run: ModelRun, elapsedMs: number) => {
   if (dueFences.length > 0) {
     const lead = sql`(${intents.cleanupNotBefore} - now())`;
     const back = (column: AnyPgColumn) => sql`${column} - ${lead}`;
-    await db
-      .update(intents)
-      .set({
-        appendStartedAt: back(intents.appendStartedAt),
-        appendCommittedAt: back(intents.appendCommittedAt),
-        appliedAt: back(intents.appliedAt),
-        appendPublishBarrierAt: back(intents.appendPublishBarrierAt),
-        cleanupNotBefore: back(intents.cleanupNotBefore),
-      })
-      .where(inArray(intents.id, dueFences));
+    await travelCorpusProjectionClock(
+      client,
+      async () =>
+        await db
+          .update(intents)
+          .set({
+            appendStartedAt: back(intents.appendStartedAt),
+            appendCommittedAt: back(intents.appendCommittedAt),
+            appliedAt: back(intents.appliedAt),
+            appendPublishBarrierAt: back(intents.appendPublishBarrierAt),
+            cleanupNotBefore: back(intents.cleanupNotBefore),
+          })
+          .where(inArray(intents.id, dueFences)),
+    );
   }
   const states = corpusIndexProjectionStates;
   const retries = await db
@@ -2325,19 +2330,23 @@ const drain = async (
 
 /** Moves a committed revision's acceptance `agoMs` into the past. */
 const acceptedAgo = async (entityIds: readonly string[], agoMs: number) =>
-  await db
-    .update(corpusIndexProjectionIntents)
-    .set({
-      appendStartedAt: sql`clock_timestamp() - ${agoMs} * interval '1 millisecond'`,
-      appendCommittedAt: sql`clock_timestamp() - ${agoMs} * interval '1 millisecond'`,
-      appendPublishBarrierAt: sql`clock_timestamp() - ${agoMs - PUBLISH_DELAY_MS} * interval '1 millisecond'`,
-    })
-    .where(
-      and(
-        inArray(corpusIndexProjectionIntents.entityId, [...entityIds]),
-        eq(corpusIndexProjectionIntents.status, "append_committed"),
-      ),
-    );
+  await travelCorpusProjectionClock(
+    client,
+    async () =>
+      await db
+        .update(corpusIndexProjectionIntents)
+        .set({
+          appendStartedAt: sql`clock_timestamp() - ${agoMs} * interval '1 millisecond'`,
+          appendCommittedAt: sql`clock_timestamp() - ${agoMs} * interval '1 millisecond'`,
+          appendPublishBarrierAt: sql`clock_timestamp() - ${agoMs - PUBLISH_DELAY_MS} * interval '1 millisecond'`,
+        })
+        .where(
+          and(
+            inArray(corpusIndexProjectionIntents.entityId, [...entityIds]),
+            eq(corpusIndexProjectionIntents.status, "append_committed"),
+          ),
+        ),
+  );
 
 const NO_CRASH = { type: "none" } as const satisfies CrashPoint;
 
@@ -2467,16 +2476,37 @@ describe("the proof drain converges recorded acceptances", () => {
     const [state] = await readStates(entityIds);
     expect(state?.workStatus).toBe("retry_scheduled");
 
-    await db
-      .update(corpusIndexProjectionIntents)
-      .set({
-        status: "settled",
+    // Its cleanup, step by step as the lifecycle guard admits it.
+    const retiredRevisions = inArray(
+      corpusIndexProjectionIntents.entityId,
+      entityIds,
+    );
+    for (const set of [
+      {
+        status: "cleanup_started",
+        leaseToken: sql`gen_random_uuid()`,
+        leaseExpiresAt: sql`clock_timestamp() + interval '1 hour'`,
         cleanupStartedAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+        cleanupAttempts: sql`${corpusIndexProjectionIntents.cleanupAttempts} + 1`,
+      },
+      {
+        status: "cleanup_committed",
         deleteOpstamp: 1n,
         deleteTaskCreatedAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+      },
+      {
+        status: "settled",
+        leaseToken: null,
+        leaseExpiresAt: null,
         settledAt: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
-      })
-      .where(inArray(corpusIndexProjectionIntents.entityId, entityIds));
+      },
+    ] as const) {
+      // db-await-in-loop: each step is the next transition of one revision
+      await db
+        .update(corpusIndexProjectionIntents)
+        .set(set)
+        .where(retiredRevisions);
+    }
     await db
       .update(corpusIndexProjectionStates)
       .set({ retryNotBefore: new Date(0) })

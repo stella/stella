@@ -1,4 +1,5 @@
 // parser-output-unchanged: the shared publisher gate moved to the API library so registry lookups can use the same pacing implementation.
+// parser-output-unchanged: fewer pacing exports are passed on; parsed output is unchanged.
 export {
   abortableSleep,
   createPublisherRequestSlot,
@@ -6,7 +7,6 @@ export {
   type PublisherGateClient,
   publisherGateKeys,
   publisherGateReserves,
-  PublisherPacingStopped,
   type PublisherRequestGateDependencies,
   resetPublisherGateFixtures,
   withPublisherGateFixture,

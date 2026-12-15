@@ -4,7 +4,7 @@ import { DOCUMENT_DELIVERY } from "@stll/case-law-ingestion-core/ingestion-types
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { DecisionRefresh } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { partialObservationFromMetadata } from "@/api/lib/legal-search/ingestion-normalization";
 import {
   OBSERVATION_DETAIL,

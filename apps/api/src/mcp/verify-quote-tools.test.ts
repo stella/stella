@@ -89,9 +89,8 @@ const call = async (
   let calls = 0;
   const testDependencies = {
     readsSharedPublicLawCorpus: () => false,
-    readGatedDecisionWithDocument: async (options) => {
+    readGatedDecisionWithDocument: async () => {
       calls += 1;
-      expect(options.documentHydration).toEqual({ type: "stored-only" });
       return read;
     },
   } satisfies Dependencies;

@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { readCapabilityCatalog } from "./capability-catalog-data.js";
+import { parseCapabilityCatalog } from "./capability-catalog-load.js";
 import {
   type ImportLibraryDependencies,
   importLibraryFiles,
@@ -305,5 +307,60 @@ describe("importLibraryFiles (MCP presigned upload)", () => {
       expect(result.error.type).toBe("local");
     }
     expect(called).toBe(false);
+  });
+
+  test("rejects conflicting target IDs and --collection when appending to an existing edition", async () => {
+    let invokeCalls = 0;
+    const deps = createDeps({
+      invoke: async () => {
+        invokeCalls += 1;
+        return { status: "ok", payload: {} };
+      },
+    });
+    const conflicting = await importLibraryFiles({
+      dependencies: deps,
+      input: {
+        filePaths: ["/tmp/chapter-1.docx"],
+        workId: "work-1",
+        editionId: "edition-1",
+      },
+    });
+    expect(Result.isError(conflicting)).toBe(true);
+    if (Result.isError(conflicting)) {
+      expect(conflicting.error).toEqual({
+        type: "local",
+        message:
+          "--work-id cannot be combined with --edition-id / append_parts.",
+      });
+    }
+
+    const collectionOnAppend = await importLibraryFiles({
+      dependencies: deps,
+      input: {
+        filePaths: ["/tmp/chapter-1.docx"],
+        editionId: "edition-1",
+        collectionIds: ["col-1"],
+      },
+    });
+    expect(Result.isError(collectionOnAppend)).toBe(true);
+    if (Result.isError(collectionOnAppend)) {
+      expect(collectionOnAppend.error).toEqual({
+        type: "local",
+        message:
+          "--collection is only supported when creating a new work; manage collections on existing works with library.works.collections.update.",
+      });
+    }
+    expect(invokeCalls).toBe(0);
+  });
+
+  test("runs capabilities the exported catalog serves as write capabilities", () => {
+    const catalog = parseCapabilityCatalog(readCapabilityCatalog());
+    expect(catalog).not.toBeNull();
+    const byId = new Map((catalog ?? []).map((entry) => [entry.id, entry]));
+    for (const capability of Object.values(LIBRARY_IMPORT_CAPABILITIES)) {
+      const entry = byId.get(capability);
+      expect(entry).toBeDefined();
+      expect(entry?.access).toBe("write");
+    }
   });
 });

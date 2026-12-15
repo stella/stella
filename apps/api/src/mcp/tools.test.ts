@@ -90,10 +90,6 @@ import { envBase } from "@/api/env-base";
 import * as auditLogQuery from "@/api/handlers/audit-logs/query";
 import type { DecisionCitationDigest } from "@/api/handlers/case-law/decisions/citation-digest";
 import type { RankedRelatedDecision } from "@/api/handlers/case-law/decisions/citation-graph";
-import {
-  type DecisionDocumentHydration,
-  STORED_ONLY_DOCUMENT_HYDRATION,
-} from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
 import * as searchInterpretation from "@/api/handlers/case-law/decisions/search-interpretation";
 import { coverageResponseSchema } from "@/api/handlers/case-law/public-response-schemas";
@@ -10324,7 +10320,6 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       caller: "attributed",
       citationsCursor: null,
-      documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
       surface: "identity",
     });
     expect(readGatedDecisionCitationDigestMock).toHaveBeenCalledWith({
@@ -12161,12 +12156,6 @@ describe("OpenAI-compatible MCP tools", () => {
 
   const SECOND_DECISION_ID = "00000000-0000-4000-8000-0000000d0002";
   const MISSING_DECISION_ID = "00000000-0000-4000-8000-0000000d0003";
-  const PENDING_DECISION_IDS = [
-    "00000000-0000-4000-8000-0000000d0011",
-    "00000000-0000-4000-8000-0000000d0012",
-    "00000000-0000-4000-8000-0000000d0013",
-    "00000000-0000-4000-8000-0000000d0014",
-  ] as const;
 
   const readBatch = async (decisionIds: readonly string[]) =>
     await readDecisions({ decision_ids: [...decisionIds] });
@@ -12269,39 +12258,59 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.decision?.textUnavailableReason).toContain("not available");
   });
 
-  test("read_case_law_decision keeps an unfinished fetch pending", async () => {
-    // `hydrateDeferredDocument` hands the read back still pending when the
-    // fetch times out or the publisher has nothing, and the entry then has no
-    // text. Reporting that as `found` would drop the retry guidance exactly
-    // when the document is still queued.
+  const servePendingDecision = () => {
     const base = createReadDecisionResult();
     readGatedDecisionMock.mockImplementation(
       async ({ locator }: { locator: { kind: "id"; id: string } }) => ({
         ...base,
         // A deferred source with something to fetch: `pending` is only the
-        // answer where a later fetch can still land the document.
+        // answer where the queue can still land the document.
         source: { ...base.source, adapterKey: "sk-courts" },
+        bodyUnavailableReason: "pending",
+        documentAst: null,
         documentPending: true,
+        fulltext: null,
         id: locator.id,
       }),
     );
+  };
 
-    const payload = await readBatchIn(false, [DECISION_ID]);
+  test("read_case_law_decision answers a pending document at once with what the row carries", async () => {
+    servePendingDecision();
 
-    expect(payload.items.map(({ status }) => status)).toEqual(["pending"]);
-    expect(payload.items.at(0)?.message).toContain("on its own");
-    // The budget was spent on it: the entry is pending because the fetch did
-    // not finish, not because the call refused to try.
-    expect(
-      readGatedDecisionMock.mock.calls.filter(
-        (call) =>
-          asTestRaw<{ documentHydration: DecisionDocumentHydration }>(
-            call.at(0),
-          ).documentHydration.type === "on-demand",
-      ),
-    ).toHaveLength(1);
-    // A pending entry has no summary to read.
-    expect(readGatedDecisionCitationDigestMock).not.toHaveBeenCalled();
+    const payload = await readBatchIn(false, [DECISION_ID, SECOND_DECISION_ID]);
+
+    expect(payload.items.map(({ status }) => status)).toEqual([
+      "pending",
+      "pending",
+    ]);
+    const entry = payload.items.at(0) ?? panic("Missing lookup entry");
+    expect(entry.message).toContain("again later");
+    expect(entry.decision).not.toHaveProperty("text");
+    expect(entry.decision?.caseNumber).toBe("29 Cdo 123/2024");
+    expect(entry.decision).toHaveProperty(
+      "source_url",
+      "https://example.test/decision",
+    );
+    expect(entry.decision?.citations).toMatchObject({ cites: { count: 1 } });
+    // One stored read per id: nothing is fetched and nothing is read twice.
+    expect(readGatedDecisionMock).toHaveBeenCalledTimes(2);
+  });
+
+  test("read_case_law_decision links a pending decision's publisher page whatever the call includes", async () => {
+    servePendingDecision();
+
+    const payload = await readDecisions(
+      { decision_ids: [DECISION_ID], include: [] },
+      createContext({
+        testDependencies: { readsSharedPublicLawCorpus: () => false },
+      }),
+    );
+
+    expect(payload.items.at(0)?.decision).toHaveProperty(
+      "source_url",
+      "https://example.test/decision",
+    );
   });
 
   // Every way a document can be absent for good. `documentPending` stays set
@@ -12377,94 +12386,6 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(entry.status).toBe("found");
     expect(entry.decision?.textWithheldReason).toContain("licence");
     expect(entry.decision?.textUnavailableReason).toBeUndefined();
-  });
-
-  test("read_case_law_decision fetches no publisher document without a permit", async () => {
-    const base = createReadDecisionResult();
-    readGatedDecisionMock.mockImplementation(
-      async ({ locator }: { locator: { kind: "id"; id: string } }) => ({
-        ...base,
-        source: { ...base.source, adapterKey: "sk-courts" },
-        documentPending: true,
-        id: locator.id,
-      }),
-    );
-
-    const payload = await readDecisions(
-      { decision_ids: [DECISION_ID, ...PENDING_DECISION_IDS] },
-      {
-        ...createContext({
-          testDependencies: { readsSharedPublicLawCorpus: () => false },
-        }),
-        thirdPartyOutboundPermit: undefined,
-      },
-    );
-
-    expect(payload.items.map(({ status }) => status)).toEqual(
-      Array.from({ length: PENDING_DECISION_IDS.length + 1 }, () => "pending"),
-    );
-    // Reading the id on its own would not fetch it either.
-    expect(payload.items.at(0)?.message).toContain("read this decision again");
-    expect(
-      readGatedDecisionMock.mock.calls.map(
-        (call) =>
-          asTestRaw<{ documentHydration: DecisionDocumentHydration }>(
-            call.at(0),
-          ).documentHydration,
-      ),
-    ).toEqual(
-      Array.from(
-        { length: PENDING_DECISION_IDS.length + 1 },
-        () => STORED_ONLY_DOCUMENT_HYDRATION,
-      ),
-    );
-  });
-
-  test("read_case_law_decision bounds the publisher fetches one call triggers", async () => {
-    const base = createReadDecisionResult();
-    readGatedDecisionMock.mockImplementation(
-      async ({
-        documentHydration,
-        locator,
-      }: {
-        documentHydration: DecisionDocumentHydration;
-        locator: { kind: "id"; id: string };
-      }) => ({
-        ...base,
-        // A deferred source, so a still-pending document reads as retryable
-        // rather than as one no fetch could land.
-        source: { ...base.source, adapterKey: "sk-courts" },
-        // Pending until something fetches it: the on-demand re-read stands for
-        // a fetch that finished, so only the entries the budget never reached
-        // stay pending.
-        documentPending:
-          documentHydration.type === "stored-only" &&
-          (PENDING_DECISION_IDS as readonly string[]).includes(locator.id),
-        id: locator.id,
-      }),
-    );
-
-    const payload = await readBatchIn(false, [
-      DECISION_ID,
-      ...PENDING_DECISION_IDS,
-    ]);
-
-    // The stored read answers every id; the fetch budget covers the first
-    // three pending ones and the fourth says to read it on its own.
-    expect(payload.items.map(({ status }) => status)).toEqual([
-      "found",
-      "found",
-      "found",
-      "found",
-      "pending",
-    ]);
-    expect(payload.items.at(4)?.message).toContain("on its own");
-    const hydrations = readGatedDecisionMock.mock.calls.filter(
-      (call) =>
-        asTestRaw<{ documentHydration: DecisionDocumentHydration }>(call.at(0))
-          .documentHydration.type === "on-demand",
-    );
-    expect(hydrations).toHaveLength(LIMITS.caseLawDecisionBatchHydrationsMax);
   });
 
   // --- max_chars across a batch --------------------------------------------

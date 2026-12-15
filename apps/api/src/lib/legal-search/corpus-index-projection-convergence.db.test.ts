@@ -21,6 +21,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { readCorpusIndexProjectionConvergenceTx } from "@/api/lib/legal-search/corpus-index-projection-convergence";
 import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -291,14 +292,16 @@ test("the launch probe waits out the engine publish delay", async () => {
   expect(await readStatus()).toBe("ready_for_census");
 
   const acceptedAt = new Date();
-  await db
-    .update(corpusIndexProjectionIntents)
-    .set({
-      appendStartedAt: acceptedAt,
-      appendCommittedAt: acceptedAt,
-      appliedAt: acceptedAt,
-    })
-    .where(eq(corpusIndexProjectionIntents.id, APPLIED_INTENT_ID));
+  const acceptAt = async (at: Date) =>
+    await travelCorpusProjectionClock(
+      client,
+      async () =>
+        await db
+          .update(corpusIndexProjectionIntents)
+          .set({ appendStartedAt: at, appendCommittedAt: at, appliedAt: at })
+          .where(eq(corpusIndexProjectionIntents.id, APPLIED_INTENT_ID)),
+    );
+  await acceptAt(acceptedAt);
   // Every revision is applied, but a queued one is not searchable yet. A
   // census run now would inspect a strict subset and still read as complete,
   // which is a proof of nothing.
@@ -309,14 +312,7 @@ test("the launch probe waits out the engine publish delay", async () => {
       corpusIndexAppendPublishDelayMs(CORPUS_INDEX_MANIFESTS.case_law_v5) -
       1000,
   );
-  await db
-    .update(corpusIndexProjectionIntents)
-    .set({
-      appendStartedAt: published,
-      appendCommittedAt: published,
-      appliedAt: published,
-    })
-    .where(eq(corpusIndexProjectionIntents.id, APPLIED_INTENT_ID));
+  await acceptAt(published);
   expect(await readStatus()).toBe("ready_for_census");
 });
 
@@ -579,14 +575,18 @@ test("unpublished revisions hold only their own generation's census", async () =
       intentId: otherIntentId,
     });
     const unpublishedAt = new Date(Date.now() + 60_000);
-    await db
-      .update(corpusIndexProjectionIntents)
-      .set({
-        appendStartedAt: unpublishedAt,
-        appendCommittedAt: unpublishedAt,
-        appliedAt: unpublishedAt,
-      })
-      .where(eq(corpusIndexProjectionIntents.id, otherIntentId));
+    await travelCorpusProjectionClock(
+      client,
+      async () =>
+        await db
+          .update(corpusIndexProjectionIntents)
+          .set({
+            appendStartedAt: unpublishedAt,
+            appendCommittedAt: unpublishedAt,
+            appliedAt: unpublishedAt,
+          })
+          .where(eq(corpusIndexProjectionIntents.id, otherIntentId)),
+    );
     const statuses = await db.transaction(async (tx) => ({
       other: await readCorpusIndexProjectionConvergenceTx(
         asTestRaw<Transaction>(tx),

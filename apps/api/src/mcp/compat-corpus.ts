@@ -21,7 +21,7 @@ import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
 import {
   decisionTextRead,
-  documentHydrationFor,
+  readsSharedPublicLawCorpus,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import {
   SEARCH_INPUT_ROLE,
@@ -58,6 +58,7 @@ import {
 import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
@@ -273,6 +274,9 @@ const searchDecisions = async ({
     });
   const outcome = await searchCaseLawCountries({
     query,
+    // A result is an id, a heading, a reference and the links: no excerpt and
+    // no words.
+    projection: LEGAL_SEARCH_PROJECTION.citation,
     countries,
     cursors,
     cap: LIMITS.mcpCompatDecisionPageSizeDefault,
@@ -384,6 +388,8 @@ const searchStatutes = async ({
               query,
               limit,
               jurisdiction,
+              // A result is an id, a title and the links: no excerpt.
+              projection: LEGAL_SEARCH_PROJECTION.citation,
               ...(position.cursor === undefined
                 ? {}
                 : { cursor: position.cursor }),
@@ -743,7 +749,6 @@ export const readCompatDecision = async ({
     // An agent holding a token is a reader we can attribute, so its interest
     // counts as demand for the publisher document.
     caller: "attributed",
-    documentHydration: documentHydrationFor(context.thirdPartyOutboundPermit),
     surface: "search",
   });
   if (decision === null || !isReadCaseLawDecisionSuccess(decision)) {
@@ -775,11 +780,30 @@ export const readCompatDecision = async ({
     });
   const answer = derivedTextAnswer(
     decision.source.allowsDerivedAi,
-    decisionTextRead(decision, storedText),
+    decisionTextRead(
+      decision,
+      storedText,
+      (
+        context.testDependencies?.readsSharedPublicLawCorpus ??
+        readsSharedPublicLawCorpus
+      )(),
+    ),
   );
+  const found = {
+    type: "read",
+    title: caseLawDecisionHeading(decision),
+    reference: projectDecisionReference(decision),
+    url,
+    ...(source_url === undefined ? {} : { source_url }),
+  } as const;
   switch (answer.type) {
+    case "pending":
     case "unavailable":
-      return unavailable;
+      return {
+        ...found,
+        subject: { kind: "decision", textState: answer.type },
+        text: "",
+      };
     case "withheld":
       return {
         type: "withheld",
@@ -787,20 +811,11 @@ export const readCompatDecision = async ({
         ...(source_url === undefined ? {} : { source_url }),
       };
     case "text":
-      break;
+      return { ...found, subject: { kind: "decision" }, text: answer.text };
     default:
       answer satisfies never;
       return panic("Unhandled decision text answer");
   }
-  return {
-    type: "read",
-    subject: { kind: "decision" },
-    text: answer.text,
-    title: caseLawDecisionHeading(decision),
-    reference: projectDecisionReference(decision),
-    url,
-    ...(source_url === undefined ? {} : { source_url }),
-  };
 };
 
 /**

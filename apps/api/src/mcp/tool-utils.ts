@@ -81,7 +81,10 @@ import {
 } from "@/api/mcp/error-codes";
 import { uuidInputSchema } from "@/api/mcp/input-schemas";
 import type { CheckedOutput } from "@/api/mcp/output-excess-keys";
-import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import {
+  MCP_INTERNAL_TOOL_FAILURE,
+  MCP_TOOL_CALL_STILL_RUNNING,
+} from "@/api/mcp/tool-call-outcome";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import type {
@@ -320,6 +323,9 @@ export const serializeToolResult = (
     return {
       content: [{ type: "text", text }],
       ...(structuredContent === undefined ? {} : { structuredContent }),
+      ...(result[MCP_TOOL_CALL_STILL_RUNNING] === true
+        ? { [MCP_TOOL_CALL_STILL_RUNNING]: true }
+        : {}),
     };
   }
 

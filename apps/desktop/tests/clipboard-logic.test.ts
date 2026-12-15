@@ -8,11 +8,13 @@ import {
   CLIPBOARD_GROUP_DRAG_TYPE,
   CLIPBOARD_ITEM_DRAG_TYPE,
   clipboardActionItems,
+  clipboardByteSize,
   clipboardCardRenderFormat,
   clipboardControlsKeyAction,
   clipboardDraggedGroupId,
   clipboardDraggedItemId,
   clipboardItemLink,
+  clipboardLongClipByteSize,
   clipboardPastePreview,
   clipboardPointerMoved,
   clipboardRailScrollDelta,
@@ -1136,6 +1138,27 @@ describe("clipboardUntitledName", () => {
     expect(clipboardUntitledName(dictation, KIND_LABELS)).toBe("Dictation");
     expect(isClipboardDictation(TEXT_ITEM)).toBe(false);
     expect(isClipboardDictation(IMAGE_ITEM)).toBe(false);
+  });
+});
+
+describe("long clips", () => {
+  test("only a long text clip carries its whole size", () => {
+    const long = { ...TEXT_ITEM, fullByteSize: 83_737 } satisfies ClipboardItem;
+    expect(clipboardLongClipByteSize(long)).toBe(83_737);
+    expect(clipboardLongClipByteSize(TEXT_ITEM)).toBeNull();
+    expect(clipboardLongClipByteSize(IMAGE_ITEM)).toBeNull();
+  });
+
+  test("a size reads in the largest unit that keeps it at least 1", () => {
+    const format = (bytes: number) => {
+      const { options, value } = clipboardByteSize(bytes);
+      return new Intl.NumberFormat("en", options).format(value);
+    };
+    expect(format(512)).toBe("512 byte");
+    expect(format(83_737)).toBe("84 kB");
+    expect(format(999_499)).toBe("999 kB");
+    expect(format(999_500)).toBe("1 MB");
+    expect(format(8_388_608)).toBe("8.4 MB");
   });
 });
 

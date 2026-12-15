@@ -34,7 +34,6 @@ import {
 import {
   corpusContentHash,
   EMPTY_CORPUS_CONTENT_HASHES,
-  payloadCarriesDocument,
 } from "@/api/lib/legal-search/corpus-content-hash";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-content-hash";
 import {
@@ -58,6 +57,7 @@ import type {
   CorpusTombstoneReader,
   CorpusTombstoneWriter,
 } from "@/api/lib/legal-search/corpus-tombstones";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import {
   reportStoredAstOutcome,
   type StoredAstReadOutcome,
