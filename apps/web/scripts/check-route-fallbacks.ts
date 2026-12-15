@@ -17,49 +17,9 @@ import {
   type Node,
   type ParsedSource,
   parseSource,
-  type TSType,
+  TS_TYPE_NODES,
   walk,
 } from "@stll/scripts/src/syntax-tree";
-
-const TYPE_NODES = {
-  TSAnyKeyword: true,
-  TSBigIntKeyword: true,
-  TSBooleanKeyword: true,
-  TSIntrinsicKeyword: true,
-  TSNeverKeyword: true,
-  TSNullKeyword: true,
-  TSNumberKeyword: true,
-  TSObjectKeyword: true,
-  TSStringKeyword: true,
-  TSSymbolKeyword: true,
-  TSUndefinedKeyword: true,
-  TSUnknownKeyword: true,
-  TSVoidKeyword: true,
-  TSArrayType: true,
-  TSConditionalType: true,
-  TSConstructorType: true,
-  TSFunctionType: true,
-  TSImportType: true,
-  TSIndexedAccessType: true,
-  TSInferType: true,
-  TSIntersectionType: true,
-  TSLiteralType: true,
-  TSMappedType: true,
-  TSNamedTupleMember: true,
-  TSTemplateLiteralType: true,
-  TSThisType: true,
-  TSTupleType: true,
-  TSTypeLiteral: true,
-  TSTypeOperator: true,
-  TSTypePredicate: true,
-  TSTypeQuery: true,
-  TSTypeReference: true,
-  TSUnionType: true,
-  TSParenthesizedType: true,
-  TSJSDocNullableType: true,
-  TSJSDocNonNullableType: true,
-  TSJSDocUnknownType: true,
-} as const satisfies Record<TSType["type"], true>;
 
 const visitChildren = (node: Node, visit: (child: Node) => void) => {
   walk(node, (child) => {
@@ -328,7 +288,7 @@ class FallbackSymbols {
   ): string[] {
     if (
       node.type === "TSTypeAnnotation" ||
-      Object.hasOwn(TYPE_NODES, node.type)
+      Object.hasOwn(TS_TYPE_NODES, node.type)
     ) {
       return [];
     }

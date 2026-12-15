@@ -173,17 +173,8 @@ export const walk = (
   enter(root);
 };
 
-const TYPE_SYNTAX: Record<
-  | TSType["type"]
-  | "TSOptionalType"
-  | "TSRestType"
-  | "TSTypeAnnotation"
-  | "TSTypeParameterInstantiation"
-  | "TSTypeAliasDeclaration"
-  | "TSClassImplements"
-  | "TSInterfaceHeritage",
-  true
-> = {
+/** Every oxc type node kind (`TSType`), for readers that skip type syntax. */
+export const TS_TYPE_NODES = {
   TSAnyKeyword: true,
   TSBigIntKeyword: true,
   TSBooleanKeyword: true,
@@ -221,6 +212,20 @@ const TYPE_SYNTAX: Record<
   TSJSDocNullableType: true,
   TSJSDocNonNullableType: true,
   TSJSDocUnknownType: true,
+} as const satisfies Record<TSType["type"], true>;
+
+const TYPE_SYNTAX: Record<
+  | TSType["type"]
+  | "TSOptionalType"
+  | "TSRestType"
+  | "TSTypeAnnotation"
+  | "TSTypeParameterInstantiation"
+  | "TSTypeAliasDeclaration"
+  | "TSClassImplements"
+  | "TSInterfaceHeritage",
+  true
+> = {
+  ...TS_TYPE_NODES,
   TSOptionalType: true,
   TSRestType: true,
   TSTypeAnnotation: true,
