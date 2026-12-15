@@ -178,7 +178,7 @@ test("an EU ruling set aside says so without claiming whether entirely", () => {
 test("an EU ruling with no appeal in the Court's data says exactly that, never that none exists", () => {
   const silent = {
     status: "none_recorded",
-    reason: "no_appeal_recorded_in_court_data_held",
+    reason: "none_in_court_data_held",
     basis: "available_corpus",
     reviewedBy: [],
     reviews: [],
@@ -196,7 +196,7 @@ test("an EU ruling with no appeal in the Court's data says exactly that, never t
 test("a Court of Justice ruling says nothing about appeals against it and still lists the rulings it reviewed", () => {
   const silent = {
     status: "not_applicable",
-    reason: "no_appeal_lies_against_this_court",
+    reason: "last_instance_court",
     basis: "available_corpus",
     reviewedBy: [],
     reviews: [],
