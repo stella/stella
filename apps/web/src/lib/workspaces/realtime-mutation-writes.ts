@@ -270,7 +270,7 @@ export const RESOURCE_MUTATION_WRITES = {
     {
       type: "handler-route",
       method: "POST",
-      route: "/email-unsubscribe/:token",
+      route: "/public/email-unsubscribe/:token",
     },
   ],
   updateTask: [

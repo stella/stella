@@ -15,7 +15,7 @@ export const INTERNAL_UI_TRANSPORT_ROUTES = {
   emailUnsubscribe: {
     id: "email-unsubscribe",
     method: "POST",
-    path: "/v1/email-unsubscribe/:token",
+    path: "/public/email-unsubscribe/:token",
     reason: "session_token_exchange",
   },
   mcpConnectorConnect: {

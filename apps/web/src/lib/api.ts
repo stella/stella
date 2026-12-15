@@ -148,7 +148,7 @@ export const emailUnsubscribe = {
   route: INTERNAL_UI_TRANSPORT_ROUTES.emailUnsubscribe,
   open: async (token: string) =>
     unwrapApiResponse(
-      await api["email-unsubscribe"]({ token }).post(
+      await apiClient.public["email-unsubscribe"]({ token }).post(
         {},
         { fetch: { credentials: "omit" } },
       ),

@@ -6,12 +6,16 @@ import { Temporal } from "@stll/time";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import type { RawRouteInput, TokenHandlerConfig } from "@/api/lib/api-handlers";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
+import type { SafeId } from "@/api/lib/branded-types";
 import { turnOffEmailNotifications } from "@/api/lib/db/account-row";
 import {
   checkEmailUnsubscribeToken,
   emailUnsubscribeTokenParam,
 } from "@/api/lib/email/unsubscribe-token";
-import type { EmailUnsubscribeTokenCheck } from "@/api/lib/email/unsubscribe-token";
+import type {
+  EmailUnsubscribeSetting,
+  EmailUnsubscribeTokenCheck,
+} from "@/api/lib/email/unsubscribe-token";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -58,6 +62,14 @@ const unsubscribeOutcome = (
   status: UnsubscribeOutcome["status"],
 ): UnsubscribeOutcome => ({ status });
 
+/** How each setting a link can name is turned off; one entry per setting. */
+const turnOff = {
+  email_notifications: turnOffEmailNotifications,
+} as const satisfies Record<
+  EmailUnsubscribeSetting,
+  (userId: SafeId<"user">) => Promise<boolean>
+>;
+
 const config = {
   effect: "write",
   contract: "patch",
@@ -89,7 +101,7 @@ const unsubscribeFromEmail = createSafeTokenHandler(
     }
     yield* Result.await(
       Result.tryPromise({
-        try: async () => await turnOffEmailNotifications(caller.userId),
+        try: async () => await turnOff[caller.setting](caller.userId),
         catch: () =>
           new HandlerError({
             status: 503,

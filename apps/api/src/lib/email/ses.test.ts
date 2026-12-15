@@ -35,7 +35,8 @@ describe("buildSesSendEmailInput", () => {
   });
 
   test("a notification email names its one-click unsubscribe address, and other mail none", () => {
-    const url = "https://api.stella.test/v1/email-unsubscribe/eu1.payload.sig";
+    const url =
+      "https://api.stella.test/public/email-unsubscribe/eu1.payload.sig";
     const { html: _html, ...plain } = baseMessage;
     const simple = buildSesSendEmailInput({
       message: { ...plain, html: "<p>Task</p>", listUnsubscribeUrl: url },

@@ -1,28 +1,35 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { Temporal } from "@stll/time";
+
 import { user } from "@/api/db/auth-schema";
 import { entities, notifications } from "@/api/db/schema";
-import { verifyUnsubscribeCaller } from "@/api/handlers/email-unsubscribe/unsubscribe";
+import unsubscribeFromEmail from "@/api/handlers/email-unsubscribe/unsubscribe";
+import { createHttpApp } from "@/api/http/app";
+import { routes } from "@/api/http/route";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  readNotificationEmailAccount,
-  turnOffEmailNotifications,
-} from "@/api/lib/db/account-row";
+import { readNotificationEmailAccount } from "@/api/lib/db/account-row";
 import {
   createNotificationEmailDeps,
   deliverNotificationEmail,
 } from "@/api/lib/email/notification-email-worker";
 import type { NotificationEmail } from "@/api/lib/email/notification-email-worker";
-import { EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS } from "@/api/lib/email/unsubscribe-token";
+import {
+  createEmailUnsubscribeToken,
+  EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS,
+} from "@/api/lib/email/unsubscribe-token";
 import { TASK_ASSIGNEE_ROLE } from "@/api/lib/entity-constants";
 import {
   createNotificationsInTransaction,
   pingNotificationRecipients,
 } from "@/api/lib/notifications";
+import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { writeTaskAssignments } from "@/api/lib/tasks/assignment-membership";
 import { taskAssignedNotifications } from "@/api/lib/tasks/assignment-notifications";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
@@ -36,18 +43,25 @@ type WorkerDatabase = Parameters<typeof createNotificationEmailDeps>[0];
 type RlsDatabase = NonNullable<
   Parameters<typeof createNotificationEmailDeps>[1]["rlsDatabase"]
 >;
-type UpdatingDatabase = NonNullable<
-  Parameters<typeof turnOffEmailNotifications>[1]
->;
 type ReadingDatabase = Parameters<typeof readNotificationEmailAccount>[0];
 
 const API_BASE = "https://api.example.test";
 const FRONTEND = "https://app.example.test";
-const key = new Uint8Array(32).fill(3);
-const now = Date.UTC(2026, 11, 15, 9, 0, 0);
+// The keys and clock the mounted route checks a link against.
+const key = deriveSigningKey("emailUnsubscribe");
+const now = Temporal.Now.instant().epochMilliseconds;
 
 let testDb: TestDatabase;
 let ids: TestIds;
+const server = serveForTest(
+  createHttpApp({
+    routes: routes(
+      { "/email-unsubscribe/:token": { POST: unsubscribeFromEmail } },
+      { prefix: "/public" },
+    ),
+    middleware: [errorBoundary],
+  }),
+);
 const tasks: SafeId<"entity">[] = [];
 const filed: SafeId<"notification">[] = [];
 const sent: NotificationEmail[] = [];
@@ -69,6 +83,7 @@ afterAll(async () => {
     .update(user)
     .set({ emailNotifications: true })
     .where(inArray(user.id, [ids.userA1, ids.userA2]));
+  await server.stop();
   await releaseRlsFixture();
 });
 
@@ -150,6 +165,30 @@ const deliver = async (notificationIds: readonly SafeId<"notification">[]) =>
     ),
   );
 
+/** The one-click token of a fresh email about a new assignment to userA2. */
+const tokenFromNewEmail = async () => {
+  sent.length = 0;
+  await deliver(await assign({ actor: ids.userA1, assignee: ids.userA2 }));
+  const email = sent.at(0) ?? panicNoEmail();
+  const token = tokenOf(email);
+  expect(email.unsubscribeUrl.endsWith(`#${token}`)).toBe(true);
+  return token;
+};
+
+const postUnsubscribe = async (token: string, init: RequestInit) =>
+  await server.fetch(
+    `http://localhost/public/email-unsubscribe/${encodeURIComponent(token)}`,
+    { method: "POST", ...init },
+  );
+
+const emailNotificationsOf = async (userId: SafeId<"user">) =>
+  (
+    await readNotificationEmailAccount(
+      asTestRaw<ReadingDatabase>(testDb),
+      userId,
+    )
+  )?.emailNotifications;
+
 const tokenOf = (email: NotificationEmail) =>
   email.oneClickUnsubscribeUrl.split("/").at(-1) ?? "";
 
@@ -185,9 +224,11 @@ describe("task assigned emails", () => {
         lang: "en",
         actorName: actor?.name ?? "",
         appUrl: `${FRONTEND}/workspaces/${ids.wsA2}`,
-        unsubscribeUrl: expect.stringStartingWith(`${FRONTEND}/unsubscribe#`),
-        oneClickUnsubscribeUrl: expect.stringStartingWith(
-          `${API_BASE}/v1/email-unsubscribe/`,
+        unsubscribeUrl: expect.stringMatching(
+          /^https:\/\/app\.example\.test\/unsubscribe#eu1\./u,
+        ),
+        oneClickUnsubscribeUrl: expect.stringMatching(
+          /^https:\/\/api\.example\.test\/public\/email-unsubscribe\/eu1\./u,
         ),
       },
     ]);
@@ -227,51 +268,15 @@ describe("task assigned emails", () => {
   });
 
   test("the email's unsubscribe link turns emails off for its recipient only", async () => {
-    sent.length = 0;
-    await deliver(await assign({ actor: ids.userA1, assignee: ids.userA2 }));
-    const email = sent.at(0);
-    if (email === undefined) {
-      throw new Error("The assignment sent no email");
-    }
-    const token = tokenOf(email);
-    expect(email.unsubscribeUrl.endsWith(`#${token}`)).toBe(true);
-
-    const caller = verifyUnsubscribeCaller(
-      {
-        params: { token },
-        query: {},
-        body: undefined,
-        request: new Request(API_BASE),
-      },
-      { key, now },
-    );
-    if (caller.isErr() || caller.value.status !== "valid") {
-      throw new Error("The email's own link was refused");
-    }
-    expect(caller.value.userId).toBe(ids.userA2);
-    expect(
-      await turnOffEmailNotifications(
-        caller.value.userId,
-        asTestRaw<UpdatingDatabase>(testDb),
-      ),
-    ).toBe(true);
-
-    expect(
-      (
-        await readNotificationEmailAccount(
-          asTestRaw<ReadingDatabase>(testDb),
-          ids.userA2,
-        )
-      )?.emailNotifications,
-    ).toBe(false);
-    expect(
-      (
-        await readNotificationEmailAccount(
-          asTestRaw<ReadingDatabase>(testDb),
-          ids.userA1,
-        )
-      )?.emailNotifications,
-    ).toBe(true);
+    const token = await tokenFromNewEmail();
+    const response = await postUnsubscribe(token, {
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "unsubscribed" });
+    expect(await emailNotificationsOf(ids.userA2)).toBe(false);
+    expect(await emailNotificationsOf(ids.userA1)).toBe(true);
 
     sent.length = 0;
     expect(
@@ -281,33 +286,37 @@ describe("task assigned emails", () => {
     await setEmailNotifications(ids.userA2, true);
   });
 
-  test("an altered or expired link changes nothing", async () => {
-    sent.length = 0;
-    await deliver(await assign({ actor: ids.userA1, assignee: ids.userA2 }));
-    const token = tokenOf(sent.at(0) ?? panicNoEmail());
-    const raw = (value: string) => ({
-      params: { token: value },
-      query: {},
-      body: undefined,
-      request: new Request(API_BASE),
+  test("a mail client's one-click unsubscribe turns emails off", async () => {
+    const token = await tokenFromNewEmail();
+    const response = await postUnsubscribe(token, {
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: "List-Unsubscribe=One-Click",
     });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ status: "unsubscribed" });
+    expect(await emailNotificationsOf(ids.userA2)).toBe(false);
+    await setEmailNotifications(ids.userA2, true);
+  });
+
+  test("an altered link is refused and an expired one changes nothing", async () => {
+    const token = await tokenFromNewEmail();
     const altered = `${token.slice(0, -1)}${token.endsWith("A") ? "B" : "A"}`;
-    const refused = verifyUnsubscribeCaller(raw(altered), { key, now });
-    expect(refused.isErr() && refused.error.status).toBe(404);
-    expect(
-      verifyUnsubscribeCaller(raw(token), {
-        key,
-        now: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS + 1,
-      }),
-    ).toMatchObject({ value: { status: "expired" } });
-    expect(
-      (
-        await readNotificationEmailAccount(
-          asTestRaw<ReadingDatabase>(testDb),
-          ids.userA2,
-        )
-      )?.emailNotifications,
-    ).toBe(true);
+    const refused = await postUnsubscribe(altered, {});
+    expect(refused.status).toBe(404);
+    expect(await refused.json()).toMatchObject({
+      code: "email_unsubscribe_link_invalid",
+    });
+
+    const expired = createEmailUnsubscribeToken({
+      key,
+      now: now - EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS - 60_000,
+      setting: "email_notifications",
+      userId: ids.userA2,
+    });
+    const answered = await postUnsubscribe(expired, {});
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual({ status: "expired" });
+    expect(await emailNotificationsOf(ids.userA2)).toBe(true);
   });
 });
 

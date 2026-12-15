@@ -9,6 +9,7 @@ import {
   FrameTitle,
 } from "@stll/ui/frame";
 
+import { PendingText } from "@/components/pending-text";
 import { framePendingView } from "@/routes/-pending-view.logic";
 
 /** The page's column, around the question or its outcome. */
@@ -29,9 +30,18 @@ export const UnsubscribePending = framePendingView(() => (
           <FaceLabelPending className="w-full max-w-md" />
         </FrameDescription>
       </FrameHeader>
-      <FramePanel>
+      <FramePanel className="flex flex-wrap gap-2">
         <ButtonFace size="default" variant="default">
-          <FaceLabelPending className="w-24" />
+          <PendingText
+            barClassName="w-24"
+            id="emailUnsubscribe.confirmAction"
+          />
+        </ButtonFace>
+        <ButtonFace size="default" variant="outline">
+          <PendingText
+            barClassName="w-24"
+            id="capabilityActions.openSettings"
+          />
         </ButtonFace>
       </FramePanel>
     </Frame>

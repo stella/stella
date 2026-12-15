@@ -34,16 +34,28 @@ type EmailMessage = {
 /** A header a transport adds to the message as given. */
 export type EmailHeader = { name: string; value: string };
 
-/** The one-click unsubscribe headers for `url`; none without one. */
+const UNSUBSCRIBE_URL_PROTOCOLS: ReadonlySet<string> = new Set([
+  "https:",
+  "http:",
+]);
+
+/**
+ * The one-click unsubscribe headers for `url`; none without one. The value is
+ * the URL as the platform serializes it, which encodes every character a
+ * header could break on (line breaks, angle brackets), and only a web address
+ * is one a mail client can post to.
+ */
 export const listUnsubscribeHeaders = (
   url: string | undefined,
-): EmailHeader[] =>
-  url === undefined
+): EmailHeader[] => {
+  const parsed = url === undefined ? null : URL.parse(url);
+  return parsed === null || !UNSUBSCRIBE_URL_PROTOCOLS.has(parsed.protocol)
     ? []
     : [
-        { name: "List-Unsubscribe", value: `<${url}>` },
+        { name: "List-Unsubscribe", value: `<${parsed.href}>` },
         { name: "List-Unsubscribe-Post", value: "List-Unsubscribe=One-Click" },
       ];
+};
 
 export type InlineImage = {
   /** The id the HTML references as `cid:<contentId>`. */

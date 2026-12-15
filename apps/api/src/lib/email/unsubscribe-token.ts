@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import * as v from "valibot";
 
-import { buildVersionedApiUrl } from "@stll/api-contract";
 import { DAY_IN_MS } from "@stll/time";
 
 import type { SafeId } from "@/api/lib/branded-types";
@@ -17,6 +16,12 @@ export type EmailUnsubscribeSetting =
   (typeof EMAIL_UNSUBSCRIBE_SETTINGS)[number];
 
 /** How long an email's unsubscribe link keeps working after it was sent. */
+/**
+ * How far ahead of this host the host that signed a link may run: a link
+ * minted a moment ago on a host whose clock is slightly ahead stays valid.
+ */
+const CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000;
+
 export const EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS = 90 * DAY_IN_MS;
 
 const TOKEN_VERSION = "eu1";
@@ -127,7 +132,8 @@ export const checkEmailUnsubscribeToken = ({
   const parsed = v.safeParse(payloadSchema, decoded.value);
   if (
     !parsed.success ||
-    parsed.output.expiresAt > now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS
+    parsed.output.expiresAt >
+      now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS + CLOCK_SKEW_ALLOWANCE_MS
   ) {
     return { status: "invalid" };
   }
@@ -157,8 +163,5 @@ export const emailUnsubscribeLinks = ({
   token: string;
 }): { pageUrl: string; oneClickUrl: string } => ({
   pageUrl: new URL(`/unsubscribe#${token}`, frontendUrl).toString(),
-  oneClickUrl: buildVersionedApiUrl(
-    apiBaseUrl,
-    `/email-unsubscribe/${encodeURIComponent(token)}`,
-  ),
+  oneClickUrl: `${apiBaseUrl.replace(/\/+$/u, "")}/public/email-unsubscribe/${encodeURIComponent(token)}`,
 });

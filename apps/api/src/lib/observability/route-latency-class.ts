@@ -663,6 +663,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /mcp-law": "search",
   "POST /mcp/advanced": "search",
   "POST /public/feedback": "crud",
+  "POST /public/email-unsubscribe/:token": "crud",
   "POST /public/invoice-links/download": "crud",
   "POST /public/invoice-links/view": "crud",
   "POST /smoke/scheduled-jobs": "crud",

@@ -20,6 +20,9 @@ const otherKey = new Uint8Array(32).fill(8);
 const now = Date.UTC(2026, 11, 15, 9, 0, 0);
 const userId = mintAuthProviderId<"user">();
 
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
+
 const issue = (at = now) =>
   createEmailUnsubscribeToken({
     key,
@@ -64,6 +67,13 @@ describe("email unsubscribe tokens", () => {
     ).toEqual({ status: "expired" });
   });
 
+  test("a link signed on a host whose clock runs a minute ahead is valid", () => {
+    expect(
+      checkEmailUnsubscribeToken({ key, now, token: issue(now + MINUTE) })
+        .status,
+    ).toBe("valid");
+  });
+
   test("a token signed with another key is refused", () => {
     expect(
       checkEmailUnsubscribeToken({ key: otherKey, now, token: issue() }),
@@ -81,8 +91,8 @@ describe("email unsubscribe tokens", () => {
       { ...valid, userId: "" },
       { ...valid, expiresAt: "soon" },
       { ...valid, organizationId: "org" },
-      // Further out than any token this format issues.
-      { ...valid, expiresAt: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS + 1 },
+      // Further out than any token this format issues, clock skew included.
+      { ...valid, expiresAt: now + EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS + HOUR },
       "email_notifications",
     ]) {
       expect(
