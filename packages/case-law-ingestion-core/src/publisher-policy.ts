@@ -12,7 +12,8 @@
 // parser-output-unchanged: the UK_FCL publisher mapping is new; existing adapter mappings and shared functions are unchanged, so their parsed output is identical.
 // parser-output-unchanged: the ÚOHS adapter entry is new; existing adapters read only their own keys, so their parsed output is unchanged.
 // parser-output-unchanged: completion admission uses typed Results and job-boundary rejection; parsing and stored output are unchanged.
-// parser-output-unchanged: gate definitions share their owner and immediate request-boundary checks share publisher pacing; response parsing and stored output are unchanged.
+// parser-output-unchanged: gate definitions share their owner; response parsing and stored output are unchanged.
+// parser-output-unchanged: every request waits for its slot; response parsing and stored output are unchanged.
 // parser-output-unchanged: gates that opt in pace adaptively from request outcomes; response parsing and stored output are unchanged.
 /**
  * What each publisher costs, declared once, and the only fetch that spends it.
@@ -31,7 +32,7 @@
  * requests rather than a total.
  */
 
-import { panic, Result } from "better-result";
+import { panic, type Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
@@ -47,7 +48,6 @@ import {
   getPublisherRequestGate,
   type PublisherPaceOutcome,
   type PublisherPaceStep,
-  PublisherPacingStopped,
   type PublisherRequestGateDependencies,
   type PublisherRequestGateImplementation,
   type PublisherRequestSlot,
@@ -230,51 +230,6 @@ export const publisherRunControls = (gateId: PublisherGateId) => {
   return run?.gateId === gateId ? run.controls : undefined;
 };
 
-// Immediate mode checks the shared gate at every outbound request boundary.
-const immediateRequestGate = new AsyncLocalStorage<{
-  gateId: PublisherGateId;
-  slot: PublisherRequestSlot;
-}>();
-
-type WithImmediatePublisherSlotOptions<T> = {
-  adapterKey: AdapterKey;
-  operation: () => Promise<T>;
-  dependencies?: PublisherRequestGateDependencies;
-};
-
-export type PublisherPacingOutcome = PublisherPacingStopped["status"];
-
-export type ImmediatePublisherSlotResult<T> =
-  | { status: "completed"; value: T }
-  | { status: PublisherPacingOutcome }
-  | { status: "failed"; error: unknown };
-
-export const withImmediatePublisherSlot = async <T>({
-  adapterKey,
-  operation,
-  dependencies,
-}: WithImmediatePublisherSlotOptions<T>): Promise<
-  ImmediatePublisherSlotResult<T>
-> => {
-  const gateId = ADAPTER_PUBLISHER_GATES[adapterKey];
-  const slot =
-    dependencies === undefined
-      ? getPublisherGateSlot(gateId)
-      : createPublisherGateSlot(gateId, dependencies);
-  const result = await Result.tryPromise({
-    try: async () =>
-      await immediateRequestGate.run({ gateId, slot }, operation),
-    catch: (error) => error,
-  });
-  if (Result.isOk(result)) {
-    return { status: "completed", value: result.value };
-  }
-  if (PublisherPacingStopped.is(result.error)) {
-    return { status: result.error.status };
-  }
-  return { status: "failed", error: result.error };
-};
-
 const getPublisherGateSlot = (
   gateId: PublisherGateId,
 ): PublisherRequestSlot => {
@@ -344,11 +299,6 @@ export const reservePublisherGateSlot = async (
   gateId: PublisherGateId,
   signal?: AbortSignal,
 ): Promise<void> => {
-  const immediate = immediateRequestGate.getStore();
-  if (immediate?.gateId === gateId) {
-    await immediate.slot.reserveImmediately(signal);
-    return;
-  }
   const runLimit = runPublisherLimit.getStore();
   if (runLimit?.gateId === gateId) {
     await runLimit.gateSlot(signal);
@@ -382,10 +332,6 @@ export const observePublisherGate = async (
   outcome: PublisherPaceOutcome,
   signal?: AbortSignal,
 ): Promise<PublisherPaceStep | null> => {
-  const immediate = immediateRequestGate.getStore();
-  if (immediate?.gateId === gateId) {
-    return await immediate.slot.observe(outcome, signal);
-  }
   const runLimit = runPublisherLimit.getStore();
   if (runLimit?.gateId === gateId) {
     return await runLimit.gateSlot.observe(outcome, signal);

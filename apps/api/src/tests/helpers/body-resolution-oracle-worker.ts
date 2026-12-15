@@ -55,14 +55,14 @@ const { rawDocumentPayloadKey, RAW_SOURCE_FAMILY } =
   await import("@/api/lib/legal-search/raw-source-storage");
 const { HELD_DECISION_MATCH_BASIS } =
   await import("@/api/lib/legal-search/held-decision-attachment-values");
-const { grantThirdPartyOutboundPermit } =
-  await import("@/api/lib/auth/third-party-outbound-permit");
 const owner =
   await import("@/api/handlers/case-law/decisions/get-deferred-document");
-const { onDemandDocumentDeps: deps } =
-  await import("@/api/handlers/case-law/decisions/document-on-demand-deps");
-const demand =
-  await import("@/api/handlers/case-law/decisions/document-on-demand");
+const { isDeferredDocumentFetchable } =
+  await import("@/api/handlers/case-law/decisions/document-demand");
+const { withTransientDocument } =
+  await import("@/api/handlers/case-law/decisions/transient-document");
+const { withRedistributableSubject } =
+  await import("@/api/lib/case-law/public-subject");
 const collectionOwner =
   await import("@/api/handlers/case-law/decisions/collection-body");
 const publicationGate = await import("@/api/lib/case-law/public-subject");
@@ -1140,35 +1140,48 @@ const runPath = async (
   data: Awaited<ReturnType<typeof createCell>>,
   cellIndex: number,
 ) => {
-  let fetchStarts = 0;
-  let demandStarts = 0;
-  fixture.forConfig(deps).patchConfig({
-    recordRequest: async () => {
-      demandStarts += 1;
-      panic("Anonymous oracle must not record demand");
-    },
-    fetchDocument: async () => {
-      fetchStarts += 1;
-      if (cell.withdrawal === "during-fetch") {
-        await data.withdraw();
-      }
-      return asTestRaw({
-        status: "filled",
-        document: cell.fetched ?? defaultFetched(),
-      });
-    },
-    withFetchBudget: async (_adapter, operation) => ({
-      status: "completed",
-      value: await operation(),
-    }),
-    recordPacingOutcome: () => undefined,
-  });
-  demand.resetDocumentFetchesForTesting();
+  let replacements = 0;
   const query = {
     caseLawDb: data.caseLawDb,
     locator: { kind: "id" as const, id: data.id },
     caller: "anonymous" as const,
     surface: "pages" as const,
+  };
+  /** The same read, served with another document through the replacement seam. */
+  const readWithReplacement = async () => {
+    const prepared = await withRedistributableSubject(
+      query.caseLawDb,
+      query.surface,
+      query.locator,
+      async (subject) => await owner.prepareDecisionDocumentRead({ subject }),
+    );
+    return prepared === null
+      ? null
+      : await owner.completeDecisionDocumentRead({
+          prepared,
+          caseLawDb: query.caseLawDb,
+          caller: query.caller,
+          replaceDocument: async (read) => {
+            if (
+              !isDeferredDocumentFetchable({
+                ...read,
+                adapterKey: read.source.adapterKey,
+              })
+            ) {
+              return read;
+            }
+            replacements += 1;
+            if (cell.withdrawal === "during-fetch") {
+              await data.withdraw();
+            }
+            return await withTransientDocument(
+              read,
+              cell.fetched ?? defaultFetched(),
+            );
+          },
+          requestDocument: () =>
+            panic("Anonymous oracle must not leave a request"),
+        });
   };
   const beforePg = data.pgTextReads();
   const beforeObjects = store.requests.length;
@@ -1182,18 +1195,13 @@ const runPath = async (
       })}\n`,
     );
     stored = await snapshot(
-      await owner.readGatedDecisionWithDocument({
-        ...query,
-        documentHydration: owner.STORED_ONLY_DOCUMENT_HYDRATION,
-      }),
+      await owner.readGatedDecisionWithDocument(query),
       data.caseLawDb,
       cellIndex >= 303 || fullReference.has(cellIndex, "stored"),
     );
   } catch (error) {
     stored = errorSnapshot(error);
   }
-  // The stored-only read must never start the fetch the hydrated read owns.
-  const storedFetchStarts = fetchStarts;
   let hydrated;
   try {
     process.stderr.write(
@@ -1204,24 +1212,17 @@ const runPath = async (
       })}\n`,
     );
     hydrated = await snapshot(
-      await owner.readGatedDecisionWithDocument({
-        ...query,
-        documentHydration: owner.documentHydrationFor(
-          grantThirdPartyOutboundPermit(),
-        ),
-      }),
+      await readWithReplacement(),
       data.caseLawDb,
       cellIndex >= 303 || fullReference.has(cellIndex, "hydrated"),
     );
   } catch (error) {
     hydrated = errorSnapshot(error);
   }
-  expect(demandStarts).toBe(0);
   return {
     stored,
     hydrated,
-    fetchStarts,
-    storedFetchStarts,
+    replacements,
     pgTextReads: data.pgTextReads() - beforePg,
     objectRequests: store.requests
       .slice(beforeObjects)
@@ -1399,7 +1400,7 @@ test("current real resolver and hydration gate over the synthetic matrix", async
       documentPending: true,
       documentReadFailed: false,
     };
-    expect(demand.isDeferredDocumentFetchable(eligibility)).toBe(cell.deferred);
+    expect(isDeferredDocumentFetchable(eligibility)).toBe(cell.deferred);
     const data = await createCell(cell);
     const result = await runPath(cell, data, cellIndex);
     expect(result.stored.status).not.toBe("unexpected_response");
@@ -1407,7 +1408,7 @@ test("current real resolver and hydration gate over the synthetic matrix", async
     if (cell.redacted) {
       expect(result.stored.status).toBe("not_found");
       expect(result.hydrated.status).toBe("not_found");
-      expect(result.fetchStarts).toBe(0);
+      expect(result.replacements).toBe(0);
       expect(result.objectRequests).toHaveLength(0);
     }
     rows.push({

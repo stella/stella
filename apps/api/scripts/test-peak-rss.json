@@ -3840,30 +3840,6 @@
         "job": "measure-2"
       }
     },
-    "src/handlers/case-law/decisions/document-on-demand-pacing.test.ts": {
-      "peakMb": 232,
-      "baselineMb": 232,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-3"
-      }
-    },
-    "src/handlers/case-law/decisions/document-on-demand.test.ts": {
-      "peakMb": 225,
-      "baselineMb": 225,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-1"
-      }
-    },
-    "src/handlers/case-law/decisions/document-ownership-route.db.test.ts": {
-      "peakMb": 355,
-      "baselineMb": 226,
-      "source": {
-        "runId": "49057020868",
-        "job": "measure-2"
-      }
-    },
     "src/handlers/case-law/decisions/document-state.test.ts": {
       "peakMb": 368,
       "baselineMb": 232,

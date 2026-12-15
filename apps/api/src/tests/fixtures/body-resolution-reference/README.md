@@ -9,7 +9,9 @@ variants that intentionally share one reference behavior.
 Snapshot SHA-256: `40b137734a5b023c44112efa4a18a8af27702f3de2e929b5260c4c0733a200fb`
 
 Only synthetic inputs and recorded outputs are committed. The test runs the
-current real public reader and hydration gate with fresh database/object state.
+current real public reader with fresh database/object state. `stored` is the
+read as served; `hydrated` is the same read with another document put in place
+of one the queue has not fetched yet, the seam the development reparse uses.
 It contains no historical executable modules, Git access, network reference,
 live-source hash pins, or moving-main reference implementation. The recorded
 inputs use deterministic identities, with the current decision identity
@@ -17,7 +19,7 @@ represented by `$decision` inside shared state data.
 
 Each output retains selected document/source/provenance, legacy flags,
 ordered paragraph and anchor identities, citation offsets, saved selectors,
-and hydration starts. Flag tuples are ordered as `hasDocument`,
+and the count of replaced documents (`hydrationStarts`). Flag tuples are ordered as `hasDocument`,
 `documentPending`, `documentReadFailed`, `documentUnavailable`. Text tokens are `[SHA-256 first 128 bits, UTF-16 length]`;
 current full regenerated text is hashed before comparison. Paragraph tuples
 are `[id, anchorId, type, role, textToken, canonicalInlineToken]`. Piece tuples
@@ -28,7 +30,7 @@ identity; the complete sorted-key JSON snapshot has the digest above.
 Existing visible paragraphs and anchors must remain, with exact selection
 and ordered text where the reference already has a body. Supplementation may
 fill an empty body while preserving all existing content. Legacy flags and
-whether hydration starts remain independently checked. Named stored and
+whether a document is replaced remain independently checked. Named stored and
 hydrated responses pass through the real API response builder and mobile
 HTTP parser/page model. Every successful response, including the matrix, also
 checks the selectable anchors from server-rendered web markup and MCP text/passage projection.
@@ -150,8 +152,12 @@ quotes come from the web reader's DOM selection function on that markup.
 React client hydration is outside this oracle's scope. Mobile coverage
 records the page model returned by the real HTTP parser and page builder.
 
+The MCP entry of the pending read before a later withdrawal carries the
+decision's metadata and publisher link beside its pending status: a read never
+fetches, so the entry states what the row holds.
+
 The MCP `bodySource` of the two section-collection cases records its publisher
 link as `source_url`, the MCP surface's one snake_case payload key; the rest of
 the capture keeps the BASE outputs.
 
-Review snapshot SHA-256: `05571c641a6b72fe7b0fcb763e1052a04c8b6e3ca48542ad64a53b13bbaa46dd`.
+Review snapshot SHA-256: `9a557fa5dd026b0a4db0c828624411be63cd8a6a317033611cbec96fe008f2e9`.

@@ -14,6 +14,7 @@ import type { DecisionReference } from "@/api/lib/chat/case-law-result-projectio
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
+import type { COMPAT_DECISION_TEXT_STATES } from "@/api/mcp/compat-contract";
 import type {
   MCP_ADVANCED_RESOURCE_SCOPES,
   McpReadClass,
@@ -471,7 +472,10 @@ export type McpCompatSearchResult =
  */
 export type McpCompatFetchSubject =
   | { kind: "document"; workspaceId: string }
-  | { kind: "decision" }
+  | {
+      kind: "decision";
+      textState?: (typeof COMPAT_DECISION_TEXT_STATES)[number];
+    }
   | { kind: "statute" };
 
 /**

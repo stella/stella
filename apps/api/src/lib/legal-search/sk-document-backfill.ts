@@ -18,13 +18,12 @@
  * nothing for the AI pipeline, so the queue this drains should stay
  * short rather than merely bounded.
  *
- * Two callers share the per-decision unit below: the worker that walks
- * the queue, and the read path when a reader opens a decision the walk
- * has not reached (`decisions/document-on-demand.ts`). This module
- * defines the two tiers the queue is ordered by — what readers have
+ * Only the worker that walks the queue fetches. A read answers from what
+ * is stored and records its request (`deferred-document-state.ts`). This
+ * module defines the two tiers the queue is ordered by — what readers have
  * asked for, then the newest of the rest — while the ordering between
- * them lives in `sk-document-queue.ts`. The unit itself is idempotent,
- * because either caller may reach a decision first.
+ * them lives in `sk-document-queue.ts`. The per-decision unit is
+ * idempotent, because two replicas may reach a decision at once.
  */
 
 import { panic, Result } from "better-result";
@@ -81,7 +80,6 @@ import { corpusStorageMode } from "@/api/env-base";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import {
   writeDecisionResolution,
   writtenDecisions,
@@ -137,6 +135,7 @@ import {
   isDeferredDocumentOwnershipLost,
   withDeferredDocumentSourceOwnership,
 } from "@/api/lib/legal-search/deferred-document-source-ownership";
+import { writeDeferredDocumentState } from "@/api/lib/legal-search/deferred-document-state";
 import {
   openRawSourceWriteWindow,
   type RawSourceWriteWindow,
@@ -170,7 +169,6 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 import { pgErrorFields } from "@/api/lib/pg-error";
-import { withTimeout } from "@/api/lib/with-timeout";
 
 export {
   parsePendingDocument,
@@ -479,58 +477,6 @@ const publisherStatusPdf = (status: number): PdfFetchResult => {
   });
 };
 
-type ReadTransientDecisionDocumentOptions = {
-  decision: PendingDocument;
-  fetchDocument: SkDocumentFetch;
-  signal: AbortSignal;
-};
-
-/** Read a deferred document for one response without claiming or persisting it. */
-export const readTransientDecisionDocument = async ({
-  decision,
-  fetchDocument,
-  signal,
-}: ReadTransientDecisionDocumentOptions): Promise<BackfilledDocument | null> => {
-  const { documentUrl } = decision;
-  if (documentUrl === null) {
-    return null;
-  }
-
-  return await withTimeout(
-    async (operationSignal) => {
-      const fetched = await fetchPdfBytes({
-        documentUrl,
-        fetchDocument,
-        signal: operationSignal,
-      });
-      switch (fetched.type) {
-        case "absent":
-        case "failed":
-          return null;
-        case "too-large":
-          if (fetched.prefix !== null) {
-            assertPdfBody(fetched.prefix);
-          }
-          return null;
-        case "document": {
-          const parsed = await parseReadableDocument(decision, fetched.bytes);
-          return parsed.type === "parsed" ? (parsed.document ?? null) : null;
-        }
-        default:
-          fetched satisfies never;
-          return panic(
-            `Unhandled transient document download: ${String(fetched)}`,
-          );
-      }
-    },
-    {
-      label: "caseLaw.readTransientDecisionDocument",
-      timeoutMs: DOCUMENT_FETCH_BUDGET_MS,
-      signal,
-    },
-  );
-};
-
 /**
  * Attempts after which a requested decision stops jumping the queue.
  * Without it one document the court will never serve would hold the
@@ -564,9 +510,8 @@ export { MAX_DOCUMENT_FETCH_ATTEMPTS };
  *
  * The cooldown is per decision and is the whole retry delay: a failure
  * never slows the walk for the decisions behind it. Far longer than the
- * claim's own TTL, which only guards one fetch in flight; a reader who
- * opens the decision again is not held by this, because the read-through
- * claims directly.
+ * claim's own TTL, which only guards one fetch in flight. A reader's
+ * request does not shorten it.
  */
 const FETCH_COOLDOWN_BASE_HOURS = 6;
 const FETCH_COOLDOWN_MAX_DOUBLINGS = 4;
@@ -1439,82 +1384,6 @@ const storeBackfilledDocumentOwned = async ({
   return Result.ok(stored ? "stored" : "superseded");
 };
 
-type WriteDeferredDocumentStateOptions = {
-  set: {
-    documentFetchRequestedAt?: SQL;
-    documentFetchAttempts?: number | SQL;
-    raw?: CapturedSkDocumentRaw;
-  };
-  where: SQL | undefined;
-};
-
-/**
- * The deferred queue's writer of attempts, requests and captured raw pointers.
- * These observations preserve the decision's public freshness timestamp.
- * Returns the ids it changed; a row already holding the values is skipped.
- */
-const writeDeferredDocumentState = async (
-  tx: Transaction,
-  { set, where }: WriteDeferredDocumentStateOptions,
-): Promise<{ id: SafeId<"caseLawDecision"> }[]> => {
-  const write = replayWrite(caseLawDecisions, {
-    documentFetchRequestedAt: set.documentFetchRequestedAt,
-    documentFetchAttempts: set.documentFetchAttempts,
-    sourceRawS3Key: set.raw?.sourceRawS3Key,
-    sourceRawContentType: set.raw?.sourceRawContentType,
-    updatedAt: sql`${caseLawDecisions.updatedAt}`,
-  });
-  // audit: skip — queue bookkeeping on public case-law rows; no user action
-  const updated = await tx
-    .update(caseLawDecisions)
-    .set(write.set)
-    .where(and(where, write.setWhere))
-    .returning(packPointerChange);
-  await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
-  return updated;
-};
-
-/**
- * Record that a reader asked for this document. Only the first request
- * is kept: the queue orders by it, and refreshing the timestamp on every
- * view would send a popular decision to the back of its own tier.
- */
-export type DocumentFetchRequest = {
-  decisionId: SafeId<"caseLawDecision">;
-  /** The document revision and URL observed by the reader. */
-  textRevisionFingerprint: string;
-  documentUrl: string | null;
-};
-
-type RecordDocumentFetchRequestOptions = DocumentFetchRequest & {
-  scopedDb: ScopedDb;
-};
-
-export const recordDocumentFetchRequest = async ({
-  decisionId,
-  textRevisionFingerprint,
-  documentUrl,
-  scopedDb,
-}: RecordDocumentFetchRequestOptions): Promise<void> => {
-  await scopedDb(
-    async (tx) =>
-      await writeDeferredDocumentState(tx, {
-        set: { documentFetchRequestedAt: sql`now()` },
-        where: and(
-          eq(caseLawDecisions.id, decisionId),
-          sql`${citationTextRevisionFingerprintSql({
-            contentHash: caseLawDecisions.contentHash,
-            sections: caseLawDecisions.sections,
-          })} = ${textRevisionFingerprint}`,
-          sql`${caseLawDecisions.documentUrl} IS NOT DISTINCT FROM ${documentUrl}`,
-          isNull(caseLawDecisions.redactedAt),
-          isNull(caseLawDecisions.textWithdrawnAt),
-          isNull(caseLawDecisions.documentFetchRequestedAt),
-        ),
-      }),
-  );
-};
-
 /**
  * How long a claim on a decision holds. Longer than the unit budget
  * below, so a claim cannot lapse while its own fetch is still running,
@@ -1527,9 +1396,8 @@ const CLAIM_TTL_SECONDS = 120;
  * Claim a decision for one fetch attempt, or report that another worker
  * already holds it.
  *
- * The in-process single-flight map cannot see other API replicas or the
- * scheduler, and every duplicate is a download the source did not need
- * to serve. The claim is durable — `document_fetch_attempted_at`, read
+ * Replicas cannot see each other's downloads, and every duplicate is one
+ * the source did not need to serve. The claim is durable — `document_fetch_attempted_at`, read
  * and written in one statement — and the transaction-scoped advisory
  * try-lock keeps two claims from interleaving around that statement
  * without either of them waiting on a row lock.
@@ -2311,16 +2179,15 @@ const ownedDocumentOperation = async <T>({
 /**
  * Fetch, parse and persist one decision's document.
  *
- * The single unit of work behind both the queue and the read-through
- * path, so a decision reaches the same durable state whichever one gets
- * to it: the claim counts the attempt first, the parse either produces
- * the document or marks it unavailable, and the store is conditional on
- * the row still being empty. Running it twice therefore converges. A
- * failure of this decision alone leaves `fulltext` NULL and returns
- * `deferred`, or `parked` once its attempts run out; a failure that may
- * affect every decision throws. The claim has counted the attempt either
- * way, so a decision that keeps throwing still reaches its longer
- * cooldowns and, in the end, the parking threshold.
+ * The queue's single unit of work, so a decision reaches the same durable
+ * state whichever worker gets to it: the claim counts the attempt first,
+ * the parse either produces the document or marks it unavailable, and the
+ * store is conditional on the row still being empty. Running it twice
+ * therefore converges. A failure of this decision alone leaves `fulltext`
+ * NULL and returns `deferred`, or `parked` once its attempts run out; a
+ * failure that may affect every decision throws. The claim has counted the
+ * attempt either way, so a decision that keeps throwing still reaches its
+ * longer cooldowns and, in the end, the parking threshold.
  */
 export const fetchDecisionDocument = async (
   options: FetchDecisionDocumentOptions,

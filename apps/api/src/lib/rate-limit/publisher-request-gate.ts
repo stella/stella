@@ -35,7 +35,6 @@ import {
   type PublisherPaceOutcome,
   type PublisherPaceState,
   type PublisherPaceStep,
-  PublisherPacingStopped,
   type PublisherRequestGateConfig,
   type PublisherRequestGateDependencies,
   registerPublisherRequestGate,
@@ -582,11 +581,10 @@ export const createPublisherRequestSlot = (
   type CommandWaitOptions = {
     signal?: AbortSignal | undefined;
     replies?: readonly number[];
-    mode?: "immediate";
   };
   const commandResult = async <T>(
     args: string[],
-    { signal, mode }: CommandWaitOptions,
+    { signal }: CommandWaitOptions,
     readReply: (reply: unknown) => T | undefined,
   ) => {
     const response = await Result.tryPromise({
@@ -619,15 +617,7 @@ export const createPublisherRequestSlot = (
               operation: "command",
               cause: response.error,
             });
-      return Result.err(
-        mode === "immediate"
-          ? new PublisherPacingStopped({
-              message: "Publisher pacing unavailable",
-              status: "pacing-unavailable",
-              cause: error,
-            })
-          : error,
-      );
+      return Result.err(error);
     }
     const reply = readReply(response.value);
     if (reply === undefined) {
@@ -638,23 +628,7 @@ export const createPublisherRequestSlot = (
           message: `${publisher} publisher gate returned an invalid wait`,
         }),
       });
-      return Result.err(
-        mode === "immediate"
-          ? new PublisherPacingStopped({
-              message: "Publisher pacing unavailable",
-              status: "pacing-unavailable",
-              cause: error,
-            })
-          : error,
-      );
-    }
-    if (mode === "immediate" && reply === 0) {
-      return Result.err(
-        new PublisherPacingStopped({
-          message: "Publisher pacing deferred",
-          status: "pacing-deferred",
-        }),
-      );
+      return Result.err(error);
     }
     return Result.ok(reply);
   };
@@ -707,10 +681,7 @@ export const createPublisherRequestSlot = (
       bookedAt = reservation.value.bookedAt;
     }
   };
-  const tryReserve = async ({
-    signal,
-    mode,
-  }: Pick<CommandWaitOptions, "signal" | "mode"> = {}): Promise<boolean> => {
+  const tryReserve = async (signal?: AbortSignal): Promise<boolean> => {
     const reply = await commandWait(
       [
         TRY_RESERVE_SLOT_SCRIPT,
@@ -718,54 +689,50 @@ export const createPublisherRequestSlot = (
         ...keys,
         String(intervalMs),
       ],
-      { signal, replies: [0, 1], ...(mode === undefined ? {} : { mode }) },
+      { signal, replies: [0, 1] },
     );
     return reply === 1;
   };
-  return Object.assign(reserve, {
-    tryReserve: async (signal?: AbortSignal) => await tryReserve({ signal }),
-    reserveImmediately: async (signal?: AbortSignal): Promise<void> => {
-      await tryReserve({ signal, mode: "immediate" });
-    },
-    readCooldown: async (): Promise<number | null> => {
-      const deadline = await commandWait([
-        READ_COOLDOWN_SCRIPT,
-        "1",
-        cooldownKey,
-      ]);
-      return deadline === 0 ? null : deadline;
-    },
-    defer: async (
-      durationMs: number,
-      signal?: AbortSignal,
-    ): Promise<number | null> => {
-      const deadline = await commandWait(
-        [COOLDOWN_SCRIPT, "1", cooldownKey, String(durationMs)],
-        { signal },
-      );
-      return deadline > 0 ? deadline : null;
-    },
-    observe: async (
-      outcome: PublisherPaceOutcome,
-      signal?: AbortSignal,
-    ): Promise<PublisherPaceStep | null> => {
-      if (pace === undefined) {
-        return null;
-      }
-      const step = await commandResult(
-        observePaceArgs(paceKey, outcome, {
-          floorMs: intervalMs,
-          maxIntervalMs: pace.maxIntervalMs,
-        }),
-        { signal },
-        paceStepOf(intervalMs),
-      );
-      if (step.isErr()) {
-        throw step.error;
-      }
-      return step.value;
-    },
-  });
+  reserve.tryReserve = tryReserve;
+  reserve.readCooldown = async (): Promise<number | null> => {
+    const deadline = await commandWait([
+      READ_COOLDOWN_SCRIPT,
+      "1",
+      cooldownKey,
+    ]);
+    return deadline === 0 ? null : deadline;
+  };
+  reserve.defer = async (
+    durationMs: number,
+    signal?: AbortSignal,
+  ): Promise<number | null> => {
+    const deadline = await commandWait(
+      [COOLDOWN_SCRIPT, "1", cooldownKey, String(durationMs)],
+      { signal },
+    );
+    return deadline > 0 ? deadline : null;
+  };
+  reserve.observe = async (
+    outcome: PublisherPaceOutcome,
+    signal?: AbortSignal,
+  ): Promise<PublisherPaceStep | null> => {
+    if (pace === undefined) {
+      return null;
+    }
+    const step = await commandResult(
+      observePaceArgs(paceKey, outcome, {
+        floorMs: intervalMs,
+        maxIntervalMs: pace.maxIntervalMs,
+      }),
+      { signal },
+      paceStepOf(intervalMs),
+    );
+    if (step.isErr()) {
+      throw step.error;
+    }
+    return step.value;
+  };
+  return reserve;
 };
 
 registerPublisherRequestGate({
@@ -773,8 +740,4 @@ registerPublisherRequestGate({
   publisherGateReserves,
 });
 
-export {
-  type PublisherGateClient,
-  PublisherPacingStopped,
-  type PublisherRequestGateDependencies,
-};
+export { type PublisherGateClient, type PublisherRequestGateDependencies };

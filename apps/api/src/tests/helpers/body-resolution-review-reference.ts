@@ -6,7 +6,10 @@ import { DECISION_BODY_UNAVAILABLE_REASON } from "@stll/api-contract/case-law-te
 import type { DecisionBodyUnavailableReason } from "@stll/api-contract/case-law-text-field";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { withCurrentAppealReviews } from "./body-resolution-appeal-reviews";
+import {
+  withCurrentAppealReviews,
+  withCurrentMcpAppealReviews,
+} from "./body-resolution-appeal-reviews";
 import {
   canonicalOracleJson,
   oracleComparableSurface,
@@ -40,7 +43,7 @@ export const readBodyResolutionReviewReference = async () => {
   const bytes = await Bun.file(file).bytes();
   if (
     sha256Hex(bytes) !==
-    "05571c641a6b72fe7b0fcb763e1052a04c8b6e3ca48542ad64a53b13bbaa46dd"
+    "9a557fa5dd026b0a4db0c828624411be63cd8a6a317033611cbec96fe008f2e9"
   ) {
     panic(
       "Recorded body resolution review output changed without a capture update",
@@ -205,7 +208,11 @@ const reviewFrameIssues = (
   actual: BodyResolutionOracleRow["result"]["stored"],
   withheldAfterPreparation: boolean,
 ): string[] => {
-  const expected = { ...frame, output: withCurrentAppealReviews(frame.output) };
+  const expected = {
+    ...frame,
+    output: withCurrentAppealReviews(frame.output),
+    mcpWithFields: withCurrentMcpAppealReviews(frame.mcpWithFields),
+  };
   if (expected.scope === "text-parity") {
     return textParityIssues(expected, actual);
   }

@@ -19,7 +19,11 @@ import {
 import { mapWithConcurrency } from "@stll/concurrency";
 import { hasUsableAst } from "@stll/legal-ast/document-ast";
 
-import { documentHydrationFor } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import {
+  DECISION_DOCUMENT_STATE,
+  decisionDocumentState,
+  readsSharedPublicLawCorpus,
+} from "@/api/handlers/case-law/decisions/get-deferred-document";
 import {
   SEARCH_INPUT_ROLE,
   type SearchCallProfile,
@@ -63,6 +67,7 @@ import {
 } from "@/api/lib/usage/action-costs/context";
 import { decisionEditions } from "@/api/mcp/case-law-decision-outline";
 import { hitInReadingLanguage } from "@/api/mcp/case-law-reading-languages";
+import type { COMPAT_DECISION_TEXT_STATES } from "@/api/mcp/compat-contract";
 import { encodeCompatId } from "@/api/mcp/compat-ids";
 import type { McpRequestResources } from "@/api/mcp/context";
 import {
@@ -694,6 +699,8 @@ export type CompatCorpusRead =
   | {
       type: "read";
       text: string;
+      /** Set when `text` is empty; see `COMPAT_DECISION_TEXT_STATES`. */
+      textState?: (typeof COMPAT_DECISION_TEXT_STATES)[number];
       title: string;
       reference?: DecisionReference;
       url: string;
@@ -724,7 +731,6 @@ export const readCompatDecision = async ({
     // An agent holding a token is a reader we can attribute, so its interest
     // counts as demand for the publisher document.
     caller: "attributed",
-    documentHydration: documentHydrationFor(context.thirdPartyOutboundPermit),
     surface: "search",
   });
   if (decision === null || !isReadCaseLawDecisionSuccess(decision)) {
@@ -756,15 +762,25 @@ export const readCompatDecision = async ({
   }
 
   const ast = parseCachedDecisionAst(decision.documentAst);
+  const text =
+    (ast && decisionEditions(ast)?.text) ??
+    toPlainCorpusText({
+      blocks: ast?.blocks ?? null,
+      fulltext: decision.fulltext,
+    }) ??
+    "";
+  const pending =
+    decisionDocumentState(
+      decision,
+      (
+        context.testDependencies?.readsSharedPublicLawCorpus ??
+        readsSharedPublicLawCorpus
+      )(),
+    ) === DECISION_DOCUMENT_STATE.pending;
   return {
     type: "read",
-    text:
-      (ast && decisionEditions(ast)?.text) ??
-      toPlainCorpusText({
-        blocks: ast?.blocks ?? null,
-        fulltext: decision.fulltext,
-      }) ??
-      "",
+    text,
+    ...(text === "" && { textState: pending ? "pending" : "unavailable" }),
     title: caseLawDecisionHeading(decision),
     reference: projectDecisionReference(decision),
     url,
