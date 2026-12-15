@@ -3467,11 +3467,13 @@ const completeCourtManifestation = async ({
   variants,
   facts,
   signal,
-}: CompleteManifestationOptions): Promise<{
-  served: ManifestationDocument;
-  selectedBinding: SparqlResult;
-}> => {
-  const keep = { served: original, selectedBinding: binding };
+}: CompleteManifestationOptions): Promise<
+  Result<
+    { served: ManifestationDocument; selectedBinding: SparqlResult },
+    AdapterFetchError
+  >
+> => {
+  const keep = Result.ok({ served: original, selectedBinding: binding });
   if (variants.length < 2 || !ecjIsSimplifiedHtml(original.html)) {
     return keep;
   }
@@ -3512,7 +3514,7 @@ const completeCourtManifestation = async ({
   });
   signal.throwIfAborted();
   if (Result.isError(candidate)) {
-    throw candidate.error;
+    return Result.err(candidate.error);
   }
   // A complete text the publisher lists but this read does not take is
   // counted, so a reader gap shows up instead of the simplified item
@@ -3561,7 +3563,7 @@ const completeCourtManifestation = async ({
     full.documentAst.blocks,
     sectionLabelsOf(original.html),
   )
-    ? { served: candidate.value, selectedBinding: alternate }
+    ? Result.ok({ served: candidate.value, selectedBinding: alternate })
     : refuse("incomplete");
 };
 
@@ -3753,13 +3755,17 @@ const buildLiveDecision = async ({
         noticeRead?.type === "present" ? noticeRead.xml : undefined;
       const facts = notice === undefined ? undefined : parseEcjNotice(notice);
       const manifestations = facts?.manifestations;
-      const selected = await completeCourtManifestation({
+      const selection = await completeCourtManifestation({
         original: served,
         binding,
         variants,
         facts,
         signal,
       });
+      if (selection.isErr()) {
+        return Result.err(selection.error);
+      }
+      const selected = selection.value;
       const formexRead =
         manifestations === undefined
           ? undefined
