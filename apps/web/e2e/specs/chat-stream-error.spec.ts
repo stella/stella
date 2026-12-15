@@ -1,23 +1,9 @@
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { EXPECTS_DEV_RUNTIME } from "../helpers/runtime-mode";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
-
-// Marker recognized by the mock AI adapter (apps/api/src/dev/register-mock-ai.ts,
-// E2E_EMPTY_COMPLETION_MARKER) — grep either file to find the other. It cannot
-// be imported here: this spec runs in apps/web and has no dependency on
-// apps/api. When the latest user message contains it, the mock finishes the
-// run with zero output, which makes the server throw ChatEmptyCompletionError
-// (apps/api/src/handlers/chat/stream-chat.ts) and the client receive a real
-// run-error event — the same shape as a provider empty completion in
-// production.
-const EMPTY_COMPLETION_MARKER = "Return an empty completion please";
-
-// Marker recognized by the same mock adapter (E2E_EMPTY_CONTINUATION_MARKER):
-// the mock asks a question through the `ask-user` card and, once it is
-// answered, stops with an empty text message while still reporting completion
-// tokens.
-const EMPTY_CONTINUATION_MARKER = "Ask me, then answer with nothing please";
 
 const EMPTY_REPLY_COPY =
   "The AI returned an empty reply. Try again or rephrase your message.";
@@ -55,7 +41,7 @@ test("a first-turn stream error surfaces retry UI without a render storm", async
   });
 
   await composer.click();
-  await composer.pressSequentially(EMPTY_COMPLETION_MARKER);
+  await composer.pressSequentially(MOCK_CHAT_PROMPT.emptyCompletion);
   await page.getByRole("button", { name: "Send message" }).click();
 
   // Sending from /chat fires the request and navigates to the new thread
@@ -70,7 +56,7 @@ test("a first-turn stream error surfaces retry UI without a render storm", async
 
   // The user message must survive the failed turn — the incident dropped the
   // whole thread back to an empty state.
-  await expect(transcript).toContainText(EMPTY_COMPLETION_MARKER, {
+  await expect(transcript).toContainText(MOCK_CHAT_PROMPT.emptyCompletion, {
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
 
@@ -104,7 +90,7 @@ test("a first-turn stream error surfaces retry UI without a render storm", async
   await expect(resend).toBeEnabled({
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
-  await expect(transcript).toContainText(EMPTY_COMPLETION_MARKER);
+  await expect(transcript).toContainText(MOCK_CHAT_PROMPT.emptyCompletion);
   await expect(transcript).toContainText(EMPTY_REPLY_COPY);
   await expect(errorBoundary).toHaveCount(0);
 
@@ -132,7 +118,7 @@ test("an empty answer to an answered question surfaces retry UI, live and after 
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
   await composer.click();
-  await composer.pressSequentially(EMPTY_CONTINUATION_MARKER);
+  await composer.pressSequentially(MOCK_CHAT_PROMPT.emptyContinuation);
   await page.getByRole("button", { name: "Send message" }).click();
 
   const transcript = page.getByRole("log");

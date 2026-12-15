@@ -152,4 +152,53 @@ describe("memory prompt rendering", () => {
     expect(resolved.isOk() ? resolved.value : null).toEqual([target]);
     expect(block).toContain("(unavailable reference)");
   });
+
+  test("firm governance memories are not starved by matter-heavy or personal memories", () => {
+    const matterId = brandPersistedWorkspaceId(
+      "01a0df7d-c93a-7105-99f9-c66cf1b14d99",
+    );
+    const { block, renderedRowIds } = renderMemoryBlock({
+      hydrateRefs: keepText,
+      contextMatterIds: [matterId],
+      rows: [
+        ...Array.from({ length: 5 }, (_unused, index) => ({
+          id: toSafeId<"aiMemory">(`matter_${index}`),
+          content: `Matter fact ${index}: ${"m".repeat(450)}`,
+          kind: "fact" as const,
+          pinned: false,
+          scope: "workspace" as const,
+          workspaceId: matterId,
+        })),
+        ...Array.from({ length: 5 }, (_unused, index) => ({
+          id: toSafeId<"aiMemory">(`user_${index}`),
+          content: `User pref ${index}: ${"u".repeat(450)}`,
+          kind: "preference" as const,
+          pinned: false,
+          scope: "user" as const,
+          workspaceId: null,
+        })),
+        {
+          id: toSafeId<"aiMemory">("firm_policy_1"),
+          content: "Always cite EU directives with full CELEX numbers.",
+          kind: "instruction" as const,
+          pinned: true,
+          scope: "organization" as const,
+          workspaceId: null,
+        },
+      ],
+    });
+
+    expect(block).toContain(
+      "Always cite EU directives with full CELEX numbers.",
+    );
+    expect(renderedRowIds).toContain(toSafeId<"aiMemory">("firm_policy_1"));
+    expect(block.length).toBeLessThanOrEqual(2100);
+    // Stable prefix order: firm -> user -> matter.
+    const firmPos = block.indexOf("Always cite EU directives");
+    const userPos = block.indexOf("User pref 0:");
+    const matterPos = block.indexOf("Matter fact 0:");
+    expect(firmPos).toBeGreaterThan(-1);
+    expect(userPos).toBeGreaterThan(firmPos);
+    expect(matterPos).toBeGreaterThan(userPos);
+  });
 });

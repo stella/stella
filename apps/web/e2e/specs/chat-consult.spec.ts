@@ -1,13 +1,8 @@
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
-
-// Marker recognized by the mock AI adapter (apps/api/src/dev/register-mock-ai.ts,
-// E2E_CONSULT_PARTIAL_FAILURE_MARKER): first consulted worker streams a paced
-// live preview and finishes, second returns an empty completion (`Failed`), and
-// the synthesizer emits the final answer.
-const CONSULT_PARTIAL_FAILURE_MARKER =
-  "Combine models with one worker failing please";
 
 test("combine models picker runs partial-failure consult, expands worker answer, resets one-shot, and hydrates on reload", async ({
   page,
@@ -47,7 +42,7 @@ test("combine models picker runs partial-failure consult, expands worker answer,
   const runNonce = crypto.randomUUID();
   await composer.click();
   await composer.pressSequentially(
-    `${CONSULT_PARTIAL_FAILURE_MARKER} [${runNonce}]`,
+    `${MOCK_CHAT_PROMPT.consultPartialFailure} [${runNonce}]`,
   );
   await page.getByRole("button", { name: "Send message" }).click();
 

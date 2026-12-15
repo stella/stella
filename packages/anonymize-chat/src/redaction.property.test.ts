@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type {
-  NativeAnonymizeBinding,
   NativePipelineEntity,
   NativeStaticRedactionResult,
   PipelineConfig,
@@ -100,9 +99,8 @@ type Span = { start: number; end: number; label: string };
  * are captured over the same text `redactText` receives, so this exercises
  * the real offset contract rather than a text-search convenience.
  */
-const buildOffsetRuntime = (spans: readonly Span[]): ChatAnonRuntime => ({
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- opaque test double for the wasm binding, never inspected
-  getBinding: async () => ({}) as NativeAnonymizeBinding,
+const buildOffsetRuntime = (spans: readonly Span[]) => ({
+  getBinding: async () => undefined,
   createPipelineContext: () => ({
     nativePipelinePackage: null,
     nativePipelinePackageKey: "",
@@ -165,20 +163,17 @@ const buildOffsetRuntime = (spans: readonly Span[]): ChatAnonRuntime => ({
         };
       },
     };
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only redactText is exercised
-    return pipeline as unknown as Awaited<
-      ReturnType<ChatAnonRuntime["createNativePipelineFromConfig"]>
-    >;
+    return pipeline;
   },
   // Mirror the real `deanonymise`: iterate placeholder -> original and
   // replace all occurrences (string form, as the wasm export does).
-  deanonymise: (redactedText, redactionMap) => {
+  deanonymise: ((redactedText, redactionMap) => {
     let result = redactedText;
     for (const [placeholder, original] of redactionMap) {
       result = result.replaceAll(placeholder, () => original);
     }
     return result;
-  },
+  }) satisfies ChatAnonRuntime["deanonymise"],
 });
 
 /** Longest-first greedy non-overlap sweep; models resolved entities. */

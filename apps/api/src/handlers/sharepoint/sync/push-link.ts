@@ -480,6 +480,50 @@ type AttemptSettlement = {
   start: TimestampCasToken;
 };
 
+type UpdateAttemptOutcome =
+  | { type: typeof PUSH_OUTCOME.pushed; written: UploadedDriveItem }
+  | { type: typeof PUSH_OUTCOME.refused; refusal: SharepointWriteRefusal };
+
+type SettleUpdateAttemptOptions = Pick<
+  AttemptSettlement,
+  "attemptId" | "start"
+> & {
+  tx: Transaction;
+  outcome: UpdateAttemptOutcome;
+  recordTransitionAuditEvent: (tx: Transaction) => Promise<void>;
+};
+
+/** Success and refusal can only settle the start whose upload returned. */
+const settleUpdateAttempt = async ({
+  tx,
+  attemptId,
+  start,
+  outcome,
+  recordTransitionAuditEvent,
+}: SettleUpdateAttemptOptions) =>
+  await transitionBatch({
+    tx,
+    spec: TRANSITIONS.sharepointPushAttempts,
+    ids: [attemptId],
+    options: {
+      from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
+      guard: timestampMatchesCasToken(sharepointPushAttempts.updatedAt, start),
+      ...(outcome.type === PUSH_OUTCOME.pushed
+        ? {
+            to: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
+            set: {
+              pushedEtag: outcome.written.eTag,
+              pushedCtag: outcome.written.cTag,
+            },
+          }
+        : {
+            to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
+            set: { errorCode: outcome.refusal.kind },
+          }),
+    },
+    recordTransitionAuditEvent,
+  });
+
 type SettleOptions = AttemptSettlement & {
   versionId: SafeId<"entityVersion">;
   /** The generation the claim took. */
@@ -507,19 +551,11 @@ const settlePushed = async ({
   start,
 }: SettleOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
-    const committed = await transitionBatch({
+    const committed = await settleUpdateAttempt({
       tx,
-      spec: TRANSITIONS.sharepointPushAttempts,
-      ids: [attemptId],
-      options: {
-        from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
-        to: SHAREPOINT_PUSH_ATTEMPT_STATUS.committed,
-        guard: timestampMatchesCasToken(
-          sharepointPushAttempts.updatedAt,
-          start,
-        ),
-        set: { pushedEtag: written.eTag, pushedCtag: written.cTag },
-      },
+      attemptId,
+      start,
+      outcome: { type: PUSH_OUTCOME.pushed, written },
       recordTransitionAuditEvent: async (auditTx) => {
         await writer.recordAuditEvent(auditTx, {
           action: AUDIT_ACTION.UPDATE,
@@ -718,19 +754,11 @@ const settleRefused = async ({
 }: RefuseOptions): Promise<Result<PushOutcome, SafeDbError>> =>
   await writer.safeDb(async (tx): Promise<PushOutcome> => {
     // audit: skip - a refused attempt records no confirmed write and leaves the document as it was; a link status change is audited below
-    const settled = await transitionBatch({
+    const settled = await settleUpdateAttempt({
       tx,
-      spec: TRANSITIONS.sharepointPushAttempts,
-      ids: [attemptId],
-      options: {
-        from: [SHAREPOINT_PUSH_ATTEMPT_STATUS.started],
-        to: SHAREPOINT_PUSH_ATTEMPT_STATUS.refused,
-        guard: timestampMatchesCasToken(
-          sharepointPushAttempts.updatedAt,
-          start,
-        ),
-        set: { errorCode: refusal.kind },
-      },
+      attemptId,
+      start,
+      outcome: { type: PUSH_OUTCOME.refused, refusal },
       recordTransitionAuditEvent: async () => {
         await Promise.resolve();
       },

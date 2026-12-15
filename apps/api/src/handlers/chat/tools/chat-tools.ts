@@ -79,6 +79,10 @@ import {
   createRememberTool,
   REMEMBER_TOOL_NAME,
 } from "@/api/handlers/chat/tools/remember-tool";
+import {
+  createSearchMemoryTool,
+  SEARCH_MEMORY_TOOL_NAME,
+} from "@/api/handlers/chat/tools/search-memory-tool";
 import { createSecretTools } from "@/api/handlers/chat/tools/secret-tools";
 import {
   createShowAppTool,
@@ -422,6 +426,7 @@ type FolderConsistencyReviewTools = ReturnType<
 type RegistryWriteTools = ChatRegistryWriteToolMap;
 type SubagentTools = ReturnType<typeof createSpawnSubagentsTool>;
 type RememberTools = ReturnType<typeof createRememberTools>;
+type SearchMemoryTools = ReturnType<typeof createSearchMemoryTools>;
 type ShowVisualTools = ReturnType<typeof createShowVisualTools>;
 type ShowAppTools = ReturnType<typeof createShowAppTool>;
 type SecretTools = ReturnType<typeof createSecretTools>;
@@ -457,6 +462,7 @@ type BuiltInChatTools = ReturnType<typeof createCalendarTools> &
   RegistryWriteTools &
   SubagentTools &
   RememberTools &
+  SearchMemoryTools &
   ShowVisualTools &
   ShowAppTools;
 
@@ -888,6 +894,39 @@ const createRememberTools = (
 ) => ({
   [REMEMBER_TOOL_NAME]: createRememberTool(props),
 });
+
+const createSearchMemoryTools = (
+  props: Parameters<typeof createSearchMemoryTool>[0],
+) => ({
+  [SEARCH_MEMORY_TOOL_NAME]: createSearchMemoryTool(props),
+});
+
+const resolveSearchMemoryTools = (
+  props: Pick<
+    GetChatToolsProps,
+    | "contextMode"
+    | "organizationId"
+    | "pastChatScope"
+    | "refRegistry"
+    | "safeDb"
+    | "userId"
+    | "workspaceId"
+  > & { enabled: boolean },
+) =>
+  props.enabled
+    ? createSearchMemoryTools({
+        contextMatterIds:
+          props.pastChatScope.type === PAST_CHAT_SCOPE_TYPE.matters
+            ? props.pastChatScope.workspaceIds
+            : [],
+        contextMode: props.contextMode ?? CHAT_THREAD_CONTEXT_MODE.private,
+        organizationId: props.organizationId,
+        refRegistry: props.refRegistry,
+        safeDb: props.safeDb,
+        userId: props.userId,
+        workspaceId: props.workspaceId,
+      })
+    : {};
 
 /* Contract-owned so browser approval UX and server enforcement cannot drift. */
 BUILT_IN_CHAT_TOOL_POLICY_KINDS satisfies Record<
@@ -1565,6 +1604,10 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
           workspaceId,
           workspaceStatusById,
         });
+  const searchMemoryTools = resolveSearchMemoryTools({
+    ...props,
+    enabled: memoryEnabled || forValidation,
+  });
   const externalChatTools = applyChatToolPolicies({
     defaultPolicyKind: CHAT_TOOL_POLICY_KIND.external,
     tools: externalTools,
@@ -1746,6 +1789,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
       ...historyTools,
       ...pastChatTools,
       ...rememberTools,
+      ...searchMemoryTools,
       ...createDocumentTools,
       ...createWorkspaceDocumentTools,
       ...suggestChangesTools,

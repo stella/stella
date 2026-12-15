@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import type { SQL } from "drizzle-orm";
-import { and, desc, eq, gte, inArray, lt, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import {
@@ -39,6 +39,7 @@ import {
   withDescription,
 } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
+import { compareTimestampFilterBound } from "@/api/lib/db/timestamp-filter-bound";
 import type {
   FeatureAccessPrincipal,
   FeatureAccessSnapshot,
@@ -204,16 +205,28 @@ export const toAuditLogConditions = ({
       return panic("Unhandled audit performer filter");
   }
   if (filter.from) {
-    // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-    conditions.push(gte(auditLogs.createdAt, new Date(filter.from)));
+    conditions.push(
+      compareTimestampFilterBound(auditLogs.createdAt, "gte", {
+        type: "audit-filter",
+        validatedIsoTimestamp: filter.from,
+      }),
+    );
   }
   if (filter.to) {
-    // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-    conditions.push(lte(auditLogs.createdAt, new Date(filter.to)));
+    conditions.push(
+      compareTimestampFilterBound(auditLogs.createdAt, "lte", {
+        type: "audit-filter",
+        validatedIsoTimestamp: filter.to,
+      }),
+    );
   }
   if (filter.toExclusive) {
-    // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-    conditions.push(lt(auditLogs.createdAt, new Date(filter.toExclusive)));
+    conditions.push(
+      compareTimestampFilterBound(auditLogs.createdAt, "lt", {
+        type: "audit-filter",
+        validatedIsoTimestamp: filter.toExclusive,
+      }),
+    );
   }
   if (filter.cursor) {
     const cursor = auditLogCursor.decode(filter.cursor);

@@ -1,8 +1,9 @@
 import { EventType } from "@tanstack/ai";
 import type { AdapterYieldChunk, ModelMessage, TokenUsage } from "@tanstack/ai";
 
-import { MOCK_AI_STREAM_KIND_MARKERS } from "@/api/dev/mock-ai-stream-kind-markers";
-import type { MockAiStreamKind } from "@/api/dev/mock-ai-stream-kind-markers";
+import { MOCK_AI_STREAM_KIND_MARKERS } from "@stll/api-contract/chat-mock-prompts";
+import type { MockAiStreamKind } from "@stll/api-contract/chat-mock-prompts";
+
 import { ASK_USER_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { SPAWN_SUBAGENTS_TOOL_NAME } from "@/api/handlers/chat/tools/subagent-tool-shared";
 

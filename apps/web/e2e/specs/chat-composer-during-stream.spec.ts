@@ -1,9 +1,8 @@
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+
 import { ROUTE_ERROR_HEADING } from "../helpers/app-shell";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
-
-// The registered mock keeps producing paced durable batches until Stop.
-const CONTINUOUS_STREAM_MARKER = "Stream continuously please";
 
 // The seeded e2e user (test@stella.dev) is an org owner whose org has NO
 // usage_entitlements row — the dark-launch default every production org
@@ -65,7 +64,7 @@ test("composer draft survives typing while a response is streaming", async ({
     '[role="textbox"][contenteditable="true"]',
   );
   await threadComposer.click();
-  await threadComposer.pressSequentially(CONTINUOUS_STREAM_MARKER);
+  await threadComposer.pressSequentially(MOCK_CHAT_PROMPT.continuous);
   await page.getByRole("button", { name: "Send message" }).click();
 
   const stopButton = page.getByRole("button", { name: "Stop", exact: true });
@@ -105,13 +104,7 @@ test("composer draft survives typing while a response is streaming", async ({
   await expect(errorBoundary).toHaveCount(0);
 });
 
-// Markers recognized by the mock AI adapter (E2E_CREATE_DOCUMENT_MARKER and
-// E2E_STREAMED_TOOL_ARGS_MARKER in apps/api/src/dev/register-mock-ai.ts):
-// together they make the mock stream a create-document call's arguments as
-// about five hundred small deltas over two to three seconds, the densest
-// update rate a chat turn produces.
-const STREAMED_TOOL_ARGS_PROMPT =
-  "Draft it as a document please, streaming the arguments";
+const STREAMED_TOOL_ARGS_PROMPT = `${MOCK_CHAT_PROMPT.createDocument}, ${MOCK_CHAT_PROMPT.streamToolArguments}`;
 
 test("a streamed tool input does not re-render the page per delta", async ({
   page,

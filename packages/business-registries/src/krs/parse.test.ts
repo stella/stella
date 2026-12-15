@@ -1,20 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
+import bankInBankruptcy from "./__fixtures__/lookup-bank-in-bankruptcy.json" with { type: "json" };
+import churchCharity from "./__fixtures__/lookup-church-charity.json" with { type: "json" };
+import jointStockCompany from "./__fixtures__/lookup-joint-stock-company.json" with { type: "json" };
 import { parseAddress, parseEntity, parseStatus } from "./parse.js";
 import type { KrsLookupResponse, KrsRawAdres } from "./types.js";
-
-const readFixture = async (name: string): Promise<KrsLookupResponse> => {
-  const value: unknown = await Bun.file(
-    new URL(`__fixtures__/${name}`, import.meta.url),
-  ).json();
-  // SAFETY: fixtures are recorded KRS API responses, with each entity
-  // rewritten to invented particulars, committed alongside the tests;
-  // runtime validation here would only catch drift between an upstream
-  // payload and the committed JSON, which is precisely what the
-  // assertions below check anyway.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-  return value as KrsLookupResponse;
-};
 
 describe("parseAddress", () => {
   test("composes a Polish street address from atoms", () => {
@@ -363,9 +353,8 @@ describe("parseStatus", () => {
 });
 
 describe("parseEntity (fixture-driven)", () => {
-  test("parses the joint-stock company fixture", async () => {
-    const body = await readFixture("lookup-joint-stock-company.json");
-    const entity = parseEntity(body, "0001947279");
+  test("parses the joint-stock company fixture", () => {
+    const entity = parseEntity(jointStockCompany, "0001947279");
 
     expect(entity.krsNumber).toBe("0001947279");
     expect(entity.register).toBe("RejP");
@@ -393,9 +382,8 @@ describe("parseEntity (fixture-driven)", () => {
     expect(entity.registryUrl).toContain("/OdpisAktualny/0001947279");
   });
 
-  test("parses the church charity (RejS) fixture", async () => {
-    const body = await readFixture("lookup-church-charity.json");
-    const entity = parseEntity(body, "0001946313");
+  test("parses the church charity (RejS) fixture", () => {
+    const entity = parseEntity(churchCharity, "0001946313");
 
     expect(entity.register).toBe("RejS");
     expect(entity.name).toContain("DZIEŁO POMOCY");
@@ -403,9 +391,8 @@ describe("parseEntity (fixture-driven)", () => {
     expect(entity.status).toEqual({ type: "active" });
   });
 
-  test("parses the bank-in-bankruptcy fixture", async () => {
-    const body = await readFixture("lookup-bank-in-bankruptcy.json");
-    const entity = parseEntity(body, "0001946291");
+  test("parses the bank-in-bankruptcy fixture", () => {
+    const entity = parseEntity(bankInBankruptcy, "0001946291");
     expect(entity.name).toContain("W UPADŁOŚCI");
     expect(entity.status).toEqual({ type: "bankruptcy" });
   });

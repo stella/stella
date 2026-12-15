@@ -1,3 +1,5 @@
+import { MOCK_AI_STREAM_KIND_MARKERS } from "@stll/api-contract/chat-mock-prompts";
+
 import type { StreamChunkKind } from "../../src/features/chat/stream-chunk-commit-budget";
 import { STREAM_CHUNK_COMMIT_BUDGET } from "../../src/features/chat/stream-chunk-commit-budget";
 import { RENDER_COMMIT_COUNT_GLOBAL } from "../../src/lib/render-storm-canary";
@@ -10,8 +12,7 @@ import {
 
 // Oracle `chat.render.stream-commits-bounded`, on the running app: for every
 // kind of chunk the thread page budgets, the mock model streams that kind as
-// a few hundred tiny deltas a few milliseconds apart (its marker,
-// `mockAiMarker`, read by apps/api/src/dev/mock-ai-stream-kinds.ts), and the
+// a few hundred tiny deltas a few milliseconds apart, and the
 // page's commit rate while the response streams stays within the kind's
 // budget. The dev-only render-storm canary counts every commit of the app
 // (`RENDER_COMMIT_COUNT_GLOBAL`); a production build has no counter, so
@@ -34,11 +35,8 @@ const WAITS_ON_USER = {
 } as const satisfies Record<StreamChunkKind, boolean>;
 
 for (const kind of KINDS) {
-  const {
-    commitsPerSecond: budget,
-    mockAiMarker,
-    streams,
-  } = STREAM_CHUNK_COMMIT_BUDGET[kind];
+  const { commitsPerSecond: budget, streams } =
+    STREAM_CHUNK_COMMIT_BUDGET[kind];
 
   test(`the thread page commits at a bounded rate while ${kind} streams`, async ({
     page,
@@ -69,7 +67,7 @@ for (const kind of KINDS) {
       '[role="textbox"][contenteditable="true"]',
     );
     await threadComposer.click();
-    await threadComposer.pressSequentially(mockAiMarker);
+    await threadComposer.pressSequentially(MOCK_AI_STREAM_KIND_MARKERS[kind]);
 
     const readCommits = async () =>
       await page.evaluate((key) => {
