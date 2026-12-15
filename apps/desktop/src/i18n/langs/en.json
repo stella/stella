@@ -1162,6 +1162,22 @@
     },
     "title": "Linked folders"
   },
+  "localMcp": {
+    "activityDescription": "Allow local MCP clients to read recorded Activity days, scrubbed titles, and matter assignments.",
+    "activityTitle": "Share Activity timeline",
+    "configCopied": "Config copied",
+    "configDescription": "Add this server to Claude Desktop, Claude Code, Codex, or Cursor to query enabled local data over stdio.",
+    "configTitle": "Client configuration",
+    "copyConfig": "Copy config",
+    "description": "Expose selected on-device data to configured local MCP clients over stdio using a local access token. Off by default; connected AI clients may send returned data to external AI providers.",
+    "errorSave": "Could not save local MCP settings. Try again.",
+    "managedOff": "Your organization has turned off local MCP access on this computer.",
+    "rotateToken": "Rotate token",
+    "signInRequired": "Sign in to stella to enable local MCP sharing.",
+    "title": "Local MCP server",
+    "transcribeDescription": "Allow local MCP clients to list, search, and read your saved Transcribe history.",
+    "transcribeTitle": "Share Transcribe history"
+  },
   "localSkills": {
     "add": "Add folder",
     "description": "Skill folders on this computer. Local runs on this computer can use them, and nothing in them is uploaded.",

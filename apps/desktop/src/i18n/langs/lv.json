@@ -1162,6 +1162,22 @@
     },
     "title": "Saistītās mapes"
   },
+  "localMcp": {
+    "activityDescription": "Atļaut vietējiem MCP klientiem lasīt reģistrētās Aktivitātes dienas, attīrītos nosaukumus un lietu piesaistes.",
+    "activityTitle": "Kopīgot Aktivitātes laika joslu",
+    "configCopied": "Konfigurācija nokopēta",
+    "configDescription": "Pievienojiet šo serveri Claude Desktop, Claude Code, Codex vai Cursor, lai vaicātu atļautos vietējos datus caur stdio.",
+    "configTitle": "Klienta konfigurācija",
+    "copyConfig": "Kopēt konfigurāciju",
+    "description": "Padarīt izvēlētos šīs ierīces datus pieejamus konfigurētiem vietējiem MCP klientiem caur stdio ar vietējo piekļuves marķieri. Pēc noklusējuma izslēgts; pievienotie AI klienti var nosūtīt šos datus ārējiem AI pakalpojumu sniedzējiem.",
+    "errorSave": "Neizdevās saglabāt vietējā MCP servera iestatījumus. Mēģiniet vēlreiz.",
+    "managedOff": "Jūsu organizācija šajā datorā ir izslēgusi vietējo MCP piekļuvi.",
+    "rotateToken": "Atjaunot marķieri",
+    "signInRequired": "Pierakstieties lietotnē stella, lai iespējotu vietējo MCP kopīgošanu.",
+    "title": "Vietējais MCP serveris",
+    "transcribeDescription": "Atļaut vietējiem MCP klientiem uzskaitīt, meklēt un lasīt saglabāto Transkripcijas vēsturi.",
+    "transcribeTitle": "Kopīgot Transkripcijas vēsturi"
+  },
   "localSkills": {
     "add": "Pievienot mapi",
     "description": "Prasmju mapes šajā datorā. Šī datora lokālās izpildes var tās izmantot, un nekas no to satura netiek augšupielādēts.",

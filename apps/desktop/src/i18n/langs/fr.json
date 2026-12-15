@@ -1162,6 +1162,22 @@
     },
     "title": "Dossiers liés"
   },
+  "localMcp": {
+    "activityDescription": "Autoriser les clients MCP locaux à lire les journées d'Activité enregistrées, les titres expurgés et les affectations aux dossiers.",
+    "activityTitle": "Partager la chronologie d'Activité",
+    "configCopied": "Configuration copiée",
+    "configDescription": "Ajoutez ce serveur dans Claude Desktop, Claude Code, Codex ou Cursor pour interroger les données locales autorisées via stdio.",
+    "configTitle": "Configuration du client",
+    "copyConfig": "Copier la configuration",
+    "description": "Exposer les données locales sélectionnées aux clients MCP locaux configurés via stdio à l'aide d'un jeton d'accès local. Désactivé par défaut ; les clients IA connectés peuvent envoyer ces données à des fournisseurs d'IA externes.",
+    "errorSave": "Impossible d'enregistrer les paramètres du serveur MCP local. Réessayez.",
+    "managedOff": "Votre organisation a désactivé l'accès MCP local sur cet ordinateur.",
+    "rotateToken": "Renouveler le jeton",
+    "signInRequired": "Connectez-vous à stella pour activer le partage MCP local.",
+    "title": "Serveur MCP local",
+    "transcribeDescription": "Autoriser les clients MCP locaux à lister, rechercher et lire votre historique de Transcription enregistré.",
+    "transcribeTitle": "Partager l'historique de Transcription"
+  },
   "localSkills": {
     "add": "Ajouter un dossier",
     "description": "Dossiers de compétences sur cet ordinateur. Les exécutions locales sur cet ordinateur peuvent les utiliser et rien de leur contenu n'est envoyé.",

@@ -1340,6 +1340,277 @@ fn require(app: &AppHandle, window: &Window) -> Result<(), String> {
   crate::transcribe_recording::require_available(app)
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ReadOnlyTranscript {
+  pub id: String,
+  pub created_at: i64,
+  pub file_name: String,
+  pub format: String,
+  pub duration_ms: Option<u64>,
+  pub model: String,
+  pub outcome: Outcome,
+  pub saved_to_matter: Option<SavedToMatter>,
+  pub paragraphs: Vec<Paragraph>,
+  pub cleaned_markdown: Option<String>,
+  pub edited_markdown: Option<String>,
+  pub expires_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TranscriptSearchHit {
+  pub id: String,
+  pub created_at: i64,
+  pub file_name: String,
+  pub duration_ms: Option<u64>,
+  pub cleaned: bool,
+  pub snippet: String,
+}
+
+fn open_read_only_disk_vault(namespace: &str) -> Result<Option<DiskVault>, String> {
+  let Some(root) = storage_root() else {
+    return Ok(None);
+  };
+  let directory = root.join(namespace);
+  if !directory.exists() {
+    return Ok(None);
+  }
+  match crate::keychain::get_local_data_key(LocalDataKey::TranscribeHistory(namespace))?
+  {
+    crate::keychain::LocalDataKeyLookup::Found(key) => Ok(Some(DiskVault {
+      directory,
+      namespace: namespace.to_string(),
+      key,
+    })),
+    crate::keychain::LocalDataKeyLookup::Missing => Ok(None),
+  }
+}
+
+fn read_only_settings(vault: &DiskVault) -> Result<Settings, String> {
+  match vault.load_settings() {
+    Ok(settings) => Ok(settings.unwrap_or_default()),
+    Err(EncryptedReadError::Unavailable(error)) => Err(error),
+    Err(EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_)) => {
+      Err("Transcribe retention settings are unreadable".to_string())
+    }
+  }
+}
+
+fn read_only_summaries(
+  vault: &DiskVault,
+  retention_days: u16,
+  now_ms: i64,
+) -> Result<Vec<Summary>, String> {
+  if retention_days == 0 {
+    return Ok(Vec::new());
+  }
+  let mut summaries = match vault.load_index() {
+    Ok(Some(index)) => index.entries,
+    Ok(None) => Vec::new(),
+    Err(EncryptedReadError::Unavailable(error)) => return Err(error),
+    Err(EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_)) => {
+      Vec::new()
+    }
+  };
+  summaries.retain(|summary| expires_at(summary.created_at, retention_days) > now_ms);
+  newest_first(&mut summaries);
+  Ok(summaries)
+}
+
+fn to_read_only_transcript(entry: Entry, retention_days: u16) -> ReadOnlyTranscript {
+  let expiry = expires_at(entry.created_at, retention_days);
+  let (cleaned_markdown, edited_markdown) = match entry.transcript.cleaned {
+    Some(cleaned) => (Some(cleaned.markdown), cleaned.edited),
+    None => (None, None),
+  };
+  ReadOnlyTranscript {
+    id: entry.id,
+    created_at: entry.created_at,
+    file_name: entry.transcript.file_name,
+    format: entry.transcript.format,
+    duration_ms: entry.transcript.duration_ms,
+    model: entry.transcript.model,
+    outcome: entry.transcript.outcome,
+    saved_to_matter: entry.transcript.saved_to_matter,
+    paragraphs: entry.transcript.paragraphs,
+    cleaned_markdown,
+    edited_markdown,
+    expires_at: expiry,
+  }
+}
+
+/// Lists non-expired kept transcripts for `namespace` without modifying disk
+/// state or minting a Keychain key.
+pub(crate) fn read_only_list(
+  namespace: &str,
+  now_ms: i64,
+) -> Result<Vec<ListItem>, String> {
+  let Some(vault) = open_read_only_disk_vault(namespace)? else {
+    return Ok(Vec::new());
+  };
+  read_only_list_from_vault(&vault, now_ms)
+}
+
+fn read_only_list_from_vault(
+  vault: &DiskVault,
+  now_ms: i64,
+) -> Result<Vec<ListItem>, String> {
+  let settings = read_only_settings(vault)?;
+  let summaries = read_only_summaries(vault, settings.retention_days, now_ms)?;
+  Ok(
+    summaries
+      .into_iter()
+      .map(|summary| ListItem {
+        id: summary.id,
+        created_at: summary.created_at,
+        file_name: summary.file_name,
+        duration_ms: summary.duration_ms,
+        cleaned: summary.cleaned,
+        saved_to_matter: summary
+          .saved_matter_name
+          .map(|matter_name| SavedMatterName { matter_name }),
+        expires_at: expires_at(summary.created_at, settings.retention_days),
+      })
+      .collect(),
+  )
+}
+
+/// Reads one non-expired transcript by id without modifying disk state.
+pub(crate) fn read_only_get(
+  namespace: &str,
+  id: &str,
+  now_ms: i64,
+) -> Result<Option<ReadOnlyTranscript>, String> {
+  let Some(vault) = open_read_only_disk_vault(namespace)? else {
+    return Ok(None);
+  };
+  read_only_get_from_vault(&vault, id, now_ms)
+}
+
+fn read_only_get_from_vault(
+  vault: &DiskVault,
+  id: &str,
+  now_ms: i64,
+) -> Result<Option<ReadOnlyTranscript>, String> {
+  if id.is_empty()
+    || id.len() > MAX_ID_CHARS
+    || !id
+      .bytes()
+      .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+  {
+    return Ok(None);
+  }
+  let settings = read_only_settings(vault)?;
+  if settings.retention_days == 0 {
+    return Ok(None);
+  }
+  let entry = match vault.load_entry(id) {
+    Ok(Some(entry)) => entry,
+    Ok(None) => return Ok(None),
+    Err(EncryptedReadError::Unavailable(error)) => return Err(error),
+    Err(EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_)) => {
+      return Ok(None);
+    }
+  };
+  if expires_at(entry.created_at, settings.retention_days) <= now_ms {
+    return Ok(None);
+  }
+  Ok(Some(to_read_only_transcript(
+    entry,
+    settings.retention_days,
+  )))
+}
+
+fn find_snippet(haystack: &str, needle_lower: &str) -> Option<String> {
+  let lower = haystack.to_lowercase();
+  let match_byte = lower.find(needle_lower)?;
+  // Walk back/forward on char boundaries, clamping to `chars.len()` so
+  // Unicode case-expansion (e.g. `İ` -> `i\u{307}`) can never panic.
+  let chars: Vec<char> = haystack.chars().collect();
+  let char_idx = lower[..match_byte].chars().count().min(chars.len());
+  let start = char_idx.saturating_sub(60);
+  let end = char_idx
+    .saturating_add(needle_lower.chars().count())
+    .saturating_add(100)
+    .min(chars.len());
+  let mut excerpt: String = chars[start..end].iter().collect();
+  if start > 0 {
+    excerpt.insert_str(0, "...");
+  }
+  if end < chars.len() {
+    excerpt.push_str("...");
+  }
+  Some(excerpt)
+}
+
+/// Searches non-expired transcripts for `query` (case-insensitive substring
+/// across file name, edited text, cleaned markdown, and raw paragraphs).
+pub(crate) fn read_only_search(
+  namespace: &str,
+  query: &str,
+  limit: usize,
+  now_ms: i64,
+) -> Result<Vec<TranscriptSearchHit>, String> {
+  let Some(vault) = open_read_only_disk_vault(namespace)? else {
+    return Ok(Vec::new());
+  };
+  read_only_search_from_vault(&vault, query, limit, now_ms)
+}
+
+fn read_only_search_from_vault(
+  vault: &DiskVault,
+  query: &str,
+  limit: usize,
+  now_ms: i64,
+) -> Result<Vec<TranscriptSearchHit>, String> {
+  let needle = query.trim().to_lowercase();
+  if needle.is_empty() || limit == 0 {
+    return Ok(Vec::new());
+  }
+  let settings = read_only_settings(vault)?;
+  let summaries = read_only_summaries(vault, settings.retention_days, now_ms)?;
+  let mut hits = Vec::new();
+  for summary in summaries {
+    if hits.len() >= limit {
+      break;
+    }
+    let Ok(Some(entry)) = vault.load_entry(&summary.id) else {
+      continue;
+    };
+    let mut snippet = find_snippet(&entry.transcript.file_name, &needle);
+    if snippet.is_none()
+      && let Some(cleaned) = &entry.transcript.cleaned
+    {
+      if let Some(edited) = &cleaned.edited {
+        snippet = find_snippet(edited, &needle);
+      }
+      if snippet.is_none() {
+        snippet = find_snippet(&cleaned.markdown, &needle);
+      }
+    }
+    if snippet.is_none() {
+      for paragraph in &entry.transcript.paragraphs {
+        if let Some(found) = find_snippet(&paragraph.text, &needle) {
+          snippet = Some(found);
+          break;
+        }
+      }
+    }
+    if let Some(snippet) = snippet {
+      hits.push(TranscriptSearchHit {
+        id: summary.id,
+        created_at: summary.created_at,
+        file_name: summary.file_name,
+        duration_ms: summary.duration_ms,
+        cleaned: summary.cleaned,
+        snippet,
+      });
+    }
+  }
+  Ok(hits)
+}
+
 /// The kept transcripts, newest first, without their text.
 #[tauri::command]
 pub async fn transcribe_history_list(

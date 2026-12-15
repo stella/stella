@@ -1162,6 +1162,22 @@
     },
     "title": "Verknüpfte Ordner"
   },
+  "localMcp": {
+    "activityDescription": "Lokalen MCP-Clients erlauben, aufgezeichnete Aktivitätstage, bereinigte Titel und Mandatszuordnungen zu lesen.",
+    "activityTitle": "Aktivitätsverlauf teilen",
+    "configCopied": "Konfiguration kopiert",
+    "configDescription": "Fügen Sie diesen Server in Claude Desktop, Claude Code, Codex oder Cursor hinzu, um freigegebene lokale Daten per stdio abzufragen.",
+    "configTitle": "Client-Konfiguration",
+    "copyConfig": "Konfiguration kopieren",
+    "description": "Ausgewählte lokale Daten für konfigurierte lokale MCP-Clients per stdio mit lokalem Zugriffstoken bereitstellen. Standardmäßig aus; verbundene KI-Clients können diese Daten an externe KI-Anbieter senden.",
+    "errorSave": "Einstellungen für den lokalen MCP-Server konnten nicht gespeichert werden. Bitte erneut versuchen.",
+    "managedOff": "Ihre Organisation hat den lokalen MCP-Zugriff auf diesem Computer deaktiviert.",
+    "rotateToken": "Token erneuern",
+    "signInRequired": "Melden Sie sich bei stella an, um die lokale MCP-Freigabe zu aktivieren.",
+    "title": "Lokaler MCP-Server",
+    "transcribeDescription": "Lokalen MCP-Clients erlauben, Ihren gespeicherten Transkriptionsverlauf aufzulisten, zu durchsuchen und zu lesen.",
+    "transcribeTitle": "Transkriptionsverlauf teilen"
+  },
   "localSkills": {
     "add": "Ordner hinzufügen",
     "description": "Skill-Ordner auf diesem Computer. Lokale Ausführungen auf diesem Computer können sie nutzen, und nichts daraus wird hochgeladen.",

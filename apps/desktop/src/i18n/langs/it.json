@@ -1162,6 +1162,22 @@
     },
     "title": "Cartelle collegate"
   },
+  "localMcp": {
+    "activityDescription": "Consenti ai client MCP locali di leggere i giorni di Activity registrati, i titoli ripuliti e le assegnazioni alle pratiche.",
+    "activityTitle": "Condividi la cronologia di Activity",
+    "configCopied": "Configurazione copiata",
+    "configDescription": "Aggiungi questo server a Claude Desktop, Claude Code, Codex o Cursor per consultare tramite stdio i dati locali attivati.",
+    "configTitle": "Configurazione del client",
+    "copyConfig": "Copia configurazione",
+    "description": "Rende disponibili ai client MCP locali configurati, tramite stdio e con un token di accesso locale, i dati scelti di questo computer. Disattivato per impostazione predefinita; i client AI collegati possono inviare i dati restituiti a fornitori AI esterni.",
+    "errorSave": "Impossibile salvare le impostazioni MCP locali. Riprova.",
+    "managedOff": "La tua organizzazione ha disattivato l'accesso MCP locale su questo computer.",
+    "rotateToken": "Rinnova token",
+    "signInRequired": "Accedi a stella per attivare la condivisione MCP locale.",
+    "title": "Server MCP locale",
+    "transcribeDescription": "Consenti ai client MCP locali di elencare, cercare e leggere la cronologia salvata di Transcribe.",
+    "transcribeTitle": "Condividi la cronologia di Transcribe"
+  },
   "localSkills": {
     "add": "Aggiungi cartella",
     "description": "Cartelle di skill su questo computer. Le esecuzioni locali su questo computer possono usarle e nulla al loro interno viene caricato.",

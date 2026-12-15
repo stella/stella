@@ -1162,6 +1162,22 @@
     },
     "title": "Susieti aplankai"
   },
+  "localMcp": {
+    "activityDescription": "Leisti vietiniams MCP klientams skaityti įrašytas Veiklos dienas, išvalytus pavadinimus ir bylų priskyrimus.",
+    "activityTitle": "Bendrinti Veiklos laiko juostą",
+    "configCopied": "Konfigūracija nukopijuota",
+    "configDescription": "Pridėkite šį serverį prie Claude Desktop, Claude Code, Codex arba Cursor, kad galėtumėte teikti užklausas leidžiamiems vietiniams duomenims per stdio.",
+    "configTitle": "Kliento konfigūracija",
+    "copyConfig": "Kopijuoti konfigūraciją",
+    "description": "Pateikti pasirinktus šio kompiuterio duomenis sukonfigūruotiems vietiniams MCP klientams per stdio naudojant vietinį prieigos raktą. Pagal numatytuosius nustatymus išjungta; prijungti DI klientai gali siųsti šiuos duomenis išoriniams DI teikėjams.",
+    "errorSave": "Nepavyko išsaugoti vietinio MCP serverio nustatymų. Bandykite dar kartą.",
+    "managedOff": "Jūsų organizacija išjungė vietinę MCP prieigą šiame kompiuteryje.",
+    "rotateToken": "Atnaujinti raktą",
+    "signInRequired": "Prisijunkite prie stella, kad įjungtumėte vietinį MCP bendrinimą.",
+    "title": "Vietinis MCP serveris",
+    "transcribeDescription": "Leisti vietiniams MCP klientams peržiūrėti, ieškoti ir skaityti išsaugotą Transkribavimo istoriją.",
+    "transcribeTitle": "Bendrinti Transkribavimo istoriją"
+  },
   "localSkills": {
     "add": "Pridėti aplanką",
     "description": "Įgūdžių aplankai šiame kompiuteryje. Vietiniai šio kompiuterio vykdymai gali juos naudoti, ir niekas iš jų neįkeliama.",
