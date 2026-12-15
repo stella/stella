@@ -15,13 +15,13 @@ export const EMAIL_UNSUBSCRIBE_SETTINGS = ["email_notifications"] as const;
 export type EmailUnsubscribeSetting =
   (typeof EMAIL_UNSUBSCRIBE_SETTINGS)[number];
 
-/** How long an email's unsubscribe link keeps working after it was sent. */
 /**
  * How far ahead of this host the host that signed a link may run: a link
  * minted a moment ago on a host whose clock is slightly ahead stays valid.
  */
 const CLOCK_SKEW_ALLOWANCE_MS = 5 * 60 * 1000;
 
+/** How long an email's unsubscribe link keeps working after it was sent. */
 export const EMAIL_UNSUBSCRIBE_LINK_LIFETIME_MS = 90 * DAY_IN_MS;
 
 const TOKEN_VERSION = "eu1";

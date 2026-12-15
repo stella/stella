@@ -149,7 +149,7 @@ describe("the account pages' pending views", () => {
     });
   }
 
-  test("profile: the sections' titles in the page's order, chat as rows", () => {
+  test("profile: the sections' titles in the page's order, chat and notifications as rows", () => {
     const view = testing.render(
       withIntl(
         <SettingsChromeScope>
@@ -166,6 +166,7 @@ describe("the account pages' pending views", () => {
       messages.settings.account.wordEditIdentity,
       messages.settings.account.localePreferences,
       messages.navigation.chat,
+      messages.notifications.title,
       messages.settings.account.dangerZone,
     ]);
     const chat = view.getByRole("region", { name: messages.navigation.chat });
@@ -176,6 +177,14 @@ describe("the account pages' pending views", () => {
       messages.settings.account.chatNotifications,
       messages.settings.account.chatTechnicalDetails,
     ]);
+    const notifications = view.getByRole("region", {
+      name: messages.notifications.title,
+    });
+    expect(
+      [
+        ...notifications.querySelectorAll('[data-slot="settings-row-title"]'),
+      ].map((title) => title.textContent),
+    ).toEqual([messages.settings.account.emailNotifications]);
   });
 });
 
