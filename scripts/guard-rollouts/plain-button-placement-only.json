@@ -1,8 +1,7 @@
 {
   "id": "plain-button-placement-only",
   "rules": ["plain-button-placement-only/plain-button-placement-only"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-12T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

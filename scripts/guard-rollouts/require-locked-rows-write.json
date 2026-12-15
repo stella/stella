@@ -1,8 +1,7 @@
 {
   "id": "require-locked-rows-write",
   "rules": ["require-locked-rows-write/require-locked-rows-write"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-22T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

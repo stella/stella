@@ -1,7 +1,6 @@
 {
   "id": "previous-completed-run-owner",
-  "type": "changed-lines",
-  "expiresAt": "2026-11-21T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--cwd=apps/api",

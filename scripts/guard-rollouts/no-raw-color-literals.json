@@ -4,8 +4,7 @@
     "no-raw-color-literals/no-raw-color-literals",
     "no-raw-color-literals/no-raw-pdf-color-operators"
   ],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-07T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

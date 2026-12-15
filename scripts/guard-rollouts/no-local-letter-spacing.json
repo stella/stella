@@ -1,8 +1,7 @@
 {
   "id": "no-local-letter-spacing",
   "rules": ["no-local-letter-spacing/no-local-letter-spacing"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-14T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

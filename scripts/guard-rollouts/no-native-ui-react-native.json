@@ -5,8 +5,7 @@
     "no-native-ui/no-native-sheet",
     "no-native-ui/no-native-text"
   ],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-24T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",
