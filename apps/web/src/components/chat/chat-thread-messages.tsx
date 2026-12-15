@@ -5,7 +5,6 @@ import { panic } from "better-result";
 import type { PluggableList } from "unified";
 import { useTranslations } from "use-intl";
 
-import { isThirdPartyBoundaryRefusalError } from "@stll/anonymize-chat";
 import { isFixedInDesktopSettings } from "@stll/api-contract/ai-errors";
 import { isChatPastedTextPart } from "@stll/api-contract/chat";
 import type { ChatPastedTextPart } from "@stll/api-contract/chat";
@@ -262,7 +261,10 @@ import {
   CHAT_QUEUE_HOLD_NOTICE_KEYS,
   queueMoveTarget,
 } from "@/features/chat/chat-queue.logic";
-import { chatErrorTranslationKey } from "@/features/chat/chat-request-error";
+import {
+  chatErrorTranslationKey,
+  offersSendWithoutAnonymization,
+} from "@/features/chat/chat-request-error";
 import {
   type ChatActivitySession,
   hasChatErrorCode,
@@ -1910,7 +1912,7 @@ export const ChatErrorMessage = ({
   const t = useTranslations();
   const canSendWithoutAnonymization =
     onSendWithoutAnonymization !== undefined &&
-    isThirdPartyBoundaryRefusalError(error);
+    offersSendWithoutAnonymization(error);
   const refusal = chatRefusal(error);
   const finalRefusalKey = finalChatRefusalKey(error);
   // A provider refusal shows its typed message and, for a known setup

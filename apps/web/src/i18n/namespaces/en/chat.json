@@ -837,6 +837,8 @@
     "sendErrorActiveFileTooLarge": "The open file is too large for chat. Close it or open a smaller file.",
     "sendErrorAgentRunsDisabled": "Agent runs are not available here. Contact your workspace admin.",
     "sendErrorAnonymizationBlocked": "stella could not anonymize one attachment, so nothing was sent. Remove the file or send this message without anonymization.",
+    "sendErrorAnonymizationFailed": "stella could not anonymize this message, so nothing was sent. Try again in a moment.",
+    "sendErrorAnonymizedToolMedia": "This chat contains an image or file from a tool that stella cannot anonymize, so nothing was sent. Start a new chat or send this message without anonymization.",
     "sendErrorAttachmentNoText": "An attached file has no text stella can read. Remove it or attach a different file.",
     "sendErrorAttachmentUnreadable": "One attachment could not be read. The file may have moved or changed after you attached it. Remove the file, attach it again, then send.",
     "sendErrorAttachmentUnsupported": "This file type cannot be attached to a chat. Attach a different file.",

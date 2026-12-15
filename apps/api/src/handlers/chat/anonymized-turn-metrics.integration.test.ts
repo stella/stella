@@ -171,7 +171,7 @@ describe("chat turn outcome metrics", () => {
         exchanges.at(0)?.response ?? panic("Expected a refusal response");
       expect(response.status).toBe(500);
       expect(JSON.parse(response.body)).toEqual({
-        code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
+        code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
         message: expect.any(String),
       });
       expect(await turnStatusesOf(threadId)).toEqual([

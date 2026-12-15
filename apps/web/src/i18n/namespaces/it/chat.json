@@ -837,6 +837,8 @@
     "sendErrorActiveFileTooLarge": "Il file aperto è troppo grande per la chat. Chiudilo o apri un file più piccolo.",
     "sendErrorAgentRunsDisabled": "Le esecuzioni dell’agente non sono disponibili qui. Contatta l’amministratore dello spazio di lavoro.",
     "sendErrorAnonymizationBlocked": "stella non è riuscita ad anonimizzare un allegato, quindi non è stato inviato nulla. Rimuovi il file o invia il messaggio senza anonimizzazione.",
+    "sendErrorAnonymizationFailed": "stella non è riuscita ad anonimizzare questo messaggio, quindi non è stato inviato nulla. Riprova tra poco.",
+    "sendErrorAnonymizedToolMedia": "Questa chat contiene un’immagine o un file di uno strumento che stella non può anonimizzare, quindi non è stato inviato nulla. Inizia una nuova chat o invia questo messaggio senza anonimizzazione.",
     "sendErrorAttachmentNoText": "Un file allegato non contiene testo leggibile da stella. Rimuovilo o allega un altro file.",
     "sendErrorAttachmentUnreadable": "Non è stato possibile leggere un allegato. Il file potrebbe essere stato spostato o modificato dopo che l’hai allegato. Rimuovi il file, allegalo di nuovo, poi invia.",
     "sendErrorAttachmentUnsupported": "Questo tipo di file non può essere allegato a una chat. Allega un altro file.",

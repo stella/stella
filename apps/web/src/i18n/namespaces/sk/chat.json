@@ -837,6 +837,8 @@
     "sendErrorActiveFileTooLarge": "Otvorený súbor je pre chat príliš veľký. Zatvorte ho alebo otvorte menší súbor.",
     "sendErrorAgentRunsDisabled": "Behy agenta tu nie sú k dispozícii. Obráťte sa na správcu pracovného priestoru.",
     "sendErrorAnonymizationBlocked": "stella nedokázala anonymizovať jednu prílohu, takže sa nič neodoslalo. Odstráňte súbor alebo odošlite správu bez anonymizácie.",
+    "sendErrorAnonymizationFailed": "stella nedokázala túto správu anonymizovať, takže sa nič neodoslalo. Skúste to o chvíľu znova.",
+    "sendErrorAnonymizedToolMedia": "Tento chat obsahuje obrázok alebo súbor z nástroja, ktorý stella nedokáže anonymizovať, takže sa nič neodoslalo. Začnite nový chat alebo odošlite správu bez anonymizácie.",
     "sendErrorAttachmentNoText": "V priloženom súbore nie je text, ktorý by stella dokázala prečítať. Odstráňte ho alebo priložte iný súbor.",
     "sendErrorAttachmentUnreadable": "Jednu prílohu sa nepodarilo načítať. Súbor sa po priložení mohol presunúť alebo zmeniť. Odstráňte súbor, priložte ho znova a potom správu odošlite.",
     "sendErrorAttachmentUnsupported": "Tento typ súboru nie je možné priložiť k chatu. Priložte iný súbor.",

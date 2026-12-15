@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
-import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import {
+  CHAT_SEND_MODE,
+  CHAT_TRANSPORT_ERROR_CODE,
+} from "@stll/anonymize-chat";
 import {
   BROWSER_CONTROL_CONTENT_TRUST,
   BROWSER_CONTROL_PROTOCOL_VERSION,
@@ -1161,6 +1164,9 @@ describe("chat third-party anonymization boundary", () => {
       throw new TypeError("Expected inline rich-media refusal");
     }
     expect(prepared.error.status).toBe(422);
+    expect(prepared.error.code).toBe(
+      CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
+    );
     expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
   });
 

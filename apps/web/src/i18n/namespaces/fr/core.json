@@ -674,7 +674,6 @@
       "ssoProviderUnreachable": "Le fournisseur d’identité est injoignable. Réessayez dans un instant.",
       "ssoSamlMetadataInvalidDocument": "Le fichier ou l’adresse ne contient pas de métadonnées SAML valides.",
       "ssoSeatLimitReached": "La limite de sièges est atteinte. Augmentez-la pour approuver d’autres personnes.",
-      "thirdPartyBoundaryRefusal": "La requête a tenté d’utiliser du contenu hors du contexte d’espace de travail autorisé.",
       "usageLimitExceeded": "Limite d’utilisation atteinte.",
       "validationInvalid": "Un champ contient une valeur qui ne peut pas être enregistrée.",
       "validationRequired": "Un champ obligatoire est vide.",

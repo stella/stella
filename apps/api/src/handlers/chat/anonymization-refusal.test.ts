@@ -3,7 +3,10 @@ import path from "node:path";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
 
-import { refuseAnonymizedCrossing } from "@/api/handlers/chat/anonymization-refusal";
+import {
+  anonymizationRefusalPayload,
+  refuseAnonymizedCrossing,
+} from "@/api/handlers/chat/anonymization-refusal";
 import {
   ANONYMIZATION_REFUSAL_SITES,
   resetMetricLineSinkForTesting,
@@ -20,8 +23,8 @@ import {
 const API_SRC = path.resolve(import.meta.dir, "../..");
 const REFUSAL_MODULE = "handlers/chat/anonymization-refusal.ts";
 const METRICS_MODULE = "lib/observability/request-metrics.ts";
-const REFUSAL_CODE_REFERENCE =
-  "CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal";
+const REFUSAL_CODE_REFERENCE = /\bCHAT_TRANSPORT_ERROR_CODE\./gu;
+const REFUSAL_CALL = /\brefuseAnonymizedCrossing\(\{/gu;
 
 /** The API's production sources, by path relative to `src`. */
 const productionSources = async (): Promise<Map<string, string>> => {
@@ -44,16 +47,27 @@ afterEach(() => {
 describe("anonymized boundary refusals", () => {
   test("are built only by the counting constructor", async () => {
     const sources = await productionSources();
-    const buildersOfTheRefusalCode = [...sources]
-      .filter(([, text]) => text.includes(REFUSAL_CODE_REFERENCE))
+    // A refusal code is only ever the constructor's argument: a file names no
+    // more codes than it builds refusals.
+    const namingACodeElsewhere = [...sources]
+      .filter(
+        ([, text]) =>
+          [...text.matchAll(REFUSAL_CODE_REFERENCE)].length >
+          [...text.matchAll(REFUSAL_CALL)].length,
+      )
       .map(([file]) => file);
-    expect(buildersOfTheRefusalCode).toEqual([REFUSAL_MODULE]);
+    expect(namingACodeElsewhere).toEqual([]);
 
     // Every error the boundary module builds is a refusal.
     const boundary =
       sources.get("handlers/chat/third-party-boundary.ts") ??
       expect.unreachable("The boundary module moved");
     expect(boundary).not.toContain("new HandlerError(");
+    for (const [file, text] of sources) {
+      if (file !== REFUSAL_MODULE) {
+        expect(text, file).not.toContain("new AnonymizationRefusalError(");
+      }
+    }
   });
 
   test("are counted at every declared site, and only at declared sites", async () => {
@@ -79,23 +93,23 @@ describe("anonymized boundary refusals", () => {
     );
   });
 
-  test("count once as they are built, offering a raw retry only when asked", () => {
+  test("count once as they are built, and answer with the code that names why", () => {
     const lines: string[] = [];
     setMetricLineSinkForTesting((line) => {
       lines.push(line);
     });
 
     const retryable = refuseAnonymizedCrossing({
+      code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
       message: "Cannot send this attachment.",
-      offerRawRetry: true,
       reason: "unsupported_content",
       site: "attachment",
       status: 422,
     });
     const terminal = refuseAnonymizedCrossing({
       cause: new Error("anonymizer unavailable"),
+      code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
       message: "Failed to anonymize.",
-      offerRawRetry: false,
       reason: "pipeline_error",
       site: "text_batch",
       status: 500,
@@ -106,7 +120,11 @@ describe("anonymized boundary refusals", () => {
     );
     expect(retryable.status).toBe(422);
     expect(retryable.failureCode).toBe("boundary-refusal");
-    expect(terminal.code).toBeUndefined();
+    expect(terminal.code).toBe(CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed);
+    expect(anonymizationRefusalPayload(terminal)).toEqual({
+      code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
+      message: "Failed to anonymize.",
+    });
     expect(terminal.status).toBe(500);
     expect(terminal.failureCode).toBe("boundary-refusal");
     expect(terminal.cause).toBeInstanceOf(Error);

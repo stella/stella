@@ -674,7 +674,6 @@
       "ssoProviderUnreachable": "Nepavyko susisiekti su tapatybės teikėju. Netrukus bandykite dar kartą.",
       "ssoSamlMetadataInvalidDocument": "Faile arba adresu nėra galiojančių SAML metaduomenų.",
       "ssoSeatLimitReached": "Pasiektas vietų limitas. Padidinkite jį, kad patvirtintumėte daugiau žmonių.",
-      "thirdPartyBoundaryRefusal": "Užklausa bandė naudoti turinį už leidžiamo darbo srities konteksto ribų.",
       "usageLimitExceeded": "Pasiektas naudojimo limitas.",
       "validationInvalid": "Lauke yra reikšmė, kurios negalima išsaugoti.",
       "validationRequired": "Privalomas laukas tuščias.",

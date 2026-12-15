@@ -674,7 +674,6 @@
       "ssoProviderUnreachable": "Poskytovateľa identity sa nepodarilo kontaktovať. Skúste to znova o chvíľu.",
       "ssoSamlMetadataInvalidDocument": "Súbor ani adresa neobsahujú platné metadáta SAML.",
       "ssoSeatLimitReached": "Limit miest je vyčerpaný. Na schválenie ďalších ľudí ho zvýšte.",
-      "thirdPartyBoundaryRefusal": "Požiadavka sa pokúsila použiť obsah mimo povoleného kontextu pracovného priestoru.",
       "usageLimitExceeded": "Bol dosiahnutý limit používania.",
       "validationInvalid": "Pole obsahuje hodnotu, ktorú nemožno uložiť.",
       "validationRequired": "Povinné pole je prázdne.",

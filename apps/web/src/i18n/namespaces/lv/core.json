@@ -674,7 +674,6 @@
       "ssoProviderUnreachable": "Neizdevās sazināties ar identitātes nodrošinātāju. Mēģiniet vēlreiz pēc brīža.",
       "ssoSamlMetadataInvalidDocument": "Failā vai adresē nav derīgu SAML metadatu.",
       "ssoSeatLimitReached": "Vietu ierobežojums ir sasniegts. Palieliniet to, lai apstiprinātu vairāk cilvēku.",
-      "thirdPartyBoundaryRefusal": "Pieprasījums mēģināja izmantot saturu ārpus atļautā darbvietas konteksta.",
       "usageLimitExceeded": "Sasniegts lietošanas limits.",
       "validationInvalid": "Laukā ir vērtība, ko nevar saglabāt.",
       "validationRequired": "Obligātais lauks ir tukšs.",

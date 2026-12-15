@@ -837,6 +837,8 @@
     "sendErrorActiveFileTooLarge": "A megnyitott fájl túl nagy a csevegéshez. Zárja be, vagy nyisson meg egy kisebb fájlt.",
     "sendErrorAgentRunsDisabled": "Az ügynökfuttatások itt nem érhetők el. Forduljon a munkaterület adminisztrátorához.",
     "sendErrorAnonymizationBlocked": "A stella nem tudta anonimizálni az egyik mellékletet, ezért semmi sem lett elküldve. Távolítsa el a fájlt, vagy küldje el az üzenetet anonimizálás nélkül.",
+    "sendErrorAnonymizationFailed": "A stella nem tudta anonimizálni ezt az üzenetet, ezért semmi sem lett elküldve. Próbálja újra kis idő múlva.",
+    "sendErrorAnonymizedToolMedia": "Ez a csevegés egy eszközből származó képet vagy fájlt tartalmaz, amelyet a stella nem tud anonimizálni, ezért semmi sem lett elküldve. Kezdjen új csevegést, vagy küldje el az üzenetet anonimizálás nélkül.",
     "sendErrorAttachmentNoText": "Az egyik csatolt fájl nem tartalmaz olyan szöveget, amelyet a stella el tud olvasni. Távolítsa el, vagy csatoljon másik fájlt.",
     "sendErrorAttachmentUnreadable": "Az egyik mellékletet nem sikerült beolvasni. Lehet, hogy a fájlt a csatolás után áthelyezték vagy módosították. Távolítsa el a fájlt, csatolja újra, majd küldje el az üzenetet.",
     "sendErrorAttachmentUnsupported": "Ez a fájltípus nem csatolható csevegéshez. Csatoljon másik fájlt.",

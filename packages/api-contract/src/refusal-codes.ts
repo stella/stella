@@ -583,6 +583,7 @@ export type StructuralApiRefusalCode =
   | "timer_owner_unavailable"
   | "too_many_entries"
   | "too_many_unbilled_items"
+  | "tool_requires_anonymization"
   | "transcript_document_too_large"
   | "transcript_folder_removed"
   | "transcript_folder_required"

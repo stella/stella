@@ -674,7 +674,6 @@
       "ssoProviderUnreachable": "تعذر الوصول إلى موفر الهوية. حاول مرة أخرى بعد قليل.",
       "ssoSamlMetadataInvalidDocument": "لا يحتوي الملف أو العنوان على بيانات SAML وصفية صالحة.",
       "ssoSeatLimitReached": "تم بلوغ حد المقاعد. ارفعه للموافقة على مزيد من الأشخاص.",
-      "thirdPartyBoundaryRefusal": "حاول الطلب استخدام محتوى خارج سياق مساحة العمل المسموح به.",
       "usageLimitExceeded": "تم بلوغ حد الاستخدام.",
       "validationInvalid": "يحتوي حقل على قيمة لا يمكن حفظها.",
       "validationRequired": "حقل مطلوب فارغ.",

@@ -3,14 +3,20 @@ import { panic, Result } from "better-result";
 
 import { createPipelineContext, deanonymise } from "@stll/anonymize";
 import type { PipelineContext } from "@stll/anonymize";
-import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import {
+  CHAT_SEND_MODE,
+  CHAT_TRANSPORT_ERROR_CODE,
+} from "@stll/anonymize-chat";
 import type { ChatSendMode } from "@stll/anonymize-chat";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { refuseAnonymizedCrossing } from "@/api/handlers/chat/anonymization-refusal";
-import type { AnonymizationRefusal } from "@/api/handlers/chat/anonymization-refusal";
+import {
+  refuseAnonymizedCrossing,
+  TOOL_REQUIRES_ANONYMIZATION_CODE,
+} from "@/api/handlers/chat/anonymization-refusal";
+import type { AnonymizationRefusalError } from "@/api/handlers/chat/anonymization-refusal";
 import { CHAT_MAX_FILE_BYTES } from "@/api/handlers/chat/attachment-validation";
 import type { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import {
@@ -752,7 +758,7 @@ const walkLenient = (value: unknown, replacer: LenientReplacer): unknown => {
   return Object.fromEntries(entries);
 };
 
-type BoundaryRefusal = AnonymizationRefusal;
+type BoundaryRefusal = AnonymizationRefusalError;
 
 /**
  * Nothing reaches the provider when anonymization did not complete: the
@@ -766,7 +772,7 @@ const anonymizationFailure = (
   refuseAnonymizedCrossing({
     cause,
     message: "Failed to anonymize content before sending it to the AI.",
-    offerRawRetry: false,
+    code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
     reason,
     site: "text_batch",
     status: 500,
@@ -1003,7 +1009,7 @@ const prepareTextBatchForThirdParty = async ({
       return Result.err(
         refuseAnonymizedCrossing({
           message: replacement.message,
-          offerRawRetry: true,
+          code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
           reason: "field_boundary",
           site: "text_batch",
           status: 422,
@@ -1080,7 +1086,7 @@ const anonymizePlainTextFile = ({
       refuseAnonymizedCrossing({
         message:
           "Cannot send this attachment to the AI in anonymized mode because stella cannot extract and anonymize it safely.",
-        offerRawRetry: true,
+        code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
         reason: "unsupported_content",
         site: "attachment",
         status: 422,
@@ -1100,7 +1106,7 @@ const anonymizePlainTextFile = ({
         cause: parsed.error,
         message:
           "Cannot send this attachment to the AI in anonymized mode because stella cannot read it as text.",
-        offerRawRetry: true,
+        code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
         reason: "unsupported_content",
         site: "attachment",
         status: 422,
@@ -1198,7 +1204,7 @@ const refuseUnpreparedPart = (
   Result.err(
     refuseAnonymizedCrossing({
       message: `Cannot send a stored ${partType} part to the AI in anonymized mode.`,
-      offerRawRetry: true,
+      code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
       reason: "unsupported_content",
       site: "stored_part",
       status: 422,
@@ -1751,7 +1757,7 @@ const anonymizeToolResultContent = ({
       refuseAnonymizedCrossing({
         message:
           "Inline rich-media data cannot cross an anonymized third-party boundary.",
-        offerRawRetry: false,
+        code: CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
         reason: "unsupported_content",
         site: "rich_media",
         status: 422,
@@ -1967,7 +1973,7 @@ export const prepareToolsForThirdParty = ({
             throw refuseAnonymizedCrossing({
               message:
                 "External chat tools require anonymized mode before stella can call them.",
-              offerRawRetry: false,
+              code: TOOL_REQUIRES_ANONYMIZATION_CODE,
               reason: "mode_policy",
               site: "external_tool",
               status: 422,

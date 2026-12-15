@@ -674,7 +674,6 @@
       "ssoProviderUnreachable": "Non è stato possibile raggiungere il provider di identità. Riprova tra un momento.",
       "ssoSamlMetadataInvalidDocument": "Il file o l’indirizzo non contiene metadati SAML validi.",
       "ssoSeatLimitReached": "È stato raggiunto il limite di postazioni. Aumentalo per approvare altre persone.",
-      "thirdPartyBoundaryRefusal": "La richiesta ha tentato di usare contenuti esterni al contesto dello spazio di lavoro consentito.",
       "usageLimitExceeded": "Limite di utilizzo raggiunto.",
       "validationInvalid": "Un campo contiene un valore che non può essere salvato.",
       "validationRequired": "Un campo obbligatorio è vuoto.",

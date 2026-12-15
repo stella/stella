@@ -18,6 +18,7 @@ import { normalizeForExclusion } from "./normalization";
 import {
   CHAT_TRANSPORT_ERROR_CODE,
   CHAT_TRANSPORT_ERROR_CODES,
+  CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND,
   type ChatTransportErrorCode,
 } from "./transport-error";
 
@@ -124,6 +125,7 @@ export const getPreferredChatSendMode = (anonymized: boolean): ChatSendMode =>
 export {
   CHAT_TRANSPORT_ERROR_CODE,
   CHAT_TRANSPORT_ERROR_CODES,
+  CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND,
   type ChatTransportErrorCode,
 };
 
@@ -143,13 +145,6 @@ export type ChatTransportErrorPayload = v.InferOutput<
   typeof chatTransportErrorPayloadSchema
 >;
 
-export const createThirdPartyBoundaryRefusalPayload = (
-  message: string,
-): ChatTransportErrorPayload => ({
-  code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
-  message,
-});
-
 export const parseChatTransportErrorPayload = (
   payload: unknown,
 ): ChatTransportErrorPayload | null => {
@@ -166,16 +161,6 @@ export const parseChatTransportErrorMessage = (
     return null;
   }
 };
-
-/** Every transport refusal is one the member can send past without anonymization. */
-export const isThirdPartyBoundaryRefusalPayload = (
-  payload: ChatTransportErrorPayload | null,
-): boolean => payload !== null;
-
-export const isThirdPartyBoundaryRefusalError = (error: Error): boolean =>
-  isThirdPartyBoundaryRefusalPayload(
-    parseChatTransportErrorMessage(error.message),
-  );
 
 type ChatAnonPipeline = Pick<
   Awaited<ReturnType<typeof createNativePipelineFromConfig>>,

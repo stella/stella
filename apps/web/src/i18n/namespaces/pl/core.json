@@ -674,7 +674,6 @@
       "ssoProviderUnreachable": "Nie udało się połączyć z dostawcą tożsamości. Spróbuj ponownie za chwilę.",
       "ssoSamlMetadataInvalidDocument": "Plik lub adres nie zawiera prawidłowych metadanych SAML.",
       "ssoSeatLimitReached": "Osiągnięto limit miejsc. Zwiększ go, aby zatwierdzić kolejne osoby.",
-      "thirdPartyBoundaryRefusal": "Żądanie próbowało użyć treści spoza dozwolonego kontekstu obszaru roboczego.",
       "usageLimitExceeded": "Osiągnięto limit użycia.",
       "validationInvalid": "Pole zawiera wartość, której nie można zapisać.",
       "validationRequired": "Wymagane pole jest puste.",
