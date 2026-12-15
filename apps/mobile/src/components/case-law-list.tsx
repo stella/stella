@@ -1,10 +1,12 @@
 import { Suspense, use, useState, useTransition } from "react";
 
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { FlatList, RefreshControl, ScrollView, View } from "react-native";
 import { useLocale, useTranslations } from "use-intl";
 
 import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
+import { SEARCH_PAGE_END } from "@stll/api-contract/search";
+import type { SearchPageEnd } from "@stll/api-contract/search";
 import { Button } from "@stll/ui/button";
 import { Loader } from "@stll/ui/loader";
 import { Text } from "@stll/ui/text";
@@ -128,6 +130,33 @@ const LoadedDecisions = ({
   );
 };
 
+/**
+ * Where a search that stopped on its budget ends: in place of "no results"
+ * when it found nothing, under the results when it found some, as on the web.
+ */
+const SearchStoppedNote = ({ label }: { label: string }) => (
+  <Text className="p-4 text-center" variant="caption">
+    {label}
+  </Text>
+);
+
+/** An empty list: a search that stopped found nothing yet, which is not "nothing matched". */
+const NoDecisions = ({ end }: { end: SearchPageEnd }) => {
+  const t = useTranslations("law");
+  switch (end) {
+    case SEARCH_PAGE_END.STOPPED:
+      return <SearchStoppedNote label={t("searchStopped")} />;
+    case SEARCH_PAGE_END.COMPLETE:
+    case SEARCH_PAGE_END.MORE:
+      return (
+        <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
+      );
+    default:
+      end satisfies never;
+      return panic("Unhandled search page end");
+  }
+};
+
 const DecisionTimeline = ({
   country,
   failure,
@@ -151,6 +180,7 @@ const DecisionTimeline = ({
   const colors = useAppColors();
   const [decisions, setDecisions] = useState(firstPage?.decisions ?? []);
   const [cursor, setCursor] = useState(firstPage?.nextCursor ?? null);
+  const [end, setEnd] = useState(firstPage?.end ?? SEARCH_PAGE_END.COMPLETE);
   const [more, setMore] = useState<PagingState>("idle");
 
   const loadMore = async () => {
@@ -170,6 +200,7 @@ const DecisionTimeline = ({
         appendDecisionsPage(loaded, next.value.decisions),
       );
       setCursor(next.value.nextCursor);
+      setEnd(next.value.end);
       setMore("idle");
       return;
     }
@@ -186,7 +217,7 @@ const DecisionTimeline = ({
       keyboardDismissMode="on-drag"
       ListEmptyComponent={
         failure === undefined ? (
-          <EmptyCard description={t("noResultsHint")} title={t("noResults")} />
+          <NoDecisions end={end} />
         ) : (
           <LoadFailedCard
             error={failure}
@@ -197,13 +228,18 @@ const DecisionTimeline = ({
         )
       }
       ListFooterComponent={
-        <PagingFooter
-          label={t("retry")}
-          onRetry={() => {
-            void loadMore();
-          }}
-          state={more}
-        />
+        <>
+          <PagingFooter
+            label={t("retry")}
+            onRetry={() => {
+              void loadMore();
+            }}
+            state={more}
+          />
+          {end === SEARCH_PAGE_END.STOPPED && decisions.length > 0 && (
+            <SearchStoppedNote label={t("searchStopped")} />
+          )}
+        </>
       }
       ListHeaderComponent={
         <View className="gap-2 pb-1">

@@ -764,6 +764,7 @@
     "noResultsHint": "Versuchen Sie weniger oder andere Wörter: die Begriffe, die eine Entscheidung verwenden würde, nicht den Satz, in dem eine Frage gestellt wird.",
     "openSource": "Originalquelle öffnen",
     "retry": "Erneut versuchen",
+    "searchStopped": "Die Suche wurde beendet, bevor sie abgeschlossen war. Es kann daher Ergebnisse geben, die sie nicht erreicht hat. Versuchen Sie eine engere Suche.",
     "share": "Teilen",
     "textLeftCorpus": "Diese Entscheidung ist hier nicht mehr verfügbar",
     "textPending": "Der Entscheidungstext wird noch abgerufen",

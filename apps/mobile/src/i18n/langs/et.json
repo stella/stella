@@ -764,6 +764,7 @@
     "noResultsHint": "Proovige vähem või teisi sõnu: mõisteid, mida kasutaks kohtulahend, mitte lauset, millega küsimus esitatakse.",
     "openSource": "Ava algallikas",
     "retry": "Proovi uuesti",
+    "searchStopped": "Otsing peatus enne lõpuni jõudmist, seega võib olla tulemusi, milleni see ei jõudnud. Proovige kitsamat otsingut.",
     "share": "Jaga",
     "textLeftCorpus": "See lahend ei ole siin enam saadaval",
     "textPending": "Lahendi teksti alles hangitakse",

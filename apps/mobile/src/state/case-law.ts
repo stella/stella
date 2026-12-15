@@ -19,6 +19,12 @@ import type {
   ReadDecisionTextFields,
 } from "@stll/api-contract/case-law-text-field";
 import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_REACH,
+  searchPageEnd,
+} from "@stll/api-contract/search";
+import type { SearchPageEnd } from "@stll/api-contract/search";
+import {
   DECISION_IDENTIFIER_TYPES,
   DECISION_PRIMARY_REFERENCE_TYPES,
 } from "@stll/legal-ast/decision-identifier";
@@ -92,6 +98,10 @@ const searchResponseSchema = v.object({
     }),
   ),
   nextCursor: v.nullish(v.string()),
+  // What follows the page: a search that stopped on a budget ends without a
+  // cursor too, and must not read as the end of the results.
+  paginationOutcome: v.object({ type: v.string() }),
+  pageReach: v.picklist(Object.values(SEARCH_PAGE_REACH)),
 });
 
 export type DecisionSummary = {
@@ -107,6 +117,8 @@ export type DecisionSummary = {
 export type DecisionsPage = {
   readonly decisions: readonly DecisionSummary[];
   readonly nextCursor: string | null;
+  /** What follows the page; `stopped` when a search ended before its results did. */
+  readonly end: SearchPageEnd;
 };
 
 /**
@@ -140,9 +152,14 @@ export const listDecisions = async ({
       schema: listResponseSchema,
       serverUrl,
     });
+    // The newest decisions page through every one: no budget stops them.
     return listed.map(({ items, nextCursor }) => ({
       decisions: items.map((item) => summarize(item.id, item)),
       nextCursor: nextCursor ?? null,
+      end:
+        nextCursor === null || nextCursor === undefined
+          ? SEARCH_PAGE_END.COMPLETE
+          : SEARCH_PAGE_END.MORE,
     }));
   }
   const found = await requestPublicApi({
@@ -152,9 +169,14 @@ export const listDecisions = async ({
     schema: searchResponseSchema,
     serverUrl,
   });
-  return found.map(({ hits, nextCursor }) => ({
+  return found.map(({ hits, nextCursor, pageReach, paginationOutcome }) => ({
     decisions: hits.map((hit) => summarize(hit.decisionId, hit)),
     nextCursor: nextCursor ?? null,
+    end: searchPageEnd({
+      nextCursor: nextCursor ?? null,
+      paginationOutcome,
+      reach: pageReach,
+    }),
   }));
 };
 
