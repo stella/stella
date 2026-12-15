@@ -2,7 +2,6 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { gunzipSync } from "node:zlib";
 
 import {
   ecjKeywordSpacingNeedsVerbatim,
@@ -78,13 +77,15 @@ const keyword = fc.oneof(
 );
 
 test("the Romanian chain of T-691/14 gives the 24 keywords its Formex lists", () => {
-  // Captured xhtml item; its C71Indicateur line sets a no-break space, a
-  // non-breaking hyphen and a space between keywords.
-  const html = gunzipSync(
-    readFileSync(
-      path.join(import.meta.dir, "__fixtures__/eu-ecj/62014TJ0691.ro.html.gz"),
+  // The captured xhtml item through its keyword line; its C71Indicateur line
+  // sets a no-break space, a non-breaking hyphen and a space between keywords.
+  const html = readFileSync(
+    path.join(
+      import.meta.dir,
+      "__fixtures__/eu-ecj-keyword-excerpts/62014TJ0691.ro.keywords.html",
     ),
-  ).toString("utf-8");
+    "utf-8",
+  );
   // Its spacing survived, so a stored copy needs no verbatim bytes. Checked
   // as a stored reparse checks it, before the parse and on the one load the
   // parse then reads.
