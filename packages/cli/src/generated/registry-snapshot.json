@@ -4535,7 +4535,8 @@
             },
             "identityMatch": {
               "examples": ["exact", "only_held", "sheet_unchecked"],
-              "type": "string"
+              "type": "string",
+              "description": "sheet_unchecked: sheet not stored"
             },
             "readerUrl": {
               "type": "string"
@@ -4856,7 +4857,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More exist: add a court, ECLI or full published reference.",
+          "description": "More exist: add court or ECLI.",
           "type": "string"
         },
         "missing": {
@@ -5023,7 +5024,8 @@
             },
             "identityMatch": {
               "examples": ["exact", "only_held", "sheet_unchecked"],
-              "type": "string"
+              "type": "string",
+              "description": "sheet_unchecked: sheet not stored"
             },
             "readerUrl": {
               "type": "string"
@@ -5344,7 +5346,7 @@
         },
         "candidateSet": {
           "examples": ["truncated"],
-          "description": "More exist: add a court, ECLI or full published reference.",
+          "description": "More exist: add court or ECLI.",
           "type": "string"
         },
         "missing": {
