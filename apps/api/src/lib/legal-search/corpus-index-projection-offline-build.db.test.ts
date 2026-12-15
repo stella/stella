@@ -90,7 +90,7 @@ import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projec
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import {
-  type DriverSqlTransaction,
+  type DriverTransaction,
   testTransaction,
 } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -277,7 +277,7 @@ const transactionRunner =
     const value = await runUnderCorpusSchemaLane({
       database: {
         transaction: async <TValue>(
-          fn: (tx: DriverSqlTransaction) => Promise<TValue>,
+          fn: (tx: DriverTransaction) => Promise<TValue>,
         ) =>
           await db.transaction(
             fn,
@@ -2300,7 +2300,7 @@ describe("offline route build", () => {
       (
         await Result.tryPromise({
           try: async () => {
-            const work = async (raw: DriverSqlTransaction) => {
+            const work = async (raw: DriverTransaction) => {
               const tx = testTransaction(raw);
               await prepare(tx);
               await requireFreshReadCommittedStartTx(tx);

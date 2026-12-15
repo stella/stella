@@ -44,7 +44,7 @@ import {
 } from "@/api/tests/env";
 import { installCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import {
-  type DriverSqlTransaction,
+  type DriverTransaction,
   testTransaction,
 } from "@/api/tests/helpers/test-transaction";
 import {
@@ -342,7 +342,7 @@ export const CASE_LAW_SOURCE_INGESTION_UPDATE_COLUMNS = [
  * assume the deployment's least-privileged ingestion role.
  */
 export const createIngestionRoleScopedDb =
-  (database: AnyDrizzle<DriverSqlTransaction>): ScopedDb =>
+  (database: AnyDrizzle<DriverTransaction>): ScopedDb =>
   async <T>(callback: (tx: Transaction) => Promise<T>): Promise<T> =>
     await database.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);

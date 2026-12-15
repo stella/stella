@@ -1,33 +1,30 @@
+import type { AnyRelations } from "drizzle-orm";
+import type { PgAsyncTransaction, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy";
 
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
-import type {
-  AnyDrizzle,
-  CreateIngestionDbOptions,
-  TransactionOf,
-} from "@/api/db/scoped";
+import type { CreateIngestionDbOptions } from "@/api/db/scoped";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
- * A transaction a test driver opened. A database handle is not one: only a
- * transaction can roll back, so a database passed here does not typecheck.
+ * A transaction a test driver opened: Drizzle's own class, whose protected
+ * member no object literal can declare. Neither a database nor a scripted
+ * double is one, whatever methods it has.
  */
-export type DriverTransaction = { rollback: () => never };
-
-/** A driver transaction that also runs SQL, as role-scoped helpers need. */
-export type DriverSqlTransaction = DriverTransaction &
-  TransactionOf<AnyDrizzle>;
+export type DriverTransaction = PgAsyncTransaction<
+  PgQueryResultHKT,
+  AnyRelations
+>;
 
 /**
  * A test driver's open transaction, typed as production's. Only the driver's
  * result types differ; the handle is the real transaction, so `SAVEPOINT`,
  * `SET LOCAL` and a rollback on error behave as they do in production.
  */
-export const testTransaction = <TTransaction extends DriverTransaction>(
-  tx: TTransaction,
-): Transaction => asTestRaw<Transaction>(tx);
+export const testTransaction = (tx: DriverTransaction): Transaction =>
+  asTestRaw<Transaction>(tx);
 
 /**
  * A scripted double typed as a transaction: an object that answers only the
@@ -37,6 +34,24 @@ export const testTransaction = <TTransaction extends DriverTransaction>(
  */
 export const transactionDouble = <
   TDouble extends object & { transaction?: never; rollback?: never },
+>(
+  double: TDouble,
+): Transaction => asTestRaw<Transaction>(double);
+
+/**
+ * A scripted double that nests work in savepoints: `transaction` runs its
+ * callback on the script's own savepoint, and `rollback` aborts it by
+ * throwing. No SQL runs, so it covers code that only needs the two to exist;
+ * a transaction a driver opened goes through `testTransaction`.
+ */
+export const savepointDouble = <
+  TDouble extends {
+    transaction: (
+      run: (savepoint: Transaction) => Promise<unknown>,
+    ) => Promise<unknown>;
+    rollback: () => never;
+    nestedIndex?: never;
+  },
 >(
   double: TDouble,
 ): Transaction => asTestRaw<Transaction>(double);

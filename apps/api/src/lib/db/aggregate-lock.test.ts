@@ -17,7 +17,7 @@ import {
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
-  testTransaction,
+  savepointDouble,
   transactionDouble,
 } from "@/api/tests/helpers/test-transaction";
 import { createSelectQueryMock } from "@/api/tests/scoped-db-mock";
@@ -511,23 +511,17 @@ describe("aggregate acquisition ordering", () => {
           },
         }),
       });
-      const tx = testTransaction({
-        rollback: () => {
-          throw new TransactionRollbackError();
-        },
-        execute,
-        select,
-        transaction: async (run: (child: Transaction) => Promise<unknown>) =>
-          await run(
-            testTransaction({
-              rollback: () => {
-                throw new TransactionRollbackError();
-              },
-              execute,
-              select,
-            }),
-          ),
-      });
+      const savepoint = (): Transaction =>
+        savepointDouble({
+          rollback: () => {
+            throw new TransactionRollbackError();
+          },
+          execute,
+          select,
+          transaction: async (run: (child: Transaction) => Promise<unknown>) =>
+            await run(savepoint()),
+        });
+      const tx = savepoint();
       await withAggregateLock({ ...fixture.workspace, tx });
       const result = await lockRequestReceiptPrincipalRows({
         tx,
@@ -566,26 +560,20 @@ describe("aggregate acquisition ordering", () => {
   test("a principal-scoped NOWAIT request receipt permits later handler aggregate locks", async () => {
     const fixture = fences();
     const statements: ReturnType<PgDialect["sqlToQuery"]>[] = [];
-    const tx: Transaction = testTransaction({
-      rollback: () => {
-        throw new TransactionRollbackError();
-      },
-      execute: async (statement: SQL) => {
-        statements.push(new PgDialect().sqlToQuery(statement));
-        return aggregateExecutionRows(statement);
-      },
-      transaction: async (
-        run: (transaction: Transaction) => Promise<unknown>,
-      ) =>
-        await run(
-          testTransaction({
-            rollback: () => {
-              throw new TransactionRollbackError();
-            },
-            execute: tx.execute,
-          }),
-        ),
-    });
+    const savepoint = (): Transaction =>
+      savepointDouble({
+        rollback: () => {
+          throw new TransactionRollbackError();
+        },
+        execute: async (statement: SQL) => {
+          statements.push(new PgDialect().sqlToQuery(statement));
+          return aggregateExecutionRows(statement);
+        },
+        transaction: async (
+          run: (transaction: Transaction) => Promise<unknown>,
+        ) => await run(savepoint()),
+      });
+    const tx = savepoint();
     expect(
       await withAggregateLock({
         ...fixture.requestReceipt,

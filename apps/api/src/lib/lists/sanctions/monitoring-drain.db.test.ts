@@ -8,7 +8,6 @@ import {
   test,
 } from "bun:test";
 import { and, eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { deepStrictEqual } from "node:assert/strict";
 import { loadavg } from "node:os";
@@ -74,9 +73,11 @@ import {
   type OrganizationBackgroundDb,
 } from "@/api/lib/root-scoped-db";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
-import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
+import {
+  executeRowsDatabase,
+  executeRowsTransaction,
+} from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TIMEOUT = 120_000;
@@ -84,31 +85,11 @@ const orgId = toSafeId<"organization">("drain-org");
 const otherOrg = toSafeId<"organization">("drain-other");
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
-// PGlite raw execution returns { rows }; the production Bun driver returns the row array.
-// Adapt once where the test hands the real transaction to production code.
-const productionTransaction = (
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-): Transaction => {
-  const { delete: deleteRows } = tx;
-  const handle = {
-    select: tx.select.bind(tx),
-    insert: tx.insert.bind(tx),
-    update: tx.update.bind(tx),
-    delete: deleteRows.bind(tx),
-    execute: async (query: SQL) => (await tx.execute(query)).rows,
-    rollback: tx.rollback.bind(tx),
-    transaction: async (run: (nested: Transaction) => Promise<unknown>) =>
-      await tx.transaction(
-        async (nested) => await run(productionTransaction(nested)),
-      ),
-  };
-  return testTransaction(handle);
-};
 const productionSchedulerDb = () =>
   asTestRaw<SchedulerDb>({
     select: db.select.bind(db),
     transaction: async (run: (tx: Transaction) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await run(productionTransaction(tx))),
+      await db.transaction(async (tx) => await run(executeRowsTransaction(tx))),
   });
 const scopedFor = (organizationId: typeof orgId): OrganizationBackgroundDb =>
   createRootOrganizationBackgroundDb(
@@ -963,13 +944,13 @@ test(
           select: tx.select.bind(tx),
           transaction: async (run: (nested: Transaction) => Promise<unknown>) =>
             await tx.transaction(
-              async (nested) => await run(productionTransaction(nested)),
+              async (nested) => await run(executeRowsTransaction(nested)),
             ),
         });
         const readFreshness = async (now: Date) =>
           await readSanctionsFreshness({
             now,
-            db: async (run) => await run(productionTransaction(tx)),
+            db: async (run) => await run(executeRowsTransaction(tx)),
           });
         const alignOtherFanouts = async (now: Date) => {
           const desired = (await readFreshness(now)).filter(
