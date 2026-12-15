@@ -1398,7 +1398,7 @@ type ProvingView = {
   excluded: Map<string, CorpusIndexSettlementSplit>;
 };
 
-const invalidSplitList = (): never => {
+const invalidSplitList: () => never = () => {
   throw new CorpusIndexError({
     message: "corpus index split list returned an invalid response",
   });

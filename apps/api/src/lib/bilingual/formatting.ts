@@ -59,10 +59,10 @@ export class BilingualFormattingError extends TaggedError(
   }
 }
 
-const fail = (
+const fail: (
   reason: BilingualFormattingErrorReason,
   message: string,
-): never => {
+) => never = (reason, message) => {
   throw new BilingualFormattingError({ message, reason });
 };
 

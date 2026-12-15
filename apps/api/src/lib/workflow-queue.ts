@@ -1869,10 +1869,9 @@ const processOneBatch = async ({
             case "unsupported":
               break;
             case undefined:
-              if (skippedPropertyIds.includes(propertyId)) {
-                break;
+              if (!skippedPropertyIds.includes(propertyId)) {
+                panic(`AI property ${propertyId} was not settled`);
               }
-              panic(`AI property ${propertyId} was not settled`);
               break;
             default:
               outcome satisfies never;
@@ -1907,7 +1906,9 @@ const processOneBatch = async ({
       aiResults.push(...verdictOutput.aiResults);
       aiJustifications.push(...verdictOutput.aiJustifications);
       for (const property of verdictProperties) {
-        const settlement = verdictOutput.settlements.get(property.id);
+        const settlement =
+          verdictOutput.settlements.get(property.id) ??
+          panic(`Verdict property ${property.id} was not settled`);
         switch (settlement) {
           case "answered":
             terminalSettlements.set(property.id, {
@@ -1926,9 +1927,6 @@ const processOneBatch = async ({
             break;
           case "failedTransient":
             erroredProperties.push(property);
-            break;
-          case undefined:
-            panic(`Verdict property ${property.id} was not settled`);
             break;
           default:
             settlement satisfies never;

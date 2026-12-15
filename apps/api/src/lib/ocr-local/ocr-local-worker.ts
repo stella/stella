@@ -53,7 +53,7 @@ const RENDER_TARGET_SCALE = 300 / 72;
 const RENDER_MAX_SIDE_PIXELS = 3600;
 const MIN_LINE_CONFIDENCE = 0.05;
 
-const die = (message: string): never => {
+const die: (message: string) => never = (message) => {
   process.stderr.write(`ocr-local-worker error: ${message}\n`);
   process.exit(1);
 };
