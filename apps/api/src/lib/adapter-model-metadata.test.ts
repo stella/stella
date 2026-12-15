@@ -31,6 +31,7 @@ import type {
   AdapterReasoningProvider,
   ReasoningEffort,
 } from "@stll/ai-catalog";
+import { createTestState } from "@stll/test-state";
 
 import { createStellaOpenRouterText } from "@/api/lib/stella-openrouter-text-adapter";
 import {
@@ -59,6 +60,7 @@ import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 const KEY = "adapter-metadata-test-key";
 
 const testFetchState = createTestFetch();
+const testState = createTestState({ file: import.meta.path, config: {} });
 
 const listed = (list: readonly string[], modelId: string) =>
   list.includes(modelId);
@@ -278,6 +280,7 @@ describe("OpenRouter tools and schema in one request", () => {
 
 describe("chat({ reasoning }) levels", () => {
   const bodies: unknown[] = [];
+  const urls: string[] = [];
   testFetchState.set(
     Object.assign(
       async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -285,6 +288,7 @@ describe("chat({ reasoning }) levels", () => {
           input instanceof Request
             ? input
             : new Request(input.toString(), init);
+        urls.push(request.url);
         bodies.push(await request.clone().json());
         return Response.json(
           {
@@ -297,6 +301,16 @@ describe("chat({ reasoning }) levels", () => {
       { preconnect: globalThis.fetch.preconnect },
     ),
   );
+
+  test("the OpenAI adapter speaks to OpenAI whatever OPENAI_BASE_URL says", async () => {
+    testState.setEnv("OPENAI_BASE_URL", "https://gateway.example.test/v1");
+    urls.length = 0;
+    const adapter = createStellaOpenAIChat(BYOK_MODEL_OPTIONS.openai[0], KEY);
+    await sent("openai", adapter, "medium");
+    expect(urls.map((url) => new URL(url).origin)).toEqual([
+      "https://api.openai.com",
+    ]);
+  });
 
   /** The reasoning one turn at `level` puts on the wire (with OpenAI's
    *  encrypted reasoning include). */

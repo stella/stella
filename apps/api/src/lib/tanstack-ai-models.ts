@@ -1338,10 +1338,13 @@ export const createStellaAnthropicChat = (
 
 type OpenAIChatModel = Parameters<typeof createOpenaiChat>[0];
 
+/** OpenAI's own API, the only endpoint stella's OpenAI adapter speaks to. */
+const OPENAI_API_BASE_URL = "https://api.openai.com/v1";
+
 /**
- * stella's adapter speaks to OpenAI's own API only: no `baseURL` and no
- * `fetch`, the two settings with which the upstream adapter turns its
- * mid-conversation channels off by default.
+ * stella's adapter speaks to OpenAI's own API only: the config takes no
+ * `baseURL` and no `fetch`, the two settings with which the upstream adapter
+ * turns its mid-conversation channels off by default.
  */
 type StellaOpenAITextConfig = Omit<
   OpenAITextConfig,
@@ -1359,9 +1362,16 @@ class StellaOpenAITextAdapter extends OpenAITextAdapter<OpenAIChatModel> {
   declare readonly midConversationChannels: MidConversationChannels | undefined;
 
   constructor(config: StellaOpenAITextConfig, model: OpenAIChatModel) {
-    // Explicit, so the gate does not hang on the SDK's `OPENAI_BASE_URL`:
-    // the config above cannot name another endpoint.
-    super({ ...config, midConversationChannels: true }, model);
+    // The endpoint is pinned, so the SDK's `OPENAI_BASE_URL` cannot move the
+    // client to another one, and the channels are on because it is OpenAI's.
+    super(
+      {
+        ...config,
+        baseURL: OPENAI_API_BASE_URL,
+        midConversationChannels: true,
+      },
+      model,
+    );
     const declared = getOpenAIMidConversationChannels(model);
     if (declared !== undefined) {
       this.midConversationChannels = declared ?? undefined;
