@@ -76,14 +76,15 @@ const proceeding = [
 const noticeDateType = sql`(${edgeReviewer.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'type')`;
 const noticeInstant = sql`(CASE WHEN ${noticeDateType} = ${"dated" satisfies NoticeDate["type"]}
   THEN (${edgeReviewer.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'at')::timestamptz END)`;
-const noticeRead = sql`(${noticeDateType} IS DISTINCT FROM ${"unread" satisfies NoticeDate["type"]})`;
+// Fails closed: a missing or unfamiliar type is a notice that was not read.
+const noticeRead = sql`COALESCE(${noticeDateType} IN (${"dated" satisfies NoticeDate["type"]}, ${"undated" satisfies NoticeDate["type"]}), false)`;
 const ofProceeding = sql`OVER (PARTITION BY ${sql.join([...proceeding], sql`, `)})`;
 
 /**
  * Whether a version takes part in its proceeding's answer. The newest notice
- * does, and so does a version without a date, which nothing places in time.
- * A version whose last notice was damaged or of another work holds reviews
- * of an unknown age: it answers only where no version's notice was read.
+ * does, and so does one that states no date, which nothing places in time.
+ * A version whose last notice was not read holds reviews of an unknown age:
+ * it answers only where no version's notice was read.
  */
 const isCurrentVersion = sql<boolean>`(CASE WHEN ${noticeRead}
   THEN ${noticeInstant} IS NULL OR ${noticeInstant} = max(${noticeInstant}) ${ofProceeding}

@@ -7,16 +7,28 @@ export const NOTICE_MODIFIED_AT_METADATA_KEY = "noticeModifiedAt";
  * notice.
  * - `dated`: one UTC instant of a whole notice of this very work.
  * - `undated`: a whole notice of this work that states no single instant.
- * - `unread`: a damaged notice, or one of another work. It replaces no stored
- *   review, so the row's reviews are older than this notice and its date
- *   never speaks for them.
+ * - `unread`: no notice was read for this work. That replaces no stored
+ *   review, so the row's reviews are of an unknown age. The notice was
+ *   `damaged` or `foreign` (another work's), its request is `pending` or was
+ *   `refused`, or it is `absent`: the row's payload holds none.
  *
- * A row parsed before the date was kept has no value at all.
+ * A row parsed before the date was kept has no value, and reads as `unread`.
  */
 export type NoticeDate =
   | { type: "dated"; at: string }
   | { type: "undated" }
-  | { type: "unread"; reason: "damaged" | "foreign" };
+  | {
+      type: "unread";
+      reason: "absent" | "damaged" | "foreign" | "pending" | "refused";
+    };
+
+/**
+ * The metadata of a row whose publisher dates its notices. The date is
+ * required, so a producer that leaves it out does not compile.
+ */
+export type NoticeDatedMetadata = Record<string, unknown> & {
+  [NOTICE_MODIFIED_AT_METADATA_KEY]: NoticeDate;
+};
 
 /**
  * Whether a notice speaks for this work. `work` holds the CELEX a whole
@@ -27,7 +39,7 @@ export const isNoticeOfWork = (
   celex: string,
 ): boolean => work.includes(celex);
 
-/** The one owner of which notice may date a row. */
+/** The one owner of which parsed notice may date a row. */
 export const noticeDateOf = ({
   celex,
   work,
