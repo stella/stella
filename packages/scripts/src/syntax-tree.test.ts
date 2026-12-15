@@ -1,13 +1,18 @@
 import { expect, test } from "bun:test";
 
 import {
+  ancestorsOf,
+  identifierKeyName,
+  isKeyValueProperty,
   isObjectLiteralProperty,
   isSideEffectImport,
+  parentMap,
   parseSource,
   staticPropertyName,
   Visitor,
   walk,
 } from "./syntax-tree";
+import type { Node } from "./syntax-tree";
 
 test("classifies side-effect imports independently of syntax trivia", () => {
   for (const [text, expected] of [
@@ -143,4 +148,49 @@ test("refuses a file that does not parse", () => {
   expect(() => parseSource("broken.ts", "const = ;")).toThrow(
     "broken.ts does not parse",
   );
+});
+
+test("tells key: value entries from shorthands, methods, accessors and patterns", () => {
+  const { program } = parseSource(
+    "entries.ts",
+    'const o = { a: 1, b, c() {}, get d() { return 1; }, ["e"]: 2, "f": 3 }; const { g: h } = o;',
+  );
+  const entries: [string | undefined, boolean][] = [];
+  walk(program, (node, ancestors) => {
+    if (node.type === "Property") {
+      const keyValue = isKeyValueProperty(node, ancestors.at(-1));
+      entries.push([keyValue ? identifierKeyName(node) : undefined, keyValue]);
+    }
+  });
+  expect(entries).toEqual([
+    ["a", true],
+    [undefined, false],
+    [undefined, false],
+    [undefined, false],
+    [undefined, true],
+    [undefined, true],
+    [undefined, false],
+  ]);
+});
+
+test("climbs from a node to the root through one parent map", () => {
+  const { program } = parseSource("climb.ts", "const f = () => g(1);");
+  const parents = parentMap(program);
+  let literal: Node | undefined;
+  walk(program, (node) => {
+    if (node.type === "Literal") {
+      literal = node;
+    }
+  });
+  if (literal === undefined) {
+    throw new Error("the fixture holds a literal");
+  }
+  expect([...ancestorsOf(literal, parents)].map((node) => node.type)).toEqual([
+    "CallExpression",
+    "ArrowFunctionExpression",
+    "VariableDeclarator",
+    "VariableDeclaration",
+    "Program",
+  ]);
+  expect([...ancestorsOf(program, parents)]).toEqual([]);
 });
