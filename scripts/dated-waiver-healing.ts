@@ -296,7 +296,9 @@ const healEntry = async ({
       await effect("retireRemoval", async () => actions.retireRemoval(entry));
       return;
     // The run's single renewal proposal carries this entry; see applyHealing.
+    // The renewal may be held, so a task still open keeps its expiry alert.
     case "absent":
+      await findAndAlert();
       await effect("retireRemoval", async () => actions.retireRemoval(entry));
       return;
     case "expired":

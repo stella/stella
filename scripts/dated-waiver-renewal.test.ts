@@ -405,6 +405,38 @@ test("one run renews every absent waiver in one armed proposal and reports the r
   expect(effects).not.toContain("retire-renewal");
 });
 
+test("a confirmed absence alerts the task still open at expiry and opens none", async () => {
+  for (const { now, alerted } of [
+    { now: NOW, alerted: [] },
+    { now: new Date(SOON.expiresAt), alerted: [7] },
+  ]) {
+    const { actions, effects } = healingScenario();
+    const alerts: number[] = [];
+    await applyHealing({
+      now,
+      actions: {
+        ...actions,
+        findTask: async () => ({ number: 7, state: "open" as const }),
+        alertExpiry: async ({ number }) => {
+          alerts.push(number);
+        },
+      },
+      report: {
+        sha: "base",
+        observedAt: now.toISOString(),
+        failures: [],
+        entries: [
+          { entry: docWaiver("absent-a", SOON), outcome: outcome("absent", 0) },
+        ],
+      },
+      // The renewal is held, as when an entry sharing the date did not answer.
+      renewal: { publish: async () => undefined, retire: async () => {} },
+    });
+    expect(alerts).toEqual(alerted);
+    expect(effects).toEqual(["retire:absent-a"]);
+  }
+});
+
 test("a run with nothing to renew retires the previous renewal proposal", async () => {
   const { actions, effects } = healingScenario();
   await applyHealing({
