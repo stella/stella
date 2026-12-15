@@ -238,10 +238,9 @@ export const createRememberTool = ({
         replaces === undefined
           ? undefined
           : v.safeParse(resourceIdSchema("aiMemory"), replaces);
-      const replacesMemoryId =
-        parsedReplaces !== undefined && parsedReplaces.success
-          ? parsedReplaces.output
-          : undefined;
+      const replacesMemoryId = parsedReplaces?.success
+        ? parsedReplaces.output
+        : undefined;
       const sourceDataWorkspaceIds = resolveSourceDataWorkspaceIds();
       const insertResult = await safeDb(
         async (tx) =>
