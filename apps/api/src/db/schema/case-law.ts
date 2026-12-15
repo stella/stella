@@ -1220,7 +1220,7 @@ export const caseLawDecisions = p.pgTable(
     sharedTextRuleEvidence: jsonb(
       "shared_text_rule_evidence",
     ).$type<SharedTextRuleEvidenceVector>(),
-    /** Version of the header/holding appeal extraction last completed; null means unexamined. */
+    /** Version of the appeal review extraction last completed; null means unexamined. */
     reviewExtractionVersion: p.smallint("review_extraction_version"),
     /**
      * Version of the derivation the stored outgoing citations came from,

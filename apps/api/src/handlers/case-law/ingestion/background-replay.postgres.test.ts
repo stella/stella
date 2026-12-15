@@ -57,7 +57,7 @@ import {
   emptyLawLinkTotals,
 } from "@/api/handlers/case-law/ingestion/replay-citations";
 import { BACKGROUND_REPLAY_LIMITS } from "@/api/handlers/case-law/ingestion/replay-enrolment";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import { REVIEW_EXTRACTION_VERSIONS } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   absentDecisionTextFields,
@@ -583,7 +583,7 @@ if (!databaseUrl || !enabled) {
         .update(caseLawDecisions)
         .set({
           citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
-          reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+          reviewExtractionVersion: REVIEW_EXTRACTION_VERSIONS.CZE,
         })
         .where(eq(caseLawDecisions.sourceId, state.source.id));
       const fake = startReplayFixtureStorage();
@@ -807,7 +807,7 @@ if (!databaseUrl || !enabled) {
         .update(caseLawDecisions)
         .set({
           citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
-          reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+          reviewExtractionVersion: REVIEW_EXTRACTION_VERSIONS.CZE,
         })
         .where(eq(caseLawDecisions.id, batch.batch.decisionId));
       await withSlots({

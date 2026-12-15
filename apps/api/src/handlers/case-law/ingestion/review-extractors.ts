@@ -1,4 +1,3 @@
-// parser-output-unchanged: [case-law-reviews] Register the existing Czech planner without changing its inputs.
 import { panic } from "better-result";
 
 import { decisionDocketGrammarForJurisdiction } from "@stll/api-contract/decision-docket-grammar";
@@ -8,7 +7,8 @@ import type { DecisionSection } from "@stll/legal-ast/document-types";
 
 import { decisionCitationKeyOf } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import { planCzechAppealReviews } from "@/api/handlers/case-law/ingestion/cz-appeal-reviews";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import { planEuReviews } from "@/api/handlers/case-law/ingestion/eu-appeal-reviews";
+import { REVIEW_EXTRACTION_VERSIONS } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import {
   readsDecisionReviews,
   type ReviewExtractionCountry,
@@ -62,17 +62,23 @@ const planCzechReviews = ({
       reviewedDocketFamilyKey: reference.family.canonical,
       reviewedSheetNumber:
         reference.selector.kind === "sheet" ? reference.selector.value : null,
-      parserVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+      parserVersion: REVIEW_EXTRACTION_VERSIONS.CZE,
     };
   });
 };
 
-const extractors = { CZE: planCzechReviews } as const satisfies Record<
-  ReviewExtractionCountry,
-  typeof planCzechReviews
->;
+const extractors = {
+  CZE: { plan: planCzechReviews, version: REVIEW_EXTRACTION_VERSIONS.CZE },
+  EU: { plan: planEuReviews, version: REVIEW_EXTRACTION_VERSIONS.EU },
+} as const satisfies Record<ReviewExtractionCountry, unknown>;
+
+/** The version a row read by this jurisdiction's extractor is stamped with. */
+export const reviewExtractionVersionOf = (country: string): number =>
+  readsDecisionReviews(country)
+    ? extractors[country].version
+    : panic("No review extractor reads this jurisdiction");
 
 export const planDecisionReviews = (options: PlanDecisionReviewsOptions) =>
   readsDecisionReviews(options.country)
-    ? extractors[options.country](options)
+    ? extractors[options.country].plan(options)
     : null;

@@ -54,7 +54,7 @@ import {
   REPLAY_CITATION_LOSS_POLICY,
   type ReplayCitationLossPolicy,
 } from "@/api/handlers/case-law/ingestion/replay-citations";
-import { CASE_LAW_REVIEW_EXTRACTION_VERSION } from "@/api/handlers/case-law/ingestion/review-outcomes";
+import { REVIEW_EXTRACTION_VERSIONS } from "@/api/handlers/case-law/ingestion/review-outcomes";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { splitStoredDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
@@ -629,7 +629,7 @@ test("a row proved under an older review derivation is written again, and a curr
   ]);
   expect(await storedDecision(fixture.id)).toMatchObject({
     citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
-    reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+    reviewExtractionVersion: REVIEW_EXTRACTION_VERSIONS.CZE,
   });
   const proved = await replay(fixture, { adapter: parser, apply: true });
   expect(proved.row.outcome).toBe(REPLAY_ROW_OUTCOME.UNCHANGED);
@@ -671,7 +671,7 @@ test("a row proved under an older review derivation is written again, and a curr
   const rewritten = await storedDecision(fixture.id);
   expect(rewritten).toMatchObject({
     citationExtractionVersion: CASE_LAW_CITATION_EXTRACTION_VERSION,
-    reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+    reviewExtractionVersion: REVIEW_EXTRACTION_VERSIONS.CZE,
     parserVersion: 5,
   });
 
@@ -707,13 +707,13 @@ test("a derivation version below the current one is stale, as none is", async ()
   await replay(czech, { adapter: czechParser, apply: true });
   await db
     .update(caseLawDecisions)
-    .set({ reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION - 1 })
+    .set({ reviewExtractionVersion: REVIEW_EXTRACTION_VERSIONS.CZE - 1 })
     .where(eq(caseLawDecisions.id, czech.id));
   expect(
     (await replay(czech, { adapter: czechParser, apply: true })).row.outcome,
   ).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
   expect((await storedDecision(czech.id))?.reviewExtractionVersion).toBe(
-    CASE_LAW_REVIEW_EXTRACTION_VERSION,
+    REVIEW_EXTRACTION_VERSIONS.CZE,
   );
 });
 
@@ -1046,7 +1046,7 @@ test("a stale row its write finds more detailed than the walk did is retried, th
   expect(rederived.row.outcome).toBe(REPLAY_ROW_OUTCOME.REDERIVED);
   expect(replayLeftWork(rederived.report)).toBe(false);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
-    CASE_LAW_REVIEW_EXTRACTION_VERSION,
+    REVIEW_EXTRACTION_VERSIONS.CZE,
   );
   expect(
     (await replay(fixture, { adapter: placeholder, apply: true })).row.outcome,
@@ -1083,7 +1083,7 @@ test("a complete write that brings a held row's derivations current before the r
             await db
               .update(caseLawDecisions)
               .set({
-                reviewExtractionVersion: CASE_LAW_REVIEW_EXTRACTION_VERSION,
+                reviewExtractionVersion: REVIEW_EXTRACTION_VERSIONS.CZE,
               })
               .where(eq(caseLawDecisions.id, fixture.id));
           }
@@ -1126,7 +1126,7 @@ test("a row whose reviews are behind is derived again from its stored sections w
   expect(run.report.outcomes[REPLAY_ROW_OUTCOME.HELD_UNTIL_COMPLETE]).toBe(0);
   expect(await storedReviewedCaseNumbers(fixture.id)).toEqual(reviews);
   expect((await storedDecision(fixture.id))?.reviewExtractionVersion).toBe(
-    CASE_LAW_REVIEW_EXTRACTION_VERSION,
+    REVIEW_EXTRACTION_VERSIONS.CZE,
   );
 });
 
@@ -1510,9 +1510,7 @@ test("a current row its observation-only write reaches stays unchanged, held by 
     (await replay(fixture, { adapter: complete, apply: true })).row.outcome,
   ).toBe(REPLAY_ROW_OUTCOME.APPLIED);
   const stamped = await storedDecision(fixture.id);
-  expect(stamped?.reviewExtractionVersion).toBe(
-    CASE_LAW_REVIEW_EXTRACTION_VERSION,
-  );
+  expect(stamped?.reviewExtractionVersion).toBe(REVIEW_EXTRACTION_VERSIONS.CZE);
   // A placeholder reading of the row's own raw is less detailed than the
   // row: its write moves only the watermark, over current derivations.
   const placeholder = placeholderReading(complete);

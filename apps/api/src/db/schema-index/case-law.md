@@ -84,7 +84,7 @@ case_law_decisions.parser_version                  smallint         default,null
 case_law_decisions.shared_text_rule_epoch          integer          null              case-law.ts:1215  Null denotes the baseline and keeps unstamped rows compact.
 case_law_decisions.shared_text_rule_versions       jsonb            null              case-law.ts:1216
 case_law_decisions.shared_text_rule_evidence       jsonb            null              case-law.ts:1220  Missing coverage is never proof that a rule could not change output.
-case_law_decisions.review_extraction_version       smallint         null              case-law.ts:1224  Version of the header/holding appeal extraction last completed; null means unexamined.
+case_law_decisions.review_extraction_version       smallint         null              case-law.ts:1224  Version of the appeal review extraction last completed; null means unexamined.
 case_law_decisions.citation_extraction_version     smallint         null              case-law.ts:1229  Version of the derivation the stored outgoing citations came from, stamped by the write that rewrote them; null means none recorded.
 case_law_decisions.source_raw                      text             null              case-law.ts:1235  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
 case_law_decisions.source_raw_s3_key               varchar          null              case-law.ts:1236
@@ -173,7 +173,7 @@ case_law_published_decisions.sections                        jsonb            nu
 case_law_published_decisions.document_ast                    jsonb            null              case-law.ts:1200
 case_law_published_decisions.analysis                        jsonb            null              case-law.ts:1207  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
 case_law_published_decisions.parser_version                  smallint         default,null      case-law.ts:1213  Parser version that produced documentAst.
-case_law_published_decisions.review_extraction_version       smallint         null              case-law.ts:1224  Version of the header/holding appeal extraction last completed; null means unexamined.
+case_law_published_decisions.review_extraction_version       smallint         null              case-law.ts:1224  Version of the appeal review extraction last completed; null means unexamined.
 case_law_published_decisions.source_raw                      text             null              case-law.ts:1235  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
 case_law_published_decisions.source_raw_s3_key               varchar          null              case-law.ts:1236
 case_law_published_decisions.source_raw_content_type         varchar          null              case-law.ts:1239
@@ -257,7 +257,7 @@ case_law_unredacted_decisions.sections                        jsonb            n
 case_law_unredacted_decisions.document_ast                    jsonb            null              case-law.ts:1200
 case_law_unredacted_decisions.analysis                        jsonb            null              case-law.ts:1207  AI-generated structural analysis: hierarchical headings with annotations anchored to paragraph ranges.
 case_law_unredacted_decisions.parser_version                  smallint         default,null      case-law.ts:1213  Parser version that produced documentAst.
-case_law_unredacted_decisions.review_extraction_version       smallint         null              case-law.ts:1224  Version of the header/holding appeal extraction last completed; null means unexamined.
+case_law_unredacted_decisions.review_extraction_version       smallint         null              case-law.ts:1224  Version of the appeal review extraction last completed; null means unexamined.
 case_law_unredacted_decisions.source_raw                      text             null              case-law.ts:1235  Raw source HTML/JSON from the court website, stored verbatim for future re-parsing without re-downloading.
 case_law_unredacted_decisions.source_raw_s3_key               varchar          null              case-law.ts:1236
 case_law_unredacted_decisions.source_raw_content_type         varchar          null              case-law.ts:1239
