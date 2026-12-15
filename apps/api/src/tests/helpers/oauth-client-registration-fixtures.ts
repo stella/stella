@@ -201,6 +201,7 @@ export const OAUTH_CLIENT_REGISTRATION_FIXTURES = {
     client: "stella upstream MCP connector",
     origin: "repository",
     body: buildOAuthClientRegistrationRequest({
+      authorizationServer: {},
       clientUri: "https://app.example.com",
       connectorSlug: "example-connector",
       redirectUri: "https://app.example.com/api/mcp-upstream/callback",

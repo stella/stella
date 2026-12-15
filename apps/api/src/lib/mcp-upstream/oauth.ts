@@ -3,7 +3,6 @@ import { getDomain } from "tldts";
 import * as v from "valibot";
 
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
-import { classifyFailure } from "@stll/errors";
 import { declareFingerprintFields } from "@stll/errors/fingerprint-fields";
 import { sha256Base64Url as hashSha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -56,21 +55,19 @@ const OAUTH_FETCH_MAX_BYTES = 1_000_000;
 const OAUTH_REVOCATION_MAX_BYTES = 64_000;
 const PKCE_VERIFIER_BYTES = 48;
 
-/**
- * RFC 7591 errors that say the registration request stella built is invalid,
- * rather than that the server refuses to register it.
- */
-const INVALID_REGISTRATION_REQUEST_ERRORS = [
+/** RFC 7591 §3.2.2: why a server refused to register a client. */
+const REGISTRATION_REFUSAL_REASONS = [
   "invalid_redirect_uri",
   "invalid_client_metadata",
+  "invalid_software_statement",
+  "unapproved_software_statement",
 ] as const;
-type InvalidRegistrationRequestError =
-  (typeof INVALID_REGISTRATION_REQUEST_ERRORS)[number];
+type RegistrationRefusalReason = (typeof REGISTRATION_REFUSAL_REASONS)[number];
 
 class McpDiscoveryError extends TaggedError("McpDiscoveryError")<{
   message: string;
-  // The RFC 7591 error naming what was wrong with stella's registration request.
-  reason?: InvalidRegistrationRequestError;
+  // The RFC 7591 error the server named when it refused the registration.
+  reason?: RegistrationRefusalReason;
   cause?: unknown;
 }> {
   static {
@@ -763,11 +760,38 @@ export type OAuthClientRegistrationRequest = {
   response_types: string[];
   scope?: string;
   software_id: string;
-  token_endpoint_auth_method: "none";
+  token_endpoint_auth_method: RegisteredClientAuthMethod;
 };
 
+/** How a client stella registers can authenticate at a token endpoint. */
+type RegisteredClientAuthMethod = "none" | "client_secret_post";
+
+type RegistrationCapabilities = Pick<
+  UpstreamAuthorizationServerMetadata,
+  "grant_types_supported" | "token_endpoint_auth_methods_supported"
+>;
+
+// A public client needs no secret to keep, so it is the choice wherever the
+// server does not rule it out.
+const registeredClientAuthMethod = ({
+  token_endpoint_auth_methods_supported: supported,
+}: RegistrationCapabilities): RegisteredClientAuthMethod =>
+  supported !== undefined &&
+  !supported.includes("none") &&
+  supported.includes("client_secret_post")
+    ? "client_secret_post"
+    : "none";
+
+const registeredGrantTypes = ({
+  grant_types_supported: supported,
+}: RegistrationCapabilities): string[] =>
+  supported === undefined || supported.includes("refresh_token")
+    ? ["authorization_code", "refresh_token"]
+    : ["authorization_code"];
+
 /**
- * The RFC 7591 registration body stella posts when it is the client.
+ * The RFC 7591 registration body stella posts when it is the client. It asks
+ * only for what the server's metadata says it offers.
  *
  * Exported so the registration census in
  * `tests/helpers/oauth-client-registration-fixtures.ts` builds the body from this
@@ -778,11 +802,13 @@ export type OAuthClientRegistrationRequest = {
  * an empty array as invalid metadata, so it is omitted rather than sent empty.
  */
 export const buildOAuthClientRegistrationRequest = ({
+  authorizationServer,
   clientUri,
   connectorSlug,
   redirectUri,
   requestedScopes,
 }: {
+  authorizationServer: RegistrationCapabilities;
   clientUri: string;
   connectorSlug: string;
   redirectUri: string;
@@ -790,11 +816,11 @@ export const buildOAuthClientRegistrationRequest = ({
 }): OAuthClientRegistrationRequest => ({
   client_name: "stella",
   client_uri: clientUri,
-  grant_types: ["authorization_code", "refresh_token"],
+  grant_types: registeredGrantTypes(authorizationServer),
   redirect_uris: [redirectUri],
   response_types: ["code"],
   software_id: `stella-${connectorSlug}`,
-  token_endpoint_auth_method: "none",
+  token_endpoint_auth_method: registeredClientAuthMethod(authorizationServer),
   ...(requestedScopes.length > 0 ? { scope: requestedScopes.join(" ") } : {}),
 });
 
@@ -815,41 +841,25 @@ const oauthEndpointFailureCode = (
     : "upstream_unavailable";
 
 const registrationErrorSchema = v.object({
-  error: v.picklist(INVALID_REGISTRATION_REQUEST_ERRORS),
+  error: v.picklist(REGISTRATION_REFUSAL_REASONS),
 });
 
-/**
- * Who a registration error status blames. A 400 answer naming an RFC 7591
- * error about stella's own request blames that request; any other answer is
- * the server's decision.
- */
-type RegistrationErrorBlame =
-  | { type: "request"; error: InvalidRegistrationRequestError }
-  | { type: "server" };
-
-const registrationErrorBlame = (
-  cause: FetchBoundaryError,
-): RegistrationErrorBlame => {
-  const { body } = cause;
-  const named =
-    cause.status === 400 && body !== undefined
-      ? Result.try(() => v.parse(registrationErrorSchema, JSON.parse(body)))
-      : null;
-  return named !== null && Result.isOk(named)
-    ? { type: "request", error: named.value.error }
-    : { type: "server" };
-};
+const registrationRefusalReason = ({
+  body,
+}: FetchBoundaryError): RegistrationRefusalReason | undefined =>
+  body === undefined
+    ? undefined
+    : Result.try(
+        () => v.parse(registrationErrorSchema, JSON.parse(body)).error,
+      ).unwrapOr(undefined);
 
 /**
- * RFC 7591 answers every refused registration with an error status. A policy
- * refusal (an unapproved software statement, a client the server will not
- * register, an unauthorized caller) cannot change on retry; only whoever
- * configures the connector or its authorization server can change it, so it is
- * a refusal rather than an outage. An error that faults the request stella
- * built (its redirect URI or client metadata) is not the connector's
- * configuration but a fault here: an internal failure that records the error
- * it names. A retry-later status and every other failure keep the endpoint
- * failure code.
+ * RFC 7591 answers every refused registration with an error status. The
+ * request follows the server's own metadata, so what it still refuses (a
+ * redirect host outside its allowlist, a client it does not approve, an
+ * unauthorized caller) is its policy: no retry changes it, only whoever
+ * configures the connector or its authorization server can. A retry-later
+ * status and every other failure keep the endpoint failure code.
  */
 const registrationFailure = (
   error: McpDiscoveryError,
@@ -860,29 +870,21 @@ const registrationFailure = (
     cause.status !== undefined &&
     !isRetryLaterStatus(cause.status)
   ) {
-    const blame = registrationErrorBlame(cause);
-    if (blame.type === "server") {
-      return new HandlerError({
-        status: 409,
-        code: MCP_OAUTH_REGISTRATION_REFUSED_CODE,
-        message:
-          "The connector's authorization server refused to register stella",
-        cause: error,
-      });
-    }
-    return classifyFailure(
-      new HandlerError({
-        status: 502,
-        code: "internal_error",
-        message: "Failed to register stella with MCP authorization server",
-        cause: new McpDiscoveryError({
-          message: "The registration request was rejected as invalid",
-          reason: blame.error,
-          cause: error,
-        }),
-      }),
-      "provider_request_rejected",
-    );
+    const reason = registrationRefusalReason(cause);
+    return new HandlerError({
+      status: 409,
+      code: MCP_OAUTH_REGISTRATION_REFUSED_CODE,
+      message:
+        "The connector's authorization server refused to register stella",
+      cause:
+        reason === undefined
+          ? error
+          : new McpDiscoveryError({
+              message: "The authorization server refused the registration",
+              reason,
+              cause: error,
+            }),
+    });
   }
   return new HandlerError({
     status: 502,
@@ -920,6 +922,7 @@ export const registerOAuthClient = async ({
   }
 
   const registrationBody = buildOAuthClientRegistrationRequest({
+    authorizationServer,
     clientUri: env.FRONTEND_URL,
     connectorSlug,
     redirectUri,

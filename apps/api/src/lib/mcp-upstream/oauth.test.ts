@@ -639,29 +639,30 @@ describe("a third party's answer at its OAuth endpoints", () => {
     });
   }
 
-  for (const invalidRequest of [
+  for (const reason of [
     "invalid_redirect_uri",
     "invalid_client_metadata",
+    "unapproved_software_statement",
   ] as const) {
-    test(`a registration rejected as ${invalidRequest} is reported as a fault that names it`, async () => {
+    test(`a registration refused as ${reason} is the server's decision and names it`, async () => {
       const result = await register(
         400,
-        JSON.stringify({ error: invalidRequest, error_description: "x" }),
+        JSON.stringify({ error: reason, error_description: "x" }),
       );
       if (!Result.isError(result)) {
-        panic("Expected a failure");
+        panic("Expected a refusal");
       }
       expect({
         status: result.error.status,
         code: result.error.code,
-      }).toEqual({ status: 502, code: "internal_error" });
+      }).toEqual({ status: 409, code: MCP_OAUTH_REGISTRATION_REFUSED_CODE });
       expect(result.error.cause).toMatchObject({
         _tag: "McpDiscoveryError",
-        reason: invalidRequest,
+        reason,
       });
       expect(
-        gradeFailure(readEvidence(result.error), OAUTH_SINK),
-      ).toMatchObject({ reason: "provider_request_rejected", grade: "defect" });
+        gradeFailure(readEvidence(result.error), OAUTH_SINK).grade,
+      ).not.toBe("defect");
     });
   }
 
@@ -884,6 +885,7 @@ describe("buildMcpClientMetadataDocument", () => {
 
 describe("buildOAuthClientRegistrationRequest", () => {
   const registrationInput = {
+    authorizationServer: {},
     clientUri: "https://app.example.com",
     connectorSlug: "example-connector",
     redirectUri: "https://app.example.com/api/mcp-upstream/callback",
@@ -903,6 +905,41 @@ describe("buildOAuthClientRegistrationRequest", () => {
       software_id: "stella-example-connector",
       token_endpoint_auth_method: "none",
     });
+  });
+
+  test.each([
+    [undefined, "none"],
+    [["none"], "none"],
+    [["client_secret_post", "none"], "none"],
+    [["client_secret_basic", "client_secret_post"], "client_secret_post"],
+    [["private_key_jwt"], "none"],
+  ] as const)(
+    "registers with a method the server supports: %p gives %s",
+    (supported, method) => {
+      expect(
+        buildOAuthClientRegistrationRequest({
+          ...registrationInput,
+          authorizationServer:
+            supported === undefined
+              ? {}
+              : { token_endpoint_auth_methods_supported: [...supported] },
+        }).token_endpoint_auth_method,
+      ).toBe(method);
+    },
+  );
+
+  test("asks for refresh tokens unless the server says it has none", () => {
+    const grantTypes = (grantTypesSupported: string[]) =>
+      buildOAuthClientRegistrationRequest({
+        ...registrationInput,
+        authorizationServer: { grant_types_supported: grantTypesSupported },
+      }).grant_types;
+
+    expect(grantTypes(["authorization_code"])).toEqual(["authorization_code"]);
+    expect(grantTypes(["authorization_code", "refresh_token"])).toEqual([
+      "authorization_code",
+      "refresh_token",
+    ]);
   });
 
   test("omits contacts and scope rather than sending them empty", () => {
