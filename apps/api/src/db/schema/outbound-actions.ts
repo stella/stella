@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   OUTBOUND_ACTION_KINDS,
@@ -13,7 +14,6 @@ import {
   bytea,
   organization,
   outboundActionPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

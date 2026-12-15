@@ -1,7 +1,9 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { stellaIngestion } from "@/api/db/rls";
 import type { SystemRunActor } from "@/api/lib/system-audit/actors";
 
-import { jsonb, p, sql, stella, timestamptz } from "./common";
+import { jsonb, sql, stella, timestamptz } from "./common";
 
 const OWNER_ONLY = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.system_audit_runs'::regclass)`;
 

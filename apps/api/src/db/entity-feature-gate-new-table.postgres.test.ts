@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { foreignKey, uuid } from "drizzle-orm/pg-core";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   SETTING_ORGANIZATION_ID,
@@ -37,7 +38,7 @@ import { ENTITY_FEATURE_GATE_REPAIR } from "./entity-feature-gate-repair";
 import { entityFeaturePolicies } from "./entity-feature-policies";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
 import { schemaTables } from "./schema-tables";
-import { p, stella, workspaceCheck } from "./schema/common";
+import { stella, workspaceCheck } from "./schema/common";
 import { legalListItemSources } from "./schema/lists";
 
 const FIXTURE_TABLE = "entity_feature_gate_new_table_fixture";

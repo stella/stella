@@ -1,9 +1,11 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type { ViewLayout } from "@/api/lib/views-schema";
 
 import { entityViewPolicies } from "../rls";
 import {
+  jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   sql,
@@ -24,7 +26,7 @@ export const entityViews = p.pgTable(
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
     name: p.varchar({ length: 256 }).notNull(),
-    layout: p.jsonb().$type<ViewLayout>().notNull(),
+    layout: jsonb().$type<ViewLayout>().notNull(),
     position: p.integer().notNull(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")

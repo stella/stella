@@ -1,4 +1,5 @@
 import type { SQLWrapper } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   CONTACT_TYPES,
@@ -39,7 +40,6 @@ import {
   organization,
   organizationCheck,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

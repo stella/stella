@@ -1,8 +1,10 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { EMAIL_DELIVERY_FAILURE_REASONS } from "@stll/api-contract/email-delivery";
 
 import { denyStellaAccessPolicies } from "@/api/db/rls";
 
-import { p, sql, timestamptz } from "./common";
+import { sql, timestamptz } from "./common";
 
 const EMAIL_DELIVERY_FAILURE_REASON_SQL_VALUES =
   EMAIL_DELIVERY_FAILURE_REASONS.map((reason) => sql.raw(`'${reason}'`));

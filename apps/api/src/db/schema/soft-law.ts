@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { GUIDANCE_KINDS } from "@stll/legal-ast/document-kind";
 
 import {
@@ -27,7 +29,7 @@ import {
   SOFT_LAW_VALIDITY_STATES,
 } from "@/api/lib/legal-search/soft-law-types";
 
-import { jsonb, p, pUuid, safeUuid, sql, timestamptz } from "./common";
+import { jsonb, pUuid, safeUuid, sql, timestamptz } from "./common";
 
 const values = (items: readonly string[]) =>
   sql.join(

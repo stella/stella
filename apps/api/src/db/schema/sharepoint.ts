@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   SHAREPOINT_FILE_LINK_FAILURE,
@@ -27,7 +28,6 @@ import { stateFieldsCheck } from "../state-fields";
 import {
   bytea,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

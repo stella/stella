@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type { SanctionsEntry } from "@stll/sanctions";
 
 import { publicSanctionsReaderPolicies } from "@/api/db/rls";
@@ -6,7 +8,6 @@ import type { AnyPgColumn } from "./common";
 import {
   globalCaseLawPolicies,
   jsonb,
-  p,
   pUuid,
   safeUuid,
   sql,

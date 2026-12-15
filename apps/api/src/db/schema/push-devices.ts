@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   APNS_ENVIRONMENTS,
   MOBILE_APP_BUNDLE_IDS,
@@ -6,7 +8,6 @@ import {
 
 import {
   organization,
-  p,
   safeOrganizationId,
   sql,
   timestamptz,

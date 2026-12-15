@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   FEEDBACK_AREAS,
   FEEDBACK_KINDS,
@@ -11,7 +13,6 @@ import type {
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   sql,

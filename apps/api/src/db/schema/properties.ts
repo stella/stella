@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { PLAYBOOK_VERSION_SOURCES } from "@/api/lib/workflow/playbook-positions";
 import type { PlaybookVersionSource } from "@/api/lib/workflow/playbook-positions";
 
@@ -6,7 +8,6 @@ import {
   jsonb,
   organization,
   orgPolicies,
-  p,
   PROPERTY_ROLES,
   PROPERTY_STATUSES,
   pUuid,

@@ -4,81 +4,81 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## eu_completion_receipts · `euCompletionReceipts` · eu-completion.ts:49 · rls
+## eu_completion_receipts · `euCompletionReceipts` · eu-completion.ts:50 · rls
 
 ```text
-eu_completion_receipts.id                         text         not null          eu-completion.ts:52
-eu_completion_receipts.source_id                  safeUuid     fk,not null       eu-completion.ts:53
-eu_completion_receipts.decision_id                safeUuid     not null          eu-completion.ts:54
-eu_completion_receipts.mode                       text         not null          eu-completion.ts:55
-eu_completion_receipts.parser_version             integer      not null          eu-completion.ts:56
-eu_completion_receipts.status                     text         not null          eu-completion.ts:57
-eu_completion_receipts.target                     text         null              eu-completion.ts:58
-eu_completion_receipts.claimed_source_hash        text         null              eu-completion.ts:59
-eu_completion_receipts.completion_source_hash     text         null              eu-completion.ts:60
-eu_completion_receipts.claimed_observation_order  bigint       null              eu-completion.ts:61
-eu_completion_receipts.claimed_fingerprint        text         null              eu-completion.ts:64
-eu_completion_receipts.payload                    text         null              eu-completion.ts:65
-eu_completion_receipts.payload_hash               text         null              eu-completion.ts:66
-eu_completion_receipts.provenance                 jsonb        null              eu-completion.ts:67
-eu_completion_receipts.detail                     text         null              eu-completion.ts:68
-eu_completion_receipts.attempts                   integer      default,not null  eu-completion.ts:69
-eu_completion_receipts.attempt_state              text         default,not null  eu-completion.ts:70
-eu_completion_receipts.systemic_failures          integer      default,not null  eu-completion.ts:74
-eu_completion_receipts.systemic_progress          bigint       default,not null  eu-completion.ts:75
-eu_completion_receipts.refusal_count              integer      default,not null  eu-completion.ts:79
-eu_completion_receipts.refusal_progress           bigint       default,not null  eu-completion.ts:80
-eu_completion_receipts.refusal_hold_until         timestamptz  null              eu-completion.ts:84
-eu_completion_receipts.mirror_waits               integer      default,not null  eu-completion.ts:85
-eu_completion_receipts.retry_at                   timestamptz  null              eu-completion.ts:86
-eu_completion_receipts.written_at                 timestamptz  null              eu-completion.ts:87
-eu_completion_receipts.written_source_hash        text         null              eu-completion.ts:88
-eu_completion_receipts.written_observation_order  bigint       null              eu-completion.ts:89
-eu_completion_receipts.written_parser_version     integer      null              eu-completion.ts:92
-eu_completion_receipts.superseded_at              timestamptz  null              eu-completion.ts:93
-eu_completion_receipts.created_at                 timestamptz  default,not null  eu-completion.ts:94
-eu_completion_receipts.updated_at                 timestamptz  default,not null  eu-completion.ts:95
-eu_completion_receipts.completed_at               timestamptz  null              eu-completion.ts:96
+eu_completion_receipts.id                         text         not null          eu-completion.ts:53
+eu_completion_receipts.source_id                  safeUuid     fk,not null       eu-completion.ts:54
+eu_completion_receipts.decision_id                safeUuid     not null          eu-completion.ts:55
+eu_completion_receipts.mode                       text         not null          eu-completion.ts:56
+eu_completion_receipts.parser_version             integer      not null          eu-completion.ts:57
+eu_completion_receipts.status                     text         not null          eu-completion.ts:58
+eu_completion_receipts.target                     text         null              eu-completion.ts:59
+eu_completion_receipts.claimed_source_hash        text         null              eu-completion.ts:60
+eu_completion_receipts.completion_source_hash     text         null              eu-completion.ts:61
+eu_completion_receipts.claimed_observation_order  bigint       null              eu-completion.ts:62
+eu_completion_receipts.claimed_fingerprint        text         null              eu-completion.ts:65
+eu_completion_receipts.payload                    text         null              eu-completion.ts:66
+eu_completion_receipts.payload_hash               text         null              eu-completion.ts:67
+eu_completion_receipts.provenance                 jsonb        null              eu-completion.ts:68
+eu_completion_receipts.detail                     text         null              eu-completion.ts:69
+eu_completion_receipts.attempts                   integer      default,not null  eu-completion.ts:70
+eu_completion_receipts.attempt_state              text         default,not null  eu-completion.ts:71
+eu_completion_receipts.systemic_failures          integer      default,not null  eu-completion.ts:75
+eu_completion_receipts.systemic_progress          bigint       default,not null  eu-completion.ts:76
+eu_completion_receipts.refusal_count              integer      default,not null  eu-completion.ts:80
+eu_completion_receipts.refusal_progress           bigint       default,not null  eu-completion.ts:81
+eu_completion_receipts.refusal_hold_until         timestamptz  null              eu-completion.ts:85
+eu_completion_receipts.mirror_waits               integer      default,not null  eu-completion.ts:86
+eu_completion_receipts.retry_at                   timestamptz  null              eu-completion.ts:87
+eu_completion_receipts.written_at                 timestamptz  null              eu-completion.ts:88
+eu_completion_receipts.written_source_hash        text         null              eu-completion.ts:89
+eu_completion_receipts.written_observation_order  bigint       null              eu-completion.ts:90
+eu_completion_receipts.written_parser_version     integer      null              eu-completion.ts:93
+eu_completion_receipts.superseded_at              timestamptz  null              eu-completion.ts:94
+eu_completion_receipts.created_at                 timestamptz  default,not null  eu-completion.ts:95
+eu_completion_receipts.updated_at                 timestamptz  default,not null  eu-completion.ts:96
+eu_completion_receipts.completed_at               timestamptz  null              eu-completion.ts:97
 ```
 
-## eu_completion_request_hours · `euCompletionRequestHours` · eu-completion.ts:196 · rls
+## eu_completion_request_hours · `euCompletionRequestHours` · eu-completion.ts:197 · rls
 
 ```text
-eu_completion_request_hours.hour      timestamptz  not null  eu-completion.ts:199
-eu_completion_request_hours.requests  integer      not null  eu-completion.ts:200
+eu_completion_request_hours.hour      timestamptz  not null  eu-completion.ts:200
+eu_completion_request_hours.requests  integer      not null  eu-completion.ts:201
 ```
 
-## eu_completion_approvals · `euCompletionApprovals` · eu-completion.ts:222 · rls
+## eu_completion_approvals · `euCompletionApprovals` · eu-completion.ts:223 · rls
 
 Approval is immutable per source/parser generation.
 
 ```text
-eu_completion_approvals.source_id              safeUuid     fk,not null  eu-completion.ts:225
-eu_completion_approvals.parser_version         integer      fk,not null  eu-completion.ts:226
-eu_completion_approvals.supervised_receipt_id  text         fk,not null  eu-completion.ts:227
-eu_completion_approvals.evidence_ref           text         not null     eu-completion.ts:228
-eu_completion_approvals.supervised_by          text         not null     eu-completion.ts:229
-eu_completion_approvals.supervised_at          timestamptz  not null     eu-completion.ts:230
-eu_completion_approvals.approved_by            text         not null     eu-completion.ts:231
-eu_completion_approvals.approved_at            timestamptz  not null     eu-completion.ts:232
-eu_completion_approvals.proof_mode             text         fk,not null  eu-completion.ts:233
-eu_completion_approvals.proof_status           text         fk,not null  eu-completion.ts:234
-eu_completion_approvals.proof_completed_at     timestamptz  fk,not null  eu-completion.ts:235
-eu_completion_approvals.reviewed_counts        jsonb        not null     eu-completion.ts:236
+eu_completion_approvals.source_id              safeUuid     fk,not null  eu-completion.ts:226
+eu_completion_approvals.parser_version         integer      fk,not null  eu-completion.ts:227
+eu_completion_approvals.supervised_receipt_id  text         fk,not null  eu-completion.ts:228
+eu_completion_approvals.evidence_ref           text         not null     eu-completion.ts:229
+eu_completion_approvals.supervised_by          text         not null     eu-completion.ts:230
+eu_completion_approvals.supervised_at          timestamptz  not null     eu-completion.ts:231
+eu_completion_approvals.approved_by            text         not null     eu-completion.ts:232
+eu_completion_approvals.approved_at            timestamptz  not null     eu-completion.ts:233
+eu_completion_approvals.proof_mode             text         fk,not null  eu-completion.ts:234
+eu_completion_approvals.proof_status           text         fk,not null  eu-completion.ts:235
+eu_completion_approvals.proof_completed_at     timestamptz  fk,not null  eu-completion.ts:236
+eu_completion_approvals.reviewed_counts        jsonb        not null     eu-completion.ts:237
 ```
 
-## eu_completion_controls · `euCompletionControls` · eu-completion.ts:295 · rls
+## eu_completion_controls · `euCompletionControls` · eu-completion.ts:296 · rls
 
 ```text
-eu_completion_controls.key                     text         not null          eu-completion.ts:298
-eu_completion_controls.source_id               safeUuid     fk,null           eu-completion.ts:299
-eu_completion_controls.state                   text         default,not null  eu-completion.ts:300
-eu_completion_controls.batch                   jsonb        null              eu-completion.ts:304
-eu_completion_controls.cursor                  safeUuid     null              eu-completion.ts:305
-eu_completion_controls.completed_rows          bigint       default,not null  eu-completion.ts:306
-eu_completion_controls.healthy_rows            bigint       default,not null  eu-completion.ts:310
-eu_completion_controls.ticks_without_progress  integer      default,not null  eu-completion.ts:314
-eu_completion_controls.last_completed_at       timestamptz  null              eu-completion.ts:318
-eu_completion_controls.changed_by              text         null              eu-completion.ts:319
-eu_completion_controls.changed_at              timestamptz  null              eu-completion.ts:320
+eu_completion_controls.key                     text         not null          eu-completion.ts:299
+eu_completion_controls.source_id               safeUuid     fk,null           eu-completion.ts:300
+eu_completion_controls.state                   text         default,not null  eu-completion.ts:301
+eu_completion_controls.batch                   jsonb        null              eu-completion.ts:305
+eu_completion_controls.cursor                  safeUuid     null              eu-completion.ts:306
+eu_completion_controls.completed_rows          bigint       default,not null  eu-completion.ts:307
+eu_completion_controls.healthy_rows            bigint       default,not null  eu-completion.ts:311
+eu_completion_controls.ticks_without_progress  integer      default,not null  eu-completion.ts:315
+eu_completion_controls.last_completed_at       timestamptz  null              eu-completion.ts:319
+eu_completion_controls.changed_by              text         null              eu-completion.ts:320
+eu_completion_controls.changed_at              timestamptz  null              eu-completion.ts:321
 ```

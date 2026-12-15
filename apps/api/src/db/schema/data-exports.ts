@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type { DataExportPlanRecord } from "@/api/lib/data-export/archive-plan";
 import type { DataExportProblemRecord } from "@/api/lib/data-export/problem-schema";
 import { DATA_EXPORT_VERSION_SCOPE_VALUES } from "@/api/lib/data-export/version-scope";
@@ -7,7 +9,6 @@ import {
   jsonb,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   sql,
