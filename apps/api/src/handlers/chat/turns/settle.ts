@@ -50,7 +50,6 @@ import type {
   ChatTurnOutcome,
   PersistableChatMessage,
 } from "@/api/handlers/chat/types";
-import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SessionMemberCaller } from "@/api/lib/auth/member-caller";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -68,7 +67,6 @@ import {
   readChatThreadNames,
 } from "@/api/lib/chat/thread-names";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
@@ -129,6 +127,12 @@ const NO_REGISTRY_TOOLS: ChatToolMap = {};
 /** Storing a streamed turn's answer failed; the turn is settled as failed. */
 const STREAMED_TURN_NOT_STORED = failureSink({
   event: "chat.turn.persist_failed",
+  expected: [],
+});
+
+/** A run's tool call failed its checks; the call is stored closed. */
+const GENERATED_TOOL_CALL_REFUSED = failureSink({
+  event: "chat.turn.tool_call_refused",
   expected: [],
 });
 
@@ -436,15 +440,15 @@ export const persistStreamedTurn = async ({
   const { parts: storableParts, refused } = settledToolParts.value;
   const firstRefusal = refused.at(0);
   if (firstRefusal !== undefined) {
-    captureError(
+    observeFailure(
       new ChatTurnRefusedToolCallError({
-        message: "A chat run produced a tool call that failed its checks",
+        message: `A chat run produced a tool call that failed its checks: ${firstRefusal.type}`,
         cause: firstRefusal.error,
       }),
-      handlerErrorContext("chat.storedTurn.refusedToolCall", {
-        outcome: outcome.type,
-        refusals: refused.map(({ type }) => type).join(","),
-      }),
+      {
+        sink: GENERATED_TOOL_CALL_REFUSED,
+        ctx: { outcome: outcome.type, threadId: turn.threadId },
+      },
     );
   }
   const closedCallIds = new Set(
