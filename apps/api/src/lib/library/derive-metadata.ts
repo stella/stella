@@ -359,20 +359,27 @@ const extractFilenameSignals = (filename: string) => {
 
   const stripped = readable
     .replace(VOLUME_PATTERN, "")
+    .replace(SECTION_RANGE_PATTERN, "")
     .replace(
       /(?:^| )(?:(?:kapitola|kap|chapter|ch|part|par|§) )?\d{1,4}\b/giu,
       "",
     )
+    .replaceAll(/\s*[–—-]\s*[–—-]\s*/gu, " – ")
     .trim();
+  const isEdgePunctuation = (ch: string | undefined): boolean =>
+    ch === "-" ||
+    ch === "–" ||
+    ch === "—" ||
+    ch === "," ||
+    ch === ";" ||
+    ch === ":" ||
+    ch === " ";
   let start = 0;
   let end = stripped.length;
-  while (start < end && (stripped[start] === "-" || stripped[start] === "–")) {
+  while (start < end && isEdgePunctuation(stripped[start])) {
     start += 1;
   }
-  while (
-    end > start &&
-    (stripped[end - 1] === "-" || stripped[end - 1] === "–")
-  ) {
+  while (end > start && isEdgePunctuation(stripped[end - 1])) {
     end -= 1;
   }
   const commonStem = normalizeWhitespace(stripped.slice(start, end));

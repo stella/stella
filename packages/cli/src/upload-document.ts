@@ -250,6 +250,7 @@ type InvokeCapabilityToolOptions = {
   capability: string;
   input: Record<string, unknown>;
   confirm: true | undefined;
+  timeoutMs?: number | undefined;
 };
 
 /** Runs one capability through its executor tool, as a typed outcome. */
@@ -260,6 +261,7 @@ export const invokeCapabilityTool = async ({
   capability,
   input,
   confirm,
+  timeoutMs,
 }: InvokeCapabilityToolOptions): Promise<CapabilityInvocation> => {
   const called = await callTool({
     serverUrl,
@@ -270,6 +272,7 @@ export const invokeCapabilityTool = async ({
       input,
       ...(confirm === true ? { confirm: true } : {}),
     },
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
   if (Result.isError(called)) {
     return { status: "client-error", error: called.error };
