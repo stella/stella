@@ -513,6 +513,7 @@ RUN cd apps/api && bun src/tests/fixtures/write-image-smoke-zfo.ts /tmp/image-sm
 
 FROM runner AS runtime-asset-smoke
 RUN /usr/local/bin/document-worker --no-env-file -e 'if (process.geteuid() !== 10002 || process.getegid() !== 10002) process.exit(1)'
+RUN setpriv --no-new-privs /usr/local/bin/document-worker --no-env-file -e 'if (process.geteuid() !== 1001 || process.getegid() !== 1001) process.exit(1)'
 COPY --from=runtime-asset-fixtures /tmp/image-smoke.zfo /tmp/image-smoke.zfo
 COPY --from=builder /app/apps/api/src/lib/search/__fixtures__/schedule.xlsx /tmp/image-smoke.xlsx
 RUN bun --no-env-file /app/image-smoke.js && touch /tmp/image-smoke-ok

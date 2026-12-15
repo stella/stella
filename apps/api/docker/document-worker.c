@@ -4,16 +4,34 @@
 #define _GNU_SOURCE
 #include <errno.h>
 #include <seccomp.h>
+#include <stdio.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+static int startup_error(void) {
+    fputs("document-worker: could not initialize worker identity or syscall filter\n", stderr);
+    return 125;
+}
+
 int main(int argc, char **argv) {
     const uid_t worker = 10002;
-    if (argc < 2 || getegid() != worker || geteuid() != worker ||
-        setresgid(worker, worker, worker) || setresuid(-1, worker, worker) ||
-        prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
-        return 125;
+    if (argc < 2)
+        return startup_error();
+
+    // Compose sets no-new-privileges before starting the API. Linux
+    // ignores both file ID bits there. Keep the deployment's non-root
+    // identity in that mode and install the same syscall filter.
+    if (geteuid() == worker && getegid() == worker) {
+        if (setresgid(worker, worker, worker) || setresuid(-1, worker, worker))
+            return startup_error();
+    } else if (getuid() == 0 || geteuid() != getuid() ||
+               getegid() != getgid() ||
+               prctl(PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) != 1) {
+        return startup_error();
+    }
+    if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
+        return startup_error();
 
     // Bun uses local socket pairs for IPC. The document formats need no
     // network sockets. Keep the filter across exec and child processes.
@@ -25,19 +43,22 @@ int main(int argc, char **argv) {
         SCMP_SYS(setresgid), SCMP_SYS(setfsgid), SCMP_SYS(setgroups),
         SCMP_SYS(ptrace), SCMP_SYS(process_vm_readv), SCMP_SYS(process_vm_writev),
         SCMP_SYS(pidfd_getfd), SCMP_SYS(pidfd_send_signal), SCMP_SYS(kill),
-        SCMP_SYS(tkill), SCMP_SYS(tgkill), SCMP_SYS(rt_sigqueueinfo),
+        SCMP_SYS(tkill), SCMP_SYS(rt_sigqueueinfo),
         SCMP_SYS(rt_tgsigqueueinfo), SCMP_SYS(io_uring_setup),
     };
     if (!filter)
-        return 125;
+        return startup_error();
     for (size_t i = 0; i < sizeof(blocked) / sizeof(blocked[0]); ++i)
         if (seccomp_rule_add(filter, deny, blocked[i], 0))
-            return 125;
-    if (seccomp_rule_add(filter, deny, SCMP_SYS(socket), 1,
+            return startup_error();
+    // Let the runtime signal its own threads during collection.
+    if (seccomp_rule_add(filter, deny, SCMP_SYS(tgkill), 1,
+                         SCMP_A0(SCMP_CMP_NE, getpid())) ||
+        seccomp_rule_add(filter, deny, SCMP_SYS(socket), 1,
                          SCMP_A0(SCMP_CMP_NE, AF_UNIX)) ||
         seccomp_rule_add(filter, deny, SCMP_SYS(connect), 0) ||
         seccomp_load(filter))
-        return 125;
+        return startup_error();
     seccomp_release(filter);
     argv[0] = "/usr/local/bin/bun";
     execv(argv[0], argv);
