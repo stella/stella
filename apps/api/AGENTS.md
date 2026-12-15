@@ -85,8 +85,7 @@ Table definitions live in `apps/api/src/db/schema/`; `schema.ts` is the shared
 import surface, not the owner of new table definitions.
 
 - For closed persisted domain values, use one named `as const` value list with
-  Drizzle `text({ enum: VALUES })`; do not use TypeScript enums or native PostgreSQL
-  enums for evolving state. [review]
+  Drizzle `text({ enum: VALUES })`. [review]
 - Drizzle enum inference and `.$type<T>()` do not validate stored values. Add a
   database `CHECK` when an invalid value could compromise lifecycle, billing,
   authorization, audit, or workflow invariants. Reserve `.$type<T>()` for branded or
