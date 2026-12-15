@@ -116,26 +116,33 @@ export const isVersionChangeSummaryFresh = ({
   }) !== null;
 
 /**
- * Which versions a write of `around` can have outdated: itself (its text or
- * its window changed), its new successor and any stored summary that used it
- * as a base before the change. Missing provenance is rebuilt too. Every
- * version when nothing was written.
+ * Which versions a write of `around` can have outdated: each of them (its
+ * text or its window changed), its new successor and any stored summary that
+ * used it as a base before the change. Missing provenance is rebuilt too.
+ * Every version when no written ones are named.
  */
 const scopeAround = (
   ordered: readonly VersionChangeCandidate[],
-  around: SafeId<"legislationDocument"> | undefined,
+  around: readonly SafeId<"legislationDocument">[] | undefined,
 ): ((version: VersionChangeCandidate) => boolean) => {
   if (around === undefined) {
     return () => true;
   }
-  const index = ordered.findIndex((version) => version.id === around);
-  // An expression that became undated is absent from this history. Without
-  // its old position, repair every stale summary in the bounded Work.
-  if (index === -1) {
-    return () => true;
+  // Stored summaries carry their base's id as plain text.
+  const written = new Set<string>(around);
+  const scope = new Set(around);
+  for (const id of around) {
+    const index = ordered.findIndex((version) => version.id === id);
+    // An expression that became undated is absent from this history. Without
+    // its old position, repair every stale summary in the bounded Work.
+    if (index === -1) {
+      return () => true;
+    }
+    const next = ordered.slice(index + 1).find((version) => version.eligible);
+    if (next !== undefined) {
+      scope.add(next.id);
+    }
   }
-  const next = ordered.slice(index + 1).find((version) => version.eligible);
-  const scope = new Set([around, ...(next === undefined ? [] : [next.id])]);
   for (const version of ordered) {
     const parsed = v.safeParse(
       storedStatuteVersionChangesSchema,
@@ -147,7 +154,7 @@ const scopeAround = (
       scope.add(version.id);
     } else if (
       parsed.output.type !== "first" &&
-      parsed.output.base.documentId === around
+      written.has(parsed.output.base.documentId)
     ) {
       scope.add(version.id);
     }
@@ -158,10 +165,10 @@ const scopeAround = (
 type PlanVersionChangesOptions = {
   versions: readonly VersionChangeCandidate[];
   /**
-   * Its own summary, its current successor and summaries that used it as a base.
-   * Omitted, every version is planned.
+   * The versions written: their own summaries, their current successors and
+   * summaries that used them as a base. Omitted, every version is planned.
    */
-  around?: SafeId<"legislationDocument"> | undefined;
+  around?: readonly SafeId<"legislationDocument">[] | undefined;
 };
 
 /**
@@ -290,7 +297,7 @@ class VersionChangeReadLimitError extends TaggedError(
 type PlanVersionChangeTasksOptions = {
   db: ScopedDb;
   works: readonly LegislationVersionWork[];
-  around?: SafeId<"legislationDocument"> | undefined;
+  around?: readonly SafeId<"legislationDocument">[] | undefined;
 };
 
 type WorkVersionChangeTask = VersionChangeTask & {
@@ -506,7 +513,7 @@ export const writePreparedVersionChangesTx = async (
 type RefreshVersionChangesOptions = {
   db: ScopedDb;
   works: readonly LegislationVersionWork[];
-  around?: SafeId<"legislationDocument"> | undefined;
+  around?: readonly SafeId<"legislationDocument">[] | undefined;
   readPayloads?: typeof readVersionChangePayloads | undefined;
 };
 

@@ -14,7 +14,11 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import {
+  legislationDocuments,
+  legislationSources,
+  systemAuditRuns,
+} from "@/api/db/schema";
 import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
@@ -332,7 +336,9 @@ describe("legislation writer identity", () => {
     expect(await readAddress(oldAddress)).toMatchObject({ id: first.id });
     expect(
       await readAddress({ slug: oldAddress.slug, asOf: "2025-06-01" }),
-    ).toMatchObject({ id: next.id });
+    ).toMatchObject({
+      id: next.id,
+    });
     expect(await readAddress({ slug: oldAddress.slug })).toMatchObject({
       id: next.id,
     });
@@ -395,7 +401,10 @@ describe("legislation writer identity", () => {
     });
     expect(await readAddress(address)).toMatchObject({ id: first.id });
     expect(await readAddress({ ...address, asOf: "2025-06-01" })).toMatchObject(
-      { id: next.id, slug: address.slug },
+      {
+        id: next.id,
+        slug: address.slug,
+      },
     );
   });
 
@@ -599,7 +608,9 @@ describe("legislation writer identity", () => {
     });
     expect(
       await readAddress({ country: "CZE", slug: base, asOf: "2024-06-01" }),
-    ).toMatchObject({ id: original.id });
+    ).toMatchObject({
+      id: original.id,
+    });
     const [inherited] = await scopedDb(
       async (tx) =>
         await resolveLegislationAddressesTx(tx, [
@@ -1307,7 +1318,9 @@ describe("legislation writer identity", () => {
     ).toMatchObject({ id: first.id });
     expect(
       await readAddress({ slug: "523-2040-sb-separate-title" }),
-    ).toMatchObject({ id: unrelated.id });
+    ).toMatchObject({
+      id: unrelated.id,
+    });
     const [stored] = await db
       .select({ slug: legislationDocuments.slug })
       .from(legislationDocuments)
@@ -1347,7 +1360,9 @@ describe("legislation writer identity", () => {
     expect(page.unwrap()).toMatchObject({ written: 1, failed: 0 });
     expect(
       await readAddress({ slug: "507-2040-sb-original-owner" }),
-    ).toMatchObject({ id: second.id });
+    ).toMatchObject({
+      id: second.id,
+    });
     expect(
       await readAddress({
         slug: "507-2040-sb-original-owner",
@@ -1542,7 +1557,9 @@ describe("legislation writer identity", () => {
     }
     expect(
       await readAddress({ slug: "510-2040-sb-amending-title" }),
-    ).toMatchObject({ id: stored.id });
+    ).toMatchObject({
+      id: stored.id,
+    });
     expect(addresses.has("eli/cz/sb/2040/999")).toBe(false);
   });
 
@@ -2115,16 +2132,17 @@ describe("legislation writer identity", () => {
       expect(await rowsOf("2020/94", PUBLISHER_SOURCE_ID)).toHaveLength(2);
       reported.mockClear();
 
-      // A later version arrives while the earlier one is still open, in
-      // either order.
-      await store(version({ act: "2020/95", validFrom: "2020-01-01" }));
+      // An end the publisher states past the next version's start stays as
+      // stated, so the days between have two texts.
+      await store(
+        version({
+          act: "2020/95",
+          validFrom: "2020-01-01",
+          end: { type: "exclusive", on: "2021-02-01" },
+        }),
+      );
       await store(version({ act: "2020/95", validFrom: "2021-01-01" }));
-      await store(version({ act: "2020/96", validFrom: "2021-01-01" }));
-      await store(version({ act: "2020/96", validFrom: "2020-01-01" }));
-      expect(reports()).toEqual([
-        [JUNCTION, "open"],
-        [JUNCTION, "open"],
-      ]);
+      expect(reports()).toEqual([[JUNCTION, "overlap"]]);
       reported.mockClear();
 
       await store(asPublished("2020/98", "2020-07-01"));
@@ -2134,6 +2152,208 @@ describe("legislation writer identity", () => {
     } finally {
       reported.mockRestore();
     }
+  });
+
+  describe("the windows of a Work across writes", () => {
+    const STARTS = ["2020-01-01", "2020-07-01", "2021-01-01", "2022-01-01"];
+    /** The second version states its end; the others are stated open. */
+    const history = (act: string) =>
+      STARTS.map((validFrom, index) =>
+        version({
+          act,
+          validFrom,
+          end:
+            index === 1
+              ? { type: "last-day-in-force", on: "2020-12-31" }
+              : { type: "open" },
+        }),
+      );
+    /** The history's oldest and newest version, both stated open. */
+    const endsOf = (act: string) => {
+      const versions = history(act);
+      return {
+        first: versions.at(0) ?? panic("expected a first version"),
+        last: versions.at(-1) ?? panic("expected a last version"),
+      };
+    };
+    /** A database whose transaction number `failing` is lost before it commits. */
+    const tearingAt = (failing: number) => {
+      let transactions = 0;
+      const tearing: ScopedDb = async (run) =>
+        await scopedDb(async (tx) => {
+          const result = await run(tx);
+          transactions += 1;
+          if (transactions === failing) {
+            throw new TypeError("the connection went before the commit");
+          }
+          return result;
+        });
+      return { tearing, tore: () => transactions >= failing };
+    };
+    const chainOf = async (act: string) =>
+      (await rowsOf(act)).map(({ validFrom, validTo }) => [validFrom, validTo]);
+    const CHAIN = [
+      ["2020-01-01", "2020-07-01"],
+      ["2020-07-01", "2021-01-01"],
+      ["2021-01-01", "2022-01-01"],
+      ["2022-01-01", null],
+    ];
+    const permutations = <T>(items: readonly T[]): T[][] =>
+      items.length === 0
+        ? [[]]
+        : items.flatMap((item, index) =>
+            permutations(items.toSpliced(index, 1)).map((rest) => [
+              item,
+              ...rest,
+            ]),
+          );
+
+    test("every arrival order ends in the same chain, and none is reported", async () => {
+      const reported = spyOn(logger, "error");
+      try {
+        for (const [index, order] of permutations([0, 1, 2, 3]).entries()) {
+          const act = `2032/${index + 1}`;
+          const versions = history(act);
+          for (const position of order) {
+            await store(
+              versions[position] ?? panic("expected a version to store"),
+            );
+            const open = (await rowsOf(act)).filter(
+              ({ validTo }) => validTo === null,
+            );
+            expect(open.length).toBeLessThanOrEqual(1);
+          }
+          expect(await chainOf(act)).toEqual(CHAIN);
+
+          // Seen again, every version is unchanged and stays closed.
+          for (const input of versions) {
+            expect((await store(input)).skipped).toBe(true);
+          }
+          expect(await chainOf(act)).toEqual(CHAIN);
+        }
+        expect(reported).not.toHaveBeenCalled();
+      } finally {
+        reported.mockRestore();
+      }
+    });
+
+    test("one write closes every version stored open before its successor", async () => {
+      const act = "2032/91";
+      const versions = history(act);
+      const last = versions.at(-1) ?? panic("expected a last version");
+      for (const input of versions) {
+        await store(input);
+      }
+      // Rows as a writer that closed no window left them.
+      await db
+        .update(legislationDocuments)
+        .set({
+          versionValidTo: null,
+          metadata: sql`${legislationDocuments.metadata} - 'supersededOn'`,
+        })
+        .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`));
+      expect((await chainOf(act)).map(([, validTo]) => validTo)).toEqual([
+        null,
+        null,
+        null,
+        null,
+      ]);
+
+      const closeRuns = async () =>
+        await db
+          .select({
+            counts: systemAuditRuns.counts,
+            changedIds: systemAuditRuns.changedIds,
+          })
+          .from(systemAuditRuns)
+          .where(
+            sql`${systemAuditRuns.actor} = 'system:legislation-window-close'`,
+          )
+          .orderBy(asc(systemAuditRuns.id));
+      const before = await closeRuns();
+
+      await store(last);
+
+      expect(await chainOf(act)).toEqual(CHAIN);
+      // One audit row for the write, which names every version it closed.
+      const added = (await closeRuns()).slice(before.length);
+      expect(added.map(({ counts }) => counts)).toEqual([
+        { closedVersions: 3 },
+      ]);
+      expect(added.at(0)?.changedIds?.toSorted()).toEqual(
+        (await rowsOf(act))
+          .slice(0, -1)
+          .map(({ id }) => String(id))
+          .toSorted(),
+      );
+
+      // A write that closes nothing records nothing.
+      await store(last);
+      expect(await closeRuns()).toHaveLength(before.length + 1);
+      const recorded = await db
+        .select({
+          supersededOn: sql<
+            string | null
+          >`${legislationDocuments.metadata}->>'supersededOn'`,
+        })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`))
+        .orderBy(asc(legislationDocuments.versionValidFrom));
+      expect(recorded.map(({ supersededOn }) => supersededOn)).toEqual([
+        "2020-07-01",
+        "2021-01-01",
+        "2022-01-01",
+        null,
+      ]);
+    });
+
+    test("a new text for an already replaced version leaves it closed", async () => {
+      const act = "2032/90";
+      const { first, last } = endsOf(act);
+      await store(first);
+      await store(last);
+      const corrected = await store({ ...first, title: "Corrected title" });
+
+      expect(corrected.skipped).toBe(false);
+      expect(await chainOf(act)).toEqual([
+        ["2020-01-01", "2022-01-01"],
+        ["2022-01-01", null],
+      ]);
+    });
+
+    test("a write torn at any transaction leaves the old text open or the new one in its place", async () => {
+      let torn = 0;
+      for (let failing = 1; ; failing++) {
+        const act = `2033/${failing}`;
+        const { first, last } = endsOf(act);
+        await store(first);
+        const { tearing, tore } = tearingAt(failing);
+        await Result.tryPromise({
+          try: async () => await store(last, tearing),
+          catch: (cause) => cause,
+        });
+
+        expect([
+          [["2020-01-01", null]],
+          [
+            ["2020-01-01", "2022-01-01"],
+            ["2022-01-01", null],
+          ],
+        ]).toContainEqual(await chainOf(act));
+
+        await store(last);
+        expect(await chainOf(act)).toEqual([
+          ["2020-01-01", "2022-01-01"],
+          ["2022-01-01", null],
+        ]);
+        if (!tore()) {
+          break;
+        }
+        torn += 1;
+      }
+      // The observation, the lookup and the write at least.
+      expect(torn).toBeGreaterThanOrEqual(3);
+    });
   });
 
   test("a version that cannot apply is no neighbour at ingest", async () => {

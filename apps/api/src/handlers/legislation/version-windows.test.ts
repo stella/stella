@@ -8,10 +8,12 @@ import {
   defectiveJunctions,
   impliedExpressionKind,
   opensBeforeEntryIntoForce,
+  settleWindows,
   storedWindow,
   windowDisposition,
   windowJunction,
 } from "@/api/handlers/legislation/version-windows";
+import type { WorkWindow } from "@/api/handlers/legislation/version-windows";
 import type { VersionWindow } from "@/api/lib/legal-search/legislation-ingestion-types";
 
 /** The day so many days into a history that crosses a leap day. */
@@ -420,7 +422,7 @@ describe("how adjacent consolidation windows meet", () => {
     }
   });
 
-  test("windows are reported exactly when a day has two texts or a lone day has none", () => {
+  test("legislation windows are reported exactly when a day has two texts or a lone day has none", () => {
     const window = fc.record({
       opensOn: fc.integer({ min: 0, max: 12 }),
       days: fc.option(fc.integer({ min: 1, max: 8 }), { nil: null }),
@@ -478,7 +480,7 @@ describe("a work's whole history, as its publisher states it", () => {
   });
   const MARGIN = 3;
 
-  test("every day from entry into force to the end has exactly one version, and none has one outside", () => {
+  test("legislation history covers each day from entry into force once", () => {
     assertProperty(
       "legislation history covers each day from entry into force once",
       fc.property(history, ({ lengths, lastIsOpen, endTypes }) => {
@@ -523,6 +525,93 @@ describe("a work's whole history, as its publisher states it", () => {
       }),
       { numRuns: 300 },
     );
+  });
+
+  /** Versions opening on distinct days, and the order they arrive in. */
+  const arrivals = fc
+    .uniqueArray(
+      fc.record({ opensOn: fc.nat({ max: 40 }), statesEnd: fc.boolean() }),
+      {
+        selector: ({ opensOn }) => opensOn,
+        minLength: 1,
+        maxLength: 8,
+      },
+    )
+    .chain((versions) =>
+      fc.record({
+        versions: fc.constant(
+          versions.toSorted((a, b) => a.opensOn - b.opensOn),
+        ),
+        order: fc.shuffledSubarray([...versions.keys()], {
+          minLength: versions.length,
+          maxLength: versions.length,
+        }),
+      }),
+    );
+
+  test("legislation windows settle independently of arrival order", () => {
+    assertProperty(
+      "legislation windows settle independently of arrival order",
+      fc.property(arrivals, ({ versions, order }) => {
+        const stated = versions.map(
+          ({ opensOn, statesEnd }, index): WorkWindow => {
+            const next = versions[index + 1];
+            return {
+              validFrom: dayAt(opensOn),
+              validTo:
+                statesEnd && next !== undefined ? dayAt(next.opensOn) : null,
+              closedBySuccessor: false,
+            };
+          },
+        );
+        let stored: WorkWindow[] = [];
+        for (const index of order) {
+          stored = settleWindows([
+            ...stored,
+            ...stated.slice(index, index + 1),
+          ]);
+          // After every arrival, not only the last: no day has two texts.
+          expect(
+            defectiveJunctions(stored)
+              .map(({ junction }) => junction.type)
+              .filter((type) => type !== "inclusive-end"),
+          ).toEqual([]);
+          expect(
+            stored.filter(({ validTo }) => validTo === null).length,
+          ).toBeLessThanOrEqual(1);
+        }
+        expect(
+          stored.toSorted((a, b) => (a.validFrom < b.validFrom ? -1 : 1)),
+        ).toEqual(
+          versions.map(({ opensOn, statesEnd }, index) => {
+            const next = versions[index + 1];
+            return {
+              validFrom: dayAt(opensOn),
+              validTo: next === undefined ? null : dayAt(next.opensOn),
+              closedBySuccessor: next !== undefined && !statesEnd,
+            };
+          }),
+        );
+        expect(defectiveJunctions(stored)).toEqual([]);
+        expect(settleWindows(stored)).toEqual(stored);
+      }),
+      { numRuns: 500 },
+    );
+  });
+
+  test("an end the publisher stated is never moved, so its overlap still shows", () => {
+    const windows: WorkWindow[] = [
+      {
+        validFrom: "2020-01-01",
+        validTo: "2022-01-01",
+        closedBySuccessor: false,
+      },
+      { validFrom: "2021-01-01", validTo: null, closedBySuccessor: false },
+    ];
+    expect(settleWindows(windows)).toEqual(windows);
+    expect(
+      defectiveJunctions(windows).map(({ junction }) => junction.type),
+    ).toEqual(["overlap"]);
   });
 
   test("a text as published may not open before its act takes effect; a consolidation may", () => {

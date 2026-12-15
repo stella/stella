@@ -1987,6 +1987,11 @@ const SEEDS = {
     EARLIER_NOT_VALID_ROWS.legislation_documents(
       "legislation_documents_wording_publication_shape",
     ),
+  system_audit_runs_changed_ids_check: noRowSeed(
+    "system_audit_runs",
+    "system_audit_runs_changed_ids_check",
+    `INSERT INTO system_audit_runs (id, actor, subject, counts, changed_ids) VALUES ('${ID}', 'system:legislation-window-close', '${ID_2}', '{"closedVersions":1}', ARRAY['${ID_3}']::uuid[])`,
+  ),
   legislation_matter_links_document_fk: legislationLinkSeed(
     "legislation_matter_links_document_fk",
   ),

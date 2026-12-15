@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { LEGISLATION_WINDOW_DISPOSITION_BASES } from "@stll/api-contract/legislation-expression";
 import type { LegislationExpressionKind } from "@stll/api-contract/legislation-expression";
+import { compareCodeUnit } from "@stll/collation";
 import { Temporal } from "@stll/time";
 
 import type { LegislationExpressionClassification } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -292,6 +293,48 @@ export const windowJunction = (
   return { type: "gap", days };
 };
 
+/** A dated version of a Work that can apply, and what closed its window. */
+export type WorkWindow = Window & {
+  /**
+   * Whether `validTo` is the start of the version that replaced this one,
+   * rather than an end its publisher stated.
+   */
+  closedBySuccessor: boolean;
+};
+
+/**
+ * The windows of one Work once every version knows the others.
+ *
+ * A publisher that keeps one text current states no end for it, so the text
+ * stays open until the next one arrives, and the next one's start is its end.
+ * Reading that off the whole Work, rather than off the version being written,
+ * makes the result independent of the order versions arrive in: an older text
+ * stored last is closed where its successor already opened, and a text that
+ * arrives between two others takes its days from the earlier one.
+ *
+ * An end the publisher stated is never moved, so one that runs past the next
+ * start still shows as an overlap. Nor is a close ever lifted or put later.
+ */
+export const settleWindows = <W extends WorkWindow>(
+  windows: readonly W[],
+): W[] => {
+  const starts = windows
+    .map(({ validFrom }) => validFrom)
+    .toSorted(compareCodeUnit);
+  return windows.map((window) => {
+    const next = starts.find((start) => start > window.validFrom);
+    if (next === undefined) {
+      return window;
+    }
+    const closes =
+      window.validTo === null ||
+      (window.closedBySuccessor && next < window.validTo);
+    return closes
+      ? { ...window, validTo: next, closedBySuccessor: true }
+      : window;
+  });
+};
+
 /** Whether a junction is a connector defect, decided for every kind of one. */
 const JUNCTION_IS_DEFECT = {
   contiguous: false,
@@ -304,15 +347,15 @@ const JUNCTION_IS_DEFECT = {
 
 /**
  * The defective junctions in a run of one work's versions, sorted by opening
- * date. The pipeline reads it over a version and its neighbours at
- * ingest; a connector's fixture test reads it over every consolidation a
+ * date. The pipeline reads it over a Work's versions as a write leaves them;
+ * a connector's fixture test reads it over every consolidation a
  * publisher capture yields and requires none. Same reading in both places,
  * so a connector that passes its own test cannot be one the pipeline later
  * reports.
  */
-export const defectiveJunctions = (
-  windows: readonly Window[],
-): { earlier: Window; later: Window; junction: WindowJunction }[] => {
+export const defectiveJunctions = <W extends Window>(
+  windows: readonly W[],
+): { earlier: W; later: W; junction: WindowJunction }[] => {
   const sorted = windows.toSorted((a, b) =>
     Temporal.PlainDate.compare(
       calendarDay(a.validFrom),
@@ -320,8 +363,8 @@ export const defectiveJunctions = (
     ),
   );
   const defects: {
-    earlier: Window;
-    later: Window;
+    earlier: W;
+    later: W;
     junction: WindowJunction;
   }[] = [];
   for (let i = 1; i < sorted.length; i++) {

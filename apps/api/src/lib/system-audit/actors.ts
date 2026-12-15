@@ -58,6 +58,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-calendar-seed": ["projectedDecisions"],
   "system:legislation-facet-refresh": ["buckets"],
   "system:legislation-version-changes": ["summaries"],
+  "system:legislation-window-close": ["closedVersions"],
   "system:case-law-source-arrivals-refresh": ["sources"],
   "system:case-law-raw-storage": [
     "sweptPrefixes",
@@ -195,6 +196,9 @@ export const isSystemRunActor = (value: string): value is SystemRunActor =>
 export type SystemAuditCounts<A extends SystemRunActor> = Readonly<
   Record<(typeof SYSTEM_RUN_ACTOR_COUNTS)[A][number], number>
 >;
+
+/** The records one run row names at most, as the database CHECK enforces. */
+export const SYSTEM_AUDIT_CHANGED_IDS_MAX = 10_000;
 
 /** Actors stamped on organization audit rows no member performed. */
 export const TENANT_SYSTEM_ACTOR = {

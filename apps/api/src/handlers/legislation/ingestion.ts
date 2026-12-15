@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, desc, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -35,9 +35,18 @@ import {
   defectiveJunctions,
   impliedExpressionKind,
   opensBeforeEntryIntoForce,
+  settleWindows,
+  storedWindow,
   windowDisposition,
 } from "@/api/handlers/legislation/version-windows";
 import type { StoredWindow } from "@/api/handlers/legislation/version-windows";
+import {
+  isClosedBySuccessor,
+  readWorkWindowsTx,
+  storedWithSuccessorClose,
+  withSuccessorClose,
+} from "@/api/handlers/legislation/work-windows";
+import type { StoredWorkWindow } from "@/api/handlers/legislation/work-windows";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
@@ -45,7 +54,10 @@ import {
   CORPUS_SOURCE_TYPE,
   INGESTION_CHECKPOINT_STATUS,
 } from "@/api/lib/corpus-ingestion-checkpoint";
-import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import {
+  lockLegislationVersionRows,
+  withAggregateLock,
+} from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import { isCorpusObjectInUseTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
@@ -60,6 +72,7 @@ import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
 import {
@@ -73,10 +86,6 @@ import type {
   LegislationDocumentInput,
   LegislationSourceAdapter,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
-import {
-  eligibleExpression,
-  legislationVersionRef,
-} from "@/api/lib/legal-search/legislation-validity-window";
 import { recoverVersionChanges } from "@/api/lib/legal-search/legislation-version-changes-recovery";
 import { syncLegislationWorkIdentifiersTx } from "@/api/lib/legal-search/legislation-work-identifiers";
 import { syncLegislationWorkNamesTx } from "@/api/lib/legal-search/legislation-work-names";
@@ -89,6 +98,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { recordSystemAudit } from "@/api/lib/system-audit/record";
 import { isRecord } from "@/api/lib/type-guards";
 
 export { legislationSourceHash } from "@/api/handlers/legislation/revision";
@@ -148,108 +158,163 @@ export const declareWriterContract = async (tx: Transaction): Promise<void> => {
   );
 };
 
+/** What a write left of its Work's windows, for the report after it commits. */
+type WorkWindowsOutcome = {
+  /** The other versions whose window this write closed. */
+  closed: readonly SafeId<"legislationDocument">[];
+  /** Junctions of the versions this write changed that no read should meet. */
+  defects: ReturnType<typeof defectiveJunctions<StoredWorkWindow>>;
+};
+
+const UNTOUCHED_WINDOWS: WorkWindowsOutcome = { closed: [], defects: [] };
+
+type SettleWorkWindowsOptions = {
+  /** The Work's versions as stored, without the one being written. */
+  others: readonly StoredWorkWindow[];
+  /** The version being written, or null where it is none a read could meet. */
+  own: StoredWorkWindow | null;
+};
+
+/** The Work's windows with the written version among them, and what moves. */
+const settleWorkWindows = ({ others, own }: SettleWorkWindowsOptions) => {
+  const stored = own === null ? others : [...others, own];
+  const settled = settleWindows(stored);
+  return {
+    settled,
+    own: settled.find(({ id }) => id === own?.id) ?? null,
+    closes: settled.filter(
+      (window, index) => window.id !== own?.id && window !== stored[index],
+    ),
+  };
+};
+
+/** The window a revision states for its row, or null where it has no start. */
+const statedWorkWindow = (
+  id: SafeId<"legislationDocument">,
+  { input, window }: LegislationRevision,
+): StoredWorkWindow | null =>
+  window.versionValidFrom === null
+    ? null
+    : {
+        id,
+        validFrom: window.versionValidFrom,
+        validTo: window.versionValidTo,
+        closedBySuccessor: isClosedBySuccessor(
+          input.metadata,
+          window.versionValidTo,
+        ),
+      };
+
+const synchronizeProjectionTx = async (
+  tx: Transaction,
+  lock: ActiveCorpusProjectionSourceLock | null,
+  entityId: SafeId<"legislationDocument">,
+): Promise<void> => {
+  if (lock === null) {
+    return;
+  }
+  await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
+    lock,
+    subject: { family: "legislation", entityId },
+  });
+};
+
 /**
- * Report a version whose window does not meet its neighbours' edge to edge,
- * or a text as first published that opens before its act takes effect.
+ * Store the windows a write closed, with one audit row that names the closed
+ * versions, and their projections. The source hash stays: it fingerprints
+ * what the publisher stated, and the close is not the publisher's statement.
+ * The caller holds the rows' locks.
+ */
+const closeReplacedVersionsTx = async (
+  tx: Transaction,
+  lock: ActiveCorpusProjectionSourceLock | null,
+  closes: readonly StoredWorkWindow[],
+): Promise<void> => {
+  if (closes.length === 0) {
+    return;
+  }
+  const rows = JSON.stringify(
+    closes.map(({ id, validTo }) => ({ id, valid_to: validTo })),
+  );
+  await tx
+    .update(legislationDocuments)
+    .set({
+      versionValidTo: sql`closes.valid_to::date`,
+      metadata: storedWithSuccessorClose(sql`closes.valid_to`),
+    })
+    .from(
+      sql`jsonb_to_recordset(${rows}::text::jsonb) AS closes(id uuid, valid_to text)`,
+    )
+    .where(eq(legislationDocuments.id, sql`closes.id`));
+  await recordSystemAudit(tx, "system:legislation-window-close", {
+    subject: createSafeId<"systemScriptRun">(),
+    counts: { closedVersions: closes.length },
+    changedIds: closes.map(({ id }) => id),
+  });
+  for (const { id } of closes) {
+    // db-await-in-loop: the one version this write replaces, or those a Work stored open before its windows were settled
+    await synchronizeProjectionTx(tx, lock, id);
+  }
+};
+
+const workWindowsOutcome = (
+  { settled, closes }: ReturnType<typeof settleWorkWindows>,
+  written: SafeId<"legislationDocument"> | null,
+): WorkWindowsOutcome => {
+  const closed = closes.map(({ id }) => id);
+  const changed = new Set(written === null ? closed : [written, ...closed]);
+  return {
+    closed,
+    defects: defectiveJunctions(settled).filter(
+      ({ earlier, later }) => changed.has(earlier.id) || changed.has(later.id),
+    ),
+  };
+};
+
+/**
+ * Report a Work whose windows do not meet edge to edge once a write has
+ * committed, or a text as first published that opens before its act takes
+ * effect.
  *
  * Every connector's rows pass through here, so this is where the class of
  * defect that leaves a day uncovered (a publisher's inclusive end date stored
  * as the exclusive bound) or doubly covered (overlapping windows) is caught,
  * on the first crawl that writes two adjacent versions, rather than at a
- * point-in-time read months later. Telemetry, not a refusal: the row is
- * still the best text the corpus has for its window, and the fix is in the
- * connector. A wider gap is a version not yet ingested and is not reported;
- * the coverage census owns it.
+ * point-in-time read months later. It reads the state the write leaves, after
+ * the windows its versions close are closed, so a version that merely arrived
+ * before or after its neighbour is no report. Telemetry, not a refusal: the
+ * row is still the best text the corpus has for its window, and the fix is in
+ * the connector. A wider gap is a version not yet ingested and is not
+ * reported; the coverage census owns it.
  */
-type ReportWindowJunctionsArgs = {
-  input: Pick<
-    LegislationDocumentInput,
-    "sourceId" | "eli" | "language" | "version" | "effectiveDate"
-  >;
-  window: StoredWindow;
-  classification: LegislationExpressionClassification;
-  documentId: SafeId<"legislationDocument">;
-  scopedDb: ScopedDb;
-};
-
-const reportWindowJunctions = async ({
+const reportWorkWindows = ({
   input,
-  window,
-  classification,
   documentId,
-  scopedDb,
-}: ReportWindowJunctionsArgs): Promise<void> => {
-  const validFrom = window.versionValidFrom;
-  // A version that cannot apply meets no neighbour: its dates are the
-  // publisher's as stated, not a window any read would cross.
-  if (validFrom === null || !isEligibleLegislationExpression(classification)) {
-    return;
-  }
+  classification,
+  defects,
+}: {
+  input: LegislationDocumentInput;
+  documentId: SafeId<"legislationDocument">;
+  /** What the write stored the version as, or null where it wrote none. */
+  classification: LegislationExpressionClassification | null;
+  defects: WorkWindowsOutcome["defects"];
+}): void => {
   const entryIntoForce = input.effectiveDate ?? null;
-  if (opensBeforeEntryIntoForce(input.version, entryIntoForce)) {
+  if (
+    classification !== null &&
+    isEligibleLegislationExpression(classification) &&
+    opensBeforeEntryIntoForce(input.version, entryIntoForce)
+  ) {
     logger.error("legislation.ingestion.version_before_entry_into_force", {
       documentId,
       sourceId: input.sourceId,
       eli: input.eli,
       language: input.language,
-      validFrom,
-      entryIntoForce,
+      validFrom: storedWindow(input.version).versionValidFrom ?? "",
+      entryIntoForce: entryIntoForce ?? "",
     });
   }
-  // Only versions that can apply are neighbours: a version that never took
-  // effect or carries an inconsistent publisher window is not a junction the
-  // point-in-time reads would ever cross.
-  const work = and(
-    eq(legislationDocuments.sourceId, input.sourceId),
-    eq(legislationDocuments.eli, input.eli),
-    eq(legislationDocuments.language, input.language),
-    eligibleExpression(legislationVersionRef(legislationDocuments)),
-  );
-  const neighbour = async (
-    where: SQL,
-    order: SQL,
-  ): Promise<{ validFrom: string | null; validTo: string | null }[]> =>
-    await scopedDb((tx) =>
-      tx
-        .select({
-          validFrom: legislationDocuments.versionValidFrom,
-          validTo: legislationDocuments.versionValidTo,
-        })
-        .from(legislationDocuments)
-        .where(and(work, where))
-        .orderBy(order)
-        .limit(1),
-    );
-  const [[earlier], [sameDay], [later]] = await Promise.all([
-    neighbour(
-      lt(legislationDocuments.versionValidFrom, validFrom),
-      desc(legislationDocuments.versionValidFrom),
-    ),
-    // Two expressions of one work can open the same day, and an index range
-    // either side of that day sees neither of them.
-    neighbour(
-      sql`${eq(legislationDocuments.versionValidFrom, validFrom)} AND ${ne(legislationDocuments.id, documentId)}`,
-      asc(legislationDocuments.id),
-    ),
-    neighbour(
-      gt(legislationDocuments.versionValidFrom, validFrom),
-      asc(legislationDocuments.versionValidFrom),
-    ),
-  ]);
-
-  const run = [
-    ...(earlier?.validFrom
-      ? [{ validFrom: earlier.validFrom, validTo: earlier.validTo }]
-      : []),
-    ...(sameDay?.validFrom
-      ? [{ validFrom: sameDay.validFrom, validTo: sameDay.validTo }]
-      : []),
-    { validFrom, validTo: window.versionValidTo },
-    ...(later?.validFrom
-      ? [{ validFrom: later.validFrom, validTo: later.validTo }]
-      : []),
-  ];
-  for (const defect of defectiveJunctions(run)) {
+  for (const defect of defects) {
     logger.error("legislation.ingestion.version_window_discontiguous", {
       documentId,
       sourceId: input.sourceId,
@@ -473,9 +538,11 @@ const STORED_VERSION_COLUMNS = {
   expressionKind: legislationDocuments.expressionKind,
   windowDisposition: legislationDocuments.windowDisposition,
   windowDispositionBasis: legislationDocuments.windowDispositionBasis,
+  versionValidTo: legislationDocuments.versionValidTo,
 };
 
 type StoredVersion = {
+  versionValidTo: string | null;
   metadata: Record<string, unknown> | null;
   country: string;
   slug: string | null;
@@ -850,6 +917,20 @@ export const confirmLegislationObservationTx = async (
     .where(eq(legislationDocuments.id, documentId));
 };
 
+/**
+ * `metadata` with the row's recorded country disagreement and no other:
+ * historical disagreement evidence survives all ordinary refreshes.
+ */
+const withStoredCountryDisagreement = (
+  { countryDisagreement: _incoming, ...metadata }: Record<string, unknown>,
+  row: StoredVersion | undefined,
+): Record<string, unknown> => {
+  const stored = row === undefined ? undefined : readCountryDisagreement(row);
+  return stored === undefined
+    ? metadata
+    : { ...metadata, countryDisagreement: stored };
+};
+
 type CommitLegislationVersionOptions = {
   documentId: SafeId<"legislationDocument">;
   order: bigint;
@@ -860,9 +941,15 @@ type CommitLegislationVersionOptions = {
 };
 
 /**
- * Update the version's row, or insert it. Under the identity lock a writer
- * that found nothing looks once more before inserting: a concurrent writer
- * may have stored the version since, and then its row is this version's row.
+ * Update the version's row, or insert it, and close the windows it ends, in
+ * one transaction. The Work's lock is taken first, so versions of one Work are
+ * written one after another: each write reads every window the one before it
+ * left, whatever lane or order it came in, and no reader sees a version open
+ * beside the one it replaces (`settleWindows`).
+ *
+ * Under the identity lock a writer that found nothing looks once more before
+ * inserting: a concurrent writer may have stored the version since, and then
+ * its row is this version's row.
  *
  * The row is read again under its lock and the classification decided from
  * that read, not the one before the payload write: a withdrawal committed in
@@ -906,10 +993,27 @@ const commitLegislationVersion = async ({
     if (publisherId !== undefined) {
       await lockExpressionIdentity(tx, input, publisherId);
     }
+    const others = (await readWorkWindowsTx(tx, input)).filter(
+      ({ id }) => id !== documentId,
+    );
+    const ownWindow = statedWorkWindow(documentId, revision);
+    // Every row this write can change, in the id order the other writers of
+    // several versions take them. Counting this version as one that applies
+    // only adds rows: its classification is decided under the lock.
+    await lockLegislationVersionRows(tx, [
+      documentId,
+      ...settleWorkWindows({ others, own: ownWindow }).closes.map(
+        ({ id }) => id,
+      ),
+    ]);
     const row = await findStoredVersionTx(tx, revision, true);
     // Documents of one page share its order and are written in page order.
     if (row !== undefined && row.sourceObservationOrder > order) {
-      return { type: "skipped", id: row.id } as const;
+      return {
+        type: "skipped",
+        id: row.id,
+        windows: UNTOUCHED_WINDOWS,
+      } as const;
     }
     const refusal = await observeStoredCountryTx(tx, row, input);
     if (refusal !== undefined) {
@@ -936,10 +1040,18 @@ const commitLegislationVersion = async ({
     });
     const decided = storedClassification(input, stated, row);
     const sourceHash = revision.sourceHash(decided);
+    const work = settleWorkWindows({
+      others,
+      own: isEligibleLegislationExpression(decided) ? ownWindow : null,
+    });
+    await closeReplacedVersionsTx(tx, projectionLock, work.closes);
     if (
       row?.sourceHash === sourceHash &&
       canSkipStoredVersion(row, decided) &&
-      samePointers(row, pointers)
+      samePointers(row, pointers) &&
+      // The hash covers the window the publisher stated; a successor can have
+      // moved where that window has to close since.
+      (work.own === null || row.versionValidTo === work.own.validTo)
     ) {
       await confirmLegislationObservationTx(tx, {
         documentId,
@@ -947,26 +1059,20 @@ const commitLegislationVersion = async ({
         publisherExpressionId: publisherId ?? row.publisherExpressionId,
         sourceRaw: input.sourceRaw === undefined ? undefined : sourceRaw,
       });
-      if (projectionLock !== null) {
-        await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-          lock: projectionLock,
-          subject: { family: "legislation", entityId: documentId },
-        });
-      }
-      return { type: "skipped", id: documentId } as const;
+      await synchronizeProjectionTx(tx, projectionLock, documentId);
+      return {
+        type: "skipped",
+        id: documentId,
+        windows: workWindowsOutcome(work, null),
+      } as const;
     }
     const revisionValues = revision.values(
       input.sourceRaw === undefined && row !== undefined ? row : sourceRaw,
     );
-    const metadata = { ...revisionValues.metadata };
-    // Historical disagreement evidence survives all ordinary refreshes.
-    delete metadata["countryDisagreement"];
-    if (row !== undefined) {
-      const countryObservations = readCountryDisagreement(row);
-      if (countryObservations !== undefined) {
-        metadata["countryDisagreement"] = countryObservations;
-      }
-    }
+    const metadata = withStoredCountryDisagreement(
+      withSuccessorClose({ ...revisionValues.metadata }, work.own),
+      row,
+    );
     const country =
       row !== undefined && row.country.trim() !== ""
         ? row.country
@@ -986,6 +1092,7 @@ const commitLegislationVersion = async ({
     }
     const decidedValues = {
       ...revisionValues,
+      ...(work.own === null ? {} : { versionValidTo: work.own.validTo }),
       metadata,
       country,
       // Preserve published expression addresses while new expressions inherit
@@ -1004,17 +1111,13 @@ const commitLegislationVersion = async ({
       row === undefined,
     );
     await syncLegislationWorkIdentifiersTx(tx, input);
-    if (projectionLock !== null) {
-      await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
-        lock: projectionLock,
-        subject: { family: "legislation", entityId: documentId },
-      });
-    }
+    await synchronizeProjectionTx(tx, projectionLock, documentId);
     return {
       type: "published",
       id: documentId,
       inserted: row === undefined,
       classification: decided,
+      windows: workWindowsOutcome(work, documentId),
     } as const;
   });
 };
@@ -1286,7 +1389,6 @@ export const processLegislationDocument = async (
   const revisionInput = revision.input;
   const amendmentObservation = revision.amendmentObservation;
   reportRejectedAmendments(revision);
-  const window = revision.window;
   const stated = statedClassification(revisionInput);
   const found = await scopedDb(
     async (tx) => await findStoredVersionTx(tx, revision, false),
@@ -1418,24 +1520,24 @@ export const processLegislationDocument = async (
             "Legislation expression changed identity twice during publication",
           );
     case "published":
-      await reportWindowJunctions({
-        input: revisionInput,
-        window,
-        classification: written.classification,
-        documentId: written.id,
-        scopedDb,
-      });
-      break;
     case "skipped":
+      reportWorkWindows({
+        input: revisionInput,
+        documentId: written.id,
+        classification:
+          written.type === "published" ? written.classification : null,
+        defects: written.windows.defects,
+      });
       break;
     default:
       written satisfies never;
       return panic(`Unhandled publication: ${String(written)}`);
   }
+  // A moved window is a new revision of its row, which its summary names.
   await recoverVersionChanges({
     db: scopedDb,
     works: [revisionInput],
-    around: written.id,
+    around: [written.id, ...written.windows.closed],
   });
   return {
     type: "stored",
