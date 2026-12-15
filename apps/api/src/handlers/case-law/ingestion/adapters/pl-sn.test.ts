@@ -317,7 +317,7 @@ describe("listing one decision date", () => {
         slice: "2025-06-11",
         page: 0,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

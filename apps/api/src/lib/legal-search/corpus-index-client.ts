@@ -2530,7 +2530,7 @@ const buildClient = (
               ? parseRecordArray(response["splits"])
               : null;
             if (splits === null) {
-              return invalidSplitList();
+              invalidSplitList();
             }
             if (pass.length + splits.length > MAX_SETTLEMENT_SPLITS) {
               throw new CorpusIndexError({

@@ -365,7 +365,7 @@ describe("createLazyRedisClient", () => {
       },
     );
     const rejected = async (promise: ReturnType<typeof lazy.ready>) =>
-      Promise.allSettled([promise]).then(([settlement]) =>
+      Promise.allSettled([promise]).then(([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
       );
     expect(

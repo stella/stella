@@ -607,7 +607,7 @@ test("an unregistered route fails before reservation mutates state", async () =>
         leaseMs: LEASE_MS,
       }),
     ),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejection).toMatchObject({
@@ -3950,7 +3950,7 @@ test("an erasure outlives the deletion of its canonical row", async () => {
         desiredIndexId: INDEX_ID,
       })
       .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID)),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejectionMessages(revived)).toContain(
@@ -4125,7 +4125,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
           appliedIndexId: null,
         })
         .where(eq(corpusIndexProjectionStates.entityId, DECISION_ID)),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
   expect(rejectionMessages(await markErased())).toContain(

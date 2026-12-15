@@ -661,6 +661,10 @@ if (!databaseUrl || !enabled) {
                   transfer: null,
                 })
               ).unwrap();
+            default:
+              return panic(
+                `Unhandled mutation: ${String(mutation satisfies never)}`,
+              );
           }
         };
         const outcome = await mutate();

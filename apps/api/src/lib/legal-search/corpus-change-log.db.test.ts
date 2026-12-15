@@ -213,7 +213,7 @@ test("a route starts unproved: an insert with a proved position is refused", asy
 });
 
 const failureOf = async (write: () => Promise<unknown>) =>
-  await Promise.allSettled([write()]).then(([settlement]) =>
+  await Promise.allSettled([write()]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

@@ -675,7 +675,7 @@ describe("writeS3ObjectWithRetry", () => {
         { type: "fixture" },
         failingWriter(attempts, Number.POSITIVE_INFINITY),
       ),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
@@ -844,7 +844,7 @@ describe("readCorpusS3Range", () => {
         length: 8,
         signal: new AbortController().signal,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
@@ -873,7 +873,7 @@ describe("readCorpusS3Range", () => {
           length: 8,
           signal: new AbortController().signal,
         }),
-      ]).then(([settlement]) =>
+      ]).then(([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
       );
     };
@@ -944,7 +944,7 @@ describe("readCorpusS3Range", () => {
         length: 8,
         signal: new AbortController().signal,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

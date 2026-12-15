@@ -98,7 +98,7 @@ export const lockCorpusIndexProjectionMutationsTx = async (
 ): Promise<void> => {
   const ordered = uniqueOrderedTargets(targets);
   if (ordered.length === 0) {
-    return panic("Corpus projection mutation requires a generation target");
+    panic("Corpus projection mutation requires a generation target");
   }
   await lockCorpusIndexProjectionWriterTx(tx);
   const predicate = or(
@@ -110,7 +110,7 @@ export const lockCorpusIndexProjectionMutationsTx = async (
     ),
   );
   if (predicate === undefined) {
-    return panic("Corpus projection mutation target predicate is empty");
+    panic("Corpus projection mutation target predicate is empty");
   }
   const registered = await tx
     .select({
@@ -133,7 +133,7 @@ export const lockCorpusIndexProjectionMutationsTx = async (
       );
     })
   ) {
-    return panic("Corpus projection mutation generation is not registered");
+    panic("Corpus projection mutation generation is not registered");
   }
 };
 
@@ -297,7 +297,7 @@ export const lockCorpusIndexProjectionIntentMutationsTx = async (
 ): Promise<void> => {
   const uniqueIds = new Set(intentIds);
   if (uniqueIds.size === 0 || uniqueIds.size !== intentIds.length) {
-    return panic("Corpus projection mutation intent ids must be unique");
+    panic("Corpus projection mutation intent ids must be unique");
   }
   const identities = await tx
     .select({
@@ -308,7 +308,7 @@ export const lockCorpusIndexProjectionIntentMutationsTx = async (
     .from(corpusIndexProjectionIntents)
     .where(inArray(corpusIndexProjectionIntents.id, [...uniqueIds]));
   if (identities.length !== uniqueIds.size) {
-    return panic("Corpus projection mutation intent identity changed");
+    panic("Corpus projection mutation intent identity changed");
   }
   await lockCorpusIndexProjectionMutationsTx(tx, identities);
 };

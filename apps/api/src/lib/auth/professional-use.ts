@@ -573,7 +573,7 @@ const recordProfessionalUseAcceptance = async ({
   });
   const accepted = await readUserProfessionalUse(tx, userId);
   if (accepted.status !== PROFESSIONAL_USE_STATUS.accepted) {
-    return panic("The professional-use acceptance did not persist");
+    panic("The professional-use acceptance did not persist");
   }
   // Bounded by the organizations one account owns.
   const pending = await tx

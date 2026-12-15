@@ -158,7 +158,7 @@ describe("plain-text item rejection", () => {
           build: async () => await Promise.reject(error),
           decisionOf: () => undefined,
         }),
-      ]).then(([settlement]) =>
+      ]).then(([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
       );
       expect(rejection).toBe(error);

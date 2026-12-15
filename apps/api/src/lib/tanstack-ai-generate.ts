@@ -2986,11 +2986,11 @@ const anthropicThinkingReservation = (
   const enabledThinking: object = thinking;
   if (
     !("budget_tokens" in enabledThinking) ||
-    typeof enabledThinking["budget_tokens"] !== "number"
+    typeof enabledThinking.budget_tokens !== "number"
   ) {
     return panic("Enabled Anthropic thinking requires a numeric token budget");
   }
-  return enabledThinking["budget_tokens"];
+  return enabledThinking.budget_tokens;
 };
 
 /** The thinking a Messages API request asks for, on any provider that sends one. */

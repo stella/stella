@@ -129,7 +129,7 @@ test("generation registration fails closed on a drifted binding", async () => {
           LEGISLATION_TARGET,
         ),
     ),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejection).toMatchObject({
@@ -182,7 +182,7 @@ test("two serving generations of one family break the activation invariant", asy
         "case_law",
       );
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejection).toMatchObject({

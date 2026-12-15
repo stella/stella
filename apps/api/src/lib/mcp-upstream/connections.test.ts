@@ -673,7 +673,7 @@ describe("MCP upstream connection lifecycle", () => {
         safeDb: makeSafeDb(),
         userId,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
@@ -704,7 +704,7 @@ describe("MCP upstream connection lifecycle", () => {
         safeDb: makeSafeDb(),
         userId,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);

@@ -34,7 +34,7 @@ export const createTanStackTerminalHooks = (
   let terminalSeen = false;
   const once = async (event: TanStackChatTerminalEvent): Promise<void> => {
     if (terminalSeen) {
-      return panic("TanStack emitted more than one terminal hook for one run");
+      panic("TanStack emitted more than one terminal hook for one run");
     }
     terminalSeen = true;
     await onTerminal(event);

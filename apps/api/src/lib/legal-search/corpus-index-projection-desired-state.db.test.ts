@@ -802,7 +802,9 @@ const caseLawProjection = async () => ({
     ),
 });
 
-const refusalOf = async (work: (tx: Transaction) => Promise<unknown>) => {
+const refusalOf = async (
+  work: (tx: Transaction) => Promise<unknown>,
+): Promise<unknown> => {
   const [outcome] = await Promise.allSettled([
     db.transaction(async (raw) => await work(testTransaction(raw))),
   ]);

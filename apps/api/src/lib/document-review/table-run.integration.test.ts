@@ -116,7 +116,7 @@ const violationText = (error: unknown): string => {
 };
 
 const rejectionOf = async (operation: Promise<unknown>): Promise<unknown> =>
-  await Promise.allSettled([operation]).then(([settlement]) =>
+  await Promise.allSettled([operation]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

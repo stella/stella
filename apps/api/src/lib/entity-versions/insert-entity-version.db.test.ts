@@ -188,7 +188,7 @@ test("a code that can never be redrawn fails loudly rather than looping", async 
         stamp: "2026/001/001.v6",
       });
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
@@ -235,7 +235,7 @@ test("a unique violation on any other constraint is not retried", async () => {
       await insertEntityVersion(testTransaction(tx), values);
       await insertEntityVersion(testTransaction(tx), values);
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

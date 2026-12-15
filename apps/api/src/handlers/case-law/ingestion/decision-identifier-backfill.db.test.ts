@@ -201,7 +201,7 @@ test("resumes committed pages and converges to an exact replay-safe projection",
   // bun-types declares `.rejects.toThrow` as void; capture the rejection so
   // type-aware lint and the runtime observe the same promise.
   const interruption: unknown = await Promise.allSettled([interruptedRun]).then(
-    ([settlement]) =>
+    ([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(interruption).toMatchObject({
@@ -575,7 +575,7 @@ test("rejects a batch larger than the bounded backfill page", async () => {
     runDecisionIdentifierBackfill(rootDb(), {
       batchSize: 501,
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(outcome).toMatchObject({

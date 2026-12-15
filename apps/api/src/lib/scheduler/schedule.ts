@@ -59,14 +59,14 @@ const validateDailySchedule = ({
   timeZone,
 }: SchedulerDailySchedule): void => {
   if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
-    return panic("Scheduler daily hour must be between 0 and 23");
+    panic("Scheduler daily hour must be between 0 and 23");
   }
 
   if (!Number.isInteger(minute) || minute < 0 || minute > 59) {
-    return panic("Scheduler daily minute must be between 0 and 59");
+    panic("Scheduler daily minute must be between 0 and 59");
   }
 
   if (timeZone.trim() === "") {
-    return panic("Scheduler daily timeZone must not be empty");
+    panic("Scheduler daily timeZone must not be empty");
   }
 };

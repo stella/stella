@@ -192,7 +192,7 @@ const recognize = async (
     const logits = output[recSession.outputNames[0] ?? ""];
     const data = logits?.data;
     if (!logits || !(data instanceof Float32Array)) {
-      return die("recognition model produced no float output");
+      die("recognition model produced no float output");
     }
     const [count, steps, classes] = logits.dims;
     if (
@@ -201,7 +201,7 @@ const recognize = async (
       classes === undefined ||
       count !== batch.length
     ) {
-      return die("recognition model produced an unexpected shape");
+      die("recognition model produced an unexpected shape");
     }
     for (let bi = 0; bi < count; bi += 1) {
       const boxIndex = batch[bi] ?? 0;

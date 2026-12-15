@@ -499,7 +499,7 @@ describe("folio collaboration room ownership", () => {
             yjsSnapshotFileId: createSafeId<"userFile">(),
           })
           .execute(),
-      ]).then(([settlement]) =>
+      ]).then(([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
       );
 

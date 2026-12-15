@@ -192,7 +192,7 @@ test("the revision shares the projection mutation transaction", async () => {
         .where(eq(corpusIndexProjectionStates.entityId, ENTITY_IDS[0]));
       throw new Error("roll back revision fixture");
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

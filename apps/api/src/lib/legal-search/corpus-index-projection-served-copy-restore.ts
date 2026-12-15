@@ -65,7 +65,7 @@ export const restoreServedCorpusProjectionRevisionsTx = async (
     recordTransitionAuditEvent: () => undefined,
   });
   if (restored.length !== intentIds.length) {
-    return panic(
+    panic(
       `Corpus projection restored ${restored.length} of ${intentIds.length} revisions`,
     );
   }

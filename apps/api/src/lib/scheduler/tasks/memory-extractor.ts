@@ -317,7 +317,7 @@ const runMemoryExtraction = async ({
       }
       default: {
         persisted satisfies never;
-        return panic(`Unhandled persistence outcome: ${String(persisted)}`);
+        panic(`Unhandled persistence outcome: ${String(persisted)}`);
       }
     }
     await processCompactionAt(index + 1);

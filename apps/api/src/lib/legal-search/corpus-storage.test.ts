@@ -552,7 +552,7 @@ describe("readCorpusPayloadOrFallback", () => {
         read: unreadable,
         fallback: () => null,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

@@ -249,7 +249,7 @@ const replaceText = (
   for (const [index, node] of source.textNodes.entries()) {
     const span = translation.spans.at(index);
     if (!span) {
-      return fail(
+      fail(
         "invalid-spans",
         `Translation for ${rowId} has no span ${index + 1}`,
       );
@@ -293,7 +293,7 @@ const applyRow = (
 ): void => {
   const target = paragraphs.get(row.rowId);
   if (!target) {
-    return fail(
+    fail(
       "missing-paragraph",
       `Bilingual row ${row.rowId} has no matching paragraph`,
     );
@@ -312,24 +312,21 @@ const applyRow = (
     }
     const translated = target.cloneNode(true);
     if (!isElement(translated)) {
-      return fail(
-        "malformed-xml",
-        `Could not clone bilingual row ${row.rowId}`,
-      );
+      fail("malformed-xml", `Could not clone bilingual row ${row.rowId}`);
     }
     replaceText(row.rowId, translated, translation);
     appendInlineContent(doc, target, translated);
     return;
   }
   if (row.sourceParaId === null) {
-    return fail(
+    fail(
       "missing-paragraph",
       `Bilingual inline row ${row.rowId} has no source paragraph`,
     );
   }
   const source = paragraphs.get(row.sourceParaId);
   if (!source) {
-    return fail(
+    fail(
       "missing-paragraph",
       `Bilingual row ${row.rowId} has no matching source paragraph`,
     );

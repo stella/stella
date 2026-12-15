@@ -162,7 +162,7 @@ describe("deploymentFeatureGateExcept", () => {
           return new Response(null, { status: 204 });
         },
       ),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     return { thrown, received };

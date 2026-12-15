@@ -875,7 +875,7 @@ describe("TanStack AI structured output generation", () => {
         serviceTier: "standard",
         tenantWorkspaceIds: [],
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
 
@@ -1722,7 +1722,7 @@ describe("TanStack AI model-ingress guard", () => {
         systemPromptOrigin: "server-built",
         tenantWorkspaceIds: [tenantWorkspaceId],
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
 
@@ -2920,7 +2920,7 @@ describe("a chat run a caller consumes itself", () => {
           chunks.push(chunk);
         }
       })(),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
     return { chunks, caught };
@@ -3349,7 +3349,7 @@ const generateObjectWith = async (
       ...extra,
       resolveTextModel: () => structuredStreamModel(stream),
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? undefined : settlement.reason,
   );
 

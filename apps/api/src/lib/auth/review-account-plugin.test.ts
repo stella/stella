@@ -285,7 +285,7 @@ describe("restricted review account password sign-in", () => {
       headers: { cookie: sessionCookie(response) },
     });
     expect(session?.user.email).toBe(reviewEmail);
-    expect(session?.session["activeOrganizationId"]).toBe(reviewOrganizationId);
+    expect(session?.session.activeOrganizationId).toBe(reviewOrganizationId);
   });
 
   test("answers every other address exactly as a wrong password", async () => {

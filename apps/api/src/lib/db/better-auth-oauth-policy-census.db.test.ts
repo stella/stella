@@ -51,7 +51,7 @@ afterAll(async () => {
 const captureCensusRejection = async (
   operation: Promise<void>,
 ): Promise<unknown> =>
-  await Promise.allSettled([operation]).then(([settlement]) =>
+  await Promise.allSettled([operation]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

@@ -95,7 +95,7 @@ describe("file derivative reservation recovery", () => {
         job,
         now,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(DelayedError);

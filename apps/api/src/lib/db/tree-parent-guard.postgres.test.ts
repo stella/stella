@@ -236,7 +236,7 @@ const expectAcyclic = (parents: ReadonlyMap<string, string | null>) => {
 };
 
 const failureOf = async (work: Promise<unknown>): Promise<unknown> =>
-  await Promise.allSettled([work]).then(([settlement]) =>
+  await Promise.allSettled([work]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? undefined : settlement.reason,
   );
 

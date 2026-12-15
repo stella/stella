@@ -705,7 +705,7 @@ test("a row whose jurisdiction has no erase-only route probes no held copy", asy
 test("a bulk load is refused while a whole generation upserts its jurisdiction", async () => {
   await register(WHOLE, "serving");
   await register(PARTIAL, "building");
-  const admit = async () => {
+  const admit = async (): Promise<unknown> => {
     const [outcome] = await Promise.allSettled([
       inTx(async (tx) => {
         await refuseWholeCorpusGenerationUpsertsTx(tx, "case_law", "USA");

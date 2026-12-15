@@ -157,7 +157,7 @@ describe("maybeSkillTools", () => {
         slug: disabledSlug,
         tools: result.value,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(disabledLoad).toBeInstanceOf(Error);

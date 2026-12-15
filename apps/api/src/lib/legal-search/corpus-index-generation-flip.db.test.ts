@@ -410,7 +410,7 @@ test("the receipt's digest is reproducible from the stored row and covers actor,
     // db-await-in-loop: one rejected update per covered column
     const updated = await Promise.allSettled([
       db.execute(sql`UPDATE corpus_index_generation_flips SET ${change}`),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? "updated" : settlement.reason,
     );
     expect(isPgError(updated, "23514")).toBe(true);

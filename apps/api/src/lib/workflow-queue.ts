@@ -408,7 +408,7 @@ const enqueueEntityJobs = async ({
     return;
   }
   if (entityIds.length !== jobIds.length) {
-    return panic("Workflow job IDs must match entity IDs");
+    panic("Workflow job IDs must match entity IDs");
   }
 
   await q.addBulk(
@@ -1872,10 +1872,11 @@ const processOneBatch = async ({
               if (skippedPropertyIds.includes(propertyId)) {
                 break;
               }
-              return panic(`AI property ${propertyId} was not settled`);
+              panic(`AI property ${propertyId} was not settled`);
+              break;
             default:
               outcome satisfies never;
-              return panic(`Unhandled AI settlement: ${String(outcome)}`);
+              panic(`Unhandled AI settlement: ${String(outcome)}`);
           }
         }
       }
@@ -1927,10 +1928,11 @@ const processOneBatch = async ({
             erroredProperties.push(property);
             break;
           case undefined:
-            return panic(`Verdict property ${property.id} was not settled`);
+            panic(`Verdict property ${property.id} was not settled`);
+            break;
           default:
             settlement satisfies never;
-            return panic(`Unhandled verdict settlement: ${String(settlement)}`);
+            panic(`Unhandled verdict settlement: ${String(settlement)}`);
         }
       }
 

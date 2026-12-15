@@ -127,7 +127,7 @@ describe("reading an organization's time zone", () => {
     // bun-types declares `.rejects.toThrow` as void; capture the rejection.
     const failure = await Promise.allSettled([
       readZone(ORGANIZATIONS.germanDefault),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(failure).toMatchObject({

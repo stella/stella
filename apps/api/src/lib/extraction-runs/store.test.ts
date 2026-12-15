@@ -169,7 +169,7 @@ describe("extraction run store contract", () => {
     await store.start({ ...key, total: 2 });
     const invalidCompleted: unknown = await Promise.allSettled([
       store.syncProgress({ ...key, completed: Number.NaN, total: 2 }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(invalidCompleted).toBeInstanceOf(Error);
@@ -314,7 +314,7 @@ describe("extraction run store contract", () => {
           scope: "workspace",
         });
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

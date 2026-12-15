@@ -168,7 +168,7 @@ test("rejects a writer reservation after workspace deletion seals", async () => 
       workspaceId,
       mode: "share",
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

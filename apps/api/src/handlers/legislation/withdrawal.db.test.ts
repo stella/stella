@@ -334,7 +334,7 @@ test("a withdrawal names its version by id only, in bounded batches", async () =
   const observation = await allocateLegislationObservation(SOURCE_ID, scopedDb);
   const rejection: unknown = await Promise.allSettled([
     withdrawLegislationVersions(oversized, scopedDb, observation),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejection).toBeInstanceOf(Error);

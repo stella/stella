@@ -22,6 +22,13 @@ import { huBhgyAdapter } from "./hu-bhgy";
 
 type Publisher = "hu-bhgy" | "pl-sn";
 const testFetch = createTestFetch();
+
+/** What a publisher's body stream can fail with: an error, a string, a plain record. */
+const BROKEN_BODY_FAILURES: readonly unknown[] = [
+  new DOMException("Publisher stream failed", "NetworkError"),
+  "publisher transport refused",
+  { code: "STREAM_FAILED" },
+];
 beforeEach(() => {
   spyOn(Bun, "sleep").mockResolvedValue(undefined);
 });
@@ -132,11 +139,7 @@ for (const publisher of ["hu-bhgy", "pl-sn"] as const) {
       },
     );
 
-    test.each([
-      new DOMException("Publisher stream failed", "NetworkError"),
-      "publisher transport refused",
-      { code: "STREAM_FAILED" },
-    ])(
+    test.each(BROKEN_BODY_FAILURES)(
       "a broken body retains its error or normalized cause: %j",
       async (failure) => {
         testFetch.set(

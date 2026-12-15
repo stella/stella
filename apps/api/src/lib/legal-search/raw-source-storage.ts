@@ -226,7 +226,7 @@ const putRawSourcePayload = async ({
         break;
       default:
         status satisfies never;
-        return panic(`Unhandled raw object write status: ${String(status)}`);
+        panic(`Unhandled raw object write status: ${String(status)}`);
     }
   } else {
     await writeS3ObjectWithRetry(

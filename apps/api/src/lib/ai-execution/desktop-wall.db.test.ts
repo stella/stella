@@ -278,6 +278,18 @@ const framed = (message: object) => {
  * is read as the wire schema reads it, accepted, and answered by
  * `behaviour`, through the store functions the gateway session uses.
  */
+/** `work`'s outcome once the served computer has stopped, whichever way it settled. */
+const afterStopping = async <T>(
+  computer: { stop: () => Promise<void> },
+  work: Promise<T>,
+): Promise<T> => {
+  try {
+    return await work;
+  } finally {
+    await computer.stop();
+  }
+};
+
 const serveComputer = (
   binding: Awaited<ReturnType<typeof connectComputer>>,
   /** One behaviour for every run, or one per run in order (the last repeats). */
@@ -1454,9 +1466,10 @@ describe("every owned completion kind runs on the member's computer", () => {
         bell,
       );
       const { cloud, deps } = proofDeps(runBell, bell);
-      const result = await OWNED_KIND_DRIVERS[kind](deps).finally(async () => {
-        await computer.stop();
-      });
+      const result = await afterStopping(
+        computer,
+        OWNED_KIND_DRIVERS[kind](deps),
+      );
       expect(computer.received).toHaveLength(1);
       expect(computer.received[0]).toMatchObject({
         type: "run.start",
@@ -1502,10 +1515,9 @@ describe("every owned completion kind runs on the member's computer", () => {
         const bell = createComputerBell();
         const computer = serveComputer(binding, behaviour, runBell, bell);
         const { cloud, deps } = proofDeps(runBell, bell);
-        const result = await OWNED_KIND_DRIVERS[kind](deps).finally(
-          async () => {
-            await computer.stop();
-          },
+        const result = await afterStopping(
+          computer,
+          OWNED_KIND_DRIVERS[kind](deps),
         );
         expect({ policy, behaviour, starts: computer.received.length }).toEqual(
           { policy, behaviour, starts },
@@ -1702,14 +1714,15 @@ describe("where a stored result ran lives as long as the result", () => {
       bell,
     );
     const { cloud, deps } = proofDeps(runBell, bell);
-    const answered = await driveHandler({
-      actionKind: "chat.thread-recap",
-      handler: createGetThreadRecap(deps),
-      input: { params: { threadId }, query: {} },
-      read: (response) => response["recap"],
-    }).finally(async () => {
-      await computer.stop();
-    });
+    const answered = await afterStopping(
+      computer,
+      driveHandler({
+        actionKind: "chat.thread-recap",
+        handler: createGetThreadRecap(deps),
+        input: { params: { threadId }, query: {} },
+        read: (response) => response["recap"],
+      }),
+    );
 
     expect(answered).toEqual({
       text: "You agreed to sign the lease on 5 May.",

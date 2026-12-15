@@ -132,7 +132,7 @@ const searchBody = (items: readonly SaosItem[], totalResults: number): string =>
 const sliceRejection = async (slice: string): Promise<unknown> =>
   await Promise.allSettled([
     reconciliation.listSlicePage({ slice, page: 0 }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

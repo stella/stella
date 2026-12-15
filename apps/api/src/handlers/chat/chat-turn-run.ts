@@ -872,7 +872,7 @@ export class ChatTurnRun {
     persist: () => Promise<ChatTurnStoredSettlement>,
   ): Promise<void> {
     if (this.state.status !== "producing") {
-      return panic(`A chat turn run cannot settle once ${this.state.status}`);
+      panic(`A chat turn run cannot settle once ${this.state.status}`);
     }
     // Settling ends the run's hold on the turn: from here a beat would find
     // the turn no longer running and cut the response's last chunks.
@@ -995,7 +995,7 @@ export class ChatTurnRun {
   ): Promise<void> {
     const { status } = this.state;
     if (status === "settled") {
-      return panic("A settled chat turn run cannot fail");
+      panic("A settled chat turn run cannot fail");
     }
     const { owner } = this.options;
     const checkpoint = this.restorableCheckpoint;
@@ -1045,7 +1045,7 @@ export class ChatTurnRun {
    * callback can release this producing run. */
   async failProduction(source: "not-started" | "started"): Promise<void> {
     if (this.state.status !== "producing") {
-      return panic(`Cannot fail a producer once ${this.state.status}`);
+      panic(`Cannot fail a producer once ${this.state.status}`);
     }
     try {
       // A delivery failure the stream explained settles the turn with the same

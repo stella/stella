@@ -37,7 +37,7 @@ const parseFailure = async (pdfBytes: Uint8Array): Promise<unknown> =>
       decisionDate: undefined,
       decisionType: undefined,
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled"
       ? new Error("expected the parse to fail")
       : settlement.reason,

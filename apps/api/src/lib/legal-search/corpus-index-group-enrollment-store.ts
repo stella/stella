@@ -215,7 +215,7 @@ export const attestCorpusIndexGroupEnrollmentTx = async (
 ): Promise<void> => {
   const group = requireRegisteredGroup(target);
   if (effectiveDigest !== group.effectiveDigest) {
-    return panic(`Attested contract is not the declared one: ${group.indexId}`);
+    panic(`Attested contract is not the declared one: ${group.indexId}`);
   }
   const attested = await tx
     .update(corpusIndexGroupEnrollments)
@@ -250,7 +250,7 @@ export const attestCorpusIndexGroupEnrollmentTx = async (
   }
   const readiness = await readRegisteredGroupReadinessTx(tx, group);
   if (readiness.type !== "attested") {
-    return panic(
+    panic(
       `Corpus index group cannot be attested (${readiness.reason}): ${group.indexId}`,
     );
   }

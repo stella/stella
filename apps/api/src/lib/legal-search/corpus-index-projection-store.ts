@@ -4017,7 +4017,7 @@ const writeCorpusProjectionProofTransitionsTx = async (
     )
     .returning({ id: corpusIndexProjectionIntents.id });
   if (written.length !== transitions.length + retired.length) {
-    return panic(
+    panic(
       `Projection proof wrote ${written.length} of ${transitions.length + retired.length} locked revisions`,
     );
   }
@@ -4077,7 +4077,7 @@ const writeCorpusProjectionProofTransitionsTx = async (
       )
       .returning({ entityId: corpusIndexProjectionStates.entityId });
     if (appliedStates.length !== applied.length) {
-      return panic(
+      panic(
         `Projection proof CAS applied ${appliedStates.length} of ${applied.length} locked states`,
       );
     }
@@ -4229,7 +4229,7 @@ const chargeGivenUpRevisionsTx = async (
     )
     .returning({ entityId: corpusIndexProjectionStates.entityId });
   if (charged.length !== unproven.length) {
-    return panic(
+    panic(
       `Unproven projection charge matched ${charged.length} of ${unproven.length} states`,
     );
   }

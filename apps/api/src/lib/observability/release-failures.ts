@@ -93,7 +93,7 @@ export const countReleaseFailure = ({
       break;
     default: {
       RELEASE_FAILURE_GRADE_DISPOSITION[grade] satisfies never;
-      return panic("Unhandled release failure disposition");
+      panic("Unhandled release failure disposition");
     }
   }
   const key = [handler, errorClass, errorCode, reason].join("|");

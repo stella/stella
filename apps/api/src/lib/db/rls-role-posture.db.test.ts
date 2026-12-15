@@ -29,7 +29,7 @@ const testState = createTestState({ file: import.meta.path, config: envBase });
 
 const capturePostureRejection = async (database = rootDb) =>
   await Promise.allSettled([assertApplicationRlsRolePosture(database)]).then(
-    ([settlement]) =>
+    ([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

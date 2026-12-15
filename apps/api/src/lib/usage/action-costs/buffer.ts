@@ -58,7 +58,7 @@ export const createObservationBuffer = <T>({
         break;
       default:
         drain satisfies never;
-        return panic("Unhandled observation buffer drain state");
+        panic("Unhandled observation buffer drain state");
     }
     const done = writeAll();
     drain = { type: "draining", done };

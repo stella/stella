@@ -2280,7 +2280,7 @@ test("a slice budget outside 1..MAX is refused before any work", async () => {
         sourceId,
         sliceIngestBudget,
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
@@ -3062,7 +3062,7 @@ test("a publisher claiming an absurd page count is refused, not walked", async (
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
   const rejection = await Promise.allSettled([runUnit(sourceId)]).then(
-    ([settlement]) =>
+    ([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(rejection).toBeInstanceOf(AdapterFetchError);

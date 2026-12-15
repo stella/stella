@@ -155,7 +155,7 @@ test("local authentication bounds adversarial From header parsing", async () => 
         helo: "mail.example.com",
       },
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(outcome === null || outcome instanceof Error).toBe(true);

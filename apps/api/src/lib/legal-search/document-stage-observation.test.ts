@@ -165,7 +165,7 @@ describe("document-stage observation windows", () => {
             });
       // bun-types declares `.rejects` matchers as void; capture the rejection.
       const rejection: unknown = await Promise.allSettled([run]).then(
-        ([settlement]) =>
+        ([settlement]): unknown =>
           settlement.status === "fulfilled" ? null : settlement.reason,
       );
       expect(rejection).toBe(thrown);
@@ -420,7 +420,7 @@ describe("document-stage observation windows", () => {
     // bun-types declares `.rejects` matchers as void, so awaiting one trips
     // type-aware lint; capture the rejection explicitly instead.
     const rejection: unknown = await Promise.allSettled([run]).then(
-      ([settlement]) =>
+      ([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBe(thrown);

@@ -1920,8 +1920,9 @@ describe("legislation writer identity", () => {
     const act = "2013/90-refused";
     const input = version({ act, validFrom: "2014-01-01" });
     const refusal = async (refused: LegislationDocumentInput) =>
-      await Promise.allSettled([store(refused)]).then(([settlement]) =>
-        settlement.status === "fulfilled" ? null : settlement.reason,
+      await Promise.allSettled([store(refused)]).then(
+        ([settlement]): unknown =>
+          settlement.status === "fulfilled" ? null : settlement.reason,
       );
 
     const withoutId = await refusal({

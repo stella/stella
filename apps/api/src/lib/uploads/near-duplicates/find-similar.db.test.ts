@@ -345,7 +345,7 @@ test("a failed band write keeps the version's previous signature and band keys",
         text: UNRELATED,
       },
     ),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(failure).not.toBeNull();

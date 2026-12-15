@@ -111,7 +111,7 @@ describe("drainMemoryLifecyclePhase", () => {
         },
         transitionBatch: async (ids) => ids.map((id) => ({ id })),
       }),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

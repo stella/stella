@@ -246,7 +246,7 @@ const installSearchMock = ({
  * `.rejects.toThrow` as void, so awaiting it trips type-aware lint.
  */
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await Promise.allSettled([promise]).then(([settlement]) =>
+  await Promise.allSettled([promise]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

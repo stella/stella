@@ -49,7 +49,7 @@ export const assertConfiguredBetterAuthOAuthPolicy = async (
   // A seed that rolled back leaves a new installation without its policy,
   // and nothing seeds it later, whatever stopped the seed.
   if (census.error instanceof BetterAuthOAuthPolicySeedError) {
-    return panic(
+    panic(
       "Better Auth OAuth policy seed failed; boot again to retry it",
       census.error,
     );
@@ -67,7 +67,7 @@ export const assertConfiguredBetterAuthOAuthPolicy = async (
   // A census that could not run at all (no connection, a broken query) is
   // not shared state a running task already serves: it still stops boot.
   if (!(census.error instanceof BetterAuthOAuthPolicyCensusError)) {
-    return panic("Better Auth OAuth policy census could not run", census.error);
+    panic("Better Auth OAuth policy census could not run", census.error);
   }
   observeFailure(census.error, { sink: OAUTH_POLICY_CENSUS_FAILED_SINK });
 };

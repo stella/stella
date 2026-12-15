@@ -303,7 +303,7 @@ test("the database refuses a category that names itself as parent, on insert and
       testDb
         .insert(templateCategories)
         .values(category(selfParent, "Self", selfParent)),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? undefined : settlement.reason,
     ),
     Promise.allSettled([
@@ -311,7 +311,7 @@ test("the database refuses a category that names itself as parent, on insert and
         .update(templateCategories)
         .set({ parentId: sibling })
         .where(eq(templateCategories.id, sibling)),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? undefined : settlement.reason,
     ),
   ]);

@@ -108,7 +108,7 @@ export const deleteJurisdictionServingTx = async (
     )
     .returning({ jurisdiction: corpusIndexJurisdictionServing.jurisdiction });
   if (deleted.length !== 1) {
-    return panic(
+    panic(
       `${family}/${jurisdiction} no longer reads from ${generation}; the unflip read it under the activation lock`,
     );
   }

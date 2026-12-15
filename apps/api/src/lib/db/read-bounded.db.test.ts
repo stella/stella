@@ -161,7 +161,7 @@ describe("complete bounded reads", () => {
     // trips type-aware lint; capture the rejection explicitly instead.
     const rejection: unknown = await Promise.allSettled([
       readBounded(query, cap),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

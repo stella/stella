@@ -102,7 +102,7 @@ test("the reader role may read the denial and may not write one", async () => {
       );
       return null;
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

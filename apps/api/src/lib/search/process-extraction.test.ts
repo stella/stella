@@ -859,7 +859,7 @@ describe("processExtraction", () => {
     await started.promise;
     controller.abort("test cancellation");
     const rejection = await Promise.allSettled([extraction]).then(
-      ([settlement]) =>
+      ([settlement]): unknown =>
         settlement.status === "fulfilled" ? null : settlement.reason,
     );
 

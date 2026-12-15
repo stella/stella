@@ -217,7 +217,7 @@ test("every copy's mark shares the fate of the duplicate transaction", async () 
       await enqueueEntitySearchRepairs(testTransaction(tx), marked);
       throw new Error("duplicate failed after the copies were written");
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 

@@ -129,7 +129,7 @@ describe("chat write tools and the caller's matter count", () => {
     }
     const failure = await Promise.allSettled([
       Promise.resolve(saveTask.execute({ name: "Draft the NDA" })),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(failure).toBeInstanceOf(ChatToolError);

@@ -157,7 +157,7 @@ const setTransactionBudget = async (
     !Number.isInteger(lockTimeoutMs) ||
     !Number.isInteger(statementTimeoutMs)
   ) {
-    return panic("Sitemap refresh budgets must be integer milliseconds");
+    panic("Sitemap refresh budgets must be integer milliseconds");
   }
   await setSharedLockTimeout(tx, lockTimeoutMs);
   await setSharedStatementTimeout(tx, statementTimeoutMs);

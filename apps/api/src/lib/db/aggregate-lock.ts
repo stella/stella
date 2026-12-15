@@ -2352,17 +2352,17 @@ export const withAggregateAdvisoryBatch = async (
     );
     completeAcquisition(history);
     if (metadata.length !== planned.length) {
-      return panic("Aggregate batch key resolution is incomplete");
+      panic("Aggregate batch key resolution is incomplete");
     }
     for (const [ordinal, { lock }] of planned.entries()) {
       const row = metadata.at(ordinal);
       if (!isRecord(row) || row["ordinal"] !== ordinal) {
-        return panic("Missing ordered aggregate batch key");
+        panic("Missing ordered aggregate batch key");
       }
       lock.key = physicalAdvisoryKey(row);
     }
     if (planned.some(({ lock }) => sharedKeys.has(lock.key))) {
-      return abortTransaction(
+      abortTransaction(
         new AggregateLockUpgradeRefused({
           aggregate: options.aggregate,
           message:
@@ -2385,12 +2385,12 @@ export const withAggregateAdvisoryBatch = async (
   `),
   );
   if (rows.length !== planned.length) {
-    return panic("Aggregate batch acquisition is incomplete");
+    panic("Aggregate batch acquisition is incomplete");
   }
   for (const [ordinal, { lock }] of planned.entries()) {
     const row = rows.at(ordinal);
     if (!isRecord(row) || row["ordinal"] !== ordinal) {
-      return panic("Missing ordered aggregate batch acquisition outcome");
+      panic("Missing ordered aggregate batch acquisition outcome");
     }
     const key = physicalAdvisoryKey(row);
     history.aliases.set(lock.orderKey, key);
@@ -5151,7 +5151,7 @@ export const lockOrganizationObjectIntentFence = async (
     legacyOrganizationObjectIntentLock(organizationId, mode),
   );
   if (result.status !== "locked") {
-    return panic("Organization object-intent fence was not acquired");
+    panic("Organization object-intent fence was not acquired");
   }
 };
 

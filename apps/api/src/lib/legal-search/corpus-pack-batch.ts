@@ -947,7 +947,7 @@ export const openCorpusPackBatch = ({
     for (const member of group) {
       const locations = packed.value.locations.get(member.entry.decisionId);
       if (locations === undefined) {
-        return panic("Planned members lost their addresses");
+        panic("Planned members lost their addresses");
       }
       member.written = packedWrite(locations, member.reserved.contentHash);
       member.packKey = solePackKey(locations);

@@ -2237,7 +2237,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     // The step itself refuses to run without an actor...
     const stepError: unknown = await Promise.allSettled([
       executeFlowStepWithTestModel(job, new AbortController().signal),
-    ]).then(([settlement]) =>
+    ]).then(([settlement]): unknown =>
       settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(stepError).toBeInstanceOf(FlowStepError);

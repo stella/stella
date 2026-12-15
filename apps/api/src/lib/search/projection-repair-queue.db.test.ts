@@ -178,7 +178,7 @@ test("the dirty mark rolls back with the mutation that wrote it", async () => {
       await enqueueEntitySearchRepairs(testTransaction(tx), [document]);
       throw new Error("mutation failed after enqueue");
     }),
-  ]).then(([settlement]) =>
+  ]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
