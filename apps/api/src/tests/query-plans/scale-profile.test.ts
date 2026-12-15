@@ -285,6 +285,53 @@ const expressionStats = async (
 
 // timeout: an embedded Postgres seeds and analyzes every guarded table.
 test(
+  "a partial index covers its seeded share of the profiled rows",
+  async () => {
+    const client = new PGlite();
+    try {
+      const db = drizzle({ client });
+      await createScaleTables(db);
+      // One seeded row in five has no citation key.
+      await db.execute(sql`
+        CREATE INDEX case_law_decisions_keyless_idx
+          ON case_law_decisions (id) WHERE citation_key IS NULL
+      `);
+      await db.execute(sql`
+        CREATE INDEX case_law_decisions_country_idx
+          ON case_law_decisions (country)
+      `);
+      await db.execute(sql`ANALYZE case_law_decisions`);
+
+      await injectScaleProfile(db, SYNTHETIC_SCALE_PROFILE);
+
+      const indexes = executedRows(
+        await db.execute(sql`
+          SELECT relname, reltuples FROM pg_class
+           WHERE relname IN (
+             'case_law_decisions_country_idx', 'case_law_decisions_keyless_idx'
+           )
+           ORDER BY relname
+        `),
+      );
+      // A full index takes the table's row count from the planner, so only
+      // the partial one is scaled.
+      expect(indexes).toEqual([
+        { relname: "case_law_decisions_country_idx", reltuples: ROW_COUNT },
+        {
+          relname: "case_law_decisions_keyless_idx",
+          reltuples:
+            SYNTHETIC_SCALE_PROFILE.tables.case_law_decisions.reltuples / 5,
+        },
+      ]);
+    } finally {
+      await client.close();
+    }
+  },
+  TEST_TIMEOUT_MS,
+);
+
+// timeout: an embedded Postgres seeds and analyzes every guarded table.
+test(
   "an index expression over a profiled column takes the column's scaled statistics",
   async () => {
     const client = new PGlite();

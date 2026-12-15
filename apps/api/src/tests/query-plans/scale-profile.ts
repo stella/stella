@@ -448,6 +448,49 @@ const injectExpressionColumnStats = async (
   }
 };
 
+/**
+ * Give each partial index of a table the share of the profiled rows it
+ * covers in the seed. A full index takes its row count from the table, but
+ * the planner reads a partial index's own from its catalog density, so one
+ * over a few seeded rows would look free to read whole at any profile size.
+ * Its page count still comes from the index file.
+ */
+const injectPartialIndexShares = async (
+  db: ScaleDb,
+  table: GuardedTable,
+  seededRows: number,
+  profiledRows: number,
+): Promise<void> => {
+  const indexes = executedRows(
+    await db.execute(sql`
+      SELECT c.relname, c.reltuples
+        FROM pg_index AS i
+        JOIN pg_class AS c ON c.oid = i.indexrelid
+       WHERE i.indrelid = ${table}::regclass
+         AND i.indpred IS NOT NULL
+       ORDER BY c.relname
+    `),
+  );
+  for (const index of indexes) {
+    const name = textField(index, "relname", table);
+    const covered = isRecord(index) ? index["reltuples"] : undefined;
+    if (typeof covered !== "number" || seededRows < 1) {
+      return panic(
+        `Scale profile partial index statistics are malformed: ${name}`,
+      );
+    }
+    restored(
+      await db.execute(sql`
+        SELECT pg_restore_relation_stats(
+          'schemaname', current_schema()::text, 'relname', ${name}::text,
+          'reltuples', ${(Math.max(covered, 0) / seededRows) * profiledRows}::real
+        ) AS restored
+      `),
+      name,
+    );
+  }
+};
+
 /** Run only after the physical seed and its final ANALYZE. */
 export const injectScaleProfile = async (
   db: ScaleDb,
@@ -469,6 +512,12 @@ export const injectScaleProfile = async (
         ) AS restored
       `),
       table,
+    );
+    await injectPartialIndexShares(
+      db,
+      table,
+      stats.reltuples,
+      tableProfile.reltuples,
     );
   }
 
