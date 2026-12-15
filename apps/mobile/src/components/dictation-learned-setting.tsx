@@ -40,10 +40,9 @@ export const DictationLearnedSetting = ({
   source: AccessTokenSource;
 }) => {
   const read = async (): Promise<Stored> =>
-    await readLearnedFixes(deviceAccountStore, session).then(
-      (fixes) => ({ status: "read", fixes }),
-      () => ({ status: "unreadable" }),
-    );
+    await readLearnedFixes(deviceAccountStore, session)
+      .then((fixes) => ({ status: "read", fixes }))
+      .catch(() => ({ status: "unreadable" }));
   const [stored, setStored] = useState(read);
   const [saving, startSaving] = useTransition();
 
