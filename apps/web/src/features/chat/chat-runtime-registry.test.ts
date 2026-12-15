@@ -411,10 +411,12 @@ describe("the runtime a surface shows now", () => {
         { preconnect: previousFetch.preconnect },
       );
       const original = acquireFor(queryClient, data, from);
-      const first = await original.startRouteHandoffMessage({
-        content: "Summarize the facts.",
-        id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d2"),
-      });
+      const first = (
+        await original.startRouteHandoffMessage({
+          content: "Summarize the facts.",
+          id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d2"),
+        })
+      ).unwrap();
       await entered.promise;
       try {
         const busy = acquireFor(queryClient, data, to);
@@ -458,10 +460,12 @@ describe("the runtime a surface shows now", () => {
       await first.stream;
       const reattached = acquireFor(queryClient, data, to);
       expect(reattached).toBe(original);
-      const second = await reattached.startRouteHandoffMessage({
-        content: "Explain the operative part.",
-        id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d3"),
-      });
+      const second = (
+        await reattached.startRouteHandoffMessage({
+          content: "Explain the operative part.",
+          id: toSafeId<"chatMessage">("22222222-2222-4222-8222-2222222222d3"),
+        })
+      ).unwrap();
       await second.stream;
       expect(posted).toHaveLength(2);
       for (const [body, surface] of [
