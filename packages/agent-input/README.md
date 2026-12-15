@@ -89,6 +89,11 @@ guidance together. `invalidValueDisposition: "handler-owned"` is reserved for
 handlers that deliberately repair invalid properties while applying valid
 siblings; valid spellings still normalize through the shared reader.
 
+`readFlatEntryAsBatch` reads a call that sends one entry's fields at the top
+level, where the schema takes them inside its only array of objects, as a batch
+of that one entry. It applies only when every undeclared key is a field the
+entry declares and the array is absent, so nothing sent is dropped or guessed.
+
 ## What does not
 
 Transport, strict schema validation, and persistence. First-party agent

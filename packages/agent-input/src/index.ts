@@ -20,6 +20,8 @@ export {
   DATE_FORMAT_SPEC_HINT,
   normalizeDateFormatSpec,
 } from "./date-format-spec";
+export { readFlatEntryAsBatch } from "./flat-entry";
+export type { FlatEntryReading } from "./flat-entry";
 export {
   DATE_VALUE_HINT,
   normalizeDateBound,
