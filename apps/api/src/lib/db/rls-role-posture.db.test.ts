@@ -180,16 +180,16 @@ if (!runPostgresTests) {
         testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_owner");
         try {
           await admin.unsafe("ALTER DATABASE stella OWNER TO fixture_admin");
-          const expectRefusal = async () => {
-            expect(
-              await rejectionOf(assertDatabaseLoginPosture(db)),
-            ).toBeInstanceOf(DatabaseLoginPostureError);
+          const expectRefusal = async (reason = "runtime_login_privileges") => {
+            const error = await rejectionOf(assertDatabaseLoginPosture(db));
+            expect(error).toBeInstanceOf(DatabaseLoginPostureError);
+            expect(error).toMatchObject({ reason });
           };
           await expectRefusal();
           await admin.unsafe("ALTER ROLE stella NOBYPASSRLS");
           await assertDatabaseLoginPosture(db);
           testState.setConfig("DATABASE_RUNTIME_LOGIN", "another_login");
-          await expectRefusal();
+          await expectRefusal("runtime_login_mismatch");
           testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_owner");
           await admin.unsafe("ALTER ROLE stella CREATEDB");
           await expectRefusal();
@@ -199,6 +199,17 @@ if (!runPostgresTests) {
             CREATE ROLE fixture_worker NOLOGIN;
             GRANT fixture_worker TO fixture_owner WITH INHERIT TRUE, SET FALSE;
             CREATE SCHEMA drizzle`);
+          await assertDatabaseLoginPosture(db);
+          await admin.unsafe(`
+            ALTER DATABASE stella OWNER TO fixture_worker;
+            REVOKE CREATE ON DATABASE stella FROM fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe(`
+            ALTER DATABASE stella OWNER TO fixture_admin;
+            ALTER SCHEMA drizzle OWNER TO fixture_worker;
+            REVOKE CREATE ON SCHEMA drizzle FROM fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe("ALTER SCHEMA drizzle OWNER TO fixture_admin");
           await assertDatabaseLoginPosture(db);
           await admin.unsafe("ALTER ROLE fixture_worker BYPASSRLS");
           await expectRefusal();

@@ -25,11 +25,20 @@ export const readDatabaseLoginPosture = async (
   expectedLogin?: string,
 ): Promise<DatabaseLoginPosture | undefined> => {
   // Check all memberships, including roles available only through SET ROLE.
-  const runtimeFilter =
+  const runtimeChecks =
     expectedLogin === undefined
       ? sql``
       : sql`
-    AND login.rolname::text = ${expectedLogin}
+    , NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_database db
+      WHERE db.datname = current_database()
+        AND pg_catalog.pg_has_role(login.oid, db.datdba, 'MEMBER')
+    )
+    AND NOT EXISTS (
+      SELECT 1 FROM pg_catalog.pg_namespace ns
+      WHERE ns.nspname IN ('public', 'drizzle')
+        AND pg_catalog.pg_has_role(login.oid, ns.nspowner, 'MEMBER')
+    )
     AND NOT EXISTS (
       SELECT 1 FROM pg_catalog.pg_roles candidate
       WHERE pg_catalog.pg_has_role(login.oid, candidate.oid, 'MEMBER')
@@ -55,7 +64,7 @@ export const readDatabaseLoginPosture = async (
       JOIN pg_catalog.pg_namespace ns ON ns.oid = routine.pronamespace
       WHERE ns.nspname IN ('public', 'drizzle')
         AND pg_catalog.pg_has_role(login.oid, routine.proowner, 'MEMBER')
-    )
+    ) AS "runtimePrivilegesOk"
   `;
   const rows = await database.execute<DatabaseLoginPosture>(sql`
     SELECT login.rolname AS "loginName",
@@ -65,9 +74,9 @@ export const readDatabaseLoginPosture = async (
         WHERE relation.relowner = login.oid
           AND relation.relkind IN ('r', 'p')
           AND relation.relrowsecurity) AS "ownedPolicyTables"
+    ${runtimeChecks}
     FROM pg_catalog.pg_roles login
     WHERE login.rolname = SESSION_USER
-    ${runtimeFilter}
   `);
   return rows.at(0);
 };
@@ -95,6 +104,7 @@ export const assertDatabaseLoginPosture = async (
   }
   const outcome = databaseLoginPostureResult({
     posture,
+    expectedLogin: envBase.DATABASE_RUNTIME_LOGIN,
     runtimeMode: runtimeMode(),
     unsafeLocalDevOptIn: envBase.STELLA_ALLOW_PRIVILEGED_DB_LOGIN_FOR_LOCAL_DEV,
   });
