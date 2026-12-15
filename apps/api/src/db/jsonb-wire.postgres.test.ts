@@ -54,9 +54,12 @@ type Stored = {
   at: string | null;
 };
 
-// The one read the owned decoder answers differently: a stored JSON string
-// whose text opens like an object or array comes back parsed, where the stock
-// column returns the string.
+// The one intended read difference: a stored top-level JSON string whose text
+// opens like an object or array comes back parsed from the owned column, where
+// the stock column returns the string. Every column declared with `jsonb` holds
+// an object or array, so only a double-encoded value can look like that, and
+// decoding it is the owned column's designed behaviour: the stock read would
+// hand the caller a string that breaks the column's declared type.
 const JSON_LOOKING_STRINGS = new Set(
   VALUES.flatMap((value, id) =>
     typeof value === "string" && /^[{[]/u.test(value.trimStart()) ? [id] : [],
@@ -124,7 +127,7 @@ describePostgres("owned jsonb and timestamptz columns on the wire", () => {
             VALUES.map(() => AT),
           );
           // Either declaration reads a row either writer stored the same way,
-          // except a JSON string that opens like an object or array.
+          // except the intended difference above, asserted value by value.
           const parsedByOwned = stockReadByStock.map((row) =>
             JSON_LOOKING_STRINGS.has(row.id) && typeof row.value === "string"
               ? { ...row, value: JSON.parse(row.value) as unknown }
