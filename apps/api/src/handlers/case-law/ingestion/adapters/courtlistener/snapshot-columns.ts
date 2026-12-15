@@ -384,6 +384,8 @@ export const OPINION_COLUMNS = [
   "cluster_id",
 ] as const;
 
+type OpinionPublisherRecord = OpinionRow;
+
 // Every parsed opinion field and every published column has a disposition.
 export const OPINION_FIELDS = {
   id: meta("courtListener"),
@@ -411,9 +413,9 @@ export const OPINION_FIELDS = {
   author_id: result("judges"),
   cluster_id: JOIN_KEY,
 } as const satisfies Record<
-  keyof OpinionRow,
+  (typeof OPINION_COLUMNS)[number],
   SnapshotColumnDisposition
-> satisfies Record<(typeof OPINION_COLUMNS)[number], SnapshotColumnDisposition>;
+> satisfies Record<keyof OpinionPublisherRecord, SnapshotColumnDisposition>;
 
 /** `citations-2026-06-30.csv` */
 export const CITATION_COLUMNS = [
