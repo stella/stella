@@ -1159,7 +1159,7 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
         // One budget spans every job's clone and measurements.
         const jobsDeadline = createQueryPerfDeadline({
           profileId: "corpus",
-          timeoutMs: SCHEDULED_JOB_PROFILE_TIMEOUT_MS,
+          timeoutMs: SCHEDULED_JOB_PROFILE_TIMEOUT_MS, // timeout: one deadline for every scheduled job's clone and both its measured sizes
         });
         // Every job that declares a budget, judged against the budget its own
         // registration names; the census makes each one have a measurement.
