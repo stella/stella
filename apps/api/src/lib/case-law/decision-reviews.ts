@@ -1,5 +1,14 @@
 import { panic } from "better-result";
-import { and, asc, eq, inArray, isNotNull, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNotNull,
+  ne,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 import { alias, type PgColumn } from "drizzle-orm/pg-core";
 
 import { PUBLIC_CASE_LAW_PAGE_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -30,6 +39,9 @@ import { LIMITS } from "@/api/lib/limits";
 
 const variant = alias(publishedCaseLawDecisions, "review_variant");
 const edgeReviewer = alias(publishedCaseLawDecisions, "edge_reviewer");
+const representative = alias(publishedCaseLawDecisions, "work_representative");
+const workVersion = alias(publishedCaseLawDecisions, "work_version");
+const versionReview = alias(caseLawDecisionReviews, "version_review");
 const higher = alias(publishedCaseLawDecisions, "reviewing_decision");
 const higherSource = alias(caseLawSources, "reviewing_source");
 const lower = alias(publishedCaseLawDecisions, "reviewed_decision");
@@ -57,58 +69,66 @@ export const decisionReviewStatus = (
   return outcome === "pending" ? "under_review" : outcome;
 };
 
+type DecisionColumns<TName extends string> = Record<TName, PgColumn>;
+
 /**
  * The work an EU language version belongs to: its CELEX, which every
  * translation carries even where one lacks the ECLI. Null outside the EU.
  */
-const edgeReviewerWork = sql<
-  string | null
->`CASE WHEN ${edgeReviewer.country} = 'EU' THEN COALESCE(${edgeReviewer.metadata}->>'celex', ${edgeReviewer.ecli}) END`;
-/** One appeal or review proceeding: the reviewing work and its target. */
-const proceeding = [
-  sql`COALESCE(${edgeReviewerWork}, ${edgeReviewer.id}::text)`,
-  caseLawDecisionReviews.reviewedCourt,
-  caseLawDecisionReviews.reviewedCaseNumber,
-  caseLawDecisionReviews.reviewedDecisionDate,
-] as const;
+const euWorkOf = (decision: DecisionColumns<"country" | "ecli" | "metadata">) =>
+  sql<
+    string | null
+  >`CASE WHEN ${decision.country} = 'EU' THEN COALESCE(${decision.metadata}->>'celex', ${decision.ecli}) END`;
+/** The work a decision stands for; outside the EU, the decision itself. */
+const workOf = (
+  decision: DecisionColumns<"country" | "ecli" | "id" | "metadata">,
+) => sql<string>`COALESCE(${euWorkOf(decision)}, ${decision.id}::text)`;
 
 /** A version's stored {@link NoticeDate}: its type, and its instant. */
-const noticeDateType = sql`(${edgeReviewer.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'type')`;
+const noticeDateType = sql`(${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'type')`;
 const noticeInstant = sql`(CASE WHEN ${noticeDateType} = ${"dated" satisfies NoticeDate["type"]}
-  THEN (${edgeReviewer.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'at')::timestamptz END)`;
+  THEN (${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'at')::timestamptz END)`;
 // Fails closed: a missing or unfamiliar type is a notice that was not read.
 const noticeRead = sql`COALESCE(${noticeDateType} IN (${"dated" satisfies NoticeDate["type"]}, ${"undated" satisfies NoticeDate["type"]}), false)`;
-const ofProceeding = sql`OVER (PARTITION BY ${sql.join([...proceeding], sql`, `)})`;
 
 /**
  * Whether a version takes part in its proceeding's answer. The newest notice
  * does, and so does one that states no date, which nothing places in time.
  * A version whose last notice was not read holds reviews of an unknown age:
- * it answers only where no version's notice was read. A work with a version
- * not yet replayed shows no review at all, so its order never decides here.
+ * it answers only where no version's notice was read.
+ *
+ * A version without a review of the proceeding's target counts too: its
+ * notice, where one was read, states that there is none.
  */
-const isCurrentVersion = sql<boolean>`(CASE WHEN ${noticeRead}
+const isCurrentVersion = (ofProceeding: SQL) =>
+  sql<boolean>`(CASE WHEN ${noticeRead}
   THEN ${noticeInstant} IS NULL OR ${noticeInstant} = max(${noticeInstant}) ${ofProceeding}
-  ELSE NOT bool_or(${noticeRead}) ${ofProceeding} END)`;
+  ELSE ${versionReview.reviewingDecisionId} IS NOT NULL AND NOT bool_or(${noticeRead}) ${ofProceeding} END)`;
+
+/** A version not yet replayed may hold the newest notice of its work. */
+const isAwaitingReplay = sql<boolean>`(${workVersion.country} = 'EU' AND ${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text IS NULL)`;
 
 /**
- * Indexed lookups of an EU decision's published language versions: same
- * source and CELEX (reached through the case number index), or the same
- * ECLI. A docket alone is no work identity; it also holds opinions and orders.
+ * The ids of a decision and, in the EU, of its published language versions:
+ * those of its CELEX, or of its ECLI where a version lacks one. The CELEX has
+ * no index of its own, so it is reached through the case number, and through
+ * the docket family for a version whose case number is spelled otherwise. A
+ * docket alone is no work identity; it also holds opinions and orders.
  */
-const languageVersionsOf = (
+const versionIdsOf = (
   tx: Pick<CaseLawPublicReadTransaction, "select">,
-  decision: Record<
+  decision: DecisionColumns<
     | "caseNumber"
     | "country"
+    | "docketFamilyKey"
     | "ecli"
+    | "id"
     | "languageGroupKey"
     | "metadata"
-    | "sourceId",
-    PgColumn
+    | "sourceId"
   >,
-  only?: SQL,
 ) => {
+  const sameCelex = sql`${variant.metadata}->>'celex' = ${decision.metadata}->>'celex'`;
   const where = (sameWork: SQL | undefined) =>
     tx
       .select({ id: variant.id })
@@ -119,23 +139,26 @@ const languageVersionsOf = (
           eq(variant.country, "EU"),
           eq(variant.sourceId, decision.sourceId),
           sameWork,
-          only,
         ),
       );
-  return {
-    sameCelex: where(
-      and(
-        eq(variant.caseNumber, decision.caseNumber),
-        sql`${variant.metadata}->>'celex' = ${decision.metadata}->>'celex'`,
-      ),
+  const byCaseNumber = where(
+    and(eq(variant.caseNumber, decision.caseNumber), sameCelex),
+  );
+  const byDocketFamily = where(
+    and(
+      eq(variant.docketFamilyKey, decision.docketFamilyKey),
+      // The others are found above; reading their metadata again is the cost.
+      ne(variant.caseNumber, decision.caseNumber),
+      sameCelex,
     ),
-    sameEcli: where(
-      and(
-        eq(variant.languageGroupKey, decision.languageGroupKey),
-        eq(variant.ecli, decision.ecli),
-      ),
+  );
+  const byEcli = where(
+    and(
+      eq(variant.languageGroupKey, decision.languageGroupKey),
+      eq(variant.ecli, decision.ecli),
     ),
-  };
+  );
+  return sql`array_prepend(${decision.id}, ARRAY${byCaseNumber} || ARRAY${byDocketFamily} || ARRAY${byEcli})`;
 };
 
 type ReadDecisionReviewsWithinOptions = {
@@ -144,51 +167,39 @@ type ReadDecisionReviewsWithinOptions = {
   countries?: readonly string[];
 };
 
-const readReviewRows = async (
+type ReviewDirection = "incoming" | "outgoing";
+
+/**
+ * Every published version of each work that reviews the outer query's subject
+ * (or that the subject's own work reviews), with its review of the target or
+ * without one: an edge alone cannot say that a newer notice of the work has
+ * dropped the relation.
+ */
+const reviewVersionsOf = (
   {
-    decisionIds,
     tx,
-    countries = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
-  }: ReadDecisionReviewsWithinOptions,
-  direction: "incoming" | "outgoing",
+    countries,
+  }: Required<Pick<ReadDecisionReviewsWithinOptions, "countries" | "tx">>,
+  direction: ReviewDirection,
 ) => {
   const endpoint =
     direction === "incoming"
       ? caseLawDecisionReviews.reviewedDecisionId
       : caseLawDecisionReviews.reviewingDecisionId;
-  // EU language versions of one work share their links.
-  const { sameCelex, sameEcli } = languageVersionsOf(
-    tx,
-    publishedCaseLawDecisions,
-  );
-  // One version not yet replayed may have the newest notice of its work, and
-  // it holds no edge that would say so. Looked up once per proceeding.
-  const unreplayed = languageVersionsOf(
-    tx,
-    higher,
-    sql`${variant.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text IS NULL`,
-  );
-  // Translations of one proceeding collapse to a single row before the cap,
-  // so the cap counts proceedings, never language versions. Each subject's
-  // edges come from indexed endpoint lookups of its own language versions.
-  // A capped page always keeps an overturning or pending review.
-  const versions = tx
+  const work = workOf(edgeReviewer);
+  // A proceeding is the reviewing work and its target. Translations collapse
+  // to it before the cap, so the cap counts proceedings, never language
+  // versions. Each subject's edges come from indexed endpoint lookups of its
+  // own language versions, which in the EU share their links.
+  const proceedings = tx
     .select({
-      reviewingDecisionId: sql<
+      representativeId: sql<
         SafeId<"caseLawDecision">
-      >`${edgeReviewer.id}`.as("version_reviewing_decision_id"),
-      reviewedDecisionId: caseLawDecisionReviews.reviewedDecisionId,
-      reviewedCaseNumber: caseLawDecisionReviews.reviewedCaseNumber,
+      >`min(${edgeReviewer.id}::text)::uuid`.as("representative_id"),
+      work: sql<string>`${work}`.as("proceeding_work"),
       reviewedCourt: caseLawDecisionReviews.reviewedCourt,
+      reviewedCaseNumber: caseLawDecisionReviews.reviewedCaseNumber,
       reviewedDecisionDate: caseLawDecisionReviews.reviewedDecisionDate,
-      reviewerWork: sql<string | null>`${edgeReviewerWork}`.as(
-        "version_reviewer_work",
-      ),
-      proceedingWork: sql<string>`${proceeding[0]}`.as("proceeding_work"),
-      outcome: caseLawDecisionReviews.outcome,
-      source: caseLawDecisionReviews.source,
-      evidence: caseLawDecisionReviews.evidenceClassification,
-      current: sql<boolean>`${isCurrentVersion}`.as("is_current"),
     })
     .from(caseLawDecisionReviews)
     .innerJoin(
@@ -199,29 +210,95 @@ const readReviewRows = async (
       ),
     )
     .where(
-      sql`${endpoint} = ANY(array_prepend(${publishedCaseLawDecisions.id}, ARRAY${sameCelex} || ARRAY${sameEcli}))`,
+      sql`${endpoint} = ANY(${versionIdsOf(tx, publishedCaseLawDecisions)})`,
+    )
+    .groupBy(
+      work,
+      caseLawDecisionReviews.reviewedCourt,
+      caseLawDecisionReviews.reviewedCaseNumber,
+      caseLawDecisionReviews.reviewedDecisionDate,
+    )
+    .as("review_proceedings");
+  const proceeding = [
+    proceedings.work,
+    proceedings.reviewedCourt,
+    proceedings.reviewedCaseNumber,
+    proceedings.reviewedDecisionDate,
+  ] as const;
+  return tx
+    .select({
+      representativeId: proceedings.representativeId,
+      proceedingWork: sql<string>`${proceedings.work}`.as("version_work"),
+      reviewedCourt: proceedings.reviewedCourt,
+      reviewedCaseNumber: proceedings.reviewedCaseNumber,
+      reviewedDecisionDate: proceedings.reviewedDecisionDate,
+      reviewerWork: sql<string | null>`${euWorkOf(workVersion)}`.as(
+        "version_reviewer_work",
+      ),
+      reviewedDecisionId: versionReview.reviewedDecisionId,
+      outcome: versionReview.outcome,
+      source: versionReview.source,
+      evidence: versionReview.evidenceClassification,
+      current:
+        sql<boolean>`${isCurrentVersion(sql`OVER (PARTITION BY ${sql.join([...proceeding], sql`, `)})`)}`.as(
+          "is_current",
+        ),
+      awaitingReplay: sql<boolean>`${isAwaitingReplay}`.as("awaiting_replay"),
+    })
+    .from(proceedings)
+    .innerJoin(
+      representative,
+      eq(representative.id, proceedings.representativeId),
+    )
+    .innerJoin(
+      workVersion,
+      and(
+        sql`${workVersion.id} = ANY(${versionIdsOf(tx, representative)})`,
+        sql`${workOf(workVersion)} = ${proceedings.work}`,
+      ),
+    )
+    .leftJoin(
+      versionReview,
+      and(
+        eq(versionReview.reviewingDecisionId, workVersion.id),
+        eq(versionReview.reviewedCourt, proceedings.reviewedCourt),
+        eq(versionReview.reviewedCaseNumber, proceedings.reviewedCaseNumber),
+        sql`${versionReview.reviewedDecisionDate} IS NOT DISTINCT FROM ${proceedings.reviewedDecisionDate}`,
+      ),
     )
     .as("review_versions");
+};
+
+const readReviewRows = async (
+  {
+    decisionIds,
+    tx,
+    countries = PUBLIC_CASE_LAW_PAGE_COUNTRIES,
+  }: ReadDecisionReviewsWithinOptions,
+  direction: ReviewDirection,
+) => {
+  const versions = reviewVersionsOf({ tx, countries }, direction);
   const isCurrent = sql`FILTER (WHERE ${versions.current})`;
+  const pendingReplay = sql<boolean>`bool_or(${versions.awaitingReplay})`;
   /**
    * Every language version of an EU work stores the answer its one notice
    * gives, so versions that disagree were read at different times. The newest
-   * notice answers; versions that still disagree on it are unknown.
+   * notice answers; versions that still disagree on it, or on whether it
+   * states the relation at all, are unknown.
    */
-  const conflicting = sql`(bool_or(${versions.evidence} = 'conflict') ${isCurrent} OR count(DISTINCT ${versions.outcome}) ${isCurrent} > 1)`;
+  const conflicting = sql`(bool_or(${versions.evidence} = 'conflict') ${isCurrent}
+    OR min(${versions.outcome}) ${isCurrent} <> max(${versions.outcome}) ${isCurrent}
+    OR bool_or(${versions.outcome} IS NULL) ${isCurrent})`;
   const versionProceeding = [
     versions.proceedingWork,
     versions.reviewedCourt,
     versions.reviewedCaseNumber,
     versions.reviewedDecisionDate,
   ] as const;
+  // A capped page always keeps an overturning or pending review.
   const edgeScan = tx
     .select({
-      reviewingDecisionId: sql<
-        SafeId<"caseLawDecision">
-      >`min(${versions.reviewingDecisionId}::text)::uuid`.as(
-        "reviewing_decision_id",
-      ),
+      reviewingDecisionId: versions.representativeId,
       reviewedDecisionId:
         sql<SafeId<"caseLawDecision"> | null>`min(${versions.reviewedDecisionId}::text)::uuid`.as(
           "reviewed_decision_id",
@@ -241,9 +318,15 @@ const readReviewRows = async (
       evidenceStatus: sql<DecisionReviewLink["evidenceStatus"]>`CASE
         WHEN ${conflicting} THEN 'conflict'
         ELSE min(${versions.evidence}) ${isCurrent} END`.as("evidence_status"),
+      pendingReplay: sql<boolean>`${pendingReplay}`.as("pending_replay"),
     })
     .from(versions)
-    .groupBy(...versionProceeding)
+    .groupBy(...versionProceeding, versions.representativeId)
+    // A relation the deciding notices no longer state is no review. While a
+    // version waits for its replay that is open, and the hold must be seen.
+    .having(
+      sql`${pendingReplay} OR bool_or(${versions.outcome} IS NOT NULL) ${isCurrent}`,
+    )
     .orderBy(
       sql`min(CASE ${versions.outcome} WHEN 'overturned' THEN 0 WHEN 'set_aside_in_whole_or_part' THEN 0 WHEN 'pending' THEN 1 WHEN 'partly' THEN 2 ELSE 3 END) ${isCurrent}`,
       ...versionProceeding.map((key) => asc(key)),
@@ -264,9 +347,7 @@ const readReviewRows = async (
             reviewingCourt: higher.court,
           },
           visible: sql<boolean>`${higherSource.id} IS NOT NULL`,
-          // Arrays, not EXISTS: that one may be answered by first collecting
-          // every version not yet replayed, which is the corpus at the start.
-          pendingReplay: sql<boolean>`cardinality(ARRAY${unreplayed.sameCelex} || ARRAY${unreplayed.sameEcli}) > 0`,
+          pendingReplay: edges.pendingReplay,
           link: {
             // A public header can name an unavailable target; its private id cannot escape.
             reviewedDecisionId: sql<SafeId<"caseLawDecision"> | null>`CASE WHEN ${lowerSource.id} IS NOT NULL THEN ${lower.id} ELSE NULL END`,

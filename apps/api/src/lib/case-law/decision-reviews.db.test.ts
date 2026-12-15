@@ -260,7 +260,10 @@ test("one EU edge serves each translation in both directions and repeated eviden
       ecli,
       languageGroupKey: ecli,
       court: caseNumber.startsWith("C") ? "Court of Justice" : "General Court",
-      metadata: REPLAYED,
+      // A version without the review says nothing: its notice was not read.
+      metadata: {
+        [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "unread", reason: "absent" },
+      } satisfies NoticeDatedMetadata,
     }));
   const lower = versions("T-134/25", "ECLI:EU:T:2026:35");
   const higher = versions("C-108/26 RX", "ECLI:EU:C:2026:838");
@@ -768,7 +771,9 @@ const VERSION_RESULTS = [
   DecisionReviewLink["outcome"],
   DecisionReviewLink["evidenceStatus"],
 ])[];
-type VersionResult = (typeof VERSION_RESULTS)[number];
+/** A version that stores no review: its notice states no relation. */
+const NO_REVIEW = ["none", "none"] as const;
+type VersionResult = (typeof VERSION_RESULTS)[number] | typeof NO_REVIEW;
 /** The two moments a dated notice states, oldest first. */
 const NOTICE_INSTANTS = [
   "2025-08-21T21:30:18.794Z",
@@ -854,6 +859,24 @@ const VERSION_MATRICES = [
     works: 64 + 216,
     multisets: 20 + 56,
   },
+  {
+    versions: "versions without the review",
+    sequences: [
+      // One beside a version with it, under every pair of notice records.
+      ...versionsOf([NO_REVIEW], NOTICE_RECORDS).flatMap((without) =>
+        versionsOf([SET_ASIDE], NOTICE_RECORDS).flatMap((other) => [
+          [without, other],
+          [other, without],
+        ]),
+      ),
+      ...sequencesOf(
+        3,
+        versionsOf([NO_REVIEW, SET_ASIDE], ["unread", ...NOTICE_INSTANTS]),
+      ),
+    ],
+    works: 50 + 216,
+    multisets: 25 + 56,
+  },
 ] as const;
 
 // timeout: one PGlite schema boot and under 300 works of up to three versions.
@@ -916,21 +939,24 @@ test.each(VERSION_MATRICES)(
       })),
     );
     await db.insert(caseLawDecisionReviews).values(
-      rows.map(
-        ({ id, outcome, evidenceClassification }) =>
-          ({
-            reviewingDecisionId: id,
-            reviewedDecisionId: targetId,
-            reviewedCaseNumber: "T-134/25",
-            reviewedCourt: "General Court",
-            reviewedCitationKey: "ECLI:EU:T:2026:35",
-            reviewedDocketFamilyKey: "t134/25",
-            source: "metadata",
-            evidenceClassification,
-            outcome,
-            openingEvidence: [],
-            parserVersion: 1,
-          }) satisfies typeof caseLawDecisionReviews.$inferInsert,
+      rows.flatMap(({ id, outcome, evidenceClassification }) =>
+        outcome === "none" || evidenceClassification === "none"
+          ? []
+          : [
+              {
+                reviewingDecisionId: id,
+                reviewedDecisionId: targetId,
+                reviewedCaseNumber: "T-134/25",
+                reviewedCourt: "General Court",
+                reviewedCitationKey: "ECLI:EU:T:2026:35",
+                reviewedDocketFamilyKey: "t134/25",
+                source: "metadata",
+                evidenceClassification,
+                outcome,
+                openingEvidence: [],
+                parserVersion: 1,
+              } satisfies typeof caseLawDecisionReviews.$inferInsert,
+            ],
       ),
     );
     const read = new Map<SafeId<"caseLawDecision">, DecisionReviews>();
@@ -989,15 +1015,21 @@ test.each(VERSION_MATRICES)(
       const newest = NOTICE_INSTANTS.findLast((instant) =>
         readable.some((version) => version[2] === instant),
       );
+      // A notice that was not read cannot say that there is no review.
       const deciding =
         readable.length === 0
-          ? sequence
+          ? sequence.filter(([outcome]) => outcome !== "none")
           : readable.filter(
               (version) => version[2] === "undated" || version[2] === newest,
             );
       // They agree only when they store the same outcome; an unknown
-      // version beside a known one is a disagreement too.
+      // version beside a known one is a disagreement too, and so is one
+      // whose notice states no relation.
       const stored = new Set(deciding.map(([outcome]) => outcome));
+      if ([...stored].every((outcome) => outcome === "none")) {
+        expect({ sequence, view }).toEqual({ sequence, view: [] });
+        continue;
+      }
       const disagree =
         stored.size > 1 ||
         deciding.some(([, evidence]) => evidence === "conflict");
@@ -1018,9 +1050,22 @@ test.each(VERSION_MATRICES)(
 const APPEAL_CELEX = "62026CJ0700";
 const APPEALED_CELEX = "62025TJ0700";
 
-/** One branch notice: its work, its date and its relation to the ruling. */
-const appealNotice = (celex: string, day: string, relation: string) =>
-  `<NOTICE type="branch"><WORK><RESOURCE_LEGAL_ID_CELEX><VALUE>${celex}</VALUE></RESOURCE_LEGAL_ID_CELEX><LASTMODIFICATIONDATE><VALUE>${day}T00:00:00Z</VALUE></LASTMODIFICATIONDATE><${relation}><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>${APPEALED_CELEX}</IDENTIFIER></URI></SAMEAS></${relation}></WORK></NOTICE>`;
+/** One branch notice: its work, and its date and relation to the ruling, if any. */
+const appealNotice = (
+  celex: string,
+  day: string | null,
+  relation: string | null,
+) => {
+  const date =
+    day === null
+      ? ""
+      : `<LASTMODIFICATIONDATE><VALUE>${day}T00:00:00Z</VALUE></LASTMODIFICATIONDATE>`;
+  const related =
+    relation === null
+      ? ""
+      : `<${relation}><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>${APPEALED_CELEX}</IDENTIFIER></URI></SAMEAS></${relation}>`;
+  return `<NOTICE type="branch"><WORK><RESOURCE_LEGAL_ID_CELEX><VALUE>${celex}</VALUE></RESOURCE_LEGAL_ID_CELEX>${date}${related}</WORK></NOTICE>`;
+};
 const CONFIRMS = "CASE-LAW_CONFIRMS_RESOURCE_LEGAL";
 const DECLARES_VOID = "CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL";
 
@@ -1086,6 +1131,7 @@ const appealCorpus = async (db: ReturnType<typeof drizzle>) => {
       court: "Court of Justice",
       caseNumber: "C-700/26 P",
       language: index === 0 ? "en" : "fr",
+      docketFamilyKey: docketFamilyKeyOf("C-700/26 P", "EU"),
       languageGroupKey: `${sourceId}:C-700/26 P`,
       metadata: { celex: APPEAL_CELEX },
     })),
@@ -1178,6 +1224,87 @@ test("a work shows no review until each of its versions is replayed, then the ne
       links: [SET_ASIDE_LINK],
     });
   }
+});
+
+test("a newer notice without the relation ends an older version's review, whatever that version reads later", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { older, newer, readNotice, shown, unreplay } = await appealCorpus(db);
+  const dated = async () =>
+    await readNotice(
+      older,
+      appealNotice(APPEAL_CELEX, "2026-03-01", CONFIRMS),
+      "PVOI=RF",
+    );
+  const dropped = async () =>
+    await readNotice(
+      newer,
+      appealNotice(APPEAL_CELEX, "2026-03-02", null),
+      "PVOI=RF",
+    );
+  const ended = { status: "not_read" as const, links: [] };
+  for (const order of [
+    [dated, dropped],
+    [dropped, dated],
+  ]) {
+    await unreplay();
+    for (const replay of order) {
+      await replay();
+    }
+    expect(await shown()).toEqual(ended);
+  }
+  // Its next notice is not read, so the version keeps the stored review.
+  expect(await readNotice(older, null, "PVOI=RF")).toBeNull();
+  expect(await shown()).toEqual(ended);
+
+  // Nothing places an undated notice in time, so a disagreement stays open.
+  const conflict = {
+    status: "unknown" as const,
+    links: ["C-700/26 P:unknown:conflict"],
+  };
+  await readNotice(
+    older,
+    appealNotice(APPEAL_CELEX, null, CONFIRMS),
+    "PVOI=RF",
+  );
+  expect(await shown()).toEqual(conflict);
+  await dated();
+  await readNotice(newer, appealNotice(APPEAL_CELEX, null, null), "PVOI=RF");
+  expect(await shown()).toEqual(conflict);
+});
+
+test("a version under another case number and without an ECLI still holds its work back", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { older, newer, readNotice, shown } = await appealCorpus(db);
+  const rename = async (caseNumber: string, docketFamilyKey: string | null) =>
+    await db
+      .update(caseLawDecisions)
+      .set({ caseNumber, docketFamilyKey, languageGroupKey: "renamed" })
+      .where(eq(caseLawDecisions.id, newer));
+  await readNotice(
+    older,
+    appealNotice(APPEAL_CELEX, "2026-03-01", CONFIRMS),
+    "PVOI=RF",
+  );
+  // A docket without a family leaves only the CELEX, which the public reader
+  // cannot look up until it may read the publisher's id. Known: this version
+  // is not found yet, so it does not hold the work back.
+  await rename("C-700/26 RX", docketFamilyKeyOf("C-700/26 RX", "EU"));
+  expect(docketFamilyKeyOf("C-700/26 RX", "EU")).toBeNull();
+  expect(await shown()).toEqual({ status: "upheld", links: [UPHELD_LINK] });
+
+  await rename("C-700/26", docketFamilyKeyOf("C-700/26", "EU"));
+  expect(await shown()).toEqual({ status: "not_read", links: [] });
+  await readNotice(
+    newer,
+    appealNotice(APPEAL_CELEX, "2026-03-02", DECLARES_VOID),
+    "PVOI=OB",
+  );
+  expect(await shown()).toEqual({
+    status: "set_aside_in_whole_or_part",
+    links: [SET_ASIDE_LINK],
+  });
 });
 
 test("a later missing, damaged or foreign notice keeps a version's old review and never dates it", async () => {
