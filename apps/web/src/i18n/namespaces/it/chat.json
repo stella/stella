@@ -1224,6 +1224,8 @@
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "restoredToast": "Memoria ripristinata",
+    "searchEmpty": "Nessun elemento della memoria corrisponde a «{query}».",
+    "searchPlaceholder": "Cerca nella memoria…",
     "sources": {
       "extracted": "Estratta",
       "tool": "Strumento",
@@ -1239,6 +1241,8 @@
       "matter": "Questa pratica",
       "mine": "Le mie note"
     },
+    "useInAnswers": "Usa la memoria nelle risposte",
+    "useInAnswersDescription": "L’assistente si basa sulla memoria salvata e può salvare o suggerire nuovi elementi. Se disattivato, non fa né l’una né l’altra cosa.",
     "views": {
       "archived": "Archiviate"
     }

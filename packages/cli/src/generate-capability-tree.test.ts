@@ -711,7 +711,7 @@ describe("insertCapabilities: against the real curated tree + catalog", () => {
       },
       "memories.create": { flags: [], inputOnly: ["body"] },
       "memories.list": {
-        flags: ["--matter-id", "--scope", "--status"],
+        flags: ["--matter-id", "--query", "--scope", "--status"],
         inputOnly: [],
       },
       "memories.update": {

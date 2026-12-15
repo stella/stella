@@ -514,6 +514,12 @@ export type GetChatToolsProps = {
   contextMode?: ChatThreadContextMode | undefined;
   /** Deployment gate; injectable so both disabled and enabled toolsets test. */
   memoryEnabled?: boolean | undefined;
+  /**
+   * The sender's "Use memory in answers" (`readMemoryInAnswers`): off takes
+   * the remember tools away. A turn passes it; omitted means on, the
+   * account's default.
+   */
+  memoryInAnswers?: boolean | undefined;
   calendarTools?: ReturnType<typeof createCalendarTools> | undefined;
   safeDb: SafeDb;
   scopedDb: ScopedDb;
@@ -1056,6 +1062,9 @@ const personalToolsForTurn = (
 };
 
 const resolveMemoryEnabled = (props: GetChatToolsProps) => {
+  if (props.memoryInAnswers === false) {
+    return false;
+  }
   if (props.memoryEnabled !== undefined) {
     return props.memoryEnabled;
   }

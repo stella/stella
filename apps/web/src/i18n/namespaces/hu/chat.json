@@ -382,9 +382,9 @@
     "diagramUnavailable": "Ezt a diagramot nem sikerült megjeleníteni. A forráskódja alább látható.",
     "dictate": "Diktálás",
     "dictationDenied": "A diktáláshoz mikrofon kell. Engedélyezze ehhez a webhelyhez a böngészőjében.",
-    "dictationNoMicrophone": "Nem található mikrofon. Csatlakoztasson egy mikrofont, majd próbálja újra.",
     "dictationFailed": "A felvételt nem sikerült átírni. Próbáld újra.",
     "dictationFinish": "Diktálás befejezése",
+    "dictationNoMicrophone": "Nem található mikrofon. Csatlakoztasson egy mikrofont, majd próbálja újra.",
     "dictationSilent": "Nem hallatszott beszéd.",
     "dictationTranscribing": "Átírás…",
     "documentPassageCitation": "A dokumentum megnyitása az idézett résznél",
@@ -1224,6 +1224,8 @@
     "pageTitle": "Memória",
     "provenance": "{source} · {date}",
     "restoredToast": "Emlék visszaállítva",
+    "searchEmpty": "A memóriában semmi sem egyezik ezzel: „{query}”.",
+    "searchPlaceholder": "Keresés a memóriában…",
     "sources": {
       "extracted": "Kinyerve",
       "tool": "Eszköz",
@@ -1239,6 +1241,8 @@
       "matter": "Ez az ügy",
       "mine": "Saját megjegyzések"
     },
+    "useInAnswers": "Memória használata a válaszokban",
+    "useInAnswersDescription": "Az asszisztens a mentett memóriára támaszkodik, és új elemeket menthet vagy javasolhat. Kikapcsolva egyiket sem teszi.",
     "views": {
       "archived": "Archivált"
     }

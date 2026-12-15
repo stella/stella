@@ -382,9 +382,9 @@
     "diagramUnavailable": "Dieses Diagramm konnte nicht dargestellt werden. Der Quelltext steht unten.",
     "dictate": "Diktieren",
     "dictationDenied": "Zum Diktieren braucht stella das Mikrofon. Erlauben Sie es für diese Website in Ihrem Browser.",
-    "dictationNoMicrophone": "Es wurde kein Mikrofon gefunden. Schließen Sie ein Mikrofon an und versuchen Sie es erneut.",
     "dictationFailed": "Die Aufnahme konnte nicht transkribiert werden. Versuche es erneut.",
     "dictationFinish": "Diktat beenden",
+    "dictationNoMicrophone": "Es wurde kein Mikrofon gefunden. Schließen Sie ein Mikrofon an und versuchen Sie es erneut.",
     "dictationSilent": "Es wurde keine Sprache erkannt.",
     "dictationTranscribing": "Wird transkribiert…",
     "documentPassageCitation": "Dokument an der zitierten Stelle öffnen",
@@ -1224,6 +1224,8 @@
     "pageTitle": "Gedächtnis",
     "provenance": "{source} · {date}",
     "restoredToast": "Erinnerung wiederhergestellt",
+    "searchEmpty": "Nichts im Gedächtnis passt zu „{query}“.",
+    "searchPlaceholder": "Gedächtnis durchsuchen…",
     "sources": {
       "extracted": "Extrahiert",
       "tool": "Werkzeug",
@@ -1239,6 +1241,8 @@
       "matter": "Diese Akte",
       "mine": "Meine Notizen"
     },
+    "useInAnswers": "Gedächtnis in Antworten nutzen",
+    "useInAnswersDescription": "Der Assistent stützt sich auf das gespeicherte Gedächtnis und kann Neues speichern oder vorschlagen. Ausgeschaltet tut er beides nicht.",
     "views": {
       "archived": "Archiviert"
     }

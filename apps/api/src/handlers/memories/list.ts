@@ -1,9 +1,10 @@
 import { Result } from "better-result";
 import type { SQL } from "drizzle-orm";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ilike, ne } from "drizzle-orm";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
+import { MEMORY_SEARCH_MAX_CHARS } from "@stll/api-contract/memory-search";
 import { workspaceIsVisible } from "@stll/api-contract/workspace-status";
 
 import { aiMemories } from "@/api/db/schema";
@@ -13,9 +14,11 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
   paginationCursorSchema,
   resourceIdSchema,
+  searchQueryParamSchema,
 } from "@/api/lib/custom-schema";
 import { createTimestampIdCursorCodec } from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { escapeLike } from "@/api/lib/escape-like";
 import { AI_MEMORY_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import type { Page } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
@@ -31,7 +34,8 @@ const config = {
     "List the assistant memories you can see, newest first: firm-wide " +
     "memory, your own, and memory of matters you can access. Archived " +
     "memories are left out unless status asks for them. Narrow by scope " +
-    "(organization, user, workspace = a matter), status, or matterId.",
+    "(organization, user, workspace = a matter), status, matterId, or " +
+    "words the memory contains (query).",
   // Memory is an AI-assistant capability; gate reads on chat access.
   // Row visibility (firm / own / accessible matters) is enforced by RLS,
   // so firm memory still reads org-wide for any chat-capable member.
@@ -52,6 +56,16 @@ const config = {
       v.picklist(["suggested", "active", "stale", "archived"]),
     ),
     workspaceId: v.optional(resourceIdSchema("workspace")),
+    query: v.optional(
+      v.pipe(
+        searchQueryParamSchema,
+        v.maxLength(MEMORY_SEARCH_MAX_CHARS),
+        v.trim(),
+        v.description(
+          "Words the memory contains, matched anywhere in it, ignoring case.",
+        ),
+      ),
+    ),
     cursor: v.optional(paginationCursorSchema()),
     limit: v.optional(
       numberFromString(
@@ -75,6 +89,7 @@ const listMemories = createSafeRootHandler(
     query: {
       cursor: encodedCursor,
       limit: requestedLimit,
+      query: searchText,
       scope,
       status,
       workspaceId: requestedWorkspaceId,
@@ -120,6 +135,11 @@ const listMemories = createSafeRootHandler(
     }
     if (workspaceId) {
       conditions.push(eq(aiMemories.workspaceId, workspaceId));
+    }
+    if (searchText) {
+      // Matched within the organization, status and scope narrowed above.
+      // sql-perf-allow: bounded by one organization's memories in one status, index ai_memories_org_status_created_idx
+      conditions.push(ilike(aiMemories.content, `%${escapeLike(searchText)}%`));
     }
     if (cursor) {
       const keysetCondition = memoryCursor.keysetAfter({

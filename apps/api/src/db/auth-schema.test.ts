@@ -279,6 +279,10 @@ const HOST_USER_FIELDS = {
       twoFactorEnabled: TWO_FACTOR_ENABLED_FIELD,
     },
     {
+      memoryInAnswers: {
+        databaseDefault: { kind: "literal", value: true },
+        databaseNotNull: true,
+      },
       timezoneId: {
         databaseDefault: { kind: "literal", value: "UTC" },
         databaseNotNull: true,

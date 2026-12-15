@@ -48,6 +48,8 @@ const UNPROJECTED_USER_PROFILE_COLUMNS = [
   "wordEditShortcut",
   // Answer language is a private reading preference.
   "readerAnswerLanguage",
+  // Using memory in answers is a private assistant preference.
+  "memoryInAnswers",
   // Keyboard rebindings belong to the user's settings.
   "userShortcuts",
   // Onboarding progress belongs to the signed-in user's session.

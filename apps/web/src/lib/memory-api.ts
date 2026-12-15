@@ -18,6 +18,8 @@ type MemoryKind =
 type FetchMemoriesPageOptions = {
   cursor: string | null;
   limit: number;
+  /** Words the memory contains; omitted lists every memory. */
+  query?: string | undefined;
   scope?: MemoryScope | undefined;
   signal?: AbortSignal | undefined;
   status?: MemoryStatus | undefined;
@@ -27,6 +29,7 @@ type FetchMemoriesPageOptions = {
 export const fetchMemoriesPage = async ({
   cursor,
   limit,
+  query,
   scope,
   signal,
   status,
@@ -37,6 +40,7 @@ export const fetchMemoriesPage = async ({
     query: {
       limit,
       ...(cursor !== null ? { cursor } : {}),
+      ...(query !== undefined ? { query } : {}),
       ...(scope !== undefined ? { scope } : {}),
       ...(status !== undefined ? { status } : {}),
       ...(workspaceId !== undefined

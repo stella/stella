@@ -382,9 +382,9 @@
     "diagramUnavailable": "No se ha podido mostrar este diagrama. Debajo aparece su código fuente.",
     "dictate": "Dictar",
     "dictationDenied": "El dictado necesita el micrófono. Permítelo para este sitio en tu navegador.",
-    "dictationNoMicrophone": "No se encontró ningún micrófono. Conecta un micrófono e inténtalo de nuevo.",
     "dictationFailed": "No se pudo transcribir la grabación. Inténtalo de nuevo.",
     "dictationFinish": "Terminar dictado",
+    "dictationNoMicrophone": "No se encontró ningún micrófono. Conecta un micrófono e inténtalo de nuevo.",
     "dictationSilent": "No se oyó ninguna voz.",
     "dictationTranscribing": "Transcribiendo…",
     "documentPassageCitation": "Abrir el documento en el pasaje citado",
@@ -1224,6 +1224,8 @@
     "pageTitle": "Memoria",
     "provenance": "{source} · {date}",
     "restoredToast": "Recuerdo restaurado",
+    "searchEmpty": "Nada en la memoria coincide con «{query}».",
+    "searchPlaceholder": "Buscar en la memoria…",
     "sources": {
       "extracted": "Extraído",
       "tool": "Herramienta",
@@ -1239,6 +1241,8 @@
       "matter": "Este asunto",
       "mine": "Mis notas"
     },
+    "useInAnswers": "Usar la memoria en las respuestas",
+    "useInAnswersDescription": "El asistente se apoya en la memoria guardada y puede guardar o sugerir recuerdos nuevos. Desactivado, no hace ninguna de las dos cosas.",
     "views": {
       "archived": "Archivados"
     }

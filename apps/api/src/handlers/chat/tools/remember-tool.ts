@@ -10,6 +10,7 @@ import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
 import { resolveFeatureAccess } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ChatDurableRefText } from "@/api/lib/chat/ref-registry";
+import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import {
   AI_MEMORY_FEATURE_ID,
@@ -188,14 +189,17 @@ export const createRememberTool = ({
         return Result.err(sanitizedContentResult.error);
       }
 
-      const decision = await safeDb(async (tx) =>
-        resolveFeatureAccess({
+      // Asked again when the call runs: the person may have turned "Use
+      // memory in answers" off on another device since the turn began.
+      const decision = await safeDb(async (tx) => ({
+        access: await resolveFeatureAccess({
           tx,
           organizationId,
           userId,
           featureId: AI_MEMORY_FEATURE_ID,
         }),
-      );
+        memoryInAnswers: await readMemoryInAnswers(tx, userId),
+      }));
       if (Result.isError(decision)) {
         return Result.err(
           new ChatToolError({
@@ -205,11 +209,20 @@ export const createRememberTool = ({
           }),
         );
       }
-      if (decision.value.status !== "enabled") {
+      if (decision.value.access.status !== "enabled") {
         return Result.err(
           new ChatToolError({
             kind: "unavailable",
             message: "Memory is unavailable for this account.",
+          }),
+        );
+      }
+      if (!decision.value.memoryInAnswers) {
+        return Result.err(
+          new ChatToolError({
+            kind: "unavailable",
+            message:
+              "The person has turned memory off, so nothing was saved. Do not offer to remember things in this chat.",
           }),
         );
       }

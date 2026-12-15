@@ -31,6 +31,7 @@ import {
   THREAD_STORED_CONTENT_SEND_MODE,
 } from "@/api/lib/chat/thread-stored-content-send-mode";
 import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
+import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { errorTag } from "@/api/lib/errors/utils";
@@ -165,7 +166,9 @@ export const extractMemoriesFromCompactions = createMemoryExtractorTask({});
 type RunMemoryExtractionOptions = Pick<
   SchedulerTaskContext,
   "db" | "logger" | "signal"
-> & { database: RlsDatabase<Transaction> | undefined };
+> & {
+  database: RlsDatabase<Transaction> | undefined;
+};
 
 const runMemoryExtraction = async ({
   database,
@@ -221,6 +224,19 @@ const runMemoryExtraction = async ({
     };
     if (access !== COMPACTION_OWNER_ACCESS.current) {
       await settleAccessLost(access);
+      await processCompactionAt(index + 1);
+      return;
+    }
+
+    // The owner's "Use memory in answers" off: nothing is suggested from
+    // this compaction, also from what was written while it was on. Settled,
+    // so the owner's choice cannot hold the organization's oldest slots.
+    const settleOptedOut = async () => {
+      await settleCompaction(db, compaction.compactionId);
+      skipped += 1;
+    };
+    if (!(await readMemoryInAnswers(db, compaction.threadUserId))) {
+      await settleOptedOut();
       await processCompactionAt(index + 1);
       return;
     }
@@ -288,6 +304,10 @@ const runMemoryExtraction = async ({
       }
       case "access-lost": {
         await settleAccessLost(persisted.access);
+        break;
+      }
+      case "opted-out": {
+        await settleOptedOut();
         break;
       }
       case "written": {
@@ -708,6 +728,11 @@ const hasCurrentMemoryFeatureAccess = async (
   db: SchedulerDb,
   compaction: CompactionRow,
 ): Promise<boolean> => {
+  // Asked again right before the model call: the owner may have turned
+  // "Use memory in answers" off since the run's first check.
+  if (!(await readMemoryInAnswers(db, compaction.threadUserId))) {
+    return false;
+  }
   const decision = await resolveFeatureAccess({
     tx: db,
     organizationId: compaction.threadOrganizationId,
@@ -809,6 +834,8 @@ type PersistSuggestionsOptions = {
  *    written and the compaction is left for the claim to drop.
  *  - `access-lost`: the owner lost the organization or one of the matters;
  *    nothing written, and the caller settles the compaction.
+ *  - `opted-out`: the owner turned "Use memory in answers" off while the
+ *    model ran; nothing written, and the caller settles the compaction.
  *  - `settled-elsewhere`: another run settled the compaction first, or the
  *    owner can no longer see it.
  *  - `written`: the compaction is settled with `count` new suggestions.
@@ -816,6 +843,7 @@ type PersistSuggestionsOptions = {
 type PersistSuggestionsOutcome =
   | { type: "consent-withdrawn" }
   | { type: "access-lost"; access: CompactionOwnerAccess }
+  | { type: "opted-out" }
   | { type: "settled-elsewhere" }
   | { type: "written"; count: number };
 
@@ -865,6 +893,9 @@ const persistSuggestions = async ({
     });
     if (access !== COMPACTION_OWNER_ACCESS.current) {
       return { type: "access-lost", access };
+    }
+    if (!(await readMemoryInAnswers(tx, compaction.threadUserId))) {
+      return { type: "opted-out" };
     }
 
     // Concurrent or zombie runs race on this conditional update; exactly one

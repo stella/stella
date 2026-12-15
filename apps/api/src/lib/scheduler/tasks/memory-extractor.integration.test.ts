@@ -105,7 +105,10 @@ const originalGrants = env.API_FEATURE_ACCESS_GRANTS;
 const originalUser =
   (
     await testDb
-      .select({ emailVerified: user.emailVerified })
+      .select({
+        emailVerified: user.emailVerified,
+        memoryInAnswers: user.memoryInAnswers,
+      })
       .from(user)
       .where(eq(user.id, ids.userA1))
   ).at(0) ?? panic("Memory fixture user missing");
@@ -170,6 +173,13 @@ const seedThread = async ({
     threadId,
   });
   return { compactionId, workspaceId };
+};
+
+const setOwnerMemoryInAnswers = async (enabled: boolean) => {
+  await testDb
+    .update(user)
+    .set({ memoryInAnswers: enabled })
+    .where(eq(user.id, ids.userA1));
 };
 
 const readCompactions = async () =>
@@ -316,6 +326,41 @@ describe("memory extraction for a compaction's owner", () => {
     expect(generateSpy).not.toHaveBeenCalled();
     expect(await readSuggestions()).toEqual([]);
   });
+  test("suggests nothing while the owner has memory in answers off, and settles their compactions", async () => {
+    await setOwnerMemoryInAnswers(false);
+    await runExtractor();
+    expect(generateSpy).not.toHaveBeenCalled();
+    expect(await readSuggestions()).toEqual([]);
+    // Settled, so the owner's choice cannot hold the organization's slots.
+    expect(
+      (await readCompactions()).every(
+        ({ memoryExtractedAt }) => memoryExtractedAt !== null,
+      ),
+    ).toBe(true);
+
+    // Turning it back on does not reach back to what was settled meanwhile.
+    await setOwnerMemoryInAnswers(true);
+    await runExtractor();
+    expect(generateSpy).not.toHaveBeenCalled();
+    expect(await readSuggestions()).toEqual([]);
+  });
+
+  test("writes nothing when the owner turns memory in answers off while the model runs", async () => {
+    generateSpy.mockImplementation(
+      fakeExtraction(async () => {
+        await setOwnerMemoryInAnswers(false);
+      }),
+    );
+    await runExtractor();
+    expect(generateSpy).toHaveBeenCalled();
+    expect(await readSuggestions()).toEqual([]);
+    expect(
+      (await readCompactions()).every(
+        ({ memoryExtractedAt }) => memoryExtractedAt !== null,
+      ),
+    ).toBe(true);
+  });
+
   test("suggests user and matter memories while the owner keeps access", async () => {
     await runExtractor();
 

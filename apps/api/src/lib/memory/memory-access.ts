@@ -7,11 +7,13 @@ import type { Transaction } from "@/api/db/types";
 import { resolveFeatureAccess } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
 import { personalContextAllowed } from "@/api/lib/chat/thread-context-mode";
+import { readMemoryInAnswers } from "@/api/lib/db/account-row";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
 import {
   AI_MEMORY_FEATURE_ID,
   FEATURE_REGISTRY,
 } from "@/api/lib/feature-access/registry";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 type ThreadMemoryAccessOptions = {
   tx: Pick<Transaction, "select">;
@@ -21,9 +23,10 @@ type ThreadMemoryAccessOptions = {
 
 /**
  * Whether what is written into a thread now may become memory: the feature is
- * on for the writer, and the thread is shared with no one (a shared thread's
- * content is everyone's it is shared with, never one person's memory). Every
- * message insert and compaction checkpoint asks here.
+ * on for the writer, the writer keeps "Use memory in answers" on, and the
+ * thread is shared with no one (a shared thread's content is everyone's it is
+ * shared with, never one person's memory). Every message insert and compaction
+ * checkpoint asks here.
  */
 export const isThreadMemoryEnabled = async ({
   tx,
@@ -65,10 +68,14 @@ export const isThreadMemoryEnabled = async ({
   ) {
     return false;
   }
+  const writerId = userId ?? brandPersistedUserId(thread.userId);
+  if (!(await readMemoryInAnswers(tx, writerId))) {
+    return false;
+  }
   const decision = await resolveFeatureAccess({
     tx,
     organizationId: thread.organizationId,
-    userId: userId ?? thread.userId,
+    userId: writerId,
     featureId: AI_MEMORY_FEATURE_ID,
   });
   return decision.status === "enabled";

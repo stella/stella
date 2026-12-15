@@ -382,9 +382,9 @@
     "diagramUnavailable": "Diagram se nepodařilo vykreslit. Níže je jeho zdrojový kód.",
     "dictate": "Diktovat",
     "dictationDenied": "Diktování potřebuje mikrofon. Povolte ho pro tento web v prohlížeči.",
-    "dictationNoMicrophone": "Nebyl nalezen žádný mikrofon. Připojte mikrofon a zkuste to znovu.",
     "dictationFailed": "Nahrávku se nepodařilo přepsat. Zkuste to znovu.",
     "dictationFinish": "Dokončit diktování",
+    "dictationNoMicrophone": "Nebyl nalezen žádný mikrofon. Připojte mikrofon a zkuste to znovu.",
     "dictationSilent": "Nebyla zachycena žádná řeč.",
     "dictationTranscribing": "Přepisuji…",
     "documentPassageCitation": "Otevřít dokument na citovaném místě",
@@ -1224,6 +1224,8 @@
     "pageTitle": "Paměť",
     "provenance": "{source} · {date}",
     "restoredToast": "Paměť byla obnovena",
+    "searchEmpty": "V paměti nic neodpovídá „{query}“.",
+    "searchPlaceholder": "Hledat v paměti…",
     "sources": {
       "extracted": "Extrahováno",
       "tool": "Nástroj",
@@ -1239,6 +1241,8 @@
       "matter": "Tento spis",
       "mine": "Moje poznámky"
     },
+    "useInAnswers": "Používat paměť v odpovědích",
+    "useInAnswersDescription": "Asistent vychází z uložené paměti a může ukládat nebo navrhovat nové položky. Po vypnutí nedělá ani jedno.",
     "views": {
       "archived": "Archivované"
     }

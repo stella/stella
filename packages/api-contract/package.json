@@ -238,6 +238,7 @@
     "./zip-archive": "./src/zip-archive.ts",
     "./mailbox": "./src/mailbox.ts",
     "./list-search": "./src/list-search.ts",
+    "./memory-search": "./src/memory-search.ts",
     "./document-format": "./src/document-format.ts",
     "./converted-document-formats": "./src/converted-document-formats.ts",
     "./entity-views": "./src/entity-views.ts",

@@ -3,6 +3,7 @@ import {
   FaceLabelPending,
   FieldTriggerFace,
   InputFace,
+  SearchFieldFace,
   TabsFace,
 } from "@stll/ui/control-face";
 
@@ -25,8 +26,11 @@ export const MEMORY_TABS = [
 /** A tab's content column under the strip. */
 export const MEMORY_TAB_CONTENT_CLASS = "flex flex-col gap-6 pt-4";
 
-/** The list's column: the view filter over the cards. */
+/** The list's column: the search and the view filter over the cards. */
 export const MEMORY_LIST_CLASS = "flex flex-col gap-3";
+
+/** The search box's width over the list. */
+export const MEMORY_SEARCH_GROUP_CLASS = "max-w-sm";
 
 /** The cards' column. */
 export const MEMORY_CARDS_CLASS = "flex flex-col gap-2";
@@ -88,6 +92,9 @@ export const MemoryPanelPending = () => (
       <div className={MEMORY_TAB_CONTENT_CLASS}>
         <MemoryCreateFormPending />
         <div className={MEMORY_LIST_CLASS}>
+          <SearchFieldFace className={MEMORY_SEARCH_GROUP_CLASS}>
+            <PendingText barClassName="w-24" id="memory.searchPlaceholder" />
+          </SearchFieldFace>
           <MemoryViewFilterPending />
           <MemoryCardsPending />
         </div>
