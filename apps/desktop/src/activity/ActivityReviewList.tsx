@@ -59,6 +59,7 @@ import {
   billingBlockedReason,
   DraftAssistStrip,
   entryWorkedMinutes,
+  MatchReasonNote,
   RecordedElsewhereNote,
   refusesMatter,
 } from "./ActivitySuggestionCard";
@@ -546,6 +547,11 @@ const EntryEditor = ({
               </Label>
             ) : null}
           </div>
+          {edit.matter !== null && edit.matter.id === suggestion.matter?.id ? (
+            <div className="col-start-2">
+              <MatchReasonNote suggestion={suggestion} />
+            </div>
+          ) : null}
           {edit.matter === null ? null : (
             <div className="col-start-2 empty:hidden">
               <RecordedElsewhereNote

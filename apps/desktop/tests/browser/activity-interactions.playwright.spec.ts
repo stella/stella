@@ -4301,6 +4301,10 @@ test("Review saves a row as the entry it shows, through the confirmed batch", as
     .filter({ hasText: "Lease review.docx" });
   await lease.getByRole("button", { name: review.makeEntry }).click();
   const editor = page.locator("[data-activity-entry-editor]");
+  // Review says why the row is on its matter, as the card does.
+  await expect(editor.locator("[data-activity-match-reason]")).toHaveText(
+    enMessages.activity.matchReasonSession,
+  );
   await expect(
     editor.getByRole("checkbox", { name: enMessages.activity.entryBillable }),
   ).toBeChecked();

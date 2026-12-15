@@ -67,7 +67,7 @@ import type {
   DraftSends,
 } from "./billing-draft-logic";
 import type { DraftConsentStatus } from "./billing-draft-transport";
-import { recordedElsewhere } from "./day-review-logic";
+import { matchBasis, recordedElsewhere } from "./day-review-logic";
 import type { DayEntriesRead, MatchedSegment } from "./day-review-logic";
 import { DraftConsent } from "./DraftConsent";
 import { useMatchReasonLabel } from "./matter-rule-label";
@@ -763,17 +763,51 @@ const RangeMatterNote = ({
 };
 
 /** Why the review suggests the card's matter, while the card keeps it. */
-const MatchReasonNote = ({
+/**
+ * Why the suggestion is on its matter: one line when all its time came to
+ * the matter one way, else each way with the time it holds, most first, so
+ * an hour matched by a word reads as that, not as its surest minute.
+ */
+export const MatchReasonNote = ({
   suggestion,
 }: {
-  suggestion: ActivitySuggestion;
+  suggestion: Pick<ActivitySuggestion, "segments">;
 }) => {
+  const t = useTranslations("activity");
   const reasonLabel = useMatchReasonLabel();
-  const label = reasonLabel(suggestion.reason);
-  return label === null ? null : (
-    <p className="text-muted-foreground text-xs text-pretty">
-      <bdi>{label}</bdi>
-    </p>
+  const minutesLabel = useMinutesLabel();
+  const lines = matchBasis(suggestion.segments).flatMap((basis) => {
+    const label = reasonLabel(basis.reason);
+    return label === null ? [] : [{ ...basis, label }];
+  });
+  if (lines.length === 0) {
+    return null;
+  }
+  if (lines.length === 1) {
+    return (
+      <p
+        className="text-muted-foreground text-xs text-pretty"
+        data-activity-match-reason=""
+      >
+        <bdi>{lines.at(0)?.label}</bdi>
+      </p>
+    );
+  }
+  return (
+    <ul
+      aria-label={t("matchReasons")}
+      className="text-muted-foreground flex flex-col gap-0.5 text-xs"
+      data-activity-match-reason=""
+    >
+      {lines.map(({ durationMs, label }) => (
+        <li className="flex gap-2" key={label}>
+          <bdi className="min-w-0 flex-1 text-pretty">{label}</bdi>
+          <span className="shrink-0 tabular-nums">
+            {minutesLabel(Math.round(durationMs / 60_000))}
+          </span>
+        </li>
+      ))}
+    </ul>
   );
 };
 
