@@ -517,7 +517,7 @@ export const readCitationRelation = ({
     case "failed":
       return { type: "failed", reason: "failed" };
     default:
-      relation.reason satisfies never;
+      relation satisfies never;
       return panic("Unhandled undecided citation reading");
   }
 };
