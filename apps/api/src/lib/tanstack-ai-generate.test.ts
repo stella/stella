@@ -465,18 +465,19 @@ const providerAdapter: AnyTextAdapter = {
   },
 };
 
-// SAFETY: `adapter` is a real `AnyTextAdapter` the engine drives exactly as it
-// drives a provider; the remaining fields are bookkeeping this suite never
-// routes through a provider.
 const testModel = {
   adapter: providerAdapter,
   keySource: "instance",
   modelId: "test-model",
   modelOptions: {},
   provider: "openai",
-} as ResolvedTanStackTextModel;
+} satisfies ResolvedTanStackTextModel;
 
 const resolveTextModel = () => testModel;
+
+type ModelForGenerationOptions = Parameters<
+  typeof mergeGenerationOptions
+>[0]["model"];
 
 /** A dispatch check that allows its first `allowed` requests and refuses
  * the next one, recording how many requests had left at each call. */
@@ -886,16 +887,11 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("keeps call-site temperature out of fixed-sampling Anthropic requests", () => {
-    // SAFETY: mergeGenerationOptions only reads provider/modelOptions/modelId.
-    // The adapter is irrelevant for this pure option-merge test.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "claude-opus-4-8",
       modelOptions: {},
       provider: "anthropic",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: noCaching,
@@ -912,16 +908,11 @@ describe("TanStack AI structured output generation", () => {
     // Anthropic's endpoint takes no sampling field, so the builder omits
     // temperature, and the merge must not re-add the caller's value on
     // top of `thinking`.
-    // SAFETY: mergeGenerationOptions only reads provider/modelOptions/modelId.
-    // The adapter is irrelevant for this pure option-merge test.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "claude-sonnet-4-6",
       modelOptions: { thinking: { type: "adaptive" } },
       provider: "anthropic",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: noCaching,
@@ -943,16 +934,11 @@ describe("TanStack AI structured output generation", () => {
     // allowance sizes the reply alone, so the reservation is added to it:
     // forwarding the allowance on its own both starves the reply and, below
     // the budget, describes a request Anthropic cannot serve.
-    // SAFETY: mergeGenerationOptions only reads provider/modelOptions/modelId.
-    // The adapter is irrelevant for this pure option-merge test.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "claude-haiku-4-5-20251001",
       modelOptions: { thinking: { type: "enabled", budget_tokens: 10_000 } },
       provider: "anthropic",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: noCaching,
@@ -969,15 +955,11 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("keeps a chat turn's whole Anthropic request within the model's output limit", () => {
-    // SAFETY: the helpers read only provider/modelOptions/modelId.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "claude-haiku-4-5-20251001",
       modelOptions: { thinking: { type: "enabled", budget_tokens: 10_000 } },
       provider: "anthropic",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: noCaching,
@@ -996,15 +978,11 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("leaves a model the catalog does not list to the provider's output default", () => {
-    // SAFETY: the helpers read only provider/modelOptions/modelId.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "a-deployment-override-no-catalog-lists",
       modelOptions: {},
       provider: "openai",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: noCaching,
@@ -1020,17 +998,13 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("clamps and reports a thinking budget that leaves no room for the reply", () => {
-    // SAFETY: the helpers read only provider/modelOptions/modelId.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "claude-haiku-4-5-20251001",
       modelOptions: {
         thinking: { type: "enabled", budget_tokens: 1_000_000 },
       },
       provider: "anthropic",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
     const limit = getOutputTokenLimit(model.modelId);
     // The fixture must reach the fault: the budget exceeds the model's limit.
     expect(limit).toBeLessThan(1_000_000);
@@ -1064,16 +1038,11 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("enables OpenAI prompt caching without sending a model-specific retention value", () => {
-    // SAFETY: mergeGenerationOptions only reads provider/modelOptions/modelId.
-    // The adapter is irrelevant for this pure option-merge regression test.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "gpt-5.5",
       modelOptions: {},
       provider: "openai",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: {
@@ -1100,16 +1069,11 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("maps OpenRouter controls to the Chat Completions request shape", () => {
-    // SAFETY: mergeGenerationOptions only reads provider/modelOptions/modelId.
-    // The adapter is irrelevant for this pure option-merge regression test.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       modelId: "google/gemini-3.8-flash",
       modelOptions: { temperature: 0 },
       provider: "openrouter",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: {
@@ -1146,8 +1110,6 @@ describe("TanStack AI structured output generation", () => {
       modelId: string,
     ) => {
       const common = {
-        adapter: providerAdapter,
-        keySource: "byok",
         modelId,
       } as const;
       const model = (() => {
@@ -1162,7 +1124,7 @@ describe("TanStack AI structured output generation", () => {
                 task: "short-text",
               }),
               provider,
-            } satisfies ResolvedTanStackTextModel;
+            } satisfies ModelForGenerationOptions;
           case "openai":
             return {
               ...common,
@@ -1173,7 +1135,7 @@ describe("TanStack AI structured output generation", () => {
                 task: "short-text",
               }),
               provider,
-            } satisfies ResolvedTanStackTextModel;
+            } satisfies ModelForGenerationOptions;
           case "openrouter":
             return {
               ...common,
@@ -1184,7 +1146,7 @@ describe("TanStack AI structured output generation", () => {
                 task: "short-text",
               }),
               provider,
-            } satisfies ResolvedTanStackTextModel;
+            } satisfies ModelForGenerationOptions;
           default:
             provider satisfies never;
             throw new Panic({ message: "Unsupported TanStack AI provider" });
@@ -1226,8 +1188,6 @@ describe("TanStack AI structured output generation", () => {
       const limit = getOutputTokenLimit("gemini-3.8-flash") ?? 0;
       expect(limit).toBeGreaterThan(0);
       const model = {
-        adapter: providerAdapter,
-        keySource: "byok",
         modelId: "gemini-3.8-flash",
         modelOptions: tanStackModelOptionsForTask({
           modelId: "gemini-3.8-flash",
@@ -1236,7 +1196,7 @@ describe("TanStack AI structured output generation", () => {
           task: "short-text",
         }),
         provider: "google",
-      } satisfies ResolvedTanStackTextModel;
+      } satisfies ModelForGenerationOptions;
       expect(
         mergeGenerationOptions({
           caching: noCaching,
@@ -1250,18 +1210,13 @@ describe("TanStack AI structured output generation", () => {
   });
 
   test("forwards deferred service tiers to Gemini requests", () => {
-    // SAFETY: mergeGenerationOptions only reads provider/modelOptions/modelId.
-    // The adapter is irrelevant for this pure option-merge test.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- focused pure helper test
     const model = {
-      adapter: {},
-      keySource: "instance",
       // A catalogued id: caller temperature only survives the
       // capability gate for models with declared support.
       modelId: "gemini-3.1-pro-preview",
       modelOptions: { temperature: 0 },
       provider: "google",
-    } as ResolvedTanStackTextModel;
+    } satisfies ModelForGenerationOptions;
 
     const options = mergeGenerationOptions({
       caching: noCaching,
@@ -2344,18 +2299,9 @@ describe("prompt caching at the layer boundaries", () => {
   } as const;
   const joined = `${layered.static}${layered.organization}${layered.turn}`;
   const modelOf = (
-    provider: ResolvedTanStackTextModel["provider"],
+    provider: (typeof TANSTACK_AI_PROVIDERS)[number],
     modelId: string,
-  ) =>
-    // The patch and the option merge read provider, modelId and modelOptions
-    // only; the adapter is irrelevant here.
-    asTestRaw<ResolvedTanStackTextModel>({
-      adapter: {},
-      keySource: "instance",
-      modelId,
-      modelOptions: {},
-      provider,
-    });
+  ) => ({ modelId, modelOptions: {}, provider });
   const markerModels = [
     modelOf("anthropic", "claude-sonnet-4-6"),
     modelOf("openrouter", "anthropic/claude-sonnet-5.5"),
@@ -2451,7 +2397,7 @@ describe("prompt caching at the layer boundaries", () => {
 
   test("adds the request-level marker only to a layered request on a marker-caching provider", () => {
     const optionsOf = (
-      model: ResolvedTanStackTextModel,
+      model: ReturnType<typeof modelOf>,
       cacheConversation: boolean,
       decision: CachingDecision = caching,
     ) =>
@@ -2519,12 +2465,10 @@ describe("Anthropic extended-thinking budgets", () => {
             task,
           });
           const model = {
-            adapter: providerAdapter,
-            keySource: "byok",
             modelId,
             modelOptions,
             provider: "anthropic",
-          } satisfies ResolvedTanStackTextModel;
+          } satisfies ModelForGenerationOptions;
 
           const merged: Record<string, unknown> = {
             ...mergeGenerationOptions({
@@ -2560,8 +2504,6 @@ describe("Anthropic extended-thinking budgets", () => {
       for (const task of MODEL_TASKS) {
         for (const reasoningEffort of [undefined, ...REASONING_EFFORTS]) {
           const model = {
-            adapter: providerAdapter,
-            keySource: "byok",
             modelId,
             modelOptions: tanStackModelOptionsForTask({
               modelId,
@@ -2571,7 +2513,7 @@ describe("Anthropic extended-thinking budgets", () => {
               task,
             }),
             provider: "anthropic",
-          } satisfies ResolvedTanStackTextModel;
+          } satisfies ModelForGenerationOptions;
 
           const merged: Record<string, unknown> = {
             ...mergeGenerationOptions({
@@ -3669,21 +3611,6 @@ describe("a generation bounded by its own deadline", () => {
 });
 
 describe("an output token budget bounded by the model's catalog limit", () => {
-  // SAFETY: the helpers read only provider/modelOptions/modelId.
-  const modelFor = (
-    provider: (typeof TANSTACK_AI_PROVIDERS)[number],
-    modelId: string,
-  ): ResolvedTanStackTextModel =>
-    /* oxlint-disable typescript/no-unsafe-type-assertion -- focused pure helper test */
-    ({
-      adapter: {},
-      keySource: "byok",
-      modelId,
-      modelOptions: {},
-      provider,
-    }) as ResolvedTanStackTextModel;
-  /* oxlint-enable typescript/no-unsafe-type-assertion */
-
   test("every offered model answers a budget within its own limit", () => {
     for (const provider of TANSTACK_AI_PROVIDERS) {
       for (const modelId of BYOK_MODEL_OPTIONS[provider]) {
@@ -3691,7 +3618,7 @@ describe("an output token budget bounded by the model's catalog limit", () => {
         // The catalog guard: an offered model the catalog gives no limit
         // would leave the budget to the provider's own default.
         expect(limit).toBeGreaterThan(0);
-        const model = modelFor(provider, modelId);
+        const model = { modelId, modelOptions: {}, provider };
         for (const budget of [1, 16_384, 10_000_000]) {
           expect(outputTokensWithinModelLimit(model, budget)).toBe(
             Math.min(budget, limit ?? 0),
@@ -3703,13 +3630,21 @@ describe("an output token budget bounded by the model's catalog limit", () => {
 
   test("the budget reaches the request as the provider's output option", async () => {
     queueRun(objectRun({ answer: "ok" }));
-    const model = modelFor("openai", "gpt-5.5");
+    const model = {
+      modelId: "gpt-5.5",
+      modelOptions: {},
+      provider: "openai",
+    } satisfies Parameters<typeof outputTokensWithinModelLimit>[0];
     expect(getOutputTokenLimit("gpt-5.5")).toBeGreaterThan(16_384);
 
     await generateTanStackObjectForTask({
       ...OBJECT_OPTIONS,
       outputTokenBudget: 16_384,
-      resolveTextModel: () => ({ ...model, adapter: providerAdapter }),
+      resolveTextModel: () => ({
+        ...model,
+        adapter: providerAdapter,
+        keySource: "byok",
+      }),
     });
 
     expect(providerRequests.at(-1)?.modelOptions).toMatchObject({
@@ -3731,7 +3666,11 @@ describe("an output token budget bounded by the model's catalog limit", () => {
   });
 
   test("a budget that is not a positive integer is refused", () => {
-    const model = modelFor("openai", "gpt-5.5");
+    const model = {
+      modelId: "gpt-5.5",
+      modelOptions: {},
+      provider: "openai",
+    } satisfies Parameters<typeof outputTokensWithinModelLimit>[0];
     for (const budget of [0, -1, 1.5, Number.NaN]) {
       expect(() => outputTokensWithinModelLimit(model, budget)).toThrow(
         "An output token budget must be a positive integer",

@@ -28,7 +28,7 @@ import { panic } from "better-result";
  * will go slightly negative at worst, which surfaces as an
  * over-cap warning rather than a silent loss.
  */
-import { and, eq, gt, lte, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { ModelOverrideGroup, ModelTask } from "@stll/ai-catalog";
@@ -55,6 +55,7 @@ import type {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { compareTimestampFilterBound } from "@/api/lib/db/timestamp-filter-bound";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { UsageLimitExceededError } from "@/api/lib/errors/tagged-errors";
 import { currentActionCostIdentity } from "@/api/lib/usage/action-costs/context";
@@ -216,6 +217,10 @@ export const getRemainingUsageUnits = async ({
   organizationId,
   asOf = new Date(),
 }: BalanceInput): Promise<number> => {
+  const usageWindow = {
+    type: "usage-window",
+    instant: Temporal.Instant.fromEpochMilliseconds(asOf.getTime()),
+  } as const;
   const balanceRow = (
     await tx
       .select({
@@ -226,10 +231,16 @@ export const getRemainingUsageUnits = async ({
           FROM ${usageAllocations}
           WHERE ${and(
             eq(usageAllocations.organizationId, organizationId),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-            lte(usageAllocations.periodStart, asOf),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-            gt(usageAllocations.periodEnd, asOf),
+            compareTimestampFilterBound(
+              usageAllocations.periodStart,
+              "lte",
+              usageWindow,
+            ),
+            compareTimestampFilterBound(
+              usageAllocations.periodEnd,
+              "gt",
+              usageWindow,
+            ),
           )}
         )`.mapWith(decodeUsageUnitSum),
         consumed: sql`(
@@ -241,10 +252,16 @@ export const getRemainingUsageUnits = async ({
             // allowance/fallback consumption is settled by the per-user
             // lane counters instead.
             eq(usageEvents.lane, "pool"),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-            lte(usageEvents.periodStart, asOf),
-            // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- caller-supplied filter bound, never round-tripped through the database
-            gt(usageEvents.periodEnd, asOf),
+            compareTimestampFilterBound(
+              usageEvents.periodStart,
+              "lte",
+              usageWindow,
+            ),
+            compareTimestampFilterBound(
+              usageEvents.periodEnd,
+              "gt",
+              usageWindow,
+            ),
           )}
         )`.mapWith(decodeUsageUnitSum),
       })

@@ -10,8 +10,6 @@ type MockAiCancellationOptions = {
 export const mockAiCancellationSignal = (options: MockAiCancellationOptions) =>
   options.abortSignal ?? options.request?.signal ?? undefined;
 
-export const MOCK_AI_CANCELLATION_MARKER = "Stream until stopped please";
-export const MOCK_AI_CONTINUOUS_MARKER = "Stream continuously please";
 export const MOCK_AI_CANCELLATION_REPLY_TAIL =
   " while awaiting an explicit cancellation.";
 

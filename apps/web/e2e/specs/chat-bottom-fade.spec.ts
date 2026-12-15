@@ -1,3 +1,5 @@
+import { MOCK_CHAT_PROMPT } from "@stll/api-contract/chat-mock-prompts";
+
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 
@@ -57,7 +59,7 @@ test("transcript fade appears only while content remains below the viewport", as
   });
   await expect(fade).toBeHidden();
 
-  await composer.fill("Stream until stopped please");
+  await composer.fill(MOCK_CHAT_PROMPT.cancel);
   await page.getByRole("button", { name: "Send message" }).click();
   const stop = page.getByRole("button", { name: "Stop", exact: true });
   await expect(stop).toBeVisible({
