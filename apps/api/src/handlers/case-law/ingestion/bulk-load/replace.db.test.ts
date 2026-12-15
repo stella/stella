@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq, getColumns, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -11,7 +11,6 @@ import {
   sharedTextRuleEpoch,
   sharedTextRuleVersion,
 } from "@stll/case-law-ingestion-core/shared-text-rule-identity";
-import { defaultConfig } from "@stll/db-load-gate/health";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -24,7 +23,6 @@ import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawBulkLoadExceptions,
   caseLawBulkLoadShards,
-  type CaseLawBulkLoadWrites,
   caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
@@ -42,27 +40,7 @@ import {
   relations,
 } from "@/api/db/schema";
 import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/import";
-import {
-  citationRow,
-  clusterRow,
-  courtListenerRecord,
-  courtRow,
-  docketRow,
-  opinionRow,
-} from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
-import { prepareBulkChunk } from "@/api/handlers/case-law/ingestion/bulk-load/chunk";
-import {
-  type BulkLoadRunOptions,
-  type BulkLoadWriteDoor,
-  runBulkLoadPart,
-} from "@/api/handlers/case-law/ingestion/bulk-load/runner";
-import {
-  TEST_EXTRACT,
-  TEST_OUTPUT_PREFIX,
-  TEST_PART,
-  writeTestPart,
-} from "@/api/handlers/case-law/ingestion/bulk-load/test-transform-output";
-import { planCourtListenerBulkDecision } from "@/api/handlers/case-law/ingestion/bulk-transform/courtlistener";
+import type { BulkLoadWriteDoor } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import {
@@ -73,6 +51,22 @@ import { setCorpusIndexRouteModeTx } from "@/api/lib/legal-search/corpus-index-p
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { registerReplaceInterruptionCases } from "@/api/tests/helpers/case-law-replace-interruption-cases";
+import {
+  clusterId,
+  type Corpus,
+  corpusOf,
+  editedCorpus,
+  loadedSummary,
+  openDoor,
+  type Part,
+  type PlannedDecision,
+  replaceLoader,
+  ROSTER_ROWS,
+  rosterIdOf,
+  type Stated,
+  stated,
+} from "@/api/tests/helpers/case-law-replace-load";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   testTransaction,
@@ -139,285 +133,22 @@ const clear = async () => {
     },
     { id: OTHER_SOURCE_ID, adapterKey: "test-other", name: "Other" },
   ]);
-  await db.insert(caseLawJudges).values(
-    ROSTERS.map(({ court, name, id }) => ({
-      id,
-      country: courtListenerImport.country,
-      court: COURTS[court].full_name,
-      fullName: name,
-      nameKey: judgeNameKey(name),
-    })),
-  );
+  await db.insert(caseLawJudges).values([...ROSTER_ROWS]);
 };
 
 beforeEach(clear);
 
-/** What a test publisher says of one decision. */
-type Stated = {
-  paragraphs: readonly string[];
-  /** The same words under another document structure. */
-  quoted: boolean;
-  caseName: string;
-  docketNumber: string;
-  /** The page its reporter citation starts at. */
-  page: number;
-  /** Empty where the publisher names no author. */
-  author: string;
-  /** Who wrote each dissent, in order. */
-  dissenters: readonly string[];
-  court: "scotus" | "ca9";
-  /** The bulk data snapshot the record was read from. */
-  snapshot: string;
-};
-
-const stated = (n: number, overrides: Partial<Stated> = {}): Stated => ({
-  paragraphs: [
-    `The petition in matter ${n} is granted.`,
-    `The judgment below in matter ${n} is vacated.`,
-  ],
-  quoted: false,
-  caseName: `Petitioner ${n} v. Warden`,
-  docketNumber: `No. 91-${1000 + n}`,
-  page: 100 + n,
-  author: "White",
-  dissenters: [],
-  court: "scotus",
-  snapshot: "2026-06-30",
-  ...overrides,
+const currentDb: ScopedDb = async (work) => await scopedDb(work);
+const opened = openDoor(currentDb);
+const { insertAll, load, rowsByDocument, transform } = replaceLoader({
+  scopedDb: currentDb,
+  sourceId: SOURCE_ID,
 });
-
-const clusterId = (n: number) => String(7_100_000 + n);
-
-const COURTS = {
-  scotus: courtRow(),
-  ca9: courtRow({
-    id: "ca9",
-    short_name: "Ninth Circuit",
-    full_name: "Court of Appeals for the Ninth Circuit",
-    citation_string: "9th Cir.",
-  }),
-} as const satisfies Record<Stated["court"], ReturnType<typeof courtRow>>;
-
-/** One name sits on both courts as two people, the other on one court only. */
-const ROSTERS = [
-  {
-    court: "scotus",
-    name: "White",
-    id: toSafeId<"caseLawJudge">("0198e331-e578-7000-8000-000000000f01"),
-  },
-  {
-    court: "scotus",
-    name: "Souter",
-    id: toSafeId<"caseLawJudge">("0198e331-e578-7000-8000-000000000f02"),
-  },
-  {
-    court: "ca9",
-    name: "White",
-    id: toSafeId<"caseLawJudge">("0198e331-e578-7000-8000-000000000f03"),
-  },
-] as const satisfies readonly {
-  court: Stated["court"];
-  name: string;
-  id: string;
-}[];
-
-const rosterIdOf = (court: Stated["court"], name: string) =>
-  ROSTERS.find((judge) => judge.court === court && judge.name === name)?.id ??
-  null;
-
-const recordOf = (
-  n: number,
-  {
-    paragraphs,
-    quoted,
-    caseName,
-    docketNumber,
-    page,
-    author,
-    dissenters,
-    court,
-    snapshot,
-  }: Stated,
-) => {
-  const record = courtListenerRecord({
-    court: COURTS[court],
-    cluster: clusterRow({
-      id: clusterId(n),
-      docket_id: String(7_200_000 + n),
-      case_name: caseName,
-    }),
-    docket: docketRow({
-      id: String(7_200_000 + n),
-      court_id: court,
-      docket_number: docketNumber,
-    }),
-    opinions: [
-      opinionRow({
-        id: String(7_300_000 + n),
-        cluster_id: clusterId(n),
-        author_str: author,
-        xml_harvard: `<opinion type="majority">\n${paragraphs
-          .map((text, index) =>
-            quoted
-              ? `<blockquote id="b${index}">${text}</blockquote>`
-              : `<p id="b${index}">${text}</p>`,
-          )
-          .join("\n")}\n</opinion>`,
-      }),
-      ...dissenters.map((dissenter, index) =>
-        opinionRow({
-          id: String(7_500_000 + 10 * n + index),
-          cluster_id: clusterId(n),
-          type: "040dissent",
-          author_str: dissenter,
-          xml_harvard: `<opinion type="dissent">\n<p id="d${index}">I would deny the petition in matter ${n}, as ${dissenter} explains.</p>\n</opinion>`,
-        }),
-      ),
-    ],
-    citations: [
-      citationRow({
-        id: String(7_400_000 + n),
-        cluster_id: clusterId(n),
-        page: String(page),
-      }),
-    ],
-  });
-  return { ...record, provenance: { ...record.provenance, snapshot } };
-};
-
-/** Decision numbers with what the publisher says of each. */
-type Corpus = ReadonlyMap<number, Stated>;
-
-const corpusOf = (numbers: readonly number[]): Corpus =>
-  new Map(numbers.map((n) => [n, stated(n)]));
-
-type PlannedDecision = Awaited<
-  ReturnType<typeof planCourtListenerBulkDecision>
->;
-
-/** A transform run over a corpus, in shards of three. */
-const transform = async (
-  corpus: Corpus,
-  runId: string,
-  asTransformed: (planned: PlannedDecision) => PlannedDecision = (planned) =>
-    planned,
-) => {
-  const planned = await Promise.all(
-    [...corpus].map(async ([n, says]) =>
-      asTransformed(
-        await planCourtListenerBulkDecision({
-          sourceId: SOURCE_ID,
-          record: recordOf(n, says),
-        }),
-      ),
-    ),
-  );
-  expect(planned.map(({ type }) => type)).toEqual(
-    planned.map(() => "admitted"),
-  );
-  const shards = Array.from(
-    { length: Math.ceil(planned.length / 3) },
-    (_, index) => planned.slice(index * 3, index * 3 + 3),
-  );
-  return await writeTestPart({ shards, runId, claim: { runId } });
-};
-
-type Part = Awaited<ReturnType<typeof transform>>;
-
-const opened: BulkLoadWriteDoor = async (work) => ({
-  type: "ran",
-  value: await work(scopedDb, new AbortController().signal, {
-    foldPopulation: async () =>
-      await Promise.resolve({
-        outcome: "done",
-        deltas: 0,
-        calendarDeltas: 0,
-        steps: 1,
-      }),
-  }),
-});
-
-const load = async (
-  part: Part,
-  writes: CaseLawBulkLoadWrites,
-  overrides: Partial<BulkLoadRunOptions> = {},
-) => {
-  let now = 1_000_000;
-  return await runBulkLoadPart({
-    objects: part.store,
-    tagLoaded: async () => await Promise.resolve("tagged"),
-    readExtractManifest: part.readExtractManifest,
-    outputBucket: "fixture-output",
-    outputPrefix: TEST_OUTPUT_PREFIX,
-    extract: TEST_EXTRACT,
-    part: TEST_PART,
-    sourceId: SOURCE_ID,
-    adapterKey: courtListenerImport.key,
-    jurisdiction: courtListenerImport.country,
-    mode: "canonical",
-    writes,
-    read: scopedDb,
-    write: opened,
-    putPacks: putCorpusPacks,
-    prepare: prepareBulkChunk,
-    readFreeStorage: async () =>
-      await Promise.resolve({ type: "available", freeBytes: 10 ** 15 }),
-    governor: {
-      readVerdict: async () =>
-        await Promise.resolve({ kind: "normal", signals: [] }),
-      config: { ...defaultConfig, busyWindows: [], maxHeldMs: 10 * 60_000 },
-      clock: () => now,
-      sleep: async (milliseconds) => {
-        now += milliseconds;
-        await Promise.resolve();
-      },
-    },
-    chunking: { initial: 2, floor: 1, attempts: 2, leaseBudgetMs: 60_000 },
-    dryRun: false,
-    log: () => undefined,
-    ...overrides,
-  });
-};
-
-const loadedSummary = (outcome: Awaited<ReturnType<typeof load>>) =>
-  outcome.type === "loaded"
-    ? {
-        inserted: outcome.summary.inserted,
-        replaced: outcome.summary.replaced,
-        unchanged: outcome.summary.unchanged,
-        excepted: outcome.summary.excepted,
-      }
-    : outcome;
-
-const insertAll = async (corpus: Corpus, runId = "run-insert") => {
-  expect(
-    loadedSummary(await load(await transform(corpus, runId), "insert")),
-  ).toEqual({
-    inserted: corpus.size,
-    replaced: 0,
-    unchanged: 0,
-    excepted: 0,
-  });
-};
 
 const survey = async (part: Part) => {
   const outcome = await load(part, "replace", { dryRun: true });
   return outcome.type === "surveyed" ? outcome.survey : outcome;
 };
-
-const rowsByDocument = async () =>
-  new Map(
-    (
-      await db
-        .select({
-          ...getColumns(caseLawDecisions),
-          // The transaction that wrote the row last: any write moves it.
-          writtenBy: sql<string>`${sql.identifier("case_law_decisions")}.xmin::text`,
-        })
-        .from(caseLawDecisions)
-        .where(eq(caseLawDecisions.sourceId, SOURCE_ID))
-    ).map((row) => [row.sourceDocumentId, row]),
-  );
 
 const rowOf = async (n: number) =>
   (await rowsByDocument()).get(clusterId(n)) ?? expect.unreachable();
@@ -973,111 +704,15 @@ test("a chunk whose packs do not land writes nothing and holds no reservation", 
   });
 });
 
-/**
- * A load whose process dies once its packs have landed: from then on it
- * reaches the database no more, not even to release what it reserved.
- */
-const dyingAfterUpload = (): Pick<BulkLoadRunOptions, "putPacks" | "write"> => {
-  const loader = { alive: true };
-  const mortalDb: ScopedDb = async (work) => {
-    if (!loader.alive) {
-      throw new Error("The process is gone");
-    }
-    return await scopedDb(work);
-  };
-  return {
-    putPacks: async (options) => {
-      const landed = await putCorpusPacks(options);
-      loader.alive = false;
-      return landed;
-    },
-    write: async (work) =>
-      await opened(
-        async (_scopedDb, signal, lane) => await work(mortalDb, signal, lane),
-      ),
-  };
-};
-
-const reservations = async () =>
-  await db
-    .select({
-      id: caseLawCorpusUploadIntents.id,
-      status: caseLawCorpusUploadIntents.status,
-      packKey: caseLawCorpusUploadIntents.packKey,
-      leaseExpiresAt: caseLawCorpusUploadIntents.leaseExpiresAt,
-      nextCleanupAt: caseLawCorpusUploadIntents.nextCleanupAt,
-    })
-    .from(caseLawCorpusUploadIntents);
-
-/** Two stored decisions whose replacement died holding both reservations. */
-const replacementCutOff = async () => {
-  await insertAll(corpusOf([1, 2]));
-  const part = await transform(editedCorpus([1, 2]), "run-replace");
-  const rows = await rowsByDocument();
-  await Result.tryPromise({
-    try: async () => await load(part, "replace", dyingAfterUpload()),
-    catch: (cause) => cause,
-  });
-  expect(await rowsByDocument()).toEqual(rows);
-  const left = await reservations();
-  expect(left.map(({ status }) => status)).toEqual([
-    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-  ]);
-  return { part, left };
-};
-
-test("a replacement whose process died holding its uploads is resumed at once", async () => {
-  const { part } = await replacementCutOff();
-
-  // The first try takes them over: no attempt is left to wait on.
-  expect(
-    loadedSummary(
-      await load(part, "replace", {
-        chunking: { initial: 2, floor: 2, attempts: 1, leaseBudgetMs: 60_000 },
-      }),
-    ),
-  ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
-
-  expect(await reservations()).toEqual([]);
-});
-
-test("a resumed replacement cut into other chunks leaves the first upload to cleanup, due when its lease ends", async () => {
-  const { part, left } = await replacementCutOff();
-
-  expect(
-    loadedSummary(
-      await load(part, "replace", {
-        chunking: { initial: 1, floor: 1, attempts: 1, leaseBudgetMs: 60_000 },
-      }),
-    ),
-  ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
-
-  const byId = (rows: Awaited<ReturnType<typeof reservations>>) =>
-    rows.toSorted((a, b) => (a.id < b.id ? -1 : 1));
-  expect(byId(await reservations())).toEqual(
-    byId(
-      left.map((reservation) => ({
-        ...reservation,
-        status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-        nextCleanupAt: reservation.leaseExpiresAt,
-      })),
-    ),
-  );
-});
-
-test("a replacement never takes over what another run reserved", async () => {
-  const { left } = await replacementCutOff();
-  const rows = await rowsByDocument();
-  const other = await transform(editedCorpus([1, 2]), "run-other");
-
-  expect(await load(other, "replace")).toMatchObject({
-    type: "stopped",
-    stop: { type: "attempts-exhausted", last: "payloads-unstaged" },
-  });
-
-  expect(await rowsByDocument()).toEqual(rows);
-  expect(await reservations()).toEqual(left);
+registerReplaceInterruptionCases({
+  runIn: async (body) =>
+    await body(async () => {
+      await clear();
+      return { scopedDb: currentDb, sourceId: SOURCE_ID };
+    }),
+  cutEvery: 1,
+  // timeout: one case loads the corpus anew for each transaction a load makes.
+  timeoutMs: 120_000,
 });
 
 const storedPuts = () =>
@@ -1353,14 +988,6 @@ const putAfter = (act: () => Promise<unknown>): typeof putCorpusPacks => {
     return await putCorpusPacks(...args);
   };
 };
-
-const editedCorpus = (numbers: readonly number[]): Corpus =>
-  new Map(
-    numbers.map((n) => [
-      n,
-      stated(n, { paragraphs: [`Everything about matter ${n} changed.`] }),
-    ]),
-  );
 
 test("a decision taken down while its replacement uploads stays taken down", async () => {
   await insertAll(corpusOf([1, 2]));

@@ -34,8 +34,10 @@ import { runExclusiveCitationGraphTransactionAfter } from "@/api/lib/case-law/ci
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   lockActiveCaseLawCorpusUploadIntents,
+  lockCaseLawCorpusUploadIntentRows,
   lockCaseLawCorpusUploadReservationsOf,
   lockCaseLawDecisionRows,
+  shareUnredactedCaseLawDecisionRows,
 } from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import {
@@ -372,34 +374,34 @@ const readUnreservableDecisionsTx = async (
   { byDecision, decisionIds }: UnreservableDecisionsOptions,
 ): Promise<CaseLawCorpusUploadReservations> => {
   const outcomes: CaseLawCorpusUploadReservations = new Map();
-  const decisions = await tx
-    .select({
-      id: caseLawDecisions.id,
-      redactedAt: caseLawDecisions.redactedAt,
-      text: caseLawDecisions.textS3Key,
-      sections: caseLawDecisions.normalizedS3Key,
-      ast: caseLawDecisions.astS3Key,
-    })
-    .from(caseLawDecisions)
-    .where(inArray(caseLawDecisions.id, decisionIds))
-    .for("share");
-  const live = new Set(
-    decisions
-      .filter(({ redactedAt }) => redactedAt === null)
-      .map(({ id }) => id),
-  );
+  const live = await shareUnredactedCaseLawDecisionRows({ tx, decisionIds });
   for (const decisionId of decisionIds) {
     if (!live.has(decisionId)) {
       outcomes.set(decisionId, { type: "redacted" });
     }
   }
+  if (live.size === 0) {
+    return outcomes;
+  }
 
+  // Under the locks just taken, so the pointers stay as read.
+  const decisions = await tx
+    .select({
+      id: caseLawDecisions.id,
+      text: caseLawDecisions.textS3Key,
+      sections: caseLawDecisions.normalizedS3Key,
+      ast: caseLawDecisions.astS3Key,
+    })
+    .from(caseLawDecisions)
+    .where(
+      inArray(
+        caseLawDecisions.id,
+        decisionIds.filter((decisionId) => live.has(decisionId)),
+      ),
+    );
   const held = await readHeldReservationsTx(tx, [...byDecision.values()]);
   const denied = await readDeniedReservationsTx(tx, [...byDecision.values()]);
   for (const row of decisions) {
-    if (!live.has(row.id)) {
-      continue;
-    }
     const reservation = byDecision.get(row.id) ?? panic("Reservation lost");
     if (leftItsPack(reservation, row)) {
       outcomes.set(row.id, { type: "moved" });
@@ -447,7 +449,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
   const byDecision = new Map(
     reservations.map((reservation) => [reservation.decisionId, reservation]),
   );
-  // Decision ids, not words: this fixes the order the rows are locked in.
+  // Decision ids, not words: this fixes the order the reservations go in.
   const decisionIds = [...byDecision.keys()].toSorted((left, right) =>
     left < right ? -1 : 1,
   );
@@ -805,23 +807,24 @@ export const releaseCaseLawCorpusUploadIntentsTx = async (
   if (intentIds.length === 0) {
     return;
   }
+  const active = await lockCaseLawCorpusUploadIntentRows({
+    tx,
+    intents: caseLawCorpusUploadIntents,
+    atMost: intentIds.length,
+    where: and(
+      inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
+      eq(
+        caseLawCorpusUploadIntents.status,
+        CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+      ),
+    ),
+  });
   const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
   // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
   await tx
     .update(caseLawCorpusUploadIntents)
     .set(write.set)
-    .where(
-      and(
-        write.setWhere,
-        and(
-          inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-          ),
-        ),
-      ),
-    );
+    .where(and(write.setWhere, inArray(caseLawCorpusUploadIntents.id, active)));
 };
 
 /**
@@ -1198,35 +1201,41 @@ export const cancelCaseLawCorpusUploadIntents = async ({
   if (decisionIds.length === 0) {
     return [];
   }
+  const active = and(
+    inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]),
+    eq(
+      caseLawCorpusUploadIntents.status,
+      CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+    ),
+    stagedOnly === true
+      ? notExists(
+          tx
+            .select({ id: caseLawDecisions.id })
+            .from(caseLawDecisions)
+            .where(
+              eq(caseLawDecisions.id, caseLawCorpusUploadIntents.decisionId),
+            ),
+        )
+      : undefined,
+  );
+  // One decision has at most one active reservation: nothing to order.
+  const released =
+    decisionIds.length === 1
+      ? active
+      : inArray(
+          caseLawCorpusUploadIntents.id,
+          await lockCaseLawCorpusUploadIntentRows({
+            tx,
+            intents: caseLawCorpusUploadIntents,
+            atMost: decisionIds.length,
+            where: active,
+          }),
+        );
   const write = replayWrite(caseLawCorpusUploadIntents, RELEASE_AT_LEASE_END);
   return await tx
     .update(caseLawCorpusUploadIntents)
     .set(write.set)
-    .where(
-      and(
-        write.setWhere,
-        and(
-          inArray(caseLawCorpusUploadIntents.decisionId, [...decisionIds]),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-          ),
-          stagedOnly === true
-            ? notExists(
-                tx
-                  .select({ id: caseLawDecisions.id })
-                  .from(caseLawDecisions)
-                  .where(
-                    eq(
-                      caseLawDecisions.id,
-                      caseLawCorpusUploadIntents.decisionId,
-                    ),
-                  ),
-              )
-            : undefined,
-        ),
-      ),
-    )
+    .where(and(write.setWhere, released))
     .returning({
       id: caseLawCorpusUploadIntents.id,
       textKey: caseLawCorpusUploadIntents.textS3Key,
@@ -1274,18 +1283,22 @@ export const completeCaseLawCorpusUploadIntentCleanups = async ({
     return;
   }
   await scopedDb(async (tx) => {
+    const done = await lockCaseLawCorpusUploadIntentRows({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      atMost: intentIds.length,
+      where: and(
+        inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+        ),
+        lte(caseLawCorpusUploadIntents.nextCleanupAt, new Date()),
+      ),
+    });
     await tx
       .delete(caseLawCorpusUploadIntents)
-      .where(
-        and(
-          inArray(caseLawCorpusUploadIntents.id, [...intentIds]),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-          ),
-          lte(caseLawCorpusUploadIntents.nextCleanupAt, new Date()),
-        ),
-      );
+      .where(inArray(caseLawCorpusUploadIntents.id, done));
   });
 };
 
@@ -1760,20 +1773,24 @@ export const reconcileCaseLawCorpusUploadIntents = async ({
       ...new Set(releases.flatMap(({ addresses }) => addresses)),
     ];
     await recordCorpusAddressHoldsTx(tx, removals);
+    const owned = await lockCaseLawCorpusUploadIntentRows({
+      tx,
+      intents: caseLawCorpusUploadIntents,
+      atMost: releases.length,
+      where: and(
+        inArray(
+          caseLawCorpusUploadIntents.id,
+          releases.map(({ id }) => id),
+        ),
+        eq(
+          caseLawCorpusUploadIntents.status,
+          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+        ),
+      ),
+    });
     const removed = await tx
       .delete(caseLawCorpusUploadIntents)
-      .where(
-        and(
-          inArray(
-            caseLawCorpusUploadIntents.id,
-            releases.map(({ id }) => id),
-          ),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-          ),
-        ),
-      )
+      .where(inArray(caseLawCorpusUploadIntents.id, owned))
       .returning({ id: caseLawCorpusUploadIntents.id });
     return {
       cleaned: removed.length,

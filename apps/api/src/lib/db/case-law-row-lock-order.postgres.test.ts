@@ -1,0 +1,426 @@
+/**
+ * A writer of several decisions or reservations takes their rows in key
+ * order, so two of them over the same rows queue and never deadlock. Run
+ * against a real PostgreSQL: the rows lie on disk in the opposite order and a
+ * statement may only scan the table, so a writer without its ordered lock
+ * takes the highest key first.
+ */
+import { panic, Result } from "better-result";
+import { describe, expect, test } from "bun:test";
+import { inArray, sql } from "drizzle-orm";
+
+import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
+import { waitForExternalState } from "@stll/property-testing/external-state";
+
+import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import {
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCorpusUploadIntents,
+  caseLawDecisionJudges,
+  caseLawDecisions,
+  caseLawJudges,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { relinkUnmatchedDecisionJudgesPage } from "@/api/handlers/case-law/judges/decision-judges";
+import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  cancelCaseLawCorpusUploadIntents,
+  completeCaseLawCorpusUploadIntentCleanups,
+  reconcileCaseLawCorpusUploadIntents,
+  releaseCaseLawCorpusUploadIntentsTx,
+  reserveCaseLawCorpusUploadIntents,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { isRecord } from "@/api/lib/type-guards";
+import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import {
+  cloneCaseLawSchema,
+  dropCaseLawSchema,
+  insertIngestSource,
+  schemaScopedDb,
+  // Not a React hook: it pins a transaction's search path to the run's copy.
+  useCaseLawSchema as pinRunSchema,
+} from "@/api/tests/helpers/case-law-ingest-schema";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+const databaseUrl = process.env["DATABASE_URL"];
+const enabled =
+  process.env["STELLA_RUN_POSTGRES_TESTS"] === "true" && Boolean(databaseUrl);
+
+/** Long enough for a loaded runner; every wait ends on a state, not a timer. */
+const STATE_WAIT_MS = 60_000;
+
+const ROWS = 4;
+/** The key another writer holds: some keys sort before it and one after. */
+const HELD = 2;
+
+const COURT = { country: "CZE", court: "Test Court of Appeals" } as const;
+const JUDGE = "Adalbert Quill";
+
+if (!databaseUrl || !enabled) {
+  describe.skip("case-law row lock order (postgres)", () => {
+    test("requires the gated PostgreSQL runner", () => {});
+  });
+} else {
+  type Rows = {
+    /** Both in key order. */
+    decisionIds: readonly SafeId<"caseLawDecision">[];
+    intentIds: readonly SafeId<"caseLawCorpusUploadIntent">[];
+  };
+
+  type WriterScope = Rows & {
+    scopedDb: ScopedDb;
+    safeDb: SafeDb;
+    /** Have the other writer take its row, where the case says when. */
+    hold: () => Promise<void>;
+  };
+
+  type LockedTable = "decisions" | "reservations";
+
+  type LockOrderCase = {
+    writer: string;
+    locks: LockedTable;
+    reservations: "active" | "cleanup" | "none";
+    /** Whether the other writer holds its row before this one starts. */
+    heldFrom: "start" | "reclaim";
+    write: (scope: WriterScope) => Promise<unknown>;
+  };
+
+  const keysOf = (n: number) => ({
+    textKey: `test/lock-order/${n}/text`,
+    sectionsKey: `test/lock-order/${n}/sections`,
+    astKey: `test/lock-order/${n}/ast`,
+  });
+
+  const CASES: readonly LockOrderCase[] = [
+    {
+      writer: "reserving a batch's uploads",
+      locks: "decisions",
+      reservations: "none",
+      heldFrom: "start",
+      write: async ({ decisionIds, scopedDb }) =>
+        (
+          await reserveCaseLawCorpusUploadIntents({
+            scopedDb,
+            reservations: decisionIds.map((decisionId, n) => ({
+              decisionId,
+              contentHash: "0".repeat(64),
+              packKey: null,
+              written: { ...keysOf(n), contentHash: "0".repeat(64) },
+            })),
+          })
+        ).unwrap(),
+    },
+    {
+      writer: "releasing a batch's reservations",
+      locks: "reservations",
+      reservations: "active",
+      heldFrom: "start",
+      write: async ({ intentIds, scopedDb }) => {
+        await scopedDb(async (tx) => {
+          await releaseCaseLawCorpusUploadIntentsTx(tx, intentIds);
+        });
+      },
+    },
+    {
+      writer: "cancelling the reservations of several decisions",
+      locks: "reservations",
+      reservations: "active",
+      heldFrom: "start",
+      write: async ({ decisionIds, scopedDb }) =>
+        await scopedDb(
+          async (tx) =>
+            await cancelCaseLawCorpusUploadIntents({ tx, decisionIds }),
+        ),
+    },
+    {
+      writer: "completing several cleanups",
+      locks: "reservations",
+      reservations: "cleanup",
+      heldFrom: "start",
+      write: async ({ intentIds, scopedDb }) => {
+        await completeCaseLawCorpusUploadIntentCleanups({
+          intentIds,
+          scopedDb,
+        });
+      },
+    },
+    {
+      writer: "the cleanup worker dropping what it reclaimed",
+      locks: "reservations",
+      reservations: "cleanup",
+      heldFrom: "reclaim",
+      write: async ({ hold, safeDb }) =>
+        await reconcileCaseLawCorpusUploadIntents({
+          limit: ROWS,
+          safeDb,
+          reclaim: async () => {
+            await hold();
+            return { type: "released", keys: [] };
+          },
+        }),
+    },
+    {
+      writer: "linking a page of unmatched judges",
+      locks: "decisions",
+      reservations: "none",
+      heldFrom: "start",
+      write: async ({ scopedDb }) =>
+        await scopedDb(
+          async (tx) =>
+            await relinkUnmatchedDecisionJudgesPage(tx, {
+              ...COURT,
+              after: null,
+              size: ROWS,
+            }),
+        ),
+    },
+  ];
+
+  const sortedIds = <T extends string>(mint: () => T): T[] =>
+    Array.from({ length: ROWS }, mint).toSorted((left, right) =>
+      left < right ? -1 : 1,
+    );
+
+  /** One judge and one reservation per decision, stored highest key first. */
+  const storeRows = async (
+    scopedDb: ScopedDb,
+    sourceId: SafeId<"caseLawSource">,
+    reservations: LockOrderCase["reservations"],
+  ): Promise<Rows> => {
+    const decisionIds = sortedIds(() => createSafeId<"caseLawDecision">());
+    const intentIds = sortedIds(() =>
+      createSafeId<"caseLawCorpusUploadIntent">(),
+    );
+    const downwards = decisionIds.map((_, n) => ROWS - 1 - n);
+    const past = new Date(0);
+    const nth = <T>(ids: readonly T[], n: number): T =>
+      ids.at(n) ?? panic("No such row");
+    await scopedDb(async (tx) => {
+      await tx.insert(caseLawDecisions).values(
+        downwards.map((n) => ({
+          ...COURT,
+          id: nth(decisionIds, n),
+          sourceId,
+          caseNumber: `No. 77-${n}`,
+          language: "en",
+        })),
+      );
+      await tx.insert(caseLawDecisionJudges).values(
+        downwards.map((n) => ({
+          decisionId: nth(decisionIds, n),
+          nameAsPrinted: JUDGE,
+          nameKey: judgeNameKey(JUDGE),
+          role: DECISION_JUDGE_ROLE.PANEL_MEMBER,
+          position: 0,
+        })),
+      );
+      await tx.insert(caseLawJudges).values({
+        ...COURT,
+        fullName: JUDGE,
+        nameKey: judgeNameKey(JUDGE),
+      });
+      if (reservations === "none") {
+        return;
+      }
+      await tx.insert(caseLawCorpusUploadIntents).values(
+        downwards.map((n) => {
+          const { astKey, sectionsKey, textKey } = keysOf(n);
+          return {
+            id: nth(intentIds, n),
+            decisionId: nth(decisionIds, n),
+            textS3Key: textKey,
+            normalizedS3Key: sectionsKey,
+            astS3Key: astKey,
+            ...(reservations === "active"
+              ? {
+                  status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+                  leaseExpiresAt: new Date("2100-01-01T00:00:00Z"),
+                }
+              : {
+                  status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+                  leaseExpiresAt: past,
+                  nextCleanupAt: past,
+                }),
+          };
+        }),
+      );
+    });
+    return { decisionIds, intentIds };
+  };
+
+  const backendPid = async (
+    tx: Pick<Transaction, "execute">,
+  ): Promise<number> => {
+    const row = executedRows(
+      await tx.execute(sql`SELECT pg_catalog.pg_backend_pid() AS pid`),
+    ).at(0);
+    return isRecord(row) && typeof row["pid"] === "number"
+      ? row["pid"]
+      : panic("pg_backend_pid returned no pid");
+  };
+
+  /** Which of these rows no transaction holds, by their place in key order. */
+  const freeRows = async (
+    tx: Transaction,
+    { decisionIds, intentIds }: Rows,
+    table: LockedTable,
+  ): Promise<number[]> => {
+    const lock = { skipLocked: true } as const;
+    switch (table) {
+      case "decisions": {
+        const free = await tx
+          .select({ id: caseLawDecisions.id })
+          .from(caseLawDecisions)
+          .where(inArray(caseLawDecisions.id, [...decisionIds]))
+          .for("update", lock);
+        return free.map(({ id }) => decisionIds.indexOf(id));
+      }
+      case "reservations": {
+        const free = await tx
+          .select({ id: caseLawCorpusUploadIntents.id })
+          .from(caseLawCorpusUploadIntents)
+          .where(inArray(caseLawCorpusUploadIntents.id, [...intentIds]))
+          .for("update", lock);
+        return free.map(({ id }) => intentIds.indexOf(id));
+      }
+      default:
+        table satisfies never;
+        return panic("Unhandled table");
+    }
+  };
+
+  /** Which decisions a row referencing them can be written for now. */
+  const citableRows = async (
+    tx: Transaction,
+    { decisionIds }: Rows,
+  ): Promise<number[]> => {
+    const citable = await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, [...decisionIds]))
+      .for("key share", { skipLocked: true });
+    return citable
+      .map(({ id }) => decisionIds.indexOf(id))
+      .toSorted((left, right) => left - right);
+  };
+
+  const heldRowSql = ({ decisionIds, intentIds }: Rows, table: LockedTable) => {
+    switch (table) {
+      case "decisions":
+        return sql`SELECT 1 FROM ${caseLawDecisions} WHERE ${caseLawDecisions.id} = ${decisionIds.at(HELD)} FOR UPDATE`;
+      case "reservations":
+        return sql`SELECT 1 FROM ${caseLawCorpusUploadIntents} WHERE ${caseLawCorpusUploadIntents.id} = ${intentIds.at(HELD)} FOR UPDATE`;
+      default:
+        table satisfies never;
+        return panic("Unhandled table");
+    }
+  };
+
+  describe("case-law row lock order (postgres)", () => {
+    for (const { heldFrom, locks, reservations, write, writer } of CASES) {
+      test(`${writer} takes its rows in key order`, async () => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const admin = openClient({ max: 1 });
+          const writing = openClient({ max: 1 });
+          const other = openClient({ max: 1 });
+          const observer = openClient({ max: 1 });
+          const schemaName = `lock_order_${Bun.randomUUIDv7().replaceAll("-", "")}`;
+          await cloneCaseLawSchema(admin.db, schemaName);
+          const released = Promise.withResolvers<undefined>();
+          const held = Promise.withResolvers<number>();
+          const holding: { done: Promise<number> | null } = { done: null };
+          try {
+            const adminDb = schemaScopedDb(admin.db, schemaName);
+            const sourceId = createSafeId<"caseLawSource">();
+            await insertIngestSource(adminDb, sourceId);
+            const rows = await storeRows(adminDb, sourceId, reservations);
+
+            const hold = async (): Promise<void> => {
+              holding.done ??= schemaScopedDb(
+                other.db,
+                schemaName,
+              )(async (tx) => {
+                const pid = await backendPid(tx);
+                await tx.execute(heldRowSql(rows, locks));
+                held.resolve(pid);
+                await released.promise;
+                return pid;
+              });
+              await Promise.race([held.promise, holding.done]);
+            };
+
+            let writerPid: number | null = null;
+            const scopedDb: ScopedDb = async (work) =>
+              await writing.db.transaction(async (tx) => {
+                await pinRunSchema(tx, schemaName);
+                await tx.execute(
+                  sql`SELECT set_config('enable_indexscan', 'off', true), set_config('enable_indexonlyscan', 'off', true), set_config('enable_bitmapscan', 'off', true)`,
+                );
+                writerPid = await backendPid(tx);
+                return await work(tx);
+              });
+            const safeDb = asTestRaw<SafeDb>(
+              async (work: (tx: Transaction) => Promise<unknown>) =>
+                await Result.tryPromise({
+                  try: async () => await scopedDb(work),
+                  catch: (cause) => cause,
+                }),
+            );
+
+            if (heldFrom === "start") {
+              await hold();
+            }
+            const outcome = Result.tryPromise({
+              try: async () => await write({ ...rows, scopedDb, safeDb, hold }),
+              catch: (cause) => cause,
+            });
+            const observe = schemaScopedDb(observer.db, schemaName);
+            const holderPid = await Promise.race([
+              held.promise,
+              outcome.then((ended) =>
+                panic("The writer ended before the row was held", ended),
+              ),
+            ]);
+            await waitForExternalState({
+              description: "the writer waits for the held row",
+              timeoutMs: STATE_WAIT_MS,
+              read: async () =>
+                await observe(async (tx) => {
+                  const row = executedRows(
+                    await tx.execute(
+                      sql`SELECT ${holderPid}::int = ANY(pg_catalog.pg_blocking_pids(${writerPid}::int)) AS waiting`,
+                    ),
+                  ).at(0);
+                  return isRecord(row) && row["waiting"] === true;
+                }),
+            });
+
+            // It holds every key below the one it waits for and none above.
+            expect(
+              await observe(async (tx) => await freeRows(tx, rows, locks)),
+            ).toEqual([ROWS - 1]);
+            // A writer with the row it waits for may cite the ones it holds.
+            if (locks === "decisions") {
+              expect(
+                await observe(async (tx) => await citableRows(tx, rows)),
+              ).toEqual(rows.decisionIds.map((_, n) => n).toSpliced(HELD, 1));
+            }
+
+            released.resolve(undefined);
+            expect((await outcome).isOk()).toBe(true);
+          } finally {
+            released.resolve(undefined);
+            try {
+              await holding.done;
+            } finally {
+              await dropCaseLawSchema(admin.db, schemaName);
+            }
+          }
+        });
+      }, 120_000); // timeout: waits up to STATE_WAIT_MS for the writer to block, plus cloning and dropping the tables
+    }
+  });
+}

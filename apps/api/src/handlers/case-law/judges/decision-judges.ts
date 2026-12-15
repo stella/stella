@@ -1,6 +1,5 @@
 import { panic } from "better-result";
-import { and, inArray, sql } from "drizzle-orm";
-import type { SQLWrapper } from "drizzle-orm";
+import { and, inArray, isNull, sql } from "drizzle-orm";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import type {
@@ -20,7 +19,8 @@ import { matchCzechDeclinedName } from "@/api/handlers/case-law/judges/czech-dec
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import type { SafeId } from "@/api/lib/branded-types";
 import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
-import { replayRawWrite, replayWrite } from "@/api/lib/case-law/replay-write";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 import { logger } from "@/api/lib/observability/logger";
@@ -33,10 +33,6 @@ import { isRecord } from "@/api/lib/type-guards";
  * has to be the other.
  */
 type DecisionJudgeWriter = Pick<Transaction, "delete" | "insert" | "select">;
-
-type StatementRunner = {
-  execute: (query: SQLWrapper) => PromiseLike<unknown>;
-};
 
 /** Rows per insert: one statement binds at most 65,535 parameters. */
 const JUDGE_INSERT_BATCH = 2000;
@@ -316,7 +312,8 @@ export const replaceDecisionJudges = async (
 
 /**
  * Replace the judges each decision names, inside the caller's transaction:
- * the same few statements for one decision or a chunk of them.
+ * the same few statements for one decision or a chunk of them. The caller
+ * holds the decision rows, or inserted them: a judge row is never waited for.
  *
  * A printed name is stored whether or not the court's roster has been
  * imported: an unmatched one keeps `judge_id` null and is linked by
@@ -427,7 +424,7 @@ export const replaceJudgesOfDecisions = async (
  * their rows name now, for a decision whose court changed while what was
  * read of it names no judges. The printed names are the decision's own and
  * stay; a judge the new court's roster does not hold is left unlinked, for
- * its next import to match.
+ * its next import to match. The caller holds the decision rows.
  */
 export const relinkJudgesToDecisionCourtTx = async (
   tx: Pick<Transaction, "update">,
@@ -484,27 +481,19 @@ export type RelinkUnmatchedDecisionJudgesPage = {
  * The cursor, not the shrinking candidate set, ends the walk: a name another
  * court's decision shares with this roster stays unmatched and would
  * otherwise be read again by every page.
+ *
+ * The page holds its decision rows before it writes their judges, as every
+ * writer of a stored decision's judges does. The update reads the decision's
+ * court again: a decision that moved to another court while the page waited
+ * is linked by whoever moved it.
  */
 export const relinkUnmatchedDecisionJudgesPage = async (
-  db: StatementRunner,
+  tx: Pick<Transaction, "execute" | "update">,
   { country, court, after, size }: RelinkUnmatchedDecisionJudgesPageOptions,
 ): Promise<RelinkUnmatchedDecisionJudgesPage> => {
-  // audit: skip — relinks derived public case-law judge attributions
-  const result = await replayRawWrite({
-    table: caseLawDecisionJudges,
-    alias: "dj",
-    values: { judgeId: sql`j.id` },
-    operation: { kind: "update", from: sql`page, ${caseLawJudges} AS j` },
-    predicate: sql`dj.decision_id = page.decision_id
-         AND dj.judge_id IS NULL
-         AND dj.name_key = j.name_key
-         AND j.country = ${country}
-         AND j.court = ${court}`,
-    ctes: [
-      {
-        name: "page",
-        query: sql`
-      SELECT DISTINCT dj.decision_id
+  const page = executedRows(
+    await tx.execute(sql`
+      SELECT DISTINCT dj.decision_id AS id
         FROM ${caseLawDecisionJudges} AS dj
         JOIN ${caseLawDecisions} AS d ON d.id = dj.decision_id
        WHERE dj.judge_id IS NULL
@@ -515,37 +504,42 @@ export const relinkUnmatchedDecisionJudgesPage = async (
          AND d.country = ${country} AND d.court = ${court}
          ${after === null ? sql`` : sql`AND dj.decision_id > ${after}`}
        ORDER BY dj.decision_id LIMIT ${size}
-    `,
-      },
-    ],
-    result: {
-      kind: "query",
-      name: "linked",
-      columns: sql`1`,
-      query: sql`
-      SELECT (SELECT count(*) FROM page)::int AS covered,
-             (SELECT count(*) FROM linked)::int AS linked,
-             (SELECT max(decision_id::text) FROM page) AS last
-    `,
-    },
-  }).execute({ kind: "drizzle", connection: db });
-
-  const [row] = executedRows(result);
-  if (
-    !isRecord(row) ||
-    typeof row["covered"] !== "number" ||
-    typeof row["linked"] !== "number" ||
-    !(row["last"] === null || typeof row["last"] === "string")
-  ) {
-    return panic("Decision judge relink page returned an invalid row");
+    `),
+  ).map((row) =>
+    isRecord(row) && typeof row["id"] === "string"
+      ? brandPersistedCaseLawDecisionId(row["id"])
+      : panic("Decision judge relink page returned an invalid row"),
+  );
+  const last = page.at(-1);
+  if (last === undefined) {
+    return { linked: 0, cursor: after, done: true };
   }
+  await lockCaseLawDecisionRows({
+    tx,
+    decisionIds: page,
+    strength: "no key update",
+  });
+  const relinked = replayWrite(caseLawDecisionJudges, {
+    judgeId: sql`(
+      SELECT j.id
+        FROM ${caseLawDecisions} AS d
+        JOIN ${caseLawJudges} AS j ON j.country = d.country AND j.court = d.court
+       WHERE d.id = ${caseLawDecisionJudges.decisionId}
+         AND d.country = ${country} AND d.court = ${court}
+         AND j.name_key = ${caseLawDecisionJudges.nameKey})`,
+  });
+  // audit: skip — relinks derived public case-law judge attributions
+  const linked = await tx
+    .update(caseLawDecisionJudges)
+    .set(relinked.set)
+    .where(
+      and(
+        relinked.setWhere,
+        inArray(caseLawDecisionJudges.decisionId, page),
+        isNull(caseLawDecisionJudges.judgeId),
+      ),
+    )
+    .returning({ decisionId: caseLawDecisionJudges.decisionId });
 
-  return {
-    linked: row["linked"],
-    cursor:
-      row["last"] === null
-        ? after
-        : brandPersistedCaseLawDecisionId(row["last"]),
-    done: row["covered"] < size,
-  };
+  return { linked: linked.length, cursor: last, done: page.length < size };
 };

@@ -134,7 +134,9 @@ describe("case-law corpus upload intents", () => {
   });
 
   test("locks and preflights before the repoint, and records the pack with it", () => {
-    const sharedLock = source.indexOf('.for("share")');
+    const sharedLock = source.indexOf(
+      "await shareUnredactedCaseLawDecisionRows(",
+    );
     const exclusiveLock = source.indexOf('.for("update")');
     const preflight = source.indexOf("await preflight(tx)");
     const apply = source.indexOf("await apply({");

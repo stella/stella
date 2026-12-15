@@ -256,8 +256,9 @@ const dialect = new PgDialect();
  * The raw statements the pipeline runs beside the decision row, answered as
  * a database would when they change nothing. The transitions owner's
  * statement always returns its one aggregate row (zero rows, no sampled
- * keys), and the resolution snapshot one row per declared decision; every
- * other statement here returns no rows.
+ * keys), the reservation's share lock the decision it holds, and the
+ * resolution snapshot one row per declared decision; every other statement
+ * here returns no rows.
  */
 const executedNothing = async (statement: SQLWrapper | string) => {
   const text =
@@ -266,6 +267,11 @@ const executedNothing = async (statement: SQLWrapper | string) => {
       : dialect.sqlToQuery(statement.getSQL()).sql;
   if (/\bAS sampled\b/u.test(text)) {
     return [{ count: 0, sampled: [] }];
+  }
+  if (/\bredacted_at IS NULL\b[^;]*\bFOR SHARE$/u.test(text)) {
+    // The batch reserves by locking every decision it packs and keeping the
+    // ones no redaction has claimed.
+    return [{ id: processedDecisionId() }];
   }
   return await executeChangingNothing(statement);
 };
@@ -329,11 +335,6 @@ const scopedDb: ScopedDb = async (callback) => {
             // and this refresh's empty payload differs from what it holds.
             return [{ holdsDocument: false, differs: true }];
           }
-          if ("id" in selection && "redactedAt" in selection) {
-            // The batch reserves by locking every decision it packs and
-            // keeping the ones no redaction has claimed.
-            return [{ id: processedDecisionId(), redactedAt: null }];
-          }
           if ("redactedAt" in selection) {
             return [{ redactedAt: null }];
           }
@@ -360,8 +361,7 @@ const scopedDb: ScopedDb = async (callback) => {
           where: (): unknown =>
             Object.assign(rows(), {
               limit: rows,
-              // The batch's reservation awaits `.for("share")` for the whole
-              // page; the single-row fences chain `.limit(1)` onto it.
+              // The single-row fences chain `.limit(1)` onto the lock.
               for: (): unknown => Object.assign(rows(), { limit: rows }),
             }),
         };

@@ -3600,13 +3600,24 @@ const enterCaseLawCorpusLockStep = (
   recordCaseLawCorpusLockStep(tx, request);
 };
 
+const DECISION_ROW_LOCK = {
+  update: sql`FOR UPDATE`,
+  "no key update": sql`FOR NO KEY UPDATE`,
+} as const;
+
 /** Lock decision rows in stable order before reading mutation preconditions. */
 export const lockCaseLawDecisionRows = async ({
   tx,
   decisionIds,
+  strength = "update",
 }: {
   tx: ExecuteTransaction;
   decisionIds: readonly SafeId<"caseLawDecision">[];
+  /**
+   * `no key update` for a caller without the citation graph lock: a citation
+   * written meanwhile to one of these decisions does not wait for it.
+   */
+  strength?: keyof typeof DECISION_ROW_LOCK;
 }): Promise<void> => {
   if (decisionIds.length === 0) {
     return;
@@ -3619,7 +3630,7 @@ export const lockCaseLawDecisionRows = async ({
       sql`, `,
     )})
     ORDER BY id
-    FOR UPDATE
+    ${DECISION_ROW_LOCK[strength]}
   `);
   // A removal source asked for after this would invert the source order.
   caseLawSourceLockState(tx).decisionRowsHeld = true;
@@ -3795,6 +3806,40 @@ export const lockCaseLawPolarityWrite = async ({
   `);
 };
 
+// Sorted by the column, not by its text alias, whose order is the collation's.
+const unredactedDecisionIdsSql = (decisionIds: readonly string[]): SQL => sql`
+  SELECT id::text AS id FROM case_law_decisions
+  WHERE redacted_at IS NULL
+    AND id IN (${sql.join(
+      decisionIds.map((id) => sql`${id}::uuid`),
+      sql`, `,
+    )})
+  ORDER BY case_law_decisions.id`;
+
+/**
+ * Hold these decisions against redaction, FOR SHARE in id order until the
+ * caller commits, and return the unredacted ones. A redaction updates the
+ * decision row, so it either waits for the caller's write and then erases
+ * what it stored, or commits first and the decision is not returned.
+ */
+export const shareUnredactedCaseLawDecisionRows = async ({
+  tx,
+  decisionIds,
+}: {
+  tx: ExecuteTransaction;
+  decisionIds: readonly string[];
+}): Promise<Set<string>> => {
+  if (decisionIds.length === 0) {
+    return new Set();
+  }
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
+  const rows = executedRows(
+    await tx.execute(sql`${unredactedDecisionIdsSql(decisionIds)} FOR SHARE`),
+  );
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
+  return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
+};
+
 /** Hold a decision against redaction while its raw sweep checks ownership. */
 export const shareCaseLawDecisionRawPointers = async ({
   tx,
@@ -3921,6 +3966,34 @@ export const lockCaseLawCorpusUploadReservationsOf = async ({
         .for("update")
         // SAFETY: a partial unique index admits one active reservation each.
         .limit(decisionIds.length);
+
+/**
+ * Lock the upload reservations `where` selects in id order, the order
+ * `lockCaseLawCorpusUploadReservationsOf` waits in, before a statement that
+ * writes several of them. Returns their ids; a row that no longer matches
+ * once its holder committed is left out.
+ */
+export const lockCaseLawCorpusUploadIntentRows = async ({
+  tx,
+  intents,
+  where,
+  atMost,
+}: {
+  tx: Pick<Transaction, "select">;
+  intents: typeof caseLawCorpusUploadIntents;
+  where: SQL | undefined;
+  /** How many rows `where` can match: one per id it names. */
+  atMost: number;
+}): Promise<SafeId<"caseLawCorpusUploadIntent">[]> =>
+  (
+    await tx
+      .select({ id: intents.id })
+      .from(intents)
+      .where(where ?? panic("Reservations are locked by a condition"))
+      .orderBy(asc(intents.id))
+      .for("update")
+      .limit(atMost)
+  ).map(({ id }) => id);
 
 /**
  * Read a source's redistribution policy under a share lock on its row, so a
@@ -4311,11 +4384,9 @@ export const buildCaseLawReplayCompactionQuery = (
 
 /**
  * The citing decisions a reviewed-label run admits: the unredacted ones among
- * `decisionIds`. A write (`lock: true`) holds them FOR SHARE in id order until
- * it commits: a redaction updates the decision row, so it either waits for the
- * write and then erases what it stored, or commits first and the decision is
- * not returned. A plan writes nothing and may run read-only, so it reads them
- * without a lock.
+ * `decisionIds`. A write (`lock: true`) holds them against redaction
+ * ({@link shareUnredactedCaseLawDecisionRows}). A plan writes nothing and may
+ * run read-only, so it reads them without a lock.
  */
 export const lockUnredactedCitingDecisions = async ({
   tx,
@@ -4326,26 +4397,15 @@ export const lockUnredactedCitingDecisions = async ({
   decisionIds: readonly string[];
   lock: boolean;
 }): Promise<Set<string>> => {
+  if (lock) {
+    return await shareUnredactedCaseLawDecisionRows({ tx, decisionIds });
+  }
   if (decisionIds.length === 0) {
     return new Set();
   }
-  if (lock) {
-    enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
-  }
   const rows = executedRows(
-    await tx.execute(sql`
-      SELECT id::text AS id FROM case_law_decisions
-      WHERE redacted_at IS NULL
-        AND id IN (${sql.join(
-          decisionIds.map((id) => sql`${id}::uuid`),
-          sql`, `,
-        )})
-      ORDER BY id${lock ? sql` FOR SHARE` : sql``}
-    `),
+    await tx.execute(unredactedDecisionIdsSql(decisionIds)),
   );
-  if (lock) {
-    caseLawSourceLockState(tx).decisionRowsHeld = true;
-  }
   return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
 };
 

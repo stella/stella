@@ -1,0 +1,310 @@
+/**
+ * What a replacement whose process died leaves, and how its next start goes
+ * on: run by the in-process suite and, for the row locks and lease takeover
+ * only a real server orders, by the PostgreSQL one.
+ */
+import { panic, Result, TaggedError } from "better-result";
+import { expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
+
+import type { ScopedDb } from "@/api/db/safe-db-types";
+import {
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawBulkLoadShards,
+  caseLawCorpusUploadIntents,
+} from "@/api/db/schema";
+import type { BulkLoadRunOptions } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import {
+  corpusOf,
+  editedCorpus,
+  loadedSummary,
+  openDoor,
+  replaceLoader,
+  type ReplaceLoadScope,
+} from "@/api/tests/helpers/case-law-replace-load";
+
+class ProcessGoneError extends TaggedError("ProcessGoneError")<{
+  message: string;
+}> {}
+
+const processGone = () =>
+  new ProcessGoneError({ message: "The process is gone" });
+
+/** Far more transactions than the run below makes. */
+const MAX_TRANSACTIONS = 200;
+
+/** Two shards, the first in two chunks. */
+const CUT_NUMBERS = [1, 2, 3, 4, 5];
+
+/** Runs a case over its own tables; each `fresh` call empties them again. */
+type RunIn = (
+  test: (fresh: () => Promise<ReplaceLoadScope>) => Promise<void>,
+) => Promise<void>;
+
+/**
+ * A load whose process dies once its packs have landed: from then on it
+ * reaches the database no more, not even to release what it reserved.
+ */
+const dyingAfterUpload = (
+  scopedDb: ScopedDb,
+): Pick<BulkLoadRunOptions, "putPacks" | "write"> => {
+  const loader = { alive: true };
+  return {
+    putPacks: async (options) => {
+      const landed = await putCorpusPacks(options);
+      loader.alive = false;
+      return landed;
+    },
+    write: openDoor(async (work) => {
+      if (!loader.alive) {
+        throw processGone();
+      }
+      return await scopedDb(work);
+    }),
+  };
+};
+
+/** A process that dies as its nth transaction commits, before it learns so. */
+const dyingAtTransaction = (
+  scopedDb: ScopedDb,
+  nth: number,
+): {
+  doors: Pick<BulkLoadRunOptions, "read" | "write">;
+  process: { alive: boolean };
+} => {
+  const process = { alive: true };
+  let begun = 0;
+  const mortalDb: ScopedDb = async (work) => {
+    begun += 1;
+    const turn = begun;
+    if (turn > nth) {
+      throw processGone();
+    }
+    const committed = await scopedDb(work);
+    if (turn === nth) {
+      process.alive = false;
+      throw processGone();
+    }
+    return committed;
+  };
+  return { doors: { read: mortalDb, write: openDoor(mortalDb) }, process };
+};
+
+const reservations = async (scopedDb: ScopedDb) =>
+  await scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          id: caseLawCorpusUploadIntents.id,
+          status: caseLawCorpusUploadIntents.status,
+          packKey: caseLawCorpusUploadIntents.packKey,
+          reservedBy: caseLawCorpusUploadIntents.reservedBy,
+          leaseExpiresAt: caseLawCorpusUploadIntents.leaseExpiresAt,
+          nextCleanupAt: caseLawCorpusUploadIntents.nextCleanupAt,
+        })
+        .from(caseLawCorpusUploadIntents)
+        .orderBy(caseLawCorpusUploadIntents.id),
+  );
+
+/** Two stored decisions whose replacement died holding both reservations. */
+const replacementCutOff = async (scope: ReplaceLoadScope) => {
+  const loader = replaceLoader(scope);
+  const { insertAll, load, rowsByDocument, transform } = loader;
+  await insertAll(corpusOf([1, 2]));
+  const part = await transform(editedCorpus([1, 2]), "run-replace");
+  const rows = await rowsByDocument();
+  await Result.tryPromise({
+    try: async () =>
+      await load(part, "replace", dyingAfterUpload(scope.scopedDb)),
+    catch: (cause) => cause,
+  });
+  expect(await rowsByDocument()).toEqual(rows);
+  const left = await reservations(scope.scopedDb);
+  expect(left.map(({ status }) => status)).toEqual([
+    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+    CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+  ]);
+  return { ...loader, part, left };
+};
+
+/**
+ * A replacement cut off at its nth transaction and started again: every
+ * decision is replaced whole and written once. Answers whether the first
+ * start was cut off (one that made fewer transactions finished by itself)
+ * and how many decisions it had replaced.
+ */
+const replacedAfterCut = async (
+  scope: ReplaceLoadScope,
+  nth: number,
+): Promise<{ cutOff: boolean; replaced: number }> => {
+  const { insertAll, load, rowsByDocument, transform } = replaceLoader(scope);
+  await insertAll(corpusOf(CUT_NUMBERS));
+  const before = await rowsByDocument();
+  const part = await transform(editedCorpus(CUT_NUMBERS), "run-replace");
+
+  const { doors, process } = dyingAtTransaction(scope.scopedDb, nth);
+  const first = await Result.tryPromise({
+    try: async () => await load(part, "replace", doors),
+    catch: (cause) => cause,
+  });
+  const between = await rowsByDocument();
+  if (process.alive) {
+    expect(Result.isOk(first) && first.value.type).toBe("loaded");
+  } else {
+    expect((await load(part, "replace")).type).toBe("loaded");
+  }
+
+  const after = await rowsByDocument();
+  expect(new Set(after.keys())).toEqual(new Set(before.keys()));
+  let replaced = 0;
+  for (const [document, row] of after) {
+    const old = before.get(document) ?? panic("A row appeared");
+    const left = between.get(document) ?? panic("A row went missing");
+    expect(row.contentHash).not.toBe(old.contentHash);
+    expect(row.textS3Key).not.toBe(old.textS3Key);
+    // What the first start had replaced, the next one did not write again.
+    if (left.writtenBy !== old.writtenBy) {
+      replaced += 1;
+      expect(row).toEqual(left);
+    }
+  }
+  const shards = await scope.scopedDb(
+    async (tx) =>
+      await tx
+        .select({
+          replaced: caseLawBulkLoadShards.replaced,
+          loadedAt: caseLawBulkLoadShards.loadedAt,
+        })
+        .from(caseLawBulkLoadShards)
+        .where(eq(caseLawBulkLoadShards.runId, "run-replace")),
+  );
+  expect(shards.every(({ loadedAt }) => loadedAt !== null)).toBe(true);
+  expect(shards.reduce((sum, shard) => sum + shard.replaced, 0)).toBe(
+    CUT_NUMBERS.length,
+  );
+  expect(await reservations(scope.scopedDb)).toEqual([]);
+  return { cutOff: !process.alive, replaced };
+};
+
+export const registerReplaceInterruptionCases = ({
+  runIn,
+  cutEvery,
+  timeoutMs,
+}: {
+  runIn: RunIn;
+  /** Cut a run off at each of its transactions (1), or at every nth. */
+  cutEvery: number;
+  timeoutMs: number;
+}): void => {
+  test(
+    "a replacement whose process died holding its uploads is resumed at once",
+    async () => {
+      await runIn(async (fresh) => {
+        const scope = await fresh();
+        const { load, part } = await replacementCutOff(scope);
+
+        // The first try takes them over: no attempt is left to wait on.
+        expect(
+          loadedSummary(
+            await load(part, "replace", {
+              chunking: {
+                initial: 2,
+                floor: 2,
+                attempts: 1,
+                leaseBudgetMs: 60_000,
+              },
+            }),
+          ),
+        ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
+
+        expect(await reservations(scope.scopedDb)).toEqual([]);
+      });
+    },
+    timeoutMs,
+  );
+
+  test(
+    "a resumed replacement cut into other chunks leaves the first upload to cleanup, due when its lease ends",
+    async () => {
+      await runIn(async (fresh) => {
+        const scope = await fresh();
+        const { left, load, part } = await replacementCutOff(scope);
+
+        expect(
+          loadedSummary(
+            await load(part, "replace", {
+              chunking: {
+                initial: 1,
+                floor: 1,
+                attempts: 1,
+                leaseBudgetMs: 60_000,
+              },
+            }),
+          ),
+        ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
+
+        expect(await reservations(scope.scopedDb)).toEqual(
+          left.map((reservation) => ({
+            ...reservation,
+            status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+            nextCleanupAt: reservation.leaseExpiresAt,
+          })),
+        );
+      });
+    },
+    timeoutMs,
+  );
+
+  test(
+    "a replacement never takes over what another run reserved",
+    async () => {
+      await runIn(async (fresh) => {
+        const scope = await fresh();
+        const { left, load, rowsByDocument, transform } =
+          await replacementCutOff(scope);
+        const rows = await rowsByDocument();
+        const other = await transform(editedCorpus([1, 2]), "run-other");
+
+        expect(await load(other, "replace")).toMatchObject({
+          type: "stopped",
+          stop: { type: "attempts-exhausted", last: "payloads-unstaged" },
+        });
+
+        expect(await rowsByDocument()).toEqual(rows);
+        expect(await reservations(scope.scopedDb)).toEqual(left);
+      });
+    },
+    timeoutMs,
+  );
+
+  test(
+    "a replacement cut off at any of its transactions is finished by the next start",
+    async () => {
+      // Every cut starts from the stored corpus again, so it falls after the
+      // nth transaction of an undisturbed run.
+      await runIn(async (fresh) => {
+        const replacedAtCut = new Set<number>();
+        let nth = 1;
+        for (;;) {
+          // db-await-in-loop: whether another cut is left shows in this one.
+          const { cutOff, replaced } = await replacedAfterCut(
+            await fresh(),
+            nth,
+          );
+          replacedAtCut.add(replaced);
+          if (!cutOff) {
+            break;
+          }
+          nth += cutEvery;
+          if (nth > MAX_TRANSACTIONS) {
+            panic("The replacement never ended");
+          }
+        }
+        // A cut fell before the first chunk and after each one.
+        expect([...replacedAtCut]).toEqual([0, 2, 3, 5]);
+      });
+    },
+    timeoutMs,
+  );
+};
