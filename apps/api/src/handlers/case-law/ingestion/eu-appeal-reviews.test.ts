@@ -856,9 +856,16 @@ test("a remedy whose code names no kind is kept and logged with its codes, never
       ],
     ]);
     warn.mockClear();
-    // An unknown code on an act that is no remedy, and a remedy label with
-    // only known codes, link and log nothing.
-    expect(plan({ celex: APPEAL, codes: ["TIER"] })).toEqual([]);
+    // An unknown code without a remedy docket links nothing, and is logged.
+    expect(plan({ celex: APPEAL, codes: ["PVOI", "TIER=RI"] })).toEqual([]);
+    expect(warn.mock.calls).toEqual([
+      [
+        "case_law.eu_review.unknown_procedure_code",
+        { celex: APPEAL, codes: "TIER" },
+      ],
+    ]);
+    warn.mockClear();
+    // A remedy label with only known codes links and logs nothing.
     expect(
       plan({
         celex: "62020CJ0100",
@@ -948,6 +955,7 @@ test("generated: a Court of Justice act links its own docket exactly when its co
         fc.array(fc.constantFrom(...REMEDY_LABELS), { maxLength: 2 }),
         fc.boolean(),
         (codes, caseIdentifier, related) => {
+          warn.mockClear();
           const rows =
             plan({
               celex: "62019CO0362",
@@ -975,7 +983,10 @@ test("generated: a Court of Justice act links its own docket exactly when its co
           // A remedy reviews no General Court ruling beside it.
           if (expected !== null) {
             expect(rows).toHaveLength(1);
+            return;
           }
+          // An unknown code that links nothing never passes in silence.
+          expect(warn).toHaveBeenCalledTimes(codes.includes("TIER") ? 1 : 0);
         },
       ),
       { numRuns: 2000 },

@@ -179,13 +179,20 @@ const remedyLink = ({
   const kind = remedyKindOf(codes);
   if (kind === "unclassified") {
     const { roles, unknown } = procedureRoles(codes);
-    // The labels are read only for an act with a code no role is known for.
-    if (
-      !roles.has("remedy") &&
-      (unknown.length === 0 ||
-        !labels.some((text) => marksOwnDocket(text, own, REMEDY_FORM)))
-    ) {
-      return undefined;
+    if (!roles.has("remedy")) {
+      if (unknown.length === 0) {
+        return undefined;
+      }
+      // A code no role is known for is a remedy only when the act's own
+      // docket says so. Otherwise it links nothing, but is still logged: it
+      // may be a remedy the Court marks in a form not seen before.
+      if (!labels.some((text) => marksOwnDocket(text, own, REMEDY_FORM))) {
+        logger.warn("case_law.eu_review.unknown_procedure_code", {
+          celex,
+          codes: unknown.join(","),
+        });
+        return undefined;
+      }
     }
     logger.warn("case_law.eu_review.unclassified_remedy", {
       celex,
