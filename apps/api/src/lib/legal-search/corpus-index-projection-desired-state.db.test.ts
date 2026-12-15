@@ -248,10 +248,8 @@ test("a desired state written at any epoch but the canonical one is refused by t
         desiredEpoch: sql`${corpusIndexProjectionStates.desiredEpoch} + 1`,
       })
       .where(eq(corpusIndexProjectionStates.entityId, CASE_LAW_DECISION_ID));
-  const refusal = await ahead().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const [outcome] = await Promise.allSettled([ahead()]);
+  const refusal = outcome.status === "rejected" ? outcome.reason : null;
   // The driver wraps the database error; the guard's message is its cause.
   expect(String(refusal instanceof Error ? refusal.cause : refusal)).toContain(
     "is not the canonical projection epoch",
@@ -804,13 +802,12 @@ const caseLawProjection = async () => ({
     ),
 });
 
-const refusalOf = async (work: (tx: Transaction) => Promise<unknown>) =>
-  await db
-    .transaction(async (raw) => await work(testTransaction(raw)))
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+const refusalOf = async (work: (tx: Transaction) => Promise<unknown>) => {
+  const [outcome] = await Promise.allSettled([
+    db.transaction(async (raw) => await work(testTransaction(raw))),
+  ]);
+  return outcome.status === "rejected" ? outcome.reason : null;
+};
 
 const seedKnownGeneration = async () =>
   await db.transaction(

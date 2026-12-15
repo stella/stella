@@ -635,8 +635,8 @@ test("a seed limit bounds what a page writes, and the cursor stops with it", asy
 test("a seed limit wider than the page is rejected before any row is read", async () => {
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
-  const rejection = await db
-    .transaction(
+  const [outcome] = await Promise.allSettled([
+    db.transaction(
       async (tx) =>
         await bootstrapCorpusProjectionDesiredStateBatchTx(
           testTransaction(tx),
@@ -647,11 +647,9 @@ test("a seed limit wider than the page is rejected before any row is read", asyn
             seedLimit: 3,
           },
         ),
-    )
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    ),
+  ]);
+  const rejection = outcome.status === "rejected" ? outcome.reason : null;
   expect(rejection).toBeInstanceOf(Error);
   expect(rejection instanceof Error ? rejection.message : "").toContain(
     "seed limit must be an integer from 1 to the page limit 2",

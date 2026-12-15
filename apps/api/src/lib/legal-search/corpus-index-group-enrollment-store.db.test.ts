@@ -81,11 +81,10 @@ const readiness = async () =>
  * What `promise` rejects with, or null when it resolves. bun-types declares
  * `.rejects.toThrow` as void, so awaiting it trips type-aware lint.
  */
-const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    () => null,
-    (error: unknown) => error,
-  );
+const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> => {
+  const [outcome] = await Promise.allSettled([promise]);
+  return outcome.status === "rejected" ? outcome.reason : null;
+};
 
 beforeAll(async () => {
   await using template = await createTestPglite();

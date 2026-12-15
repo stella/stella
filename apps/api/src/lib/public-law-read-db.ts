@@ -686,19 +686,18 @@ const startRoleValidation = async (
       await resource.close();
     }
   });
-  const promise = validation.then(
-    () => {
+  const promise = validation
+    .then(() => {
       external.roleValidation = { status: "validated" };
       return undefined;
-    },
-    // Reset the cache so the next caller retries from `idle`, then hand back
-    // the rejected attempt itself. Every awaiter of the shared promise sees
+    })
+    // Reset the cache so the next caller retries from `idle`, then rethrow
+    // the attempt's own failure. Every awaiter of the shared promise sees
     // the original failure, unwrapped and unreclassified.
-    async () => {
+    .catch((error: unknown) => {
       external.roleValidation = { status: "idle" };
-      return await validation;
-    },
-  );
+      throw error;
+    });
   external.roleValidation = { status: "pending", promise };
   await promise;
 };
@@ -841,10 +840,9 @@ export const publicLawReadDb = async <T>(
           return await fn(tx);
         },
       );
-      outcome = await read.then(
-        (value) => Result.ok(value),
-        (error: unknown) => Result.err(error),
-      );
+      outcome = await read
+        .then((value) => Result.ok(value))
+        .catch((error: unknown) => Result.err(error));
     } finally {
       await resource.close();
     }

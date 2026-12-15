@@ -98,13 +98,11 @@ export const assertOnlineRepairRehearsalCoverage = ({
       }
       continue;
     }
-    if (record.type === "attempted") {
-      panic(
-        `Online repair rehearsal has an unexpected attempt for ${record.name}`,
-      );
-    }
-    record satisfies never;
-    panic("Online repair rehearsal has an unexpected observation");
+    // A new record type fails here until this check handles it.
+    record.type satisfies "attempted";
+    panic(
+      `Online repair rehearsal has an unexpected attempt for ${record.name}`,
+    );
   }
   if (awaitingAttempt !== null) {
     panic(`Online repair rehearsal is missing attempt for ${awaitingAttempt}`);

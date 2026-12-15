@@ -452,9 +452,15 @@ describe("the one-off pass over copies the previous release left served", () => 
     for (const mode of ["count", "retire"] as const) {
       // db-await-in-loop: one refusal per mode
       expect(
-        await pass(future, null, 16, mode).then(
-          () => "accepted",
-          (error: unknown) => (error instanceof Error ? error.message : ""),
+        await Promise.allSettled([pass(future, null, 16, mode)]).then(
+          ([outcome]) => {
+            if (outcome.status === "fulfilled") {
+              return "accepted";
+            }
+            return outcome.reason instanceof Error
+              ? outcome.reason.message
+              : "";
+          },
         ),
       ).toContain("cutover is later than the database clock");
     }

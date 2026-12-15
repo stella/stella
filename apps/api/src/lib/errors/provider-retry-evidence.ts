@@ -125,36 +125,42 @@ export const recordProviderSends =
     outer: FetchWrapper | undefined;
   }): FetchWrapper =>
   (send) => {
-    const recording: typeof fetch = Object.assign(
-      async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-        record.evidence = undefined;
-        const sent = send(input, init);
-        // Read what the request came back with on a side branch that never
-        // rejects; the caller still gets the send itself, settled as it was.
-        record.evidence = await sent.then(
-          (response): ProviderSendEvidence | undefined => {
-            if (response.ok) {
-              return undefined;
-            }
-            const hints = retryHintEvidence(response.headers);
-            const requestId = responseRequestId(response.headers);
-            return hints.headers === undefined && requestId === undefined
-              ? undefined
-              : { ...hints, ...(requestId === undefined ? {} : { requestId }) };
-          },
-          (error: unknown): ProviderSendEvidence | undefined => {
-            const code =
-              providerTransportCode(error) ??
-              (isAbortShaped(error) && signal?.aborted !== true
-                ? "ETIMEDOUT"
-                : undefined);
-            return code === undefined ? undefined : { code };
-          },
-        );
-        return await sent;
-      },
-      { preconnect: send.preconnect },
-    );
+    const recording = async (
+      input: Parameters<typeof fetch>[0],
+      init?: RequestInit,
+    ) => {
+      record.evidence = undefined;
+      const sent = send(input, init);
+      // Read what the request came back with on a side branch that never
+      // rejects; the caller still gets the send itself, settled as it was.
+      const fromResponse = (
+        response: Response,
+      ): ProviderSendEvidence | undefined => {
+        if (response.ok) {
+          return undefined;
+        }
+        const hints = retryHintEvidence(response.headers);
+        const requestId = responseRequestId(response.headers);
+        return hints.headers === undefined && requestId === undefined
+          ? undefined
+          : { ...hints, ...(requestId === undefined ? {} : { requestId }) };
+      };
+      const fromError = (error: unknown): ProviderSendEvidence | undefined => {
+        const code =
+          providerTransportCode(error) ??
+          (isAbortShaped(error) && signal?.aborted !== true
+            ? "ETIMEDOUT"
+            : undefined);
+        return code === undefined ? undefined : { code };
+      };
+      record.evidence = await Promise.allSettled([sent]).then(([outcome]) =>
+        outcome.status === "fulfilled"
+          ? fromResponse(outcome.value)
+          : fromError(outcome.reason),
+      );
+      return await sent;
+    };
+    recording.preconnect = send.preconnect;
     return outer === undefined ? recording : outer(recording);
   };
 

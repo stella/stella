@@ -208,8 +208,9 @@ export const createSingleFlightBeat = (runBeat: () => SingleFlightBeat) => {
       // Released on either outcome: a failed beat has to free the slot too,
       // or one failure would silence the heartbeat for the life of the
       // process. Swallowing here is not losing the failure — it reaches the
-      // caller through `observed`.
-      inFlight = chain.then(release, release);
+      // caller through `observed`. `finally` frees the slot on the same turn
+      // the beat settles; the settled wrapper absorbs the rejection.
+      inFlight = Promise.allSettled([chain.finally(release)]);
       return observed;
     },
   };
