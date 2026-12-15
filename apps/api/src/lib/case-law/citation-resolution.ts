@@ -1,4 +1,5 @@
 // parser-output-unchanged: [case-law-citations] moved keys reopen through the governed key drain; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] a link prefers the published version of the judgment it resolves to; extracted citations are unchanged.
 /**
  * Citation resolution: link a citation to the decision it cites.
  *

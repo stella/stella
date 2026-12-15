@@ -1,4 +1,5 @@
 // parser-output-unchanged: [case-law-citations] the host drain pages linked citations through their index; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] hosts are queued through a lateral page per host; extracted citations are unchanged.
 /**
  * A citation's resolution lifecycle, owned by the transitions owner: the
  * resolver answers a pending row, and a change to what a decision is puts
