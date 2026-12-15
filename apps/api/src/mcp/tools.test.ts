@@ -158,6 +158,7 @@ import type {
   VersionStructure,
 } from "@/api/lib/legal-search/legislation-version-blocks";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
+import type { LegalSearchDefaultProjection } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import {
   remainingRequestBudgetMs,
@@ -242,7 +243,10 @@ import {
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
-import type { SearchHandlerFixture } from "@/api/tests/helpers/search-handler-fixture";
+import type {
+  SearchHandlerFixture,
+  SearchHandlerPage,
+} from "@/api/tests/helpers/search-handler-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   scopedDbDouble,
@@ -564,12 +568,25 @@ const searchProviderSearchMock = mock(
   },
 );
 const searchDecisionsHandlerMock =
-  mock<SearchHandlerFixture<typeof searchDecisionsHandler>>();
+  mock<
+    SearchHandlerFixture<
+      typeof searchDecisionsHandler<LegalSearchDefaultProjection>
+    >
+  >();
 const listCaseLawProvisionDecisionsMock = mock();
 const readCaseLawProvisionScopeMock = mock();
 const readProvisionWorkLinkedMock = mock();
 const searchLegislationHandlerMock =
-  mock<SearchHandlerFixture<typeof searchLegislationHandler>>();
+  mock<
+    SearchHandlerFixture<
+      typeof searchLegislationHandler<LegalSearchDefaultProjection>
+    >
+  >();
+/** A case-law page as the search handler answers it. */
+type DecisionPage = SearchHandlerPage<
+  typeof searchDecisionsHandler<LegalSearchDefaultProjection>
+>;
+type DecisionHit = DecisionPage["hits"][number];
 const missingBasis = {
   read: "wordings",
   scope: "CZ/2012/89",
@@ -1592,7 +1609,7 @@ describe("OpenAI-compatible MCP tools", () => {
       pageReach: SEARCH_PAGE_REACH.REACHED,
       items: [],
       nextCursor: null,
-      total: { type: "exact", value: 0 },
+      total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 0),
     });
     fake = startFakeS3();
   });
@@ -3128,7 +3145,15 @@ describe("OpenAI-compatible MCP tools", () => {
             facets:
               body.facets.length === 0
                 ? null
-                : { ...read.value.facets, courtYear: read.value.courtYear },
+                : // The stand-in engine answers no buckets.
+                  {
+                    courtYear: null,
+                    court: [],
+                    year: [],
+                    decisionType: [],
+                    source: [],
+                    language: [],
+                  },
             hits: [],
             nextCursor: null,
             queryUsed: body.query,
@@ -3198,7 +3223,7 @@ describe("OpenAI-compatible MCP tools", () => {
             },
           ],
           year: [{ count: 1, label: null, value: "2024" }],
-          decisionType: [{ count: 1, label: null, value: "rozsudek" }],
+          decisionType: [{ count: 1, label: null, value: "judgment" }],
           source: [
             {
               count: 1,
@@ -3222,6 +3247,10 @@ describe("OpenAI-compatible MCP tools", () => {
             decisionId: DECISION_ID,
             decisionType: "judgment",
             decisionTypeKind: "judgment",
+            identifiersOmitted: 0,
+            courtTier: "supreme",
+            createdAt: "2024-02-01T00:00:00.000Z",
+            anchorId: null,
             ecli: "ECLI:CZ:NS:2024:29.CDO.123.2024.1",
             identifiers: [
               {
@@ -3332,7 +3361,7 @@ describe("OpenAI-compatible MCP tools", () => {
             },
           ],
           year: [{ count: 1, label: null, value: "2024" }],
-          decisionType: [{ count: 1, label: null, value: "rozsudek" }],
+          decisionType: [{ count: 1, label: null, value: "judgment" }],
           source: [
             {
               count: 1,
@@ -3803,7 +3832,7 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("search_case_law carries a publisher link only through the link rule", async () => {
-    const hitWith = (sourceUrl: string | null) => ({
+    const hitWith = (sourceUrl: string | null): DecisionHit => ({
       ...createCaseLawHit(DECISION_ID, "holding"),
       sourceUrl,
     });
@@ -3861,6 +3890,10 @@ describe("OpenAI-compatible MCP tools", () => {
       decisionId: DECISION_ID,
       decisionType: "judgment",
       decisionTypeKind: "judgment",
+      identifiersOmitted: 0,
+      courtTier: "supreme",
+      createdAt: "2024-02-01T00:00:00.000Z",
+      anchorId: null,
       ecli: null,
       identifiers: [
         {
@@ -3877,6 +3910,7 @@ describe("OpenAI-compatible MCP tools", () => {
       },
       keywords: { type: "keywords", items: ["Licensed keyword"], omitted: 0 },
       textAvailability: "available",
+      textWithheldReason: null,
       matchingPassages: 1,
       match: "all_terms",
       matchedTerms: [],
@@ -3884,7 +3918,7 @@ describe("OpenAI-compatible MCP tools", () => {
       languageAlternates: [],
       slug: "stable-official-slug",
       sourceUrl: "https://example.test/decision",
-    } as const;
+    } as const satisfies DecisionHit;
     const search = async (textWithheldReason: "source_licence" | null) => {
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -3944,24 +3978,27 @@ describe("OpenAI-compatible MCP tools", () => {
     });
 
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
-    searchDecisionsHandlerMock.mockResolvedValue({
-      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-      pageReach: SEARCH_PAGE_REACH.REACHED,
-      facets: {
-        courtYear: null,
-        court: [],
-        // A bucket field the output contract does not declare.
-        year: [{ count: 1, label: null, value: "2024", undeclared: true }],
-        decisionType: [],
-        source: [],
-        language: [],
-      },
-      hits: [],
-      nextCursor: null,
-      total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
-      queryUsed: "contract",
-      warnings: [],
-    });
+    searchDecisionsHandlerMock.mockResolvedValue(
+      // The handler answers off its own contract here on purpose.
+      asTestRaw<DecisionPage>({
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+        facets: {
+          courtYear: null,
+          court: [],
+          // A bucket field the output contract does not declare.
+          year: [{ count: 1, label: null, value: "2024", undeclared: true }],
+          decisionType: [],
+          source: [],
+          language: [],
+        },
+        hits: [],
+        nextCursor: null,
+        total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+        queryUsed: "contract",
+        warnings: [],
+      }),
+    );
     const logs = installRecordingLogger();
     try {
       const result = await handleMcpToolCall({
@@ -3998,24 +4035,27 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("an output that violates a declared field of the tool's contract is logged as a defect", async () => {
-    searchDecisionsHandlerMock.mockResolvedValue({
-      paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-      pageReach: SEARCH_PAGE_REACH.REACHED,
-      facets: {
-        courtYear: null,
-        court: [],
-        // A declared bucket field with the wrong type.
-        year: [{ count: "one", label: null, value: "2024" }],
-        decisionType: [],
-        source: [],
-        language: [],
-      },
-      hits: [],
-      nextCursor: null,
-      total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
-      queryUsed: "contract",
-      warnings: [],
-    });
+    searchDecisionsHandlerMock.mockResolvedValue(
+      // The handler answers off its own contract here on purpose.
+      asTestRaw<DecisionPage>({
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+        facets: {
+          courtYear: null,
+          court: [],
+          // A declared bucket field with the wrong type.
+          year: [{ count: "one", label: null, value: "2024" }],
+          decisionType: [],
+          source: [],
+          language: [],
+        },
+        hits: [],
+        nextCursor: null,
+        total: { type: SEARCH_TOTAL_TYPE.NOT_COUNTED },
+        queryUsed: "contract",
+        warnings: [],
+      }),
+    );
     const logs = installRecordingLogger();
     try {
       const result = await handleMcpToolCall({
@@ -4073,6 +4113,10 @@ describe("OpenAI-compatible MCP tools", () => {
           decisionId: DECISION_ID,
           decisionType: "judgment",
           decisionTypeKind: "judgment",
+          identifiersOmitted: 0,
+          courtTier: "supreme",
+          createdAt: "2024-02-01T00:00:00.000Z",
+          anchorId: null,
           ecli: "ECLI:CZ:NS:2024:29.CDO.123.2024.1",
           identifiers: [
             {
@@ -4168,6 +4212,10 @@ describe("OpenAI-compatible MCP tools", () => {
   test("search_case_law marks partial matches and warns when any were appended", async () => {
     const PARTIAL_ID = "f9c1f1a4-0a4f-4d7e-8a53-1d3b2f6a9e10";
     const baseHit = {
+      identifiersOmitted: 0,
+      courtTier: "supreme",
+      createdAt: "2024-02-01T00:00:00.000Z",
+      anchorId: null,
       caseNumber: "29 Cdo 123/2024",
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       citationAuthority: 1,
@@ -4199,7 +4247,7 @@ describe("OpenAI-compatible MCP tools", () => {
       missingTerms: [],
       slug: "stable-official-slug",
       sourceUrl: "https://example.test/decision",
-    };
+    } satisfies DecisionHit;
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
       pageReach: SEARCH_PAGE_REACH.REACHED,
@@ -4404,7 +4452,14 @@ describe("OpenAI-compatible MCP tools", () => {
 
   // --- several phrasings in one call ---------------------------------------
 
-  const createCaseLawHit = (decisionId: string, headline: string) => ({
+  const createCaseLawHit = (
+    decisionId: string,
+    headline: string,
+  ): DecisionHit => ({
+    identifiersOmitted: 0,
+    courtTier: "supreme",
+    createdAt: "2024-02-01T00:00:00.000Z",
+    anchorId: null,
     caseNumber: `case ${decisionId}`,
     caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     citationAuthority: 1,
@@ -5289,13 +5344,14 @@ describe("OpenAI-compatible MCP tools", () => {
       ],
       countType: FACET_COUNT_TYPE.ESTIMATE,
     };
-    const partialUnread = (query: string) => ({
-      ...answered(query, null),
-      hitOrder: "all_words_first",
-      relaxedHitCount: 0,
-      termDecisionCounts: SHORT_COUNTS,
-      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-    });
+    const partialUnread = (query: string) =>
+      ({
+        ...answered(query, null),
+        hitOrder: "all_words_first",
+        relaxedHitCount: 0,
+        termDecisionCounts: SHORT_COUNTS,
+        paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+      }) satisfies Partial<DecisionPage>;
 
     test("names the phrasing whose partial matches went unread", async () => {
       searchDecisionsHandlerMock.mockImplementation(
@@ -5359,11 +5415,12 @@ describe("OpenAI-compatible MCP tools", () => {
 
         searchDecisionsHandlerMock.mockClear();
         searchDecisionsHandlerMock.mockImplementation(
-          async ({ body: { query } }: { body: { query: string } }) => ({
-            ...answered(query, null),
-            hitOrder: "all_words_first",
-            relaxedHitCount: 0,
-          }),
+          async ({ body: { query } }: { body: { query: string } }) =>
+            ({
+              ...answered(query, null),
+              hitOrder: "all_words_first",
+              relaxedHitCount: 0,
+            }) satisfies Partial<DecisionPage>,
         );
         const second = asTestRaw<PartialPage>(
           parseToolPayload(
@@ -6026,6 +6083,10 @@ describe("OpenAI-compatible MCP tools", () => {
               decisionId: DECISION_ID,
               decisionType: "judgment",
               decisionTypeKind: "judgment",
+              identifiersOmitted: 0,
+              courtTier: "supreme",
+              createdAt: "2024-02-01T00:00:00.000Z",
+              anchorId: null,
               ecli: null,
               headline: null,
               textWithheldReason: null,
@@ -6730,7 +6791,6 @@ describe("OpenAI-compatible MCP tools", () => {
             country: "CZE",
             documentType: "act",
             headline: "nahrada <mark>skody</mark>",
-            textWithheldReason: null,
             language: "cs",
             match: { type: matchType },
             score: 1.5,

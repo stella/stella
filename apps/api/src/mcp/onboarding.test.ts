@@ -10,6 +10,7 @@ import {
 
 import {
   countedSearchTotal,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
@@ -17,12 +18,14 @@ import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { PracticeJurisdiction } from "@/api/db/schema";
 import { env } from "@/api/env";
+import type { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
 import * as practiceJurisdictionsOwner from "@/api/handlers/organization-settings/practice-jurisdictions";
 import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
+import type { LegalSearchDefaultProjection } from "@/api/lib/legal-search/search-projection";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
@@ -33,6 +36,7 @@ import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
+import type { SearchHandlerFixture } from "@/api/tests/helpers/search-handler-fixture";
 import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -42,7 +46,12 @@ beforeEach(() => {
   readWorkspaceHandlerMock.mockReset();
 });
 
-const searchDecisionsHandlerMock = mock();
+const searchDecisionsHandlerMock =
+  mock<
+    SearchHandlerFixture<
+      typeof searchDecisionsHandler<LegalSearchDefaultProjection>
+    >
+  >();
 const readDecisionHandlerMock = mock();
 const readWorkspaceHandlerMock = mock();
 const readOverviewHandlerMock = mock();
@@ -141,7 +150,9 @@ const createContext = ({
     organizationId: toSafeId<"organization">("org_1"),
     recordAuditEvent,
     testDependencies: {
-      searchDecisionsHandler: searchDecisionsHandlerMock,
+      searchDecisionsHandler: asTestRaw<typeof searchDecisionsHandler>(
+        searchDecisionsHandlerMock,
+      ),
       readGatedDecisionWithDocument: readDecisionHandlerMock,
       readWorkspaceHandler: readWorkspaceHandlerMock,
       readOverviewHandler: readOverviewHandlerMock,
@@ -574,6 +585,7 @@ describe("empty-result onboarding next step", () => {
   test("search_case_law returns the onboarding next step when empty and jurisdictions are missing", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: [],
       nextCursor: null,
@@ -610,6 +622,7 @@ describe("empty-result onboarding next step", () => {
             })
           : {
               paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              pageReach: SEARCH_PAGE_REACH.REACHED,
               facets: null,
               hits: [],
               nextCursor: null,
@@ -638,11 +651,22 @@ describe("empty-result onboarding next step", () => {
   test("search_case_law returns no next step when results are non-empty", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: [
         {
           caseNumber: "29 Cdo 123/2024",
           caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          slug: "29-cdo-123-2024",
+          identifiers: [
+            {
+              type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+              value: "29 Cdo 123/2024",
+            },
+          ],
+          identifiersOmitted: 0,
+          courtTier: "supreme",
+          createdAt: "2024-02-01T00:00:00.000Z",
           citationAuthority: 0,
           citationCount: 0,
           country: "CZE",
@@ -654,6 +678,7 @@ describe("empty-result onboarding next step", () => {
           decisionTypeKind: "judgment",
           ecli: null,
           headline: "hit",
+          anchorId: null,
           language: "cs",
           languageAlternates: [],
           textWithheldReason: null,
@@ -691,6 +716,7 @@ describe("empty-result onboarding next step", () => {
   test("search_case_law returns no next step when jurisdictions are configured", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       facets: null,
       hits: [],
       nextCursor: null,

@@ -55,7 +55,10 @@ import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuati
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
-import type { SearchHandlerFixture } from "@/api/tests/helpers/search-handler-fixture";
+import type {
+  SearchHandlerFixture,
+  SearchHandlerPage,
+} from "@/api/tests/helpers/search-handler-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -78,9 +81,17 @@ const APP_BASE_URL = getAppBaseUrl();
 
 const searchProviderSearchMock = mock();
 const searchDecisionsHandlerMock =
-  mock<SearchHandlerFixture<typeof searchDecisionsHandler>>();
+  mock<
+    SearchHandlerFixture<
+      typeof searchDecisionsHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+    >
+  >();
 const searchLegislationHandlerMock =
-  mock<SearchHandlerFixture<typeof searchLegislationHandler>>();
+  mock<
+    SearchHandlerFixture<
+      typeof searchLegislationHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+    >
+  >();
 const readGatedDecisionMock = mock();
 const resolveStatuteExpressionMock = mock();
 const readPublicLegislationHandlerMock = mock();
@@ -98,15 +109,32 @@ const emptyCatalogsByWorkspace = async ({
 const decisionHit = {
   decisionId: DECISION_ID,
   caseNumber: "29 Cdo 1234/2020",
-  caseNumberType: "case-number" as const,
+  caseNumberType: "case-number",
+  ecli: null,
+  identifiers: [{ type: "case-number", value: "29 Cdo 1234/2020" }],
+  identifiersOmitted: 0,
   court: "Nejvyšší soud",
+  courtAbbreviation: "NS",
+  courtTier: "supreme",
   country: "CZE",
   language: "cs",
   languageAlternates: [],
+  decisionDate: "2020-01-01",
+  decisionType: "judgment",
+  decisionTypeKind: "judgment",
   slug: "29-cdo-1234-2020",
-  headline: "<b>promlčení</b>",
   sourceUrl: "https://example.test/decision",
-};
+  headnote: { type: "absent", reason: "not_published" },
+  keywords: null,
+  textAvailability: "available",
+  textWithheldReason: null,
+  citationCount: 0,
+  citationAuthority: 0,
+  matchingPassages: 1,
+  createdAt: "2020-01-01T00:00:00.000Z",
+} as const satisfies SearchHandlerPage<
+  typeof searchDecisionsHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+>["hits"][number];
 
 const statuteHit = {
   documentId: "00000000-0000-4000-8000-0000000f0001",
@@ -118,10 +146,15 @@ const statuteHit = {
   effectiveDate: "2014-01-01",
   language: "cs",
   score: 1,
-  headline: "<b>promlčení</b>",
   sourceUrl: "https://example.test/sb/2012/89",
   status: "in_force",
-};
+  match: { type: "strict" },
+  wordingCheck: "dated_wording",
+  versionValidFrom: "2014-01-01",
+  versionValidTo: null,
+} as const satisfies SearchHandlerPage<
+  typeof searchLegislationHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+>["items"][number];
 
 /**
  * `practiceJurisdictions` is the only jurisdiction signal this pair has. The
