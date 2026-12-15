@@ -50,12 +50,8 @@ const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const HOLDER_APPLICATION = "maintenance-lane-holder";
 const now = () => Temporal.Now.instant().epochMilliseconds;
 
-/**
- * Handoffs measured under a held line, and the bound on each: the shortest
- * poll pause, so no handoff that waited out even one pause can meet it.
- */
+/** Handoffs made in a row, each to a waiter that only a signal can wake. */
 const HANDOFF_SAMPLES = 8;
-const HANDOFF_BOUND_MS = 750;
 
 /** A pause that never ends by itself, so only a release signal ends it. */
 const endlessPause = async (): Promise<void> => {
@@ -625,12 +621,16 @@ if (!databaseUrl || !runPostgresTests) {
               );
               caller.abort(stopped);
               const ended = await operator;
-              // The session could not release its dead backend either, and a
-              // failed release is what the caller receives over the abort
-              // (as over overran): the backend's own termination error.
-              expect(ended.isErr() ? ended.error.cause : null).toMatchObject({
-                errno: "57P01",
-              });
+              // Postgres has ended the backend, but this process may not have
+              // read that yet. If it has, closing the session fails with the
+              // backend's own error, which the caller receives over the abort
+              // (as over overran); if not, the session closes and the caller
+              // receives the abort. Nothing else is right.
+              const received = ended.isErr() ? ended.error.cause : null;
+              expect([
+                expect.objectContaining({ errno: "57P01" }),
+                expect.objectContaining({ name: "AbortError", cause: stopped }),
+              ]).toContainEqual(received);
               // The leave failed on the dead backend: recorded once, since
               // the caller receives a different error. The run rejects as
               // soon as its signal aborts, and the wait's leave lands a
@@ -896,7 +896,6 @@ if (!databaseUrl || !runPostgresTests) {
         databaseUrl,
         async ({ openClient }) => {
           const observer = openClient().sql;
-          const handoffs: number[] = [];
           for (let handoff = 0; handoff < HANDOFF_SAMPLES; handoff += 1) {
             const held = await holdCaseLawMaintenanceLane({
               sql: openClient().sql,
@@ -908,15 +907,14 @@ if (!databaseUrl || !runPostgresTests) {
               sleep: endlessPause,
             });
             await waitUntilQueued(observer);
-            const releasedAt = now();
             await held.release();
+            // Being granted at all is the proof, however long a loaded
+            // machine takes over it.
             const waiter = await waiting;
-            handoffs.push(now() - releasedAt);
+            expect(await lanesHeld(observer)).toBe(1);
             await waiter.release();
+            expect(await lanesHeld(observer)).toBe(0);
           }
-          // Every handoff, not a median: a missed signal costs at least one
-          // pause, which here never ends.
-          expect(handoffs.filter((ms) => ms >= HANDOFF_BOUND_MS)).toEqual([]);
         },
         { closeMode: "force" },
       );
