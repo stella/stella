@@ -195,6 +195,9 @@ export const createWorkBudget = ({
         (queued) => compareRanks(queued.rank, rank) > 0,
       );
       waiters.splice(behind === -1 ? waiters.length : behind, 0, waiter);
+      // A lower rank can land ahead of a head waiter that does not fit yet;
+      // free slots must not idle until the next release.
+      drain();
     });
   };
 

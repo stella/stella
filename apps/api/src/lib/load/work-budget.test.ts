@@ -311,3 +311,31 @@ test("ranked waiters are admitted lowest rank first, key by key, then unranked o
     "unranked",
   ]);
 });
+
+test("a lower-rank read ranked ahead of a waiting batch runs at once on free slots", async () => {
+  const budget = createWorkBudget({
+    slots: 3,
+    bytes: 10,
+    maxWaiters: 10,
+    maxWaitMs: 1000,
+  });
+  const held = await budget.acquire({ rank: [0] });
+  if (held.type !== "admitted") {
+    throw new Error("expected admission");
+  }
+  const batch = budget.acquire({ slots: 3, rank: [20] });
+  expect(budget.stats().queued).toBe(1);
+  const single = await budget.acquire({ rank: [10] });
+  expect(single.type).toBe("admitted");
+  expect(budget.stats().queued).toBe(1);
+  if (single.type !== "admitted") {
+    throw new Error("expected admission");
+  }
+  single.release();
+  held.release();
+  const admitted = await batch;
+  expect(admitted.type).toBe("admitted");
+  if (admitted.type === "admitted") {
+    admitted.release();
+  }
+});
