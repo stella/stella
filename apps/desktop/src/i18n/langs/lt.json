@@ -367,6 +367,7 @@
     "searchingMatters": "Ieškoma bylų…",
     "selectRange": "Pasirinkti laikotarpį",
     "settings": "Nustatymai",
+    "skipFailed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Šiuo laikotarpiu taip pat: {apps}, be bylos",
     "stopReason": {

@@ -367,6 +367,7 @@
     "searchingMatters": "Hľadanie spisov…",
     "selectRange": "Vybrať úsek",
     "settings": "Nastavenia",
+    "skipFailed": "Zmenu sa nepodarilo uložiť. Skúste to znova.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "V tomto úseku aj: {apps}, bez spisu",
     "stopReason": {

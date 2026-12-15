@@ -367,6 +367,7 @@
     "searchingMatters": "Lietu meklēšana…",
     "selectRange": "Atlasīt posmu",
     "settings": "Iestatījumi",
+    "skipFailed": "Izmaiņas neizdevās saglabāt. Mēģiniet vēlreiz.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Šajā posmā arī: {apps}, bez lietas",
     "stopReason": {

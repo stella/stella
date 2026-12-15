@@ -588,6 +588,39 @@ pub enum ActivityOtherHistoryRecovery {
 
 const MAX_BATCH_ENTRIES: usize = 100;
 const MAX_BATCH_RANGES: usize = 10000;
+/// The names the review may give the piece of work `segment` belongs to
+/// (`workSession` in day-review-logic.ts): any of them, since only one is
+/// chosen there.
+fn work_session_keys(segment: &ActivitySegment) -> [Option<String>; 5] {
+  let app = &segment.app_identifier;
+  [
+    Some(format!("call:{app}")),
+    segment.document.as_ref().map(|path| format!("document:{path}")),
+    segment
+      .window_title
+      .as_ref()
+      .map(|title| format!("window:{app}:{title}")),
+    segment.browser_host.as_ref().map(|host| format!("site:{host}")),
+    Some(format!("app:{app}")),
+  ]
+}
+
+/// Whether a skipped row still names work the day records: a row of work no
+/// matter claimed (`unmatched:<key>@<start>`) only while one of `segments`
+/// is that work. A matter's row names no recorded detail and stays.
+fn skipped_row_still_recorded(id: &str, segments: &[ActivitySegment]) -> bool {
+  let Some(row) = id.strip_prefix("unmatched:") else {
+    return true;
+  };
+  let key = row.rsplit_once('@').map_or(row, |(key, _)| key);
+  segments.iter().any(|segment| {
+    work_session_keys(segment)
+      .iter()
+      .flatten()
+      .any(|candidate| candidate == key)
+  })
+}
+
 /// A day's skipped review rows, each a matter id or a piece of work's name
 /// and start.
 const MAX_SKIPPED_ROWS: usize = 1000;
@@ -1956,14 +1989,37 @@ impl ActivityManager {
         }
       }
     }
+    let mut changed = Vec::new();
     for (date, segments) in &mut self.days {
       let before = segments.len();
       segments.retain(|segment| !exclusion.matches_identifier(&segment.app_identifier));
       if segments.len() != before {
         self.dirty.insert(*date);
+        changed.push(*date);
       }
     }
-    self.flush(Utc::now())
+    self.flush(Utc::now())?;
+    // A skipped row of work no matter claimed is named by the document
+    // path or window title it was recorded under: once that app's time is
+    // gone, so is the name.
+    for date in changed {
+      let ids = self.skipped_for_day(date)?;
+      let segments = self.days.get(&date).map_or(&[][..], Vec::as_slice);
+      let kept: Vec<String> = ids
+        .iter()
+        .filter(|id| skipped_row_still_recorded(id, segments))
+        .cloned()
+        .collect();
+      if kept.len() == ids.len() {
+        continue;
+      }
+      if let ActivityPersistence::Encrypted(store) = &self.persistence {
+        store.save_skipped(date, &kept)?;
+      } else {
+        self.skipped.insert(date, kept);
+      }
+    }
+    Ok(())
   }
 
   pub fn remove_exclusion(&mut self, identifier: &str) -> Result<(), String> {
@@ -8787,6 +8843,49 @@ mod tests {
       .exclude_app("word", "Word", ActivityHistoryDisposition::Delete)
       .unwrap();
     assert_eq!(store.load_day(day).unwrap(), [segment("mail", 5, 10)]);
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn deleting_an_apps_history_forgets_the_skipped_rows_named_after_it() {
+    let root = std::env::temp_dir()
+      .join(format!("stella-skipped-history-{}", uuid::Uuid::new_v4()));
+    let store = ActivityStore::new([3; 32], root.clone());
+    let day = local_date(at(0));
+    let segment = |app: &str, start, end| ActivitySegment {
+      app_identifier: app.into(),
+      app_name: app.into(),
+      window_title: Some(format!("{app} title")),
+      document: Some(format!("/private/{app}.docx")),
+      browser_host: None,
+      matter_id: None,
+      call: false,
+      start: at(start),
+      end: at(end),
+    };
+    store
+      .save_day(day, &[segment("word", 0, 5), segment("mail", 5, 10)])
+      .unwrap();
+    let skipped = [
+      // Named by the deleted app's document and window: forgotten.
+      "unmatched:document:/private/word.docx@0",
+      "unmatched:window:word:word title@60000",
+      // Still recorded, or naming no recorded detail: kept.
+      "unmatched:window:mail:mail title@300000",
+      "matter:lease",
+    ];
+    let mut manager = recording_manager();
+    manager.persistence = ActivityPersistence::Encrypted(store.clone());
+    for id in skipped {
+      manager.set_skipped(day, id.into(), true).unwrap();
+    }
+    manager
+      .exclude_app("word", "Word", ActivityHistoryDisposition::Delete)
+      .unwrap();
+    assert_eq!(
+      store.load_skipped(day).unwrap(),
+      ["matter:lease", "unmatched:window:mail:mail title@300000"]
+    );
     ActivityStore::remove(&root).unwrap();
   }
 

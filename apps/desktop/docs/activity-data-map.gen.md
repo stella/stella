@@ -37,7 +37,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 | `gaps` | Stretches with no input between recorded activity; see Gap. | Never |
 | `manualAssignments` | Stretches the member assigned to a matter; see Manual assignment. | Never |
 | `draftedEntries` | Stretches already turned into time entries; see Drafted entry. | Never |
-| `skipped` | The review rows the member skipped, by their row ids: a matter's id, or the piece of work no matter claimed, named by its app, window title or document name and start. | Never |
+| `skipped` | The review rows the member skipped, by their row ids: a matter's id, or the piece of work no matter claimed, named by its app, window title or document path and start. Deleting an app's history forgets the rows named after it. | Never |
 | `pendingBatch.idempotencyKey` | The key that keeps a confirmed batch from being created twice. | When the member confirms time entries, as those entries |
 | `pendingBatch.entries` | The time entries the member confirmed and the server has not acknowledged yet: matter, date, duration, description, billable status and any billing codes. | When the member confirms time entries, as those entries |
 | `pendingBatch.ranges` | The stretches each pending entry covers. | Never |

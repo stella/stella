@@ -367,6 +367,7 @@
     "searchingMatters": "جارٍ البحث عن ملفات…",
     "selectRange": "تحديد فترة",
     "settings": "الإعدادات",
+    "skipFailed": "تعذّر حفظ هذا التغيير. حاول مرة أخرى.",
     "sliverApp": "{duration} في {app}",
     "sliversNote": "أيضًا في هذه الفترة: {apps}، دون ملف قانوني",
     "stopReason": {

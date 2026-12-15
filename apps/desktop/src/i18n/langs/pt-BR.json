@@ -367,6 +367,7 @@
     "searchingMatters": "Buscando casos…",
     "selectRange": "Selecionar um intervalo",
     "settings": "Configurações",
+    "skipFailed": "Não foi possível salvar a alteração. Tente novamente.",
     "sliverApp": "{duration} em {app}",
     "sliversNote": "Também neste intervalo: {apps}, sem caso",
     "stopReason": {

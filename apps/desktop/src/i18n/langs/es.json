@@ -367,6 +367,7 @@
     "searchingMatters": "Buscando asuntos…",
     "selectRange": "Seleccionar un intervalo",
     "settings": "Ajustes",
+    "skipFailed": "No se pudo guardar el cambio. Inténtalo de nuevo.",
     "sliverApp": "{duration} en {app}",
     "sliversNote": "También en este intervalo: {apps}, sin asunto",
     "stopReason": {

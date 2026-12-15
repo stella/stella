@@ -367,6 +367,7 @@
     "searchingMatters": "Searching matters…",
     "selectRange": "Select a range",
     "settings": "Settings",
+    "skipFailed": "That change could not be saved. Try again.",
     "sliverApp": "{duration} {app}",
     "sliversNote": "Also in this period: {apps}, no matter",
     "stopReason": {

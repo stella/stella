@@ -367,6 +367,7 @@
     "searchingMatters": "Recherche de dossiers…",
     "selectRange": "Sélectionner une plage",
     "settings": "Réglages",
+    "skipFailed": "La modification n’a pas pu être enregistrée. Réessayez.",
     "sliverApp": "{duration} dans {app}",
     "sliversNote": "Également sur cette plage : {apps}, sans dossier",
     "stopReason": {

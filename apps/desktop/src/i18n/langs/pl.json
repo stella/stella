@@ -367,6 +367,7 @@
     "searchingMatters": "Wyszukiwanie spraw…",
     "selectRange": "Wybierz przedział",
     "settings": "Ustawienia",
+    "skipFailed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "W tym przedziale także: {apps}, bez sprawy",
     "stopReason": {

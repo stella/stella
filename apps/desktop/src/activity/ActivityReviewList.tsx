@@ -78,25 +78,25 @@ export type ReviewTotals = {
 /** Rows past this many offer a search over them. */
 const SEARCH_FROM_ROWS = 7;
 
-/** The day's totals from its matched segments: all recorded time, the time
- * no entry holds, and of that the time in rows the member skipped. The
- * review's empty state reads the same totals, so the two always agree. */
+/** The day's totals: all recorded time, the time in rows left to review
+ * and the time in rows the member skipped. The review's empty state reads
+ * the same rows, so the two always agree. */
 export const reviewTotals = (session: ActivityDaySession): ReviewTotals => {
-  let recordedMs = 0;
-  let openMs = 0;
-  for (const segment of session.review.day.segments) {
-    const durationMs = segment.endMs - segment.startMs;
-    recordedMs += durationMs;
-    openMs += segment.drafted ? 0 : durationMs;
-  }
-  const skippedMs = Math.min(
-    openMs,
-    session.review.skippedItems.reduce(
-      (total, { durationMs }) => total + durationMs,
-      0,
+  const { day, reviewItems, shortItems, skippedItems } = session.review;
+  const total = (items: readonly { durationMs: number }[]) =>
+    items.reduce((sum, { durationMs }) => sum + durationMs, 0);
+  return {
+    recordedMs: total(
+      day.segments.map(({ endMs, startMs }) => ({
+        durationMs: endMs - startMs,
+      })),
     ),
-  );
-  return { recordedMs, toReviewMs: openMs - skippedMs, skippedMs };
+    // What the lists below hold, so the header and the empty state never
+    // disagree: time in no row (a matter's seconds that claim no whole
+    // minute) is neither left to review nor skipped.
+    toReviewMs: total(reviewItems) + total(shortItems),
+    skippedMs: total(skippedItems),
+  };
 };
 
 /** The header's line under the job: what was recorded, and what is left. */

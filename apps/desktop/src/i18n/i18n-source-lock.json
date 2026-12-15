@@ -350,6 +350,7 @@
   "activity.searchingMatters": "Searching matters…",
   "activity.selectRange": "Select a range",
   "activity.settings": "Settings",
+  "activity.skipFailed": "That change could not be saved. Try again.",
   "activity.sliverApp": "{duration} {app}",
   "activity.sliversNote": "Also in this period: {apps}, no matter",
   "activity.stopReason.blockedByPolicy": "Turned off by your organization",

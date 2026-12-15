@@ -367,6 +367,7 @@
     "searchingMatters": "Toimikute otsimine…",
     "selectRange": "Vali ajavahemik",
     "settings": "Seaded",
+    "skipFailed": "Muudatust ei õnnestunud salvestada. Proovi uuesti.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Samas vahemikus ka: {apps}, ilma toimikuta",
     "stopReason": {

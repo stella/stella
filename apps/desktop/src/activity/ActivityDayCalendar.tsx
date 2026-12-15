@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/desktop-time-entries";
@@ -639,7 +639,7 @@ export function useActivityDaySession({
     editable,
     editingDisabledReason,
     elsewhere,
-    errorMessage,
+    errorMessage: errorMessage ?? skips.failed,
     /** The day's matching still waits on the shortlist, the matters the day
      * names outside it, or this computer's learning: a row shown now would
      * change identity when they arrive, taking an edit or a skip with it. */
@@ -2764,16 +2764,21 @@ function useMatterCandidates(
 /**
  * The rows the member skipped on the day. The day file keeps them
  * (`activity_set_skipped`), so a review opened again still has them. A
- * change shows at once and stays for the window's life even if it could not
- * be kept, as the day's snapshot reads it back.
+ * change shows at once; one the day file could not keep is taken back, if
+ * it is still the row's latest, and said, so the row never looks kept when
+ * it is not.
  */
 function useSkippedRows({
   date,
   skipped,
 }: Pick<ActivityDaySnapshot, "date" | "skipped">) {
+  const t = useTranslations("activity");
   const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(
     new Map(),
   );
+  const [failed, setFailed] = useState<string | null>(null);
+  /** Each row's latest change, so an older failure takes nothing back. */
+  const attempts = useRef(new Map<string, number>());
   const leftOut = new Set(skipped);
   for (const [id, isSkipped] of changes) {
     if (isSkipped) {
@@ -2783,14 +2788,29 @@ function useSkippedRows({
     }
   }
   const set = (id: string, isSkipped: boolean) => {
+    const attempt = (attempts.current.get(id) ?? 0) + 1;
+    attempts.current.set(id, attempt);
     setChanges((current) => new Map([...current, [id, isSkipped]]));
-    invoke("activity_set_skipped", { date, id, skipped: isSkipped }).catch(
-      () =>
-        // The change holds in this window; the day file keeps what it had.
-        undefined,
-    );
+    const keep = async () => {
+      const kept = await Result.tryPromise(async () =>
+        invoke("activity_set_skipped", { date, id, skipped: isSkipped }),
+      );
+      if (Result.isOk(kept)) {
+        setFailed(null);
+        return;
+      }
+      setFailed(t("skipFailed"));
+      if (attempts.current.get(id) === attempt) {
+        setChanges((current) => {
+          const next = new Map(current);
+          next.delete(id);
+          return next;
+        });
+      }
+    };
+    void keep();
   };
-  return { leftOut, set };
+  return { failed, leftOut, set };
 }
 
 /** The day's entries, and the entries this computer created that the day

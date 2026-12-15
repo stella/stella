@@ -367,6 +367,7 @@
     "searchingMatters": "Ricerca di pratiche…",
     "selectRange": "Seleziona un intervallo",
     "settings": "Impostazioni",
+    "skipFailed": "Impossibile salvare la modifica. Riprova.",
     "sliverApp": "{duration} {app}",
     "sliversNote": "Anche in questo periodo: {apps}, senza pratica",
     "stopReason": {

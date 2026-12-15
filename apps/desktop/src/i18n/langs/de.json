@@ -367,6 +367,7 @@
     "searchingMatters": "Akten werden gesucht…",
     "selectRange": "Zeitraum auswählen",
     "settings": "Einstellungen",
+    "skipFailed": "Die Änderung konnte nicht gespeichert werden. Versuchen Sie es erneut.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Außerdem in diesem Zeitraum: {apps}, ohne Akte",
     "stopReason": {

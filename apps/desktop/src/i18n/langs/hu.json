@@ -367,6 +367,7 @@
     "searchingMatters": "Ügyek keresése…",
     "selectRange": "Időszak kijelölése",
     "settings": "Beállítások",
+    "skipFailed": "A módosítást nem sikerült menteni. Próbálja újra.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Ebben az időszakban még: {apps}, ügy nélkül",
     "stopReason": {
