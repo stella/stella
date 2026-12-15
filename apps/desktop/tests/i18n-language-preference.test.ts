@@ -60,9 +60,10 @@ describe("setPreferredLanguage", () => {
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection: unknown = await setPreferredLanguage("ar").then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      setPreferredLanguage("ar"),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBeInstanceOf(Error);
