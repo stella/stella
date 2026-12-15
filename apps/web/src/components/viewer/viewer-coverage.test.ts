@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+
+import { type Node, parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
 // Every module that reads a file to display it must sit under
 // RecoverableViewerBoundary, so no viewer can dead-end on a failed load.
@@ -20,42 +21,35 @@ const VIEWER_DATA_OPTIONS = new Set([
   "textFileOptions",
 ]);
 
-const readsViewerData = (source: string): boolean => {
-  const file = ts.createSourceFile(
-    "viewer.tsx",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TSX,
-  );
-  const isViewerOptions = (node: ts.Node): boolean =>
-    ts.isCallExpression(node) &&
-    ts.isIdentifier(node.expression) &&
-    VIEWER_DATA_OPTIONS.has(node.expression.text);
-  const visit = (node: ts.Node): boolean => {
+const isViewerOptions = (node: Node): boolean =>
+  node.type === "CallExpression" &&
+  node.callee.type === "Identifier" &&
+  VIEWER_DATA_OPTIONS.has(node.callee.name);
+
+const readsViewerData = (source: string, fileName = "viewer.tsx"): boolean => {
+  let reads = false;
+  walk(parseSource(fileName, source).program, (node) => {
     if (
-      ts.isCallExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      (node.expression.text === "useQuery" ||
-        node.expression.text === "useSuspenseQuery")
+      reads ||
+      node.type !== "CallExpression" ||
+      node.callee.type !== "Identifier" ||
+      (node.callee.name !== "useQuery" &&
+        node.callee.name !== "useSuspenseQuery")
     ) {
-      const options = node.arguments.at(0);
-      if (
-        options &&
-        (isViewerOptions(options) ||
-          (ts.isObjectLiteralExpression(options) &&
-            options.properties.some(
-              (property) =>
-                ts.isSpreadAssignment(property) &&
-                isViewerOptions(property.expression),
-            )))
-      ) {
-        return true;
-      }
+      return;
     }
-    return ts.forEachChild(node, visit) ?? false;
-  };
-  return visit(file);
+    const options = node.arguments.at(0);
+    reads =
+      options !== undefined &&
+      (isViewerOptions(options) ||
+        (options.type === "ObjectExpression" &&
+          options.properties.some(
+            (property) =>
+              property.type === "SpreadElement" &&
+              isViewerOptions(property.argument),
+          )));
+  });
+  return reads;
 };
 
 type ViewerCoverage =
@@ -155,7 +149,7 @@ const read = (file: string): string =>
 
 describe("viewer error coverage", () => {
   const readers = listSourceFiles()
-    .filter((file) => readsViewerData(read(file)))
+    .filter((file) => readsViewerData(read(file), file))
     .toSorted();
 
   test("every module that reads a file for display is listed", () => {

@@ -1,25 +1,21 @@
 import { panic } from "better-result";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import ts from "typescript6";
+
+import { parseSource } from "../packages/scripts/src/syntax-tree.ts";
 
 /** Declaration imports bind types independently of their emitted order. */
 export const canonicalizeDeclarationImports = (source: string): string => {
-  const parsed = ts.createSourceFile(
-    "output.d.ts",
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS,
+  const imports = parseSource("output.d.ts", source).program.body.filter(
+    (statement) => statement.type === "ImportDeclaration",
   );
-  const imports = parsed.statements.filter(ts.isImportDeclaration);
   const ordered = imports
-    .map((statement) => statement.getText(parsed))
+    .map((statement) => source.slice(statement.start, statement.end))
     .toSorted();
   let result = "";
   let offset = 0;
   for (const [index, statement] of imports.entries()) {
-    result += source.slice(offset, statement.getStart(parsed));
+    result += source.slice(offset, statement.start);
     result += ordered.at(index) ?? panic("declaration import count changed");
     offset = statement.end;
   }

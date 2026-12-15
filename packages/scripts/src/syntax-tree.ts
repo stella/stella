@@ -91,6 +91,26 @@ export const isObjectLiteralProperty = (
   parent?.type === "ObjectExpression" &&
   parent.properties.some((property) => property === node);
 
+/**
+ * A `key: value` entry of an object literal: not a shorthand, a method or an
+ * accessor (TypeScript's `PropertyAssignment`).
+ */
+export const isKeyValueProperty = (
+  node: Node,
+  parent: Node | undefined,
+): node is ObjectProperty =>
+  isObjectLiteralProperty(node, parent) &&
+  node.kind === "init" &&
+  !node.method &&
+  !node.shorthand;
+
+/** The name of a key written as a bare identifier (`name: …`), else none. */
+export const identifierKeyName = ({
+  computed,
+  key,
+}: Pick<ObjectProperty, "computed" | "key">): string | undefined =>
+  !computed && key.type === "Identifier" ? key.name : undefined;
+
 /** Computed identifiers are expressions, while uncomputed identifiers name keys. */
 export const staticPropertyName = ({
   computed,
