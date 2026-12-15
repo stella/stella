@@ -26,6 +26,7 @@
     "aiDraftSends": "Melnraksts no šī datora nosūta lietu, datumu un ilgumu, kā arī:",
     "aiDraftSendsApps": "Lietotnes: {names}",
     "aiDraftSendsDocuments": "Dokumenti: {names}",
+    "aiDraftSendsNothingRecorded": "Melnraksts no šī datora nosūta lietu, datumu un ilgumu, neko no ierakstītā.",
     "aiDraftSendsSites": "Vietnes: {names}",
     "aiDraftSendsTitles": "Logu nosaukumi: {names}",
     "aiDraftTooLarge": "Šajā ierakstā ir vairāk detaļu, nekā viens melnraksts var izmantot. Atlasiet īsāku laika posmu vai uzrakstiet aprakstu paši.",

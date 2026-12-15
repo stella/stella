@@ -26,6 +26,7 @@
     "aiDraftSends": "ترسل المسودة من هذا الكمبيوتر الملف القانوني والتاريخ والمدة، مع:",
     "aiDraftSendsApps": "التطبيقات: {names}",
     "aiDraftSendsDocuments": "المستندات: {names}",
+    "aiDraftSendsNothingRecorded": "ترسل المسودة من هذا الكمبيوتر الملف القانوني والتاريخ والمدة، ولا شيء مما سُجّل.",
     "aiDraftSendsSites": "المواقع: {names}",
     "aiDraftSendsTitles": "عناوين النوافذ: {names}",
     "aiDraftTooLarge": "يحتوي هذا الإدخال على تفاصيل أكثر مما تستطيع مسودة واحدة استخدامه. حدّد فترة زمنية أقصر، أو اكتب الوصف بنفسك.",

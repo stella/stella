@@ -26,6 +26,7 @@
     "aiDraftSends": "Draft sends the matter, date and duration from this computer, with:",
     "aiDraftSendsApps": "Apps: {names}",
     "aiDraftSendsDocuments": "Documents: {names}",
+    "aiDraftSendsNothingRecorded": "Draft sends the matter, date and duration from this computer, and nothing it recorded.",
     "aiDraftSendsSites": "Sites: {names}",
     "aiDraftSendsTitles": "Window titles: {names}",
     "aiDraftTooLarge": "This entry has more detail than one draft can use. Select a shorter stretch of time, or write the description yourself.",

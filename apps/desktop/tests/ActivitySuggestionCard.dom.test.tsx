@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import type { DraftSends } from "../src/activity/billing-draft-logic";
 import type { DraftConsentStatus } from "../src/activity/billing-draft-transport";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
@@ -636,7 +637,7 @@ describe("a failed draft", () => {
   });
 });
 
-const SENDS = {
+const SENDS: DraftSends = {
   appNames: ["Example Editor", "Example Mail"],
   documentNames: ["Lease draft.docx"],
   windowTitles: [],
@@ -646,17 +647,18 @@ const SENDS = {
 describe("what a draft sends", () => {
   const ready = (
     draft: { narrativeLanguage: string } | null,
+    sends: typeof SENDS = SENDS,
   ): CardProps["assist"] => ({
     canRestoreTemplate: false,
     canUndo: false,
     draft,
     refineFailure: null,
-    sends: SENDS,
+    sends,
     type: "ready",
   });
   /** The text of the sends list, `null` while it is collapsed. */
   const sendsList = () => {
-    const list = document.querySelector("[data-activity-draft-sends] ul");
+    const list = document.querySelector("[data-activity-draft-sends] p");
     return list === null || list.closest("[hidden]") !== null
       ? null
       : (list.parentElement?.textContent ?? "");
@@ -677,6 +679,19 @@ describe("what a draft sends", () => {
     expect(
       testing.screen.getByRole("button", { name: messages.aiDraftWrite }),
     ).toBeDefined();
+  });
+
+  test("a range with nothing recorded says no recorded names are sent, with no empty list", async () => {
+    await renderAssist(
+      ready(null, {
+        appNames: [],
+        documentNames: [],
+        windowTitles: [],
+        browserHosts: [],
+      }),
+    );
+    expect(sendsList()).toBe(messages.aiDraftSendsNothingRecorded);
+    expect(document.querySelector("[data-activity-draft-sends] ul")).toBeNull();
   });
 
   test("after a draft, the same list is a click away", async () => {

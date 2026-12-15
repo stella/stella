@@ -26,6 +26,7 @@
     "aiDraftSends": "A tervezet erről a számítógépről elküldi az ügyet, a dátumot és az időtartamot, valamint:",
     "aiDraftSendsApps": "Alkalmazások: {names}",
     "aiDraftSendsDocuments": "Dokumentumok: {names}",
+    "aiDraftSendsNothingRecorded": "A tervezet erről a számítógépről az ügyet, a dátumot és az időtartamot küldi el, a rögzítettekből semmit.",
     "aiDraftSendsSites": "Webhelyek: {names}",
     "aiDraftSendsTitles": "Ablakcímek: {names}",
     "aiDraftTooLarge": "Ez a bejegyzés több részletet tartalmaz, mint amennyit egy javaslat felhasználhat. Jelöljön ki rövidebb időszakot, vagy írja meg a leírást saját maga.",

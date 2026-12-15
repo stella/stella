@@ -26,6 +26,7 @@
     "aiDraftSends": "Juodraštis iš šio kompiuterio siunčia bylą, datą ir trukmę, taip pat:",
     "aiDraftSendsApps": "Programos: {names}",
     "aiDraftSendsDocuments": "Dokumentai: {names}",
+    "aiDraftSendsNothingRecorded": "Juodraštis iš šio kompiuterio siunčia bylą, datą ir trukmę, nieko iš to, kas įrašyta.",
     "aiDraftSendsSites": "Svetainės: {names}",
     "aiDraftSendsTitles": "Langų pavadinimai: {names}",
     "aiDraftTooLarge": "Šiame įraše yra daugiau informacijos, nei gali panaudoti vienas juodraštis. Pasirinkite trumpesnį laiko tarpą arba aprašą parašykite patys.",

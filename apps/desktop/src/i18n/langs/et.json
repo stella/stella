@@ -26,6 +26,7 @@
     "aiDraftSends": "Mustand saadab sellest arvutist toimiku, kuupäeva ja kestuse ning lisaks:",
     "aiDraftSendsApps": "Rakendused: {names}",
     "aiDraftSendsDocuments": "Dokumendid: {names}",
+    "aiDraftSendsNothingRecorded": "Mustand saadab sellest arvutist toimiku, kuupäeva ja kestuse, salvestatust mitte midagi.",
     "aiDraftSendsSites": "Saidid: {names}",
     "aiDraftSendsTitles": "Akende pealkirjad: {names}",
     "aiDraftTooLarge": "Selles kandes on rohkem üksikasju, kui üks kavand kasutada saab. Valige lühem ajavahemik või kirjutage selgitus ise.",

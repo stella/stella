@@ -974,20 +974,26 @@ const DraftSendsList = ({
 }) => {
   const t = useTranslations("activity");
   const format = useFormatter();
+  const lines = DRAFT_SENDS_LINES.filter(([kind]) => sends[kind].length > 0);
+  // A range with nothing recorded sends no names at all, and says so.
   const list = (
     <div className="text-muted-foreground flex flex-col gap-0.5 text-pretty">
-      <p>{t("aiDraftSends")}</p>
-      <ul className="flex list-disc flex-col gap-0.5 ps-4">
-        {DRAFT_SENDS_LINES.filter(([kind]) => sends[kind].length > 0).map(
-          ([kind, label]) => (
-            <li key={kind}>
-              {t(label, {
-                names: format.list(sends[kind], { type: "conjunction" }),
-              })}
-            </li>
-          ),
-        )}
-      </ul>
+      {lines.length === 0 ? (
+        <p>{t("aiDraftSendsNothingRecorded")}</p>
+      ) : (
+        <>
+          <p>{t("aiDraftSends")}</p>
+          <ul className="flex list-disc flex-col gap-0.5 ps-4">
+            {lines.map(([kind, label]) => (
+              <li key={kind}>
+                {t(label, {
+                  names: format.list(sends[kind], { type: "conjunction" }),
+                })}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
   return (

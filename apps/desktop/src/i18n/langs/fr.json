@@ -26,6 +26,7 @@
     "aiDraftSends": "Le brouillon envoie depuis cet ordinateur le dossier, la date et la durée, avec :",
     "aiDraftSendsApps": "Applications : {names}",
     "aiDraftSendsDocuments": "Documents : {names}",
+    "aiDraftSendsNothingRecorded": "Le brouillon envoie depuis cet ordinateur le dossier, la date et la durée, et rien de ce qui a été enregistré.",
     "aiDraftSendsSites": "Sites : {names}",
     "aiDraftSendsTitles": "Titres de fenêtre : {names}",
     "aiDraftTooLarge": "Cette entrée contient plus de détails qu’une proposition ne peut en utiliser. Sélectionnez une plage de temps plus courte ou rédigez la description vous-même.",

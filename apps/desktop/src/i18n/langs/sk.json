@@ -26,6 +26,7 @@
     "aiDraftSends": "Návrh odošle z tohto počítača spis, dátum a trvanie, spolu s:",
     "aiDraftSendsApps": "Aplikácie: {names}",
     "aiDraftSendsDocuments": "Dokumenty: {names}",
+    "aiDraftSendsNothingRecorded": "Návrh odošle z tohto počítača spis, dátum a trvanie, nič zo záznamu.",
     "aiDraftSendsSites": "Weby: {names}",
     "aiDraftSendsTitles": "Názvy okien: {names}",
     "aiDraftTooLarge": "Tento záznam obsahuje viac podrobností, než jeden návrh zvládne. Vyberte kratší úsek času alebo napíšte popis sami.",

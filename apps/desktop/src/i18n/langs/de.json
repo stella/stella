@@ -26,6 +26,7 @@
     "aiDraftSends": "Der Entwurf sendet von diesem Computer die Akte, das Datum und die Dauer, dazu:",
     "aiDraftSendsApps": "Apps: {names}",
     "aiDraftSendsDocuments": "Dokumente: {names}",
+    "aiDraftSendsNothingRecorded": "Der Entwurf sendet von diesem Computer die Akte, das Datum und die Dauer, nichts Aufgezeichnetes.",
     "aiDraftSendsSites": "Websites: {names}",
     "aiDraftSendsTitles": "Fenstertitel: {names}",
     "aiDraftTooLarge": "Dieser Eintrag enthält mehr Details, als ein Entwurf verwenden kann. Wählen Sie einen kürzeren Zeitraum oder schreiben Sie die Beschreibung selbst.",

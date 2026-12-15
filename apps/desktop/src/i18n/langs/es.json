@@ -26,6 +26,7 @@
     "aiDraftSends": "El borrador envía desde este ordenador el asunto, la fecha y la duración, junto con:",
     "aiDraftSendsApps": "Aplicaciones: {names}",
     "aiDraftSendsDocuments": "Documentos: {names}",
+    "aiDraftSendsNothingRecorded": "El borrador envía desde este ordenador el asunto, la fecha y la duración, y nada de lo registrado.",
     "aiDraftSendsSites": "Sitios: {names}",
     "aiDraftSendsTitles": "Títulos de ventana: {names}",
     "aiDraftTooLarge": "Este registro tiene más detalle del que puede usar una propuesta. Selecciona un tramo de tiempo más corto o escribe tú la descripción.",

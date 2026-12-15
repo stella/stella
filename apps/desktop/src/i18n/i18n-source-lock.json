@@ -25,6 +25,7 @@
   "activity.aiDraftSends": "Draft sends the matter, date and duration from this computer, with:",
   "activity.aiDraftSendsApps": "Apps: {names}",
   "activity.aiDraftSendsDocuments": "Documents: {names}",
+  "activity.aiDraftSendsNothingRecorded": "Draft sends the matter, date and duration from this computer, and nothing it recorded.",
   "activity.aiDraftSendsSites": "Sites: {names}",
   "activity.aiDraftSendsTitles": "Window titles: {names}",
   "activity.aiDraftTooLarge": "This entry has more detail than one draft can use. Select a shorter stretch of time, or write the description yourself.",

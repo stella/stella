@@ -26,6 +26,7 @@
     "aiDraftSends": "La bozza invia da questo computer la pratica, la data e la durata, insieme a:",
     "aiDraftSendsApps": "App: {names}",
     "aiDraftSendsDocuments": "Documenti: {names}",
+    "aiDraftSendsNothingRecorded": "La bozza invia da questo computer la pratica, la data e la durata, e nulla di ciò che è stato registrato.",
     "aiDraftSendsSites": "Siti: {names}",
     "aiDraftSendsTitles": "Titoli delle finestre: {names}",
     "aiDraftTooLarge": "Questa voce contiene più dettagli di quanti una bozza possa usarne. Seleziona un intervallo di tempo più breve oppure scrivi tu la descrizione.",
