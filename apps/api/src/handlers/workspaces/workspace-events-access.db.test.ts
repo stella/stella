@@ -14,6 +14,8 @@ import {
   resourceRef,
   resourceUpdatedRealtimeEvent,
 } from "@stll/api-contract";
+import { MATTER_VISIBILITY } from "@stll/api-contract/matter-visibility";
+import type { MatterVisibility } from "@stll/api-contract/matter-visibility";
 import { SSE_HEARTBEAT_FRAME } from "@stll/api-contract/sse-heartbeat";
 import { settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
@@ -181,25 +183,81 @@ const awaitStreamEnd = async (response: Response): Promise<StreamOutcome> => {
   }
 };
 
+const removeAssignment = async ({
+  owner,
+  member,
+  workspaceId,
+}: Awaited<ReturnType<typeof createMatterWithMember>>) => {
+  const removal = await server.fetch(
+    new Request(`${BASE}/workspaces/${workspaceId}/members/${member.userId}`, {
+      method: "DELETE",
+      headers: { cookie: owner.cookieHeader() },
+    }),
+  );
+  expect(removal.status, await removal.clone().text()).toBe(200);
+};
+
+test("a signed-in member follows changes to the matter audience without a new session", async () => {
+  const matter = await createMatterWithMember(testDb);
+  const { owner, member, workspaceId } = matter;
+  const url = `${BASE}/workspaces/${workspaceId}`;
+  const read = async (browser: HumanBrowser) =>
+    await server.fetch(new Request(url, { headers: browser.headers() }));
+  const change = async (body: {
+    visibility: MatterVisibility;
+    confirmWidening?: true;
+  }) =>
+    await server.fetch(
+      new Request(url, {
+        method: "POST",
+        headers: {
+          cookie: owner.cookieHeader(),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+
+  await removeAssignment(matter);
+  expect((await read(member)).status).toBe(404);
+  const proposal = { visibility: MATTER_VISIBILITY.allMembers };
+  expect((await change(proposal)).status).toBe(409);
+  expect((await read(member)).status).toBe(404);
+  expect((await change({ ...proposal, confirmWidening: true })).status).toBe(
+    200,
+  );
+  const shared = await read(member);
+  expect(shared.status).toBe(200);
+  expect(await shared.json()).toMatchObject({ id: workspaceId, ...proposal });
+
+  const memberStream = await openEventStream(member, workspaceId);
+  expect(memberStream.status).toBe(200);
+  const restricted = { visibility: MATTER_VISIBILITY.assignedOnly };
+  expect((await change(restricted)).status).toBe(200);
+  expect(await readNextChunk(memberStream)).toMatchObject({ done: true });
+  expect((await read(member)).status).toBe(404);
+  const reconnect = await openEventStream(member, workspaceId);
+  await reconnect.body?.cancel();
+  expect(reconnect.status).toBe(404);
+  const retained = await read(owner);
+  expect(retained.status).toBe(200);
+  expect(await retained.json()).toMatchObject({
+    id: workspaceId,
+    ...restricted,
+  });
+});
+
 describe("a matter's event stream when a member is removed", () => {
   test("closes the removed member's open stream and refuses their reconnect as not found", async () => {
-    const { owner, member, workspaceId } = await createMatterWithMember(testDb);
+    const matter = await createMatterWithMember(testDb);
+    const { owner, member, workspaceId } = matter;
 
     const memberStream = await openEventStream(member, workspaceId);
     expect(memberStream.status).toBe(200);
     const ownerStream = await openEventStream(owner, workspaceId);
     expect(ownerStream.status).toBe(200);
 
-    const removal = await server.fetch(
-      new Request(
-        `${BASE}/workspaces/${workspaceId}/members/${member.userId}`,
-        {
-          method: "DELETE",
-          headers: { cookie: owner.cookieHeader() },
-        },
-      ),
-    );
-    expect(removal.status, await removal.clone().text()).toBe(200);
+    await removeAssignment(matter);
 
     expect(await awaitStreamEnd(memberStream)).toBe("closed");
     // Revocation is per member: the rest of the matter keeps its stream.
