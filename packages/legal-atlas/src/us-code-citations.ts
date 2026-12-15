@@ -1203,9 +1203,6 @@ const readListed = (
       : NO_CONTINUATION;
   }
   const next = read.element;
-  if (tailsDashed(place, last.section, next.section)) {
-    return UNPROVEN;
-  }
   if (matchAt(NEXT_CITATION, text, next.end) !== null) {
     return NO_CONTINUATION;
   }
@@ -1217,9 +1214,10 @@ const readListed = (
   };
   const proven =
     carriesSection(text, item) ||
-    ((here.announced === "several" ||
-      sharesNumber(place.code, last.section, next.section) ||
-      REGULATION_NUMBER.test(next.section)) &&
+    (!tailsDashed(place, last.section, next.section) &&
+      (here.announced === "several" ||
+        sharesNumber(place.code, last.section, next.section) ||
+        REGULATION_NUMBER.test(next.section)) &&
       standsAsItem(here, text, last, item));
   return proven ? { type: "element", element: next } : UNPROVEN;
 };
