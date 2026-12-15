@@ -61,6 +61,11 @@ import {
   relationRowsVisited,
   scaledTimeViolations,
 } from "./plan-analyzer";
+import {
+  settleMeasuredTables,
+  type TouchedTable,
+  transactionChangedTables,
+} from "./replay-state";
 import { withQueryPerfRollback, withQueryPerfRollbackWhen } from "./rollback";
 import { confirmedExecutionTimes, median } from "./sampling";
 import {
@@ -637,6 +642,7 @@ const measureBackfillJobRun = async ({
     connection: QUERY_PERF_CONNECTION_SETTINGS,
   });
   const runId = Bun.randomUUIDv7();
+  let touched: TouchedTable[] = [];
   const committed = await rawClient
     .begin(async (transactionClient) => {
       const capturedConnection = captureConnection(transactionClient, captured);
@@ -700,6 +706,7 @@ const measureBackfillJobRun = async ({
       );
       assertMeasurementOutcome(jobId, outcome);
       capturedConnection.assertBalanced();
+      touched = await transactionChangedTables(db);
       throw new CapturedRunRollbackError();
     })
     .then(() => true)
@@ -712,13 +719,19 @@ const measureBackfillJobRun = async ({
   if (committed) {
     panic(`${jobId} capture transaction committed`);
   }
+  const settledBefore = await settleMeasuredTables(database, touched);
   const statements = await measureScheduledStatementsInOrder({
     database,
     jobId,
     readBudgetId,
     captured,
   });
-  return summarizeScheduledRun(statements);
+  const settledAfter = await settleMeasuredTables(database, touched);
+  return {
+    ...summarizeScheduledRun(statements),
+    settledTables: touched.length,
+    settleMs: settledBefore + settledAfter,
+  };
 };
 
 /** Lend fixture transactions through the aggregate savepoint owner. */
@@ -881,5 +894,10 @@ export const measureScheduledJobRun = async ({
       };
     },
   );
-  return summarizeScheduledRun(statements);
+  // No write scale check reads these runs, so nothing is settled before them.
+  return {
+    ...summarizeScheduledRun(statements),
+    settledTables: 0,
+    settleMs: 0,
+  };
 };

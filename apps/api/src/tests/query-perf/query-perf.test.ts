@@ -928,6 +928,8 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
                 readMetrics: run.readMetrics,
                 writeMetrics: run.writeMetrics,
                 writeRowsTouched: run.writeRowsTouched,
+                settledTables: run.settledTables,
+                settleMs: Math.round(run.settleMs),
                 writtenRows: run.writtenRows,
                 statements: run.statements,
               });

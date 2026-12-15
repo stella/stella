@@ -8,9 +8,12 @@ import { projectionStateRowsVisited } from "./legislation-candidate-plan";
 import {
   budgetProblem,
   budgetViolations,
+  calledFunctions,
+  type FunctionCatalog,
   indexSearchesOf,
   mayWriteStatement,
   metricsFromPlan,
+  placeCalledFunctions,
   scaleViolations,
   scheduledJobBudgetProblems,
   shapeViolations,
@@ -236,8 +239,35 @@ test("scheduled write budgets fail closed and enforce both write limits", () => 
   ).toContain("300001 write pages per run");
 });
 
+test("write pages per written row hold across corpus sizes", () => {
+  const run = (writtenRows: number, sharedBlocks: number) => ({
+    writeMetrics: { sharedBlocks, executionTimeMs: 1 },
+    writeRowsTouched: writtenRows,
+    writtenRows,
+  });
+  expect(writeScaleViolations({ size: run(0, 0), double: run(0, 0) })).toEqual(
+    [],
+  );
+  expect(
+    writeScaleViolations({ size: run(100, 1000), double: run(200, 2000) }),
+  ).toEqual([]);
+  expect(
+    writeScaleViolations({ size: run(100, 1000), double: run(100, 1164) }),
+  ).toEqual([]);
+  expect(
+    writeScaleViolations({ size: run(100, 1000), double: run(100, 1165) }).join(
+      "\n",
+    ),
+  ).toContain("write pages per written row grow with the corpus");
+  expect(
+    writeScaleViolations({ size: run(0, 0), double: run(5, 50) }).join("\n"),
+  ).toContain("writes appear at only one size");
+});
+
 test("rows touched per written row hold across corpus sizes", () => {
+  // Pages held equal per written row, so only the rows decide.
   const run = (writtenRows: number, writeRowsTouched: number) => ({
+    writeMetrics: { sharedBlocks: writtenRows, executionTimeMs: 1 },
     writeRowsTouched,
     writtenRows,
   });
@@ -274,6 +304,56 @@ test("rows touched per written row hold across corpus sizes", () => {
       double: run(10_000, 60_000 + 200 * 40_000),
     }).join("\n"),
   ).toContain("rows touched per written row grow with the corpus");
+});
+
+test("a writer called by a quoted or qualified name is a write, and an unknown volatile function is refused", () => {
+  const quoted = `SELECT "ensure_case_law_provision_extraction_state"($1, 'seed')`;
+  const qualified = `SELECT public.ensure_case_law_provision_extraction_state($1, 'seed')`;
+  for (const statement of [quoted, qualified]) {
+    expect(mayWriteStatement(statement)).toBe(true);
+    expect(
+      classifyMeasuredStatement({
+        statement,
+        plan: { "Node Type": "Result", "Actual Rows": 1 },
+        observedWrittenRows: 3,
+      }),
+    ).toEqual({ kind: "write", writtenRows: 3 });
+  }
+  // A parenthesis in a literal or a comment names nothing.
+  expect(
+    calledFunctions("SELECT 'refresh(' || lower($1) -- writer(\n FROM t"),
+  ).toEqual(["lower"]);
+  expect(calledFunctions(`SELECT "Mixed""Case"(1)`)).toEqual(['Mixed"Case']);
+
+  const catalog: FunctionCatalog = new Map([
+    ["lower", { volatile: false }],
+    ["nextval", { volatile: true }],
+    ["refresh_counts", { volatile: true }],
+    ["ensure_case_law_provision_extraction_state", { volatile: true }],
+  ]);
+  expect(() =>
+    placeCalledFunctions(
+      "SELECT nextval('fixture_seq'), lower($1), count(*) FROM fixture",
+      catalog,
+    ),
+  ).not.toThrow();
+  // Keywords, a column list and VALUES are no functions.
+  expect(() =>
+    placeCalledFunctions(
+      "INSERT INTO fixture (id) VALUES (1) ON CONFLICT (id) DO NOTHING",
+      catalog,
+    ),
+  ).not.toThrow();
+  expect(() => placeCalledFunctions(quoted, catalog)).not.toThrow();
+  for (const statement of [
+    "SELECT refresh_counts($1)",
+    `SELECT "refresh_counts"($1)`,
+    "SELECT public.refresh_counts($1)",
+  ]) {
+    expect(() => placeCalledFunctions(statement, catalog)).toThrow(
+      "volatile functions the measurement cannot place: refresh_counts",
+    );
+  }
 });
 
 test("every statement the classifier calls a write may write by its text", () => {

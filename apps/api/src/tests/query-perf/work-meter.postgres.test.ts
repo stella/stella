@@ -14,7 +14,12 @@ import {
 import { indexedAccessPaths } from "@/api/tests/query-plans/plan-walker";
 import { vacuumUntilAllVisible } from "@/api/tests/query-plans/visibility";
 
-import { explainOwnerStatementWork, writeScaleViolations } from "./measurement";
+import {
+  explainOwnerStatementWork,
+  metricsFromPlan,
+  writeScaleViolations,
+} from "./measurement";
+import { settleMeasuredTables } from "./replay-state";
 import { withQueryPerfRollback } from "./rollback";
 import { measureWork } from "./work-meter";
 
@@ -349,7 +354,9 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
     await db.execute(sql`VACUUM work_meter_targets`);
     const double = await measure();
     const plantedDouble = await measure(true);
+    // Temporary tables count no shared pages, so only the rows decide here.
     const runOf = (rowsTouched: number) => ({
+      writeMetrics: { sharedBlocks: 0, executionTimeMs: 1 },
       writeRowsTouched: rowsTouched,
       writtenRows: 50,
     });
@@ -367,6 +374,87 @@ describe.skipIf(!enabled)("work meter (postgres)", () => {
         double: runOf(plantedDouble.rowsTouched),
       }).join("\n"),
     ).toContain("rows touched per written row grow with the corpus");
+  });
+
+  test("an index-only count of the table inside a write fails the page check, which rows cannot see", async () => {
+    // Shared tables: temporary tables count local buffers, not pages.
+    await db.execute(
+      sql`DROP TABLE IF EXISTS work_meter_settle_written, work_meter_settle_corpus`,
+    );
+    await db.execute(
+      sql`CREATE TABLE work_meter_settle_corpus (id integer PRIMARY KEY, label text NOT NULL)`,
+    );
+    await db.execute(
+      sql`CREATE TABLE work_meter_settle_written (id integer PRIMARY KEY, label text NOT NULL)`,
+    );
+    try {
+      const write = (planted: boolean) =>
+        planted
+          ? sql`INSERT INTO work_meter_settle_written
+              SELECT id, label FROM work_meter_settle_corpus
+              WHERE id BETWEEN 1 AND 50
+                AND (SELECT count(*) FROM work_meter_settle_corpus) > 0
+              ON CONFLICT (id) DO NOTHING`
+          : sql`INSERT INTO work_meter_settle_written
+              SELECT id, label FROM work_meter_settle_corpus
+              WHERE id BETWEEN 1 AND 50 ON CONFLICT (id) DO NOTHING`;
+      const measure = async (planted = false) =>
+        await withQueryPerfRollback(db, async (tx) => {
+          await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+          await tx.execute(sql`SET LOCAL enable_bitmapscan = off`);
+          await tx.execute(sql`SET LOCAL max_parallel_workers_per_gather = 0`);
+          const { plan, rowsTouched } = await explainOwnerStatementWork(
+            tx,
+            write(planted),
+            "INSERT INTO work_meter_settle_written SELECT",
+          );
+          return {
+            writeMetrics: metricsFromPlan(plan),
+            writeRowsTouched: rowsTouched,
+            writtenRows: 50,
+          };
+        });
+      // Every page all-visible, so the count reads the index alone.
+      const grow = async (rows: number) => {
+        await db.execute(
+          sql`INSERT INTO work_meter_settle_corpus SELECT n, 'row ' || n FROM generate_series(1, ${rows}) n ON CONFLICT DO NOTHING`,
+        );
+        await db.execute(sql`VACUUM (ANALYZE) work_meter_settle_corpus`);
+        await db.execute(sql`VACUUM work_meter_settle_written`);
+      };
+
+      await grow(50_000);
+      const size = await measure();
+      const planted = await measure(true);
+      await grow(100_000);
+      const double = await measure();
+      const plantedDouble = await measure(true);
+
+      expect(writeScaleViolations({ size, double })).toEqual([]);
+      // The count fetched no row: 50 read and 50 inserted, planted or not.
+      expect(planted.writeRowsTouched).toBe(size.writeRowsTouched);
+      expect(plantedDouble.writeRowsTouched).toBe(double.writeRowsTouched);
+      const violations = writeScaleViolations({
+        size: planted,
+        double: plantedDouble,
+      });
+      expect(violations.join("\n")).toContain(
+        "write pages per written row grow with the corpus",
+      );
+      expect(violations.join("\n")).not.toContain("rows touched");
+    } finally {
+      await db.execute(
+        sql`DROP TABLE work_meter_settle_written, work_meter_settle_corpus`,
+      );
+    }
+  });
+
+  test("settles tables only in a query-perf fixture database", async () => {
+    const refusal = await settleMeasuredTables(db, []).then(
+      () => "settled",
+      (error: unknown) => (error instanceof Error ? error.message : "refused"),
+    );
+    expect(refusal).toContain("it runs only in a query-perf fixture database");
   });
 
   test("tells heap-only updates from updates that write index entries", async () => {

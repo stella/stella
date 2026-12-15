@@ -14,6 +14,9 @@ export type QueryPerfProfileId =
   | "search_timing"
   | "work_meter";
 
+/** How every query-perf fixture database's name begins. */
+export const QUERY_PERF_DATABASE_PREFIX = "stella_query_perf_";
+
 /**
  * A fixture database's name: the profile, then a digest of the migrated
  * template it clones from. Checkouts sharing one cluster migrate templates
@@ -24,7 +27,7 @@ export const queryPerfDatabaseName = (
   profileId: QueryPerfProfileId,
   migratedTemplate: string,
 ) =>
-  `stella_query_perf_${profileId}_${sha256Hex(migratedTemplate).slice(0, 12)}`;
+  `${QUERY_PERF_DATABASE_PREFIX}${profileId}_${sha256Hex(migratedTemplate).slice(0, 12)}`;
 
 /** The migrated template a query-perf database URL names. */
 export const migratedTemplateOf = (databaseUrl: string) =>

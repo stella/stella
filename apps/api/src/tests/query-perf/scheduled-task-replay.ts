@@ -23,6 +23,11 @@ import {
   sumMetrics,
 } from "./measurement";
 import {
+  settleMeasuredTables,
+  type TouchedTable,
+  transactionChangedTables,
+} from "./replay-state";
+import {
   type CapturedStatement,
   classifyMeasuredStatement,
 } from "./scheduled-run";
@@ -104,6 +109,7 @@ export const measureScheduledTaskReplay = async ({
 }: ScheduledTaskReplayOptions) => {
   const captured: CapturedStatement[] = [];
   let recording = false;
+  let touched: TouchedTable[] = [];
   const { db } = openClient({
     connection: QUERY_PERF_CONNECTION_SETTINGS,
     logger: {
@@ -133,8 +139,10 @@ export const measureScheduledTaskReplay = async ({
       );
       recording = false;
       assertMeasurementOutcome(label, outcome);
+      touched = await transactionChangedTables(tx);
     },
   });
+  const settledBefore = await settleMeasuredTables(db, touched);
   const statements = captured.filter(({ text }) => {
     const keyword = text.trim().split(/\s+/u).at(0)?.toLowerCase() ?? "";
     if (CONTROL_KEYWORDS.has(keyword)) {
@@ -177,6 +185,7 @@ export const measureScheduledTaskReplay = async ({
       }
     },
   });
+  const settledAfter = await settleMeasuredTables(db, touched);
   const metricsOf = (kind?: "read" | "write") =>
     sumMetrics(
       measured
@@ -197,5 +206,7 @@ export const measureScheduledTaskReplay = async ({
       0,
     ),
     statements: statements.length,
+    settledTables: touched.length,
+    settleMs: settledBefore + settledAfter,
   };
 };

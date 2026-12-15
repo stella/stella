@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { sql } from "drizzle-orm";
 import type { SQLWrapper } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
+import * as v from "valibot";
 
 import type { TransactionOf } from "@/api/db/scoped";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -277,6 +278,7 @@ export const statementScaleViolations = ({
     : [];
 
 type ScheduledWriteMeasurement = {
+  writeMetrics: QueryPerfMetrics;
   /** Rows the run's writes read and changed in user tables, as counted. */
   writeRowsTouched: number;
   writtenRows: number;
@@ -286,14 +288,14 @@ type ScheduledWriteMeasurement = {
 const SCALE_SLACK_ROWS = 64;
 
 /**
- * The work a run's writes do per written row may not grow with the corpus.
- * The twin's rows touched are scaled to the first run's written rows and held
- * to the reads' tolerance. Rows are counted, not pages: identical writes touch
- * a different number of buffer pages from one run to the next (an index a
- * level taller, the dead entries earlier rolled-back samples left, whether
- * autovacuum has run in between), and none of that is work over the corpus,
- * while a write that reads or changes more rows as the corpus grows counts
- * every one of them. The write page budgets stay in pages.
+ * The work a run's writes do per written row may not grow with the corpus,
+ * judged twice. The twin's write pages and rows touched are each scaled to
+ * the first run's written rows and held to the reads' tolerance.
+ *
+ * Pages see what rows cannot: an index-only scan, a parallel worker's reads,
+ * TOAST. They are exact only because the measurement settles the tables a
+ * run touches before each replay (`settleMeasuredTables`). Rows see growth
+ * that the static page budgets' headroom would hide.
  */
 export const writeScaleViolations = ({
   size,
@@ -309,16 +311,26 @@ export const writeScaleViolations = ({
           `writes appear at only one size: ${String(size.writtenRows)} rows at one size, ${String(double.writtenRows)} at twice the size`,
         ];
   }
-  const scaled = Math.ceil(
-    (double.writeRowsTouched * size.writtenRows) / double.writtenRows,
+  const perWrittenRow = (work: number) =>
+    Math.ceil((work * size.writtenRows) / double.writtenRows);
+  const pages = scaleViolations({
+    size: size.writeMetrics.sharedBlocks,
+    double: perWrittenRow(double.writeMetrics.sharedBlocks),
+  }).map((violation) =>
+    violation.replace(
+      /^reads grow with the corpus/u,
+      "write pages per written row grow with the corpus",
+    ),
   );
-  const allowed =
+  const scaledRows = perWrittenRow(double.writeRowsTouched);
+  const allowedRows =
     Math.floor(size.writeRowsTouched * SCALE_TOLERANCE) + SCALE_SLACK_ROWS;
-  return scaled > allowed
+  return scaledRows > allowedRows
     ? [
-        `rows touched per written row grow with the corpus: ${String(size.writeRowsTouched)} rows at one size, ${String(scaled)} at twice the size for as many written rows (at most ${String(allowed)})`,
+        ...pages,
+        `rows touched per written row grow with the corpus: ${String(size.writeRowsTouched)} rows at one size, ${String(scaledRows)} at twice the size for as many written rows (at most ${String(allowedRows)})`,
       ]
-    : [];
+    : pages;
 };
 
 export const shapeViolations = (
@@ -474,11 +486,104 @@ export const leadingKeyword = (text: string) =>
     ?.at(1)
     ?.toLowerCase() ?? "";
 
-/** The names a statement calls as functions, lower-cased. */
+const IDENTIFIER = String.raw`(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)`;
+const CALL = new RegExp(
+  String.raw`(?<![a-z0-9_$."])(?:${IDENTIFIER}\s*\.\s*)?(${IDENTIFIER})\s*\(`,
+  "giu",
+);
+
+/** An identifier as PostgreSQL resolves it: quoted verbatim, else lower-cased. */
+const resolvedIdentifier = (identifier: string) =>
+  identifier.startsWith('"')
+    ? identifier.slice(1, -1).replaceAll('""', '"')
+    : identifier.toLowerCase();
+
+/**
+ * The names a statement calls as functions, as PostgreSQL resolves them,
+ * quoted and schema-qualified names included. String literals and comments
+ * are left out first, so a parenthesis inside one names nothing. A keyword
+ * or a column list before a parenthesis is matched too; `placeCalledFunctions`
+ * leaves out every name no function has.
+ */
 export const calledFunctions = (statement: string) =>
-  [...statement.matchAll(/\b([a-z_][a-z0-9_]*)\s*\(/giu)].map(
-    (match) => match.at(1)?.toLowerCase() ?? "",
+  [
+    ...statement
+      .replaceAll(/--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'/gu, " ")
+      .matchAll(CALL),
+  ].map((match) => resolvedIdentifier(match.at(1) ?? ""));
+
+/** Each function name in the database, and whether any overload is volatile. */
+export type FunctionCatalog = ReadonlyMap<string, { volatile: boolean }>;
+
+/**
+ * Volatile functions that change no table row: a measured statement may call
+ * them and stay a read. Every other volatile function must be a registered
+ * writer (`QUERY_PERF_WRITING_FUNCTIONS`) or listed here after reading it.
+ */
+export const QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS: ReadonlySet<string> =
+  new Set([
+    "clock_timestamp",
+    "gen_random_uuid",
+    "nextval",
+    "pg_advisory_xact_lock",
+    "pg_advisory_xact_lock_shared",
+    "pg_try_advisory_xact_lock",
+    "random",
+    "set_config",
+    "setval",
+    "timeofday",
+    "uuidv4",
+    "uuidv7",
+  ]);
+
+/**
+ * Place every function a statement calls: a registered writer may write; a
+ * stable or immutable one cannot (PostgreSQL runs SQL and PL/pgSQL functions
+ * so labeled read-only); a listed volatile one changes no row; a name no
+ * function has is not a call. Anything else is refused, so a writer the
+ * measurement does not know cannot pass as a read and escape the write
+ * checks.
+ */
+export const placeCalledFunctions = (
+  statement: string,
+  catalog: FunctionCatalog,
+) => {
+  const unplaced = [...new Set(calledFunctions(statement))].filter(
+    (name) =>
+      !QUERY_PERF_WRITING_FUNCTIONS.has(name) &&
+      catalog.get(name)?.volatile === true &&
+      !QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS.has(name),
   );
+  if (unplaced.length > 0) {
+    panic(
+      `A measured statement calls volatile functions the measurement cannot place: ${unplaced.join(", ")}. Register a function that changes rows in QUERY_PERF_WRITING_FUNCTIONS; list one that changes none in QUERY_PERF_READ_ONLY_VOLATILE_FUNCTIONS`,
+      statement.slice(0, 160),
+    );
+  }
+};
+
+const functionVolatility = v.array(
+  v.object({ name: v.string(), volatile: v.boolean() }),
+);
+let functionCatalog: Promise<FunctionCatalog> | undefined;
+
+/** The database's functions, read once: every fixture clones one schema. */
+const loadFunctionCatalog = async (
+  tx: Pick<TransactionOf<GatedTestDb>, "execute">,
+) =>
+  await (functionCatalog ??= tx
+    .execute(
+      sql`SELECT p.proname AS name, bool_or(p.provolatile = 'v') AS volatile
+      FROM pg_catalog.pg_proc p GROUP BY p.proname`,
+    )
+    .then(
+      (result) =>
+        new Map(
+          v
+            .parse(functionVolatility, executedRows(result))
+            .map(({ name, volatile }) => [name, { volatile }] as const),
+        ),
+    ));
 
 const ROW_CHANGING_KEYWORDS: ReadonlySet<string> = new Set([
   "delete",
@@ -516,6 +621,7 @@ export const explainOwnerStatementWork = async (
   query: SQLWrapper,
   text: string,
 ) => {
+  placeCalledFunctions(text, await loadFunctionCatalog(tx));
   if (!mayWriteStatement(text)) {
     return { plan: await explainOwnerStatement(tx, query), rowsTouched: 0 };
   }

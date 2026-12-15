@@ -88,14 +88,22 @@ export const capturedStatementQuery = ({
   );
 
 /** Intercept prepared queries, covering raw SQL, builders and relational reads alike. */
+/**
+ * The order statements on one connection are measured and run in. A nested
+ * transaction has a session of its own on its parent's connection, so the
+ * whole transaction tree shares one queue: no statement's real execution can
+ * fall between another statement's readings of the transaction's counters.
+ */
+type ConnectionQueue = { tail: Promise<void> };
+
 const instrumentSession = (
   database: Pick<GatedTestDb, "_">,
   failures: unknown[],
   before: (query: Statement) => Promise<() => void>,
+  queue: ConnectionQueue,
 ) => {
   const session = database._.session;
   const prepare = session.prepareQuery.bind(session);
-  let tail = Promise.resolve();
   session.prepareQuery = <T extends PreparedQueryConfig = PreparedQueryConfig>(
     ...args: Parameters<typeof session.prepareQuery>
   ) => {
@@ -105,7 +113,7 @@ const instrumentSession = (
     prepared.execute = async (values) => {
       // Keep each probe/rollback/real-execute pair together when the job
       // issues concurrent queries on this connection.
-      const next = tail.then(async () => {
+      const next = queue.tail.then(async () => {
         const query = prepared.getQuery();
         const probe = await Result.tryPromise({
           try: async () =>
@@ -126,7 +134,7 @@ const instrumentSession = (
         return value;
       });
       // The caller receives next's rejection; later cleanup can still run.
-      tail = Promise.allSettled([next]).then(() => undefined);
+      queue.tail = Promise.allSettled([next]).then(() => undefined);
       return await next;
     };
     return prepared;
@@ -214,6 +222,7 @@ export const measureJobStatements = async <T>({
   const inTransaction = async <Value>(
     tx: TransactionOf<GatedTestDb>,
     work: (transaction: TransactionOf<GatedTestDb>) => Promise<Value>,
+    queue: ConnectionQueue,
   ): Promise<Value> => {
     await outsideJob(
       async () => await applyPlannerSettings(tx, plannerOverrides),
@@ -223,10 +232,11 @@ export const measureJobStatements = async <T>({
       tx,
       failures,
       async (query) => await measure({ transaction: nativeTransaction }, query),
+      queue,
     );
     tx.transaction = async (nested) =>
       await nativeTransaction(
-        async (child) => await inTransaction(child, nested),
+        async (child) => await inTransaction(child, nested, queue),
       );
     try {
       const value = await work(tx);
@@ -253,13 +263,16 @@ export const measureJobStatements = async <T>({
             return after;
           }),
       ),
+    // Pool statements: each probe takes a connection of its own.
+    { tail: Promise.resolve() },
   );
   const measuredDatabase = new Proxy(database, {
     get: (source, property) => {
       if (property === "transaction") {
         const transaction: typeof database.transaction = async (work, config) =>
           await source.transaction(
-            async (tx) => await inTransaction(tx, work),
+            async (tx) =>
+              await inTransaction(tx, work, { tail: Promise.resolve() }),
             config,
           );
         return transaction;

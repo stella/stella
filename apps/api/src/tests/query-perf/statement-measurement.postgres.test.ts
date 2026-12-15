@@ -211,5 +211,55 @@ describe.skipIf(!enabled)(
       expect(await insert(false)).toEqual({ value: 1, rolledBack: false });
       expect(await insert(false)).toEqual({ value: 0, rolledBack: false });
     });
+    test("statements a parent and its nested transaction issue together each count only their own rows", async () => {
+      await db.execute(
+        sql`CREATE TEMP TABLE measurement_queue_parent (id integer NOT NULL)`,
+      );
+      await db.execute(
+        sql`CREATE TEMP TABLE measurement_queue_child (id integer NOT NULL)`,
+      );
+      try {
+        const measured = await measureJobStatements({
+          label: "concurrent nested writer",
+          database: db,
+          overTimeAllowance: () => false,
+          run: async (database) =>
+            await database.transaction(async (tx) => {
+              // Issued together on one connection: each statement's readings
+              // of the transaction's counters must enclose only itself.
+              await Promise.all([
+                tx.execute(
+                  sql`INSERT INTO measurement_queue_parent SELECT n FROM generate_series(1, 10) n`,
+                ),
+                tx.transaction(async (child) => {
+                  await child.execute(
+                    sql`INSERT INTO measurement_queue_child SELECT n FROM generate_series(1, 20) n`,
+                  );
+                }),
+                tx.execute(
+                  sql`INSERT INTO measurement_queue_parent SELECT n FROM generate_series(1, 30) n`,
+                ),
+              ]);
+            }),
+        });
+        expect(
+          measured.statements
+            .filter(({ query }) => query.text.startsWith("INSERT"))
+            .map(({ query, rowsTouched }) => [
+              /generate_series\(1, (\d+)\)/u.exec(query.text)?.at(1),
+              rowsTouched,
+            ])
+            .toSorted(([left], [right]) => Number(left) - Number(right)),
+        ).toEqual([
+          ["10", 10],
+          ["20", 20],
+          ["30", 30],
+        ]);
+      } finally {
+        await db.execute(
+          sql`DROP TABLE measurement_queue_parent, measurement_queue_child`,
+        );
+      }
+    });
   },
 );
