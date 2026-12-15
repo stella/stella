@@ -57,12 +57,12 @@ import { useAIKeyGate } from "@/components/require-ai-key";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
 import { chatKeys } from "@/features/chat/chat-query-contract";
-import { isChatMessageStartError } from "@/features/chat/chat-runtime";
 import { acquireChatRuntime } from "@/features/chat/chat-runtime-registry";
 import { useChatDraftMeta } from "@/features/chat/hooks/use-chat-draft-meta";
 import { useChatUserContext } from "@/features/chat/hooks/use-chat-user-context";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
 import {
+  notifyNewThreadHandoffError,
   readHandoffThread,
   startNewThreadCommandHandoff,
 } from "@/features/chat/lib/start-new-thread-command-handoff";
@@ -494,11 +494,7 @@ export function ChatIndexPage() {
         threadRef,
       });
       if (handoff.isErr()) {
-        if (isChatMessageStartError(handoff.error)) {
-          notifyUserProblem(t("chat.sendErrorNotStarted"));
-          return CHAT_SEND_KEPT;
-        }
-        notifyUserError(handoff.error, t("chat.sendErrorMessageEmpty"));
+        notifyNewThreadHandoffError(handoff.error);
         return CHAT_SEND_KEPT;
       }
       await navigate({
@@ -567,10 +563,10 @@ export function ChatIndexPage() {
     });
 
     // Start the stream before navigation and require
-    // the user message to be locally visible. If the
-    // TanStack boundary fails before appending, this
-    // throws here so the composer restores the draft
-    // instead of navigating to an empty thread.
+    // the user message to be locally visible. A send
+    // that failed while it was prepared throws here, so
+    // the composer restores the draft instead of
+    // navigating to an empty thread.
     const started = await chat.startRouteHandoffMessage(message.value, {
       timingSurface: "chat-thread",
     });

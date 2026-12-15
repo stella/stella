@@ -954,7 +954,12 @@ export const createChatRuntime = ({
       return;
     }
     if (state.resuming) {
-      waiter.sawResuming = true;
+      if (!waiter.sawResuming) {
+        waiter.sawResuming = true;
+        // A submission can fail before it posts anything; the error of an
+        // earlier request must not answer for it.
+        requestFailure = undefined;
+      }
       return;
     }
     const errors = [
@@ -1692,10 +1697,18 @@ export const createChatRuntime = ({
         reason: Promise<ChatMessageStartError | ChatRequestError>;
       };
 
-  const startClientSend = (
-    message: ChatUserMessageInput,
-    options: ChatSendMessageOptions | undefined,
-  ): ChatClientSendStart => {
+  type StartClientSendOptions = {
+    message: ChatUserMessageInput;
+    options: ChatSendMessageOptions | undefined;
+    /** Hears whether the server took the turn this send posts. */
+    acceptance?: PromiseWithResolvers<ChatSendAcceptance> | undefined;
+  };
+
+  const startClientSend = ({
+    acceptance,
+    message,
+    options,
+  }: StartClientSendOptions): ChatClientSendStart => {
     attachClient();
     supersedePendingInterrupts();
     const requestWasActive =
@@ -1707,6 +1720,8 @@ export const createChatRuntime = ({
       whenBusy: "drop",
     });
     if (!hasUserMessage(snapshot.messages, message.id)) {
+      // `awaitedSendAcceptance` stays with the send whose request is still to
+      // be posted: this one posts none.
       return {
         status: "not_started",
         // A busy client drops the send without an error, or refuses it while
@@ -1723,6 +1738,9 @@ export const createChatRuntime = ({
                 }),
         ),
       };
+    }
+    if (acceptance !== undefined) {
+      awaitedSendAcceptance = acceptance;
     }
     startTurn();
     sendTiming.started(options?.timingSurface, message.id);
@@ -1755,8 +1773,7 @@ export const createChatRuntime = ({
   };
 
   const deliverThreadMessage = async (
-    message: ChatUserMessageInput,
-    options: ChatSendMessageOptions | undefined,
+    send: StartClientSendOptions,
   ): Promise<Result<void, ChatMessageStartError>> => {
     // A turn reads ready a few ticks before TanStack has finished delivering
     // it; a send in that window would be refused as busy, so it waits for
@@ -1768,7 +1785,7 @@ export const createChatRuntime = ({
     ) {
       await clientDelivery;
     }
-    const started = startClientSend(message, options);
+    const started = startClientSend(send);
     if (started.status === "not_started") {
       return Result.err(await busyRefusalOf(started.reason));
     }
@@ -1782,23 +1799,25 @@ export const createChatRuntime = ({
   };
 
   const sendThreadMessage: ChatThreadSendMessage = async (message, options) =>
-    readQueryResult(await deliverThreadMessage(message, options));
+    readQueryResult(await deliverThreadMessage({ message, options }));
 
   /**
-   * Listen for whether the server takes the turn of the next send the page
-   * posts; call before starting it. The answer comes as soon as the server
+   * Listen for whether the server takes the turn of one send; call before
+   * starting it, and start it with this `acceptance`. The answer comes as soon as the server
    * answered; a send that ends before its request was answered (it never
    * started, or failed while it was prepared) answers from how its
    * `delivery` ended.
    */
   const listenForSendAcceptance = () => {
     const acceptance = Promise.withResolvers<ChatSendAcceptance>();
-    awaitedSendAcceptance = acceptance;
     const errorBeforeSend = snapshot.error;
-    return async (
-      delivery: Promise<Result<void, ChatMessageStartError>>,
-    ): Promise<ChatSendAcceptance> =>
-      await settleSendAcceptance({ acceptance, delivery, errorBeforeSend });
+    return {
+      acceptance,
+      answer: async (
+        delivery: Promise<Result<void, ChatMessageStartError>>,
+      ): Promise<ChatSendAcceptance> =>
+        await settleSendAcceptance({ acceptance, delivery, errorBeforeSend }),
+    };
   };
 
   const settleSendAcceptance = async ({
@@ -1841,8 +1860,8 @@ export const createChatRuntime = ({
     message,
     options,
   ) => {
-    const answer = listenForSendAcceptance();
-    return await answer(deliverThreadMessage(message, options));
+    const { acceptance, answer } = listenForSendAcceptance();
+    return await answer(deliverThreadMessage({ acceptance, message, options }));
   };
 
   const showStoredMessages = (messages: PersistedChatMessage[]): void => {
@@ -2378,8 +2397,8 @@ export const createChatRuntime = ({
       });
     },
     startRouteHandoffMessage: async (message, options) => {
-      const answer = listenForSendAcceptance();
-      const started = startClientSend(message, options);
+      const { acceptance, answer } = listenForSendAcceptance();
+      const started = startClientSend({ acceptance, message, options });
       if (started.status === "not_started") {
         return Result.err(await busyRefusalOf(started.reason));
       }

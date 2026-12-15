@@ -504,6 +504,23 @@ describe("chat runtime emits while a response streams", () => {
     await sent;
   });
 
+  test("a send dropped before the first one is posted does not take its answer", async () => {
+    const server = installStream();
+    const page = openPage();
+    const first = sendThreadChatMessageUntilAccepted(page.runtime, {
+      content: "A first question",
+      id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-000000000001"),
+    });
+    const second = sendThreadChatMessageUntilAccepted(page.runtime, {
+      content: "A second question",
+      id: toSafeId<"chatMessage">("018f0000-0000-7000-8000-000000000002"),
+    });
+    expect((await second).status).toBe("not_started");
+    expect((await first).status).toBe("accepted");
+    expect(page.errors).toEqual([]);
+    server.close();
+  });
+
   test("a concurrent route handoff retains the busy-send classification", async () => {
     const { page, server, sent } = await openStreamingPage();
     const dropped = await page.runtime.startRouteHandoffMessage({

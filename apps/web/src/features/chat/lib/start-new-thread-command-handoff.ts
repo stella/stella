@@ -3,6 +3,7 @@ import { Result } from "better-result";
 
 import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import type { ChatThreadOptionsContext } from "@/features/chat/chat-query-contract";
+import { findChatRequestError } from "@/features/chat/chat-request-error";
 import type { ChatMessageStartError } from "@/features/chat/chat-runtime";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import { buildChatRequestMessage } from "@/features/chat/lib/build-chat-request-message";
@@ -10,6 +11,24 @@ import type { ChatAttachmentReadError } from "@/features/chat/lib/chat-attachmen
 import type { EmptyChatMessageError } from "@/features/chat/lib/chat-message-model-content";
 import { chatThreadOptions } from "@/features/chat/queries";
 import { setThreadActiveSkill } from "@/features/chat/thread-active-skill-store";
+import { getTranslator } from "@/i18n/translator";
+import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
+
+type NewThreadHandoffError =
+  ChatAttachmentReadError | ChatMessageStartError | EmptyChatMessageError;
+
+/** Says why a `/new` message stayed in its composer. A chat still busy with
+ *  an earlier send is no failure to report. */
+export const notifyNewThreadHandoffError = (
+  error: NewThreadHandoffError,
+): void => {
+  const t = getTranslator();
+  if (findChatRequestError(error)?.kind === "not_started") {
+    notifyUserProblem(t("chat.sendErrorNotStarted"));
+    return;
+  }
+  notifyUserError(error, t("chat.sendErrorMessageEmpty"));
+};
 
 type StartNewThreadCommandHandoffArgs = {
   activeOrganizationId: string;
@@ -79,10 +98,7 @@ export const startNewThreadCommandHandoff = async ({
   queryClient,
   threadRef,
 }: StartNewThreadCommandHandoffArgs): Promise<
-  Result<
-    void,
-    ChatAttachmentReadError | ChatMessageStartError | EmptyChatMessageError
-  >
+  Result<void, NewThreadHandoffError>
 > => {
   const message = await buildChatRequestMessage({ files, html });
   if (message.isErr()) {
