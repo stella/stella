@@ -90,6 +90,23 @@ const listResponseSchema = v.object({
   nextCursor: v.nullish(v.string()),
 });
 
+/**
+ * An outcome a newer server states that this build does not know. A shipped
+ * app outlives the server version it was built against, so a new kind or
+ * reason reads as an incomplete answer instead of failing the page.
+ */
+const UNRECOGNIZED_PAGINATION_OUTCOME = {
+  type: "unrecognized",
+} as const;
+
+const paginationOutcomeSchema = v.union([
+  CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  v.pipe(
+    v.object({ type: v.string(), reason: v.optional(v.string()) }),
+    v.transform(() => UNRECOGNIZED_PAGINATION_OUTCOME),
+  ),
+]);
+
 const searchResponseSchema = v.object({
   hits: v.array(
     v.object({
@@ -100,7 +117,7 @@ const searchResponseSchema = v.object({
   nextCursor: v.nullish(v.string()),
   // What follows the page: a search that stopped on a budget ends without a
   // cursor too, and must not read as the end of the results.
-  paginationOutcome: CASE_LAW_SEARCH_PAGINATION_OUTCOME_SCHEMA,
+  paginationOutcome: paginationOutcomeSchema,
   pageReach: SEARCH_PAGE_REACH_SCHEMA,
 });
 

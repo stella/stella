@@ -122,6 +122,43 @@ describe("what follows a searched page", () => {
       ).end,
     ).toBe(SEARCH_PAGE_END.COMPLETE);
   });
+
+  test.each([
+    { outcome: "a kind", paginationOutcome: { type: "paused" } },
+    {
+      outcome: "a reason",
+      paginationOutcome: { type: "truncated", reason: "quota_budget" },
+    },
+  ])(
+    "$outcome a newer server states reads as an incomplete answer",
+    async ({ paginationOutcome }) => {
+      expect(
+        (
+          await page({
+            hits: [],
+            nextCursor: null,
+            paginationOutcome,
+            pageReach: SEARCH_PAGE_REACH.REACHED,
+          })
+        ).end,
+      ).toBe(SEARCH_PAGE_END.STOPPED);
+    },
+  );
+
+  test("an outcome without a kind is refused", async () => {
+    const read = await listDecisions({
+      country: defaultCaseLawCountry("cs"),
+      fetch: answering({
+        hits: [],
+        nextCursor: null,
+        paginationOutcome: { reason: "scan_budget" },
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+      }),
+      query: "smlouva",
+      serverUrl: "https://stella.example.com",
+    });
+    expect(Result.isError(read)).toBe(true);
+  });
 });
 
 test.each([
