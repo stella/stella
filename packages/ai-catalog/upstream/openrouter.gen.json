@@ -259,6 +259,12 @@
       }
     },
     {
+      "id": "deepseek/deepseek-v4.1-flash-1214",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "deepseek/deepseek-v4.1-flash:batch",
       "reasoning": {
         "default_effort": "high"
@@ -649,33 +655,9 @@
       }
     },
     {
-      "id": "openai/gpt-5-mini:batch",
-      "reasoning": {
-        "default_effort": "medium"
-      }
-    },
-    {
       "id": "openai/gpt-5-nano",
       "reasoning": {
         "default_effort": "medium"
-      }
-    },
-    {
-      "id": "openai/gpt-5-nano:batch",
-      "reasoning": {
-        "default_effort": "medium"
-      }
-    },
-    {
-      "id": "openai/gpt-5-pro",
-      "reasoning": {
-        "default_effort": "high"
-      }
-    },
-    {
-      "id": "openai/gpt-5-pro:batch",
-      "reasoning": {
-        "default_effort": "high"
       }
     },
     {
@@ -901,12 +883,6 @@
       }
     },
     {
-      "id": "openai/gpt-5:batch",
-      "reasoning": {
-        "default_effort": "medium"
-      }
-    },
-    {
       "id": "openai/gpt-6-astra",
       "reasoning": {
         "default_effort": "medium"
@@ -1081,6 +1057,12 @@
       }
     },
     {
+      "id": "openai/gpt-6.3-astra:batch",
+      "reasoning": {
+        "default_effort": "medium"
+      }
+    },
+    {
       "id": "openai/gpt-oss-120b",
       "reasoning": {
         "default_effort": "medium"
@@ -1228,12 +1210,6 @@
       "id": "stepfun/step-5",
       "reasoning": {
         "default_effort": "max"
-      }
-    },
-    {
-      "id": "tencent/hy3",
-      "reasoning": {
-        "default_effort": "high"
       }
     },
     {
@@ -1399,6 +1375,12 @@
       }
     },
     {
+      "id": "z-ai/glm-5.3:free",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
       "id": "z-ai/glm-5.4",
       "reasoning": {
         "default_effort": "max"
@@ -1544,6 +1526,12 @@
     },
     {
       "id": "~z-ai/glm-latest",
+      "reasoning": {
+        "default_effort": "max"
+      }
+    },
+    {
+      "id": "~z-ai/glm-latest:free",
       "reasoning": {
         "default_effort": "max"
       }
