@@ -154,6 +154,7 @@ export function BulkDeleteContacts({
     return null;
   }
 
+  const actionLabel = copy.action(contactIds.length);
   return (
     <>
       <div>
@@ -167,12 +168,17 @@ export function BulkDeleteContacts({
           variant={
             purpose === "selection" ? "destructive-ghost" : "destructive"
           }
-          aria-label={copy.action(contactIds.length)}
+          aria-label={actionLabel}
+          tooltip={purpose === "selection" ? actionLabel : undefined}
         >
           <Trash2Icon />
-          {purpose === "selection"
-            ? t("common.delete")
-            : copy.action(contactIds.length)}
+          {purpose === "selection" ? (
+            <span className="@max-xl/selection:sr-only">
+              {t("common.delete")}
+            </span>
+          ) : (
+            actionLabel
+          )}
         </Button>
         {exceedsLimit ? (
           <p className="text-muted-foreground mt-1 text-xs">

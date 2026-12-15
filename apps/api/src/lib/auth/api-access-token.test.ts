@@ -259,6 +259,7 @@ describe("which routes an API access token opens", () => {
       ["DELETE", "/v1/contacts/:contactId"],
       ["PUT", "/v1/contacts/import"],
       ["GET", "/v1/contacts/export"],
+      ["POST", "/v1/contacts/selection/export"],
     ] as const) {
       expect(
         admitApiAccessTokenRoute({

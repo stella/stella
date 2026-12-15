@@ -326,6 +326,7 @@ export type StructuralApiRefusalCode =
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
   | "company_not_found"
+  | "contact_export_too_large"
   | "conflict"
   | "corpus_maintenance"
   | "credit_note_released_work"

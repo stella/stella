@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
+import * as v from "valibot";
 
 import {
   CONTACT_IMPORT_FIELDS,
@@ -12,7 +13,10 @@ import {
   parseContactImportDocument,
   previewContactImport,
 } from "@/api/handlers/contacts/contact-import-file";
+import { selectedContactsSchema } from "@/api/handlers/contacts/selection/export";
+import { createSafeId } from "@/api/lib/branded-types";
 import { escapeCSV } from "@/api/lib/csv";
+import { LIMITS } from "@/api/lib/limits";
 
 test("the portable export roundtrips through the mapping import suggests", () => {
   const portable = contactToPortableImport({
@@ -96,4 +100,20 @@ test("the portable export roundtrips through the mapping import suggests", () =>
       },
     ],
   });
+});
+
+test("a contact selection cannot be empty, malformed or larger than the export bound", () => {
+  const id = createSafeId<"contact">();
+  for (const contactIds of [
+    [],
+    [id, "invalid"],
+    Array.from({ length: LIMITS.contactsCount + 1 }, () => id),
+  ]) {
+    expect(v.safeParse(selectedContactsSchema, { contactIds }).success).toBe(
+      false,
+    );
+  }
+  expect(
+    v.safeParse(selectedContactsSchema, { contactIds: [id] }).success,
+  ).toBe(true);
 });
