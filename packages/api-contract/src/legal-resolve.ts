@@ -130,7 +130,10 @@ const legalResolveDocumentSchema = v.variant("kind", [
     decisionDate: v.nullable(v.string()),
     language: v.string(),
     languageAlternates: v.array(legalResolveDecisionAlternateSchema),
-    identityMatch: v.picklist(DECISION_IDENTITY_MATCHES),
+    identityMatch: v.pipe(
+      v.picklist(DECISION_IDENTITY_MATCHES),
+      v.description("sheet_unchecked: sheet not stored"),
+    ),
     readerUrl: v.string(),
     text: legalResolveDecisionTextSchema,
     appealReviews: decisionReviewsSchema,
@@ -255,9 +258,7 @@ export const legalResolveResponseSchema = v.variant("status", [
     candidateSet: v.optional(
       v.pipe(
         v.literal("truncated"),
-        v.description(
-          "More exist: add a court, ECLI or full published reference.",
-        ),
+        v.description("More exist: add court or ECLI."),
       ),
     ),
     otherCourtCandidates: otherCourtCandidatesSchema,
