@@ -401,7 +401,10 @@ refusals are English.
   only what changed, and recovering from a duplicate-issue refusal and a stale
   `expected_updated_at`? Calls run through the production tool pipeline over an
   in-memory store. Run a small model beside a large one. A run passes when
-  all four steps hold: accepted, saved, minimal, untouched.
+  all four steps hold: accepted, saved, minimal, untouched. The two recovery
+  tasks each excuse one refusal, the one they cause on purpose. The duplicate
+  is recognized by its issue path and message; the conflict only by its code,
+  so a conflict the model caused itself is excused too.
 - `playbook-builder.ts`: with the shipped `playbook-builder` skill active and
   `ask-user` answered from a script, does the model ask side, governing law,
   and language before drafting, search only matters the user named, read only
