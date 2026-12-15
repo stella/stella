@@ -22,7 +22,7 @@ import {
  * produce identical bytes, which is why nothing here reads the clock or
  * draws randomness.
  */
-import type { PDF, PdfObject } from "@libpdf/core";
+import type { PDF, PDFPage } from "@libpdf/core";
 import { panic, Result, TaggedError } from "better-result";
 import * as pkijs from "pkijs";
 
@@ -114,84 +114,21 @@ export type StampPlacement =
     }
   | { status: "rejected"; reason: StampPlacementRejection };
 
-type PageBox = { height: number; width: number; x: number; y: number };
-
-/** US Letter, the default ISO 32000 gives a page without a MediaBox. */
-const DEFAULT_MEDIA_BOX: PageBox = { x: 0, y: 0, width: 612, height: 792 };
-
 /**
- * An inheritable page attribute (ISO 32000-1 7.7.3.4): the page's own, or
- * the nearest one up its /Parent chain.
+ * The page as displayed: its CropBox and its /Rotate, both read the way the
+ * browser's viewer (pdf.js) reads them, since the placement fractions come
+ * from that view. LibPDF resolves both attributes up the /Parent chain
+ * (ISO 32000-1 7.7.3.4), normalises box corners and ignores a zero-area or
+ * malformed box. A CropBox is reduced to its intersection with the MediaBox
+ * (ISO 32000-1 14.11.2); when the two do not overlap that intersection is
+ * empty and defines no page to show, so viewers show the MediaBox instead,
+ * and a stamp is placed on the MediaBox too rather than on an empty page no
+ * box could fit. A /Rotate that is not a multiple of 90 counts as none.
  */
-const inherited = (pdf: PDF, page: PdfDict, key: string) => {
-  const resolve = (ref: PdfRef): PdfObject | null => pdf.getObject(ref);
-  const seen = new Set<PdfDict>();
-  let node: PdfDict | undefined = page;
-  while (node !== undefined && !seen.has(node)) {
-    seen.add(node);
-    const value = node.get(key, resolve);
-    if (value !== undefined) {
-      return value;
-    }
-    node = node.getDict("Parent", resolve);
-  }
-  return undefined;
-};
-
-/** A box array as a normalized rectangle (corners may come in any order). */
-const asBox = (value: PdfObject | undefined): PageBox | null => {
-  if (!(value instanceof PdfArray) || value.length < 4) {
-    return null;
-  }
-  const corners = value
-    .toArray()
-    .slice(0, 4)
-    .map((entry) => (entry instanceof PdfNumber ? entry.value : Number.NaN));
-  const [ax = Number.NaN, ay = Number.NaN, bx = Number.NaN, by = Number.NaN] =
-    corners;
-  if (![ax, ay, bx, by].every(Number.isFinite)) {
-    return null;
-  }
-  return {
-    x: Math.min(ax, bx),
-    y: Math.min(ay, by),
-    width: Math.abs(bx - ax),
-    height: Math.abs(by - ay),
-  };
-};
-
-/**
- * The page as displayed: its CropBox (clipped to the MediaBox, both
- * possibly inherited) and its /Rotate. Read here rather than through
- * LibPDF 0.4.2's page helpers, which neither inherit these nor return a
- * box's size for a box that does not start at the origin.
- */
-const displayedPage = (pdf: PDF, page: PdfDict) => {
-  const media = asBox(inherited(pdf, page, "MediaBox")) ?? DEFAULT_MEDIA_BOX;
-  const crop = asBox(inherited(pdf, page, "CropBox")) ?? media;
-  const x = Math.max(crop.x, media.x);
-  const y = Math.max(crop.y, media.y);
-  const box: PageBox = {
-    x,
-    y,
-    width: Math.max(
-      0,
-      Math.min(crop.x + crop.width, media.x + media.width) - x,
-    ),
-    height: Math.max(
-      0,
-      Math.min(crop.y + crop.height, media.y + media.height) - y,
-    ),
-  };
-  const rotate = inherited(pdf, page, "Rotate");
-  const degrees = rotate instanceof PdfNumber ? rotate.value : 0;
-  const normalized = (((Math.round(degrees / 90) * 90) % 360) + 360) % 360;
-  const rotation: StampRotation =
-    normalized === 90 || normalized === 180 || normalized === 270
-      ? normalized
-      : 0;
-  return { box, rotation };
-};
+const displayedPage = (page: PDFPage) => ({
+  box: page.getCropBox(),
+  rotation: page.rotation,
+});
 
 /**
  * How many points one unit of this page's user space is (/UserUnit, PDF
@@ -273,7 +210,7 @@ export const placeStamp = ({
     return { status: "rejected", reason: "off_page" };
   }
 
-  const { box: crop, rotation } = displayedPage(pdf, page.dict);
+  const { box: crop, rotation } = displayedPage(page);
   const turned = rotation === 90 || rotation === 270;
   const displayedWidth = turned ? crop.height : crop.width;
   const displayedHeight = turned ? crop.width : crop.height;
