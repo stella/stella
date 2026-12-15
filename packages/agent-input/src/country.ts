@@ -427,8 +427,10 @@ const readLocaleTag = (
 };
 
 /** Separators a model joins several countries with in one string. A word
- *  separator needs spaces around it: `AND` alone is Andorra's code. */
-const COUNTRY_LIST_SEPARATOR_RE = /\s*[,;/&+|]\s*|\s+(?:and|und)\s+/iu;
+ *  separator needs a space on each side: `AND` alone is Andorra's code. The
+ *  pattern carries no surrounding whitespace runs, which would backtrack;
+ *  each part is trimmed after the split. */
+const COUNTRY_LIST_SEPARATOR_RE = /[,;/&+|]|\s(?:and|und)\s/iu;
 
 /**
  * Several spellings in one input, each read on its own. Every part has to
