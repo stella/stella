@@ -304,6 +304,10 @@ export const DOC_SOURCES = {
     dependencies: ["@embedpdf/pdfium"],
     url: "https://www.embedpdf.com/llms.txt",
   },
+  "@silurus/ooxml": {
+    dependencies: ["@silurus/ooxml"],
+    url: "https://ooxml.silurus.dev/llms.txt",
+  },
 } as const satisfies Record<string, DocSource>;
 
 const NO_LLMS_TXT_CHECKED_AT = "2026-10-25T00:00:00.000Z";
@@ -447,13 +451,7 @@ const PROBED_WITHOUT_LLMS_TXT = [
     "@shadcn/lint",
     ["https://raw.githubusercontent.com/shadcn-ui/lint/HEAD/llms.txt"],
   ],
-  [
-    "@silurus/ooxml",
-    [
-      "https://ooxml.silurus.dev/llms.txt",
-      "https://ooxml.silurus.dev/docs/llms.txt",
-    ],
-  ],
+
   [
     "@stricli/core",
     ["https://raw.githubusercontent.com/bloomberg/stricli/HEAD/llms.txt"],
