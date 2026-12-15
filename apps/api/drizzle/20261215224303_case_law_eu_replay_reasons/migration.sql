@@ -1,5 +1,6 @@
 -- requires: 20261003123500_case_law_replay_receipts
 -- requires: 20261022120000_case_law_batch_slots
+-- requires: 20261209110213_case_law_decision_retired_at
 SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
@@ -10,7 +11,10 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 --   payload of the decision is not an answer.
 -- - The newest parser version answers. At one version the terminal receipt
 --   stands over a failed attempt, also where the receipt says it was written.
--- - A batch that ends held writes no receipt; its outcome is the reason.
+-- - A batch that ends held writes no receipt; its outcome is the reason,
+--   returned as a literal because the column itself is not constrained.
+-- - A redacted decision is not answered for, nor one retired into a canonical
+--   copy: the copy answers.
 -- Every named id is an index lookup in both tables, and their number is
 -- capped.
 -- stella-migration-safety: reviewed security-definer - fixed search path, at most 1000 named EU decisions, and only the decision id, parser version and enumerated reason exposed
@@ -37,8 +41,9 @@ BEGIN
         AND receipt.source_raw_s3_key = decision.source_raw_s3_key
       UNION ALL
       SELECT batch.parser_version_to,
-        CASE WHEN batch.status = 'blocked' THEN batch.outcome
-          ELSE batch.failure_code END,
+        CASE WHEN batch.status <> 'blocked' THEN batch.failure_code
+          WHEN batch.outcome = 'held-until-complete' THEN 'held-until-complete'
+        END,
         1
       FROM public.case_law_replay_batches AS batch
       WHERE batch.source_id = decision.source_id
@@ -61,6 +66,7 @@ BEGIN
   WHERE decision.id = ANY (decision_ids)
     AND decision.country = 'EU'
     AND decision.redacted_at IS NULL
+    AND decision.retired_at IS NULL
     AND latest.reason IS NOT NULL;
 END
 $function$;--> statement-breakpoint

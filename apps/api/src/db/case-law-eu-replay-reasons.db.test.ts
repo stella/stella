@@ -1,12 +1,13 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import path from "node:path";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
+  caseLawDecisionAliases,
   caseLawDecisions,
   caseLawReplayBatches,
   caseLawReplayBlocked,
@@ -215,13 +216,19 @@ test("nothing is answered for another payload, a dry run or a batch that is over
         },
         { ...exhausted, supersededAt: new Date("2026-12-15T00:00:00Z") },
         { status: "completed", outcome: REPLAY_ROW_OUTCOME.APPLIED },
+        // Any outcome but a hold is not a reason of its own.
+        {
+          status: "blocked",
+          outcome: REPLAY_ROW_OUTCOME.REJECTED,
+          blocked: 1,
+        },
       ],
     }),
   ).toEqual([]);
   expect(await reasonOf({})).toEqual([]);
 });
 
-test("only the named, published EU decisions are answered", async () => {
+test("only the named EU decisions that are neither redacted nor retired are answered", async () => {
   const named = await addDecision({ receipts: [rejected] });
   await addDecision({ receipts: [rejected] });
   const czech = await addDecision({
@@ -232,25 +239,53 @@ test("only the named, published EU decisions are answered", async () => {
     row: { redactedAt: new Date("2026-12-15T00:00:00Z") },
     receipts: [rejected],
   });
+  const retired = await addDecision({ receipts: [rejected] });
+  expect(await readAs("stella_ingestion", [retired])).toHaveLength(1);
+  await db
+    .insert(caseLawDecisionAliases)
+    .values({ retiredDecisionId: retired, canonicalDecisionId: named });
   expect(
-    await readAs("stella_ingestion", [named, named, czech, redacted]),
+    await db
+      .select({ retiredAt: caseLawDecisions.retiredAt })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, retired)),
+  ).toEqual([{ retiredAt: expect.any(Date) }]);
+  expect(
+    await readAs("stella_ingestion", [named, named, czech, redacted, retired]),
   ).toEqual([
     { decision_id: named, parser_version: VERSION, reason: "no-document" },
   ]);
   expect(await readAs("stella_ingestion", [])).toEqual([]);
 });
 
+const refusedList = {
+  cause: {
+    code: "P0001",
+    message: "Replay reasons are read for at most 1000 decisions",
+  },
+};
+
 test("a thousand decisions are read at once, and one more is refused", async () => {
   const ids = Array.from({ length: 1001 }, () =>
     createSafeId<"caseLawDecision">(),
   );
   expect(await readAs("stella_ingestion", ids.slice(1))).toEqual([]);
-  expect(await rejectionOf(readAs("stella_ingestion", ids))).toMatchObject({
-    cause: {
-      code: "P0001",
-      message: "Replay reasons are read for at most 1000 decisions",
-    },
-  });
+  expect(await rejectionOf(readAs("stella_ingestion", ids))).toMatchObject(
+    refusedList,
+  );
+});
+
+test("a missing list is refused, never read as an empty one", async () => {
+  expect(
+    await rejectionOf(
+      db.transaction(async (tx) => {
+        await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
+        await tx.execute(
+          sql`SELECT * FROM public.case_law_eu_replay_reasons(NULL::uuid[])`,
+        );
+      }),
+    ),
+  ).toMatchObject(refusedList);
 });
 
 test.each(["stella", "stella_public_law_reader"])(
