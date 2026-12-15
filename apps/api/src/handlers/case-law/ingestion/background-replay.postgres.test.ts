@@ -1742,8 +1742,6 @@ if (!databaseUrl || !enabled) {
       });
     });
 
-    // timeout: the interleaved run hands the lane over four times, and each
-    // waiter takes it at its next try, up to 1.25 s after the release.
     test.each(["injected", "real", "interleaved"] as const)(
       "the scheduled wiring uses %s indicators and stored raw on its dedicated ingestion session",
       async (readerMode) => {
@@ -1981,7 +1979,6 @@ if (!databaseUrl || !enabled) {
             .where(eq(caseLawSources.id, state.source.id));
         }
       },
-      30_000,
     );
 
     test("two ticks use real source leases and session slots to admit one writer", async () => {

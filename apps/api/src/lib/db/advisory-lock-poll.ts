@@ -98,8 +98,10 @@ export type AdvisoryLockLine = {
   /**
    * Subscribes to the holder's release signal; resolves once listening, with
    * the call that stops it. A waiter then tries again as soon as the holder
-   * lets go instead of sleeping out its pause. Without it, or when a signal
-   * is lost, the pause still brings the next try.
+   * lets go instead of sleeping out its pause. An optimisation, never a
+   * dependency: the wait never awaits it, so a subscription that fails or
+   * hangs, a listener that drops, or a stop that fails or hangs leaves plain
+   * polling, bounded by the wait's own deadline and signal.
    */
   listen?: (onRelease: () => void) => Promise<() => Promise<void>>;
 };
@@ -121,8 +123,9 @@ export type AdvisoryLockLinePollOptions = Omit<
  * its owner now ends.
  *
  * A line that can `listen` ends a pause the moment its holder announces a
- * release. The first pause after subscribing is skipped, so a release that
- * came between the refused first try and the LISTEN is not missed either.
+ * release. The subscription starts once the waiter is in line and runs
+ * beside the tries; its acknowledgement wakes the waiter once, so a release
+ * that came between the refused first try and the LISTEN is not missed.
  */
 export const pollAdvisoryLockInLine = async ({
   line,
@@ -131,12 +134,9 @@ export const pollAdvisoryLockInLine = async ({
   ...poll
 }: AdvisoryLockLinePollOptions): Promise<AdvisoryLockPollOutcome> => {
   // Set from inside the tries, so it is a holder, not a narrowed local.
-  const state: {
-    joined: boolean;
-    settled: boolean;
-    stopListening: (() => Promise<void>) | null;
-  } = { joined: false, settled: false, stopListening: null };
+  const state = { joined: false, settled: false };
   const release = releaseSignal();
+  const subscription = lineSubscription(line, release.announce);
   try {
     const outcome = await pollAdvisoryLock({
       ...poll,
@@ -151,10 +151,7 @@ export const pollAdvisoryLockInLine = async ({
           return true;
         }
         state.joined = await line.enter();
-        if (line.listen) {
-          state.stopListening = await line.listen(release.announce);
-          release.announce();
-        }
+        subscription.start();
         await onQueued?.();
         return false;
       },
@@ -162,15 +159,54 @@ export const pollAdvisoryLockInLine = async ({
     state.settled = true;
     return outcome;
   } finally {
-    if (state.stopListening) {
-      await (state.settled
-        ? state.stopListening()
-        : Result.tryPromise(state.stopListening));
-    }
+    // Returns at once, so nothing about the listener can delay or skip the
+    // leave below.
+    subscription.end();
     if (state.joined) {
       await (state.settled ? line.leave() : leaveAfterFailedWait(line));
     }
   }
+};
+
+/**
+ * A waiter's subscription to its line's release signal, which the wait
+ * never awaits. A subscription that fails is dropped and the waiter polls; one
+ * acknowledged after the wait ended is stopped then; a stop that fails or
+ * hangs is dropped. None of these rejects: each step is a Result.
+ */
+const lineSubscription = (line: AdvisoryLockLine, onRelease: () => void) => {
+  const state: {
+    ended: boolean;
+    stop: (() => Promise<void>) | null;
+    // Held only so the chain is owned; it never rejects and nothing waits on it.
+    settling: Promise<unknown> | null;
+  } = { ended: false, stop: null, settling: null };
+  return {
+    start: () => {
+      const { listen } = line;
+      if (listen === undefined || state.ended) {
+        return;
+      }
+      // A failed connect or LISTEN ends here as an Err, and the waiter polls.
+      state.settling = Result.tryPromise(async () => {
+        const stop = await listen(onRelease);
+        if (state.ended) {
+          await Result.tryPromise(stop);
+          return;
+        }
+        state.stop = stop;
+        onRelease();
+      });
+    },
+    end: () => {
+      state.ended = true;
+      const { stop } = state;
+      state.stop = null;
+      if (stop !== null) {
+        state.settling = Result.tryPromise(stop);
+      }
+    },
+  };
 };
 
 /**

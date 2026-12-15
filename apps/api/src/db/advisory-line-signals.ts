@@ -22,9 +22,14 @@ import { createSqlClient } from "@/api/db/sql-client";
 // on load, and most importers never wait in a line.
 const listener: { client: SQL | undefined } = { client: undefined };
 
-/** The channel a line's release is announced on; at most 63 bytes. */
+/**
+ * The channel a line's release is announced on. Postgres truncates a channel
+ * name past 63 bytes, which would let two long lines share one; so the name
+ * is a fixed-length hash of the line and key (at most 27 ASCII bytes),
+ * whatever their length or script.
+ */
 export const advisoryLineChannel = (line: string, key: string): string =>
-  `advisory_line_${line}_${Bun.hash(key).toString(36)}`;
+  `advisory_line_${Bun.hash(`${line}\u0000${key}`).toString(36)}`;
 
 /**
  * Calls `onRelease` whenever a holder announces a release on `channel`, and

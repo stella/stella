@@ -107,6 +107,8 @@ const recordingLine = ({
 }) => {
   const calls: string[] = [];
   const listeners: (() => void)[] = [];
+  // Resolves once the waiter has called its stop, however late.
+  const stopped = Promise.withResolvers<undefined>();
   let tries = 0;
   const granted = async (name: string) => {
     calls.push(name);
@@ -137,17 +139,60 @@ const recordingLine = ({
       return await Promise.resolve(async () => {
         calls.push("unlisten");
         listeners.splice(listeners.indexOf(onRelease), 1);
+        stopped.resolve(undefined);
         await Promise.resolve();
       });
     },
   };
+  /**
+   * The line with a listener that misbehaves: `subscribed` settles the
+   * subscription (a rejection is a failed connect or LISTEN, a promise that
+   * never settles a hung one), and `stop` is what unsubscribing does.
+   */
+  const listeningWith = ({
+    subscribed,
+    stop,
+  }: {
+    subscribed: () => Promise<void>;
+    stop: () => Promise<void>;
+  }): AdvisoryLockLine => ({
+    ...line,
+    listen: async () => {
+      calls.push("listen");
+      await subscribed();
+      return async () => {
+        calls.push("unlisten");
+        stopped.resolve(undefined);
+        await stop();
+      };
+    },
+  });
   /** The holder announces a release to everyone listening. */
   const announceRelease = () => {
     for (const onRelease of listeners) {
       onRelease();
     }
   };
-  return { calls, line, listening, listeners, announceRelease };
+  return {
+    calls,
+    line,
+    listening,
+    listeningWith,
+    listeners,
+    announceRelease,
+    stopped: stopped.promise,
+  };
+};
+
+/** A promise that never settles: a connect, LISTEN or stop that hangs. */
+const hung = async (): Promise<void> => {
+  await new Promise<void>(() => {
+    // Never settles.
+  });
+};
+
+const listenerDropped = async (): Promise<void> => {
+  await Promise.reject(new Error("The listener connection dropped"));
 };
 
 /** A pause that never ends by itself: only a release signal ends it. */
@@ -247,6 +292,8 @@ describe("pollAdvisoryLockInLine", () => {
       ...time,
     });
     expect(outcome.status).toBe("held");
+    // Every pause here is endless, so reaching the grant proves that each
+    // one was ended by the signal (or skipped after the acknowledgement).
     expect(line.calls).toEqual([
       "behind",
       "enter",
@@ -256,15 +303,12 @@ describe("pollAdvisoryLockInLine", () => {
       "unlisten",
       "leave",
     ]);
-    // The first pause is skipped, since a release may have come before the
-    // LISTEN; the second is ended by the announcement.
-    expect(time.pauses).toHaveLength(1);
     expect(line.listeners).toEqual([]);
   });
 
   test("a release announced during a try skips the next pause", async () => {
     const line = recordingLine({ grantAt: 4 });
-    let pauses = 0;
+    const pausedAfterTry = new Error("A pause followed an announced try");
     const outcome = await pollAdvisoryLockInLine({
       line: {
         ...line.listening,
@@ -275,17 +319,19 @@ describe("pollAdvisoryLockInLine", () => {
         },
       },
       waitMs: 5000,
-      now: () => 0,
-      sleep: async () => {
-        pauses += 1;
-        await Promise.reject(new Error("No pause may be slept"));
-      },
+      // The only pause allowed is the one before the acknowledgement, which
+      // the acknowledgement ends; one right after an announced try fails.
+      ...endlessPause(() => {
+        if (line.calls.at(-1) === "inLine") {
+          throw pausedAfterTry;
+        }
+      }),
     });
     expect(outcome.status).toBe("held");
-    expect(pauses).toBe(0);
+    expect(line.calls.filter((call) => call === "inLine")).toHaveLength(3);
   });
 
-  test("a wait that stops on an abort stops listening before it leaves", async () => {
+  test("a wait that stops on an abort leaves the line and stops listening", async () => {
     const line = recordingLine({ grantAt: null });
     const reason = new Error("The caller stopped waiting");
     const refusal = await rejectionOf(
@@ -297,15 +343,103 @@ describe("pollAdvisoryLockInLine", () => {
       }),
     );
     expect(refusal).toBe(reason);
+    expect(line.calls.filter((call) => call === "leave")).toHaveLength(1);
+    // Stopped once acknowledged, even when that comes after the wait.
+    await line.stopped;
+    expect(line.listeners).toEqual([]);
+  });
+
+  test("a listener that fails to connect leaves plain polling, which acquires", async () => {
+    const line = recordingLine({ grantAt: 3 });
+    const time = fakeTime();
+    const outcome = await pollAdvisoryLockInLine({
+      line: line.listeningWith({
+        subscribed: listenerDropped,
+        stop: async () => await Promise.resolve(),
+      }),
+      waitMs: 5000,
+      random: () => 0.5,
+      ...time,
+    });
+    expect(outcome.status).toBe("held");
+    expect(time.state.sleeps).toEqual([1000, 1000]);
     expect(line.calls).toEqual([
       "behind",
       "enter",
       "listen",
       "inLine",
-      "unlisten",
+      "inLine",
       "leave",
     ]);
-    expect(line.listeners).toEqual([]);
+  });
+
+  test("a LISTEN that hangs past the deadline neither delays nor outlives the wait", async () => {
+    const line = recordingLine({ grantAt: null });
+    const time = fakeTime();
+    const outcome = await pollAdvisoryLockInLine({
+      line: line.listeningWith({
+        subscribed: hung,
+        stop: async () => await Promise.resolve(),
+      }),
+      waitMs: 2000,
+      random: () => 0.5,
+      ...time,
+    });
+    expect(outcome).toEqual({ status: "timed-out", waitedMs: 2000 });
+    expect(line.calls.at(-1)).toBe("leave");
+    expect(line.calls.filter((call) => call === "leave")).toHaveLength(1);
+    expect(line.calls).not.toContain("unlisten");
+  });
+
+  test("an acknowledgement after the wait ended stops the subscription then", async () => {
+    const line = recordingLine({ grantAt: 2 });
+    const acknowledged = Promise.withResolvers<undefined>();
+    const outcome = await pollAdvisoryLockInLine({
+      line: line.listeningWith({
+        subscribed: async () => {
+          await acknowledged.promise;
+        },
+        stop: async () => await Promise.resolve(),
+      }),
+      waitMs: 5000,
+      ...fakeTime(),
+    });
+    expect(outcome.status).toBe("held");
+    expect(line.calls.at(-1)).toBe("leave");
+    acknowledged.resolve(undefined);
+    await line.stopped;
+    expect(line.calls.at(-1)).toBe("unlisten");
+  });
+
+  test("a listener that drops mid-wait: the poll acquires and a failing stop skips nothing", async () => {
+    const line = recordingLine({ grantAt: 3 });
+    const outcome = await pollAdvisoryLockInLine({
+      line: line.listeningWith({
+        subscribed: async () => await Promise.resolve(),
+        stop: listenerDropped,
+      }),
+      waitMs: 5000,
+      random: () => 0.5,
+      ...fakeTime(),
+    });
+    expect(outcome.status).toBe("held");
+    expect(line.calls.filter((call) => call === "leave")).toHaveLength(1);
+    await line.stopped;
+  });
+
+  test("a stop that hangs does not hold the acquired wait", async () => {
+    const line = recordingLine({ grantAt: 3 });
+    const outcome = await pollAdvisoryLockInLine({
+      line: line.listeningWith({
+        subscribed: async () => await Promise.resolve(),
+        stop: hung,
+      }),
+      waitMs: 5000,
+      random: () => 0.5,
+      ...fakeTime(),
+    });
+    expect(outcome.status).toBe("held");
+    expect(line.calls.filter((call) => call === "leave")).toHaveLength(1);
   });
 
   test("a failed leave after a held wait is raised", async () => {

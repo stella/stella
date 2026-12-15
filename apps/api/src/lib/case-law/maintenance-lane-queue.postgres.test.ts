@@ -36,11 +36,18 @@ const HOLDER_APPLICATION = "maintenance-lane-holder";
 const now = () => Temporal.Now.instant().epochMilliseconds;
 
 /**
- * Handoffs measured under a held line, and the bound on their median: half
- * of what a waiter sleeping out its pauses takes at the median.
+ * Handoffs measured under a held line, and the bound on each: the shortest
+ * poll pause, so no handoff that waited out even one pause can meet it.
  */
 const HANDOFF_SAMPLES = 8;
-const HANDOFF_MEDIAN_BOUND_MS = 250;
+const HANDOFF_BOUND_MS = 750;
+
+/** A pause that never ends by itself, so only a release signal ends it. */
+const endlessPause = async (): Promise<void> => {
+  await new Promise<void>(() => {
+    // Never settles.
+  });
+};
 
 /** Statement budgets shorter than every lane wait below, so a wait they capped would fail. */
 const STATEMENT_BUDGET = { statementTimeout: 500, lockTimeout: 500 } as const;
@@ -602,9 +609,9 @@ if (!databaseUrl || !runPostgresTests) {
       );
     });
 
-    // timeout: eight handoffs, each one holder session and one queued pass,
-    // on a shared database.
-    test("a pass in line takes the lane as soon as the holder releases it, without sleeping out a pause", async () => {
+    // timeout: eight handoffs, each two lane sessions and one LISTEN, on a
+    // shared database; a missed signal hangs until this timeout.
+    test("a waiter in line takes the lane as soon as the holder releases it, without sleeping out a pause", async () => {
       await withGatedTestClients(
         databaseUrl,
         async ({ openClient }) => {
@@ -614,31 +621,22 @@ if (!databaseUrl || !runPostgresTests) {
             const held = await holdCaseLawMaintenanceLane({
               sql: openClient().sql,
             });
-            const operator = enterCaseLawMaintenanceLane({
-              mode: "bounded",
-              laneWaitMs: 30_000,
-              workTimeoutMs: 10_000,
-              signal: AbortSignal.timeout(60_000),
-              ...STATEMENT_BUDGET,
-              work: async () => await Promise.resolve(now()),
+            // Every pause of this waiter is endless: only the holder's
+            // release signal (or the LISTEN acknowledgement) ends one, so a
+            // missed signal never acquires at all.
+            const waiting = holdCaseLawMaintenanceLane({
+              sleep: endlessPause,
             });
             await waitUntilQueued(observer);
             const releasedAt = now();
             await held.release();
-            const outcome = await operator;
-            if (outcome.status !== "ran") {
-              panic(`Expected the queued pass to run: ${outcome.status}`);
-            }
-            handoffs.push(outcome.value - releasedAt);
+            const waiter = await waiting;
+            handoffs.push(now() - releasedAt);
+            await waiter.release();
           }
-          // A poll pause is 750 to 1250 ms and the release lands anywhere in
-          // it, so a waiter sleeping it out hands off in about half a pause
-          // at the median. The median, not every sample, so one stalled
-          // round trip on a loaded host does not decide.
-          const median =
-            handoffs.toSorted((a, b) => a - b).at(HANDOFF_SAMPLES / 2) ??
-            panic("Expected every handoff to be measured");
-          expect(median).toBeLessThan(HANDOFF_MEDIAN_BOUND_MS);
+          // Every handoff, not a median: a missed signal costs at least one
+          // pause, which here never ends.
+          expect(handoffs.filter((ms) => ms >= HANDOFF_BOUND_MS)).toEqual([]);
         },
         { closeMode: "force" },
       );

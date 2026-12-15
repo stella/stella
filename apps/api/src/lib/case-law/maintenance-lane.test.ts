@@ -11,6 +11,7 @@ import {
   createMaintenanceLaneSession,
   enterCaseLawMaintenanceLane,
   holdCaseLawMaintenanceLane,
+  laneEntryFailure,
 } from "@/api/lib/case-law/maintenance-lane";
 import { CASE_LAW_MAINTENANCE_LANE_CHANNEL } from "@/api/lib/db/aggregate-lock";
 import { CASE_LAW_MAINTENANCE_LANE } from "@/api/lib/db/case-law-maintenance-lane-key";
@@ -593,6 +594,42 @@ describe("case-law maintenance lane", () => {
     expect(await rejectionOf(hold.release())).toBe(failure);
     expect(closed).toBe(1);
   });
+});
+
+// The session rejects a run whose backend did not release with that very
+// release error (dedicated-session.db.test.ts), and keeps it as its
+// releaseFailure(); a deadline that also fired must not hide it.
+test("a lane entry past its deadline is overran unless its backend did not release", () => {
+  const cancelled = new DOMException("budget", "TimeoutError");
+  const kept = new Error("backend kept");
+  const base = {
+    workTimeoutMs: 300,
+    deadlineFired: true,
+    callerAborted: false,
+    releaseFailure: undefined,
+  };
+  expect(laneEntryFailure({ ...base, error: cancelled })).toEqual({
+    status: "overran",
+    workTimeoutMs: 300,
+  });
+  // The cleanup failure is raised, not folded into overran.
+  expect(
+    laneEntryFailure({ ...base, error: kept, releaseFailure: kept }),
+  ).toEqual({ status: "failed", error: kept });
+  // An earlier run's release failure does not turn this deadline into one.
+  expect(
+    laneEntryFailure({ ...base, error: cancelled, releaseFailure: kept }),
+  ).toEqual({ status: "overran", workTimeoutMs: 300 });
+  // The caller's own abort and a pass without a budget stay errors.
+  expect(
+    laneEntryFailure({ ...base, error: cancelled, callerAborted: true }),
+  ).toEqual({ status: "failed", error: cancelled });
+  expect(
+    laneEntryFailure({ ...base, error: cancelled, workTimeoutMs: null }),
+  ).toEqual({ status: "failed", error: cancelled });
+  expect(
+    laneEntryFailure({ ...base, error: cancelled, deadlineFired: false }),
+  ).toEqual({ status: "failed", error: cancelled });
 });
 
 test("failed handle initialization releases the held maintenance session", async () => {

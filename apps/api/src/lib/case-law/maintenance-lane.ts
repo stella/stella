@@ -478,6 +478,34 @@ export const failOverranMaintenancePass = ({
     `Case-law maintenance work outlived its ${String(workTimeoutMs)} ms budget and was cancelled; nothing it left open was committed, so rerun the pass`,
   );
 
+/**
+ * What a failed lane entry means. Overran when the work deadline fired and
+ * the caller did not stop it, unless the entry failed because the session's
+ * backend did not release: that cleanup failure is raised, never folded
+ * into overran. Anything else reaches the caller unchanged.
+ */
+export const laneEntryFailure = ({
+  error,
+  workTimeoutMs,
+  deadlineFired,
+  callerAborted,
+  releaseFailure,
+}: {
+  error: Error;
+  workTimeoutMs: number | null;
+  deadlineFired: boolean;
+  callerAborted: boolean;
+  releaseFailure: Error | undefined;
+}):
+  | { status: "overran"; workTimeoutMs: number }
+  | { status: "failed"; error: Error } =>
+  workTimeoutMs !== null &&
+  deadlineFired &&
+  !callerAborted &&
+  error !== releaseFailure
+    ? { status: "overran", workTimeoutMs }
+    : { status: "failed", error };
+
 type ScopedMaintenanceLaneBudget<T> = {
   /** Cancels the lane wait and the work alike. */
   signal: AbortSignal;
@@ -954,15 +982,17 @@ const runScopedMaintenanceLane = async <T>(
   // The deadline only starts at the grant. However the entry then ended (the
   // work's cancelled statement, its settle, or the session's own check), the
   // session discarded its backend, which dropped the lane and every
-  // transaction the work left open.
-  if (
-    workTimeoutMs !== null &&
-    workDeadline.signal.aborted &&
-    !callerSignal.aborted
-  ) {
-    return { status: "overran", workTimeoutMs };
-  }
-  return await Promise.reject(ran.error);
+  // transaction the work left open; a discard that failed is raised instead.
+  const failure = laneEntryFailure({
+    error: ran.error,
+    workTimeoutMs,
+    deadlineFired: workDeadline.signal.aborted,
+    callerAborted: callerSignal.aborted,
+    releaseFailure: session.releaseFailure(),
+  });
+  return failure.status === "overran"
+    ? failure
+    : await Promise.reject(failure.error);
 };
 
 type MaintenanceLaneSessionOptions = {
