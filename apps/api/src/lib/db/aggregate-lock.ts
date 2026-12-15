@@ -5071,17 +5071,36 @@ export const lockUnleasedCaseLawSourceForReconciliation = async (
 };
 
 /**
+ * Whether a governor hold that began at `heldSince` keeps a walk: alive
+ * then and not resumed since. The one SQL form of `holdKeeps`, shared by
+ * every mark and by the expiry sweep.
+ */
+export const caseLawWalkHoldKeeps = (heldSince: Date) => {
+  const since = sql`${heldSince.toISOString()}::timestamptz`;
+  return sql`(${caseLawReconciliationWalks.expiresAt} > ${since} AND (${caseLawReconciliationWalks.resumedAt} IS NULL OR ${caseLawReconciliationWalks.resumedAt} < ${since}))`;
+};
+
+/**
  * Select one expired continuation while excluding a live source owner. A
- * walk whose row records a hold (`held_at`) expires only `maxAgeMs` after
- * its observation (`reconciliationWalkExpired`).
+ * walk whose row records a hold (`held_at`), or that the hold in force
+ * keeps (`holdStartedAt`, `caseLawWalkHoldKeeps`), expires only `maxAgeMs`
+ * after its observation (`reconciliationWalkExpired`). The second refusal
+ * holds even for a walk the sweep could not mark because its lease ended
+ * only after the mark.
  */
 export const lockExpiredCaseLawReconciliationWalk = async (
   tx: Transaction,
   cutoff: Date,
-  { maxAgeMs }: { maxAgeMs: number },
+  { maxAgeMs, holdStartedAt }: { maxAgeMs: number; holdStartedAt: Date | null },
 ) => {
   const pastMaxAge = sql`${caseLawReconciliationWalks.observedAt} + make_interval(secs => ${maxAgeMs / 1000}) <= ${cutoff.toISOString()}::timestamptz`;
-  const heldKept = or(isNull(caseLawReconciliationWalks.heldAt), pastMaxAge);
+  const unheld = and(
+    isNull(caseLawReconciliationWalks.heldAt),
+    holdStartedAt === null
+      ? undefined
+      : sql`NOT ${caseLawWalkHoldKeeps(holdStartedAt)}`,
+  );
+  const heldKept = or(unheld, pastMaxAge);
   const walk = (
     await tx
       .select({
@@ -5123,7 +5142,6 @@ export const lockCaseLawReconciliationWalksForHoldMark = async (
   tx: Transaction,
   heldSince: Date,
 ) => {
-  const since = sql`${heldSince.toISOString()}::timestamptz`;
   const walks = await tx
     .select({
       id: caseLawReconciliationWalks.id,
@@ -5137,8 +5155,7 @@ export const lockCaseLawReconciliationWalksForHoldMark = async (
     .where(
       and(
         isNull(caseLawReconciliationWalks.heldAt),
-        sql`${caseLawReconciliationWalks.expiresAt} > ${since}`,
-        sql`(${caseLawReconciliationWalks.resumedAt} IS NULL OR ${caseLawReconciliationWalks.resumedAt} < ${since})`,
+        caseLawWalkHoldKeeps(heldSince),
         sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
       ),
     )

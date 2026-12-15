@@ -57,6 +57,7 @@ import {
   RECONCILIATION_ITEM_STATUS,
   relations,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { abortableSleep } from "@/api/handlers/case-law/ingestion/abortable-sleep";
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
@@ -7622,6 +7623,263 @@ test("a second worker's hold that began before a resume never marks the resumed 
   ).toBe(true);
 });
 
+/** Another owner's live lease on the source, as a turn that has not ended. */
+const leaseToAnotherOwner = async (sourceId: SafeId<"caseLawSource">) => {
+  await db
+    .update(caseLawSources)
+    .set({
+      ingestionLeaseToken: createSafeId<"caseLawSourceIngestionLease">(),
+      // A lease is live against the database's clock, not the test's.
+      ingestionLeaseExpiresAt: sql`now() + interval '1 day'`,
+    })
+    .where(eq(caseLawSources.id, sourceId));
+};
+
+/**
+ * One sweep that runs `onRead` right after each of its reads, in the
+ * sweep's own transaction, with the read's number from 1.
+ */
+const sweepWithReads = async (
+  governor: Pick<ReturnType<typeof busyAfter>, "listingAdmission">,
+  at: Date,
+  onRead: (tx: Transaction, read: number) => Promise<void>,
+): Promise<void> => {
+  const scoped = createIngestionRoleScopedDb(db);
+  let reads = 0;
+  // A read's query object; it runs through `execute` when awaited.
+  const afterRead = (tx: Transaction, query: unknown): unknown => {
+    if (typeof query !== "object" || query === null) {
+      return query;
+    }
+    const execute: unknown = Reflect.get(query, "execute");
+    if (typeof execute === "function") {
+      Reflect.set(query, "execute", async (...args: unknown[]) => {
+        const rows: unknown = await Reflect.apply(execute, query, args);
+        reads += 1;
+        await onRead(tx, reads);
+        return rows;
+      });
+    }
+    return query;
+  };
+  const withReads = (tx: Transaction): Transaction =>
+    new Proxy(tx, {
+      get: (target, key) => {
+        const value: unknown = Reflect.get(target, key, target);
+        if (typeof value !== "function") {
+          return value;
+        }
+        if (key !== "select") {
+          return (...args: unknown[]): unknown =>
+            Reflect.apply(value, target, args);
+        }
+        // `select(...)` answers a builder whose `from` makes the query.
+        return (...fields: unknown[]): unknown => {
+          const builder: unknown = Reflect.apply(value, target, fields);
+          if (typeof builder !== "object" || builder === null) {
+            return builder;
+          }
+          const from: unknown = Reflect.get(builder, "from");
+          if (typeof from === "function") {
+            Reflect.set(builder, "from", (...tables: unknown[]) =>
+              afterRead(target, Reflect.apply(from, builder, tables)),
+            );
+          }
+          return builder;
+        };
+      },
+    });
+  await expireReconciliationContinuations(
+    async (fn) => await scoped(async (tx) => await fn(withReads(tx))),
+    at,
+    governor.listingAdmission,
+  );
+};
+
+/**
+ * One sweep in which the source's lease ends right after the sweep's first
+ * read. The release runs in the sweep's own transaction (the test database
+ * has one session): the model of a release another session commits between
+ * two of the sweep's statements, which read committed shows to the next.
+ * Answers whether the release ran.
+ */
+const sweepWhileLeaseEnds = async (
+  governor: Pick<ReturnType<typeof busyAfter>, "listingAdmission">,
+  at: Date,
+  sourceId: SafeId<"caseLawSource">,
+): Promise<boolean> => {
+  let released = false;
+  await sweepWithReads(governor, at, async (tx, read) => {
+    if (read !== 1) {
+      return;
+    }
+    released = true;
+    await tx
+      .update(caseLawSources)
+      .set({ ingestionLeaseToken: null, ingestionLeaseExpiresAt: null })
+      .where(eq(caseLawSources.id, sourceId));
+  });
+  return released;
+};
+
+test("a sweep marks and expires in one transaction: when its expiry fails, its mark does not stay", async () => {
+  const { sourceId, clock, staged } = await stageHeldTipWalk();
+  clock.at = new Date(staged.observedAt.getTime() + 60_000);
+  const governor = switchedGovernor(
+    { busy: true },
+    () => clock.at.getTime(),
+    2 * DAY_IN_MS,
+  );
+  expect(await governor.listingAdmission.admit()).toBe("hold");
+  // An unmarked walk, for the sweep to mark.
+  await db
+    .update(caseLawReconciliationWalks)
+    .set({ heldAt: null })
+    .where(eq(caseLawReconciliationWalks.id, staged.id));
+  // The sweep's first read picks the walks to mark, its second the one to
+  // expire.
+  let markedInSweep: Date | null | undefined;
+  const failure = new Error("the expiry read fails");
+  const rejection = await sweepWithReads(
+    governor,
+    clock.at,
+    async (tx, read) => {
+      if (read !== 2) {
+        return;
+      }
+      markedInSweep = (
+        await tx
+          .select({ heldAt: caseLawReconciliationWalks.heldAt })
+          .from(caseLawReconciliationWalks)
+          .where(eq(caseLawReconciliationWalks.id, staged.id))
+          .limit(1)
+      ).at(0)?.heldAt;
+      throw failure;
+    },
+  ).then(
+    () => null,
+    (error: unknown) => error,
+  );
+  expect(rejection).toBe(failure);
+  expect(markedInSweep?.getTime()).toBe(clock.at.getTime());
+  expect((await activeWalk(sourceId))?.heldAt).toBeNull();
+});
+
+test("a lease that ends between the sweep's mark and its expiry does not let the sweep drop a walk the hold in force keeps", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  const clock = { at: NOW };
+  const first = switchedGovernor(
+    { busy: false },
+    () => clock.at.getTime(),
+    defaultConfig.holdBackoffMs,
+  );
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => clock.at,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: yieldSecondBatch(first.admitOwedBatch),
+      listingAdmission: first.listingAdmission,
+    }),
+  ).toMatchObject({ type: "yielded" });
+  const staged = (await activeWalk(sourceId)) ?? panic("Expected a walk");
+  expect(staged.heldAt).toBeNull();
+  // The first worker holds the source's lease, in a turn that is not a
+  // listing turn. Two minutes before the walk's day ends, a second worker's
+  // hold begins.
+  await leaseToAnotherOwner(sourceId);
+  const second = switchedGovernor(
+    { busy: true },
+    () => clock.at.getTime(),
+    2 * DAY_IN_MS,
+  );
+  const heldSince = new Date(staged.expiresAt.getTime() - 2 * 60_000);
+  clock.at = heldSince;
+  expect(await second.listingAdmission.admit()).toBe("hold");
+  // A minute past the walk's day, other tests' expired walks are swept
+  // first, so the next sweep's one expiry is this walk's to decide.
+  clock.at = new Date(staged.expiresAt.getTime() + 60_000);
+  await sweepUntilSettled(
+    switchedGovernor({ busy: false }, () => clock.at.getTime(), 1),
+    clock.at,
+  );
+  expect((await activeWalk(sourceId))?.id).toBe(staged.id);
+  // The second worker sweeps; the lease ends after the sweep's mark
+  // skipped the walk and before its expiry. The walk stays.
+  expect(await sweepWhileLeaseEnds(second, clock.at, sourceId)).toBe(true);
+  const kept = (await activeWalk(sourceId)) ?? panic("Expected the walk");
+  expect(kept.heldAt).toBeNull();
+  // The next sweep, the lease gone, records the hold from its start.
+  await sweepUntilSettled(second, clock.at);
+  const marked = (await activeWalk(sourceId)) ?? panic("Expected the walk");
+  expect(marked.heldAt?.getTime()).toBe(heldSince.getTime());
+});
+
+test("a walk created during a hold gets back on resume exactly the life it had when the hold reached it", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  const clock = { at: NOW };
+  // A second worker's hold begins first, for two days.
+  const second = switchedGovernor(
+    { busy: true },
+    () => clock.at.getTime(),
+    2 * DAY_IN_MS,
+  );
+  expect(await second.listingAdmission.admit()).toBe("hold");
+  // Five minutes later the first worker, its database well, creates the
+  // walk and yields after one batch.
+  clock.at = new Date(NOW.getTime() + 5 * 60_000);
+  const first = switchedGovernor(
+    { busy: false },
+    () => clock.at.getTime(),
+    defaultConfig.holdBackoffMs,
+  );
+  const turn = async () =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => clock.at,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: yieldSecondBatch(first.admitOwedBatch),
+      listingAdmission: first.listingAdmission,
+    });
+  expect(await turn()).toMatchObject({ type: "yielded" });
+  const staged = (await activeWalk(sourceId)) ?? panic("Expected a walk");
+  expect(staged.observedAt.getTime()).toBe(clock.at.getTime());
+  expect(staged.heldAt).toBeNull();
+  // The second worker's sweep marks it from its creation, not from the
+  // hold's start.
+  clock.at = new Date(clock.at.getTime() + 60 * 60_000);
+  await sweepUntilSettled(second, clock.at);
+  const marked = (await activeWalk(sourceId)) ?? panic("Expected the walk");
+  expect(marked.heldAt?.getTime()).toBe(staged.observedAt.getTime());
+  // Two hours past its day the written rows' retry takes the first worker's
+  // turn, and its next resumes the walk: it gets its full day back, not the
+  // five minutes before it existed.
+  clock.at = new Date(staged.expiresAt.getTime() + 2 * 60 * 60_000);
+  expect(await turn()).toMatchObject({
+    type: "worked",
+    summary: { unit: "parked-retries" },
+  });
+  expect(await turn()).toMatchObject({ type: "yielded" });
+  const resumed = (await activeWalk(sourceId)) ?? panic("Expected the walk");
+  expect(resumed.resumedAt?.getTime()).toBe(clock.at.getTime());
+  expect(resumed.expiresAt.getTime()).toBe(
+    clock.at.getTime() +
+      (staged.expiresAt.getTime() - staged.observedAt.getTime()),
+  );
+});
+
 /**
  * Every hold of the sequences' governors lasts six hours: long enough for
  * sweeps inside it, short against a walk's day, so holds lapse too.
@@ -7629,7 +7887,9 @@ test("a second worker's hold that began before a resume never marks the resumed 
 const SEQUENCE_HOLD_MS = 6 * 60 * 60_000;
 
 type HoldSequenceStep = {
-  op: "hold" | "turn" | "sweep" | "restart";
+  // `leaseEndsSweep`: the source is leased to another owner when the sweep
+  // begins, and the lease ends between the sweep's first read and the rest.
+  op: "hold" | "turn" | "sweep" | "leaseEndsSweep" | "restart";
   worker: 0 | 1;
   advanceMs: number;
 };
@@ -7640,7 +7900,7 @@ const holdSequenceStep: fc.Arbitrary<HoldSequenceStep> = fc.record({
     "turn",
     "turn",
     "sweep",
-    "sweep",
+    "leaseEndsSweep",
     "restart",
   ),
   worker: fc.constantFrom<HoldSequenceStep["worker"]>(0, 1),
@@ -7651,6 +7911,59 @@ const holdSequenceStep: fc.Arbitrary<HoldSequenceStep> = fc.record({
     13 * 60 * 60_000,
   ),
 });
+
+/**
+ * Runs of steps that independent random steps reach too rarely, all inside
+ * one hold of `holder`, with the other worker's turns between its steps.
+ */
+const holdSequenceRuns = (
+  holder: 0 | 1,
+): Record<string, readonly HoldSequenceStep[]> => {
+  const other = holder === 0 ? 1 : 0;
+  const minute = 60_000;
+  return {
+    // A walk resumed after the hold began meets the holder's sweep.
+    sweepAfterResume: [
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "hold", worker: holder, advanceMs: minute },
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "sweep", worker: holder, advanceMs: minute },
+    ],
+    // A walk the hold keeps passes its day before any sweep marked it, and
+    // its source's lease ends inside the holder's first sweep.
+    leaseEndsPastDay: [
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "hold", worker: holder, advanceMs: 22 * 60 * minute },
+      { op: "leaseEndsSweep", worker: holder, advanceMs: 3 * 60 * minute },
+    ],
+    // A walk created during the hold is marked by it, then resumed.
+    createdDuringHold: [
+      { op: "hold", worker: holder, advanceMs: minute },
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "sweep", worker: holder, advanceMs: minute },
+      { op: "turn", worker: other, advanceMs: minute },
+      { op: "turn", worker: other, advanceMs: minute },
+    ],
+  };
+};
+
+/** Random steps with the runs above among them. */
+const holdSequence: fc.Arbitrary<HoldSequenceStep[]> = fc
+  .array(
+    fc.oneof(
+      { weight: 4, arbitrary: holdSequenceStep.map((step) => [step]) },
+      {
+        weight: 1,
+        arbitrary: fc.constantFrom(
+          ...Object.values(holdSequenceRuns(0)),
+          ...Object.values(holdSequenceRuns(1)),
+        ),
+      },
+    ),
+    { minLength: 6, maxLength: 18 },
+  )
+  .map((runs) => runs.flat());
 
 type HoldWindow = { since: number; until: number };
 
@@ -7666,186 +7979,233 @@ test(
       resumedDuringOtherWorkersHold: 0,
       // A holder's sweep reaches a walk resumed after its hold began.
       sweptAfterResumeInHold: 0,
+      // A lease ends inside a holder's sweep of an unmarked expired walk
+      // its hold keeps.
+      leaseEndedInSweepOfKeptWalk: 0,
+      // A walk created while a hold was in force, kept, then resumed.
+      createdDuringHoldResumed: 0,
     };
     await assertProperty(
       "two workers' hold, lapse, resume, sweep and restart sequences keep the walk expiry invariants",
-      fc.asyncProperty(
-        fc.array(holdSequenceStep, { minLength: 8, maxLength: 32 }),
-        async (steps) => {
-          const sourceId = await seedSource();
-          await settleAllButNewestTip(sourceId);
-          // Sixty rows, ten a turn: a walk spans several turns, so a resume
-          // is often followed by more of them.
-          const reconciliation: SourceReconciliation = {
-            ...stubReconciliation,
-            listSlicePage: wideListing(day(0), 60, 3),
-          };
-          const clock = { at: NOW };
-          const nowMs = () => clock.at.getTime();
-          // Each worker's database is well except during its hold steps.
-          const databases = [{ busy: false }, { busy: false }];
-          const governorOf = (worker: 0 | 1) =>
-            switchedGovernor(
-              databases[worker] ?? panic("A worker"),
-              nowMs,
-              SEQUENCE_HOLD_MS,
-            );
-          const governors = [governorOf(0), governorOf(1)];
-          // The oracle, from the sequence alone: each worker's hold window,
-          // which a hold step opens unless one is in force, a restart ends,
-          // and time lapses; and when each walk was last resumed.
-          const windows: (HoldWindow | undefined)[] = [undefined, undefined];
-          const inForce = (worker: number, at: number) => {
-            const window = windows[worker];
-            return window !== undefined && at < window.until
-              ? window
-              : undefined;
-          };
-          const lastResumed = new Map<string, number>();
-          type Walk = NonNullable<Awaited<ReturnType<typeof activeWalk>>>;
-          const holdKeeps = (window: HoldWindow, walk: Walk) =>
-            walk.expiresAt.getTime() > window.since &&
-            (lastResumed.get(walk.id) ?? Number.NEGATIVE_INFINITY) <
-              window.since;
-          // Walks a hold keeps until resumed: certainly once a sweep of the
-          // holding worker saw them, possibly once any step of it did.
-          const certain = new Set<string>();
-          const possible = new Set<string>();
-          for (const step of steps) {
-            clock.at = new Date(nowMs() + step.advanceMs);
-            const at = nowMs();
-            const { worker } = step;
-            const governor = governors[worker] ?? panic("A worker");
-            const database = databases[worker] ?? panic("A worker");
-            if (step.op === "restart") {
-              governors[worker] = governorOf(worker);
-              windows[worker] = undefined;
-              continue;
+      fc.asyncProperty(holdSequence, async (steps) => {
+        const sourceId = await seedSource();
+        await settleAllButNewestTip(sourceId);
+        // Sixty rows, ten a turn: a walk spans several turns, so a resume
+        // is often followed by more of them.
+        const reconciliation: SourceReconciliation = {
+          ...stubReconciliation,
+          listSlicePage: wideListing(day(0), 60, 3),
+        };
+        const clock = { at: NOW };
+        const nowMs = () => clock.at.getTime();
+        // Each worker's database is well except during its hold steps.
+        const databases = [{ busy: false }, { busy: false }];
+        const governorOf = (worker: 0 | 1) =>
+          switchedGovernor(
+            databases[worker] ?? panic("A worker"),
+            nowMs,
+            SEQUENCE_HOLD_MS,
+          );
+        const governors = [governorOf(0), governorOf(1)];
+        // The oracle, from the sequence alone: each worker's hold window,
+        // which a hold step opens unless one is in force, a restart ends,
+        // and time lapses; and when each walk was last resumed.
+        const windows: (HoldWindow | undefined)[] = [undefined, undefined];
+        const inForce = (worker: number, at: number) => {
+          const window = windows[worker];
+          return window !== undefined && at < window.until ? window : undefined;
+        };
+        const lastResumed = new Map<string, number>();
+        type Walk = NonNullable<Awaited<ReturnType<typeof activeWalk>>>;
+        const holdKeeps = (window: HoldWindow, walk: Walk) =>
+          walk.expiresAt.getTime() > window.since &&
+          (lastResumed.get(walk.id) ?? Number.NEGATIVE_INFINITY) < window.since;
+        const keepsUnmarkedExpired = (
+          window: HoldWindow | undefined,
+          walk: Walk | undefined,
+        ) =>
+          window !== undefined &&
+          walk !== undefined &&
+          holdKeeps(window, walk) &&
+          walk.heldAt === null &&
+          walk.expiresAt.getTime() <= nowMs();
+        const createdDuringHold = (before: Walk | undefined, after: Walk) =>
+          after.id !== before?.id &&
+          [0, 1].some((holder) => inForce(holder, nowMs()) !== undefined);
+        const endLeaseInSweep = async (
+          governor: ReturnType<typeof governorOf>,
+        ) => {
+          await leaseToAnotherOwner(sourceId);
+          // Other tests' expired walks go first, so the next sweep's one
+          // expiry is this walk's to decide.
+          await sweepUntilSettled(
+            switchedGovernor({ busy: false }, nowMs, 1),
+            clock.at,
+          );
+          expect(await sweepWhileLeaseEnds(governor, clock.at, sourceId)).toBe(
+            true,
+          );
+        };
+        // Walks a hold keeps until resumed: certainly once a sweep of the
+        // holding worker saw them, possibly once any step of it did.
+        const certain = new Set<string>();
+        const possible = new Set<string>();
+        // Walks first seen while a hold of either worker was in force.
+        const createdInHold = new Set<string>();
+        for (const step of steps) {
+          clock.at = new Date(nowMs() + step.advanceMs);
+          const at = nowMs();
+          const { worker } = step;
+          const governor = governors[worker] ?? panic("A worker");
+          const database = databases[worker] ?? panic("A worker");
+          if (step.op === "restart") {
+            governors[worker] = governorOf(worker);
+            windows[worker] = undefined;
+            continue;
+          }
+          if (step.op === "hold") {
+            if (inForce(worker, at) === undefined) {
+              windows[worker] = { since: at, until: at + SEQUENCE_HOLD_MS };
             }
-            if (step.op === "hold") {
-              if (inForce(worker, at) === undefined) {
-                windows[worker] = { since: at, until: at + SEQUENCE_HOLD_MS };
-              }
-              database.busy = true;
-              // db-await-in-loop: the sequence's steps run in order
-              expect(await governor.listingAdmission.admit()).toBe("hold");
-              database.busy = false;
-              continue;
-            }
+            database.busy = true;
             // db-await-in-loop: the sequence's steps run in order
-            const before = await activeWalk(sourceId);
-            const window = inForce(worker, at);
-            if (
-              before !== undefined &&
-              window !== undefined &&
-              holdKeeps(window, before)
-            ) {
-              possible.add(before.id);
-              if (step.op === "sweep") {
-                certain.add(before.id);
-              }
+            expect(await governor.listingAdmission.admit()).toBe("hold");
+            database.busy = false;
+            continue;
+          }
+          // db-await-in-loop: the sequence's steps run in order
+          const before = await activeWalk(sourceId);
+          const window = inForce(worker, at);
+          const sweeps = step.op === "sweep" || step.op === "leaseEndsSweep";
+          if (
+            before !== undefined &&
+            window !== undefined &&
+            holdKeeps(window, before)
+          ) {
+            possible.add(before.id);
+            if (sweeps) {
+              certain.add(before.id);
             }
-            if (
-              step.op === "sweep" &&
-              before !== undefined &&
-              window !== undefined &&
-              (lastResumed.get(before.id) ?? Number.NEGATIVE_INFINITY) >=
-                window.since
-            ) {
-              reached.sweptAfterResumeInHold += 1;
-            }
-            const listedFrom = listed.length;
+          }
+          if (
+            sweeps &&
+            before !== undefined &&
+            window !== undefined &&
+            (lastResumed.get(before.id) ?? Number.NEGATIVE_INFINITY) >=
+              window.since
+          ) {
+            reached.sweptAfterResumeInHold += 1;
+          }
+          const listedFrom = listed.length;
+          // db-await-in-loop: the sequence's steps run in order
+          const itemsBefore = (await itemStates(sourceId)).length;
+          if (step.op === "leaseEndsSweep") {
             // db-await-in-loop: the sequence's steps run in order
-            const itemsBefore = (await itemStates(sourceId)).length;
-            if (step.op === "sweep") {
-              // db-await-in-loop: the sequence's steps run in order
-              await sweepUntilSettled(governor, clock.at);
-            } else {
-              // db-await-in-loop: the sequence's steps run in order
-              await runUnitWith({
-                sourceId,
-                reconciliation,
-                now: () => clock.at,
-                owedBatchLimits: { rows: 10, bytes: 1024 },
-                admitOwedBatch: yieldSecondBatch(governor.admitOwedBatch),
-                listingAdmission: governor.listingAdmission,
-              });
+            await endLeaseInSweep(governor);
+            if (keepsUnmarkedExpired(window, before)) {
+              reached.leaseEndedInSweepOfKeptWalk += 1;
             }
+          }
+          if (sweeps) {
             // db-await-in-loop: the sequence's steps run in order
-            const after = await activeWalk(sourceId);
+            await sweepUntilSettled(governor, clock.at);
+          } else {
             // db-await-in-loop: the sequence's steps run in order
-            const items = (await itemStates(sourceId)).length;
-            if (after !== undefined) {
-              const maxAgeAt =
-                after.observedAt.getTime() + walkStore.WALK_MAX_AGE_MS;
-              expect(after.expiresAt.getTime()).toBeLessThanOrEqual(maxAgeAt);
-              if (step.op === "sweep") {
-                // No walk outlives its maximum age.
-                expect(at).toBeLessThan(maxAgeAt);
-                // A walk past its day outlives a sweep only if a hold that
-                // began while it was alive, and before its last resume,
-                // could have kept it.
-                if (after.expiresAt.getTime() <= at) {
-                  expect(possible.has(after.id)).toBe(true);
-                }
-              }
+            await runUnitWith({
+              sourceId,
+              reconciliation,
+              now: () => clock.at,
+              owedBatchLimits: { rows: 10, bytes: 1024 },
+              admitOwedBatch: yieldSecondBatch(governor.admitOwedBatch),
+              listingAdmission: governor.listingAdmission,
+            });
+          }
+          // db-await-in-loop: the sequence's steps run in order
+          const after = await activeWalk(sourceId);
+          // db-await-in-loop: the sequence's steps run in order
+          const items = (await itemStates(sourceId)).length;
+          if (after !== undefined) {
+            const maxAgeAt =
+              after.observedAt.getTime() + walkStore.WALK_MAX_AGE_MS;
+            expect(after.expiresAt.getTime()).toBeLessThanOrEqual(maxAgeAt);
+            if (createdDuringHold(before, after)) {
+              createdInHold.add(after.id);
             }
-            if (before === undefined) {
-              continue;
-            }
-            const expired = before.expiresAt.getTime() <= at;
-            const beforeMaxAgeAt =
-              before.observedAt.getTime() + walkStore.WALK_MAX_AGE_MS;
-            const resumed =
-              after?.id === before.id
-                ? after.resumedAt?.getTime() !== before.resumedAt?.getTime()
-                : !listedTipAfresh(listedFrom) && items > itemsBefore;
-            if (resumed) {
-              // No expired walk resumes unless a hold kept it.
-              expect(!expired || possible.has(before.id)).toBe(true);
-              expect(at).toBeLessThan(beforeMaxAgeAt);
-              // Only a walk a hold kept gets life back on its resume.
-              if (after !== undefined && !possible.has(before.id)) {
-                expect(after.expiresAt.getTime()).toBe(
-                  before.expiresAt.getTime(),
-                );
-              }
-              if (expired) {
-                reached.heldResumed += 1;
-              }
-              if (inForce(1 - worker, at) !== undefined) {
-                reached.resumedDuringOtherWorkersHold += 1;
-              }
-              lastResumed.set(before.id, at);
-              certain.delete(before.id);
-              possible.delete(before.id);
-            } else if (certain.has(before.id) && at < beforeMaxAgeAt) {
-              // No walk expires while held.
-              expect(after?.id).toBe(before.id);
-              if (expired) {
-                reached.heldKept += 1;
-              }
-            } else if (expired && after?.id !== before.id) {
-              reached.expiredEnded += 1;
-              if (
-                !possible.has(before.id) &&
-                [0, 1].some((holder) => {
-                  const held = inForce(holder, at);
-                  return (
-                    held !== undefined &&
-                    before.expiresAt.getTime() <= held.since
-                  );
-                })
-              ) {
-                reached.expiredBeforeHoldStayedExpired += 1;
+            if (sweeps) {
+              // No walk outlives its maximum age.
+              expect(at).toBeLessThan(maxAgeAt);
+              // A walk past its day outlives a sweep only if a hold that
+              // began while it was alive, and before its last resume,
+              // could have kept it.
+              if (after.expiresAt.getTime() <= at) {
+                expect(possible.has(after.id)).toBe(true);
               }
             }
           }
-          await db
-            .delete(caseLawReconciliationWalks)
-            .where(eq(caseLawReconciliationWalks.sourceId, sourceId));
-        },
-      ),
+          if (before === undefined) {
+            continue;
+          }
+          const expired = before.expiresAt.getTime() <= at;
+          const beforeMaxAgeAt =
+            before.observedAt.getTime() + walkStore.WALK_MAX_AGE_MS;
+          const resumed =
+            after?.id === before.id
+              ? after.resumedAt?.getTime() !== before.resumedAt?.getTime()
+              : !listedTipAfresh(listedFrom) && items > itemsBefore;
+          if (resumed) {
+            // No expired walk resumes unless a hold kept it.
+            expect(!expired || possible.has(before.id)).toBe(true);
+            expect(at).toBeLessThan(beforeMaxAgeAt);
+            // Only a walk a hold kept gets life back on its resume.
+            if (after !== undefined && !possible.has(before.id)) {
+              expect(after.expiresAt.getTime()).toBe(
+                before.expiresAt.getTime(),
+              );
+            }
+            // A resume gives back at most the life the walk had when it
+            // was created: a hold reaches a walk no earlier than that.
+            if (after?.id === before.id) {
+              expect(after.expiresAt.getTime() - at).toBeLessThanOrEqual(
+                before.expiresAt.getTime() - before.observedAt.getTime(),
+              );
+            }
+            if (expired) {
+              reached.heldResumed += 1;
+            }
+            if (possible.has(before.id) && createdInHold.has(before.id)) {
+              reached.createdDuringHoldResumed += 1;
+            }
+            if (inForce(1 - worker, at) !== undefined) {
+              reached.resumedDuringOtherWorkersHold += 1;
+            }
+            lastResumed.set(before.id, at);
+            certain.delete(before.id);
+            possible.delete(before.id);
+          } else if (certain.has(before.id) && at < beforeMaxAgeAt) {
+            // No walk expires while held.
+            expect(after?.id).toBe(before.id);
+            if (expired) {
+              reached.heldKept += 1;
+            }
+          } else if (expired && after?.id !== before.id) {
+            reached.expiredEnded += 1;
+            if (
+              !possible.has(before.id) &&
+              [0, 1].some((holder) => {
+                const held = inForce(holder, at);
+                return (
+                  held !== undefined && before.expiresAt.getTime() <= held.since
+                );
+              })
+            ) {
+              reached.expiredBeforeHoldStayedExpired += 1;
+            }
+          }
+        }
+        await db
+          .delete(caseLawReconciliationWalks)
+          .where(eq(caseLawReconciliationWalks.sourceId, sourceId));
+      }),
       { numRuns: 200 },
     );
     expect(reached.heldResumed).toBeGreaterThan(0);
@@ -7854,6 +8214,8 @@ test(
     expect(reached.expiredBeforeHoldStayedExpired).toBeGreaterThan(0);
     expect(reached.resumedDuringOtherWorkersHold).toBeGreaterThan(0);
     expect(reached.sweptAfterResumeInHold).toBeGreaterThan(0);
+    expect(reached.leaseEndedInSweepOfKeptWalk).toBeGreaterThan(0);
+    expect(reached.createdDuringHoldResumed).toBeGreaterThan(0);
   },
   propertyTestTimeout(240_000),
 );

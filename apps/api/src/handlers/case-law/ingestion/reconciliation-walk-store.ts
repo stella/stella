@@ -13,6 +13,7 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import {
+  caseLawWalkHoldKeeps,
   lockCaseLawReconciliationWalksForHoldMark,
   lockExpiredCaseLawReconciliationWalk,
 } from "@/api/lib/db/aggregate-lock";
@@ -213,8 +214,9 @@ export type WalkExpiryHolds = {
 
 /**
  * Whether a hold that began at `holdStartedAt` keeps the walk: it was alive
- * then and its owner has not resumed it since. The same rule guards every
- * write of `heldAt`.
+ * then and its owner has not resumed it since. The same rule, in SQL
+ * (`caseLawWalkHoldKeeps`), guards every write of `heldAt` and the sweep's
+ * expiry.
  */
 const holdKeeps = (
   walk: Pick<ReconciliationWalk, "expiresAt" | "resumedAt">,
@@ -253,20 +255,22 @@ export const reconciliationWalkExpired = (
 };
 
 /** The guard of every `heldAt` write (`holdKeeps`), unmarked walks only. */
-const holdMarkGuard = (heldSince: Date) => {
-  const since = sql`${heldSince.toISOString()}::timestamptz`;
-  return and(
-    isNull(walks.heldAt),
-    sql`${walks.expiresAt} > ${since}`,
-    sql`(${walks.resumedAt} IS NULL OR ${walks.resumedAt} < ${since})`,
-  );
-};
+const holdMarkGuard = (heldSince: Date) =>
+  and(isNull(walks.heldAt), caseLawWalkHoldKeeps(heldSince));
+
+/**
+ * The value of every `heldAt` write: when the hold reached the walk, which
+ * for a walk created during the hold is its creation, so its resume gives
+ * back exactly the life it had then, never more.
+ */
+const holdMark = (heldSince: Date) =>
+  sql`greatest(${heldSince.toISOString()}::timestamptz, ${walks.observedAt})`;
 
 /**
  * The owner's turn, under its lease, records on its walk when the hold in
- * force began, in one guarded statement (`holdMarkGuard`): only a walk the
- * hold keeps, and only once. Returns the walk's mark, or null when the hold
- * does not keep it.
+ * force reached it (`holdMark`), in one guarded statement
+ * (`holdMarkGuard`): only a walk the hold keeps, and only once. Returns the
+ * walk's mark, or null when the hold does not keep it.
  */
 export const markReconciliationWalkHeld = async (
   fencedDb: ScopedDb,
@@ -276,7 +280,7 @@ export const markReconciliationWalkHeld = async (
     // audit: skip — crawl bookkeeping, not a user action
     const [row] = await tx
       .update(walks)
-      .set({ heldAt: heldSince })
+      .set({ heldAt: holdMark(heldSince) })
       .where(and(eq(walks.id, walkId), holdMarkGuard(heldSince)))
       .returning({ heldAt: walks.heldAt });
     return row?.heldAt ?? null;
@@ -284,36 +288,35 @@ export const markReconciliationWalkHeld = async (
 
 /**
  * The sweep, while a hold is in force, records it on every unleased walk
- * the hold keeps, in one transaction that skips a source another holds
+ * the hold keeps, skipping a source another transaction holds
  * (`lockCaseLawReconciliationWalksForHoldMark`): a leased walk is marked by
- * its own turn, and the sweep never waits on a lease.
+ * its own turn, and the sweep never waits on a lease. Runs in the sweep's
+ * transaction, before its expiry decision.
  */
 const markUnleasedWalksHeld = async (
-  scopedDb: ScopedDb,
+  tx: Transaction,
   heldSince: Date,
 ): Promise<void> => {
-  await scopedDb(async (tx) => {
-    const walkIds = await lockCaseLawReconciliationWalksForHoldMark(
-      tx,
-      heldSince,
-    );
-    if (walkIds.length === 0) {
-      return;
-    }
-    // audit: skip — crawl bookkeeping, not a user action
-    await tx
-      .update(walks)
-      .set({ heldAt: heldSince })
-      .where(and(inArray(walks.id, walkIds), holdMarkGuard(heldSince)));
-  });
+  const walkIds = await lockCaseLawReconciliationWalksForHoldMark(
+    tx,
+    heldSince,
+  );
+  if (walkIds.length === 0) {
+    return;
+  }
+  // audit: skip — crawl bookkeeping, not a user action
+  await tx
+    .update(walks)
+    .set({ heldAt: holdMark(heldSince) })
+    .where(and(inArray(walks.id, walkIds), holdMarkGuard(heldSince)));
 };
 
 /**
  * The owner resumes its walk, in one absolute write under its lease: it
  * records when (`resumedAt`, so no hold that began before marks it again)
  * and, when a hold kept it, gives back the life it had left when that hold
- * began, never past its maximum age, and clears the mark. Returns the
- * walk's expiry after the write.
+ * reached it (`holdMark`), never past its maximum age, and clears the mark.
+ * Returns the walk's expiry after the write.
  */
 export const resumeReconciliationWalk = async (
   fencedDb: ScopedDb,
@@ -400,23 +403,26 @@ export const reportStoppedReconciliationWalk = (
 
 /**
  * Each rotation can remove an expired walk even if its own source is
- * disabled. Expired is `reconciliationWalkExpired`. While a governor hold
- * is in force, every unleased walk it keeps first records it
- * (`markUnleasedWalksHeld`), so the row alone decides and the hold outlives
- * a restart; a walk already marked writes nothing again. A leased walk is
- * neither marked nor expired here: its own turn decides.
+ * disabled. Expired is `reconciliationWalkExpired`. Mark and expiry are one
+ * decision, in one transaction: while a governor hold is in force, every
+ * unleased walk it keeps first records it (`markUnleasedWalksHeld`), so the
+ * row alone decides and the hold outlives a restart; then the expiry query
+ * refuses a walk the row or the hold in force keeps, so a walk whose lease
+ * ended between the two is kept too. A leased walk is neither marked nor
+ * expired here: its own turn decides.
  */
 export const discardExpiredReconciliationWalk = async (
   scopedDb: ScopedDb,
   now: Date,
   { holdStartedAt }: WalkExpiryHolds,
 ): Promise<void> => {
-  if (holdStartedAt !== null) {
-    await markUnleasedWalksHeld(scopedDb, holdStartedAt);
-  }
   const removed = await scopedDb(async (tx) => {
+    if (holdStartedAt !== null) {
+      await markUnleasedWalksHeld(tx, holdStartedAt);
+    }
     const expired = await lockExpiredCaseLawReconciliationWalk(tx, now, {
       maxAgeMs: WALK_MAX_AGE_MS,
+      holdStartedAt,
     });
     if (expired === undefined) {
       return undefined;
