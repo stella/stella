@@ -599,6 +599,12 @@
     "scripts/verify-workflow.test.ts": ["**"],
     "scripts/verify.test.ts": ["**"],
     "scripts/visual-preview-scope.test.ts": ["**"],
+    "scripts/wasm-container-toolchain.test.ts": [
+      "package.json",
+      "packages/*/rust-toolchain.toml",
+      "packages/*/scripts/build-wasm-container.sh",
+      "scripts/wasm-container-toolchain.test.ts"
+    ],
     "scripts/web-browser-api-check.test.ts": [
       "apps/web/src/i18n/namespaces/**",
       "apps/web/src/lib/browser-support/floor-probes.gen.json",

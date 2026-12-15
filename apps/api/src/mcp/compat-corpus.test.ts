@@ -6,6 +6,8 @@ import type { InferOutput } from "valibot";
 
 import { normalizeCountry } from "@stll/agent-input";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
+import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
   SEARCH_PAGINATION_COMPLETE,
@@ -367,15 +369,19 @@ beforeEach(() => {
     documentAst: null,
     fulltext: "Rozsudek Nejvyššího soudu ze dne 1. 1. 2020.",
     source: { allowsDerivedAi: true },
+    textIncompleteReason: null,
+    textWithheldReason: null,
   });
   resolveStatuteExpressionMock.mockReset();
   resolveStatuteExpressionMock.mockResolvedValue({
     type: "expression",
+    asOf: "2020-01-01",
     id: "00000000-0000-4000-8000-0000000f0001",
   });
   readPublicLegislationHandlerMock.mockReset();
   readPublicLegislationHandlerMock.mockResolvedValue({
     ...statuteHit,
+    wordingCheck: "dated_wording",
     id: "00000000-0000-4000-8000-0000000f0001",
     slug: "89-2012-obcansky-zakonik",
     documentAst: null,
@@ -1164,13 +1170,24 @@ describe("compat fetch reaching the public corpus", () => {
     });
   });
 
-  test.each([
-    { textState: "pending", adapterKey: "sk-courts", mode: "default" },
-    { textState: "pending", adapterKey: "sk-courts", mode: "anonymized" },
-    { textState: "unavailable", adapterKey: "cz-ns", mode: "default" },
-  ] as const)(
-    "a decision without stored text says it is $textState ($adapterKey, $mode)",
-    async ({ textState, adapterKey, mode }) => {
+  // Whether the text is there comes before its licence: a pending or missing
+  // text is never withheld, and a pending one is never missing.
+  test.each(
+    [
+      { textState: "pending", adapterKey: "sk-courts" },
+      { textState: "unavailable", adapterKey: "cz-ns" },
+    ].flatMap((stored) =>
+      [true, false].flatMap((allowsDerivedAi) =>
+        (["default", "anonymized"] as const).map((mode) => ({
+          ...stored,
+          allowsDerivedAi,
+          mode,
+        })),
+      ),
+    ),
+  )(
+    "a decision without stored text says it is $textState ($adapterKey, $mode, AI use permitted: $allowsDerivedAi)",
+    async ({ textState, adapterKey, allowsDerivedAi, mode }) => {
       await withCorpus(async () => {
         readGatedDecisionMock.mockResolvedValue({
           ...decisionHit,
@@ -1184,7 +1201,9 @@ describe("compat fetch reaching the public corpus", () => {
           documentUnavailable: false,
           documentUrl: "https://example.test/decision.pdf",
           fulltext: null,
-          source: { allowsDerivedAi: true, adapterKey },
+          source: { allowsDerivedAi, adapterKey },
+          textIncompleteReason: null,
+          textWithheldReason: null,
         });
 
         const payload = await run({
@@ -1200,9 +1219,70 @@ describe("compat fetch reaching the public corpus", () => {
             }),
         });
 
+        expect(payload.error).toBeUndefined();
         expect(payload.text).toBe("");
         expect(payload.metadata?.textState).toBe(textState);
         expect(payload.source_url).toBe("https://example.test/decision");
+      });
+    },
+  );
+
+  // Total over the reasons: a new one fails to compile until it has an answer.
+  const HELD_FETCH_ANSWERS = {
+    missing_text: { type: "withheld" },
+    text_changed: { type: "read", textState: "retry" },
+    gate_failed: { type: "read", textState: "retry" },
+  } as const satisfies Record<
+    DecisionTextIncompleteReason,
+    { type: "withheld" } | { type: "read"; textState: string }
+  >;
+
+  test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
+    "a decision the completion check held back for %s answers that reason, not the body state",
+    async (reason) => {
+      await withCorpus(async () => {
+        readGatedDecisionMock.mockResolvedValue({
+          ...decisionHit,
+          id: DECISION_ID,
+          citationsFrom: [],
+          citationsTo: [],
+          citationsNextCursor: null,
+          // What withheldDecisionRead leaves of a read it held back.
+          documentAst: null,
+          documentPending: false,
+          documentReadFailed: false,
+          documentUnavailable: true,
+          bodyUnavailableReason: "unavailable",
+          fulltext: null,
+          source: { allowsDerivedAi: false, adapterKey: "cz-ns" },
+          textIncompleteReason: reason,
+          textWithheldReason: null,
+        });
+
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({
+              args: { id: `decision:${DECISION_ID}` },
+              context: callContext,
+            }),
+        });
+
+        const answer = HELD_FETCH_ANSWERS[reason];
+        switch (answer.type) {
+          case "withheld":
+            expect(payload.error?.code).toBe("permission_denied");
+            break;
+          case "read":
+            expect(payload.error).toBeUndefined();
+            expect(payload.metadata?.textState).toBe(answer.textState);
+            break;
+          default:
+            answer satisfies never;
+        }
       });
     },
   );
@@ -1221,6 +1301,7 @@ describe("compat fetch reaching the public corpus", () => {
       expect(payload.source_url).toBe(statuteHit.sourceUrl);
       expect(payload.title).toBe("Občanský zákoník");
       expect(payload.metadata?.kind).toBe("statute");
+      expect(payload.metadata).toMatchObject({ wordingCheck: "dated_wording" });
       expect(payload.url).toBe(
         `${APP_BASE_URL}/law/cze/statutes/89-2012-obcansky-zakonik`,
       );
@@ -1277,6 +1358,8 @@ describe("compat fetch reaching the public corpus", () => {
         documentAst: null,
         fulltext: "Rozsudek",
         source: { allowsDerivedAi: false },
+        textIncompleteReason: null,
+        textWithheldReason: "source_licence",
       });
 
       const payload = await run({
@@ -1292,6 +1375,37 @@ describe("compat fetch reaching the public corpus", () => {
       expect(payload.error?.hint).toContain("/law/cze/cases/");
     });
   });
+});
+
+describe("a wording that is not there", () => {
+  test.each([
+    [`statute:${STATUTE_ELI}`, true],
+    [`statute:${STATUTE_ELI}`, false],
+  ])(
+    "%s is unavailable, not withheld (AI use permitted: %p)",
+    async (id, allowsDerivedAi) => {
+      await withCorpus(async () => {
+        const statute = await readPublicLegislationHandlerMock();
+        readPublicLegislationHandlerMock.mockResolvedValue({
+          ...statute,
+          documentAst: null,
+          fulltext: null,
+          allowsDerivedAi,
+        });
+
+        const payload = await run({
+          context: createContext(),
+          call: async (callContext) =>
+            await mcpToolHandler(
+              COMPAT_TOOL_SET,
+              "fetch",
+            )({ args: { id }, context: callContext }),
+        });
+
+        expect(payload.error?.code).toBe("not_found");
+      });
+    },
+  );
 });
 
 describe("the law audience reaches no matter data", () => {
@@ -1360,6 +1474,8 @@ describe("the law audience reaches no matter data", () => {
         citationsNextCursor: null,
         fulltext: texts.join("\n\n"),
         source: { allowsDerivedAi: true },
+        textIncompleteReason: null,
+        textWithheldReason: null,
         documentAst: {
           version: 1,
           source: {
@@ -1470,6 +1586,29 @@ describe("the anonymized audience", () => {
   });
 });
 
+test("compat statute read answers unavailable when neither structure nor text could be read", async () => {
+  await withPublicLaw(
+    { featurePublicLaw: true, localDevOpen: false },
+    async () => {
+      readPublicLegislationHandlerMock.mockResolvedValue({
+        ...statuteHit,
+        id: statuteHit.documentId,
+        documentAst: null,
+        fulltext: null,
+        allowsDerivedAi: true,
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
+      });
+      expect(
+        await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
+      ).toMatchObject({
+        type: "not_found",
+        legalAnswer: { reason: "document_unavailable" },
+      });
+    },
+  );
+});
+
 test("compat statute read never fabricates an empty citation when no deployment or publisher URL exists", async () => {
   await withPublicLaw(
     { featurePublicLaw: false, localDevOpen: false },
@@ -1486,7 +1625,19 @@ test("compat statute read never fabricates an empty citation when no deployment 
       });
       expect(
         await readCompatStatute({ context: createContext(), eli: STATUTE_ELI }),
-      ).toEqual({ type: "not_found" });
+      ).toEqual({
+        type: "not_found",
+        legalAnswer: {
+          reason: "document_unavailable",
+          basis: {
+            read: "document",
+            scope: STATUTE_ELI,
+            sourceDocument: "00000000-0000-4000-8000-0000000f0001",
+            asOf: "2020-01-01",
+            completeness: "unchecked",
+          },
+        },
+      });
     },
   );
 });

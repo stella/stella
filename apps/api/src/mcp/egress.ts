@@ -577,7 +577,7 @@ const compatFetchSubjectMetadata = (subject: McpCompatFetchSubject) => {
           : { textState: subject.textState }),
       };
     case "statute":
-      return { kind: subject.kind };
+      return subject;
     default:
       subject satisfies never;
       return panic("Unhandled compat fetch subject");

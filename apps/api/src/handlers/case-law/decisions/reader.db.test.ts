@@ -88,6 +88,7 @@ const fulltextId = createSafeId<"caseLawDecision">();
 const placeholderFulltextId = createSafeId<"caseLawDecision">();
 const emptyAstFulltextId = createSafeId<"caseLawDecision">();
 const bodylessId = createSafeId<"caseLawDecision">();
+const withheldBodylessId = createSafeId<"caseLawDecision">();
 const astAndFulltextId = createSafeId<"caseLawDecision">();
 const withheldFulltextId = createSafeId<"caseLawDecision">();
 const FULLTEXT = "First paragraph.\n\nReference 40 Cdo 1/2026.";
@@ -282,6 +283,11 @@ beforeAll(
       },
       {
         ...row(bodylessId, sourceId),
+        fulltext: "",
+        documentAst: EMPTY_AST,
+      },
+      {
+        ...row(withheldBodylessId, withheldSourceId),
         fulltext: "",
         documentAst: EMPTY_AST,
       },
@@ -599,6 +605,15 @@ describe("public decision reader database boundary", () => {
       throw new Error("Expected bodyless reader source");
     }
     expect(result.ast).toBeNull();
+    expect(result.textAccess).toBe("unavailable");
+  });
+
+  test("a decision without a body is unavailable, not withheld, under a licence that keeps text back", async () => {
+    const result = await read(withheldBodylessId, "blocks");
+    if (result?.status !== "read") {
+      throw new Error("Expected bodyless reader source");
+    }
+    expect(result.textAccess).toBe("unavailable");
   });
 
   test.each([

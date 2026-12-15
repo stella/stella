@@ -5,6 +5,12 @@
  * (`src/tests/fixtures/business-corporations-act-excerpt.ts`). No corpus,
  * database or network is read, so the same calls run in a unit test.
  */
+import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
+
+import {
+  projectStatuteReader,
+  projectStatuteVersion,
+} from "@/api/handlers/legislation/reader-response";
 import { toSafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
 import type {
@@ -23,7 +29,12 @@ import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 export const READ_STATUTE = "read_statute";
 
-const STATUTE_ID = "01a019c1-dac8-7000-86c9-5d3ec8b4022b";
+const STATUTE_ID = toSafeId<"legislationDocument">(
+  "01a019c1-dac8-7000-86c9-5d3ec8b4022b",
+);
+
+/** The day every call reads the act on. */
+const READ_DAY = "2026-01-01";
 
 /** The consolidation every call reads, as the public statute read projects it. */
 const STATUTE_DOCUMENT = {
@@ -47,6 +58,7 @@ const STATUTE_DOCUMENT = {
     version: 1,
   },
   documentType: "act",
+  documentWindow: WHOLE_DOCUMENT_WINDOW,
   documentUrl: null,
   effectiveDate: "2014-01-01",
   eli: BUSINESS_CORPORATIONS_ACT_ELI,
@@ -64,7 +76,7 @@ const STATUTE_DOCUMENT = {
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,
-} as const;
+} satisfies Parameters<typeof projectStatuteReader>[0];
 
 /** The production pipeline, with the corpus reads answered by the fixture. */
 export const callReadStatute = async (args: unknown) => {
@@ -89,29 +101,24 @@ export const callReadStatute = async (args: unknown) => {
     safeDb,
     scopedDb,
     testDependencies: {
-      resolveStatuteExpression: asTestRaw(
-        async () =>
-          await Promise.resolve({ type: "expression", id: STATUTE_ID }),
-      ),
-      readPublicLegislationHandler: asTestRaw(
-        async () => await Promise.resolve(STATUTE_DOCUMENT),
-      ),
-      listStatuteVersionsHandler: asTestRaw(
-        async () =>
-          await Promise.resolve({
-            items: [
-              {
-                id: STATUTE_ID,
-                versionValidFrom: "2024-07-19",
-                versionValidTo: null,
-                expressionKind: "consolidation",
-                windowDisposition: "effective",
-                windowDispositionBasis: null,
-              },
-            ],
-            nextCursor: null,
-          }),
-      ),
+      resolveStatuteExpression: async () =>
+        await Promise.resolve({
+          type: "expression",
+          id: STATUTE_ID,
+          asOf: READ_DAY,
+        }),
+      readPublicLegislationHandler: async (_id, _db, _surface, options) =>
+        await Promise.resolve(
+          projectStatuteReader(STATUTE_DOCUMENT, options?.asOf),
+        ),
+      listStatuteVersionsHandler: async () =>
+        await Promise.resolve({
+          items: [
+            projectStatuteVersion({ ...STATUTE_DOCUMENT, isDefault: true }),
+          ],
+          limit: 1,
+          nextCursor: null,
+        }),
     },
   };
   return await handleMcpToolCall({

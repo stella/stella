@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 
 import { resolveProvisionDocument } from "@/features/case-law/provision-placement";
-import type { ResolvedCitedStatute } from "@/features/case-law/queries/provisions";
+import { citedStatute } from "@/features/case-law/queries/cited-statute.fixture";
 import { toSafeId } from "@/lib/safe-id";
 
-const statute = {
+const statute = citedStatute({
+  asOf: "2014-01-01",
   id: toSafeId<"legislationDocument">("00000000-0000-4000-8000-000000000001"),
   country: "CZE",
   eli: "/eli/cz/89/2012",
@@ -13,9 +14,7 @@ const statute = {
   language: "cs",
   versionValidFrom: "2014-01-01",
   versionValidTo: null,
-  expressionKind: "consolidation",
-  windowDisposition: "effective",
-} as const satisfies ResolvedCitedStatute;
+});
 
 test("every unavailable stored target yields a typed outcome while loading stays pending", () => {
   const base = {
@@ -69,12 +68,13 @@ test("every unavailable stored target yields a typed outcome while loading stays
     status: "pending",
     reason: "no-version-in-force",
   });
-  const older = {
+  const older = citedStatute({
     ...statute,
+    asOf: null,
     id: toSafeId<"legislationDocument">("00000000-0000-4000-8000-000000000002"),
     versionValidFrom: "2010-01-01",
     versionValidTo: "2014-01-01",
-  } satisfies ResolvedCitedStatute;
+  });
   expect(
     resolveProvisionDocument({ ...base, asOf: olderAsOf, versions: [older] }),
   ).toEqual({

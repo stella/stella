@@ -108,6 +108,10 @@
       {
         "reason": "@tanstack/ai-anthropic 1.3 keeps additionalProperties: false on tool input schemas",
         "tokens": 40615
+      },
+      {
+        "reason": "Shorter legislation tool summaries in the discoverable tool list",
+        "tokens": 40360
       }
     ],
     "anthropic/extended": [
@@ -218,6 +222,10 @@
       {
         "reason": "@tanstack/ai-anthropic 1.3 keeps additionalProperties: false on tool input schemas",
         "tokens": 41116
+      },
+      {
+        "reason": "Shorter legislation tool summaries in the discoverable tool list",
+        "tokens": 40861
       }
     ],
     "bedrock/default": [

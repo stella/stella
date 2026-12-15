@@ -5,6 +5,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import { resolvedCitedWork } from "@/features/case-law/queries/cited-statute.fixture";
+
 import { provision } from "./provisions-cited.fixture";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/law" });
@@ -131,22 +133,14 @@ const seedCitedProvision = (client: InstanceType<typeof QueryClient>) => {
     null,
   );
   client.setQueryData(statutesResolveOptions([work]).queryKey, [
-    {
-      ...work,
-      unresolvedReason: null,
-      statute: {
-        country: "CZE",
-        eli: workEli,
-        id: statuteId,
-        language: "cs",
-        slug: "141-1961-sb",
-        title: "141/1961 Sb., trestní řád",
-        versionValidFrom: "1961-01-01",
-        versionValidTo: null,
-        expressionKind: "consolidation",
-        windowDisposition: "effective",
-      },
-    },
+    resolvedCitedWork(work, {
+      id: statuteId,
+      language: "cs",
+      slug: "141-1961-sb",
+      title: "141/1961 Sb., trestní řád",
+      versionValidFrom: "1961-01-01",
+      versionValidTo: null,
+    }),
   ] satisfies ResolvedWorks);
 };
 

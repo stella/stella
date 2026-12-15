@@ -32,8 +32,8 @@ import {
   FEATURE_DISABLED_MESSAGE,
   featureDisabledHint,
   invalidCursorResult,
+  legalNotFound,
   MCP_CONTENT_MAX_CHARS,
-  notFoundResult,
   structuredErrorResult,
 } from "@/api/mcp/tool-utils";
 
@@ -190,12 +190,11 @@ export const compatCorpusFetchResponse = async <TData>({
 
   switch (read.type) {
     case "not_found":
-      return notFoundResult(
-        compatId.kind === "decision"
-          ? "No decision the public may read has this id"
-          : "No statute the public may read has this eli",
-        "Find one with search and pass the id it returns.",
-      );
+      return legalNotFound({
+        message: "No stored text was available for this identifier.",
+        hint: "Check the identifier with search or consult the publisher.",
+        legalAnswer: read.legalAnswer,
+      });
     case "withheld":
       return structuredErrorResult({
         code: "permission_denied",
@@ -208,10 +207,7 @@ export const compatCorpusFetchResponse = async <TData>({
         cursor,
         id: encodeCompatId(compatId),
         maxChars: MCP_CONTENT_MAX_CHARS,
-        subject:
-          compatId.kind === "decision" && read.textState !== undefined
-            ? { kind: compatId.kind, textState: read.textState }
-            : { kind: compatId.kind },
+        subject: read.subject,
         text: read.text,
         title: read.title,
         ...(read.reference && { reference: read.reference }),

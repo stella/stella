@@ -18,6 +18,7 @@ import {
   resolveSlovakLaw,
 } from "@/api/handlers/legal-resolve/law";
 import type { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli";
+import type { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import type { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
 import {
   projectProvisionPreview,
@@ -25,6 +26,10 @@ import {
 } from "@/api/handlers/legislation/reader-response";
 import { status } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  documentMiss,
+  structureMiss,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import { parseAuthProviderId } from "@/api/lib/safe-id-boundaries";
 
@@ -52,38 +57,43 @@ const documentId = createSafeId<"legislationDocument">();
 const eli = "https://www.e-sbirka.cz/eli/cz/sb/2024/1";
 const resolveExpression: typeof resolveStatuteExpression = async () => ({
   type: "expression",
+  asOf: "2020-01-01",
   id: documentId,
 });
 const documentFor = (
   versionValidFrom: string | null,
   versionValidTo: string | null,
+  asOf: string | null,
 ) =>
-  projectStatuteReader({
-    id: documentId,
-    eli,
-    slug: "act",
-    title: "Act",
-    country: "CZE",
-    language: "cs",
-    documentType: "act",
-    status: "in_force",
-    effectiveDate: null,
-    versionValidFrom,
-    versionValidTo,
-    expressionKind: "consolidation",
-    windowDisposition: "effective",
-    windowDispositionBasis: null,
-    sourceUrl: null,
-    documentUrl: null,
-    documentAst: null,
-    fulltext: null,
-    documentWindow: WHOLE_DOCUMENT_WINDOW,
-    citationCaseCount: 0,
-    allowsDerivedAi: true,
-    createdAt: new Date(0),
-    updatedAt: new Date(0),
-    sections: null,
-  });
+  projectStatuteReader(
+    {
+      id: documentId,
+      eli,
+      slug: "act",
+      title: "Act",
+      country: "CZE",
+      language: "cs",
+      documentType: "act",
+      status: "in_force",
+      effectiveDate: null,
+      versionValidFrom,
+      versionValidTo,
+      expressionKind: "consolidation",
+      windowDisposition: "effective",
+      windowDispositionBasis: null,
+      sourceUrl: null,
+      documentUrl: null,
+      documentAst: null,
+      fulltext: null,
+      documentWindow: WHOLE_DOCUMENT_WINDOW,
+      citationCaseCount: 0,
+      allowsDerivedAi: true,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      sections: null,
+    },
+    asOf,
+  );
 const preview = projectProvisionPreview({
   country: "CZE",
   url: null,
@@ -101,7 +111,12 @@ const dependencies = (
   versionValidTo: string | null = null,
 ) => ({
   resolveExpression,
-  readDocument: async () => documentFor(versionValidFrom, versionValidTo),
+  readDocument: (async (_id, _db, _surface, options) =>
+    documentFor(
+      versionValidFrom,
+      versionValidTo,
+      options?.asOf ?? null,
+    )) satisfies typeof readPublicLegislationHandler,
   readPreview: (async (input) => {
     expect(input.anchor).toBe(anchor);
     return {
@@ -133,7 +148,8 @@ describe("law citation resolution", () => {
         kind: "provision",
         section: "12a",
         inForce: { from: null, to: null },
-        versionStatus: "current",
+        wordingCheck: "date_unchecked",
+        versionStatus: "date_unchecked",
       },
     });
     expect(
@@ -380,7 +396,7 @@ describe("law citation resolution", () => {
             )) satisfies typeof readProvisionPreviewHandler,
         },
       );
-      expect(result).toEqual({
+      expect(result).toMatchObject({
         status: "not_found",
         reason: "unknown_section",
       });
@@ -398,7 +414,7 @@ describe("law citation resolution", () => {
           },
           { ...dependencies(), readPreview: readSection(asked) },
         ),
-      ).toEqual({ status: "not_found", reason: "unknown_section" });
+      ).toMatchObject({ status: "not_found", reason: "unknown_section" });
       expect(asked).toEqual([
         { anchor: "par_52", citedAnchor: "par_52-pism_z" },
       ]);
@@ -418,7 +434,7 @@ describe("law citation resolution", () => {
           },
           { ...dependencies(), readPreview: readSection(asked) },
         ),
-      ).toEqual({ status: "not_found", reason: "unknown_section" });
+      ).toMatchObject({ status: "not_found", reason: "unparsed_section" });
       expect(asked).toEqual([]);
     });
 
@@ -431,7 +447,7 @@ describe("law citation resolution", () => {
             { collection: "sb", year: "2006", number: "262", section },
             { ...dependencies(), readPreview: readSection(asked) },
           ),
-        ).toEqual({ status: "not_found", reason: "unknown_section" });
+        ).toMatchObject({ status: "not_found", reason: "unparsed_section" });
         expect(asked).toEqual([]);
       },
     );
@@ -477,7 +493,7 @@ describe("law citation resolution", () => {
           asked.push(input.anchor);
           return input.anchor === "cl_95"
             ? { ...preview, url: "https://example.test/cl_95" }
-            : status(404, { message: "Provision not found" });
+            : status(404, documentMiss(input.documentId, input.anchor));
         }) satisfies typeof readProvisionPreviewHandler,
       },
     );
@@ -497,11 +513,11 @@ describe("law citation resolution", () => {
           ...dependencies(),
           readPreview: (async (input) => {
             asked.push(input.anchor);
-            return status(404, { message: "Provision not found" });
+            return status(404, documentMiss(input.documentId, input.anchor));
           }) satisfies typeof readProvisionPreviewHandler,
         },
       ),
-    ).toEqual({ status: "not_found", reason: "unknown_section" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_section" });
     expect(asked).toEqual(["cl_38"]);
   });
 
@@ -512,7 +528,7 @@ describe("law citation resolution", () => {
       resolveExpression: (async (input) => {
         resolveCount += 1;
         expect(input.eli).toBe(eli);
-        return { type: "expression", id: documentId };
+        return { type: "expression", asOf: "2020-01-01", id: documentId };
       }) satisfies typeof resolveStatuteExpression,
     };
 
@@ -532,7 +548,7 @@ describe("law citation resolution", () => {
         },
         checkedDependencies,
       ),
-    ).toEqual({ status: "not_found", reason: "unknown_document" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_document" });
     expect(resolveCount).toBe(1);
   });
 
@@ -551,8 +567,36 @@ describe("law citation resolution", () => {
             },
             dependencies(),
           ),
-        ).toEqual({ status: "not_found", reason: "unknown_document" });
+        ).toMatchObject({ status: "not_found", reason: "unknown_document" });
       }
+    },
+  );
+
+  test.each([
+    { structure: "unreadable", completeness: "partial" },
+    { structure: "no-blocks", completeness: "unchecked" },
+  ] as const)(
+    "never answers an unknown section when the structure is $structure",
+    async ({ structure, completeness }) => {
+      const answer = await resolveCzechLaw(
+        { collection: "sb", year: "2024", number: "1", section: "12" },
+        {
+          ...dependencies("par_12"),
+          readPreview: async (read) =>
+            status(404, structureMiss(read.documentId, structure)),
+        },
+      );
+      expect(answer).toMatchObject({
+        status: "not_found",
+        reason: "document_unavailable",
+        basis: {
+          read: "document",
+          scope: eli,
+          sourceDocument: documentId,
+          completeness,
+        },
+        hint: expect.stringContaining("was not checked"),
+      });
     },
   );
 
@@ -566,16 +610,28 @@ describe("law citation resolution", () => {
     expect(
       await resolveCzechLaw(input, {
         ...dependencies("par_12"),
-        readPreview: async () =>
-          status(404, { message: "Provision not found" }),
+        readPreview: async (read) =>
+          status(404, documentMiss(read.documentId, read.anchor)),
       }),
-    ).toEqual({ status: "not_found", reason: "unknown_section" });
+    ).toMatchObject({
+      status: "not_found",
+      reason: "unknown_section",
+      basis: { read: "provision", completeness: "complete" },
+    });
     expect(
       await resolveCzechLaw(input, {
         ...dependencies("par_12"),
-        resolveExpression: async () => ({ type: "unknown-work" }),
+        resolveExpression: async () => ({
+          type: "unknown-work",
+          basis: {
+            read: "wordings",
+            scope: eli,
+            asOf: null,
+            completeness: "complete",
+          },
+        }),
       }),
-    ).toEqual({ status: "not_found", reason: "unknown_document" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_document" });
   });
 });
 
@@ -611,7 +667,7 @@ const readWrittenCitation = async ({
       ...dependencies("par_2"),
       resolveExpression: (async (input) => {
         openedEli = input.eli;
-        return { type: "expression", id: documentId };
+        return { type: "expression", asOf: "2020-01-01", id: documentId };
       }) satisfies typeof resolveStatuteExpression,
       readNamedWorks: async (name) => {
         namesRead.push(name);
@@ -669,7 +725,7 @@ describe("written law citations", () => {
     const read = await readWrittenCitation({
       citation: "zákona o obětech trestných činů",
     });
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -685,7 +741,7 @@ describe("written law citations", () => {
         { eli: CONSTITUTIONAL_COURT_ACT_ELI, validUntil: null },
       ],
     });
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -728,7 +784,7 @@ describe("written law citations", () => {
     "%s names a reporter or treaty, not a statute, and opens nothing",
     async (citation) => {
       const read = await readWrittenCitation({ citation });
-      expect(read.response).toEqual({
+      expect(read.response).toMatchObject({
         status: "not_found",
         reason: "unknown_document",
       });
@@ -740,7 +796,7 @@ describe("written law citations", () => {
 
   test("text that is not shaped like an act name is not reported", async () => {
     const read = await readWrittenCitation({ citation: "unknown" });
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -765,7 +821,7 @@ const readHungarian = async (
     ...dependencies(),
     resolveExpression: (async (expression) => {
       openedEli = expression.eli;
-      return { type: "expression", id: documentId };
+      return { type: "expression", asOf: "2020-01-01", id: documentId };
     }) satisfies typeof resolveStatuteExpression,
     readPreview: (async (read) => {
       anchors.push(read.anchor);
@@ -775,7 +831,7 @@ const readHungarian = async (
             country: "HUN",
             url: `https://example.test/${read.anchor}`,
           }
-        : status(404, { message: "Provision not found" });
+        : status(404, documentMiss(read.documentId, read.anchor));
     }) satisfies typeof readProvisionPreviewHandler,
     today: () => "2026-11-19",
   });
@@ -889,7 +945,7 @@ describe("Hungarian law citations", () => {
       section: "1. §",
     });
     expect(read.eli).toBeUndefined();
-    expect(read.response).toEqual({
+    expect(read.response).toMatchObject({
       status: "not_found",
       reason: "unknown_document",
     });
@@ -921,7 +977,7 @@ for (const country of PUBLIC_COUNTRIES.filter(
         country,
         input: { citation: "0/0000" },
       }),
-    ).toEqual({ status: "not_found", reason: "unknown_document" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_document" });
   });
 }
 

@@ -118,7 +118,8 @@ const provision = {
     section: "1",
     readerUrl: "/law/fixture",
     inForce: { from: null, to: null },
-    versionStatus: "current",
+    wordingCheck: "date_unchecked",
+    versionStatus: "date_unchecked",
     blocks: [{ text: "Public provision text" }],
   },
 } as const satisfies LegalResolveResponse;

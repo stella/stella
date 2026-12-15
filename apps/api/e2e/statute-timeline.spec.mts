@@ -1,14 +1,45 @@
 import { expect, test } from "@playwright/test";
 import type { FrameLocator, Page } from "@playwright/test";
+import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import * as v from "valibot";
 
 import { MCP_APP_SANDBOX_CONTENT_DIRECTIVES } from "@stll/api-contract/mcp-app-sandbox-policy";
 import { MCP_WEB_HANDOFF_TOOL_NAME } from "@stll/api-contract/mcp-web-handoff";
 
-import { READ_PROVISION_HISTORY_PROJECTION } from "../src/lib/chat/legislation-result-projections";
+import type * as Projections from "../src/lib/chat/legislation-result-projections";
+import { importSourceModule } from "./source-module.helpers.mts";
 
-type ProvisionHistory = v.InferInput<typeof READ_PROVISION_HISTORY_PROJECTION>;
+type ProvisionHistory = v.InferInput<
+  typeof Projections.READ_PROVISION_HISTORY_PROJECTION
+>;
+
+const isProjections = (value: unknown): value is typeof Projections =>
+  typeof value === "object" &&
+  value !== null &&
+  "READ_PROVISION_HISTORY_PROJECTION" in value;
+
+const loaded: { projections?: typeof Projections } = {};
+const parseHistory = (history: ProvisionHistory) =>
+  v.parse(
+    (loaded.projections ?? panic("The projections load in beforeAll"))
+      .READ_PROVISION_HISTORY_PROJECTION,
+    history,
+  );
+
+test.beforeAll(async () => {
+  const projections = await importSourceModule(
+    new URL(
+      "../src/lib/chat/legislation-result-projections.ts",
+      import.meta.url,
+    ),
+  );
+  if (!isProjections(projections)) {
+    panic("The projections bundle is missing the provision history");
+  }
+  loaded.projections = projections;
+});
+
 type FixtureHost = {
   calls: { name: string; arguments: Record<string, unknown> }[];
   failures: string[];
@@ -100,18 +131,18 @@ const VERSION_NEVER_IN_FORCE = {
   nextTextCursor: null,
   truncated: false,
 } satisfies ProvisionHistory["items"][number];
-const FIRST_PAGE = v.parse(READ_PROVISION_HISTORY_PROJECTION, {
+const FIRST_PAGE = {
   eli: INPUT.eli,
   anchor: INPUT.anchor,
   items: [VERSION_2021, VERSION_2020],
   nextCursor: "timeline-page-2",
-} satisfies ProvisionHistory);
-const SECOND_PAGE = v.parse(READ_PROVISION_HISTORY_PROJECTION, {
+} satisfies ProvisionHistory;
+const SECOND_PAGE = {
   eli: INPUT.eli,
   anchor: INPUT.anchor,
   items: [VERSION_WITHHELD],
   nextCursor: null,
-} satisfies ProvisionHistory);
+} satisfies ProvisionHistory;
 
 const mountTimeline = async ({
   page,
@@ -128,10 +159,7 @@ const mountTimeline = async ({
   initialHistory?: ProvisionHistory;
   browserErrors: string[];
 }): Promise<FrameLocator> => {
-  const parsedHistory = v.parse(
-    READ_PROVISION_HISTORY_PROJECTION,
-    initialHistory,
-  );
+  const parsedHistory = parseHistory(initialHistory);
   page.on("pageerror", (error) => browserErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") {
@@ -307,7 +335,7 @@ const mountTimeline = async ({
       hostLocale: locale,
       input: INPUT,
       firstPage: parsedHistory,
-      secondPage: SECOND_PAGE,
+      secondPage: parseHistory(SECOND_PAGE),
       handoffTool: MCP_WEB_HANDOFF_TOOL_NAME,
     },
   );

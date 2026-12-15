@@ -119,8 +119,8 @@ impl BlockedRouteNotice {
   }
 }
 
-/// The TLS provider of every desktop connection: aws-lc-rs, which with
-/// `prefer-post-quantum` offers the hybrid X25519MLKEM768 key share first.
+/// The TLS provider of every desktop connection: aws-lc-rs, which offers the
+/// hybrid X25519MLKEM768 key share first.
 pub(crate) fn tls_provider() -> rustls::crypto::CryptoProvider {
   rustls::crypto::aws_lc_rs::default_provider()
 }

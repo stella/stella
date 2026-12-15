@@ -32,6 +32,12 @@ const responseForOutcome = (
         code: "LEGISLATION_PROVISION_NOT_FOUND",
         message: "Statute provision version not found",
       });
+    case "structure_unavailable":
+      return status(409, {
+        code: "LEGISLATION_PROVISION_UNCHECKED",
+        message:
+          "The stored statute version has no readable structure, so the provision could not be checked",
+      });
     case "ambiguous_version":
       return status(409, {
         code: "LEGISLATION_VERSION_AMBIGUOUS",

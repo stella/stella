@@ -17,7 +17,11 @@ import {
   serializeRegistry,
   splitTestId,
 } from "./flaky-test-quarantine";
-import { QUARANTINE_ACTION, unownedBunTestSteps } from "./flaky-test-workflow";
+import {
+  includesBunTestCommand,
+  QUARANTINE_ACTION,
+  unownedBunTestSteps,
+} from "./flaky-test-workflow";
 import { evaluate } from "./github-expression";
 import { workflowJobSteps } from "./workflow-steps";
 
@@ -272,6 +276,109 @@ describe("workflow quarantine ownership", () => {
     expect(unownedBunTestSteps(fixture, "fixture.yml")).toEqual([
       "fixture.yml: jobs.check.steps[0]",
     ]);
+  });
+});
+
+// A shell `${...}` or GitHub `${{ ... }}` around `body`.
+const dollarBraces = (body: string) => ["$", "{", body, "}"].join("");
+
+describe("chained Bun test commands", () => {
+  test.each([
+    "bun run generate:runtime && bun scripts/run-tests.ts src/lib/files/converted-formats.converter.test.ts",
+    "bun install; bun test",
+    "bun run lint || bun run test:postgres",
+    "bun run test src | tee test.log",
+    "cd apps/api && (bun --cwd=. test)",
+    "bun run generate:runtime\nPROVIDER_REQUEST_SHARD=1/2 bun scripts/run-tests.ts src/x",
+    "PROVIDER_REQUEST_SHARD=1/2 \\\n  bun scripts/run-tests.ts src/x",
+    "bun \\\n  run test",
+    `bun run lint ${dollarBraces("{ inputs.flag == 'a b' }")} && bun test`,
+    "# setup notes end in a backslash \\\nbun test",
+    "bun run build a#b\nbun test",
+    // The executable is read after quote removal, as the shell reads it.
+    '"bun" test',
+    "\\bun test",
+    "$'bun' test",
+    // A backslash escapes a quote inside an ANSI-C string.
+    "echo $'it\\'s'\nbun test",
+    // The tokenizer decodes ANSI-C escapes, so an escaped spelling counts.
+    "$'\\x62un' test",
+    "bun $'\\164est'",
+    // An expression ends at the first `}}` outside its quoted strings.
+    `echo ${dollarBraces("{ '}}' }")} && bun test`,
+    `echo ${dollarBraces("{ 'it''s }}' }")} && bun test`,
+  ])("sees a test run in any command of the chain: %j", (run) => {
+    expect(includesBunTestCommand(run)).toBe(true);
+    const fixture = { jobs: { check: { steps: [{ run }] } } };
+    expect(unownedBunTestSteps(fixture, "fixture.yml")).toEqual([
+      "fixture.yml: jobs.check.steps[0]",
+    ]);
+  });
+
+  test.each([
+    "bun run generate:runtime && bun run lint",
+    "echo 'bun test' && bun run build",
+    "bun run build # bun test",
+    "bun run build && echo test",
+    `bun run build ${dollarBraces("{ matrix.x }")} && echo "a; bun test b"`,
+    "echo $'bun test'",
+    `echo ${dollarBraces("{ ' && bun test }}' }")}`,
+  ])("finds no test run in a chain without one: %j", (run) => {
+    expect(includesBunTestCommand(run)).toBe(false);
+  });
+
+  // `${a b}` is not a substitution the tokenizer can read.
+  test("counts an unreadable script as a test run only for a bun word", () => {
+    const unreadable = dollarBraces("a b");
+    expect(includesBunTestCommand(`echo ${unreadable} && bun run build`)).toBe(
+      true,
+    );
+    expect(
+      includesBunTestCommand(`echo ${unreadable} && "bun" run build`),
+    ).toBe(true);
+    expect(includesBunTestCommand(`echo ${unreadable} "bun test"`)).toBe(false);
+  });
+
+  test("the repository's chained test steps are seen, and owned", () => {
+    const workflows = path.join(REPOSITORY_ROOT, ".github/workflows");
+    const chained = readdirSync(workflows)
+      .filter((file) => file.endsWith(".yml") || file.endsWith(".yaml"))
+      .flatMap((file) => {
+        const workflow: unknown = Bun.YAML.parse(
+          readFileSync(path.join(workflows, file), "utf-8"),
+        );
+        const jobs =
+          typeof workflow === "object" && workflow !== null
+            ? Object.values(Reflect.get(workflow, "jobs") ?? {})
+            : [];
+        return jobs.flatMap((job: unknown) => {
+          const steps: unknown =
+            typeof job === "object" && job !== null
+              ? Reflect.get(job, "steps")
+              : undefined;
+          return Array.isArray(steps)
+            ? steps.flatMap((step: unknown) => {
+                const run: unknown =
+                  typeof step === "object" && step !== null
+                    ? Reflect.get(step, "run")
+                    : undefined;
+                return typeof run === "string" &&
+                  /generate:runtime\s*&&\s*bun scripts\/run-tests\.ts/u.test(
+                    run,
+                  )
+                  ? [{ file, run }]
+                  : [];
+              })
+            : [];
+        });
+      });
+
+    expect(chained.map(({ file }) => file).toSorted()).toEqual([
+      "converter-tests.yml",
+      "nightly-property-test.yml",
+      "nightly-property-test.yml",
+    ]);
+    expect(chained.every(({ run }) => includesBunTestCommand(run))).toBe(true);
   });
 });
 

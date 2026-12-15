@@ -168,6 +168,28 @@ beforeAll(async () => {
       letter: "par_2-odst_1-pism_a",
     }),
   });
+  await db.insert(legislationDocuments).values([
+    {
+      sourceId,
+      eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/90",
+      title: "90/2012 Sb.",
+      country: "CZE",
+      language: "cs",
+      expressionKind: "promulgated",
+      versionValidFrom: OLD_FROM,
+    },
+    {
+      sourceId,
+      eli: "https://www.e-sbirka.cz/eli/cz/sb/2012/91",
+      title: "91/2012 Sb.",
+      country: "CZE",
+      language: "cs",
+      windowDisposition: "invalid-window",
+      windowDispositionBasis: "reversed",
+      versionValidFrom: CURRENT_FROM,
+      versionValidTo: OLD_FROM,
+    },
+  ]);
 }, 120_000);
 
 afterAll(async () => {
@@ -175,6 +197,26 @@ afterAll(async () => {
 });
 
 describe("profile-driven law resolution over stored consolidations", () => {
+  test.each([
+    { number: "89", asOf: OLD_FROM, reason: "before_first_wording" },
+    { number: "90", asOf: TODAY, reason: "promulgated_only" },
+    { number: "91", asOf: TODAY, reason: "publisher_window_inconsistent" },
+    { number: "92", asOf: TODAY, reason: "unknown_document" },
+  ])(
+    "returns $reason for a dated act lookup",
+    async ({ number, asOf, reason }) => {
+      const answer = await resolveCzechLaw(
+        { collection: "sb", year: "2012", number, section: "2", asOf },
+        { legislationDb, today: () => TODAY },
+      );
+      expect(answer).toMatchObject({
+        status: "not_found",
+        reason,
+        basis: { read: "wordings", asOf },
+      });
+    },
+  );
+
   test.each(ACTS)(
     "$number/$year resolves text, structured identity and short titles",
     async (act) => {
@@ -275,13 +317,13 @@ describe("profile-driven law resolution over stored consolidations", () => {
         { citation: "99999/2021 Z. z.", section: SECTION, asOf: TODAY },
         { legislationDb, today: () => TODAY },
       ),
-    ).toEqual({ status: "not_found", reason: "unknown_document" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_document" });
     expect(
       await resolveSlovakLaw(
         { citation: "513/1991 Zb.", section: "99999", asOf: TODAY },
         { legislationDb, today: () => TODAY },
       ),
-    ).toEqual({ status: "not_found", reason: "unknown_section" });
+    ).toMatchObject({ status: "not_found", reason: "unknown_section" });
   });
 
   test("the printed Slovak collection changes at the 1992/1993 boundary", async () => {
@@ -294,7 +336,7 @@ describe("profile-driven law resolution over stored consolidations", () => {
           { collection: expected, number: "99999", year, section: SECTION },
           { legislationDb, today: () => TODAY },
         ),
-      ).toEqual({ status: "not_found", reason: "unknown_document" });
+      ).toMatchObject({ status: "not_found", reason: "unknown_document" });
       expect(
         await resolveSlovakLaw(
           { collection: wrong, number: "99999", year, section: SECTION },

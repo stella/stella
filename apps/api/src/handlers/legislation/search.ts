@@ -105,6 +105,7 @@ import {
   eligibleExpression,
   inForceOn,
   inForceToday,
+  legalDayAt,
   legislationStatusToday,
   type LegislationVersionRef,
   legislationVersionRef,
@@ -167,9 +168,7 @@ import {
 } from "@/api/lib/search/highlight";
 import { isRecord } from "@/api/lib/type-guards";
 
-type LegislationHit = v.InferOutput<
-  typeof searchLegislationSuccessResponseSchema
->["items"][number];
+type LegislationHit = Parameters<typeof projectLegislationSearchHit>[0];
 
 type RawRow = Record<string, unknown>;
 
@@ -308,7 +307,7 @@ const legislationSearchWindow = (
   asOf: string | undefined,
 ): SQL =>
   asOf === undefined
-    ? openedBy(ref, sql`CURRENT_DATE`)
+    ? openedBy(ref, legalDayAt(ref.country))
     : inForceOn(ref, sql`${asOf}::date`);
 
 /** The request filters a stored version must satisfy to stand for a hit. */
@@ -1622,7 +1621,11 @@ const corpusLegislationReadsOf = (
 const projectSearchHits = (
   hits: LegislationHit[],
   dependencies: SearchLegislationDependencies,
-) => hits.map(dependencies.projectHit ?? projectLegislationSearchHit);
+  asOf: string | undefined,
+) =>
+  hits.map((hit) =>
+    (dependencies.projectHit ?? projectLegislationSearchHit)(hit, asOf ?? null),
+  );
 
 /**
  * The serving legislation generation, or null under the pg-fts provider. No
@@ -2114,7 +2117,7 @@ const runSearchLegislation = async (
     const response: v.InferOutput<
       typeof searchLegislationSuccessResponseSchema
     > = {
-      items: projectSearchHits(items, dependencies),
+      items: projectSearchHits(items, dependencies, body.asOf),
       nextCursor,
       paginationOutcome,
       total: SEARCH_TOTAL_NOT_COUNTED,
@@ -2137,7 +2140,7 @@ const config = {
     "Full-text search the stella legislation corpus, returning ranked results " +
     "with strict or relaxed match metadata, a highlighted snippet and each document's ELI, title, country, " +
     "language, type, status, effective date, and the matched version's validity window. " +
-    "Use asOf to search the consolidation in force on an ISO date; omit it to include historical wording. Filter by jurisdiction, " +
+    "Use asOf to select stored wording by ISO date. Undated hits carry date_unchecked. Filter by jurisdiction, " +
     "document type, status, source, language, and effective-date range; " +
     `paginate with limit and cursor. ${PUBLIC_JURISDICTIONS_DESCRIPTION} Only admitted jurisdictions and sources cleared for redistribution ` +
     "are searched. Read a hit in full with legislation.read; use " +

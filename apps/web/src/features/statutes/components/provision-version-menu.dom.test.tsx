@@ -58,6 +58,8 @@ const version = ({
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,
+  // The version list tests no date.
+  wordingCheck: "date_unchecked",
   sourceUrl: null,
   documentUrl: null,
   isDefault,

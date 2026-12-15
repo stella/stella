@@ -76,6 +76,19 @@ const resolveProvision = async (
     items: [provision],
     legislationDb,
   });
+  if (
+    resolution?.status === "rejected" &&
+    resolution.reason === "structure_unavailable"
+  ) {
+    return Result.err(
+      new HandlerError({
+        status: 422,
+        code: MATTER_DEADLINE_REFUSAL_CODE.provisionUnchecked,
+        message: `Provision ${provision.provisionId} of ${provision.statuteId} at ${provision.version} could not be checked: the stored version has no readable structure.`,
+        hint: "Read the text with read_statute and propose the deadline without a provision.",
+      }),
+    );
+  }
   if (resolution?.status !== "available") {
     return Result.err(
       new HandlerError({

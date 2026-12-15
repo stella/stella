@@ -18,6 +18,10 @@ import type { PublicHandlerConfig } from "@/api/lib/api-handlers";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import {
+  documentMiss,
+  structureMiss,
+} from "@/api/lib/legal-search/legal-answer-basis";
+import {
   buildProvisionPreview,
   previewVersionColumns,
 } from "@/api/lib/legal-search/legislation-provision-preview";
@@ -29,15 +33,19 @@ import {
 import { buildLegislationDocumentAppUrl } from "@/api/lib/legal-search/public-law-app-urls";
 import type { LegislationReadDb } from "@/api/lib/legislation-public-read-db";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
+import { legalNotFoundResponseSchema } from "@/api/lib/search/public-error-response";
 
 const PREVIEW_READ_STEP = "provisionPreview.corpusAst";
 
 const config = {
   effect: "unverified",
   contract: "patch",
-  response: safePublicHandlerResponseSchemasWithStatusText(
-    provisionPreviewSuccessResponseSchema,
-  ),
+  response: {
+    ...safePublicHandlerResponseSchemasWithStatusText(
+      provisionPreviewSuccessResponseSchema,
+    ),
+    404: legalNotFoundResponseSchema,
+  },
   cache: { kind: "public", maxAge: 3600, swr: 86_400 },
   // Not a capability: a cacheable browser citation-preview read gated
   // by the public-law route hook, neither of
@@ -94,25 +102,28 @@ export const readProvisionPreviewHandler = async ({
   );
 
   if (version === undefined) {
-    return status(404, { message: "Legislation document not found" });
+    return status(404, documentMiss(documentId));
   }
 
   // Outside the transaction above: the AST lives in object storage.
-  const blocks = await readVersionBlocks({
+  const structure = await readVersionBlocks({
     surface: "pages",
     row: version,
     legislationDb,
     step: PREVIEW_READ_STEP,
   });
+  if (structure.type !== "blocks") {
+    return status(404, structureMiss(documentId, structure.type));
+  }
   const preview = buildProvisionPreview({
     version,
-    blocks,
+    blocks: structure.blocks,
     anchor,
     citedAnchor,
   });
 
   if (preview.blocks.length === 0) {
-    return status(404, { message: "Provision not found" });
+    return status(404, documentMiss(documentId, anchor));
   }
 
   return projectProvisionPreview({

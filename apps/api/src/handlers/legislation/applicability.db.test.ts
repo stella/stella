@@ -1,8 +1,10 @@
+import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
+import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 import {
   isEligibleLegislationExpression,
   LEGISLATION_EXPRESSION_KINDS,
@@ -16,24 +18,45 @@ import type {
   LegislationWindowDisposition,
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
+import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
+import { todayFor } from "@stll/time";
 
-import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import {
+  legislationDocuments,
+  legislationSearchDocuments,
+  legislationSources,
+} from "@/api/db/schema";
 import {
   readStatuteByEliHandler,
   resolveStatuteExpression,
+  resolveStoredWording,
 } from "@/api/handlers/legislation/by-eli";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
-import { listStatutesHandler } from "@/api/handlers/legislation/list";
+import { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
+import {
+  listStatutesHandler,
+  listValidity,
+} from "@/api/handlers/legislation/list";
+import { createPublicLegislationRoute } from "@/api/handlers/legislation/public-routes";
 import { resolveStatutesHandler } from "@/api/handlers/legislation/resolve";
+import { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import { readLegislationShelf } from "@/api/handlers/legislation/shelf";
+import { listStatuteVersionsHandler } from "@/api/handlers/legislation/versions";
 import { selectDefaultVersionId } from "@/api/handlers/legislation/work-key";
+import { createHttpApp } from "@/api/http/app";
+import { mount } from "@/api/http/route";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { wordingDate } from "@/api/lib/legal-search/legal-answer-basis";
 import { legislationCountriesFor } from "@/api/lib/legal-search/legislation-redistribution";
 import {
   eligibleExpression,
   inForceOn,
+  inForceToday,
+  legalDayAt,
+  legislationStatusToday,
+  legislationVersionRef,
   legislationVersionRefAt,
 } from "@/api/lib/legal-search/legislation-validity-window";
 import { resolveWorksAtDate } from "@/api/lib/legal-search/legislation-works-at-date";
@@ -41,6 +64,13 @@ import type {
   LegislationReadDb,
   LegislationReadTransaction,
 } from "@/api/lib/legislation-public-read-db";
+import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
+import { isMcpEgressPlan } from "@/api/mcp/tool-types";
+import { serializeToolResult } from "@/api/mcp/tool-utils";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
+import { serveForTest } from "@/api/tests/helpers/test-server";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -62,6 +92,8 @@ type Seed = {
   id?: SafeId<"legislationDocument">;
   eli: string;
   slug?: string;
+  status?: "repealed";
+  sourceId?: SafeId<"legislationSource">;
   language?: string;
   kind?: LegislationExpressionKind;
   disposition?: LegislationWindowDisposition;
@@ -371,31 +403,111 @@ const ranking = {
   }),
 };
 
+const gapEli = "CZ/2010/481";
+const repealEli = "CZ/2010/482";
+const otherSourceId = createSafeId<"legislationSource">();
+const halfEli = "CZ/2010/485";
+version({ eli: halfEli, from: null, to: "2014-01-01" });
+version({ eli: repealEli, language: "sk", from: "2016-01-01", to: null });
+const splitEli = "CZ/2010/486";
+version({ eli: splitEli, from: "2011-01-01", to: "2012-01-01" });
+version({
+  eli: splitEli,
+  sourceId: otherSourceId,
+  from: "2014-01-01",
+  to: null,
+});
+const undatedEli = "CZ/2010/483";
+version({ eli: gapEli, from: "2011-01-01", to: "2012-01-01" });
+version({ eli: gapEli, from: "2014-01-01", to: "2015-01-01" });
+const repealId = version({
+  eli: repealEli,
+  from: "2011-01-01",
+  to: "2012-01-01",
+  status: "repealed",
+});
+version({ eli: undatedEli, from: null, to: null, kind: "unversioned" });
+
+// Stored, but of a country no read serves and no legal day is defined for.
+const UNLISTED_ELI = "DE/2020/1";
+const UNLISTED_TERM = "unlistedcountryterm";
+const UNLISTED_UNDATED_ELI = "DE/2020/2";
+/** One row with a stated window, and one kept as a single unversioned text. */
+const unlisted = {
+  dated: {
+    id: createSafeId<"legislationDocument">(),
+    eli: UNLISTED_ELI,
+    versionValidFrom: daysFromToday(-1),
+    expressionKind: "consolidation",
+  },
+  undated: {
+    id: createSafeId<"legislationDocument">(),
+    eli: UNLISTED_UNDATED_ELI,
+    versionValidFrom: null,
+    expressionKind: "unversioned",
+  },
+} as const;
+const unlistedRows = Object.values(unlisted);
+
 beforeAll(async () => {
   client = await createTestPglite();
   const db = drizzle({ client });
   await db.execute(sql.raw("SET TIME ZONE 'UTC'"));
+  await db.execute(
+    sql.raw(
+      "CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)",
+    ),
+  );
   await db.insert(legislationSources).values({
     id: sourceId,
     adapterKey: "applicability-open",
     name: "Open statutes source",
   });
+  await db.insert(legislationSources).values({
+    id: otherSourceId,
+    adapterKey: "applicability-other",
+    name: "Second statutes source",
+  });
   await db.insert(legislationDocuments).values(
     seeds.map((seed) => ({
       id: seed.id ?? createSafeId<"legislationDocument">(),
-      sourceId,
+      sourceId: seed.sourceId ?? sourceId,
       eli: seed.eli,
       slug: seed.slug ?? null,
       title: `Act ${seed.eli}`,
+      fulltext: `Text of ${seed.eli}`,
       country: "CZE",
       language: seed.language ?? "cs",
       documentType: "act",
-      status: "current",
+      status: seed.status ?? "current",
       versionValidFrom: seed.from,
       versionValidTo: seed.to,
       expressionKind: seed.kind ?? "consolidation",
       windowDisposition: seed.disposition ?? "effective",
       windowDispositionBasis: seed.basis ?? null,
+    })),
+  );
+
+  await db.insert(legislationDocuments).values(
+    unlistedRows.map((row) => ({
+      ...row,
+      sourceId,
+      title: `Act ${UNLISTED_TERM}`,
+      country: "DEU",
+      language: "de",
+      documentType: "act",
+      status: "current" as const,
+      versionValidTo: null,
+      windowDisposition: "effective" as const,
+    })),
+  );
+  await db.insert(legislationSearchDocuments).values(
+    unlistedRows.map(({ id }) => ({
+      documentId: id,
+      searchableText: UNLISTED_TERM,
+      language: "de",
+      regconfig: "simple",
+      tsv: sql`to_tsvector('simple', ${UNLISTED_TERM})`,
     })),
   );
 
@@ -515,6 +627,7 @@ const PROBE_DATES = [
   "2013-12-31",
   "2014-01-01",
   "2015-06-01",
+  "2015-12-31",
   "2016-01-01",
   "2017-01-01",
   "2018-01-01",
@@ -589,6 +702,18 @@ describe("the eligibility rule", () => {
         entry,
         eligible,
       });
+      expect(
+        wordingDate(
+          { versionValidFrom: entry.from, versionValidTo: entry.to },
+          entry.asOf,
+        ),
+      ).toBe(
+        entry.from !== null &&
+          entry.asOf >= entry.from &&
+          (entry.to === null || entry.asOf < entry.to)
+          ? "dated_wording"
+          : "date_unchecked",
+      );
       expect({ entry, inForce: answered[index]?.in_force }).toEqual({
         entry,
         inForce:
@@ -763,12 +888,11 @@ describe("the gap reason", () => {
     );
   });
 
-  test("a Work whose publisher states it never took effect is uncovered, not inconsistent", async () => {
+  test("a Work with a never-in-force wording is uncovered, not inconsistent", async () => {
     expect(await readEli(NEVER_ELI, "2010-01-01")).toMatchObject({
       code: 404,
       response: {
-        message:
-          "No version of this legislation was in force on the given date",
+        reason: "no_stored_wording",
       },
     });
     expect(await resolveOne(NEVER_ELI, "2010-01-01")).toEqual({
@@ -800,6 +924,7 @@ describe("a Work held only as promulgated", () => {
     for (const asOf of [undefined, "2015-01-01", "2020-06-01"]) {
       expect(await resolveEli(PROMULGATED_ONLY_ELI, asOf)).toEqual({
         type: "promulgated-only",
+        asOf: asOf ?? todayFor(legalDayTimeZone("CZE")).toString(),
         id: promulgatedOnly,
       });
       const byEli = await readEli(PROMULGATED_ONLY_ELI, asOf);
@@ -816,7 +941,7 @@ describe("a Work held only as promulgated", () => {
   });
 
   test("a date before its publication stays uncovered", async () => {
-    expect(await resolveEli(PROMULGATED_ONLY_ELI, "2014-12-31")).toEqual({
+    expect(await resolveEli(PROMULGATED_ONLY_ELI, "2014-12-31")).toMatchObject({
       type: "uncovered-date",
     });
     expect(idOf(await readEli(PROMULGATED_ONLY_ELI, "2014-12-31"))).toBeNull();
@@ -838,7 +963,7 @@ describe("a Work held only as promulgated", () => {
     // The promulgated text in each Work has the window that answers a
     // Work held only as promulgated on this date (see above).
     for (const eli of [BESIDE_ENDED_ELI, BESIDE_WITHDRAWN_ELI]) {
-      expect(await resolveEli(eli, "2020-06-01")).toEqual({
+      expect(await resolveEli(eli, "2020-06-01")).toMatchObject({
         type: "uncovered-date",
       });
       expect(idOf(await readEli(eli, "2020-06-01"))).toBeNull();
@@ -847,6 +972,7 @@ describe("a Work held only as promulgated", () => {
     // The consolidation still answers its own dates.
     expect(await resolveEli(BESIDE_ENDED_ELI, "2011-01-01")).toEqual({
       type: "expression",
+      asOf: "2011-01-01",
       id: besideEnded.ended,
     });
   });
@@ -868,6 +994,7 @@ const matrixTests = (shape: ShapeName, works: MatrixWorks) => {
       // text in force; see "a Work held only as promulgated".
       expect(resolved).toEqual({
         type: "promulgated-only",
+        asOf: MATRIX_AS_OF,
         id: works.alone.id,
       });
     } else {
@@ -979,4 +1106,265 @@ describe("no applicability read answers with a version that cannot apply", () =>
       ),
     ).toBe(ranking.ended);
   });
+});
+
+describe("stored wording evidence across the public route and read_statute", () => {
+  const server = serveForTest(
+    createHttpApp({
+      middleware: [],
+      routes: mount(
+        [
+          createPublicLegislationRoute(
+            async (read) => await legislationDb(read),
+          ),
+        ],
+        {
+          prefix: STELLA_API_VERSION_PREFIX,
+          middleware: [],
+        },
+      ),
+    }),
+  );
+  afterAll(async () => {
+    await server.stop();
+  });
+
+  const testDependencies = {
+    resolveStatuteExpression: async (query, _db, surface) =>
+      await resolveStatuteExpression(query, legislationDb, surface),
+    readPublicLegislationHandler: async (id, _db, surface, options) =>
+      await readPublicLegislationHandler(id, legislationDb, surface, options),
+    listStatuteVersionsHandler: async (options) =>
+      await listStatuteVersionsHandler({ ...options, legislationDb }),
+  } satisfies NonNullable<AuthorizedMcpRequestContext["testDependencies"]>;
+
+  test.each([
+    { eli: gapEli, date: "2010-01-01", reason: "before_first_wording" },
+    { eli: gapEli, date: "2012-01-01", reason: "wording_gap" },
+    { eli: gapEli, date: "2015-01-01", reason: "after_last_wording" },
+    {
+      eli: repealEli,
+      date: "2013-01-01",
+      reason: "after_last_wording",
+      sourceDocument: repealId,
+    },
+    {
+      eli: NEVER_ELI,
+      date: "2013-01-01",
+      reason: "no_stored_wording",
+      sourceDocument: neverInForce,
+    },
+    {
+      eli: CANARY_ELI,
+      date: "2018-06-01",
+      reason: "publisher_window_inconsistent",
+    },
+    {
+      eli: BESIDE_WITHDRAWN_ELI,
+      date: "2020-06-01",
+      reason: "no_stored_wording",
+    },
+    { eli: "CZ/2010/484", date: "2013-01-01", reason: "unknown_document" },
+    { eli: halfEli, date: "2013-12-31", check: "date_unchecked" },
+    { eli: undatedEli, date: "1800-01-01", check: "date_unchecked" },
+    {
+      eli: PROMULGATED_ONLY_ELI,
+      date: "2020-06-01",
+      check: "original_wording",
+    },
+    { eli: gapEli, date: "2014-01-01", check: "dated_wording" },
+  ])("$eli on $date", async (entry) => {
+    const { eli, date } = entry;
+    const http = await server.fetch(
+      new Request(
+        `http://localhost/v1/law/statutes/by-eli?eli=${encodeURIComponent(eli)}&asOf=${date}`,
+      ),
+    );
+    const result = await mcpToolHandler(
+      LEGISLATION_TOOL_SET,
+      "read_statute",
+    )({
+      args: { eli, as_of: date },
+      context: asTestRaw<AuthorizedMcpRequestContext>({ testDependencies }),
+    });
+    if (isMcpEgressPlan(result)) {
+      panic("Expected a finished statute read");
+    }
+    const content = serializeToolResult(result).content.at(0);
+    if (content?.type !== "text") {
+      panic("Missing statute answer");
+    }
+    const tool: unknown = JSON.parse(content.text);
+    if (entry.reason !== undefined) {
+      const expected = {
+        reason: entry.reason,
+        basis: {
+          read: "wordings",
+          scope: eli,
+          asOf: date,
+          completeness:
+            entry.reason === "publisher_window_inconsistent"
+              ? "partial"
+              : "unchecked",
+          ...(eli === repealEli ? { previousEndExclusive: "2012-01-01" } : {}),
+          ...(eli === gapEli && date === "2012-01-01"
+            ? { previousEndExclusive: "2012-01-01", nextStart: "2014-01-01" }
+            : {}),
+          ...(entry.sourceDocument === undefined
+            ? {}
+            : { sourceDocument: entry.sourceDocument }),
+        },
+      };
+      expect(http.status).toBe(404);
+      expect(await http.json()).toMatchObject(expected);
+      expect(tool).toMatchObject({
+        error: { code: "not_found", legalAnswer: expected },
+      });
+    } else {
+      expect(http.status).toBe(200);
+      expect(await http.json()).toMatchObject({ wordingCheck: entry.check });
+      expect(tool).toMatchObject({ statute: { wordingCheck: entry.check } });
+    }
+  });
+});
+
+test("one instant has a legal day per jurisdiction independent of the session zone", async () => {
+  const instant = sql`timestamptz '2026-03-30 22:30:00+00'`;
+  const result = await legislationDb(
+    async (tx) =>
+      await tx.execute(sql`
+    select ${legalDayAt(sql`'CZE'`, instant)}::text as prague,
+           ${legalDayAt(sql`'USA'`, instant)}::text as washington`),
+  );
+  expect(executedRows(result)).toEqual([
+    { prague: "2026-03-31", washington: "2026-03-30" },
+  ]);
+});
+
+describe("a stored row of a country without a legal day", () => {
+  const ref = legislationVersionRef(legislationDocuments);
+  const unlistedIds = unlistedRows.map(({ id }) => id);
+
+  test.each(["dated", "undated"] as const)(
+    "%s: has no day and no standing, and never takes another zone's",
+    async (shape) => {
+      const rows = await legislationDb(
+        async (tx) =>
+          await tx.execute(sql`
+            select ${legalDayAt(ref.country)}::text as day,
+                   ${inForceToday(ref)} as in_force,
+                   ${legislationStatusToday(ref, legislationDocuments.status)} as status,
+                   ${listValidity(legalDayAt(ref.country))} as validity
+              from ${legislationDocuments}
+             where ${legislationDocuments.id} = ${unlisted[shape].id}`),
+      );
+      expect(executedRows(rows)).toEqual([
+        { day: null, in_force: false, status: "unknown", validity: "unknown" },
+      ]);
+    },
+  );
+
+  // No country filter beside the dates: what a plan that evaluates the dates
+  // first sees.
+  test.each(["dated", "undated"] as const)(
+    "%s: is no wording in force where the country filter comes later",
+    async (shape) => {
+      const { eli } = unlisted[shape];
+      expect(
+        await legislationDb(
+          async (tx) =>
+            await resolveStoredWording(tx, {
+              workConditions: [eq(legislationDocuments.eli, eli)],
+              scope: eli,
+              date: undefined,
+            }),
+        ),
+      ).toMatchObject({ type: expect.not.stringContaining("expression") });
+    },
+  );
+
+  test("sorts below every wording in force and is selected by none", async () => {
+    const ordered = await legislationDb(
+      async (tx) =>
+        await tx
+          .select({
+            id: legislationDocuments.id,
+            inForce: sql<boolean>`${inForceToday(ref)}`,
+          })
+          .from(legislationDocuments)
+          .orderBy(desc(inForceToday(ref))),
+    );
+    expect(ordered.at(0)?.inForce).toBe(true);
+    expect(
+      ordered.filter(({ id }) => unlistedIds.some((other) => other === id)),
+    ).toEqual([
+      { id: expect.any(String), inForce: false },
+      { id: expect.any(String), inForce: false },
+    ]);
+  });
+
+  test("fails neither search, the read by ELI, the list nor the shelf", async () => {
+    const searched = await searchLegislationHandler(
+      { query: UNLISTED_TERM, limit: 20 },
+      legislationDb,
+      "unobserved",
+      {
+        loadSearchConfigs: async () => [
+          {
+            regconfig: "simple",
+            useUnaccent: false,
+            includeDefault: true,
+            languages: [],
+          },
+        ],
+      },
+    );
+    expect(searched).toMatchObject({ items: [] });
+    for (const { eli } of unlistedRows) {
+      expect(
+        await resolveStatuteExpression({ eli }, legislationDb, "search"),
+      ).toMatchObject({ type: "unknown-work" });
+    }
+    const items = await listed();
+    expect(items.length).toBeGreaterThan(0);
+    for (const country of ["CZE", "DEU"]) {
+      const shelf = await readLegislationShelf({ legislationDb, country });
+      const shown = [
+        ...items,
+        ...shelf.recentlyInForce,
+        ...shelf.enteringIntoForce,
+      ].map(({ id }) => String(id));
+      for (const id of unlistedIds) {
+        expect(shown).not.toContain(String(id));
+      }
+    }
+  });
+});
+
+test("an implicit date travels with the selected wording", async () => {
+  expect(
+    await resolveStatuteExpression(
+      { eli: undatedEli },
+      legislationDb,
+      "search",
+    ),
+  ).toMatchObject({
+    type: "expression",
+    asOf: todayFor(legalDayTimeZone("CZE")).toString(),
+  });
+});
+
+test("two publishers cannot supply opposite edges of one gap", async () => {
+  const resolved = await resolveStatuteExpression(
+    { eli: splitEli, asOf: "2013-01-01" },
+    legislationDb,
+    "pages",
+  );
+  expect(resolved.type).toBe("uncovered-date");
+  if (resolved.type === "uncovered-date") {
+    expect(["before_first_wording", "after_last_wording"]).toContain(
+      resolved.reason,
+    );
+    expect(resolved.basis.completeness).toBe("unchecked");
+  }
 });

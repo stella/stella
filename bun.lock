@@ -2210,7 +2210,6 @@
   "patchedDependencies": {
     "@tanstack/router-core@1.172.0": "patches/@tanstack%2Frouter-core@1.172.0.patch",
     "@tanstack/ai@1.13.1": "patches/@tanstack%2Fai@1.13.1.patch",
-    "@tanstack/ai-openai@1.3.0": "patches/@tanstack%2Fai-openai@1.3.0.patch",
     "@astrojs/mdx@8.1.3": "patches/@astrojs%2Fmdx@8.1.3.patch",
     "@vscode/markdown-editor@0.0.2-196": "patches/@vscode%2Fmarkdown-editor@0.0.2-196.patch",
     "happy-dom@21.0.4": "patches/happy-dom@21.0.4.patch",
@@ -2284,7 +2283,7 @@
     "launch-editor": "2.14.2",
     "lucide-react": "1.89.0",
     "lucide-react-native": "1.89.0",
-    "lucide-static": "1.70.0",
+    "lucide-static": "1.89.0",
     "mailauth": {
       "nodemailer": "10.6.6",
     },
@@ -2383,7 +2382,7 @@
     "icu-minify": "4.16.0",
     "lucide-react": "1.89.0",
     "lucide-react-native": "1.89.0",
-    "lucide-static": "1.70.0",
+    "lucide-static": "1.89.0",
     "lzma1": "0.8.0",
     "oxc-parser": "0.162.0",
     "oxc-transform-react": "0.158.0",
@@ -5517,7 +5516,7 @@
 
     "lucide-react-native": ["lucide-react-native@1.89.0", "", { "peerDependencies": { "@types/react": "*", "react": "^16.5.1 || ^17.0.0 || ^18.0.0 || ^19.0.0", "react-native": "*", "react-native-svg": "^12.0.0 || ^13.0.0 || ^14.0.0 || ^15.0.0" }, "optionalPeers": ["@types/react"] }, "sha512-qCUCly03oiDNCLTw1hWh/XKz/XacPnBZAWJadkK1RwqeZ+JNyjYTzAV9b6c8qJHkVEhMnABxrD/9Cx6S5ISiSA=="],
 
-    "lucide-static": ["lucide-static@1.70.0", "", {}, "sha512-A9UgY98g94IuHQY7rl7/AFwHX7T1qNpzryim+Kw5CGhdV2STobtBY+ib/Z44ohyqXEJB88gvXFAeJ87uOOHKLw=="],
+    "lucide-static": ["lucide-static@1.89.0", "", {}, "sha512-bYYyGCTr49WMpv920sv8hs1YyQquQBi5gnNMfozJXJaSl4N2K7Qa0VYgOYXgar2rqZuIVy3vwB+JY7hXSOXmqw=="],
 
     "luxon": ["luxon@3.7.2", "", {}, "sha512-vtEhXh/gNjI9Yg1u4jX/0YVPMvxzHuGgCm6tC5kZyb08yjGWGnqAjGJvcXbqQR2P3MyMEFnRbpcdFS6PBcLqew=="],
 

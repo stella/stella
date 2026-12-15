@@ -14,12 +14,20 @@ import type {
 } from "@/api/lib/legislation-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import type { Page } from "@/api/lib/pagination";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
 
 const CIVIL_CODE_ELI = "CZ/2012/89";
+const UNREADABLE_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2021/1";
+const FLAT_TEXT_ELI = "https://www.e-sbirka.cz/eli/cz/sb/2021/2";
+/** Structure no reader can read: the block lacks its inlines. */
+const UNREADABLE_AST = {
+  version: 1,
+  blocks: [{ id: "p", anchorId: "p", type: "paragraph" }],
+};
 const WITHHELD_ELI = "CZ/2020/123";
 const UNHELD_ELI = "CZ/1963/99";
 const DECISION_DATE = "2018-06-01";
@@ -163,6 +171,30 @@ beforeAll(
         versionValidTo: null,
       },
       {
+        id: createSafeId<"legislationDocument">(),
+        sourceId: openSourceId,
+        eli: UNREADABLE_ELI,
+        title: "Unreadable Act",
+        country: "CZE",
+        language: "cs",
+        documentAst: asTestRaw<DocumentAst>(UNREADABLE_AST),
+        fulltext: "§ 1729",
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
+      },
+      {
+        id: createSafeId<"legislationDocument">(),
+        sourceId: openSourceId,
+        eli: FLAT_TEXT_ELI,
+        title: "Flat Text Act",
+        country: "CZE",
+        language: "cs",
+        documentAst: null,
+        fulltext: "§ 1729",
+        versionValidFrom: "2014-01-01",
+        versionValidTo: null,
+      },
+      {
         id: withheldAct,
         sourceId: closedSourceId,
         eli: WITHHELD_ELI,
@@ -288,6 +320,21 @@ describe("previews for a page of decision provision citations", () => {
     expect(items.at(0)?.previewKey).not.toBeNull();
     expect(previews.at(0)?.blocks).toEqual([]);
   });
+
+  test.each([
+    { state: "unreadable", eli: UNREADABLE_ELI },
+    { state: "held as flat text", eli: FLAT_TEXT_ELI },
+  ])(
+    "a consolidation whose structure is $state carries no preview, not an empty wording",
+    async ({ eli }) => {
+      const { items, previews } = await previewsFor([
+        citation({ anchor: "par_1729", eli, spanStart: 1 }),
+      ]);
+
+      expect(items.at(0)?.previewKey).toBeNull();
+      expect(previews).toEqual([]);
+    },
+  );
 
   test("stops reading consolidations at the per-page ceiling", async () => {
     const overCeiling = Array.from(

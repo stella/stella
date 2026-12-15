@@ -1,4 +1,4 @@
-import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "@stll/api-contract/legislation-expression";
+import { WORDING_MISS } from "@stll/api-contract/legal-resolve";
 
 /**
  * The closed vocabulary a batch provision read answers each of its entries
@@ -18,46 +18,32 @@ export const PROVISION_STATUS = {
   provisionNotFound: "provision_not_found",
   /** The source permits displaying the wording but bars derived AI use. */
   textWithheld: "text_withheld",
+  /** The consolidation exists; its structure gave nothing to look in. */
+  unavailable: "unavailable",
   /** The entry itself did not parse, so nothing was looked up for it. */
   invalid: "invalid",
 } as const;
 
-/**
- * Why no consolidation answers an `uncovered_date` entry. The next call is
- * the same either way (another date, or the history), but only the first
- * states that the work has no text on that date: the second could not tell.
- */
-export const PROVISION_UNCOVERED_DATE_REASON = {
-  /** No consolidation of the work is in force on the date. */
-  noVersionInForce: "no_version_in_force",
-  /**
-   * A version opened by the date, but its publisher window is inconsistent,
-   * so whether its wording applies cannot be said.
-   */
-  publisherWindowInconsistent: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
-} as const;
-
-export const PROVISION_UNCOVERED_DATE_REASONS = [
-  PROVISION_UNCOVERED_DATE_REASON.noVersionInForce,
-  PROVISION_UNCOVERED_DATE_REASON.publisherWindowInconsistent,
-] as const;
+export const PROVISION_UNCOVERED_DATE_REASONS = Object.values(WORDING_MISS);
 
 /**
- * Why an entry carries no wording, given an entry that parsed. Four distinct
+ * Why an entry carries no wording, given an entry that parsed. Five distinct
  * answers because the next call differs: an unknown ELI is a search, a date no
  * consolidation covers is a different date, an anchor the consolidation does
- * not carry is a different anchor, and a source that bars derived AI use will
- * never answer whatever the caller changes.
+ * not carry is a different anchor, a consolidation without readable structure
+ * is a read of its text, and a source that bars derived AI use will never
+ * answer whatever the caller changes.
  *
  * `invalid` is not here: it carries the entry's own issues instead of a
  * subject, because the subject is what failed to parse. `uncovered_date`
- * also carries its `reason` (`PROVISION_UNCOVERED_DATE_REASON`).
+ * also carries its `reason` (`WORDING_MISS`).
  */
 export const PROVISION_ABSENCE_STATUSES = [
   PROVISION_STATUS.notFound,
   PROVISION_STATUS.uncoveredDate,
   PROVISION_STATUS.provisionNotFound,
   PROVISION_STATUS.textWithheld,
+  PROVISION_STATUS.unavailable,
 ] as const;
 
 /** Derived, so the outcome list and the branch lists cannot drift apart. */

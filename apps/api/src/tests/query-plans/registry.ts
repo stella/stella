@@ -114,6 +114,7 @@ import {
   retiredStatesWindowQuery,
 } from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import { legislationFacetRefreshQuery } from "@/api/lib/legal-search/legislation-facet-refresh";
+import { legalDayAt } from "@/api/lib/legal-search/legislation-validity-window";
 import {
   pendingDocumentPresenceQuery,
   remainingDocumentCandidateQuery,
@@ -963,7 +964,7 @@ export const QUERY_PLAN_REGISTRY = [
         query: {},
         limit: 20,
         cursor: null,
-        asOf: sql`CURRENT_DATE`,
+        asOf: legalDayAt(sql`${"CZE"}::text`),
       }),
     seed: "legislation",
     heapFetchMitigation: {

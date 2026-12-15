@@ -4,6 +4,7 @@ import type {
 } from "@modelcontextprotocol/server";
 import type * as v from "valibot";
 
+import type { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import type {
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   SearchPaginationOutcome,
@@ -14,6 +15,7 @@ import type { DecisionReference } from "@/api/lib/chat/case-law-result-projectio
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
 import type { FeatureId } from "@/api/lib/feature-access/registry";
 import type { WindowedReadSurface } from "@/api/lib/files/windowed-read-surface";
+import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
 import type { COMPAT_DECISION_TEXT_STATES } from "@/api/mcp/compat-contract";
 import type {
   MCP_ADVANCED_RESOURCE_SCOPES,
@@ -479,7 +481,7 @@ export type McpCompatFetchSubject =
       kind: "decision";
       textState?: (typeof COMPAT_DECISION_TEXT_STATES)[number];
     }
-  | { kind: "statute" };
+  | { kind: "statute"; wordingCheck: v.InferOutput<typeof wordingCheckSchema> };
 
 /**
  * One anonymizable text field inside a generic `structured` egress payload.
@@ -527,6 +529,7 @@ export type InternalToolSuccess<TData = unknown> = {
 };
 
 export type InternalToolStructuredError = {
+  legalAnswer?: LegalMiss;
   type: "structured";
   message: string;
   hint?: string;

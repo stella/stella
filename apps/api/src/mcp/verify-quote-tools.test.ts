@@ -3,6 +3,8 @@ import * as v from "valibot";
 
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
+import type { DecisionTextIncompleteReason } from "@stll/api-contract/case-law-text-field";
+import { DECISION_TEXT_INCOMPLETE_REASONS } from "@stll/api-contract/case-law-text-field";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { status } from "@/api/http/status";
@@ -188,6 +190,27 @@ test("unreadable text never becomes a negative quote verdict", async () => {
       { ...base, source: { ...base.source, allowsDerivedAi: false } },
       "withheld",
     ],
+    // What the completion check leaves of a text its terms keep back.
+    [
+      {
+        ...base,
+        source: { ...base.source, allowsDerivedAi: false },
+        textWithheldReason: "source_licence",
+        documentUnavailable: true,
+        fulltext: null,
+      },
+      "withheld",
+    ],
+    // No text to keep back, whatever the licence says.
+    [
+      {
+        ...base,
+        source: { ...base.source, allowsDerivedAi: false },
+        documentUnavailable: true,
+        fulltext: null,
+      },
+      "unavailable",
+    ],
     [{ ...base, fulltext: "" }, "empty"],
   ] as const) {
     expect(await call(read)).toMatchObject({
@@ -196,6 +219,38 @@ test("unreadable text never becomes a negative quote verdict", async () => {
     });
   }
 });
+
+// Total over the reasons: a new one fails to compile until it has an answer.
+const HELD_TEXT_STATES = {
+  missing_text: "withheld",
+  text_changed: "failed",
+  gate_failed: "failed",
+} as const satisfies Record<DecisionTextIncompleteReason, string>;
+
+test.each(DECISION_TEXT_INCOMPLETE_REASONS)(
+  "a text the completion check held back for %s answers that reason, not the body state",
+  async (reason) => {
+    const base = readOf();
+    expect(
+      await call({
+        ...base,
+        // What withheldDecisionRead leaves of a read it held back.
+        source: { ...base.source, allowsDerivedAi: false },
+        textIncompleteReason: reason,
+        documentUnavailable: true,
+        bodyUnavailableReason: "unavailable",
+        fulltext: null,
+      }),
+    ).toMatchObject({
+      status: "success",
+      data: {
+        status: "cannot_verify",
+        verified: false,
+        textState: HELD_TEXT_STATES[reason],
+      },
+    });
+  },
+);
 
 test("unknown ids and backing read failures have distinct actionable error envelopes", async () => {
   expect(await call(null)).toMatchObject({

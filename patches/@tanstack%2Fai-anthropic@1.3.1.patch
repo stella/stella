@@ -184,15 +184,3 @@ index c2c4187..5abef9c 100644
  			logger.errors("anthropic.processAnthropicStream fatal", {
  				error,
  				source: "anthropic.processAnthropicStream"
-diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
-index 58b7de4..9ea5f3f 100644
---- a/dist/esm/model-meta.js
-+++ b/dist/esm/model-meta.js
-@@ -697,6 +697,7 @@ function getAnthropicDefaultMaxTokens(model, { stream = true } = {}) {
- * in `structuredOutput`.
- */
- var ANTHROPIC_COMBINED_TOOLS_AND_SCHEMA_MODELS = /* @__PURE__ */ new Set([
-+	"claude-haiku-4-5-20251001",
- 	CLAUDE_HAIKU_5_5.id,
- 	CLAUDE_SONNET_5_5.id,
- 	CLAUDE_OPUS_4_5.id,

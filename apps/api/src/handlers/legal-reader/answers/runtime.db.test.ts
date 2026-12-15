@@ -1468,14 +1468,6 @@ describe("reader answer turn lifecycle", () => {
     });
   });
   test("an omitted request locale uses the saved account preference before the document language", async () => {
-    const prepared = await prepare({
-      type: "create",
-      body: { kind: "explain", decisionId, anchor },
-    });
-    const slovakPrepared = {
-      ...prepared,
-      decision: { ...prepared.decision, language: "sk" },
-    };
     const reader =
       (
         await database
@@ -1487,16 +1479,20 @@ describe("reader answer turn lifecycle", () => {
           .limit(1)
       ).at(0) ?? panic("Reader language fixture is missing");
     expect(reader.readerAnswerLanguage).toBe("en");
-    expect(slovakPrepared.locale).toBeUndefined();
-    expect(slovakPrepared.decision.language).not.toBe(
-      reader.readerAnswerLanguage,
-    );
+    // The request names no language, and the session carries only who is
+    // asking: the stored preference is read on the server.
+    const prepared = await prepare({
+      type: "create",
+      body: { kind: "explain", decisionId, anchor },
+    });
+    expect(prepared.decision.language).not.toBe("en");
+    expect(prepared.locale).toBe("en");
     const streams: ReaderAnswerStreamOptions[] = [];
     const { safeDb, recordAuditEvent } = scope();
     const request = readerAnswerRequest(
       {
         session: { activeOrganizationId: organizationId },
-        user: { id: userId, readerAnswerLanguage: reader.readerAnswerLanguage },
+        user: { id: userId },
         safeDb,
         recordAuditEvent,
         scopedDb: asTestRaw<ScopedDb>(
@@ -1516,8 +1512,53 @@ describe("reader answer turn lifecycle", () => {
         return new Response(null);
       },
     ).unwrap();
-    request.stream(slovakPrepared);
+    request.stream(prepared);
     expect(streams).toHaveLength(1);
     expect(streams.at(0)?.prepared.locale).toBe("en");
+  });
+
+  test("a follow-up and a regenerated answer without a locale also use the saved preference", async () => {
+    const first = await create();
+    await complete(first);
+    const followUp = await prepare({
+      type: "follow-up",
+      answerId: first.answer.id,
+      body: { question: "And the dissent?" },
+    });
+    expect(followUp.locale).toBe("en");
+    await complete(followUp);
+    const regenerated = await prepare({
+      type: "regenerate",
+      answerId: first.answer.id,
+      body: {},
+    });
+    expect(regenerated.locale).toBe("en");
+  });
+
+  test("a request locale wins over the saved preference", async () => {
+    const prepared = await prepare({
+      type: "create",
+      body: { kind: "explain", decisionId, anchor, locale: "cs" },
+    });
+    expect(prepared.locale).toBe("cs");
+  });
+
+  test("the document's language applies when that is the saved choice", async () => {
+    await database
+      .update(user)
+      .set({ readerAnswerLanguage: "document" })
+      .where(eq(user.id, userId));
+    try {
+      const prepared = await prepare({
+        type: "create",
+        body: { kind: "explain", decisionId, anchor },
+      });
+      expect(prepared.locale).toBeUndefined();
+    } finally {
+      await database
+        .update(user)
+        .set({ readerAnswerLanguage: "en" })
+        .where(eq(user.id, userId));
+    }
   });
 });

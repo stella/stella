@@ -28,6 +28,10 @@ import {
   READER_ANNOTATION_STYLES,
   READER_ANNOTATION_VISIBILITIES,
 } from "@stll/api-contract/legal-reader-annotations";
+import {
+  wordingCheckSchema,
+  wordingDateSchema,
+} from "@stll/api-contract/legal-resolve";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { publicCountryUnavailableSchema } from "@stll/api-contract/public-country-capability";
 import { LEGISLATION_SEARCH_MATCH_TYPES } from "@stll/api-contract/search";
@@ -2369,6 +2373,7 @@ export const SEARCH_LEGISLATION_PROJECTION = v.union([
           documentId: passthroughId(),
           documentType: v.nullable(v.string()),
           effectiveDate: v.nullable(v.string()),
+          wordingCheck: wordingDateSchema,
           versionValidFrom: v.nullable(v.string()),
           versionValidTo: v.nullable(v.string()),
           eli: v.string(),
@@ -2405,6 +2410,7 @@ export const READ_STATUTE_PROJECTION = v.strictObject({
   // consolidation and do not continue.
   nextCursor: v.nullable(passthroughId()),
   statute: v.strictObject({
+    wordingCheck: wordingCheckSchema,
     // Nullable for the same reasons as search_legislation's `url`.
     url: v.nullable(publicUrl()),
     source_url: v.optional(publicUrl()),

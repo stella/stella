@@ -10,7 +10,7 @@ import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { readLegislationProvisionVersions } from "@/api/handlers/legislation/provision-versions";
-import { toSafeId } from "@/api/lib/branded-types";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { CORPUS_STORAGE_MODES } from "@/api/lib/corpus-storage-mode";
 import {
   canonicalLegislationAstSource,
@@ -446,4 +446,46 @@ test("matter-link resolution reads a set in two statements regardless of its siz
     ).toBe(true);
     expect(statements).toBe(2);
   }
+});
+
+test("a matter link tells an unchecked provision from one the version lacks", async () => {
+  const unreadableAst = {
+    version: 1,
+    blocks: [{ id: "p", anchorId: "par_1", type: "paragraph" }],
+  };
+  const structures = [
+    { documentAst: DOCUMENT_AST, reason: "not_found" },
+    {
+      documentAst: asTestRaw<DocumentAst>(unreadableAst),
+      reason: "structure_unavailable",
+    },
+    { documentAst: null, reason: "structure_unavailable" },
+  ];
+  const documents = structures.map(({ documentAst }, index) => ({
+    id: createSafeId<"legislationDocument">(),
+    sourceId: SOURCE_ID,
+    eli: `https://example.test/unchecked/${index}`,
+    title: `Act ${index}`,
+    country: "CZE",
+    language: "cs",
+    versionValidFrom: "2024-01-01",
+    documentAst,
+  }));
+  await db.insert(legislationDocuments).values(documents);
+  const legislationDb: LegislationReadDb = async (fn) =>
+    await fn(asTestRaw<LegislationReadTransaction>(db));
+
+  const resolved = await resolveMatterLinkProvisions({
+    legislationDb,
+    items: documents.map(({ eli }) => ({
+      statuteId: eli,
+      jurisdiction: "CZE",
+      version: "2024-01-01",
+      provisionId: "par_999",
+    })),
+  });
+
+  expect(resolved).toMatchObject(
+    structures.map(({ reason }) => ({ status: "rejected", reason })),
+  );
 });

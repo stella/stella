@@ -1,7 +1,47 @@
 import * as v from "valibot";
 
-import { DECISION_TYPE_KINDS } from "./case-law-decision-types";
+import { isDecisionTypeKind } from "./case-law-decision-types";
 import { decisionReviewsSchema } from "./case-law-reviews";
+import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE } from "./legislation-expression";
+
+export const WORDING_MISS = {
+  beforeFirst: "before_first_wording",
+  gap: "wording_gap",
+  afterLast: "after_last_wording",
+  unavailable: "no_stored_wording",
+  publisherWindowInconsistent: LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_CODE,
+} as const;
+
+export const wordingDateSchema = v.picklist([
+  "dated_wording",
+  "date_unchecked",
+]);
+export const wordingCheckSchema = v.picklist([
+  ...wordingDateSchema.options,
+  "original_wording",
+  "historical_record",
+]);
+
+/** Completeness concerns only the stated read. Null asOf means no date was tested. */
+export const legalAnswerBasisSchema = v.strictObject({
+  read: v.picklist([
+    "decision_index",
+    "act_identifier",
+    "section_parser",
+    "wordings",
+    "provision",
+    "document",
+    "licence",
+    "request",
+  ]),
+  scope: v.pipe(v.string(), v.maxLength(512)),
+  asOf: v.nullable(v.pipe(v.string(), v.maxLength(32))),
+  completeness: v.picklist(["complete", "partial", "unchecked"]),
+  previousEndExclusive: v.optional(v.pipe(v.string(), v.maxLength(32))),
+  nextStart: v.optional(v.pipe(v.string(), v.maxLength(32))),
+  sourceDocument: v.optional(v.pipe(v.string(), v.maxLength(64))),
+});
+export type LegalAnswerBasis = v.InferOutput<typeof legalAnswerBasisSchema>;
 
 const legalResolveCandidateSchema = v.strictObject({
   decisionId: v.string(),
@@ -29,7 +69,20 @@ const otherCourtCandidatesSchema = v.optional(
  */
 const heldDecisionSchema = v.strictObject({
   ...legalResolveCandidateSchema.entries,
-  kind: v.nullable(v.picklist(DECISION_TYPE_KINDS)),
+  // Validate the full publisher vocabulary without repeating its long list
+  // of examples in both tools' advertised output schemas.
+  kind: v.nullable(
+    v.pipe(
+      v.string(),
+      v.rawTransform(({ dataset, addIssue, NEVER }) => {
+        if (isDecisionTypeKind(dataset.value)) {
+          return dataset.value;
+        }
+        addIssue({ message: "Unknown decision kind" });
+        return NEVER;
+      }),
+    ),
+  ),
   decisionDate: v.nullable(v.string()),
 });
 
@@ -78,7 +131,13 @@ const legalResolveDocumentSchema = v.variant("kind", [
       from: v.nullable(v.string()),
       to: v.nullable(v.string()),
     }),
-    versionStatus: v.picklist(["current", "not_yet_in_force", "outdated"]),
+    wordingCheck: wordingCheckSchema,
+    versionStatus: v.picklist([
+      "current",
+      "not_yet_in_force",
+      "outdated",
+      "date_unchecked",
+    ]),
     blocks: v.array(v.unknown()),
   }),
 ]);
@@ -92,17 +151,11 @@ const yearRangeSchema = v.strictObject({ from: v.number(), to: v.number() });
  * year through the current year; every year the source holds when the
  * identifier names none).
  *
- * - `not_published`: every one of those years is in the publisher listing
- *   stella reconciled against its corpus, complete. The publisher does not
- *   list the decision, so scanning its site finds nothing more.
- * - `incomplete`: some of those years are reconciled with decisions stella is
- *   known to miss (`gapYears`), or are not reconciled (`unreconciledYears`);
- *   the publisher may hold it there and only there.
- * - `not_reconciled`: the source's listing is not reconciled at all.
+ * Reconciliation describes listing coverage only. Identifier matching is a separate read.
  */
 const decisionAbsenceSourceVerdictSchema = v.variant("verdict", [
   v.strictObject({
-    verdict: v.literal("not_published"),
+    verdict: v.literal("listing_reconciled"),
     source: v.string(),
     sourceName: v.string(),
     years: yearRangeSchema,
@@ -157,7 +210,12 @@ export const legalResolveResponseSchema = v.variant("status", [
   v.strictObject({
     status: v.literal("not_found"),
     hint: v.optional(v.string()),
+    basis: legalAnswerBasisSchema,
     reason: v.picklist([
+      ...Object.values(WORDING_MISS),
+      "promulgated_only",
+      "unparsed_section",
+      "document_unavailable",
       "unknown_document",
       "unknown_section",
       "no_exact_identity",

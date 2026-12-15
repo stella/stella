@@ -1,11 +1,4 @@
-import {
-  chat,
-  createModel,
-  EventType,
-  extendAdapter,
-  maxIterations,
-  toolDefinition,
-} from "@tanstack/ai";
+import { chat, EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyTextAdapter, ModelMessage, StreamChunk } from "@tanstack/ai";
 import { createAnthropicChat } from "@tanstack/ai-anthropic";
 import { createOpenaiChat } from "@tanstack/ai-openai";
@@ -30,20 +23,13 @@ import {
   resetMetricLineSinkForTesting,
   setMetricLineSinkForTesting,
 } from "@/api/lib/observability/request-metrics";
+import { createStellaAnthropicChat } from "@/api/lib/tanstack-ai-models";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
-// The product catalogue can precede the SDK's static model union. Use the
-// same public registration mechanism as the production adapter factory.
-const catalogAnthropicChat = extendAdapter(
-  createAnthropicChat,
-  BYOK_MODEL_OPTIONS.anthropic.map((model) =>
-    createModel(model, {
-      input: ["text", "image", "document"] as const,
-      features: ["structured_outputs"] as const,
-    }),
-  ),
-);
+// The product catalogue can precede the SDK's static model union, and supplies
+// the model data the adapter's tables lack: use the production factory.
+const catalogAnthropicChat = createStellaAnthropicChat;
 
 const started: StreamChunk = {
   type: EventType.RUN_STARTED,

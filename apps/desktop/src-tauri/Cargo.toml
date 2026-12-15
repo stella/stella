@@ -157,7 +157,6 @@ reqwest = { version = "0.13", features = [
 ] }
 rustls = { version = "0.23", default-features = false, features = [
   "aws_lc_rs",
-  "prefer-post-quantum",
   "std",
   "tls12",
 ] }

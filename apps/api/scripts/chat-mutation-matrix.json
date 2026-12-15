@@ -426,8 +426,8 @@
       "behaviour": "OpenRouter chat runs on the Chat Completions adapter.",
       "status": "active",
       "file": "src/lib/stella-openrouter-text-adapter.ts",
-      "search": "import { OpenRouterTextAdapter } from \"@tanstack/ai-openrouter\";",
-      "replace": "import { OpenRouterResponsesTextAdapter as OpenRouterTextAdapter } from \"@tanstack/ai-openrouter\";",
+      "search": "  OpenRouterTextAdapter,\n} from \"@tanstack/ai-openrouter\";",
+      "replace": "  OpenRouterResponsesTextAdapter as OpenRouterTextAdapter,\n} from \"@tanstack/ai-openrouter\";",
       "scenario": {
         "file": "src/lib/tanstack-ai-provider-wire.test.ts",
         "test": "openrouter text"

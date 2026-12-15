@@ -68,13 +68,29 @@ describe("legal resolve response", () => {
         section: "12a",
         readerUrl: "https://example.test/provision",
         inForce: { from: null, to: null },
-        versionStatus: "current",
+        wordingCheck: "date_unchecked",
+        versionStatus: "date_unchecked",
         blocks: [],
       },
     },
-    { status: "not_found", reason: "unknown_document" },
     {
       status: "not_found",
+      basis: {
+        read: "wordings",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
+      reason: "unknown_document",
+    },
+    {
+      status: "not_found",
+      basis: {
+        read: "wordings",
+        scope: "CZE",
+        asOf: null,
+        completeness: "complete",
+      },
       reason: "unknown_document",
       hint: "Use collection Zb. for 513/1991.",
     },
@@ -99,6 +115,12 @@ describe("legal resolve response", () => {
     expect(
       v.safeParse(legalResolveResponseSchema, {
         status: "not_found",
+        basis: {
+          read: "wordings",
+          scope: "CZE",
+          asOf: null,
+          completeness: "complete",
+        },
         reason: "unknown_document",
         hint: { collection: "Zb." },
       }).success,

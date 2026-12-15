@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { wordingCheckSchema } from "@stll/api-contract/legal-resolve";
 import {
   LEGISLATION_EXPRESSION_KINDS,
   LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES,
@@ -19,6 +20,7 @@ import type { StatuteChangeCounts } from "@stll/legal-ast/statute-compare";
 import { PROVISION_WORDING_CHANGES } from "@/api/handlers/legislation/provision-wording-change";
 import type { provisionPreviewOutput } from "@/api/lib/chat/decision-reader-projections";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import { wordingCheck } from "@/api/lib/legal-search/legal-answer-basis";
 import {
   type LegislationAmendmentEffect,
   legislationAmendmentEffectSchema,
@@ -495,6 +497,8 @@ const versionFields = {
 };
 const statuteVersionSchema = v.object({
   ...versionFields,
+  /** The version list tests no date, so no row here is `dated_wording`. */
+  wordingCheck: wordingCheckSchema,
   isDefault: v.boolean(),
   amendedBy: v.union([statuteAmendmentPageSchema, v.null()]),
   /**
@@ -527,6 +531,7 @@ export const statuteVersionsSuccessResponseSchema = v.pipe(
 
 export const statuteReaderSuccessResponseSchema = v.object({
   ...versionFields,
+  wordingCheck: wordingCheckSchema,
   pendingChanges: v.union([statuteAmendmentPageSchema, v.null()]),
   createdAt: boundedString(32),
   updatedAt: boundedString(32),
@@ -647,11 +652,12 @@ export const provisionPreviewSuccessResponseSchema = v.object(
 );
 
 type Version = v.InferOutput<typeof statuteVersionSchema>;
-type VersionRow = Omit<Version, "amendedBy" | "changes"> & {
+type VersionRow = Omit<Version, "wordingCheck" | "amendedBy" | "changes"> & {
   amendedBy?: StatuteAmendmentPage | null;
   changes?: StatuteChangeCounts | null;
 };
 export const projectStatuteVersion = (row: VersionRow): Version => ({
+  wordingCheck: wordingCheck(row, null),
   amendedBy: row.amendedBy ?? null,
   changes: row.changes ?? null,
   id: row.id,
@@ -680,12 +686,18 @@ export const projectStatuteVersion = (row: VersionRow): Version => ({
 });
 
 type Reader = v.InferOutput<typeof statuteReaderSuccessResponseSchema>;
-type ReaderRow = Omit<Reader, "createdAt" | "updatedAt" | "pendingChanges"> & {
+type ReaderRow = Omit<
+  Reader,
+  "wordingCheck" | "createdAt" | "updatedAt" | "pendingChanges"
+> & {
   pendingChanges?: StatuteAmendmentPage | null;
   createdAt: Date;
   updatedAt: Date;
 };
-export const projectStatuteReader = (row: ReaderRow): Reader => {
+export const projectStatuteReader = (
+  row: ReaderRow,
+  asOf: string | null = null,
+): Reader => {
   const {
     isDefault: _isDefault,
     amendedBy: _amendedBy,
@@ -697,6 +709,7 @@ export const projectStatuteReader = (row: ReaderRow): Reader => {
   });
   return {
     ...metadata,
+    wordingCheck: wordingCheck(row, asOf),
     pendingChanges: row.pendingChanges ?? null,
     documentAst: row.documentAst,
     fulltext: row.fulltext,

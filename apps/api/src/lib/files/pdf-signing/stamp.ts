@@ -116,76 +116,81 @@ export type StampPlacement =
 
 type PageBox = { height: number; width: number; x: number; y: number };
 
-/** US Letter, the default ISO 32000 gives a page without a MediaBox. */
-const DEFAULT_MEDIA_BOX: PageBox = { x: 0, y: 0, width: 612, height: 792 };
+/** US Letter, the box pdf.js shows for a page without a usable MediaBox. */
+const LETTER_MEDIA_BOX: PageBox = { x: 0, y: 0, width: 612, height: 792 };
 
 /**
- * An inheritable page attribute (ISO 32000-1 7.7.3.4): the page's own, or
- * the nearest one up its /Parent chain.
+ * An inheritable page attribute (ISO 32000-1 7.7.3.4) as pdf.js reads it:
+ * the nearest node on the page's /Parent chain that holds the key decides,
+ * even when its value is malformed or names a missing object, so an
+ * ancestor's value never shows through a bad entry on the page.
  */
-const inherited = (pdf: PDF, page: PdfDict, key: string) => {
+const nearestEntry = (
+  pdf: PDF,
+  page: PdfDict,
+  key: string,
+): PdfObject | undefined => {
   const resolve = (ref: PdfRef): PdfObject | null => pdf.getObject(ref);
   const seen = new Set<PdfDict>();
   let node: PdfDict | undefined = page;
   while (node !== undefined && !seen.has(node)) {
     seen.add(node);
-    const value = node.get(key, resolve);
-    if (value !== undefined) {
-      return value;
+    if (node.has(key)) {
+      return node.get(key, resolve);
     }
     node = node.getDict("Parent", resolve);
   }
   return undefined;
 };
 
-/** A box array as a normalized rectangle (corners may come in any order). */
-const asBox = (value: PdfObject | undefined): PageBox | null => {
-  if (!(value instanceof PdfArray) || value.length < 4) {
+/**
+ * A page box as pdf.js accepts one: exactly four numbers spanning a positive
+ * area, corners in any order. Anything else counts as no box.
+ */
+const asBox = (pdf: PDF, value: PdfObject | undefined): PageBox | null => {
+  if (!(value instanceof PdfArray) || value.length !== 4) {
     return null;
   }
-  const corners = value
-    .toArray()
-    .slice(0, 4)
-    .map((entry) => (entry instanceof PdfNumber ? entry.value : Number.NaN));
   const [ax = Number.NaN, ay = Number.NaN, bx = Number.NaN, by = Number.NaN] =
-    corners;
-  if (![ax, ay, bx, by].every(Number.isFinite)) {
-    return null;
-  }
-  return {
+    value.toArray().map((entry) => {
+      const number = entry instanceof PdfRef ? pdf.getObject(entry) : entry;
+      return number instanceof PdfNumber ? number.value : Number.NaN;
+    });
+  const box = {
     x: Math.min(ax, bx),
     y: Math.min(ay, by),
     width: Math.abs(bx - ax),
     height: Math.abs(by - ay),
   };
+  return Number.isFinite(box.width) &&
+    Number.isFinite(box.height) &&
+    box.width > 0 &&
+    box.height > 0
+    ? box
+    : null;
 };
 
 /**
- * The page as displayed: its CropBox (clipped to the MediaBox, both
- * possibly inherited) and its /Rotate. Read here rather than through
- * LibPDF 0.4.2's page helpers, which neither inherit these nor return a
- * box's size for a box that does not start at the origin.
+ * The page as displayed: its view box and its /Rotate, both read the way the
+ * browser's viewer (pdf.js) reads them, since the placement fractions come
+ * from that view. The view is the CropBox reduced to its intersection with
+ * the MediaBox (ISO 32000-1 14.11.2); when the two do not overlap that
+ * intersection defines no page to show, so the viewer shows the MediaBox,
+ * and a stamp is placed on the MediaBox too. A /Rotate that is not a
+ * multiple of 90 counts as none.
  */
 const displayedPage = (pdf: PDF, page: PdfDict) => {
-  const media = asBox(inherited(pdf, page, "MediaBox")) ?? DEFAULT_MEDIA_BOX;
-  const crop = asBox(inherited(pdf, page, "CropBox")) ?? media;
+  const media =
+    asBox(pdf, nearestEntry(pdf, page, "MediaBox")) ?? LETTER_MEDIA_BOX;
+  const crop = asBox(pdf, nearestEntry(pdf, page, "CropBox")) ?? media;
   const x = Math.max(crop.x, media.x);
   const y = Math.max(crop.y, media.y);
-  const box: PageBox = {
-    x,
-    y,
-    width: Math.max(
-      0,
-      Math.min(crop.x + crop.width, media.x + media.width) - x,
-    ),
-    height: Math.max(
-      0,
-      Math.min(crop.y + crop.height, media.y + media.height) - y,
-    ),
-  };
-  const rotate = inherited(pdf, page, "Rotate");
+  const width = Math.min(crop.x + crop.width, media.x + media.width) - x;
+  const height = Math.min(crop.y + crop.height, media.y + media.height) - y;
+  const box = width > 0 && height > 0 ? { x, y, width, height } : media;
+  const rotate = nearestEntry(pdf, page, "Rotate");
   const degrees = rotate instanceof PdfNumber ? rotate.value : 0;
-  const normalized = (((Math.round(degrees / 90) * 90) % 360) + 360) % 360;
+  const normalized = degrees % 90 === 0 ? ((degrees % 360) + 360) % 360 : 0;
   const rotation: StampRotation =
     normalized === 90 || normalized === 180 || normalized === 270
       ? normalized

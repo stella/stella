@@ -1,5 +1,6 @@
 import {
   PDF,
+  PdfArray,
   PdfDict,
   PdfName,
   PdfNumber,
@@ -20,6 +21,27 @@ const sourceBytes = async (): Promise<Uint8Array> => {
     const page = pdf.addPage({ width: 200, height: 300 });
     page.drawText(label, { x: 20, y: 260, size: 12, color: rgb(0, 0, 0) });
   }
+  return pdf.save();
+};
+
+/**
+ * One page whose MediaBox and offset CropBox sit on its /Parent node, as a
+ * page tree may share them, instead of on the page itself.
+ */
+const inheritedBoxSourceBytes = async (): Promise<Uint8Array> => {
+  const pdf = PDF.create();
+  const page = pdf.addPage({ width: 400, height: 600 });
+  page.dict.delete("MediaBox");
+  const parentRef = page.dict.get("Parent");
+  const parent =
+    parentRef instanceof PdfRef ? pdf.getObject(parentRef) : parentRef;
+  if (!(parent instanceof PdfDict)) {
+    throw new TypeError("a created page always has a /Parent node");
+  }
+  const box = (values: readonly number[]) =>
+    new PdfArray(values.map((value) => PdfNumber.of(value)));
+  parent.set("MediaBox", box([0, 0, 400, 600]));
+  parent.set("CropBox", box([100, 100, 300, 400]));
   return pdf.save();
 };
 
@@ -92,6 +114,35 @@ describe("page transformation plans", () => {
     expect(crop?.y).toBeCloseTo(60);
     expect(crop?.width).toBeCloseTo(100);
     expect(crop?.height).toBeCloseTo(180);
+  });
+
+  test("crops relative to a CropBox the page inherits", async () => {
+    const [output] = await transformPagePlan({
+      sources: [
+        {
+          id: "source",
+          bytes: toArrayBuffer(await inheritedBoxSourceBytes()),
+        },
+      ],
+      pages: [
+        {
+          id: "cropped",
+          sourceId: "source",
+          sourcePageIndex: 0,
+          rotation: 0,
+          crop: { x: 0.5, y: 0.5, width: 0.5, height: 0.5 },
+        },
+      ],
+      outputs: [["cropped"]],
+    });
+    if (!output) {
+      throw new Error("Expected one transformed output");
+    }
+    const crop = (await PDF.load(output)).getPage(0)?.getCropBox();
+    expect(crop?.x).toBeCloseTo(200);
+    expect(crop?.y).toBeCloseTo(250);
+    expect(crop?.width).toBeCloseTo(100);
+    expect(crop?.height).toBeCloseTo(150);
   });
 
   test.each([

@@ -14,12 +14,14 @@ import type { DecisionAnalysis } from "@stll/legal-ast/analysis";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { INSPECTOR_PANE_MIN_WIDTH } from "@stll/ui/inspector";
 
+import { wordingReadOn } from "../../src/__fixtures__/wording-check";
 import { createStatuteViewTab } from "../../src/features/statutes/statute-inspector.logic";
 import messages from "../../src/i18n/langs/en.json" with { type: "json" };
 import { E2E_API_ORIGIN } from "../helpers/api";
 import { expectMemberDecisionReader } from "../helpers/decision-reader";
 import {
   DOCKED_CHAT_LEGAL_ROUTES,
+  DOCKED_LEGAL_DAY,
   installDockedLegalFixtures,
 } from "../helpers/docked-chat-legal-fixtures";
 import { dockedChatLegalPayloads } from "../helpers/docked-chat-legal-payloads";
@@ -211,7 +213,11 @@ const views = [
       ],
       [
         `/v1/law/statutes/by-slug/${statute.slug}`,
-        apiJson("v1/law/statutes/by-slug/:slug", "get", statute),
+        apiJson(
+          "v1/law/statutes/by-slug/:slug",
+          "get",
+          wordingReadOn(statute, DOCKED_LEGAL_DAY),
+        ),
       ],
     ]),
     anchors: {
