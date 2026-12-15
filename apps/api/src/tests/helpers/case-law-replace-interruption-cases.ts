@@ -5,13 +5,16 @@
  */
 import { panic, Result, TaggedError } from "better-result";
 import { expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawBulkLoadShards,
+  caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
+  caseLawDecisionIdentifiers,
+  caseLawDecisions,
 } from "@/api/db/schema";
 import type { BulkLoadRunOptions } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
@@ -156,13 +159,63 @@ type ChildCounts = ReturnType<typeof childCounts>;
 /** The children before and after a replacement nothing interrupted. */
 type UndisturbedChildren = { stored: ChildCounts; replaced: ChildCounts };
 
+/** A decision's identifiers, and whether its pack references name its payloads. */
+const statedBeside = async ({ scopedDb, sourceId }: ReplaceLoadScope) =>
+  await scopedDb(async (tx) => {
+    const decisions = await tx
+      .select()
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.sourceId, sourceId));
+    const identifiers = await tx
+      .select({
+        decisionId: caseLawDecisionIdentifiers.decisionId,
+        stated: sql<string>`${caseLawDecisionIdentifiers.type} || ' ' || ${caseLawDecisionIdentifiers.value}`,
+      })
+      .from(caseLawDecisionIdentifiers);
+    const refs = await tx
+      .select({
+        decisionId: caseLawCorpusPackRefs.decisionId,
+        location: caseLawCorpusPackRefs.location,
+      })
+      .from(caseLawCorpusPackRefs);
+    return new Map(
+      decisions.map((decision) => {
+        const payloads = new Set([
+          decision.textS3Key,
+          decision.normalizedS3Key,
+          decision.astS3Key,
+          decision.sourceRawS3Key,
+        ]);
+        return [
+          decision.sourceDocumentId,
+          {
+            identifiers: identifiers
+              .filter(({ decisionId }) => decisionId === decision.id)
+              .map(({ stated: identifier }) => identifier)
+              .toSorted(),
+            refs: refs
+              .filter(({ decisionId }) => decisionId === decision.id)
+              .map(({ location }) => payloads.has(location)),
+          },
+        ];
+      }),
+    );
+  });
+
 const undisturbedReplacement = async (
-  scope: ReplaceLoadScope,
+  fresh: () => Promise<ReplaceLoadScope>,
 ): Promise<UndisturbedChildren> => {
+  // What the same content leaves where nothing was stored before it.
+  const inserted = await fresh();
+  await replaceLoader(inserted).insertAll(UNANIMOUS);
+  const insertedBeside = await statedBeside(inserted);
+
+  const scope = await fresh();
   const { insertAll, load, rowsByDocument, transform } = replaceLoader(scope);
   const { scopedDb, sourceId } = scope;
   await insertAll(DISSENTED);
   const stored = childCounts(await decisionChildren(scopedDb, sourceId));
+  expect(await statedBeside(scope)).not.toEqual(insertedBeside);
   expect(
     loadedSummary(
       await load(await transform(UNANIMOUS, "run-replace"), "replace"),
@@ -175,6 +228,12 @@ const undisturbedReplacement = async (
   });
   const children = await decisionChildren(scopedDb, sourceId);
   const replaced = childCounts(children);
+  const replacedBeside = await statedBeside(scope);
+  expect(replacedBeside).toEqual(insertedBeside);
+  for (const { refs } of replacedBeside.values()) {
+    expect(refs.length).toBeGreaterThan(0);
+    expect(refs).not.toContain(false);
+  }
   // The counts tell a replaced decision from a stored one, and cover what
   // the load writes beside a decision.
   for (const counts of [stored, replaced]) {
@@ -390,7 +449,7 @@ export const registerReplaceInterruptionCases = ({
       // Every cut starts from the stored corpus again, so it falls after the
       // nth transaction of an undisturbed run.
       await runIn(async (fresh) => {
-        const undisturbed = await undisturbedReplacement(await fresh());
+        const undisturbed = await undisturbedReplacement(fresh);
         const replacedAtCut = new Set<number>();
         let nth = 1;
         for (;;) {

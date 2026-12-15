@@ -123,8 +123,11 @@ const blankSqlTrivia = (text: string) =>
     part.replace(/[^\n]/gu, " "),
   );
 type SqlRowLockOptions = {
-  text: string;
-  clause: RegExpExecArray;
+  before: string;
+  /** The locking clause as written. */
+  clause: string;
+  after: string;
+  /** What each placeholder of the whole text stands for, in order. */
   expressions: readonly string[];
 };
 /**
@@ -134,16 +137,19 @@ type SqlRowLockOptions = {
  * only makes the privilege check stricter.
  */
 const sqlRowLock = ({
-  text,
+  before: textBefore,
   clause,
+  after: textAfter,
   expressions,
 }: SqlRowLockOptions): RowLockTarget => {
-  const clean = blankSqlTrivia(text);
-  const start = clean.lastIndexOf(";", clause.index) + 1;
-  const statementEnd = clean.indexOf(";", clause.index);
-  const before = clean.slice(start, clause.index);
+  const clean = blankSqlTrivia(`${textBefore}${clause}${textAfter}`);
+  const clauseStart = textBefore.length;
+  const clauseEnd = clauseStart + clause.length;
+  const start = clean.lastIndexOf(";", clauseStart) + 1;
+  const statementEnd = clean.indexOf(";", clauseStart);
+  const before = clean.slice(start, clauseStart);
   const after = clean.slice(
-    clause.index + clause[0].length,
+    clauseEnd,
     statementEnd === -1 ? clean.length : statementEnd,
   );
   const name = (token: string, offset: number) =>
@@ -188,7 +194,7 @@ const sqlRowLock = ({
     "iu",
   ).exec(after);
   if (of?.[1] !== undefined) {
-    const listStart = clause.index + clause[0].length + of[0].indexOf(of[1]);
+    const listStart = clauseEnd + of[0].indexOf(of[1]);
     const named: string[] = [];
     for (const item of of[1].matchAll(new RegExp(SQL_RELATION, "gu"))) {
       const relation = name(item[0], listStart + item.index);
@@ -204,7 +210,7 @@ const sqlRowLock = ({
 /**
  * The text on the nesting level a scan starts on, from the text's end
  * (`before` a clause) or its start (`after` it), up to the end of the query:
- * a nested group reads as a space, so an ORDER BY inside one (a subquery, an
+ * a nested group reads as `()`, so an ORDER BY inside one (a subquery, an
  * aggregate, a window) is not the query's own.
  */
 const ownLevel = (text: string, side: "before" | "after"): string => {
@@ -217,7 +223,7 @@ const ownLevel = (text: string, side: "before" | "after"): string => {
     );
     if (character === opens) {
       depth += 1;
-      level.push(" ");
+      level.push(" () ");
       continue;
     }
     if (character === closes) {
@@ -241,20 +247,40 @@ const SQL_SKIPS_LOCKED = new RegExp(
   String.raw`^\s*(?:OF\s+${SQL_RELATION}(?:\s*,\s*${SQL_RELATION})*\s+)?SKIP\s+LOCKED\b`,
   "iu",
 );
-const SQL_SINGLE_ROW = /\bLIMIT\s+1\b/iu;
-/** A locking clause's own text, and what stands before and after it. */
-type SqlClauseContext = { before: string; after: string };
-const sqlRowLockOrder = ({ before, after }: SqlClauseContext): RowLockOrder => {
+// A longer expression that starts with 1 (`1 + n`) states no single row.
+const SQL_SINGLE_ROW = /\bLIMIT\s+1(?=\s*(?:$|(?:OFFSET|FOR)\b))/iu;
+/** A relation the query reads from a group of its own, as `ownLevel` spells it. */
+const SQL_DERIVED_RELATION = /\b(?:FROM|JOIN)\s+(?:LATERAL\s+)?\(\)/iu;
+const SQL_NAMES_LOCKED = /^\s*OF\s/iu;
+/** What stands before and after a locking clause. */
+type SqlClauseText = { before: string; after: string };
+const sqlRowLockOrder = ({ before, after }: SqlClauseText): RowLockOrder => {
   const query = ownLevel(maskSqlLiteralsAndComments(before), "before");
+  const rest = ownLevel(maskSqlLiteralsAndComments(after), "after");
+  // PostgreSQL locks a subquery's rows as the subquery returns them, before
+  // the outer query sorts or limits; an OF list names the relations instead.
+  if (SQL_DERIVED_RELATION.test(query) && !SQL_NAMES_LOCKED.test(rest)) {
+    return SQL_SKIPS_LOCKED.test(rest) ? "skip-locked" : "unordered";
+  }
   if (/\bORDER\s+BY\b/iu.test(query)) {
     return "ordered";
   }
-  const rest = ownLevel(maskSqlLiteralsAndComments(after), "after");
   // PostgreSQL also accepts LIMIT after the locking clause.
   if (SQL_SINGLE_ROW.test(query) || SQL_SINGLE_ROW.test(rest)) {
     return "single-row";
   }
   return SQL_SKIPS_LOCKED.test(rest) ? "skip-locked" : "unordered";
+};
+type SqlClauseContext = SqlClauseText & {
+  /** The substitutions each side's placeholders stand for, in order. */
+  expressionsBefore: readonly Node[];
+  expressionsAfter: readonly Node[];
+};
+const NO_ENCLOSING_SQL: SqlClauseContext = {
+  before: "",
+  after: "",
+  expressionsBefore: [],
+  expressionsAfter: [],
 };
 /**
  * What stands around a literal in the templates it is substituted into, so a
@@ -266,6 +292,8 @@ const enclosingSql = (
 ): SqlClauseContext => {
   let before = "";
   let after = "";
+  const expressionsBefore: Node[] = [];
+  const expressionsAfter: Node[] = [];
   for (const ancestor of ancestors.toReversed()) {
     if (ancestor.type !== "TemplateLiteral") {
       continue;
@@ -279,8 +307,10 @@ const enclosingSql = (
     const parts = templateText(ancestor);
     before = `${parts.slice(0, at + 1).join(` ${PLACEHOLDER} `)} ${before}`;
     after = `${after} ${parts.slice(at + 1).join(` ${PLACEHOLDER} `)}`;
+    expressionsBefore.unshift(...ancestor.expressions.slice(0, at));
+    expressionsAfter.push(...ancestor.expressions.slice(at + 1));
   }
-  return { before, after };
+  return { before, after, expressionsBefore, expressionsAfter };
 };
 // Drizzle query-builder steps that add a relation to the FROM clause.
 const BUILDER_RELATION_METHODS: ReadonlySet<string> = new Set([
@@ -370,6 +400,17 @@ const builderContinuation = (
   }
   return steps;
 };
+/** A query given a name with `.as(...)`, inline or held in a `const`. */
+const isAliasedSubquery = (
+  relation: Node,
+  constants: BuilderRowLockOptions["constants"],
+) => {
+  const query =
+    relation.type === "Identifier"
+      ? (constants.get(relation.name) ?? relation)
+      : relation;
+  return query.type === "CallExpression" && memberName(query.callee) === "as";
+};
 type BuilderRowLockOrderOptions = {
   call: Node;
   ancestors: readonly Node[];
@@ -384,33 +425,49 @@ const builderRowLockOrder = ({
     ...builderChain(call, constants),
     ...builderContinuation(call, ancestors),
   ];
+  const config =
+    call.type === "CallExpression" ? call.arguments.at(1) : undefined;
+  const option = (name: string) =>
+    config?.type === "ObjectExpression"
+      ? config.properties.find(
+          (property) =>
+            property.type === "Property" &&
+            !property.computed &&
+            property.key.type === "Identifier" &&
+            property.key.name === name,
+        )
+      : undefined;
+  const skipLocked = option("skipLocked");
+  const otherwise =
+    skipLocked?.type === "Property" &&
+    skipLocked.value.type === "Literal" &&
+    skipLocked.value.value === true
+      ? "skip-locked"
+      : "unordered";
+  // As in SQL: a subquery's rows are locked before the outer sort and limit.
+  if (
+    option("of") === undefined &&
+    steps.some(
+      ({ method, argument }) =>
+        method !== undefined &&
+        BUILDER_RELATION_METHODS.has(method) &&
+        argument !== undefined &&
+        isAliasedSubquery(argument, constants),
+    )
+  ) {
+    return otherwise;
+  }
   if (steps.some(({ method }) => method === "orderBy")) {
     return "ordered";
   }
-  if (
-    steps.some(
-      ({ method, argument }) =>
-        method === "limit" &&
-        argument?.type === "Literal" &&
-        argument.value === 1,
-    )
-  ) {
-    return "single-row";
-  }
-  const config =
-    call.type === "CallExpression" ? call.arguments.at(1) : undefined;
-  return config?.type === "ObjectExpression" &&
-    config.properties.some(
-      (property) =>
-        property.type === "Property" &&
-        !property.computed &&
-        property.key.type === "Identifier" &&
-        property.key.name === "skipLocked" &&
-        property.value.type === "Literal" &&
-        property.value.value === true,
-    )
-    ? "skip-locked"
-    : "unordered";
+  return steps.some(
+    ({ method, argument }) =>
+      method === "limit" &&
+      argument?.type === "Literal" &&
+      argument.value === 1,
+  )
+    ? "single-row"
+    : otherwise;
 };
 /**
  * The relations a Drizzle `.for(strength, { of })` locks: its `of`, or else
@@ -619,21 +676,24 @@ export const aggregateLockSites = (
     enclosing: SqlClauseContext;
   }) => {
     const primitive = match[0].toLowerCase().replace(/\s+/gu, " ");
+    if (!ROW_LOCK_PRIMITIVES.has(primitive)) {
+      return { primitive };
+    }
+    const before = `${enclosing.before} ${lockedText.slice(0, match.index)}`;
+    const after = `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`;
     return {
       primitive,
-      ...(ROW_LOCK_PRIMITIVES.has(primitive)
-        ? {
-            rowLock: sqlRowLock({
-              text: lockedText,
-              clause: match,
-              expressions,
-            }),
-            rowLockOrder: sqlRowLockOrder({
-              before: `${enclosing.before} ${lockedText.slice(0, match.index)}`,
-              after: `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`,
-            }),
-          }
-        : {}),
+      rowLock: sqlRowLock({
+        before,
+        clause: match[0],
+        after,
+        expressions: [
+          ...enclosing.expressionsBefore.map(textOf),
+          ...expressions,
+          ...enclosing.expressionsAfter.map(textOf),
+        ],
+      }),
+      rowLockOrder: sqlRowLockOrder({ before, after }),
     };
   };
   if (file.endsWith(".sql")) {
@@ -645,7 +705,7 @@ export const aggregateLockSites = (
           match,
           lockedText: source,
           expressions: [],
-          enclosing: { before: "", after: "" },
+          enclosing: NO_ENCLOSING_SQL,
         }),
         text: source.slice(start, end === -1 ? source.length : end),
         offset: match.index,

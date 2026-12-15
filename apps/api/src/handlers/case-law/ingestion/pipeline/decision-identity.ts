@@ -1,6 +1,5 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
 
 import { isPrintedCourtJurisdiction } from "@stll/api-contract/court-identity";
 import {
@@ -398,13 +397,12 @@ const findEcliIdentityCandidatesTx = async (
   if (ecli === undefined || decisionDate === undefined) {
     return { type: "none" };
   }
-  const matching = async (among?: SQL) =>
+  const matching = async () =>
     await tx
       .select({ id: caseLawDecisions.id })
       .from(caseLawDecisions)
       .where(
         and(
-          among,
           eq(caseLawDecisions.ecli, ecli),
           eq(caseLawDecisions.sourceId, sourceId),
           eq(caseLawDecisions.caseNumber, caseNumber),
@@ -424,9 +422,13 @@ const findEcliIdentityCandidatesTx = async (
     return { type: "none" };
   }
   await lockCaseLawDecisionRows({ tx, decisionIds: found });
-  // A re-key that held one of them has committed: read them as they are now.
-  const rows = await matching(inArray(caseLawDecisions.id, found));
-  if (rows.length > ECLI_IDENTITY_ADOPTABLE_ROWS) {
+  // A re-key that held one of them has committed: match again as they are now.
+  // A row only this reading finds is not locked, so it is not adopted either.
+  const rows = await matching();
+  if (
+    rows.length > ECLI_IDENTITY_ADOPTABLE_ROWS ||
+    rows.some(({ id }) => !found.includes(id))
+  ) {
     return { type: "several" };
   }
   const row = rows.at(0);

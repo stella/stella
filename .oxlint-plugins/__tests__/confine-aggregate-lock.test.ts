@@ -75,6 +75,21 @@ test("only the owner locks decision rows and their upload reservations", () => {
         ].join("\n"),
       ),
     ).toEqual([table, table, table, table, table]);
+    // A clause built as a fragment names its relations in the statement that
+    // takes it, whose substitutions may stand on either side.
+    expect(
+      lockedTables(
+        [
+          `const read = (lock) => sql\`SELECT d.id FROM ${table} d WHERE \${w} LIMIT \${n} \${lock ? sql\`FOR NO KEY UPDATE OF d\` : sql\`\`}\`;`,
+          `const join = (lock) => sql\`WITH page AS (SELECT \${a}) SELECT d.id FROM page p JOIN \${${exported}} d ON d.id = p.id \${lock ? sql\`FOR UPDATE OF d\` : sql\`\`} \${tail}\`;`,
+        ].join("\n"),
+      ),
+    ).toEqual([table, table]);
+    expect(
+      lockedTables(
+        `const read = (lock) => sql\`SELECT j.id FROM case_law_decision_judges j JOIN ${table} d ON true \${lock ? sql\`FOR UPDATE OF j\` : sql\`\`}\`;`,
+      ),
+    ).toEqual([]);
   }
 });
 
@@ -100,6 +115,13 @@ test("the owner states an order for every lock that may wait for several rows", 
     "await tx.execute(sql`SELECT id FROM items WHERE name = 'ORDER BY' /* ORDER BY id */ FOR UPDATE`);",
     // A second clause that skips does not speak for the first.
     "await tx.execute(sql`SELECT i.id FROM items i JOIN tags t ON true FOR UPDATE OF i FOR SHARE OF t SKIP LOCKED`);",
+    // A subquery's rows are locked as it returns them, before the outer sort.
+    "await tx.execute(sql`SELECT s.id FROM (SELECT id FROM items LIMIT 10) s ORDER BY s.id FOR UPDATE`);",
+    "await tx.execute(sql`SELECT s.id FROM (SELECT id FROM items LIMIT 10) s LIMIT 1 FOR UPDATE`);",
+    "await tx.execute(sql`SELECT i.id FROM tags t JOIN LATERAL (SELECT id FROM items) i ON true ORDER BY i.id FOR UPDATE`);",
+    'const sub = tx.select().from(items).limit(10).as("sub"); await tx.select().from(sub).orderBy(sub.id).for("update");',
+    // A limit that only starts with 1 takes more than one row.
+    "await tx.execute(sql`SELECT id FROM items LIMIT 1 + ${n} FOR UPDATE`);",
     // The fragment is read in the statement it completes.
     'await tx.execute(sql`SELECT id FROM items ${sql.raw("FOR UPDATE")}`);',
   ];
@@ -119,6 +141,8 @@ test("the owner states an order for every lock that may wait for several rows", 
         "await tx.execute(sql`SELECT id FROM items WHERE id = ${id} LIMIT 1 FOR UPDATE`);",
         "await tx.execute(sql`SELECT id FROM items WHERE id = ${id} FOR UPDATE LIMIT 1`);",
         "await tx.execute(sql`SELECT i.id FROM items i FOR UPDATE OF i SKIP LOCKED`);",
+        "await tx.execute(sql`SELECT i.id FROM (SELECT id FROM tags) t JOIN items i ON i.id = t.id ORDER BY i.id FOR UPDATE OF i`);",
+        "await tx.execute(sql`SELECT id FROM items WHERE id = ${id} LIMIT 1 OFFSET 0 FOR UPDATE`);",
         "await tx.execute(sql`WITH held AS (SELECT id FROM items ORDER BY id FOR UPDATE) SELECT id FROM held`);",
         'await tx.execute(sql`SELECT id FROM items ORDER BY id ${sql.raw("FOR UPDATE")}`);',
         "await tx.execute(sql`SELECT id FROM items LIMIT 1 ${sql.raw(`FOR ${mode}`)}`);",

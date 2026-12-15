@@ -15,6 +15,7 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
+  caseLawCitations,
   caseLawCorpusUploadIntents,
   caseLawDecisionJudges,
   caseLawDecisions,
@@ -26,6 +27,7 @@ import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { deriveCaseLawParsedInputStateBatch } from "@/api/lib/db/transitions";
@@ -90,6 +92,11 @@ if (!databaseUrl || !enabled) {
     heldFrom: "start" | "reclaim";
     /** Whether a row may still reference a decision the writer holds. */
     citable?: false;
+    /**
+     * `to-last`: every other decision cites the last one. `by-version`: the
+     * first decision is another version of the last and cites those between.
+     */
+    citations?: "to-last" | "by-version";
     write: (scope: WriterScope) => Promise<unknown>;
   };
 
@@ -214,6 +221,38 @@ if (!databaseUrl || !enabled) {
             }),
         ),
     },
+    {
+      writer: "a removal of one decision the others cite",
+      locks: "decisions",
+      reservations: "none",
+      heldFrom: "start",
+      citations: "to-last",
+      write: async ({ decisionIds, scopedDb }) =>
+        await runExclusiveCitationGraphTransaction(
+          scopedDb,
+          async (tx) =>
+            await lockCaseLawDecisionRowsForRemoval({
+              tx,
+              decisionIds: decisionIds.slice(-1),
+            }),
+        ),
+    },
+    {
+      writer: "a removal of one version while another cites the rest",
+      locks: "decisions",
+      reservations: "none",
+      heldFrom: "start",
+      citations: "by-version",
+      write: async ({ decisionIds, scopedDb }) =>
+        await runExclusiveCitationGraphTransaction(
+          scopedDb,
+          async (tx) =>
+            await lockCaseLawDecisionRowsForRemoval({
+              tx,
+              decisionIds: decisionIds.slice(-1),
+            }),
+        ),
+    },
   ];
 
   const sortedIds = <T extends string>(mint: () => T): T[] =>
@@ -225,7 +264,7 @@ if (!databaseUrl || !enabled) {
   const storeRows = async (
     scopedDb: ScopedDb,
     sourceId: SafeId<"caseLawSource">,
-    reservations: LockOrderCase["reservations"],
+    { citations, reservations }: LockOrderCase,
   ): Promise<Rows> => {
     const decisionIds = sortedIds(() => createSafeId<"caseLawDecision">());
     const intentIds = sortedIds(() =>
@@ -242,9 +281,12 @@ if (!databaseUrl || !enabled) {
           id: nth(decisionIds, n),
           sourceId,
           caseNumber: `No. 77-${n}`,
-          language: "en",
-          // No citation backs it, so a recompute rewrites every row.
-          citationCount: 1,
+          ...(citations === "by-version" && n === 0
+            ? { language: "cs" }
+            : { language: "en" }),
+          ...(citations === "by-version" && (n === 0 || n === ROWS - 1)
+            ? { languageGroupKey: "lock-order" }
+            : {}),
         })),
       );
       await tx.insert(caseLawDecisionJudges).values(
@@ -261,6 +303,26 @@ if (!databaseUrl || !enabled) {
         fullName: JUDGE,
         nameKey: judgeNameKey(JUDGE),
       });
+      if (citations === "to-last") {
+        await tx.insert(caseLawCitations).values(
+          decisionIds.slice(0, -1).map((citingDecisionId) => ({
+            citingDecisionId,
+            citedDecisionId: nth(decisionIds, ROWS - 1),
+            citationText: `No. 77-${ROWS - 1}`,
+            resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+          })),
+        );
+      }
+      if (citations === "by-version") {
+        await tx.insert(caseLawCitations).values(
+          decisionIds.slice(1, -1).map((citedDecisionId, between) => ({
+            citingDecisionId: nth(decisionIds, 0),
+            citedDecisionId,
+            citationText: `No. 77-${between + 1}`,
+            resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+          })),
+        );
+      }
       if (reservations === "none") {
         return;
       }
@@ -359,14 +421,8 @@ if (!databaseUrl || !enabled) {
   };
 
   describe("case-law row lock order (postgres)", () => {
-    for (const {
-      citable = true,
-      heldFrom,
-      locks,
-      reservations,
-      write,
-      writer,
-    } of CASES) {
+    for (const lockCase of CASES) {
+      const { citable = true, heldFrom, locks, write, writer } = lockCase;
       test(`${writer} takes its rows in key order`, async () => {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
           const admin = openClient({ max: 1 });
@@ -382,7 +438,7 @@ if (!databaseUrl || !enabled) {
             const adminDb = schemaScopedDb(admin.db, schemaName);
             const sourceId = createSafeId<"caseLawSource">();
             await insertIngestSource(adminDb, sourceId);
-            const rows = await storeRows(adminDb, sourceId, reservations);
+            const rows = await storeRows(adminDb, sourceId, lockCase);
 
             const hold = async (): Promise<void> => {
               holding.done ??= schemaScopedDb(
