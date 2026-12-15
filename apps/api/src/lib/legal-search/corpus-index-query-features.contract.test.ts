@@ -22,6 +22,7 @@ import {
 import {
   CorpusIndexError,
   getCorpusIndexClient,
+  multiSearchAggregations,
 } from "@/api/lib/legal-search/corpus-index-client";
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import {
@@ -871,10 +872,15 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
       ],
     });
     expect(
-      answers.map((answer) =>
+      answers.map(({ aggregation, answer }) => [
+        aggregation.query,
         Result.isOk(answer) ? "ok" : answer.error.reach,
-      ),
-    ).toEqual(["ok", "answered", "ok"]);
+      ]),
+    ).toEqual([
+      [`text:"alpha"`, "ok"],
+      [`no_such_field:"alpha"`, "answered"],
+      [`text:"beta"`, "ok"],
+    ]);
     const single = await getCorpusIndexClient("q09").aggregate({
       observer: "unobserved",
       indexId: INDEX_ID,
@@ -884,7 +890,9 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
     if (Result.isError(single)) {
       throw single.error;
     }
-    const batchedBeta = answers.at(2) ?? panic("missing third answer");
+    const batchedBeta =
+      answers.find(({ aggregation }) => aggregation.query === `text:"beta"`)
+        ?.answer ?? panic("missing beta answer");
     if (Result.isError(batchedBeta)) {
       throw batchedBeta.error;
     }
@@ -904,6 +912,40 @@ describe.skipIf(!RUN_ENGINE)("query features on the pinned engine", () => {
       catch: (error) => error,
     });
     expect(Result.isError(flagged)).toBe(true);
+  });
+
+  test("a multi-search item naming a missing index fails alone, read as the index missing", async () => {
+    const asked = {
+      decisions: { terms: { field: "decision_key", size: 50 } },
+    };
+    const searchBody = {
+      size: 0,
+      query: { query_string: { query: `text:"alpha"` } },
+      aggs: asked,
+    };
+    const raw = await request(`${searchBase()}/api/v1/_elastic/_msearch`, {
+      method: "POST",
+      headers: { "content-type": "application/x-ndjson" },
+      body: `${[
+        { index: INDEX_ID },
+        searchBody,
+        { index: `${INDEX_ID}_missing` },
+        searchBody,
+      ]
+        .map((line) => JSON.stringify(line))
+        .join("\n")}\n`,
+    });
+    const { responses } = v.parse(
+      v.object({ responses: v.array(v.unknown()) }),
+      JSON.parse(raw.body),
+    );
+    const [present, missing] = responses.map((item) =>
+      multiSearchAggregations({ item, asked }),
+    );
+    expect(present !== undefined && Result.isOk(present)).toBe(true);
+    expect(
+      missing !== undefined && Result.isError(missing) && missing.error,
+    ).toMatchObject({ status: 404, reach: "index_missing" });
   });
 
   test("a query-string term set on document_id narrows to quoted ids, at the id-set bound", async () => {

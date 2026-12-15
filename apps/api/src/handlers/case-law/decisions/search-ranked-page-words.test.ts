@@ -135,7 +135,10 @@ const holdingsEngine = ({
     // As the client does: an aborted request is refused before it is sent,
     // and a request the caller left fails every search it carried.
     if (isAborted(signal)) {
-      return aggregations.map(() => Result.err(callerAborted()));
+      return aggregations.map((aggregation) => ({
+        aggregation,
+        answer: Result.err(callerAborted()),
+      }));
     }
     asked.push(...aggregations.map(({ query }) => query));
     inFlight += 1;
@@ -148,9 +151,15 @@ const holdingsEngine = ({
     settledDepths.push(depth);
     deepest = Math.max(deepest, depth);
     if (isAborted(signal)) {
-      return aggregations.map(() => Result.err(callerAborted()));
+      return aggregations.map((aggregation) => ({
+        aggregation,
+        answer: Result.err(callerAborted()),
+      }));
     }
-    return aggregations.map(({ query }) => answerOf(query));
+    return aggregations.map((aggregation) => ({
+      aggregation,
+      answer: answerOf(aggregation.query),
+    }));
   };
   return {
     aggregateBatch,

@@ -280,6 +280,8 @@ export const readTermCoverage = async ({
       },
     },
   };
+  // Each answer carries its own term, so nothing here reads an answer by
+  // its place among the others; the first failing term still answers.
   const answers =
     queries.length === 0
       ? []
@@ -287,18 +289,29 @@ export const readTermCoverage = async ({
           observer,
           signal,
           indexId,
-          aggregations: queries.map((query) => ({
+          aggregations: queries.map((query, term) => ({
             query: `(${query}) AND (${candidates})`,
             aggs,
+            term,
           })),
         });
-  for (const [index, answer] of answers.entries()) {
+  if (
+    new Set(answers.map(({ aggregation }) => aggregation.term)).size !==
+    queries.length
+  ) {
+    return panic("The coverage batch did not answer every term once");
+  }
+  for (const { aggregation, answer } of answers.toSorted(
+    (left, right) => left.aggregation.term - right.aggregation.term,
+  )) {
     const held = termCoverageHolders({ answer, coverage });
     if (Result.isError(held)) {
       return Result.err(held.error);
     }
     for (const id of held.value) {
-      (coverage.get(id) ?? panic("Missing candidate coverage")).add(index);
+      (coverage.get(id) ?? panic("Missing candidate coverage")).add(
+        aggregation.term,
+      );
     }
   }
   return Result.ok(coverage);

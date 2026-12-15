@@ -96,12 +96,30 @@ type EngineReach = Exclude<
   "budget_expired" | "caller_aborted"
 >;
 
+/**
+ * Why an ES-compatible answer the engine sent with a 200 cannot be read as
+ * whole: it names no shard count, it timed out, a shard (split) failed, or an
+ * aggregation it was asked for is absent. Each would otherwise read as an
+ * exact answer that is short.
+ */
+export const CORPUS_INDEX_INCOMPLETE_ANSWER = {
+  missingShards: "missing_shards",
+  timedOut: "timed_out",
+  shardFailure: "shard_failure",
+  missingAggregation: "missing_aggregation",
+} as const;
+
+export type CorpusIndexIncompleteAnswer =
+  (typeof CORPUS_INDEX_INCOMPLETE_ANSWER)[keyof typeof CORPUS_INDEX_INCOMPLETE_ANSWER];
+
 export class CorpusIndexError extends TaggedError("CorpusIndexError")<{
   message: string;
   status?: number | undefined;
   cause?: unknown;
   rejection: CorpusIndexErrorRejection;
   reach: CorpusIndexErrorReach;
+  /** Set when the engine answered, but not with a whole answer. */
+  incompleteAnswer?: CorpusIndexIncompleteAnswer | undefined;
 }> {
   constructor(input: {
     message: string;
@@ -109,6 +127,7 @@ export class CorpusIndexError extends TaggedError("CorpusIndexError")<{
     cause?: unknown;
     rejection?: CorpusIndexErrorRejection | undefined;
     reach?: CorpusIndexErrorReach | undefined;
+    incompleteAnswer?: CorpusIndexIncompleteAnswer | undefined;
   }) {
     super({
       ...input,
@@ -321,19 +340,30 @@ export type CorpusIndexAggregateInput = {
 export type CorpusIndexAggregations = Record<string, unknown>;
 
 /** One search of an aggregation batch, as `aggregate` takes it unfiltered. */
-type CorpusIndexBatchedAggregation = {
+export type CorpusIndexBatchedAggregation = {
   /** Full corpus index query string the aggregation runs over. */
   query: string;
   /** Engine-native aggregation request, keyed by aggregation name. */
   aggs: Record<string, unknown>;
 };
 
-export type CorpusIndexAggregateBatchInput = {
+export type CorpusIndexAggregateBatchInput<
+  TAggregation extends CorpusIndexBatchedAggregation,
+> = {
   observer: RegistryRequestObservation;
   indexId: string;
-  aggregations: readonly CorpusIndexBatchedAggregation[];
+  aggregations: readonly TAggregation[];
   timeoutMs?: number | undefined;
   signal?: AbortSignal | undefined;
+};
+
+/**
+ * One batched aggregation with the engine's answer to it. The caller's own
+ * aggregation comes back beside the answer, so nothing pairs them by place.
+ */
+export type CorpusIndexBatchedAnswer<TAggregation> = {
+  aggregation: TAggregation;
+  answer: Result<CorpusIndexAggregations, CorpusIndexError>;
 };
 
 export type CorpusIndexHit = Record<string, unknown>;
@@ -743,13 +773,13 @@ export type CorpusIndexClient = {
   ) => Promise<Result<CorpusIndexAggregations, CorpusIndexError>>;
   /**
    * Several aggregations sent as one multi-search: one engine slot and one
-   * round trip, unless the body limit splits the batch. One answer per
-   * aggregation, in order, each failing on its own; a request that failed as
-   * a whole fails every aggregation it carried.
+   * round trip, unless the body limit splits the batch. Every aggregation
+   * comes back with its own answer, each failing on its own; a request that
+   * failed as a whole fails every aggregation it carried.
    */
-  aggregateBatch: (
-    input: CorpusIndexAggregateBatchInput,
-  ) => Promise<Result<CorpusIndexAggregations, CorpusIndexError>[]>;
+  aggregateBatch: <TAggregation extends CorpusIndexBatchedAggregation>(
+    input: CorpusIndexAggregateBatchInput<TAggregation>,
+  ) => Promise<CorpusIndexBatchedAnswer<TAggregation>[]>;
   /**
    * Create one engine delete task. Only a request the cleanup claim made
    * reaches it (`CorpusProjectionDeleteRequest`): the engine's cost grows
@@ -1168,8 +1198,9 @@ const withSearchAdmission = async <T>(
 };
 
 /**
- * The engine refuses `allow_partial_search_results` on a multi-search, so a
- * search that lost a split is caught by its `_shards.failed` count instead.
+ * The engine refuses `allow_partial_search_results` on a multi-search, so
+ * each search's answer is read whole or not at all
+ * (`multiSearchAggregations`).
  */
 const MULTI_SEARCH_PATH = "/api/v1/_elastic/_msearch";
 
@@ -1178,25 +1209,28 @@ const MULTI_SEARCH_PATH = "/api/v1/_elastic/_msearch";
  * pins (`corpus-index-query-features.contract.test.ts`); our node config does
  * not raise it.
  */
-const MULTI_SEARCH_MAX_BYTES = 1024 * 1024;
+export const MULTI_SEARCH_MAX_BYTES = 1024 * 1024;
 
 /**
  * The searches of a multi-search, in order, as few requests as the body
- * limit allows. A search too large to share a request goes alone, and the
- * engine refuses it as it would refuse it sent by itself.
+ * limit allows: a request holds searches whose lines add up to at most
+ * `MULTI_SEARCH_MAX_BYTES` UTF-8 bytes. A search too large to share a request
+ * goes alone, and the engine refuses it as it would refuse it sent by itself.
  */
-const multiSearchBatches = (lines: readonly string[]): string[][] => {
-  const batches: string[][] = [];
-  let batch: string[] = [];
+export const multiSearchBatches = <TSearch extends { line: string }>(
+  searches: readonly TSearch[],
+): TSearch[][] => {
+  const batches: TSearch[][] = [];
+  let batch: TSearch[] = [];
   let bytes = 0;
-  for (const line of lines) {
-    const size = Buffer.byteLength(line);
+  for (const search of searches) {
+    const size = Buffer.byteLength(search.line);
     if (batch.length > 0 && bytes + size > MULTI_SEARCH_MAX_BYTES) {
       batches.push(batch);
       batch = [];
       bytes = 0;
     }
-    batch.push(line);
+    batch.push(search);
     bytes += size;
   }
   if (batch.length > 0) {
@@ -1205,21 +1239,36 @@ const multiSearchBatches = (lines: readonly string[]): string[][] => {
   return batches;
 };
 
+const incompleteAnswer = (
+  reason: CorpusIndexIncompleteAnswer,
+): Result<CorpusIndexAggregations, CorpusIndexError> =>
+  Result.err(
+    new CorpusIndexError({
+      message: `corpus index multi-search item is incomplete: ${reason}`,
+      incompleteAnswer: reason,
+    }),
+  );
+
 /**
- * One search's answer inside a multi-search, read as the same search sent
- * alone would be: an engine error answers with its status and the failure a
- * caller already maps for that status, and an answer missing its
- * aggregations or short a split is invalid.
+ * One search's answer inside a multi-search, read whole or not at all. An
+ * engine error answers with its status and the failure a caller already maps
+ * for that status. Otherwise the answer counts only with a shard count and no
+ * failed shard, `timed_out` false, and every aggregation `asked` names:
+ * without the strict partial-results flag the engine may answer 200 with
+ * what it could read, and that must not read as exact.
  */
-const multiSearchAggregations = (
-  item: unknown,
-): Result<CorpusIndexAggregations, CorpusIndexError> => {
-  if (
-    isRecord(item) &&
-    item["error"] !== undefined &&
-    typeof item["status"] === "number"
-  ) {
-    const status = item["status"];
+export const multiSearchAggregations = ({
+  item,
+  asked,
+}: {
+  item: unknown;
+  asked: Record<string, unknown>;
+}): Result<CorpusIndexAggregations, CorpusIndexError> => {
+  if (!isRecord(item)) {
+    return incompleteAnswer(CORPUS_INDEX_INCOMPLETE_ANSWER.missingShards);
+  }
+  const status = item["status"];
+  if (item["error"] !== undefined && typeof status === "number") {
     return Result.err(
       new CorpusIndexError({
         message: `corpus index multi-search item -> ${String(status)}: ${JSON.stringify(item["error"]).slice(0, 500)}`,
@@ -1229,40 +1278,56 @@ const multiSearchAggregations = (
       }),
     );
   }
-  if (
-    !isRecord(item) ||
-    !isRecord(item["aggregations"]) ||
-    elasticAnswerHasFailedShards(item)
-  ) {
-    return Result.err(
-      new CorpusIndexError({
-        message: "corpus index aggregation returned an invalid response",
-      }),
-    );
+  const shards = item["_shards"];
+  if (!isRecord(shards) || typeof shards["failed"] !== "number") {
+    return incompleteAnswer(CORPUS_INDEX_INCOMPLETE_ANSWER.missingShards);
   }
-  return Result.ok(item["aggregations"]);
+  if (item["timed_out"] !== false) {
+    return incompleteAnswer(CORPUS_INDEX_INCOMPLETE_ANSWER.timedOut);
+  }
+  if (shards["failed"] !== 0) {
+    return incompleteAnswer(CORPUS_INDEX_INCOMPLETE_ANSWER.shardFailure);
+  }
+  const aggregations = item["aggregations"];
+  if (
+    !isRecord(aggregations) ||
+    Object.keys(asked).some((name) => aggregations[name] === undefined)
+  ) {
+    return incompleteAnswer(CORPUS_INDEX_INCOMPLETE_ANSWER.missingAggregation);
+  }
+  return Result.ok(aggregations);
 };
 
-type SendMultiSearchOptions = {
+type SendMultiSearchOptions<
+  TAggregation extends CorpusIndexBatchedAggregation,
+> = {
   searchAdmission: CorpusSearchAdmissionGate;
   request: CorpusIndexRequest;
-  /** How many searches the body carries: the answer must hold as many. */
-  searches: number;
+  /** The searches the body carries, in its order. */
+  aggregations: readonly TAggregation[];
 };
 
 /**
  * One multi-search request, admitted as one read: it takes one engine slot
- * and one round trip however many searches it carries. The outer error is the
- * request's own; each search's answer is read on its own.
+ * and one round trip however many searches it carries. The engine bounds the
+ * CPU its searches use on its own: split searches run on its search thread
+ * pool, one thread per core, behind `max_num_concurrent_split_searches`
+ * (default 100, which our node config keeps). A slot per search would only
+ * move that queue out of the engine. Every aggregation
+ * comes back with its own answer. A request that failed as a whole, or whose
+ * answer does not hold exactly one response per search, fails every
+ * aggregation it carried.
  */
-const sendMultiSearch = async ({
+const sendMultiSearch = async <
+  TAggregation extends CorpusIndexBatchedAggregation,
+>({
   searchAdmission,
   request,
-  searches,
-}: SendMultiSearchOptions): Promise<
-  Result<Result<CorpusIndexAggregations, CorpusIndexError>[], CorpusIndexError>
-> =>
-  await withSearchAdmission(
+  aggregations,
+}: SendMultiSearchOptions<TAggregation>): Promise<
+  CorpusIndexBatchedAnswer<TAggregation>[]
+> => {
+  const sent = await withSearchAdmission(
     searchAdmission,
     {
       path: request.path,
@@ -1276,19 +1341,27 @@ const sendMultiSearch = async ({
             ...request,
             timeoutMs: remainingAfterWait,
           });
-          const items = isRecord(response) ? response["responses"] : undefined;
-          if (!Array.isArray(items) || items.length !== searches) {
+          const responses = isRecord(response)
+            ? response["responses"]
+            : undefined;
+          const items: readonly unknown[] | null = Array.isArray(responses)
+            ? responses
+            : null;
+          if (items === null || items.length !== aggregations.length) {
             throw new CorpusIndexError({
-              message: "corpus index multi-search returned an invalid response",
+              message: `corpus index multi-search answered ${items === null ? "no" : String(items.length)} responses for ${String(aggregations.length)} searches`,
             });
           }
-          const answers = items.map((item: unknown) => ({
-            item,
-            aggregations: multiSearchAggregations(item),
+          // SAFETY: `items` holds exactly one response per aggregation.
+          const answered = aggregations.map((aggregation, position) => ({
+            aggregation,
+            item: items[position],
+            answer: multiSearchAggregations({
+              item: items[position],
+              asked: aggregation.aggs,
+            }),
           }));
-          const read = answers.filter(({ aggregations }) =>
-            Result.isOk(aggregations),
-          );
+          const read = answered.filter(({ answer }) => Result.isOk(answer));
           if (read.length > 0) {
             reportCorpusEngineAnswer(
               corpusEngineMultiSearchAnswerOf(
@@ -1296,11 +1369,21 @@ const sendMultiSearch = async ({
               ),
             );
           }
-          return answers.map(({ aggregations }) => aggregations);
+          return answered.map(({ aggregation, answer }) => ({
+            aggregation,
+            answer,
+          }));
         },
         catch: toCorpusIndexError,
       }),
   );
+  return Result.isError(sent)
+    ? aggregations.map((aggregation) => ({
+        aggregation,
+        answer: Result.err(sent.error),
+      }))
+    : sent.value;
+};
 
 const sendBoundedRequest = async <T>(
   request: BoundedCorpusIndexRequest,
@@ -2624,21 +2707,23 @@ const buildClient = (
     signal,
   }) => {
     const header = JSON.stringify({ index: indexId });
-    const lines = aggregations.map(
-      ({ query, aggs }) =>
-        `${header}\n${JSON.stringify({
-          size: 0,
-          track_total_hits: false,
-          query: { query_string: { query, default_operator: "AND" } },
-          aggs,
-        })}\n`,
-    );
-    // Batches in item order; each answers for its own items, so the
-    // flattened answers keep the order the aggregations were asked in.
+    const searches = aggregations.map((aggregation) => ({
+      aggregation,
+      line: `${header}\n${JSON.stringify({
+        size: 0,
+        track_total_hits: false,
+        query: {
+          query_string: { query: aggregation.query, default_operator: "AND" },
+        },
+        aggs: aggregation.aggs,
+      })}\n`,
+    }));
     const answered = await Promise.all(
-      multiSearchBatches(lines).map(async (batch) => {
-        const sent = await sendMultiSearch({
+      multiSearchBatches(searches).map(async (batch) => {
+        const body = batch.map(({ line }) => line).join("");
+        return await sendMultiSearch({
           searchAdmission,
+          aggregations: batch.map(({ aggregation }) => aggregation),
           request: {
             observer,
             baseUrl: searchBaseUrl(cluster),
@@ -2646,17 +2731,18 @@ const buildClient = (
             init: {
               method: "POST",
               headers: { "content-type": "application/x-ndjson" },
-              body: batch.join(""),
+              body,
+              // A search over the body limit goes alone and the engine
+              // answers 413 before reading it; a pooled socket would hand
+              // the next request a connection the engine resets.
+              ...(Buffer.byteLength(body) > MULTI_SEARCH_MAX_BYTES
+                ? { keepalive: false }
+                : {}),
             },
             timeoutMs: Math.min(timeoutMs, CORPUS_INDEX_AGGREGATION_TIMEOUT_MS),
             signal,
           },
-          searches: batch.length,
         });
-        // A request that failed as a whole failed every search it carried.
-        return Result.isError(sent)
-          ? batch.map(() => Result.err(sent.error))
-          : sent.value;
       }),
     );
     return answered.flat();

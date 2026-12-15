@@ -10,9 +10,13 @@ import { assertProperty } from "@stll/property-testing";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
+  CORPUS_INDEX_INCOMPLETE_ANSWER,
+  type CorpusIndexAggregateBatchInput,
   type CorpusIndexAggregations,
+  type CorpusIndexBatchedAggregation,
   corpusIndexBudgetExpiry,
   CorpusIndexError,
+  type CorpusIndexIncompleteAnswer,
 } from "@/api/lib/legal-search/corpus-index-client";
 import { quoteCorpusValue } from "@/api/lib/legal-search/corpus-query";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
@@ -51,12 +55,15 @@ type OneAggregation = (input: {
 /** A batch reader whose searches `answer` answers one by one. */
 const batchOf =
   (answer: OneAggregation) =>
-  async ({
+  async <TAggregation extends CorpusIndexBatchedAggregation>({
     aggregations,
-  }: {
-    aggregations: readonly { query: string; aggs: Record<string, unknown> }[];
-  }): Promise<AggregationAnswer[]> =>
-    await Promise.all(aggregations.map(answer));
+  }: CorpusIndexAggregateBatchInput<TAggregation>) =>
+    await Promise.all(
+      aggregations.map(async (aggregation) => ({
+        aggregation,
+        answer: await answer(aggregation),
+      })),
+    );
 
 /** `count` distinct words, as a query's terms. */
 const wordsOf = (count: number) =>
@@ -667,7 +674,11 @@ type TermAnswer =
   | { type: "incomplete" }
   | { type: "outsider" }
   | { type: "duplicate" }
-  | { type: "refused"; reach: CorpusIndexError["reach"] };
+  | {
+      type: "refused";
+      reach: CorpusIndexError["reach"];
+      incompleteAnswer: CorpusIndexIncompleteAnswer | null;
+    };
 
 const termAnswerArbitrary = (ids: readonly string[]) =>
   fc.oneof(
@@ -690,6 +701,10 @@ const termAnswerArbitrary = (ids: readonly string[]) =>
           "unreachable" as const,
           "index_missing" as const,
           "caller_aborted" as const,
+        ),
+        // An item the engine answered with less than a whole answer.
+        incompleteAnswer: fc.option(
+          fc.constantFrom(...Object.values(CORPUS_INDEX_INCOMPLETE_ANSWER)),
         ),
       }),
     },
@@ -753,6 +768,7 @@ const termAnswerOf = ({
         new CorpusIndexError({
           message: "engine refused",
           reach: answer.reach,
+          incompleteAnswer: answer.incompleteAnswer ?? undefined,
         }),
       );
     default:
@@ -811,7 +827,16 @@ test("term coverage read in one batch answers as the term-by-term read did", asy
           indexId: "fixture-index",
           aggregateBatch: async ({ aggregations }) => {
             batches += 1;
-            return aggregations.map(({ query }) => answerFor(query));
+            // Answered out of order: the read pairs each answer by its own
+            // term, never by its place.
+            return await Promise.resolve(
+              aggregations
+                .map((aggregation) => ({
+                  aggregation,
+                  answer: answerFor(aggregation.query),
+                }))
+                .toReversed(),
+            );
           },
         });
         const oneByOne = await readTermCoverageOneByOne({
@@ -825,4 +850,28 @@ test("term coverage read in one batch answers as the term-by-term read did", asy
       },
     ),
   );
+});
+
+test("a coverage batch that leaves a term unanswered is a bug, never zero holders", async () => {
+  const read = await Result.tryPromise({
+    try: async () =>
+      await readTermCoverage({
+        ids: ["a"],
+        queries: ["term0", "term1"],
+        observer: "unobserved",
+        indexId: "fixture-index",
+        aggregateBatch: async ({ aggregations }) =>
+          await Promise.resolve(
+            aggregations.slice(0, 1).map((aggregation) => ({
+              aggregation,
+              answer: termAnswerOf({
+                answer: { type: "holders", holders: ["a"] },
+                ids: ["a"],
+              }),
+            })),
+          ),
+      }),
+    catch: (error) => error,
+  });
+  expect(Result.isError(read)).toBe(true);
 });

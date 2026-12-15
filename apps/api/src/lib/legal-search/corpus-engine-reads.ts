@@ -3,7 +3,11 @@ import {
   runAsCorpusEngineRequest,
 } from "@/api/lib/legal-search/corpus-engine-answer";
 import type { QuickwitCluster } from "@/api/lib/legal-search/corpus-generation-contract";
-import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  type CorpusIndexAggregateBatchInput,
+  type CorpusIndexBatchedAggregation,
+  getCorpusIndexClient,
+} from "@/api/lib/legal-search/corpus-index-client";
 
 type CorpusIndexClient = ReturnType<typeof getCorpusIndexClient>;
 
@@ -35,8 +39,8 @@ export const corpusEngineReads = (
         kind,
         async () => await client.aggregate(input),
       ),
-    aggregateBatch: async (
-      input: Parameters<CorpusIndexClient["aggregateBatch"]>[0],
+    aggregateBatch: async <TAggregation extends CorpusIndexBatchedAggregation>(
+      input: CorpusIndexAggregateBatchInput<TAggregation>,
     ) =>
       await runAsCorpusEngineRequest(
         kind,
