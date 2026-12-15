@@ -63,6 +63,13 @@ const sanitizeInput = (
           ...input.expression,
           publisherId: stripDangerousChars(input.expression.publisherId),
         },
+  wordingPublication:
+    input.wordingPublication?.type === "published"
+      ? {
+          ...input.wordingPublication,
+          act: stripDangerousChars(input.wordingPublication.act),
+        }
+      : input.wordingPublication,
 });
 
 /**
@@ -136,6 +143,11 @@ export const legislationSourceHash = (
               typed.windowDispositionBasis,
             ],
           ]),
+      // Appended only where a source states it, so a source that makes no
+      // such statement keeps every hash it has.
+      ...(input.wordingPublication === undefined
+        ? []
+        : [{ wordingPublication: input.wordingPublication }]),
     ]),
   );
   return hasher.digest("hex");
@@ -315,6 +327,7 @@ export class LegislationRevision {
       status: input.status ?? "current",
       effectiveDate: input.effectiveDate ?? null,
       ...window,
+      wordingPublication: input.wordingPublication ?? null,
       fulltext: text,
       sections,
       documentAst: ast,

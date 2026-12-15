@@ -3503,7 +3503,12 @@
               "type": ["string", "null"]
             },
             "expressionKind": {
-              "examples": ["consolidation", "promulgated", "unversioned"],
+              "examples": [
+                "consolidation",
+                "promulgated",
+                "as-published",
+                "unversioned"
+              ],
               "type": "string"
             },
             "windowDisposition": {
@@ -3752,7 +3757,12 @@
                 "type": ["string", "null"]
               },
               "expressionKind": {
-                "examples": ["consolidation", "promulgated", "unversioned"],
+                "examples": [
+                  "consolidation",
+                  "promulgated",
+                  "as-published",
+                  "unversioned"
+                ],
                 "type": "string"
               },
               "windowDisposition": {
@@ -3920,7 +3930,12 @@
                 "type": ["string", "null"]
               },
               "expressionKind": {
-                "examples": ["consolidation", "promulgated", "unversioned"],
+                "examples": [
+                  "consolidation",
+                  "promulgated",
+                  "as-published",
+                  "unversioned"
+                ],
                 "type": "string"
               },
               "windowDisposition": {

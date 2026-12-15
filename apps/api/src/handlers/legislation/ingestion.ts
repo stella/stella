@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, ne, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -33,6 +33,8 @@ import type {
 } from "@/api/handlers/legislation/revision";
 import {
   defectiveJunctions,
+  impliedExpressionKind,
+  opensBeforeEntryIntoForce,
   windowDisposition,
 } from "@/api/handlers/legislation/version-windows";
 import type { StoredWindow } from "@/api/handlers/legislation/version-windows";
@@ -147,7 +149,8 @@ export const declareWriterContract = async (tx: Transaction): Promise<void> => {
 };
 
 /**
- * Report a version whose window does not meet its neighbours' edge to edge.
+ * Report a version whose window does not meet its neighbours' edge to edge,
+ * or a text as first published that opens before its act takes effect.
  *
  * Every connector's rows pass through here, so this is where the class of
  * defect that leaves a day uncovered (a publisher's inclusive end date stored
@@ -159,7 +162,10 @@ export const declareWriterContract = async (tx: Transaction): Promise<void> => {
  * the coverage census owns it.
  */
 type ReportWindowJunctionsArgs = {
-  input: Pick<LegislationDocumentInput, "sourceId" | "eli" | "language">;
+  input: Pick<
+    LegislationDocumentInput,
+    "sourceId" | "eli" | "language" | "version" | "effectiveDate"
+  >;
   window: StoredWindow;
   classification: LegislationExpressionClassification;
   documentId: SafeId<"legislationDocument">;
@@ -178,6 +184,17 @@ const reportWindowJunctions = async ({
   // publisher's as stated, not a window any read would cross.
   if (validFrom === null || !isEligibleLegislationExpression(classification)) {
     return;
+  }
+  const entryIntoForce = input.effectiveDate ?? null;
+  if (opensBeforeEntryIntoForce(input.version, entryIntoForce)) {
+    logger.error("legislation.ingestion.version_before_entry_into_force", {
+      documentId,
+      sourceId: input.sourceId,
+      eli: input.eli,
+      language: input.language,
+      validFrom,
+      entryIntoForce,
+    });
   }
   // Only versions that can apply are neighbours: a version that never took
   // effect or carries an inconsistent publisher window is not a junction the
@@ -203,10 +220,16 @@ const reportWindowJunctions = async ({
         .orderBy(order)
         .limit(1),
     );
-  const [[earlier], [later]] = await Promise.all([
+  const [[earlier], [sameDay], [later]] = await Promise.all([
     neighbour(
       lt(legislationDocuments.versionValidFrom, validFrom),
       desc(legislationDocuments.versionValidFrom),
+    ),
+    // Two expressions of one work can open the same day, and an index range
+    // either side of that day sees neither of them.
+    neighbour(
+      sql`${eq(legislationDocuments.versionValidFrom, validFrom)} AND ${ne(legislationDocuments.id, documentId)}`,
+      asc(legislationDocuments.id),
     ),
     neighbour(
       gt(legislationDocuments.versionValidFrom, validFrom),
@@ -217,6 +240,9 @@ const reportWindowJunctions = async ({
   const run = [
     ...(earlier?.validFrom
       ? [{ validFrom: earlier.validFrom, validTo: earlier.validTo }]
+      : []),
+    ...(sameDay?.validFrom
+      ? [{ validFrom: sameDay.validFrom, validTo: sameDay.validTo }]
       : []),
     { validFrom, validTo: window.versionValidTo },
     ...(later?.validFrom
@@ -322,10 +348,18 @@ const storeSourceRaw = async ({
 const statedClassification = (
   input: LegislationDocumentInput,
 ): LegislationExpressionClassification => {
-  const unversioned = input.version.type === "unversioned";
-  const expressionKind =
-    input.expression?.kind ?? (unversioned ? "unversioned" : "consolidation");
-  if ((expressionKind === "unversioned") !== unversioned) {
+  const implied = impliedExpressionKind(input.version);
+  const expressionKind = input.expression?.kind ?? implied;
+  // `unversioned` and `as-published` windows hold that kind and no other, and
+  // an unversioned text has no other window. A text as published may still
+  // carry a window that never applied, which names no kind.
+  if (
+    expressionKind !== implied &&
+    (implied !== "consolidation" ||
+      expressionKind === "unversioned" ||
+      (expressionKind === "as-published" &&
+        input.version.type === "consolidation"))
+  ) {
     return panic("legislation expression kind contradicts its window", {
       eli: input.eli,
       kind: expressionKind,

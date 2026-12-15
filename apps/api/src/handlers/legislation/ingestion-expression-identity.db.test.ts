@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expression";
 import {
   createStatutePath,
   createStatuteRouteParams,
@@ -55,6 +56,11 @@ const SOURCE_ID = toSafeId<"legislationSource">(
   "0198e331-e578-7000-8000-000000000f01",
 );
 const NAMESPACE = "esel";
+/** A source whose versions are told apart by the publisher's id alone. */
+const PUBLISHER_SOURCE_ID = toSafeId<"legislationSource">(
+  "0198e331-e578-7000-8000-000000000f02",
+);
+const PUBLISHER_NAMESPACE = "eselpub";
 const IRI_BASE = "https://example.test/esel-esb/eli/cz/sb";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -107,6 +113,18 @@ const version = ({
   rawHash: `raw-${act}-${validFrom}`,
 });
 
+/** The same version from the source that can hold two texts of one day. */
+const fromPublisherSource = (
+  input: LegislationDocumentInput,
+): LegislationDocumentInput => ({
+  ...input,
+  sourceId: PUBLISHER_SOURCE_ID,
+  expression: {
+    ...input.expression,
+    publisherId: `${PUBLISHER_NAMESPACE}:${String(input.metadata?.["versionIri"])}`,
+  },
+});
+
 const store = async (
   input: LegislationDocumentInput,
   writer: ScopedDb = scopedDb,
@@ -149,7 +167,7 @@ const countryEntryOf = (value: unknown, publisherIdentity: string | null) => {
   return entry;
 };
 
-const rowsOf = async (act: string) =>
+const rowsOf = async (act: string, sourceId = SOURCE_ID) =>
   await db
     .select({
       id: legislationDocuments.id,
@@ -164,7 +182,7 @@ const rowsOf = async (act: string) =>
     .from(legislationDocuments)
     .where(
       and(
-        eq(legislationDocuments.sourceId, SOURCE_ID),
+        eq(legislationDocuments.sourceId, sourceId),
         eq(legislationDocuments.eli, `eli/cz/sb/${act}`),
       ),
     )
@@ -211,6 +229,13 @@ beforeAll(async () => {
     adapterKey: "expression-writer-test",
     name: "Expression writer test",
     expressionNamespace: NAMESPACE,
+  });
+  await db.insert(legislationSources).values({
+    id: PUBLISHER_SOURCE_ID,
+    adapterKey: "expression-writer-publisher-test",
+    name: "Expression writer test, publisher identities",
+    expressionNamespace: PUBLISHER_NAMESPACE,
+    identityMode: LEGISLATION_IDENTITY_MODES.publisher,
   });
   // Every successful claim (an id going from null to set) leaves one row, so
   // a test can count claims rather than infer them.
@@ -1917,6 +1942,117 @@ describe("legislation writer identity", () => {
     expect(replayed).toMatchObject({ id: first.id, skipped: true });
   });
 
+  test("a text as published keeps its kind and its publication evidence", async () => {
+    const act = "2011/83-as-published";
+    const input = version({ act, validFrom: "2011-12-12" });
+    const asPublished = {
+      ...input,
+      version: {
+        type: "as-published",
+        validFrom: "2011-12-12",
+        end: { type: "exclusive", on: "2018-07-01" },
+      },
+      wordingPublication: {
+        type: "published",
+        on: "2011-11-22",
+        act: "32011L0083",
+      },
+    } as const satisfies LegislationDocumentInput;
+    const evidence = async () =>
+      (
+        await db
+          .select({ publication: legislationDocuments.wordingPublication })
+          .from(legislationDocuments)
+          .where(eq(legislationDocuments.eli, input.eli))
+      ).map(({ publication }) => publication);
+
+    const first = await store(asPublished);
+    expect(await store(asPublished)).toMatchObject({
+      id: first.id,
+      skipped: true,
+    });
+    expect(await rowsOf(act)).toEqual([
+      expect.objectContaining({
+        id: first.id,
+        kind: "as-published",
+        disposition: "effective",
+        basis: null,
+        validFrom: "2011-12-12",
+        validTo: "2018-07-01",
+      }),
+    ]);
+    expect(await evidence()).toEqual([asPublished.wordingPublication]);
+
+    // A character no stored text may hold is stripped from the act's name, as
+    // from every other text, so the row is the one already stored.
+    expect(
+      await store({
+        ...asPublished,
+        wordingPublication: {
+          ...asPublished.wordingPublication,
+          act: "32011\u0000L0083​",
+        },
+      }),
+    ).toMatchObject({ id: first.id, skipped: true });
+    expect(await evidence()).toEqual([asPublished.wordingPublication]);
+
+    // Evidence that changed is stored on the same row.
+    const incomplete = await store({
+      ...asPublished,
+      wordingPublication: { type: "incomplete-evidence" },
+    });
+    expect(incomplete.id).toBe(first.id);
+    expect(await evidence()).toEqual([{ type: "incomplete-evidence" }]);
+  });
+
+  test("a text as published is never stored as a consolidation, nor the reverse", async () => {
+    const act = "2011/83-kind";
+    const input = version({ act, validFrom: "2011-12-12" });
+    const publisherId = input.expression?.publisherId ?? "";
+    const window = {
+      validFrom: "2011-12-12",
+      end: { type: "open" },
+    } as const;
+    for (const contradicted of [
+      {
+        ...input,
+        version: { type: "consolidation", ...window },
+        expression: { publisherId, kind: "as-published" },
+      },
+      {
+        ...input,
+        version: { type: "as-published", ...window },
+        expression: { publisherId, kind: "consolidation" },
+      },
+    ] as const satisfies readonly LegislationDocumentInput[]) {
+      const refusal = await store(contradicted).then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(String(refusal)).toContain("contradicts its window");
+    }
+    expect(await rowsOf(act)).toEqual([]);
+
+    // One that never applied keeps its kind beside a window that names none.
+    await store({
+      ...input,
+      version: {
+        type: "never-in-force",
+        validFrom: "2011-12-12",
+        end: { type: "exclusive", on: "2011-12-12" },
+        basis: "replaced-same-day",
+      },
+      expression: { publisherId, kind: "as-published" },
+    });
+    expect(await rowsOf(act)).toEqual([
+      expect.objectContaining({
+        kind: "as-published",
+        disposition: "never-in-force",
+        basis: "replaced-same-day",
+      }),
+    ]);
+  });
+
   test("a typed version without the publisher's id, or a kind its window contradicts, is refused", async () => {
     const act = "2013/90-refused";
     const input = version({ act, validFrom: "2014-01-01" });
@@ -1947,6 +2083,57 @@ describe("legislation writer identity", () => {
     expect(String(withoutId)).toContain("needs the publisher's id");
     expect(String(contradicted)).toContain("contradicts its window");
     expect(await rowsOf(act)).toEqual([]);
+  });
+
+  test("a day with two texts, or a text before its act takes effect, is reported at ingest", async () => {
+    const reported = spyOn(logger, "error");
+    const reports = () =>
+      reported.mock.calls.map(([event, details]) => [
+        event,
+        isRecord(details) ? (details["junction"] ?? null) : null,
+      ]);
+    const JUNCTION = "legislation.ingestion.version_window_discontiguous";
+    const asPublished = (act: string, effectiveDate: string | null) => ({
+      ...version({ act, validFrom: "2020-01-01", iri: iriOf(act, "original") }),
+      version: {
+        type: "as-published" as const,
+        validFrom: "2020-01-01",
+        end: { type: "exclusive" as const, on: "2021-01-01" },
+      },
+      effectiveDate,
+    });
+    try {
+      // The text as published and a consolidation share the first day.
+      await store(fromPublisherSource(asPublished("2020/94", "2020-01-01")));
+      expect(reports()).toEqual([]);
+      await store(
+        fromPublisherSource(
+          version({ act: "2020/94", validFrom: "2020-01-01" }),
+        ),
+      );
+      expect(reports()).toEqual([[JUNCTION, "same-day"]]);
+      expect(await rowsOf("2020/94", PUBLISHER_SOURCE_ID)).toHaveLength(2);
+      reported.mockClear();
+
+      // A later version arrives while the earlier one is still open, in
+      // either order.
+      await store(version({ act: "2020/95", validFrom: "2020-01-01" }));
+      await store(version({ act: "2020/95", validFrom: "2021-01-01" }));
+      await store(version({ act: "2020/96", validFrom: "2021-01-01" }));
+      await store(version({ act: "2020/96", validFrom: "2020-01-01" }));
+      expect(reports()).toEqual([
+        [JUNCTION, "open"],
+        [JUNCTION, "open"],
+      ]);
+      reported.mockClear();
+
+      await store(asPublished("2020/98", "2020-07-01"));
+      expect(reports()).toEqual([
+        ["legislation.ingestion.version_before_entry_into_force", null],
+      ]);
+    } finally {
+      reported.mockRestore();
+    }
   });
 
   test("a version that cannot apply is no neighbour at ingest", async () => {

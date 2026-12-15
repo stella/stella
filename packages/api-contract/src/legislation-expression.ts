@@ -17,6 +17,12 @@ export const LEGISLATION_EXPRESSION_KINDS = [
   "consolidation",
   /** The text as first published, next to the consolidations. */
   "promulgated",
+  /**
+   * The text as first published, of a publisher whose consolidations begin
+   * only with the first change: until then this text is the one that applies.
+   * It is no consolidation and is never labelled as one.
+   */
+  "as-published",
   /** A work the publisher keeps as one text with no version history. */
   "unversioned",
 ] as const;
@@ -73,11 +79,13 @@ export const LEGISLATION_WINDOW_DISPOSITION_BASIS_VALUES = [
  * Whether each kind's window can answer "which text applied then". Total over
  * the kinds, so a kind added above fails to compile here until someone
  * decides. A promulgated text sits next to the consolidation that opens the
- * same day and never answers for it.
+ * same day and never answers for it; a text as published has no consolidation
+ * beside it inside its own window, so it answers there.
  */
 export const LEGISLATION_EXPRESSION_KIND_APPLIES = {
   consolidation: true,
   promulgated: false,
+  "as-published": true,
   unversioned: true,
 } as const satisfies Record<LegislationExpressionKind, boolean>;
 

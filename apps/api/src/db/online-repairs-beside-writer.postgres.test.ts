@@ -1979,6 +1979,14 @@ const SEEDS = {
       scoped: true,
     },
   ),
+  legislation_documents_expression_kind_values:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_expression_kind_values",
+    ),
+  legislation_documents_wording_publication_shape:
+    EARLIER_NOT_VALID_ROWS.legislation_documents(
+      "legislation_documents_wording_publication_shape",
+    ),
   legislation_matter_links_document_fk: legislationLinkSeed(
     "legislation_matter_links_document_fk",
   ),

@@ -475,6 +475,29 @@ describe("active statute prompt", () => {
     expect(promulgated).not.toContain("This wording applies from");
   });
 
+  test("says that a text as published is no consolidation, beside the period it applies in", () => {
+    const selection = selectStatuteProvisions({
+      annotatedAnchorIds: [],
+      blocks: provision("par_1", 40),
+      maxChars: 5000,
+    });
+    const asPublished = buildActiveStatutePrompt({
+      ...ACT,
+      expressionKind: "as-published",
+      fulltext: "",
+      selection,
+    });
+    expect(asPublished).toContain("not a consolidation");
+    expect(asPublished).toContain("This wording applies from: 2024-01-01");
+
+    const consolidation = buildActiveStatutePrompt({
+      ...ACT,
+      fulltext: "",
+      selection,
+    });
+    expect(consolidation).not.toContain("not a consolidation");
+  });
+
   test("says the act is complete only when the model has all of it", () => {
     const prompt = promptFor({
       blocks: provision("par_1", 40),
