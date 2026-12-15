@@ -18,7 +18,7 @@ type ReaderAnswerRequestOptions = Pick<
   "safeDb" | "recordAuditEvent"
 > & {
   session: { activeOrganizationId: SafeId<"organization"> };
-  user: { id: SafeId<"user">; readerAnswerLanguage?: string | null };
+  user: { id: SafeId<"user"> };
   scopedDb: ScopedDb;
   orgAIConfig: OrgAIConfig | null;
   orgAIConfigStatus: OrgAIConfigStatus;
@@ -66,14 +66,7 @@ export const readerAnswerRequest = (
     stream: (prepared: PreparedReaderAnswer) =>
       streamAnswer({
         ...scope,
-        prepared: {
-          ...prepared,
-          locale:
-            prepared.locale ??
-            (user.readerAnswerLanguage === "document"
-              ? undefined
-              : (user.readerAnswerLanguage ?? undefined)),
-        },
+        prepared,
         orgAIConfig,
         managedAIResidency,
         requestSignal: request.signal,
