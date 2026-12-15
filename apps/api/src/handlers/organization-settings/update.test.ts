@@ -170,7 +170,7 @@ describe("updateOrganizationSettingsHandler", () => {
     let insertCount = 0;
     let updateSet: Record<string, unknown> | undefined;
     let auditEvent: Parameters<AuditRecorder>[1] | undefined;
-    const tx = transactionDouble({
+    const double = {
       select: settingsSelectFixture(() => [
         { organizationId, notificationDetailsHidden: false },
       ]),
@@ -190,7 +190,8 @@ describe("updateOrganizationSettingsHandler", () => {
               };
         },
       }),
-    });
+    };
+    const tx = transactionDouble(double);
     const safeDb: SafeDb = async (operation) => Result.ok(await operation(tx));
     const recordAuditEvent: AuditRecorder = async (_auditTx, event) => {
       auditEvent = event;
