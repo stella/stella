@@ -183,13 +183,24 @@ describe("release source on protected main", () => {
     expect(check({ releaseRef: "v0.9.73" }).code).toBe(1);
   });
 
-  test("refuses an open pull request", () => {
+  test("answers apart when the release pull request is open", () => {
     const open = withPull((pull) => ({
       ...pull,
       state: "open",
       merged_at: null,
     }));
-    expect(check({ pulls: open }).code).toBe(1);
+    expect(check({ pulls: open }).code).toBe(3);
+    // Only the one open pull request of the release branch into main waits.
+    expect(check({ pulls: [...open, ...open] }).code).toBe(1);
+    expect(check({ pulls: open, releaseRef: "v0.9.73" }).code).toBe(1);
+    expect(
+      check({
+        pulls: open.map((pull) => ({
+          ...pull,
+          base: { ...pull.base, ref: "next" },
+        })),
+      }).code,
+    ).toBe(1);
   });
 
   test("refuses a closed pull request that was not merged", () => {
@@ -209,12 +220,12 @@ describe("release source on protected main", () => {
     expect(check({ pulls: [...recorded(), ...recorded()] }).code).toBe(1);
   });
 
-  test("refuses a merge commit that is not on main", () => {
+  test("answers apart when the fetched main lacks the merge", () => {
     const merged = withPull((pull) => ({
       ...pull,
       merge_commit_sha: commits.offMain,
     }));
-    expect(check({ pulls: merged }).code).toBe(1);
+    expect(check({ pulls: merged }).code).toBe(3);
   });
 
   test("refuses when the API read fails", () => {
@@ -237,12 +248,12 @@ describe("release source on protected main", () => {
     expect(check({ pulls: movedOn(commits.onMain) }).code).toBe(1);
   });
 
-  test("refuses a moved head whose merge commit is not on main", () => {
+  test("answers apart for a moved head whose merge the fetched main lacks", () => {
     const pulls = movedOn(commits.laterHead).map((pull) => ({
       ...pull,
       merge_commit_sha: commits.offMain,
     }));
-    expect(check({ pulls }).code).toBe(1);
+    expect(check({ pulls }).code).toBe(3);
   });
 
   test("refuses when the compare read fails", () => {
