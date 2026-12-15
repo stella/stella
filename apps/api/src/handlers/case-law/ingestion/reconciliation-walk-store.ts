@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { ReconciliationSlicePage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PUBLISHER_BODY_MAX_BYTES } from "@stll/case-law-ingestion-core/publisher-response-limit";
@@ -12,7 +12,10 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
-import { lockExpiredCaseLawReconciliationWalk } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawReconciliationWalksForHoldMark,
+  lockExpiredCaseLawReconciliationWalk,
+} from "@/api/lib/db/aggregate-lock";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
 import { transitionScopedCount } from "@/api/lib/db/transitions";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
@@ -209,17 +212,31 @@ export type WalkExpiryHolds = {
 };
 
 /**
+ * Whether a hold that began at `holdStartedAt` keeps the walk: it was alive
+ * then and its owner has not resumed it since. The same rule guards every
+ * write of `heldAt`.
+ */
+const holdKeeps = (
+  walk: Pick<ReconciliationWalk, "expiresAt" | "resumedAt">,
+  holdStartedAt: Date,
+): boolean =>
+  walk.expiresAt > holdStartedAt &&
+  (walk.resumedAt === null || walk.resumedAt < holdStartedAt);
+
+/**
  * Whether a staged walk has expired. Its ordinary expiry holds, except that
- * a load-governor hold never ends a walk that was alive when the hold
- * began: one whose row records a hold (`heldAt`, written only while the
- * walk was alive, `markReconciliationWalkHeld`), or, while a hold is in
- * force, one alive when it began (`holdStartedAt`). Such a walk is kept up
- * to its maximum age, which no hold moves. A walk already expired when a
- * hold began is expired. Both places that expire a walk (the sweep and the
- * leased turn) apply this rule.
+ * a load-governor hold never ends a walk it keeps (`holdKeeps`): one whose
+ * row records such a hold (`heldAt`), or, while a hold is in force, one it
+ * keeps (`holdStartedAt`). Such a walk is kept up to its maximum age, which
+ * no hold moves. A walk already expired when a hold began, or resumed after
+ * it began, is not that hold's to keep. Both places that expire a walk (the
+ * sweep and the leased turn) apply this rule.
  */
 export const reconciliationWalkExpired = (
-  walk: Pick<ReconciliationWalk, "expiresAt" | "observedAt" | "heldAt">,
+  walk: Pick<
+    ReconciliationWalk,
+    "expiresAt" | "observedAt" | "heldAt" | "resumedAt"
+  >,
   now: Date,
   holdStartedAt: Date | null,
 ): boolean => {
@@ -232,54 +249,73 @@ export const reconciliationWalkExpired = (
   if (walk.heldAt !== null) {
     return false;
   }
-  return holdStartedAt === null || walk.expiresAt <= holdStartedAt;
+  return holdStartedAt === null || !holdKeeps(walk, holdStartedAt);
+};
+
+/** The guard of every `heldAt` write (`holdKeeps`), unmarked walks only. */
+const holdMarkGuard = (heldSince: Date) => {
+  const since = sql`${heldSince.toISOString()}::timestamptz`;
+  return and(
+    isNull(walks.heldAt),
+    sql`${walks.expiresAt} > ${since}`,
+    sql`(${walks.resumedAt} IS NULL OR ${walks.resumedAt} < ${since})`,
+  );
 };
 
 /**
- * Records on staged walks when the hold in force began, in one guarded
- * statement: only a walk still alive at that time, and only once (a walk
- * already marked keeps its first time). A walk expired by then is never
- * marked; no walk to mark writes nothing.
+ * The owner's turn, under its lease, records on its walk when the hold in
+ * force began, in one guarded statement (`holdMarkGuard`): only a walk the
+ * hold keeps, and only once. Returns the walk's mark, or null when the hold
+ * does not keep it.
  */
-const markWalksHeld = async (
+export const markReconciliationWalkHeld = async (
+  fencedDb: ScopedDb,
+  { walkId, heldSince }: { walkId: WalkId; heldSince: Date },
+): Promise<Date | null> =>
+  await fencedDb(async (tx) => {
+    // audit: skip — crawl bookkeeping, not a user action
+    const [row] = await tx
+      .update(walks)
+      .set({ heldAt: heldSince })
+      .where(and(eq(walks.id, walkId), holdMarkGuard(heldSince)))
+      .returning({ heldAt: walks.heldAt });
+    return row?.heldAt ?? null;
+  });
+
+/**
+ * The sweep, while a hold is in force, records it on every unleased walk
+ * the hold keeps, in one transaction that skips a source another holds
+ * (`lockCaseLawReconciliationWalksForHoldMark`): a leased walk is marked by
+ * its own turn, and the sweep never waits on a lease.
+ */
+const markUnleasedWalksHeld = async (
   scopedDb: ScopedDb,
   heldSince: Date,
-  scope: SQL | undefined,
 ): Promise<void> => {
   await scopedDb(async (tx) => {
+    const walkIds = await lockCaseLawReconciliationWalksForHoldMark(
+      tx,
+      heldSince,
+    );
+    if (walkIds.length === 0) {
+      return;
+    }
     // audit: skip — crawl bookkeeping, not a user action
     await tx
       .update(walks)
       .set({ heldAt: heldSince })
-      .where(
-        and(
-          scope,
-          isNull(walks.heldAt),
-          sql`${walks.expiresAt} > ${heldSince.toISOString()}::timestamptz`,
-        ),
-      );
+      .where(and(inArray(walks.id, walkIds), holdMarkGuard(heldSince)));
   });
 };
 
-/** The hold stopped the source's turn (`markWalksHeld`). */
-export const markReconciliationWalkHeld = async (
-  scopedDb: ScopedDb,
-  {
-    sourceId,
-    heldSince,
-  }: { sourceId: SafeId<"caseLawSource">; heldSince: Date },
-): Promise<void> => {
-  await markWalksHeld(scopedDb, heldSince, eq(walks.sourceId, sourceId));
-};
-
 /**
- * The owner resumes a walk a hold stopped: in one absolute write it gets
- * back the life it had left when the hold began, never past its maximum
- * age, and the mark is cleared. Writing it twice gives the second nothing
- * (the mark is gone). Returns the new expiry, or undefined when the walk
- * was not marked.
+ * The owner resumes its walk, in one absolute write under its lease: it
+ * records when (`resumedAt`, so no hold that began before marks it again)
+ * and, when a hold kept it, gives back the life it had left when that hold
+ * began, never past its maximum age, and clears the mark. Returns the
+ * walk's expiry after the write.
  */
-export const resumeHeldReconciliationWalk = async (
+export const resumeReconciliationWalk = async (
   fencedDb: ScopedDb,
   { walkId, resumedAt }: { walkId: WalkId; resumedAt: Date },
 ): Promise<Date | undefined> =>
@@ -288,14 +324,15 @@ export const resumeHeldReconciliationWalk = async (
     const [row] = await tx
       .update(walks)
       .set({
-        expiresAt: sql`least(
+        expiresAt: sql`CASE WHEN ${walks.heldAt} IS NULL THEN ${walks.expiresAt} ELSE least(
           ${walks.observedAt} + make_interval(secs => ${WALK_MAX_AGE_MS / 1000}),
           ${resumedAt.toISOString()}::timestamptz
             + greatest(${walks.expiresAt} - ${walks.heldAt}, interval '0')
-        )`,
+        ) END`,
         heldAt: null,
+        resumedAt,
       })
-      .where(and(eq(walks.id, walkId), isNotNull(walks.heldAt)))
+      .where(eq(walks.id, walkId))
       .returning({ expiresAt: walks.expiresAt });
     return row?.expiresAt;
   });
@@ -364,9 +401,10 @@ export const reportStoppedReconciliationWalk = (
 /**
  * Each rotation can remove an expired walk even if its own source is
  * disabled. Expired is `reconciliationWalkExpired`. While a governor hold
- * is in force, every walk alive when it began first records it
- * (`markWalksHeld`), so the row alone decides and the hold outlives a
- * restart; a walk already marked writes nothing again.
+ * is in force, every unleased walk it keeps first records it
+ * (`markUnleasedWalksHeld`), so the row alone decides and the hold outlives
+ * a restart; a walk already marked writes nothing again. A leased walk is
+ * neither marked nor expired here: its own turn decides.
  */
 export const discardExpiredReconciliationWalk = async (
   scopedDb: ScopedDb,
@@ -374,7 +412,7 @@ export const discardExpiredReconciliationWalk = async (
   { holdStartedAt }: WalkExpiryHolds,
 ): Promise<void> => {
   if (holdStartedAt !== null) {
-    await markWalksHeld(scopedDb, holdStartedAt, undefined);
+    await markUnleasedWalksHeld(scopedDb, holdStartedAt);
   }
   const removed = await scopedDb(async (tx) => {
     const expired = await lockExpiredCaseLawReconciliationWalk(tx, now, {

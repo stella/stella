@@ -5112,6 +5112,46 @@ export const lockExpiredCaseLawReconciliationWalk = async (
   return walk?.id;
 };
 
+/**
+ * Lock the sources whose staged walk a governor hold that began at
+ * `heldSince` may mark: no live lease (a leased walk is marked by its own
+ * turn, under its lease), not marked yet, alive at `heldSince` and not
+ * resumed since. A source another transaction holds is skipped, so the
+ * sweep never waits on a lease. Returns those walks.
+ */
+export const lockCaseLawReconciliationWalksForHoldMark = async (
+  tx: Transaction,
+  heldSince: Date,
+) => {
+  const since = sql`${heldSince.toISOString()}::timestamptz`;
+  const walks = await tx
+    .select({
+      id: caseLawReconciliationWalks.id,
+      sourceId: caseLawSources.id,
+    })
+    .from(caseLawReconciliationWalks)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, caseLawReconciliationWalks.sourceId),
+    )
+    .where(
+      and(
+        isNull(caseLawReconciliationWalks.heldAt),
+        sql`${caseLawReconciliationWalks.expiresAt} > ${since}`,
+        sql`(${caseLawReconciliationWalks.resumedAt} IS NULL OR ${caseLawReconciliationWalks.resumedAt} < ${since})`,
+        sql`(${caseLawSources.ingestionLeaseToken} IS NULL OR ${caseLawSources.ingestionLeaseExpiresAt} <= now())`,
+      ),
+    )
+    // Skipped locks never wait, so no lock order is needed.
+    .for("update", { of: caseLawSources, skipLocked: true });
+  recordCaseLawSourceLocks(
+    tx,
+    walks.map(({ sourceId }) => sourceId),
+    "update",
+  );
+  return walks.map(({ id }) => id);
+};
+
 /** Fence snapshot writers before removal discards their inputs. */
 export const lockCaseLawRemovalSnapshots = async (
   tx: ExecuteTransaction,

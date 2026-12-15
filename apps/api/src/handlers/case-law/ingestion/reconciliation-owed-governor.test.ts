@@ -84,7 +84,7 @@ test("a hold is answered from memory until it ends, and each hold in a row lasts
   expect(await listingAdmission.admit()).toBe("run");
 });
 
-test("the hold in force keeps the time the first of its holds began, and a run ends it", async () => {
+test("a hold's start belongs to that one hold: a hold that lapses without a run lends it to no later hold", async () => {
   const start = 1_000_000;
   let nowMs = start;
   let verdict: Verdict["kind"] = "stop";
@@ -100,18 +100,26 @@ test("the hold in force keeps the time the first of its holds began, and a run e
     type: "hold",
   });
   expect(listingAdmission.holdStartedAt(nowMs)).toBe(start);
-  // The next hold in a row keeps the first one's start.
+  // Within the hold every question keeps its start.
+  nowMs += 1000;
+  expect(await listingAdmission.admit()).toBe("hold");
+  expect(listingAdmission.holdStartedAt(nowMs)).toBe(start);
+  // The hold lapses; twenty-five minutes later, with no run verdict in
+  // between, the next hold starts then.
   while (listingAdmission.holding(nowMs)) {
     nowMs += 1000;
   }
   expect(listingAdmission.holdStartedAt(nowMs)).toBeNull();
+  nowMs += 25 * 60_000;
   expect(await listingAdmission.admit()).toBe("hold");
-  expect(listingAdmission.holdStartedAt(nowMs)).toBe(start);
+  expect(listingAdmission.holdStartedAt(nowMs)).toBe(nowMs);
+  // A run verdict ends a hold; the next starts afresh too.
   while (listingAdmission.holding(nowMs)) {
     nowMs += 1000;
   }
   verdict = "normal";
   expect(await listingAdmission.admit()).toBe("run");
+  expect(listingAdmission.holdStartedAt(nowMs)).toBeNull();
   verdict = "stop";
   nowMs += 60_000;
   expect(await listingAdmission.admit()).toBe("hold");

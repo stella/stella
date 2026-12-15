@@ -4,6 +4,8 @@
  * between batches that follows the database's health, and a hold that lasts
  * a growing, bounded time and is answered from memory until it ends.
  */
+import { panic } from "better-result";
+
 import { initialBatchState, nextBatch } from "@stll/db-load-gate/health";
 import type { HealthConfig, Verdict } from "@stll/db-load-gate/health";
 import { Temporal } from "@stll/time";
@@ -21,6 +23,14 @@ export type ReconciliationLoadGovernor = {
   admitOwedBatch: AdmitOwedBatch;
   listingAdmission: ListingAdmission;
 };
+
+/**
+ * The governor's listing hold: none, or one continuous hold from `since`
+ * until `until`. A hold past its end is none (`holdAt`), so its start can
+ * never belong to a later hold.
+ */
+type ListingHold =
+  { type: "idle" } | { type: "holding"; since: number; until: number };
 
 /**
  * Admit reconciliation's database work by the governor's verdict. The batch
@@ -43,10 +53,17 @@ export const createReconciliationLoadGovernor = ({
   clock: () => number;
 }): ReconciliationLoadGovernor => {
   let state = initialBatchState(config);
-  const holding = (nowMs: number) =>
-    state.holdUntil !== null && nowMs < state.holdUntil;
-  const holdStartedAt = (nowMs: number) =>
-    holding(nowMs) ? state.heldSince : null;
+  let hold: ListingHold = { type: "idle" };
+  const holdAt = (nowMs: number): ListingHold =>
+    hold.type === "holding" && nowMs < hold.until ? hold : { type: "idle" };
+  const holding = (nowMs: number) => holdAt(nowMs).type === "holding";
+  const holdStartedAt = (nowMs: number) => {
+    const current = holdAt(nowMs);
+    return current.type === "holding" ? current.since : null;
+  };
+  // Asked only while no hold is in force (`holding`), so a hold it starts
+  // is a new one: one that lapsed without a run verdict never lends its
+  // start to the next.
   const decide = async (lastDurationMs: number | null) => {
     const decision = nextBatch({
       state,
@@ -56,6 +73,17 @@ export const createReconciliationLoadGovernor = ({
       clock,
     });
     state = decision.state;
+    const now = clock();
+    hold =
+      decision.action === "run"
+        ? { type: "idle" }
+        : {
+            type: "holding",
+            since: now,
+            until:
+              decision.state.holdUntil ??
+              panic("A held batch always has a hold end"),
+          };
     return decision;
   };
   const admitted = async (lastDurationMs: number | null) => {
