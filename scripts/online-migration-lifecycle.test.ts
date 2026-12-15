@@ -1,8 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import nodePath from "node:path";
 
+import {
+  ENTRY_REGISTRY_FILE,
+  indexesBuiltBy,
+  parseEntryRegistry,
+  type RegisteredEntry,
+  registeredEntryOf,
+  serializeEntryRegistry,
+} from "./online-migration-entry-registry";
 import {
   lapsedExemptions,
   lifecycleFindings,
+  lifecycleRegressions,
 } from "./online-migration-lifecycle";
 
 const entry = (lifecycle: string | undefined, body = "values: []") =>
@@ -137,5 +148,199 @@ describe("online migration lifecycle", () => {
     );
     // A fixed point: a second write finds nothing more to drop.
     expect(lapsedExemptions(pruned)).toEqual([]);
+  });
+});
+
+const ROOT = nodePath.join(import.meta.dir, "..");
+const committedRegistry = () =>
+  parseEntryRegistry(
+    readFileSync(
+      nodePath.join(ROOT, "apps/api/src/db/online-migration-entries.gen.json"),
+      "utf-8",
+    ),
+    ENTRY_REGISTRY_FILE,
+  );
+
+describe("an index finalized at the base", () => {
+  type Lifecycle = RegisteredEntry["lifecycle"];
+  const index = (name: string, columns = "id", isUnique = false) => ({
+    name,
+    tableName: "fixture",
+    isUnique,
+    definitionBody: `ON public.fixture USING btree (${columns})`,
+  });
+  const plain = (
+    lifecycle: Lifecycle,
+    { id = "indexes-a", indexes = [index("a_idx")] } = {},
+  ): RegisteredEntry => ({ id, lifecycle, type: "indexes", indexes });
+  const cutover = (
+    lifecycle: Lifecycle,
+    {
+      id = "cutovers-a",
+      legacy = index("a_idx"),
+      final = index("a_idx", "id DESC"),
+    } = {},
+  ): RegisteredEntry => ({
+    id,
+    lifecycle,
+    type: "cutovers",
+    cutovers: [
+      { legacy, staged: { ...final, name: "a_idx_replacement" }, final },
+    ],
+  });
+  const regressions = (base: RegisteredEntry[], head: RegisteredEntry[]) =>
+    lifecycleRegressions({ base, head });
+
+  test("never becomes pending again in its own entry", () => {
+    for (const indexes of [
+      [index("a_idx")],
+      [index("a_idx", "id, name")],
+      [index("b_idx")],
+      [],
+    ]) {
+      expect(
+        regressions([plain("finalized")], [plain("pending", { indexes })]),
+      ).toEqual([expect.stringContaining("indexes-a: pending, but finalized")]);
+    }
+    expect(regressions([cutover("finalized")], [cutover("pending")])).toEqual([
+      expect.stringContaining("cutovers-a: pending, but finalized"),
+    ]);
+  });
+
+  test("never becomes pending again in another entry, changed or not", () => {
+    for (const indexes of [
+      [index("a_idx")],
+      [index("a_idx", "id, name")],
+      [index("b_idx"), index("a_idx")],
+    ]) {
+      const moved = plain("pending", { id: "indexes-moved", indexes });
+      for (const head of [[moved], [plain("finalized"), moved]]) {
+        expect(regressions([plain("finalized")], head)).toEqual([
+          expect.stringContaining("indexes-a built a_idx and is finalized"),
+        ]);
+      }
+    }
+  });
+
+  test("gives way only to a cutover that changes its definition", () => {
+    const base = [plain("finalized")];
+    // The finalized entry stays or is gone; the answer is the same.
+    for (const kept of [[], base]) {
+      const replaced = (options: Parameters<typeof cutover>[1]) =>
+        regressions(base, [...kept, cutover("pending", options)]);
+      expect(replaced({})).toEqual([]);
+      expect(replaced({ final: index("a_idx", "id", true) })).toEqual([]);
+      // The cutover states another legacy definition than the base built.
+      expect(
+        replaced({ legacy: index("a_idx", "name"), final: index("a_idx") }),
+      ).toEqual([expect.stringContaining("indexes-a built a_idx")]);
+      expect(
+        replaced({ legacy: index("a_idx"), final: index("a_idx") }),
+      ).toEqual([expect.stringContaining("changes no definition")]);
+    }
+  });
+
+  test("that a cutover rebuilt never takes a second pending entry", () => {
+    const base = [cutover("finalized"), plain("finalized")];
+    for (const ordered of [base, base.toReversed()]) {
+      expect(
+        regressions(ordered, [
+          ...base,
+          cutover("pending", {
+            id: "cutovers-again",
+            final: index("a_idx", "id DESC"),
+          }),
+        ]),
+      ).toEqual([expect.stringContaining("cutovers-a built a_idx")]);
+    }
+  });
+
+  test("leaves forward moves, new indexes and other entry types alone", () => {
+    expect(regressions([plain("pending")], [plain("pending")])).toEqual([]);
+    expect(regressions([plain("pending")], [plain("finalized")])).toEqual([]);
+    expect(
+      regressions(
+        [plain("finalized")],
+        [plain("pending", { id: "indexes-b", indexes: [index("b_idx")] })],
+      ),
+    ).toEqual([]);
+    for (const type of [
+      "constraints",
+      "maintenance",
+      "repairs",
+      "replacements",
+    ] as const) {
+      expect(
+        regressions(
+          [{ id: "other", lifecycle: "finalized", type }],
+          [{ id: "other", lifecycle: "pending", type }],
+        ),
+      ).toEqual([]);
+    }
+  });
+
+  test("is refused for every committed index, and no committed entry regresses", () => {
+    const committed = committedRegistry();
+    expect(regressions([...committed], [...committed])).toEqual([]);
+    const building = committed.filter(
+      (registered) => indexesBuiltBy(registered).length > 0,
+    );
+    expect(building.length).toBeGreaterThan(0);
+    for (const built of building) {
+      const finalized: RegisteredEntry = { ...built, lifecycle: "finalized" };
+      const moved: RegisteredEntry = {
+        ...built,
+        id: "moved",
+        lifecycle: "pending",
+      };
+      expect(regressions([finalized], [moved]), built.id).toHaveLength(1);
+    }
+  });
+});
+
+describe("the registry of online migration entries", () => {
+  test("records an evaluated entry and refuses one it cannot", () => {
+    const index = {
+      name: "a_idx",
+      tableName: "fixture",
+      isUnique: false,
+      definitionBody: "ON public.fixture USING btree (id)",
+    };
+    const evaluated = {
+      id: "indexes-a",
+      revision: 1,
+      lifecycle: "pending",
+      type: "indexes",
+      values: [{ createSql: "CREATE INDEX", introducedBy: "a", ...index }],
+    };
+    expect(registeredEntryOf(evaluated)).toEqual({
+      success: true,
+      entry: {
+        id: "indexes-a",
+        lifecycle: "pending",
+        type: "indexes",
+        indexes: [index],
+      },
+    });
+    for (const malformed of [
+      undefined,
+      {},
+      { ...evaluated, type: "unknown" },
+      { ...evaluated, lifecycle: "done" },
+      { ...evaluated, values: undefined },
+      { ...evaluated, values: [{ ...index, name: undefined }] },
+      { ...evaluated, values: [{ ...index, definitionBody: 1 }] },
+      { ...evaluated, type: "cutovers", values: [{ final: index }] },
+    ]) {
+      expect(registeredEntryOf(malformed).success).toBe(false);
+    }
+  });
+
+  test("reads back what it writes, and nothing else", () => {
+    const committed = committedRegistry();
+    expect(
+      parseEntryRegistry(serializeEntryRegistry(committed), "copy"),
+    ).toEqual(committed);
+    expect(() => parseEntryRegistry("{}", "a registry")).toThrow("a registry");
   });
 });

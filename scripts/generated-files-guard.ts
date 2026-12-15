@@ -461,7 +461,8 @@ export const guardSelectionSources = (root: string = fileURLToPath(ROOT)) =>
 /**
  * The families a change can affect. A change to the code that decides this
  * (the manifest, this guard and their imports: `selectionSources`) can change
- * any family's command or declarations, so it affects every family.
+ * any family's command or declarations, so it affects every family. A family
+ * with `checkAlways` is affected by every change.
  */
 export const affectedGeneratorIds = (
   generators: readonly Generator[],
@@ -476,14 +477,16 @@ export const affectedGeneratorIds = (
   }
   const affected = new Set(
     generators
-      .filter((generator) =>
-        [
-          ...effectiveGeneratorInputs(generator),
-          ...(generator.checkInputs ?? []),
-          ...generator.outputs,
-        ].some((glob) =>
-          changedFiles.some((file) => matchesGeneratedGlob(glob, file)),
-        ),
+      .filter(
+        (generator) =>
+          generator.checkAlways !== undefined ||
+          [
+            ...effectiveGeneratorInputs(generator),
+            ...(generator.checkInputs ?? []),
+            ...generator.outputs,
+          ].some((glob) =>
+            changedFiles.some((file) => matchesGeneratedGlob(glob, file)),
+          ),
       )
       .map(({ id }) => id),
   );

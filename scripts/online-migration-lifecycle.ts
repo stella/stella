@@ -13,7 +13,16 @@
  * unchanged entry still runs before the new release serves; at worst the
  * deploy waits for it. Only `pending` work moves after the rollout, and an
  * entry is pending until a promoted release carries it.
+ *
+ * An index never goes back: `lifecycleRegressions` compares the committed
+ * registry of evaluated entries at the base with the branch's.
  */
+import { isSameIndexDefinition } from "../apps/api/src/lib/db/required-migration-index";
+import {
+  indexesBuiltBy,
+  type RegisteredEntry,
+  type RegisteredIndex,
+} from "./online-migration-entry-registry";
 
 export const LIFECYCLE_LINE = /^[ \t]*lifecycle: "(pending|finalized)",\r?\n/mu;
 
@@ -109,4 +118,72 @@ export const lifecycleFindings = ({
     }
   }
   return findings;
+};
+
+type LifecycleRegressionsOptions = {
+  /** The entry registry at the merge base. */
+  base: readonly RegisteredEntry[];
+  /** The branch's entry registry. */
+  head: readonly RegisteredEntry[];
+};
+
+type FinalizedIndex = { entry: RegisteredEntry; index: RegisteredIndex };
+
+const regressionOf = (
+  entry: RegisteredEntry,
+  finalized: readonly FinalizedIndex[],
+): string | null => {
+  const unchanged =
+    entry.type === "cutovers"
+      ? entry.cutovers.find(({ final, legacy }) =>
+          isSameIndexDefinition(final, legacy),
+        )
+      : undefined;
+  if (unchanged !== undefined) {
+    return `${entry.id}: the cutover to ${unchanged.final.name} changes no definition; drop it`;
+  }
+  for (const index of indexesBuiltBy(entry)) {
+    // A cutover may rebuild an index a plain entry built, under its name.
+    const before = finalized.find(
+      (built) =>
+        built.index.name === index.name &&
+        !(
+          entry.type === "cutovers" &&
+          built.entry.type === "indexes" &&
+          !isSameIndexDefinition(built.index, index)
+        ),
+    );
+    if (before !== undefined) {
+      return `${entry.id}: pending, but ${before.entry.id} built ${index.name} and is finalized at the base; a finalized index never becomes pending again, and a changed index takes a new name or a cutover to its new definition`;
+    }
+  }
+  return null;
+};
+
+/**
+ * An index's lifecycle only moves forward: every database of a supported
+ * release holds a finalized index, so one finalized at the base is never
+ * pending again, in its own entry or another. The other entry types may
+ * return to pending with new work under the same step, a constraint's next
+ * definition for example.
+ */
+export const lifecycleRegressions = ({
+  base,
+  head,
+}: LifecycleRegressionsOptions): string[] => {
+  const finalizedEntries = base.filter(
+    ({ lifecycle }) => lifecycle === "finalized",
+  );
+  const finalized = finalizedEntries.flatMap((entry) =>
+    indexesBuiltBy(entry).map((index) => ({ entry, index })),
+  );
+  const finalizedIds = new Set(finalized.map(({ entry }) => entry.id));
+  return head
+    .filter(({ lifecycle }) => lifecycle === "pending")
+    .flatMap((entry) => {
+      const regression = finalizedIds.has(entry.id)
+        ? `${entry.id}: pending, but finalized at the base; a finalized index entry never becomes pending again, and new work takes a new entry`
+        : regressionOf(entry, finalized);
+      return regression === null ? [] : [regression];
+    });
 };

@@ -107,7 +107,7 @@ launch(
   "Staged copy of the migration entrypoint",
   "db/migrate.ts",
 );
-for (const line of [57, 268, 542]) {
+for (const line of [57, 269, 543]) {
   launch(
     `db/online-migration-registry.test.ts:${line}`,
     "Temporary checkout runs the registry generator and Git",
@@ -115,7 +115,7 @@ for (const line of [57, 268, 542]) {
   );
 }
 launch(
-  "db/online-migration-registry.test.ts:424",
+  "db/online-migration-registry.test.ts:425",
   "Temporary checkout runs the legacy revision gate",
   "/scripts/check-online-migration-legacy-revisions.ts",
 );

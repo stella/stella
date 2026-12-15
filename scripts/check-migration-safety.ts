@@ -32,7 +32,7 @@ import { CODE_OWNED_TABLES } from "../apps/api/src/db/code-owned-tables";
 import { HIGH_VOLUME_TABLES } from "../apps/api/src/db/high-volume-tables";
 import { PENDING_CONTRACT_MIGRATIONS } from "../apps/api/src/lib/db/pending-contract-migrations/registry";
 import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/required-migration-index";
-import { ledgerGitEnv, ledgerMergeBase } from "./ledger-membership";
+import { ledgerMergeBase, readFileAtCommit } from "./ledger-membership";
 // Statement hashes pin historical index work without exempting a whole file.
 // The corpus test requires exact findings and forbids additions to this snapshot.
 import indexFindingsSnapshot from "./migration-index-findings.json" with { type: "json" };
@@ -966,7 +966,9 @@ export type IndexLedger = Readonly<v.InferOutput<typeof indexLedgerSchema>>;
 /** The ledger at a base: a section the base does not have yet is absent. */
 const baseIndexLedgerSchema = v.partial(v.object(indexLedgerSchema.entries));
 
-type BaseIndexLedger = Readonly<v.InferOutput<typeof baseIndexLedgerSchema>>;
+export type BaseIndexLedger = Readonly<
+  v.InferOutput<typeof baseIndexLedgerSchema>
+>;
 
 /** What is wrong with the ledger, under the section key it concerns. */
 export type IndexLedgerIssue = {
@@ -1015,7 +1017,11 @@ export const parseIndexLedger = (
 const UNPROVEN_MEANING =
   "an unproven entry means no query-plan contract proves a reader yet, not that nothing reads the index, so dropping one needs production scan evidence (pg_stat_user_indexes.idx_scan), never the entry alone";
 
-type ReaderIndex = RequiredMigrationIndex & { readerName?: string };
+export type ReaderIndex = RequiredMigrationIndex & {
+  readerName?: string;
+  /** Whether the index entry that declares it is still `pending`. */
+  pending?: boolean;
+};
 
 export type IndexReaderInput = {
   /**
@@ -1030,13 +1036,16 @@ export type IndexReaderInput = {
   stampedColumns: ReadonlyMap<string, readonly string[]>;
   /** Indexes a query-plan contract's committed plan scans. */
   scannedIndexes: ReadonlySet<string>;
+  /** Pending online indexes whose reader lands when their entry is finalized. */
+  awaitingReader: readonly string[];
   ledger: IndexLedger;
   /** The ledger at the comparison base; null when the base has none. */
   baseLedger: BaseIndexLedger | null;
 };
 
-const INDEX_LEDGER_FILE = "scripts/migration-index-ledger.json";
-const PLAN_CONTRACTS_FILE = "apps/api/src/tests/query-plans/contracts.json";
+export const INDEX_LEDGER_FILE = "scripts/migration-index-ledger.json";
+export const PLAN_CONTRACTS_FILE =
+  "apps/api/src/tests/query-plans/contracts.json";
 
 const stampedColumnsIn = (
   { definitionBody, tableName }: RequiredMigrationIndex,
@@ -1060,13 +1069,16 @@ const stampedColumnsIn = (
  * a schema migration rather than online, is held to the same rules. The
  * ledger holds the indexes that predate the rule; it only shrinks. Its
  * unproven sections list indexes whose reader no contract proves yet, which
- * production may still scan.
+ * production may still scan. A pending online index may name its reader when
+ * its entry is finalized, if it is listed as awaiting one
+ * (`migration-index-awaiting-reader.ts`).
  */
 export const checkIndexReaders = ({
   indexes,
   schemaIndexes,
   stampedColumns,
   scannedIndexes,
+  awaitingReader,
   ledger,
   baseLedger,
 }: IndexReaderInput): string[] => {
@@ -1085,7 +1097,8 @@ export const checkIndexReaders = ({
       if (
         !index.isUnique &&
         !scannedIndexes.has(reader) &&
-        !unproven.has(reader)
+        !unproven.has(reader) &&
+        !(index.pending === true && awaitingReader.includes(index.name))
       ) {
         problems.push(
           `${index.name} on ${index.tableName} names no reader: no query-plan contract proves one. Add the query that needs it to the query-plan contracts (${PLAN_CONTRACTS_FILE}) with a plan that scans it, or drop the index.`,
@@ -1167,38 +1180,25 @@ const parseBaseIndexLedger = (source: string): BaseIndexLedger => {
       );
 };
 
+/** A repository file as a commit holds it, or null when it has none. */
+export const readRepoFileAt = (commit: string, file: string): string | null =>
+  readFileAtCommit({
+    repoRoot: path.resolve(import.meta.dir, ".."),
+    commit,
+    file,
+  });
+
+/** The commit where the branch left the base. */
+export const branchMergeBase = (baseRef: string): string =>
+  ledgerMergeBase({ repoRoot: path.resolve(import.meta.dir, ".."), baseRef });
+
 // The ledger where the branch left the base: entries the base dropped since
 // are not additions of the branch.
 export const readBaseIndexLedger = (
-  baseRef: string,
+  mergeBase: string,
 ): BaseIndexLedger | null => {
-  const repoRoot = path.resolve(import.meta.dir, "..");
-  const mergeBase = ledgerMergeBase({ repoRoot, baseRef });
-  const git = (args: string[]) =>
-    Bun.spawnSync(["git", ...args], {
-      cwd: repoRoot,
-      env: ledgerGitEnv(),
-      stderr: "pipe",
-      stdout: "pipe",
-    });
-  const shown = git(["show", `${mergeBase}:${INDEX_LEDGER_FILE}`]);
-  if (shown.exitCode === 0) {
-    return parseBaseIndexLedger(shown.stdout.toString());
-  }
-  const listed = git([
-    "ls-tree",
-    "--name-only",
-    mergeBase,
-    "--",
-    INDEX_LEDGER_FILE,
-  ]);
-  // A base without the ledger predates the rule; any other failure must not
-  // pass as "nothing to compare".
-  return listed.exitCode === 0 && listed.stdout.toString().trim() === ""
-    ? null
-    : panic(
-        `Cannot read ${INDEX_LEDGER_FILE} at ${mergeBase}: ${shown.stderr.toString().trim()}`,
-      );
+  const source = readRepoFileAt(mergeBase, INDEX_LEDGER_FILE);
+  return source === null ? null : parseBaseIndexLedger(source);
 };
 
 const toRepoPath = (file: string): string =>
