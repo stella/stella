@@ -888,7 +888,7 @@ describe("work no matter claimed, as pieces of work", () => {
       which: fc.integer({ min: 0, max: 2 }),
     });
     assertProperty(
-      "every undrafted stretch lands in one review row, brief session or brief touch",
+      "no recorded work is ever dropped: each stretch is in exactly one row",
       fc.property(fc.array(stretch, { maxLength: 30 }), (stretches) => {
         let minute = 0;
         const pieces = stretches.map(({ gap, length, kind, which }) => {
