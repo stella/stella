@@ -39,20 +39,99 @@ const COMMAND_SEPARATORS: ReadonlySet<string> = new Set([
   ")",
 ]);
 
-/** The words of each simple command on one shell line, in order. */
-const lineCommands = (line: string): readonly (readonly string[])[] => {
-  const parsed = Result.try(() => parse(line, (name) => `$${name}`));
+// GitHub substitutes `${{ ... }}` before the shell sees the script, so an
+// expression is one opaque word to the shell, whatever it contains.
+const GITHUB_EXPRESSION = /\$\{\{[\s\S]*?\}\}/gu;
+const EXPRESSION_PLACEHOLDER = "github-expression";
+
+type ShellScript = {
+  /** One line: unquoted newlines become `;`, comments and continuations go. */
+  script: string;
+  /** Whether an unquoted, unescaped `bun` word appears outside comments. */
+  hasBunWord: boolean;
+};
+
+/**
+ * Rewrites a multi-line script the way bash reads it, as one line the
+ * tokenizer can split into commands. A backslash before a newline continues
+ * the line, except inside a comment or single quotes; a comment starts at an
+ * unquoted `#` that begins a word and ends at the newline.
+ */
+const readShellScript = (source: string): ShellScript => {
+  let script = "";
+  let quote: "none" | "single" | "double" = "none";
+  // The unquoted characters of the current word; quoted or escaped parts
+  // break a `bun` match with a character no word contains.
+  let word = "";
+  let hasBunWord = false;
+  const endWord = () => {
+    hasBunWord ||= word === "bun";
+    word = "";
+  };
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source.charAt(index);
+    if (quote === "single") {
+      script += character;
+      quote = character === "'" ? "none" : "single";
+      continue;
+    }
+    if (character === "\\") {
+      const rest = source.slice(index + 1);
+      const newline = /^\r?\n/u.exec(rest)?.[0];
+      if (newline !== undefined) {
+        index += newline.length;
+        continue;
+      }
+      script += character + rest.charAt(0);
+      word += "\0";
+      index += 1;
+      continue;
+    }
+    if (quote === "double") {
+      script += character;
+      quote = character === '"' ? "none" : "double";
+      continue;
+    }
+    if (character === "'" || character === '"') {
+      quote = character === "'" ? "single" : "double";
+      script += character;
+      word += "\0";
+    } else if (character === "#" && word === "") {
+      const newline = source.indexOf("\n", index);
+      index = (newline === -1 ? source.length : newline) - 1;
+    } else if (character === "#") {
+      // The tokenizer would start a comment here; bash keeps it in the word.
+      script += "\\#";
+      word += character;
+    } else if (character === "\n") {
+      endWord();
+      script += ";";
+    } else if (/[\s;&|()<>]/u.test(character)) {
+      endWord();
+      script += character;
+    } else {
+      script += character;
+      word += character;
+    }
+  }
+  endWord();
+  return { script, hasBunWord };
+};
+
+/** The words of each simple command, or undefined when it cannot be read. */
+const shellCommands = (
+  script: string,
+): readonly (readonly string[])[] | undefined => {
+  const parsed = Result.try(() => parse(script, (name) => `$${name}`));
   if (parsed.isErr()) {
-    return line
-      .split(/&&|\|\||[;|&()]/u)
-      .map((command) => command.trim().split(/\s+/u));
+    return undefined;
   }
   const commands: string[][] = [[]];
   for (const token of parsed.value) {
     if (typeof token === "string") {
       commands.at(-1)?.push(token);
     } else if ("comment" in token) {
-      break;
+      return undefined;
     } else if (token.op === "glob") {
       commands.at(-1)?.push(token.pattern);
     } else if (COMMAND_SEPARATORS.has(token.op)) {
@@ -90,20 +169,27 @@ const runsTestsFrom = (words: readonly string[], bunIndex: number) => {
 /**
  * Whether a `run:` script starts Bun tests anywhere: on any line, in any
  * command of a `&&`, `||`, `;` or `|` chain, and across backslash-continued
- * lines, so a test run behind a setup command is still seen.
+ * lines, so a test run behind a setup command is still seen. A script the
+ * tokenizer cannot read counts as a test run when an unquoted `bun` word is
+ * in it, so the guard fails closed without reading quoted text as commands.
  */
-export const includesBunTestCommand = (command: string): boolean =>
-  command
-    .replaceAll(/\\\r?\n/gu, " ")
-    .split("\n")
-    .filter((line) => /\bbun\b/u.test(line))
-    .some((line) =>
-      lineCommands(line).some((words) =>
-        words.some(
-          (word, index) => word === "bun" && runsTestsFrom(words, index),
-        ),
+export const includesBunTestCommand = (command: string): boolean => {
+  const { script, hasBunWord } = readShellScript(
+    command.replaceAll(GITHUB_EXPRESSION, () => EXPRESSION_PLACEHOLDER),
+  );
+  if (!hasBunWord) {
+    return false;
+  }
+  const commands = shellCommands(script);
+  return (
+    commands === undefined ||
+    commands.some((words) =>
+      words.some(
+        (word, index) => word === "bun" && runsTestsFrom(words, index),
       ),
-    );
+    )
+  );
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

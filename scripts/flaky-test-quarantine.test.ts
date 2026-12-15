@@ -279,6 +279,9 @@ describe("workflow quarantine ownership", () => {
   });
 });
 
+// A shell `${...}` or GitHub `${{ ... }}` around `body`.
+const dollarBraces = (body: string) => `$${"{"}${body}}`;
+
 describe("chained Bun test commands", () => {
   test.each([
     "bun run generate:runtime && bun scripts/run-tests.ts src/lib/files/converted-formats.converter.test.ts",
@@ -289,6 +292,9 @@ describe("chained Bun test commands", () => {
     "bun run generate:runtime\nPROVIDER_REQUEST_SHARD=1/2 bun scripts/run-tests.ts src/x",
     "PROVIDER_REQUEST_SHARD=1/2 \\\n  bun scripts/run-tests.ts src/x",
     "bun \\\n  run test",
+    `bun run lint ${dollarBraces("{ inputs.flag == 'a b' }")} && bun test`,
+    "# setup notes end in a backslash \\\nbun test",
+    "bun run build a#b\nbun test",
   ])("sees a test run in any command of the chain: %j", (run) => {
     expect(includesBunTestCommand(run)).toBe(true);
     const fixture = { jobs: { check: { steps: [{ run }] } } };
@@ -302,8 +308,18 @@ describe("chained Bun test commands", () => {
     "echo 'bun test' && bun run build",
     "bun run build # bun test",
     "bun run build && echo test",
+    `bun run build ${dollarBraces("{ matrix.x }")} && echo "a; bun test b"`,
   ])("finds no test run in a chain without one: %j", (run) => {
     expect(includesBunTestCommand(run)).toBe(false);
+  });
+
+  // `${a b}` is not a substitution the tokenizer can read.
+  test("counts an unreadable script as a test run only for an unquoted bun", () => {
+    const unreadable = dollarBraces("a b");
+    expect(includesBunTestCommand(`echo ${unreadable} && bun run build`)).toBe(
+      true,
+    );
+    expect(includesBunTestCommand(`echo ${unreadable} "bun test"`)).toBe(false);
   });
 
   test("the repository's chained test steps are seen, and owned", () => {
