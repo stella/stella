@@ -6,6 +6,7 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 const MIGRATIONS = [
   "../../drizzle/20261027160000_case_law_coverage_summary/migration.sql",
   "../../drizzle/20261029141500_case_law_coverage_snapshot_freshness/migration.sql",
+  "../../drizzle/20261215190100_case_law_coverage_summary_v1_contract/migration.sql",
 ] as const;
 const COUNTED_SOURCE = "00000000-0000-4000-8000-000000000001";
 const LATER_SOURCE = "00000000-0000-4000-8000-000000000002";
@@ -38,7 +39,6 @@ const migratedDatabase = async () => {
   }
   await db.exec(`
     ALTER TABLE case_law_coverage_summaries OWNER TO coverage_test_owner;
-    ALTER FUNCTION public.stella_case_law_coverage_summary() OWNER TO coverage_test_owner;
     ALTER FUNCTION public.stella_case_law_coverage_summary_v2() OWNER TO coverage_test_owner;
   `);
   return db;
@@ -76,13 +76,6 @@ const readSummary = async (db: MigratedDatabase) =>
     "SELECT public.stella_case_law_coverage_summary_v2() AS summary",
   );
 
-/** The reader query of releases before the versioned function. */
-const readPreviousSummary = async (db: MigratedDatabase) =>
-  await asReader<{ answer: unknown }>(
-    db,
-    "SELECT public.stella_case_law_coverage_summary() AS answer",
-  );
-
 test("the summary reader serves only through the function, never the table", async () => {
   await using db = await migratedDatabase();
   expect(await readSummary(db)).toEqual([{ summary: null }]);
@@ -102,36 +95,11 @@ test("the summary reader serves only through the function, never the table", asy
     ),
   ).toMatchObject({ message: expect.stringContaining("permission denied") });
   await db.exec("RESET ROLE; SET ROLE stella");
-  for (const reader of [
-    "stella_case_law_coverage_summary",
-    "stella_case_law_coverage_summary_v2",
-  ]) {
-    expect(
-      await rejectionOf(db.query(`SELECT public.${reader}()`)),
-    ).toMatchObject({ message: expect.stringContaining("permission denied") });
-  }
-});
-
-// Releases still rolling out call the original function and parse its result
-// as the bare answer; the versioned reader beside it must not change that.
-test("the original summary function answers exactly as before", async () => {
-  await using db = await migratedDatabase();
-  expect(await readPreviousSummary(db)).toEqual([{ answer: null }]);
-  await storeSummary(db, { policy: [] });
-  expect(await readPreviousSummary(db)).toEqual([{ answer: ANSWER }]);
-
-  // Any policy difference refuses it, the safe ones included.
-  await db.exec(`
-    INSERT INTO case_law_sources VALUES
-      ('${LATER_SOURCE}', 'later-feed', '${WITHHELD}', '2026-10-28T00:00:00Z');
-  `);
-  expect(await readPreviousSummary(db)).toEqual([{ answer: null }]);
-  await storeSummary(db, { policy: [LATER_SOURCE] });
-  expect(await readPreviousSummary(db)).toEqual([{ answer: ANSWER }]);
-  await db.exec(
-    `UPDATE case_law_sources SET descriptor = '${WITHHELD}' WHERE id = '${COUNTED_SOURCE}'`,
-  );
-  expect(await readPreviousSummary(db)).toEqual([{ answer: null }]);
+  expect(
+    await rejectionOf(
+      db.query("SELECT public.stella_case_law_coverage_summary_v2()"),
+    ),
+  ).toMatchObject({ message: expect.stringContaining("permission denied") });
 });
 
 test("a source withheld after the snapshot was computed leaves the snapshot served", async () => {
@@ -181,27 +149,19 @@ test("a source the snapshot counted that is no longer redistributable refuses it
   ]);
 });
 
-const COVERAGE_READERS = [
-  "stella_case_law_coverage_summary",
-  "stella_case_law_coverage_summary_v2",
-] as const;
-
 // Unless pg_temp is named, PostgreSQL searches the caller's temporary schema
 // before every other one for relations, so a definer function must list it.
-test("both summary functions search the caller's temporary schema last", async () => {
+test("the summary function searches the caller's temporary schema last", async () => {
   await using db = await migratedDatabase();
-  for (const reader of COVERAGE_READERS) {
-    const { rows } = await db.query<{ config: string[] | null }>(
-      `SELECT proconfig AS config FROM pg_proc WHERE oid = $1::regprocedure`,
-      [`public.${reader}()`],
-    );
-    expect(rows).toEqual([
-      { config: ["search_path=pg_catalog, public, pg_temp"] },
-    ]);
-  }
+  const { rows } = await db.query<{ config: string[] | null }>(
+    "SELECT proconfig AS config FROM pg_proc WHERE oid = 'public.stella_case_law_coverage_summary_v2()'::regprocedure",
+  );
+  expect(rows).toEqual([
+    { config: ["search_path=pg_catalog, public, pg_temp"] },
+  ]);
 });
 
-test("relations the reader creates in its temporary schema do not change either answer", async () => {
+test("relations the reader creates in its temporary schema do not change the answer", async () => {
   await using db = await migratedDatabase();
   await storeSummary(db, { policy: [] });
   await db.exec("SET ROLE stella_public_law_reader");
@@ -221,5 +181,4 @@ test("relations the reader creates in its temporary schema do not change either 
   expect(await readSummary(db)).toEqual([
     { summary: { answer: ANSWER, policyCurrent: true } },
   ]);
-  expect(await readPreviousSummary(db)).toEqual([{ answer: ANSWER }]);
 });

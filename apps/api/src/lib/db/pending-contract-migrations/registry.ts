@@ -9,11 +9,13 @@ import nodePath from "node:path";
  * when this registry changes, while its scheduled full check alerts owners.
  * The registry test also rejects any SQL file here that is unregistered.
  *
- * To retire an entry: move the SQL into `apps/api/drizzle/<name>/migration.sql`,
- * drop the schema policies it removes, and delete the entry and the file.
+ * To retire an entry: move the SQL into `apps/api/drizzle/` under the entry's
+ * name with its timestamp replaced by a current one, so a new database applies
+ * it after every migration that still changes what it removes; bring the schema
+ * in line, and delete the entry and the file.
  */
 export type PendingContractMigration = {
-  /** Directory-style name the SQL takes in `drizzle/` when it ships. */
+  /** Directory-style name; its timestamp is replaced when the step ships. */
   name: string;
   /** Last UTC day on which the step may stay pending (YYYY-MM-DD). */
   expiresAt: string;
@@ -28,16 +30,6 @@ export const PENDING_CONTRACT_MIGRATIONS = [
     name: "20261114200100_chat_turn_ordinals_contract",
     expiresAt: "2026-11-28",
     relations: ["chat_turns"],
-  },
-  {
-    name: "20261029141600_case_law_coverage_summary_v1_contract",
-    expiresAt: "2026-11-12",
-    relations: ["case_law_coverage_summaries"],
-  },
-  {
-    name: "20261028061200_mcp_oauth_current_state_contract",
-    expiresAt: "2026-11-03",
-    relations: ["mcp_oauth_state"],
   },
 ] as const satisfies readonly PendingContractMigration[];
 
