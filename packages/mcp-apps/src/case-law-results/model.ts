@@ -8,6 +8,11 @@ import {
   type CourtTierLabel,
 } from "@stll/api-contract/case-law-court-tiers";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
+import {
+  SEARCH_PAGE_END,
+  SEARCH_PAGINATION_COMPLETE,
+  type SearchPageEnd,
+} from "@stll/api-contract/search";
 import { compareCodeUnit, getCollator } from "@stll/collation";
 
 import type {
@@ -85,6 +90,24 @@ const searchHeadnote = (
 };
 
 // Only the rendered fields and the next-page handle survive in the view state.
+/**
+ * What follows a page. The tool answers no page reach: a scan that stopped
+ * says so in `paginationOutcome`, and with no cursor it is a stop, never the
+ * end of the results.
+ */
+const searchPageEndOf = ({
+  nextCursor,
+  paginationOutcome,
+}: Pick<SearchPage, "nextCursor" | "paginationOutcome">): SearchPageEnd => {
+  if (nextCursor !== null) {
+    return SEARCH_PAGE_END.MORE;
+  }
+  return paginationOutcome === undefined ||
+    paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type
+    ? SEARCH_PAGE_END.COMPLETE
+    : SEARCH_PAGE_END.STOPPED;
+};
+
 export const searchView = (data: SearchResults) => {
   if (!("results" in data)) {
     return {
@@ -123,6 +146,7 @@ export const searchView = (data: SearchResults) => {
             })),
           },
     nextCursor: data.nextCursor,
+    end: searchPageEndOf(data),
     searches: data.searches.map(({ warnings }) => ({
       warnings: warnings.map(({ audience, message }) => ({
         audience,
