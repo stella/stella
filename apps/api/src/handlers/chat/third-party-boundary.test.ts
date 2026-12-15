@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
-import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
+import {
+  CHAT_SEND_MODE,
+  CHAT_TRANSPORT_ERROR_CODE,
+} from "@stll/anonymize-chat";
 import {
   BROWSER_CONTROL_CONTENT_TRUST,
   BROWSER_CONTROL_PROTOCOL_VERSION,
@@ -17,6 +20,7 @@ import {
 import { assertProperty, propertySeed } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { CONNECTOR_TOOL_NAME_REFUSAL_CODE } from "@/api/handlers/chat/anonymization-refusal";
 import {
   createChatAttachmentPart,
   getChatAttachmentUrl,
@@ -1161,7 +1165,47 @@ describe("chat third-party anonymization boundary", () => {
       throw new TypeError("Expected inline rich-media refusal");
     }
     expect(prepared.error.status).toBe(422);
+    expect(prepared.error.code).toBe(
+      CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
+    );
     expect(anonymizeTextFieldsMock).not.toHaveBeenCalled();
+  });
+
+  test("refuses a tool result's link that anonymizing would change as tool media", async () => {
+    const prepared = await prepareMessagesForThirdParty({
+      boundary: createBoundary(),
+      messages: [
+        {
+          id: "msg_1",
+          role: "assistant",
+          parts: [
+            {
+              type: "tool-result",
+              toolCallId: "call_1",
+              content: [
+                {
+                  type: "image",
+                  source: {
+                    type: "url",
+                    value: `https://example.test/${STORED_PART_VALUE}.png`,
+                    mimeType: "image/png",
+                  },
+                },
+              ],
+              state: "complete",
+            },
+          ],
+        },
+      ],
+    });
+
+    if (Result.isOk(prepared)) {
+      throw new TypeError("Expected the sensitive link to be refused");
+    }
+    expect(prepared.error).toMatchObject({
+      code: CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
+      status: 422,
+    });
   });
 
   test("returns anonymized live tool output values", async () => {
@@ -1470,12 +1514,12 @@ describe("chat third-party anonymization boundary", () => {
       },
     });
 
-    expect(await rejectionOf(source.tools())).toHaveProperty(
-      "message",
-      expect.stringContaining(
+    expect(await rejectionOf(source.tools())).toMatchObject({
+      code: CONNECTOR_TOOL_NAME_REFUSAL_CODE,
+      message:
         "MCP tool names that contain sensitive data cannot cross an anonymized third-party boundary.",
-      ),
-    );
+      status: 422,
+    });
   });
 
   test("aliases late literal placeholders in runtime tool output", async () => {

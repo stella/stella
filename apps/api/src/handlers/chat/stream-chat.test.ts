@@ -280,7 +280,7 @@ describe("agent sandbox third-party boundary", () => {
     });
 
     expect(error).toMatchObject({
-      code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
+      code: CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal,
       status: 422,
     });
   });

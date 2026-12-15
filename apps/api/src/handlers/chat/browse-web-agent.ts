@@ -25,7 +25,7 @@ import { Temporal } from "@stll/time";
 import type { SafeDb } from "@/api/db/safe-db-types";
 import type { UsageEventLane } from "@/api/db/schema";
 import {
-  type AnonymizationRefusal,
+  type AnonymizationRefusalError,
   anonymizationRefusalPayload,
 } from "@/api/handlers/chat/anonymization-refusal";
 import { isChatPart } from "@/api/handlers/chat/chat-message-parts";
@@ -394,7 +394,7 @@ export const prepareSuspendedBrowseRuns = async ({
   boundary: ChatThirdPartyBoundary;
   messages: readonly ChatMessage[];
   workspaceIds: readonly SafeId<"workspace">[];
-}): Promise<Result<SuspendedBrowseHistory, AnonymizationRefusal>> => {
+}): Promise<Result<SuspendedBrowseHistory, AnonymizationRefusalError>> => {
   const continued = messages.at(-1);
   const suspended =
     continued?.role === "assistant"

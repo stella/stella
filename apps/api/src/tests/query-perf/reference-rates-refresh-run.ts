@@ -55,8 +55,11 @@ export const measureReferenceRateRefreshHistory = async (
   const transport: ReferenceRateTransport = async (url) =>
     await Promise.resolve(
       documents[url] === undefined
-        ? Result.ok({ status: 404, text: "" })
-        : Result.ok({ status: 200, text: documents[url] }),
+        ? Result.ok({ status: 404, body: new ArrayBuffer(0) })
+        : Result.ok({
+            status: 200,
+            body: new TextEncoder().encode(documents[url]).buffer,
+          }),
     );
   const measurements = [];
   for (const history of [1000, 10_000]) {

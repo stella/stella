@@ -471,7 +471,7 @@
     "rejectChange": "Atmesti keitimą",
     "removeLink": "Pašalinti nuorodą",
     "renderErrorDescription": "Nepavyko parodyti šios dokumento dalies. Įkelkite puslapį iš naujo, o jei tai kartosis, praneškite mums.",
-    "saveCheckpointFailedDescription": "DOCX buvo sukurtas vietiniame įrenginyje, tačiau stella nepavyko įkelti kontrolinio taško. Palikite redaktorių atidarytą ir bandykite išsaugoti dar kartą.",
+    "saveCheckpointFailedDescription": "DOCX buvo sukurtas vietiniame įrenginyje, tačiau programai stella nepavyko įkelti kontrolinio taško. Palikite redaktorių atidarytą ir bandykite išsaugoti dar kartą.",
     "saveCheckpointFailedTitle": "Nepavyko įkelti išsaugojimo",
     "saveEditorUnavailableDescription": "Redaktorius dar nepasiruošęs. Palaukite, kol dokumentas bus įkeltas, ir bandykite išsaugoti dar kartą.",
     "saveEditorUnavailableTitle": "Redaktorius nepasiruošęs",

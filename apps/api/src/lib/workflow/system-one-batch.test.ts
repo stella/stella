@@ -1,10 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
+import type { FailureReason } from "@stll/errors";
 import type { FolioAIBlock } from "@stll/folio-core/server";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
+import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import type { AnswerOutcome } from "@/api/lib/workflow/decisions/answer-questions";
 import {
   decodeSystemOneAnswers,
@@ -262,6 +265,8 @@ describe("splitPropertiesForSystemOne", () => {
   );
 });
 
+const BATCH_FAILURE = failureSink({ event: "test.batch", expected: [] });
+
 describe("outputFromSystemOneOutcomes", () => {
   const locators = new Map([
     ["F0#b1", { type: "cited", file: "F0", citation: "b1" } as const],
@@ -367,30 +372,64 @@ describe("outputFromSystemOneOutcomes", () => {
     });
   });
 
-  test.each(["failed", "no-backend", "below-floor"] as const)(
-    "an unresolved %s decision propagates an integration failure",
-    (reason) => {
-      const result = outputFromSystemOneOutcomes({
-        properties: [singleSelect],
-        locators,
-        outcomes: new Map<string, AnswerOutcome>([
-          [
-            singleSelect.id,
-            { state: "undecided", reason, source: "generative", model: null },
-          ],
-        ]),
-      });
-      expect(result.isErr()).toBe(true);
-      if (result.isOk()) {
-        throw new Error("Expected the failed typed decision to propagate");
-      }
-      expect(WorkflowIntegrationError.is(result.error)).toBe(true);
-      expect(result.error.cause).toMatchObject({
-        propertyId: singleSelect.id,
-        reason,
+  const failedWith = (failureReason: FailureReason): AnswerOutcome => ({
+    state: "undecided",
+    reason: "failed",
+    failureReason,
+    source: "generative",
+    model: null,
+  });
+  const batchFailureOf = (outcomes: ReadonlyMap<string, AnswerOutcome>) => {
+    const result = outputFromSystemOneOutcomes({
+      properties: [singleSelect, dateProperty],
+      locators,
+      outcomes,
+    });
+    if (result.isOk()) {
+      throw new Error("Expected the failed typed decision to propagate");
+    }
+    expect(WorkflowIntegrationError.is(result.error)).toBe(true);
+    return {
+      cause: result.error.cause,
+      grade: gradeFailure(readEvidence(result.error), BATCH_FAILURE).grade,
+    };
+  };
+
+  test.each([
+    ["network_timeout", "transient"],
+    ["model_output_invalid", "anticipated"],
+    ["tagged_failure", "defect"],
+    ["unclassified", "defect"],
+  ] as const)(
+    "a decision that failed with %s fails the batch as %s",
+    (failureReason, grade) => {
+      expect(
+        batchFailureOf(new Map([[singleSelect.id, failedWith(failureReason)]])),
+      ).toEqual({
+        cause: {
+          propertyId: singleSelect.id,
+          failureReason,
+          source: "generative",
+          model: null,
+        },
+        grade,
       });
     },
   );
+
+  test("a defect among transient failures grades the batch", () => {
+    expect(
+      batchFailureOf(
+        new Map([
+          [singleSelect.id, failedWith("network_timeout")],
+          [dateProperty.id, failedWith("tagged_failure")],
+        ]),
+      ),
+    ).toMatchObject({
+      cause: { propertyId: dateProperty.id },
+      grade: "defect",
+    });
+  });
 
   test("with no decision model shared generation settles the planned batch", async () => {
     const { sources, locators: batchLocators } = await sourcesFromPreparedFiles(

@@ -16,7 +16,10 @@ import {
   SYSTEM_ONE_SINGLE_SELECT_MAX_OPTIONS,
 } from "@/api/lib/workflow/decisions/answer-questions";
 import { decideMany } from "@/api/lib/workflow/decisions/decide";
-import type { Decisions } from "@/api/lib/workflow/decisions/decide";
+import type {
+  Decisions,
+  GenerativeUndecidedReason,
+} from "@/api/lib/workflow/decisions/decide";
 import {
   createSystemOneClient,
   DEFAULT_SYSTEM_ONE_MODEL,
@@ -31,7 +34,9 @@ import {
 const decisionsFor = async (
   plan: SystemOneAnswerPlan,
   answers: Record<string, unknown>,
-): Promise<Decisions<SystemOneAnswerPlan["questions"]>> => {
+): Promise<
+  Decisions<SystemOneAnswerPlan["questions"], GenerativeUndecidedReason>
+> => {
   const fetcher: Fetcher = async () =>
     await Promise.resolve(
       new Response(
@@ -727,6 +732,66 @@ describe("decodeSystemOneAnswers", () => {
       model: "test-generative",
     });
   });
+
+  test.each([
+    { label: "a refusal", other: { reason: "refusal" } },
+    {
+      label: "a transient failure",
+      other: { reason: "failed", failureReason: "network_timeout" },
+    },
+  ] as const)(
+    "$label on one option never hides another option's defect",
+    ({ other }) => {
+      const question: AnswerQuestion = {
+        id: "col-parties",
+        question: "Which parties are named?",
+        content: {
+          version: 1,
+          type: "multi-select",
+          options: [
+            { value: "Seller", color: "gray" },
+            { value: "Buyer", color: "gray" },
+          ],
+          fallback: null,
+        },
+      };
+      const plan = planSystemOneAnswers({
+        document,
+        sources,
+        language: "cs",
+        questions: [question],
+      });
+      const open = {
+        state: "undecided",
+        source: "generative",
+        model: "test-generative",
+        confidence: null,
+      } as const;
+      const defect = {
+        ...open,
+        reason: "failed",
+        failureReason: "tagged_failure",
+      } as const;
+      for (const [first, second] of [
+        ["col-parties:o1", "col-parties:o2"],
+        ["col-parties:o2", "col-parties:o1"],
+      ] as const) {
+        const outcomes = decodeSystemOneAnswers({
+          plan,
+          questions: [question],
+          decisions: {
+            "col-parties:where": { ...open, reason: "refusal" },
+            [first]: { ...open, ...other },
+            [second]: defect,
+          },
+        });
+        expect(outcomes.get("col-parties")).toMatchObject({
+          reason: "failed",
+          failureReason: "tagged_failure",
+        });
+      }
+    },
+  );
 
   test("an undecided value question is undecided, an undecided where-question only costs the citation", async () => {
     const plan = planSystemOneAnswers({

@@ -90,8 +90,8 @@ type ChatRefContextFields = {
 /**
  * Version 1 predates ref bindings and stays readable for messages persisted
  * before them. Their raw refs cannot be restored, so a thread retires their
- * spellings (`retired-ref` names). Remove once the `chat-thread-names`
- * retired-refs telemetry stops reporting.
+ * spellings (`retired-ref` names). Remove once
+ * `chat.thread_names.legacy_refs_retired` is no longer logged.
  */
 export type ChatRefContext =
   | (ChatRefContextFields & { version: 1 })

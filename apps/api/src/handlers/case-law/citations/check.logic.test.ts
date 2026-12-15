@@ -19,6 +19,7 @@ import {
   DECISION_IDENTITY_READ,
   exactDecisionMatches,
 } from "@stll/api-contract/decision-query-intent";
+import type { FailureReason } from "@stll/errors";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
@@ -708,11 +709,15 @@ describe("shaping what the decision model answered", () => {
   });
 
   test("no model and a failed call are not readings", () => {
-    const undecided = (reason: "no-backend" | "failed") =>
+    const undecided = (
+      open:
+        | { reason: "no-backend" }
+        | { reason: "failed"; failureReason: FailureReason },
+    ) =>
       readCitationRelation({
         relation: {
           state: "undecided",
-          reason,
+          ...open,
           confidence: null,
           source: "decision-model",
           model: null,
@@ -720,11 +725,13 @@ describe("shaping what the decision model answered", () => {
         where: null,
         sources,
       });
-    expect(undecided("no-backend")).toEqual({
+    expect(undecided({ reason: "no-backend" })).toEqual({
       type: "failed",
       reason: "no_model",
     });
-    expect(undecided("failed")).toEqual({ type: "failed", reason: "failed" });
+    expect(
+      undecided({ reason: "failed", failureReason: "network_timeout" }),
+    ).toEqual({ type: "failed", reason: "failed" });
   });
 
   test("a reading resting on no listed passage carries none", () => {

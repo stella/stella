@@ -271,6 +271,7 @@ describe("OpenAI Decisions boundary", () => {
     expect(result.decisions.damaged).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: "tagged_failure",
       confidence: null,
       source: "generative",
       model: null,
@@ -307,6 +308,7 @@ describe("OpenAI Decisions boundary", () => {
       expect(result.decisions.category).toEqual({
         state: "undecided",
         reason: "failed",
+        failureReason: "tagged_failure",
         confidence: null,
         source: "generative",
         model: null,

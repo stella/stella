@@ -69,80 +69,102 @@ describe("buildWorkflowAIAnalyticsProps", () => {
   });
 });
 
-test("a fully planned workflow batch propagates a generative provider failure", async () => {
-  const property = {
-    id: toSafeId<"property">("planned-contract-kind"),
-    status: "stale",
-    answerShape: "value",
-    content: {
-      version: 1,
-      type: "single-select",
-      options: [{ value: "Purchase agreement", color: "gray" }],
-      fallback: null,
-    },
-    dependencies: [],
-    tool: {
-      version: 1,
-      type: "ai-model",
-      prompt: "Which kind of contract is this?",
-    },
-  } satisfies AIBatchProperty;
-  let providerCalls = 0;
-  const adapter = {
-    ...createScriptedTextAdapter([]),
-    structuredOutput: async () => {
-      providerCalls += 1;
-      throw new Error("Synthetic workflow generative provider failure");
-    },
-  } satisfies AnyTextAdapter;
-  const model = {
-    adapter,
-    keySource: "byok",
-    modelId: "test-model",
-    provider: "openai",
-    modelOptions: {},
-  } as const satisfies ResolvedTanStackTextModel;
-  const result = await generateWorkflowData({
-    files: [],
-    properties: [property],
-    filenames: [],
-    textInputs: [
-      {
-        propertyId: property.id,
-        value: "The agreement is a purchase agreement.",
-        valueKind: "content",
+class ProviderStatusError extends Error {
+  override name = "ProviderStatusError";
+  readonly status = 503;
+}
+
+test.each([
+  {
+    failure: "an unavailable provider",
+    thrown: new ProviderStatusError("Synthetic provider outage"),
+    failureReason: "provider_unavailable",
+    // An outage is retried; an unknown error is not.
+    attempts: 3,
+  },
+  {
+    failure: "an error no provider is known to raise",
+    thrown: new Error("Synthetic workflow generative failure"),
+    failureReason: "tagged_failure",
+    attempts: 1,
+  },
+])(
+  "a fully planned workflow batch carries the grade of $failure",
+  async ({ thrown, failureReason, attempts }) => {
+    const property = {
+      id: toSafeId<"property">("planned-contract-kind"),
+      status: "stale",
+      answerShape: "value",
+      content: {
+        version: 1,
+        type: "single-select",
+        options: [{ value: "Purchase agreement", color: "gray" }],
+        fallback: null,
       },
-    ],
-    linkedSkillsMessage: null,
-    abortSignal: new AbortController().signal,
-    entityVersionId: "entity-version-1",
-    organizationId,
-    workspaceId,
-    admission: testModelAdmission(organizationId),
-    orgAIConfig: null,
-    managedAIResidency: "eu",
-    promptCachingEnabled: false,
-    serviceTier: "standard",
-    decisionModel: null,
-    resolveTextModel: async () => model,
-  });
-  expect(providerCalls).toBe(1);
-  expect(result.isErr()).toBe(true);
-  if (result.isOk()) {
-    throw new Error(
-      "Expected a fully planned provider failure to fail the batch",
+      dependencies: [],
+      tool: {
+        version: 1,
+        type: "ai-model",
+        prompt: "Which kind of contract is this?",
+      },
+    } satisfies AIBatchProperty;
+    let providerCalls = 0;
+    const adapter = {
+      ...createScriptedTextAdapter([]),
+      structuredOutput: async () => {
+        providerCalls += 1;
+        throw thrown;
+      },
+    } satisfies AnyTextAdapter;
+    const model = {
+      adapter,
+      keySource: "byok",
+      modelId: "test-model",
+      provider: "openai",
+      modelOptions: {},
+    } as const satisfies ResolvedTanStackTextModel;
+    const result = await generateWorkflowData({
+      files: [],
+      properties: [property],
+      filenames: [],
+      textInputs: [
+        {
+          propertyId: property.id,
+          value: "The agreement is a purchase agreement.",
+          valueKind: "content",
+        },
+      ],
+      linkedSkillsMessage: null,
+      abortSignal: new AbortController().signal,
+      entityVersionId: "entity-version-1",
+      organizationId,
+      workspaceId,
+      admission: testModelAdmission(organizationId),
+      orgAIConfig: null,
+      managedAIResidency: "eu",
+      promptCachingEnabled: false,
+      serviceTier: "standard",
+      decisionModel: null,
+      resolveTextModel: async () => model,
+    });
+    expect(providerCalls).toBe(attempts);
+    expect(result.isErr()).toBe(true);
+    if (result.isOk()) {
+      throw new Error(
+        "Expected a fully planned provider failure to fail the batch",
+      );
+    }
+    expect(WorkflowIntegrationError.is(result.error)).toBe(true);
+    expect(result.error.message).toBe(
+      "Workflow typed decision could not be completed",
     );
-  }
-  expect(WorkflowIntegrationError.is(result.error)).toBe(true);
-  expect(result.error.message).toBe(
-    "Workflow typed decision could not be completed",
-  );
-  expect(result.error.cause).toMatchObject({
-    propertyId: property.id,
-    reason: "failed",
-    source: "generative",
-  });
-});
+    expect(result.error.cause).toMatchObject({
+      propertyId: property.id,
+      failureReason,
+      source: "generative",
+    });
+  },
+);
 
 describe("resolveClauseAnswerShapes", () => {
   const property = (answerShape: AnswerShape): AIBatchProperty => ({

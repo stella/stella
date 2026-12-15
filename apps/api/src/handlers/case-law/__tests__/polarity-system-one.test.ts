@@ -201,6 +201,7 @@ describe("classifyWithSystemOne", () => {
     expect(reading).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: "unclassified",
       confidence: null,
       source: "generative",
       model: null,

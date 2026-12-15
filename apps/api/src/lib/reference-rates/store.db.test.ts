@@ -41,8 +41,11 @@ const serving =
   async (url) =>
     await Promise.resolve(
       documents[url] === undefined
-        ? Result.ok({ status: 503, text: "" })
-        : Result.ok({ status: 200, text: documents[url] }),
+        ? Result.ok({ status: 503, body: new ArrayBuffer(0) })
+        : Result.ok({
+            status: 200,
+            body: new TextEncoder().encode(documents[url]).buffer,
+          }),
     );
 
 /** Reads as the request role does: SELECT only, through RLS. */

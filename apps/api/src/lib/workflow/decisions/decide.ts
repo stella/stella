@@ -4,6 +4,12 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import type { DecisionUndecidedReason } from "@stll/api-contract/ai-decision-provider";
+import {
+  classifyFailure,
+  type FailureGrade,
+  failureGradeOf,
+  type FailureReason,
+} from "@stll/errors";
 
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import {
@@ -16,7 +22,8 @@ import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-
 import type { AIDataClass } from "@/api/lib/chat/ai-data-policy";
 import { isManagedProviderAvailable } from "@/api/lib/chat/provider-data-policy";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
-import { failureSink } from "@/api/lib/observability/failure";
+import { failureSink, gradeFailure } from "@/api/lib/observability/failure";
+import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { sanitizeForPrompt, untrustedText } from "@/api/lib/prompt-safety";
@@ -61,6 +68,7 @@ import {
   bindAnswer,
   isSystemOneAnswerForQuestion,
   systemOneAnswerSchemaFor,
+  SystemOneError,
 } from "@/api/lib/workflow/decisions/system-one";
 
 /** Answers arrive in well under a second; the default covers a queued retry. */
@@ -72,7 +80,56 @@ const DECISION_FAILURE = failureSink({
   expected: [],
 });
 
-export type Decision<TAnswer> = {
+/**
+ * What shared generation leaves open: it declined the question, or it failed.
+ * Every other reason belongs to the decision model alone, whose open questions
+ * generation is asked next.
+ */
+export type GenerativeUndecidedReason = Extract<
+  DecisionUndecidedReason,
+  "failed" | "refusal"
+>;
+
+/** A question left open. A failure says how it was graded where it happened. */
+export type Undecided<TReason extends DecisionUndecidedReason> = {
+  state: "undecided";
+} & (
+  | { reason: Exclude<TReason, "failed"> }
+  | { reason: Extract<TReason, "failed">; failureReason: FailureReason }
+);
+
+const FAILURE_GRADE_RANK = {
+  client: 1,
+  anticipated: 2,
+  transient: 3,
+  defect: 4,
+} as const satisfies Record<FailureGrade, number>;
+
+const undecidedRank = (
+  outcome: Undecided<GenerativeUndecidedReason>,
+): number =>
+  outcome.reason === "refusal"
+    ? 0
+    : FAILURE_GRADE_RANK[failureGradeOf(outcome.failureReason)];
+
+/**
+ * The outcome that speaks for several open questions: a failure over a
+ * refusal, and a defect over every other failure, whatever order they come in.
+ */
+export const graverUndecided = <
+  TOutcome extends Undecided<GenerativeUndecidedReason>,
+>(
+  current: TOutcome | null,
+  next: TOutcome,
+): TOutcome =>
+  current === null || undecidedRank(next) > undecidedRank(current)
+    ? next
+    : current;
+
+export type Decision<
+  TAnswer,
+  TReason extends DecisionUndecidedReason = DecisionUndecidedReason,
+> = {
   source: "decision-model" | "generative";
   model: string | null;
 } & (
@@ -85,16 +142,36 @@ export type Decision<TAnswer> = {
       probability: number;
       confidence: number;
     }
-  | {
-      state: "undecided";
-      reason: DecisionUndecidedReason;
+  | (Undecided<TReason> & {
       /** The model's confidence when it answered under the floor; null otherwise. */
       confidence: number | null;
-    }
+    })
 );
 
-export type Decisions<TQuestions extends SystemOneQuestions> = {
-  [K in keyof TQuestions]: Decision<SystemOneAnswerFor<TQuestions[K]>>;
+export type Decisions<
+  TQuestions extends SystemOneQuestions,
+  TReason extends DecisionUndecidedReason = DecisionUndecidedReason,
+> = {
+  [K in keyof TQuestions]: Decision<SystemOneAnswerFor<TQuestions[K]>, TReason>;
+};
+
+type ObserveDecisionFailureOptions = {
+  decisionId: string;
+  error: unknown;
+  source: Decision<never>["source"];
+};
+
+/** Observes a failed call and returns its grade for the outcome it leaves. */
+const observeDecisionFailure = ({
+  decisionId,
+  error,
+  source,
+}: ObserveDecisionFailureOptions): FailureReason => {
+  observeFailure(error, {
+    sink: DECISION_FAILURE,
+    ctx: { source, decisionId },
+  });
+  return gradeFailure(readEvidence(error), DECISION_FAILURE).reason;
 };
 
 type DecideBaseOptions = {
@@ -155,7 +232,7 @@ export type DecisionGenerator = (
   model: string;
   output: unknown;
   /** Failed chunks are terminal; successful chunks retain their answers. */
-  failedQuestionIds?: readonly string[] | undefined;
+  failures?: ReadonlyMap<string, FailureReason> | undefined;
   calls?: readonly DecisionGenerationCall[] | undefined;
   usage?: { inputTokens: number; outputTokens: number } | undefined;
 }>;
@@ -179,8 +256,11 @@ type DecisionRuntime =
 type DecideManyOptions<TQuestions extends SystemOneQuestions> =
   DecideBaseOptions & DecisionRuntime & { questions: TQuestions };
 
-type DecideManyResult<TQuestions extends SystemOneQuestions> = {
-  decisions: Decisions<TQuestions>;
+type DecideManyResult<
+  TQuestions extends SystemOneQuestions,
+  TReason extends DecisionUndecidedReason = DecisionUndecidedReason,
+> = {
+  decisions: Decisions<TQuestions, TReason>;
   /** The versioned model that answered; null when nothing was asked. */
   model: string | null;
 };
@@ -232,10 +312,13 @@ const readingValue = (answer: AnyAnswer): string | number => {
   }
 };
 
-const hasEveryDecision = <TQuestions extends SystemOneQuestions>(
+const hasEveryDecision = <
+  TQuestions extends SystemOneQuestions,
+  TReason extends DecisionUndecidedReason,
+>(
   questions: TQuestions,
-  decisions: Record<string, Decision<SystemOneAnswer>>,
-): decisions is Decisions<TQuestions> =>
+  decisions: Record<string, Decision<SystemOneAnswer, TReason>>,
+): decisions is Decisions<TQuestions, TReason> =>
   Object.entries(questions).every(([id, question]) => {
     const decision = decisions[id];
     return (
@@ -246,15 +329,16 @@ const hasEveryDecision = <TQuestions extends SystemOneQuestions>(
     );
   });
 
+const NO_BACKEND = { state: "undecided", reason: "no-backend" } as const;
+
 const undecidedAll = <TQuestions extends SystemOneQuestions>(
   questions: TQuestions,
-  reason: DecisionUndecidedReason,
+  outcome: Undecided<"failed" | "no-backend">,
 ): Decisions<TQuestions> => {
   const decisionMap = new Map<string, Decision<SystemOneAnswer>>();
   for (const key of Object.keys(questions)) {
     decisionMap.set(key, {
-      state: "undecided",
-      reason,
+      ...outcome,
       confidence: null,
       source: "decision-model",
       model: null,
@@ -294,7 +378,7 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
       !isManagedProviderAvailable(model.provider, dataClass)) ||
     (usageMetering && orgAIConfig && model.keySource === "instance")
   ) {
-    return { decisions: undecidedAll(questions, "no-backend"), model: null };
+    return { decisions: undecidedAll(questions, NO_BACKEND), model: null };
   }
   const confidenceFloor =
     floor ?? decisionConfidenceFloor(model.model, confidencePurpose);
@@ -314,9 +398,10 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
     if (abortSignal?.aborted) {
       abortSignal.throwIfAborted();
     }
-    observeFailure(attempted.error, {
-      sink: DECISION_FAILURE,
-      ctx: { source: "decision-model", decisionId: id },
+    const failureReason = observeDecisionFailure({
+      decisionId: id,
+      error: attempted.error,
+      source: "decision-model",
     });
     logger.info("ai.decision", {
       decision: id,
@@ -325,16 +410,24 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
       state: "failed",
       questionCount: Object.keys(questions).length,
     });
-    return { decisions: undecidedAll(questions, "failed"), model: null };
+    return {
+      decisions: undecidedAll(questions, {
+        state: "undecided",
+        reason: "failed",
+        failureReason,
+      }),
+      model: null,
+    };
   }
   const asked = attempted.value;
   if (Result.isError(asked)) {
     if (abortSignal?.aborted) {
       abortSignal.throwIfAborted();
     }
-    observeFailure(asked.error, {
-      sink: DECISION_FAILURE,
-      ctx: { source: "decision-model", decisionId: id },
+    const failureReason = observeDecisionFailure({
+      decisionId: id,
+      error: asked.error,
+      source: "decision-model",
     });
     logger.info("ai.decision", {
       decision: id,
@@ -343,7 +436,14 @@ const askDecisionModel = async <TQuestions extends SystemOneQuestions>({
       state: "failed",
       questionCount: Object.keys(questions).length,
     });
-    return { decisions: undecidedAll(questions, "failed"), model: null };
+    return {
+      decisions: undecidedAll(questions, {
+        state: "undecided",
+        reason: "failed",
+        failureReason,
+      }),
+      model: null,
+    };
   }
 
   if (usageMetering) {
@@ -467,22 +567,31 @@ export const generativeDecisionsSchema = (questions: SystemOneQuestions) => {
   return v.strictObject({ answers: v.array(v.union(entries)) });
 };
 
+const unusableOutput = (problem: string): SystemOneError =>
+  classifyFailure(
+    new SystemOneError({
+      kind: "invalid_response",
+      message: `The generated output ${problem}`,
+    }),
+    "model_output_invalid",
+  );
+
 const parseGeneratedDecisions = (
   output: unknown,
   questions: SystemOneQuestions,
 ) => {
   const parsed = v.safeParse(generativeDecisionsSchema(questions), output);
   if (!parsed.success) {
-    return null;
+    return Result.err(unusableOutput("does not match the decision schema"));
   }
   const entries = new Map(
     parsed.output.answers.map((entry) => [entry.id, entry]),
   );
   const count = Object.keys(questions).length;
   if (parsed.output.answers.length !== count || entries.size !== count) {
-    return null;
+    return Result.err(unusableOutput("does not answer each question once"));
   }
-  return entries;
+  return Result.ok(entries);
 };
 
 type GenerateDecisionChunkOptions = {
@@ -616,14 +725,21 @@ const generateDecisions = async ({
   // A question over the budget on its own fits no chunk. It fails alone, so
   // the questions that do fit are still asked.
   const fitting: [string, SystemOneQuestion][] = [];
-  const failedQuestionIds: string[] = [];
+  const failures = new Map<string, FailureReason>();
   for (const entry of Object.entries(questions)) {
     const alone = checkStructuredOutputBudget({
       ...modelRuntimeTarget(model),
       schema: buildSchema([entry]),
     });
     if (Result.isError(alone)) {
-      failedQuestionIds.push(entry[0]);
+      failures.set(
+        entry[0],
+        observeDecisionFailure({
+          decisionId,
+          error: alone.error,
+          source: "generative",
+        }),
+      );
       continue;
     }
     fitting.push(entry);
@@ -672,40 +788,44 @@ const generateDecisions = async ({
       };
     }
     abortSignal.throwIfAborted();
-    const entries = Result.isOk(generated)
-      ? parseGeneratedDecisions(generated.value, chunkQuestions)
-      : null;
-    if (entries === null) {
-      failedQuestionIds.push(...Object.keys(chunkQuestions));
-      if (Result.isError(generated)) {
-        observeFailure(generated.error, {
-          sink: DECISION_FAILURE,
-          ctx: { source: "generative", decisionId },
-        });
+    const entries = generated.andThen((output) =>
+      parseGeneratedDecisions(output, chunkQuestions),
+    );
+    if (Result.isError(entries)) {
+      const failureReason = observeDecisionFailure({
+        decisionId,
+        error: entries.error,
+        source: "generative",
+      });
+      for (const id of Object.keys(chunkQuestions)) {
+        failures.set(id, failureReason);
       }
       continue;
     }
-    answers.push(...entries.values());
+    answers.push(...entries.value.values());
   }
   return Result.ok({
     model: model.modelId,
     output: { answers },
     usage,
-    failedQuestionIds,
+    failures,
     calls,
   });
 };
+
+type GenerativeDecision = Decision<SystemOneAnswer, GenerativeUndecidedReason>;
 
 type BindGeneratedDecisionOptions = {
   decisionId: string;
   questionId: string;
   question: SystemOneQuestion;
   model: string | null;
-  entry:
-    | v.InferOutput<
-        ReturnType<typeof generativeDecisionsSchema>
-      >["answers"][number]
-    | undefined;
+  entry: Result<
+    v.InferOutput<
+      ReturnType<typeof generativeDecisionsSchema>
+    >["answers"][number],
+    FailureReason
+  >;
 };
 
 const bindGeneratedDecision = ({
@@ -714,18 +834,20 @@ const bindGeneratedDecision = ({
   question,
   model,
   entry,
-}: BindGeneratedDecisionOptions): Decision<SystemOneAnswer> => {
-  const failed = {
+}: BindGeneratedDecisionOptions): GenerativeDecision => {
+  const failed = (failureReason: FailureReason): GenerativeDecision => ({
     state: "undecided",
     source: "generative",
     model,
     reason: "failed",
+    failureReason,
     confidence: null,
-  } as const satisfies Decision<SystemOneAnswer>;
-  if (entry === undefined) {
-    return failed;
+  });
+  if (Result.isError(entry)) {
+    return failed(entry.error);
   }
-  if (entry.answer.type === "refusal") {
+  const { answer, evidence } = entry.value;
+  if (answer.type === "refusal") {
     return {
       state: "undecided",
       source: "generative",
@@ -734,13 +856,15 @@ const bindGeneratedDecision = ({
       confidence: null,
     };
   }
-  const bound = bindAnswer({ id: questionId, question, answer: entry.answer });
+  const bound = bindAnswer({ id: questionId, question, answer });
   if (Result.isError(bound)) {
-    observeFailure(bound.error, {
-      sink: DECISION_FAILURE,
-      ctx: { source: "generative", decisionId },
-    });
-    return failed;
+    return failed(
+      observeDecisionFailure({
+        decisionId,
+        error: classifyFailure(bound.error, "model_output_invalid"),
+        source: "generative",
+      }),
+    );
   }
   const reading = readAnswer(bound.value);
   return {
@@ -748,7 +872,7 @@ const bindGeneratedDecision = ({
     source: "generative",
     model,
     answer: reading.answer,
-    evidence: entry.evidence,
+    evidence,
     probability: reading.probability,
     confidence: reading.confidence,
   };
@@ -757,7 +881,7 @@ const bindGeneratedDecision = ({
 type LogGenerativeDecisionCallsOptions = {
   decisionId: string;
   calls: readonly DecisionGenerationCall[];
-  decisions: ReadonlyMap<string, Decision<SystemOneAnswer>>;
+  decisions: ReadonlyMap<string, GenerativeDecision>;
 };
 
 const logGenerativeDecisionCalls = ({
@@ -799,7 +923,7 @@ const logGenerativeDecisionCalls = ({
 /** Shared generation settles open questions in provider-budgeted schema chunks. */
 export const decideMany = async <TQuestions extends SystemOneQuestions>(
   options: DecideManyOptions<TQuestions>,
-): Promise<DecideManyResult<TQuestions>> => {
+): Promise<DecideManyResult<TQuestions, GenerativeUndecidedReason>> => {
   const admittedSignal = options.generation
     ? admittedDispatchSignal(options.generation)
     : undefined;
@@ -821,10 +945,11 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
   const primary = {
     model: asked.model,
     decisions: {
-      ...undecidedAll(options.questions, "no-backend"),
+      ...undecidedAll(options.questions, NO_BACKEND),
       ...asked.decisions,
     },
   };
+  const decisionMap = new Map<string, GenerativeDecision>();
   const openMap = new Map<string, SystemOneQuestion>();
   for (const [key, question] of Object.entries(options.questions)) {
     const outcome = primary.decisions[key];
@@ -833,11 +958,22 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
     }
     if (outcome.state === "undecided") {
       openMap.set(key, question);
+    } else {
+      decisionMap.set(key, outcome);
     }
   }
   const open = Object.fromEntries(openMap);
   if (openMap.size === 0) {
-    return primary;
+    const decided = Object.fromEntries(decisionMap);
+    return {
+      decisions: hasEveryDecision<TQuestions, GenerativeUndecidedReason>(
+        options.questions,
+        decided,
+      )
+        ? decided
+        : panic("Decision construction lost a question"),
+      model: primary.model,
+    };
   }
   const started = performance.now();
   const signal = abortSignal ?? AbortSignal.any([]);
@@ -862,33 +998,42 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
   if (Result.isError(generated) && abortSignal?.aborted) {
     abortSignal.throwIfAborted();
   }
-  const failedQuestionIds = new Set(
-    Result.isOk(generated) ? generated.value.failedQuestionIds : undefined,
+  const failures = new Map(
+    Result.isOk(generated) ? generated.value.failures : undefined,
   );
   const successfulQuestions = Object.fromEntries(
-    Object.entries(open).filter(([id]) => !failedQuestionIds.has(id)),
+    Object.entries(open).filter(([id]) => !failures.has(id)),
   );
-  const entries =
-    Result.isOk(generated) && Object.keys(successfulQuestions).length > 0
-      ? parseGeneratedDecisions(generated.value.output, successfulQuestions)
-      : null;
-  if (Result.isError(generated)) {
-    observeFailure(generated.error, {
-      sink: DECISION_FAILURE,
-      ctx: { source: "generative", decisionId: options.id },
+  const entries = generated.andThen(({ output }) =>
+    Object.keys(successfulQuestions).length === 0
+      ? Result.ok(null)
+      : parseGeneratedDecisions(output, successfulQuestions),
+  );
+  if (Result.isError(entries)) {
+    const failureReason = observeDecisionFailure({
+      decisionId: options.id,
+      error: entries.error,
+      source: "generative",
     });
+    for (const id of Object.keys(successfulQuestions)) {
+      failures.set(id, failureReason);
+    }
   }
-  const decisionMap = new Map<string, Decision<SystemOneAnswer>>(
-    Object.entries(primary.decisions),
-  );
   const model = Result.isOk(generated) ? generated.value.model : null;
   for (const [key, question] of Object.entries(open)) {
+    const entry = Result.isOk(entries) ? entries.value?.get(key) : undefined;
     const outcome = bindGeneratedDecision({
       decisionId: options.id,
       questionId: key,
       question,
       model,
-      entry: entries?.get(key),
+      entry:
+        entry === undefined
+          ? Result.err(
+              failures.get(key) ??
+                panic(`Generation neither answered nor failed "${key}"`),
+            )
+          : Result.ok(entry),
     });
     decisionMap.set(key, outcome);
   }
@@ -911,7 +1056,10 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
 
   const decisions = Object.fromEntries(decisionMap);
   return {
-    decisions: hasEveryDecision(options.questions, decisions)
+    decisions: hasEveryDecision<TQuestions, GenerativeUndecidedReason>(
+      options.questions,
+      decisions,
+    )
       ? decisions
       : panic("Generative decision construction lost a question"),
     model: model ?? primary.model,
@@ -921,17 +1069,17 @@ export const decideMany = async <TQuestions extends SystemOneQuestions>(
 /** One question over one state; `decideMany` for several. */
 export function decide<TOption extends string>(
   options: DecideOptions<ChoiceQuestion<TOption>>,
-): Promise<Decision<ChoiceAnswer<TOption>>>;
+): Promise<Decision<ChoiceAnswer<TOption>, GenerativeUndecidedReason>>;
 export function decide(
   options: DecideOptions<NoulQuestion>,
-): Promise<Decision<NoulAnswer>>;
+): Promise<Decision<NoulAnswer, GenerativeUndecidedReason>>;
 export function decide(
   options: DecideOptions<SystemOneQuestion>,
-): Promise<Decision<SystemOneAnswer>>;
+): Promise<GenerativeDecision>;
 export async function decide({
   question,
   ...options
-}: DecideOptions<SystemOneQuestion>): Promise<Decision<SystemOneAnswer>> {
+}: DecideOptions<SystemOneQuestion>): Promise<GenerativeDecision> {
   const { decisions } = await decideMany({
     ...options,
     questions: { answer: question },

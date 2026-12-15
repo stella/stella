@@ -24,6 +24,7 @@ import { schedulerParkedJobsInvariant } from "@/api/lib/observability/data-invar
 import { exceptionFingerprint } from "@/api/lib/observability/exception-fingerprint";
 import { getExceptionScope } from "@/api/lib/observability/exception-scope";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
+import { ReferenceRateFetchError } from "@/api/lib/reference-rates/store";
 import { SCHEDULER_STATEMENT_TIMEOUTS_TO_PARK } from "@/api/lib/scheduler/parking-consts";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -1593,10 +1594,20 @@ test("scheduled job ownership scopes the same nested failure by persisted defini
   expect(getExceptionScope()).toBeUndefined();
 });
 
+/** No decoder accepts this byte, so only a served history may be decoded. */
+const NOT_UTF_8 = new Uint8Array([0xff]).buffer;
+
 test.each([
   {
     publisher: "does not answer",
-    answer: () => Result.err(new Error("connect ECONNREFUSED")),
+    answer: () =>
+      Result.err(
+        new ReferenceRateFetchError({
+          message: "Outbound request failed",
+          kind: "unreachable",
+          cause: new Error("connect ECONNREFUSED"),
+        }),
+      ),
     expected: {
       "error.class": "ReferenceRatePublisherUnavailable",
       "failure.shadow_grade": "transient",
@@ -1604,8 +1615,32 @@ test.each([
     },
   },
   {
+    publisher: "redirects elsewhere",
+    answer: () =>
+      Result.err(
+        new ReferenceRateFetchError({
+          message: "Redirects are not allowed",
+          kind: "refused",
+        }),
+      ),
+    expected: {
+      "error.class": "SchedulerItemsFailed",
+      "failure.shadow_grade": "defect",
+      "failure.shadow_reason": "tagged_failure",
+    },
+  },
+  {
+    publisher: "answers with something that is not text",
+    answer: () => Result.ok({ status: 200, body: NOT_UTF_8 }),
+    expected: {
+      "error.class": "SchedulerItemsFailed",
+      "failure.shadow_grade": "defect",
+      "failure.shadow_reason": "tagged_failure",
+    },
+  },
+  {
     publisher: "cannot serve now",
-    answer: () => Result.ok({ status: 503, text: "" }),
+    answer: () => Result.ok({ status: 503, body: NOT_UTF_8 }),
     expected: {
       "error.class": "ReferenceRatePublisherUnavailable",
       "failure.shadow_grade": "transient",
@@ -1614,7 +1649,7 @@ test.each([
   },
   {
     publisher: "no longer has the document",
-    answer: () => Result.ok({ status: 404, text: "" }),
+    answer: () => Result.ok({ status: 404, body: NOT_UTF_8 }),
     expected: {
       "error.class": "SchedulerItemsFailed",
       "failure.shadow_grade": "defect",
