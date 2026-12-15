@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { createFetchWithTimeout } from "./index";
 import type { Fetcher, FetchWithTimeoutInit } from "./index";
 
@@ -19,10 +21,7 @@ describe("createFetchWithTimeout", () => {
         throw cause;
       });
       expect(
-        await request("https://example.com", { timeoutMs: 1000 }).then(
-          () => undefined,
-          (error: unknown) => error,
-        ),
+        await rejectionOf(request("https://example.com", { timeoutMs: 1000 })),
       ).toBe(cause);
     });
   }
@@ -75,9 +74,8 @@ describe("createFetchWithTimeout", () => {
           });
         });
       });
-      const outcome = await request("https://example.com", deadline(5)).then(
-        () => undefined,
-        (error: unknown) => error,
+      const outcome = await rejectionOf(
+        request("https://example.com", deadline(5)),
       );
       expect(signal?.aborted).toBe(true);
       expect(outcome instanceof DOMException ? outcome.name : outcome).toBe(
@@ -111,12 +109,11 @@ describe("createFetchWithTimeout", () => {
       throw cause;
     });
     expect(
-      await request("https://example.com", {
-        timeoutMs: 1000,
-        signal: controller.signal,
-      }).then(
-        () => undefined,
-        (error: unknown) => error,
+      await rejectionOf(
+        request("https://example.com", {
+          timeoutMs: 1000,
+          signal: controller.signal,
+        }),
       ),
     ).toBe(cause);
   });
@@ -133,10 +130,7 @@ describe("createFetchWithTimeout", () => {
         throw cause;
       });
       expect(
-        await request("https://example.com", { timeoutMs: 1000 }).then(
-          () => undefined,
-          (error: unknown) => error,
-        ),
+        await rejectionOf(request("https://example.com", { timeoutMs: 1000 })),
       ).toBe(cause);
     });
   }
