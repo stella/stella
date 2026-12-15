@@ -198,12 +198,16 @@ test("a separate Git directory resolves only its own working tree and object sto
       treeBaseRevision({ repoRoot: workTree, env, baseRef: "missing" }),
     ).toThrow("Tree comparison base unavailable");
     withRepository((other, otherGit) => {
-      const local = otherGit("rev-parse", "HEAD");
-      for (const root of [workTree, other]) {
+      const local = otherGit("rev-parse", "origin/main");
+      expect(local).not.toBe(tip);
+      const nested = path.join(other, "src");
+      mkdirSync(nested);
+      for (const directory of [other, nested]) {
         expect(
           treeBaseRevision({
-            repoRoot: other,
-            env: { ...env, GIT_WORK_TREE: root },
+            repoRoot: directory,
+            baseRef: "origin/main",
+            env: { ...env, GIT_WORK_TREE: other },
           }),
         ).toBe(local);
       }
