@@ -772,12 +772,10 @@ describe("decodeSystemOneAnswers", () => {
         reason: "failed",
         failureReason: "tagged_failure",
       } as const;
-      const keys = ["col-parties:o1", "col-parties:o2"] as const;
-      for (const order of [keys, keys.toReversed()]) {
-        const [first, second] = order;
-        if (first === undefined || second === undefined) {
-          throw new Error("Expected two options");
-        }
+      for (const [first, second] of [
+        ["col-parties:o1", "col-parties:o2"],
+        ["col-parties:o2", "col-parties:o1"],
+      ] as const) {
         const outcomes = decodeSystemOneAnswers({
           plan,
           questions: [question],
