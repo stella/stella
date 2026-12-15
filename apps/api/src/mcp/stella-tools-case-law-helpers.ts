@@ -67,6 +67,14 @@ import {
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
+import {
+  mergedSearchContinues,
+  type MergedSearchPart,
+  mergedSearchPartAfter,
+  mergedSearchPartWire,
+  readMergedSearchPart,
+  settledPartOutcome,
+} from "@/api/lib/legal-search/merged-search-part";
 import { runBeforeRequestDeadline } from "@/api/lib/load/request-latency-budget";
 import {
   decodePaginationCursor,
@@ -237,30 +245,16 @@ const partialMatchesUnread = (outcome: {
  * order contradicts within itself.
  */
 export const mergedCaseLawHitOrder = (
-  pages: readonly CaseLawQueryOutcome[],
+  pages: readonly Pick<SearchCaseLawSuccess, "hitOrder">[],
 ): CaseLawHitOrder => {
-  const orders = new Set(
-    pages.flatMap((outcome) =>
-      outcome.type === "page" ? [outcome.page.hitOrder] : [],
-    ),
-  );
+  const orders = new Set(pages.map(({ hitOrder }) => hitOrder));
   const [only] = orders;
   return orders.size === 1 && only !== undefined ? only : "all_words_first";
 };
 
-/**
- * A phrasing in the merged cursor that has returned no page yet. `null` means
- * the phrasing ended and a string is its continuation; a timed-out first page
- * is neither, and this marks it so the next call runs that page.
- */
-const CASE_LAW_PHRASING_FIRST_PAGE_PENDING = "";
-
-/**
- * The per-query cursors a call resumes from. `null` is a query whose page
- * ended, which is not re-run; `undefined` is a query on its first page.
- */
+/** Where each query of a call resumes (`MergedSearchPart`). */
 type CaseLawSearchCursors =
-  | { type: "cursors"; cursors: readonly (string | null | undefined)[] }
+  | { type: "cursors"; parts: readonly MergedSearchPart[] }
   | { type: "invalid" }
   | { type: "count_mismatch"; encoded: number };
 
@@ -283,7 +277,9 @@ export const resolveCaseLawSearchCursors = ({
   if (cursor === undefined || cursor.length === 0) {
     return {
       type: "cursors",
-      cursors: Array.from({ length: queryCount }, () => undefined),
+      parts: Array.from({ length: queryCount }, () => ({
+        type: "first" as const,
+      })),
     };
   }
   const parts = decodePaginationCursor(cursor);
@@ -293,25 +289,16 @@ export const resolveCaseLawSearchCursors = ({
     // issued for them: it is an unreadable cursor, not a cursor for a
     // different number of queries.
     return queryCount === 1
-      ? { type: "cursors", cursors: [cursor] }
+      ? { type: "cursors", parts: [{ type: "continues", cursor }] }
       : { type: "invalid" };
   }
-  if (
-    !parts.every(
-      (part): part is string | null =>
-        part === null || typeof part === "string",
-    )
-  ) {
+  const read = parts.map(readMergedSearchPart);
+  if (!read.every((part) => part !== null)) {
     return { type: "invalid" };
   }
-  return parts.length === queryCount
-    ? {
-        type: "cursors",
-        cursors: parts.map((part) =>
-          part === CASE_LAW_PHRASING_FIRST_PAGE_PENDING ? undefined : part,
-        ),
-      }
-    : { type: "count_mismatch", encoded: parts.length };
+  return read.length === queryCount
+    ? { type: "cursors", parts: read }
+    : { type: "count_mismatch", encoded: read.length };
 };
 
 /**
@@ -365,16 +352,27 @@ export const facetValuesForFilters = ({
   ];
 };
 
+/** A query not run again: its results ended, or a budget stopped it. */
+type SettledSearchPart = Extract<
+  MergedSearchPart,
+  { type: "ended" | "stopped" }
+>;
+
+/** A query run this call: its first page or a continuation. */
+type AskedSearchPart = Extract<
+  MergedSearchPart,
+  { type: "first" | "continues" }
+>;
+
 /**
- * One query's page, the mark of a query whose page had already ended, or a
- * query the call's time budget stopped before it answered. A timed-out query
- * keeps the cursor it ran from, so the merged page's continuation runs it
- * again.
+ * One query's page, a query settled on an earlier page, or a query the
+ * call's time budget stopped before it answered. A timed-out query keeps the
+ * position it ran from, so the merged page's continuation runs it again.
  */
 type CaseLawQueryOutcome =
-  | { type: "exhausted" }
-  | { type: "page"; page: SearchCaseLawSuccess }
-  | { type: "timed_out"; subCursor: string | undefined };
+  | { type: "settled"; part: SettledSearchPart }
+  | { type: "page"; part: AskedSearchPart; page: SearchCaseLawSuccess }
+  | { type: "timed_out"; part: AskedSearchPart };
 
 type CaseLawSearchAnswer =
   | { type: "page"; page: SearchCaseLawSuccess }
@@ -627,8 +625,8 @@ export const mcpCorpusQueryVariant = ({
   envBase.CORPUS_INDEX_QUERY_VARIANT;
 
 type ManyRequiredTermsOptions = {
-  /** The phrasing's cursor this call: `undefined` is its first page. */
-  subCursor: string | null | undefined;
+  /** Where the phrasing ran from this call. */
+  part: AskedSearchPart;
   /**
    * The page the phrasing returned. What follows it is read from everything
    * the search answered (`searchPageEnd`): only `complete` proves the
@@ -652,7 +650,7 @@ type ManyRequiredTermsOptions = {
  * exhausted. A quoted phrase requires each of its words.
  */
 const manyRequiredTermsWarnings = ({
-  subCursor,
+  part,
   page,
   slots,
 }: ManyRequiredTermsOptions): AgentCaseLawSearchWarning[] => {
@@ -664,7 +662,7 @@ const manyRequiredTermsWarnings = ({
   // Partial matches can fill the slots without one decision holding every
   // word, so only the hits that hold them all count against the slots.
   if (
-    subCursor !== undefined ||
+    part.type !== "first" ||
     end !== SEARCH_PAGE_END.COMPLETE ||
     page.hits.filter(({ match }) => match === "all_terms").length >= slots
   ) {
@@ -835,35 +833,31 @@ export const caseLawSearchResults = async (
   return [...served.values()];
 };
 
+const queryPartAfter = (outcome: CaseLawQueryOutcome): MergedSearchPart => {
+  switch (outcome.type) {
+    case "settled":
+    case "timed_out":
+      return outcome.part;
+    case "page":
+      return mergedSearchPartAfter(outcome.page);
+    default:
+      outcome satisfies never;
+      return panic("Unhandled case-law query outcome");
+  }
+};
+
 /**
- * The merged page's continuation: null when every query is exhausted, which
- * makes the merged page the last one; otherwise each query's own cursor.
+ * The merged page's continuation: null when no query can answer a further
+ * page, which makes the merged page the last one; otherwise each query's
+ * position, a stopped one included so later pages still report its stop.
  */
 const mergedCaseLawSearchCursor = (
   pages: readonly CaseLawQueryOutcome[],
 ): string | null => {
-  const subCursors = pages.map((outcome) => {
-    switch (outcome.type) {
-      case "exhausted":
-        return null;
-      case "page":
-        // A first page whose partial matches went unread runs again: the
-        // phase only runs on a first page, and its strict scan had ended.
-        return partialMatchesUnread(outcome.page.paginationOutcome)
-          ? CASE_LAW_PHRASING_FIRST_PAGE_PENDING
-          : outcome.page.nextCursor;
-      case "timed_out":
-        // A continuation runs the page again; a first page runs for the
-        // first time, so it is carried as pending rather than as ended.
-        return outcome.subCursor ?? CASE_LAW_PHRASING_FIRST_PAGE_PENDING;
-      default:
-        outcome satisfies never;
-        return panic("Unhandled case-law query outcome");
-    }
-  });
-  return subCursors.every((subCursor) => subCursor === null)
-    ? null
-    : encodePaginationCursor(subCursors);
+  const parts = pages.map(queryPartAfter);
+  return mergedSearchContinues(parts)
+    ? encodePaginationCursor(parts.map(mergedSearchPartWire))
+    : null;
 };
 
 /**
@@ -878,9 +872,19 @@ const mergedCaseLawPaginationOutcome = (
     return SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
   }
   return mergedScanOutcome(
-    pages.flatMap((outcome) =>
-      outcome.type === "page" ? [outcome.page.paginationOutcome] : [],
-    ),
+    pages.flatMap((outcome) => {
+      switch (outcome.type) {
+        case "page":
+          return [outcome.page.paginationOutcome];
+        case "settled":
+          return [settledPartOutcome(outcome.part)];
+        case "timed_out":
+          return [];
+        default:
+          outcome satisfies never;
+          return panic("Unhandled case-law query outcome");
+      }
+    }),
   );
 };
 
@@ -1124,10 +1128,10 @@ const listCaseLawProvisionPage = async ({
 };
 
 type CaseLawSearchCallOutcome =
-  | { type: "exhausted" }
+  | { type: "settled"; part: SettledSearchPart }
   | {
       type: "answered";
-      subCursor: string | undefined;
+      part: AskedSearchPart;
       result: Parameters<typeof readCaseLawSearchAnswer>[0];
     }
   | {
@@ -1136,7 +1140,7 @@ type CaseLawSearchCallOutcome =
        * original failure can still reach the tool boundary unchanged.
        */
       type: "rejected";
-      subCursor: string | undefined;
+      part: AskedSearchPart;
       run: Promise<Parameters<typeof readCaseLawSearchAnswer>[0]>;
       error: unknown;
     };
@@ -1193,13 +1197,13 @@ const readCaseLawQueryPages = (
   const rejectedTimeouts: unknown[] = [];
   for (const outcome of outcomes) {
     switch (outcome.type) {
-      case "exhausted":
-        pages.push({ type: "exhausted" });
+      case "settled":
+        pages.push(outcome);
         break;
       case "rejected":
         // Only a time-budget rejection reaches here.
         rejectedTimeouts.push(outcome.error);
-        pages.push({ type: "timed_out", subCursor: outcome.subCursor });
+        pages.push({ type: "timed_out", part: outcome.part });
         break;
       case "answered": {
         const answer = readCaseLawSearchAnswer(outcome.result, cursor);
@@ -1208,10 +1212,10 @@ const readCaseLawQueryPages = (
             return answer;
           case "timed_out":
             timeout ??= answer.result;
-            pages.push({ type: "timed_out", subCursor: outcome.subCursor });
+            pages.push({ type: "timed_out", part: outcome.part });
             break;
           case "page":
-            pages.push({ type: "page", page: answer.page });
+            pages.push({ type: "page", part: outcome.part, page: answer.page });
             break;
           default:
             answer satisfies never;
@@ -1281,12 +1285,12 @@ const CASE_LAW_PHRASING_ANSWER_RESERVE_MS = 1000;
  * finishing late together.
  */
 export const runCaseLawPhrasing = async (
-  subCursor: string | null | undefined,
+  part: MergedSearchPart,
   lane: number,
   start: () => Promise<Parameters<typeof readCaseLawSearchAnswer>[0]>,
 ): Promise<CaseLawSearchCallOutcome> => {
-  if (subCursor === null) {
-    return { type: "exhausted" };
+  if (part.type === "ended" || part.type === "stopped") {
+    return { type: "settled", part };
   }
   const run = timeCaseLawSearchPhrasing({
     index: lane,
@@ -1309,9 +1313,31 @@ export const runCaseLawPhrasing = async (
     catch: (cause) => cause,
   });
   return Result.isOk(answered)
-    ? { type: "answered", subCursor, result: answered.value }
-    : { type: "rejected", subCursor, run, error: answered.error };
+    ? { type: "answered", part, result: answered.value }
+    : { type: "rejected", part, run, error: answered.error };
 };
+
+/**
+ * The `searches[]` entry of a phrasing settled on an earlier page: the
+ * interpretation it was asked with, no new warnings, and the stop of one a
+ * budget stopped.
+ */
+export const settledPhrasingNote = ({
+  query,
+  queryUsed,
+  part,
+  warnings,
+}: {
+  query: string;
+  queryUsed: string;
+  part: SettledSearchPart;
+  warnings: readonly AgentCaseLawSearchWarning[];
+}) => ({
+  query,
+  queryUsed,
+  paginationOutcome: toolSearchOutcome(settledPartOutcome(part)),
+  warnings: [...warnings],
+});
 
 /** The `searches[]` entry of a phrasing the time budget stopped. */
 export const timedOutPhrasingNote = ({
@@ -1361,7 +1387,7 @@ type AnsweredPhrasingWarningsOptions = Parameters<
 /** What a phrasing that returned a page says about that page. */
 export const answeredPhrasingWarnings = ({
   query,
-  subCursor,
+  part,
   page,
   slots,
   merged,
@@ -1372,7 +1398,7 @@ export const answeredPhrasingWarnings = ({
   ...(partialMatchesUnread(page.paginationOutcome)
     ? [partialMatchesUnreadWarning({ query })]
     : []),
-  ...manyRequiredTermsWarnings({ subCursor, page, slots }),
+  ...manyRequiredTermsWarnings({ part, page, slots }),
   ...partialMatchWarnings({ merged, order, queryIndex, countsStrictSet }),
 ];
 
@@ -1516,12 +1542,7 @@ export const phrasingProgressReporter = (
           pendingQueries,
           decisions: mergeCaseLawSearchHits(
             [...settledPages.values()].map(({ hits }) => hits),
-            mergedCaseLawHitOrder(
-              [...settledPages.values()].map((page) => ({
-                type: "page" as const,
-                page,
-              })),
-            ),
+            mergedCaseLawHitOrder([...settledPages.values()]),
           ).map(({ hit }) => ({
             decisionId: hit.decisionId,
             ...projectDecisionReference(hit),

@@ -158,8 +158,8 @@ export const searchCaseLawSectionHandler = async ({
     nextCursor: hasMoreCountryPages(outcome.cursors)
       ? encodeCaseLawCountriesCursor(outcome.cursors)
       : null,
-    // A country that stopped is not asked on a later page, so only this page
-    // can say that its results may go on.
+    // A country a budget stopped is not asked on a later page, and every
+    // later page still names it: its results may go on.
     stoppedCountries: outcome.countries.flatMap(({ country, end }) =>
       end === SEARCH_PAGE_END.STOPPED ? [country] : [],
     ),

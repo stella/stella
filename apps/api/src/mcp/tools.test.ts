@@ -3536,27 +3536,57 @@ describe("OpenAI-compatible MCP tools", () => {
               pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
             }
           : {
-              nextCursor: "damages-next",
+              // The phrasing with more ends on its next page.
+              nextCursor: body.cursor === undefined ? "damages-next" : null,
               paginationOutcome: SEARCH_PAGINATION_COMPLETE,
               pageReach: SEARCH_PAGE_REACH.REACHED,
             }),
       }),
     );
+    const queries = ["contract", "damages"];
     const payload = parseToolPayload(
       await handleMcpToolCall({
-        args: { country: "CZE", queries: ["contract", "damages"] },
+        args: { country: "CZE", queries },
         context: createContext(),
         toolName: "search_case_law",
       }),
     );
+    const stopped = {
+      ...SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+      hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
+    };
+    const cursor = asTestRaw<{ nextCursor: string }>(payload).nextCursor;
     // The cursor pages the phrasing that has more; the hint says only what is
     // true beside it: the stopped one may have missed results.
-    expect(payload).toMatchObject({
-      paginationOutcome: {
-        ...SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
-        hint: "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
-      },
-      nextCursor: expect.any(String),
+    expect(payload).toMatchObject({ paginationOutcome: stopped });
+    expect(cursor).toEqual(expect.any(String));
+
+    // The stopped phrasing is not run again, and the page after still says
+    // it stopped: no later page of the merged answer reads as complete.
+    searchDecisionsHandlerMock.mockClear();
+    const next = parseToolPayload(
+      await handleMcpToolCall({
+        args: {
+          country: "CZE",
+          queries,
+          cursor,
+        },
+        context: createContext(),
+        toolName: "search_case_law",
+      }),
+    );
+    expect(
+      searchDecisionsHandlerMock.mock.calls.map(
+        (call) => asTestRaw<{ body: { query: string } }>(call.at(0)).body.query,
+      ),
+    ).toEqual(["damages"]);
+    expect(next).toMatchObject({
+      paginationOutcome: stopped,
+      nextCursor: null,
+      searches: [
+        { paginationOutcome: stopped },
+        { paginationOutcome: SEARCH_PAGINATION_COMPLETE },
+      ],
     });
   });
 
@@ -4530,6 +4560,7 @@ describe("OpenAI-compatible MCP tools", () => {
         facets: null,
         hits: [createCaseLawHit(`dec-${query}`, query)],
         nextCursor: query === "first" ? "engine-first-2" : null,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 1),
         queryUsed: query,
         warnings: [],
@@ -5142,6 +5173,7 @@ describe("OpenAI-compatible MCP tools", () => {
       facets: null,
       hits: [createCaseLawHit(`dec-${query}`, query)],
       nextCursor,
+      pageReach: SEARCH_PAGE_REACH.REACHED,
       total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 1),
       queryUsed: query,
       warnings: [],
@@ -5630,6 +5662,7 @@ describe("OpenAI-compatible MCP tools", () => {
         facets: null,
         hits: [createCaseLawHit(`dec-${query}`, query)],
         nextCursor: query.startsWith("dluh") ? "engine-dluh-2" : null,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 1),
         queryUsed: query,
         warnings: [],

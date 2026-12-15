@@ -423,10 +423,10 @@ describe("one search_case_law call writes one call record", () => {
       country: "CZE",
       outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
       run: async () => [
-        await runCaseLawPhrasing(null, 0, async () =>
+        await runCaseLawPhrasing({ type: "ended" }, 0, async () =>
           panic("An exhausted query searches nothing"),
         ),
-        await runCaseLawPhrasing(undefined, 1, async () => {
+        await runCaseLawPhrasing({ type: "first" }, 1, async () => {
           reportAnsweredPhrasing("second", 1);
           return await Promise.resolve(
             asTestRaw(pageOf("second", [hitFor("second")])),

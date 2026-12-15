@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { InferOutput } from "valibot";
@@ -1160,6 +1160,72 @@ describe("compat search reaching the public corpus", () => {
       expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
     });
   });
+
+  test.each(["decisions", "statutes"] as const)(
+    "%s a budget stopped keep the next page truncated and are not asked again",
+    async (stoppedCorpus) => {
+      await withCorpus(async () => {
+        const answer = (corpus: typeof stoppedCorpus, cursor: unknown) =>
+          corpus === stoppedCorpus
+            ? {
+                nextCursor: null,
+                paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+                pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+              }
+            : {
+                // The other corpus ends on its second page.
+                nextCursor: cursor === undefined ? `${corpus}-2` : null,
+                paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+                pageReach: SEARCH_PAGE_REACH.REACHED,
+              };
+        searchDecisionsHandlerMock.mockImplementation(
+          async ({ body }: { body: { cursor?: string } }) => ({
+            hits: [],
+            ...answer("decisions", body.cursor),
+          }),
+        );
+        searchLegislationHandlerMock.mockImplementation(
+          async ({ cursor }: { cursor?: string }) => ({
+            items: [],
+            ...answer("statutes", cursor),
+          }),
+        );
+        const search = async (cursor?: string) =>
+          await run({
+            context: createContext(),
+            call: async (callContext) =>
+              await mcpToolHandler(
+                COMPAT_TOOL_SET,
+                "search",
+              )({
+                args: {
+                  query: "promlčení",
+                  ...(cursor === undefined ? {} : { cursor }),
+                },
+                context: callContext,
+              }),
+          });
+        const stopped = toolSearchOutcome(
+          SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+        );
+
+        const first = await search();
+        expect(first).toMatchObject({ paginationOutcome: stopped });
+
+        const stoppedMock =
+          stoppedCorpus === "decisions"
+            ? searchDecisionsHandlerMock
+            : searchLegislationHandlerMock;
+        stoppedMock.mockClear();
+        const second = await search(first.nextCursor ?? panic("No cursor"));
+        expect(stoppedMock).not.toHaveBeenCalled();
+        expect(second).toMatchObject({
+          paginationOutcome: stopped,
+          nextCursor: null,
+        });
+      });
+    },
+  );
 
   test("an undecodable cursor is a validation_error naming the field", async () => {
     await withCorpus(async () => {

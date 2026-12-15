@@ -239,18 +239,18 @@ describe("the palette's case-law section", () => {
     expect(answer).toMatchObject({ nextCursor: null, stoppedCountries: [] });
   });
 
-  test("names the country whose search stopped while another goes on", async () => {
-    const { search } = corpus(({ body: { country } }) => ({
+  test("names the country whose search stopped while another goes on, on every later page", async () => {
+    const { calls, search } = corpus(({ body: { country, cursor } }) => ({
       hits: [],
-      nextCursor: country === "SVK" ? "SVK:1" : null,
+      // SVK has one more page, which ends it.
+      nextCursor: country === "SVK" && cursor === undefined ? "SVK:1" : null,
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
       pageReach:
         country === "CZE"
           ? SEARCH_PAGE_REACH.SCAN_BUDGET
           : SEARCH_PAGE_REACH.REACHED,
     }));
-    const answer = await searchCaseLawSectionHandler({
-      body: body(),
+    const options = {
       organizationId: ORGANIZATION_ID,
       scopedDb,
       search,
@@ -258,12 +258,25 @@ describe("the palette's case-law section", () => {
         { countryCode: "CZ", isPrimary: true },
         { countryCode: "SK", isPrimary: false },
       ]),
+    };
+    const answer = await searchCaseLawSectionHandler({
+      ...options,
+      body: body(),
     });
 
-    expect(answer).toMatchObject({
-      nextCursor: expect.any(String),
-      stoppedCountries: ["CZE"],
+    const nextCursor =
+      "nextCursor" in answer && typeof answer.nextCursor === "string"
+        ? answer.nextCursor
+        : panic("The first page carries no cursor");
+    expect(answer).toMatchObject({ stoppedCountries: ["CZE"] });
+    calls.length = 0;
+    const next = await searchCaseLawSectionHandler({
+      ...options,
+      body: body({ cursor: nextCursor }),
     });
+    // CZE is not asked again, and the last page still names it.
+    expect(calls.map(({ body: { country } }) => country)).toEqual(["SVK"]);
+    expect(next).toMatchObject({ nextCursor: null, stoppedCountries: ["CZE"] });
   });
 
   test("a country's refusal is the answer, not an empty section", async () => {
