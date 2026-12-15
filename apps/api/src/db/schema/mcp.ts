@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import type { AuthorizationResponseBinding } from "@/api/lib/mcp-upstream/oauth";
 
@@ -19,7 +20,6 @@ import {
   mcpOAuthStatePolicies,
   mcpUserConnectionPolicies,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,
@@ -300,9 +300,9 @@ export const mcpOAuthState = p.pgTable(
     redirectUri: p.text("redirect_uri").notNull(),
     resourceUrl: p.text("resource_url").notNull(),
     authorizationServerUrl: p.text("authorization_server_url").notNull(),
-    authorizationResponseBinding: p
-      .jsonb("authorization_response_binding")
-      .$type<AuthorizationResponseBinding>(),
+    authorizationResponseBinding: jsonb(
+      "authorization_response_binding",
+    ).$type<AuthorizationResponseBinding>(),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [

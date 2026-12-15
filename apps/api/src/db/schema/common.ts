@@ -543,7 +543,6 @@ export {
   jsonb,
   member,
   organization,
-  p,
   sql,
   timestamptz,
   unsafeCents,

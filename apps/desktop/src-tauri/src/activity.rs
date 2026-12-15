@@ -4116,6 +4116,7 @@ pub fn initialize(app: &AppHandle) {
   }
   let state = Arc::clone(&state);
   let app = app.clone();
+  let unopened = (Arc::clone(&state), app.clone(), binding.clone());
   let spawned = std::thread::Builder::new()
     .name("stella-activity-init".to_string())
     .spawn(move || {
@@ -4128,6 +4129,25 @@ pub fn initialize(app: &AppHandle) {
     });
   if spawned.is_err() {
     tracing::error!("activity timeline could not initialize");
+    // Installed as a store to open again, so the windows say so instead of
+    // waiting for an account that never arrives.
+    let (state, app, binding) = unopened;
+    let Ok(mut manager) = state.lock() else {
+      return;
+    };
+    let opened =
+      manager.is_initialized() && manager.namespace.as_ref() == Some(&binding.1);
+    if opened || history_binding(&app).as_ref() != Some(&binding) {
+      return;
+    }
+    manager.install_account(
+      binding,
+      ActivityPersistence::KeychainNotAnswering,
+      ActivitySettings::default(),
+      Utc::now(),
+    );
+    drop(manager);
+    emit_changed(&app);
   }
 }
 

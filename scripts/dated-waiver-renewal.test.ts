@@ -75,7 +75,7 @@ const LATER = {
   expiresAt: "2026-11-19T00:00:00.000Z",
 };
 
-// Every declaration shape the owner uses: inline objects, a mapped name list
+// Every declaration shape the reader accepts: inline objects, a mapped name list
 // with literal dates, and a mapped tuple list whose dates are shared constants.
 const OWNER = `export const DOC_SOURCES = {
   Zod: { dependencies: ["zod"], url: "https://zod.dev/llms.txt" },
@@ -191,69 +191,93 @@ test("a confirmed-absent waiver renews in place and every other entry keeps its 
   });
 });
 
-test("shared dates renew only when every entry sharing them is confirmed absent", async () => {
-  const partial = planDocRenewal({
+test("a date several entries share is held, and the others still renew", async () => {
+  const plan = planDocRenewal({
     source: OWNER,
-    absent: [docWaiver("grouped-a", SOON), docWaiver("listed-a", SOON)],
-    now: NOW,
-  });
-  expect(partial.renewed).toEqual([]);
-  expect(partial.held.map(({ id }) => id)).toEqual(["grouped-a", "listed-a"]);
-  expect(partial.files).toEqual({});
-
-  const whole = planDocRenewal({
-    source: OWNER,
-    absent: ["grouped-a", "grouped-b", "listed-a", "listed-b"].map((id) =>
-      docWaiver(id, SOON),
+    absent: ["grouped-a", "grouped-b", "listed-a", "listed-b", "soon"].map(
+      (id) => docWaiver(id, SOON),
     ),
     now: NOW,
   });
-  expect(whole.held).toEqual([]);
-  const after = whole.files[DOC_SOURCE_FILE] ?? "";
-  expect(after).toContain(`const GROUP_EXPIRES_AT = "${RENEWED.expiresAt}"`);
-  expect(datesOf(await importOwner(after))).toEqual({
-    "grouped-a": RENEWED,
-    "grouped-b": RENEWED,
-    "listed-a": RENEWED,
-    "listed-b": RENEWED,
-    soon: SOON,
-    later: LATER,
-  });
+  expect(plan.renewed.map(({ id }) => id)).toEqual(["soon"]);
+  expect(plan.held.map(({ id }) => id)).toEqual([
+    "grouped-a",
+    "grouped-b",
+    "listed-a",
+    "listed-b",
+  ]);
+  expect(datesOf(await importOwner(plan.files[DOC_SOURCE_FILE] ?? ""))).toEqual(
+    {
+      "grouped-a": SOON,
+      "grouped-b": SOON,
+      "listed-a": SOON,
+      "listed-b": SOON,
+      soon: RENEWED,
+      later: LATER,
+    },
+  );
 });
 
-test("shared date declarations renew as one connected group", () => {
+test("any set of confirmed entries renews exactly its members with their own dates", async () => {
+  const entry = (id: string, checkedAt: string, expiresAt: string) =>
+    `{ dependency: "${id}", checkedAt: ${checkedAt}, explanation: "https://${id}.example/llms.txt returns 404.", expiresAt: ${expiresAt}, reason: "no-llms-txt" }`;
+  const checked = JSON.stringify(SOON.checkedAt);
+  const expires = JSON.stringify(SOON.expiresAt);
+  // "a" and "b" share only their check date, "b" and "c" only their expiry.
   const source = `export const DOC_SOURCES = {};
 const CHECKED_AT = "${SOON.checkedAt}";
 const EXPIRES_AT = "${SOON.expiresAt}";
 export const DOC_SOURCE_EXCLUSIONS = [
-  { dependency: "a", checkedAt: CHECKED_AT, expiresAt: "${SOON.expiresAt}" },
-  { dependency: "b", checkedAt: CHECKED_AT, expiresAt: EXPIRES_AT },
-  { dependency: "c", checkedAt: "${SOON.checkedAt}", expiresAt: EXPIRES_AT },
+  ${entry("a", "CHECKED_AT", expires)},
+  ${entry("b", "CHECKED_AT", "EXPIRES_AT")},
+  ${entry("c", checked, "EXPIRES_AT")},
+  ${entry("d", checked, expires)},
+  ${entry("e", checked, expires)},
 ];`;
-  const entries = ["a", "b", "c"].map((id) => docWaiver(id, SOON));
-  for (let subset = 0; subset < 2 ** entries.length; subset += 1) {
-    const absent = entries.filter(
-      (_entry, index) => Math.floor(subset / 2 ** index) % 2 === 1,
+  const ids = ["a", "b", "c", "d", "e"];
+  const own = new Set(["d", "e"]);
+  for (let subset = 0; subset < 2 ** ids.length; subset += 1) {
+    const absent = ids.filter(
+      (_id, index) => Math.floor(subset / 2 ** index) % 2 === 1,
     );
-    const plan = planDocRenewal({ source, absent, now: NOW });
-    if (absent.length === entries.length) {
-      expect(plan.renewed).toEqual(entries);
-      expect(plan.held).toEqual([]);
+    const renewed = absent.filter((id) => own.has(id));
+    const plan = planDocRenewal({
+      source,
+      // Evidence that names an entry twice edits it once.
+      absent: [...absent, ...renewed].map((id) => docWaiver(id, SOON)),
+      now: NOW,
+    });
+    expect(new Set(plan.renewed.map(({ id }) => id))).toEqual(new Set(renewed));
+    expect(plan.held.map(({ id }) => id)).toEqual(
+      absent.filter((id) => !own.has(id)),
+    );
+    if (renewed.length === 0) {
+      expect(plan.files).toEqual({});
+      expect(plan.baseFiles).toEqual({});
       continue;
     }
-    expect(plan.renewed).toEqual([]);
-    expect(plan.held).toEqual(absent);
-    expect(plan.files).toEqual({});
+    expect(
+      datesOf(await importOwner(plan.files[DOC_SOURCE_FILE] ?? "")),
+    ).toEqual(
+      Object.fromEntries(
+        ids.map((id) => [id, renewed.includes(id) ? RENEWED : SOON]),
+      ),
+    );
   }
-  const plan = planDocRenewal({
-    source,
-    absent: entries.map((entry) =>
-      entry.id === "a" ? { ...entry, checkedAt: LATER.checkedAt } : entry,
-    ),
-    now: NOW,
+});
+
+test("each real documentation waiver renews whatever the others answer", () => {
+  const source = readFileSync(
+    new URL(`../${DOC_SOURCE_FILE}`, import.meta.url),
+    "utf-8",
+  );
+  const alone = DOC_SOURCE_EXCLUSIONS.flatMap((exclusion) => {
+    const entry = docWaiver(exclusion.dependency, exclusion);
+    return planDocRenewal({ source, absent: [entry], now: NOW }).renewed;
   });
-  expect(plan.renewed).toEqual([]);
-  expect(plan.files).toEqual({});
+  expect(alone.map(({ id }) => id)).toEqual(
+    DOC_SOURCE_EXCLUSIONS.map(({ dependency }) => dependency),
+  );
 });
 
 test("stale or foreign evidence is held, and a lapsed date still renews", () => {
@@ -261,13 +285,20 @@ test("stale or foreign evidence is held, and a lapsed date still renews", () => 
     source: OWNER,
     absent: [
       docWaiver("soon", { ...SOON, expiresAt: "2026-10-29T00:00:00.000Z" }),
+      docWaiver("soon", { ...SOON, checkedAt: LATER.checkedAt }),
       docWaiver("missing", SOON),
       { ...docWaiver("later", LATER), kind: "dependency-audit" },
     ],
     now: NOW,
   });
   expect(plan.renewed).toEqual([]);
-  expect(plan.held.map(({ id }) => id)).toEqual(["soon", "missing", "later"]);
+  expect(plan.held.map(({ id }) => id)).toEqual([
+    "soon",
+    "soon",
+    "missing",
+    "later",
+  ]);
+  expect(plan.files).toEqual({});
   expect(
     planDocRenewal({
       source: OWNER,

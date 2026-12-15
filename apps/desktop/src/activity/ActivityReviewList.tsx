@@ -54,6 +54,7 @@ import type { ActivityDaySession } from "./ActivityDayCalendar";
 import { ActivitySentFacts, useStoredFact } from "./ActivityDisclosure";
 import { ActivityRecordingControl } from "./ActivityRecordingControl";
 import {
+  billingBlockedReason,
   DraftAssistStrip,
   RecordedElsewhereNote,
   refusesMatter,
@@ -394,7 +395,7 @@ const EntryEditor = ({
   const [remember, setRemember] = useState(false);
   // Only a billable entry bills time.
   const durationLabel =
-    session.billing.type === "known" && edit.billable
+    session.billing.type === "known" && edit.billable === true
       ? t("review.durationValue", {
           billed: billed(
             suggestion.workedMinutes,
@@ -409,6 +410,10 @@ const EntryEditor = ({
     }
     if (edit.matter === null) {
       return t("chooseMatterForEntry");
+    }
+    const billing = billingBlockedReason(edit.billable, t);
+    if (billing !== undefined) {
+      return billing;
     }
     if (refusesMatter(assist)) {
       return t("aiDraftRefused");
@@ -510,8 +515,11 @@ const EntryEditor = ({
           </span>
           <Checkbox
             aria-label={t("entryBillable")}
-            checked={edit.billable}
-            disabled={editingDisabledReason !== undefined}
+            checked={edit.billable === true}
+            disabled={
+              editingDisabledReason !== undefined ||
+              typeof edit.billable !== "boolean"
+            }
             onCheckedChange={(checked) =>
               narratives.update(suggestion, { billable: checked })
             }

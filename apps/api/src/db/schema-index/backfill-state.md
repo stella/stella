@@ -4,13 +4,13 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## database_backfill_states · `databaseBackfillStates` · backfill-state.ts:6 · rls
+## database_backfill_states · `databaseBackfillStates` · backfill-state.ts:8 · rls
 
 System maintenance state; only the table owner may access checkpoints.
 
 ```text
-database_backfill_states.name        text         pk,not null       backfill-state.ts:9
-database_backfill_states.cursor      text         null              backfill-state.ts:10
-database_backfill_states.batch       jsonb        not null          backfill-state.ts:11
-database_backfill_states.updated_at  timestamptz  default,not null  backfill-state.ts:12
+database_backfill_states.name        text         pk,not null       backfill-state.ts:11
+database_backfill_states.cursor      text         null              backfill-state.ts:12
+database_backfill_states.batch       jsonb        not null          backfill-state.ts:13
+database_backfill_states.updated_at  timestamptz  default,not null  backfill-state.ts:14
 ```

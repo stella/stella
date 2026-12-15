@@ -1,8 +1,8 @@
 import type { SQL } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   DESTRUCTIVE_EFFECT_CHUNK_STATUSES,
-  p,
   safeUuid,
   sql,
   timestamptz,

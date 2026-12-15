@@ -749,6 +749,7 @@ export const ROUTE_LATENCY_CLASSES = {
   "POST /v1/contacts/import/preview": "crud",
   "POST /v1/contacts/import/validate": "crud",
   "POST /v1/contacts/procuracao-upload": "crud",
+  "POST /v1/contacts/selection/export": "download",
   "POST /v1/data-exports": "crud",
   "POST /v1/data-exports/:exportId/download": "crud",
   "POST /v1/desktop-edit-handoffs/:handoffId/opened": "crud",

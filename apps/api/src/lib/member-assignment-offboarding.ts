@@ -92,6 +92,7 @@ import { ACTIVE_CHAT_TURN_STATUSES } from "@/api/lib/chat/turn-status";
 import {
   lockOpenSigningPage,
   lockRequestReceiptPrincipalRows,
+  lockWorkspaceLifecycles,
 } from "@/api/lib/db/aggregate-lock";
 import { withOwnerOrganizationScope } from "@/api/lib/db/owner-organization-scope";
 import { TRANSITIONS } from "@/api/lib/db/transition-specs";
@@ -1244,17 +1245,15 @@ export const tryLockAccountMemberCleanup = async (
 
 /**
  * Timer-owner/user locks precede these matter locks, just as in timer writes.
- * Only the matters removal changes are locked, in ascending id order.
+ * Only the matters removal changes are locked: every key together, then the
+ * rows in ascending id order.
  */
 const lockMemberCleanupWorkspaces = async (
   options: MemberCleanupWorkspaceOptions,
 ) => {
   const ids = await selectMemberCleanupWorkspaceIds(options);
+  await lockWorkspaceLifecycles(options.tx, ids);
   for (const id of ids) {
-    // db-await-in-loop: acquire workspace advisory and row locks in ascending id order.
-    await options.tx.execute(
-      sql`SELECT pg_advisory_xact_lock(hashtext(${id}))`,
-    );
     // db-await-in-loop: workspace precedes all workflow/member/obligation/entity rows.
     await options.tx
       .select({ id: workspaces.id })

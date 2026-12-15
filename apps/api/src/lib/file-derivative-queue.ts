@@ -36,6 +36,7 @@ import {
   requeueDeterministicJob,
 } from "@/api/lib/bullmq-requeue";
 import type { QueueRequeueOutcome } from "@/api/lib/bullmq-requeue";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { errorTag } from "@/api/lib/errors/utils";
 import { decidePdfDerivativeAction } from "@/api/lib/file-derivative-decision";
@@ -158,7 +159,7 @@ const lockActiveWorkspaceForDerivative = async (
   tx: Transaction,
   workspaceId: SafeId<"workspace">,
 ): Promise<boolean> => {
-  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`);
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const workspaceRows = await tx
     .select({ status: workspaces.status })
     .from(workspaces)

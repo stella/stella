@@ -771,6 +771,8 @@ pub(crate) struct CheckInput {
 /// What a check asks its caller to do.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct CheckEffects {
+  /// The view changed, or whether the history may be read did: a window
+  /// refused while it may not waits for this to read again.
   pub view_changed: bool,
   /// An outage reached its file, so an open day view reads again.
   pub outages_saved: bool,
@@ -813,6 +815,8 @@ pub(crate) struct CaptureMonitor {
   open: Option<OpenOutage>,
   episode: Episode,
   view: CaptureView,
+  /// Whether the last check left an account's history readable.
+  readable: bool,
   published: Option<Published>,
   /// When the store was last opened again while the Keychain did not answer.
   keychain_retried: Option<Duration>,
@@ -833,6 +837,7 @@ impl CaptureMonitor {
       open: None,
       episode: Episode::Clear,
       view: CaptureView::Hidden,
+      readable: false,
       published: None,
       keychain_retried: None,
     }
@@ -1064,8 +1069,6 @@ impl CaptureMonitor {
     self.track_outage(input, outage);
     let (episode, notify) = self.episode.next(view);
     self.episode = episode;
-    let view_changed = view != self.view;
-    self.view = view;
     // A stop comes first: a grant remembered for an account whose store
     // cannot open records nothing.
     self.published = match (permission, view, &input.binding) {
@@ -1083,6 +1086,16 @@ impl CaptureMonitor {
       }
       _ => None,
     };
+    // As `history_binding` reads it. A hidden view hides whether it changed.
+    let readable = match (permission, &self.published) {
+      (Permission::Live, _) => input.binding.is_some(),
+      (_, Some(Published::Remembered { .. })) => true,
+      (_, Some(Published::Stopped { binding, .. })) => binding.is_some(),
+      (_, None) => false,
+    };
+    let view_changed = view != self.view || readable != self.readable;
+    self.view = view;
+    self.readable = readable;
     // A Keychain that did not answer may answer now.
     let retry_keychain = store == Some(StoreFailure::KeychainNotAnswering)
       && self
@@ -1624,6 +1637,30 @@ mod tests {
         ..
       })
     ));
+  }
+
+  #[test]
+  fn a_hidden_view_still_announces_that_its_history_closed() {
+    let mut monitor = CaptureMonitor::new(None);
+    let unopened = |access, seconds| CheckInput {
+      store: Some(failed(StoreFailure::KeyUnavailable)),
+      loaded: Some(loaded(ActivityRecordingStatus::Off)),
+      ..input(access, seconds)
+    };
+    assert!(
+      monitor
+        .check(&unopened(FeatureAccess::Enabled, 0))
+        .view_changed
+    );
+    assert!(
+      !monitor
+        .check(&unopened(FeatureAccess::Enabled, 5))
+        .view_changed
+    );
+    let closed = monitor.check(&unopened(off(OffReason::SignedOut), 10));
+    assert!(closed.view_changed);
+    assert_eq!(closed.notify, None);
+    assert!(!monitor.is_stopped());
   }
 
   #[test]

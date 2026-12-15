@@ -1,8 +1,9 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { denyStellaAccessPolicies } from "@/api/db/rls";
 
 import {
   organization,
-  p,
   safeOrganizationId,
   sql,
   timestamptz,

@@ -88,6 +88,7 @@
         "./capabilities/contacts.sanctions.monitoring.update.json",
         "./capabilities/contacts.sanctions.reviews.update.json",
         "./capabilities/contacts.search.json",
+        "./capabilities/contacts.selection.export.json",
         "./capabilities/contacts.update.json",
         "./capabilities/data-exports.get.json",
         "./capabilities/data-exports.list.json",

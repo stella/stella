@@ -1,6 +1,8 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type { BatchState } from "@stll/db-load-gate/health";
 
-import { jsonb, p, sql, timestamptz } from "./common";
+import { jsonb, sql, timestamptz } from "./common";
 
 /** System maintenance state; only the table owner may access checkpoints. */
 export const databaseBackfillStates = p.pgTable.withRLS(

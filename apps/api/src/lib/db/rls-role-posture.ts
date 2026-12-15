@@ -55,6 +55,7 @@ export type DatabaseLoginPosture = {
   bypassesRls: boolean;
   isSuperuser: boolean;
   ownedPolicyTables: number;
+  runtimePrivilegesOk?: boolean;
 };
 
 /**
@@ -86,6 +87,8 @@ const DATABASE_LOGIN_REFUSAL = {
   localDevSetting: "unsafe_local_development_setting",
   unavailable: "role_attributes_unavailable",
   privileged: "privileged_login",
+  mismatch: "runtime_login_mismatch",
+  runtimePrivileges: "runtime_login_privileges",
 } as const;
 
 type DatabaseLoginRefusal =
@@ -101,6 +104,7 @@ export class DatabaseLoginPostureError extends TaggedError(
 
 type DatabaseLoginPostureOptions = {
   posture: DatabaseLoginPosture | undefined;
+  expectedLogin?: string | undefined;
   runtimeMode: RuntimeMode;
   unsafeLocalDevOptIn: string | undefined;
 };
@@ -108,6 +112,7 @@ type DatabaseLoginPostureOptions = {
 /** A login is accepted only after its role attributes have been inspected. */
 export const databaseLoginPostureResult = ({
   posture,
+  expectedLogin,
   runtimeMode,
   unsafeLocalDevOptIn,
 }: DatabaseLoginPostureOptions): Result<void, DatabaseLoginPostureError> => {
@@ -129,6 +134,23 @@ export const databaseLoginPostureResult = ({
         reason: DATABASE_LOGIN_REFUSAL.unavailable,
         message:
           "Database login role attributes must be available before startup.",
+      }),
+    );
+  }
+  if (expectedLogin !== undefined && posture.loginName !== expectedLogin) {
+    return Result.err(
+      new DatabaseLoginPostureError({
+        reason: DATABASE_LOGIN_REFUSAL.mismatch,
+        message:
+          "Authenticated database login differs from the configured runtime login.",
+      }),
+    );
+  }
+  if (expectedLogin !== undefined && posture.runtimePrivilegesOk !== true) {
+    return Result.err(
+      new DatabaseLoginPostureError({
+        reason: DATABASE_LOGIN_REFUSAL.runtimePrivileges,
+        message: "Runtime login must pass privilege and ownership checks.",
       }),
     );
   }

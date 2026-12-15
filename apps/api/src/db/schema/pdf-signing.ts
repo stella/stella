@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { DESKTOP_HANDOFF_FAILURE_REASONS } from "@stll/api-contract/desktop-handoff";
 
 import {
@@ -7,7 +9,6 @@ import {
 } from "../entity-feature-gate-columns";
 import {
   jsonb,
-  p,
   pUuid,
   safeUuid,
   safeWorkspaceId,

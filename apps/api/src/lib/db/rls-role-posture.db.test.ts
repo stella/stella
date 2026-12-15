@@ -174,6 +174,66 @@ if (!runPostgresTests) {
       });
     }, 30_000);
 
+    // timeout: initialize and dispose a separate PostgreSQL cluster for role changes.
+    test("checks the configured application login before accepting work", async () => {
+      await withElevatedApplicationRole(async (db, admin) => {
+        testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_owner");
+        try {
+          await admin.unsafe("ALTER DATABASE stella OWNER TO fixture_admin");
+          const expectRefusal = async (reason = "runtime_login_privileges") => {
+            const error = await rejectionOf(assertDatabaseLoginPosture(db));
+            expect(error).toBeInstanceOf(DatabaseLoginPostureError);
+            expect(error).toMatchObject({ reason });
+          };
+          await expectRefusal();
+          await admin.unsafe("ALTER ROLE stella NOBYPASSRLS");
+          await assertDatabaseLoginPosture(db);
+          testState.setConfig("DATABASE_RUNTIME_LOGIN", "another_login");
+          await expectRefusal("runtime_login_mismatch");
+          testState.setConfig("DATABASE_RUNTIME_LOGIN", "fixture_owner");
+          await admin.unsafe("ALTER ROLE stella CREATEDB");
+          await expectRefusal();
+          await admin.unsafe(`
+            ALTER ROLE stella NOCREATEDB;
+            REVOKE stella FROM fixture_owner;
+            CREATE ROLE fixture_worker NOLOGIN;
+            GRANT fixture_worker TO fixture_owner WITH INHERIT TRUE, SET FALSE;
+            CREATE SCHEMA drizzle`);
+          await assertDatabaseLoginPosture(db);
+          await admin.unsafe(`
+            ALTER DATABASE stella OWNER TO fixture_worker;
+            REVOKE CREATE ON DATABASE stella FROM fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe(`
+            ALTER DATABASE stella OWNER TO fixture_admin;
+            ALTER SCHEMA drizzle OWNER TO fixture_worker;
+            REVOKE CREATE ON SCHEMA drizzle FROM fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe("ALTER SCHEMA drizzle OWNER TO fixture_admin");
+          await assertDatabaseLoginPosture(db);
+          await admin.unsafe("ALTER ROLE fixture_worker BYPASSRLS");
+          await expectRefusal();
+          await admin.unsafe(`
+            ALTER ROLE fixture_worker NOBYPASSRLS;
+            GRANT CREATE ON SCHEMA drizzle TO fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe(`
+            REVOKE CREATE ON SCHEMA drizzle FROM fixture_worker;
+            CREATE FUNCTION drizzle.fixture_fn() RETURNS int LANGUAGE sql AS 'SELECT 1';
+            ALTER FUNCTION drizzle.fixture_fn() OWNER TO fixture_worker`);
+          await expectRefusal();
+          await admin.unsafe("DROP FUNCTION drizzle.fixture_fn()");
+          await assertDatabaseLoginPosture(db);
+          await admin.unsafe(`
+            CREATE TABLE public.fixture_owned(id integer);
+            ALTER TABLE public.fixture_owned OWNER TO fixture_worker`);
+          await expectRefusal();
+        } finally {
+          testState.setConfig("DATABASE_RUNTIME_LOGIN", undefined);
+        }
+      });
+    }, 30_000);
+
     test("reports the connecting login's attributes", async () => {
       const [current] = await rootDb.execute<{ name: string }>(
         sql`SELECT CURRENT_USER AS name`,

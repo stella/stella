@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   FLOW_RUN_STATUSES,
@@ -23,7 +24,6 @@ import {
   jsonb,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

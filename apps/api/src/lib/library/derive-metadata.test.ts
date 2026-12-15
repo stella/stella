@@ -166,4 +166,19 @@ describe("deriveLibraryFileMetadata & planLibraryImport", () => {
       true,
     );
   });
+
+  test("strips section ranges and volume suffixes cleanly when deriving a group title", () => {
+    const derived = deriveLibraryFileMetadata({
+      filename:
+        "Civil Code §§ 655–975 – Commentary on Family Law, Svazek II.docx",
+      format: "docx",
+      bytes: new Uint8Array(),
+      sha256Hex: "0".repeat(64),
+      byteSize: 0,
+    });
+    expect(derived.commonStem).toBe("Civil Code – Commentary on Family Law");
+    expect(derived.partLabel?.value).toBe("§§ 655–975");
+    expect(derived.volumeLabel?.value).toBe("Svazek II");
+    expect(derived.sequenceNumber).toBe(2);
+  });
 });

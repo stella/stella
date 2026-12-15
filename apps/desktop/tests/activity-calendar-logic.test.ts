@@ -13,7 +13,9 @@ import {
   blockDetails,
   calendarHours,
   contiguousRuns,
+  draftedBillable,
   draftedBlocks,
+  entryBillable,
   hourRowAt,
   manualSuggestion,
   matchedSuggestions,
@@ -30,6 +32,7 @@ import {
   wallClockTime,
   withMovedEdge,
 } from "../src/activity/activity-calendar-logic";
+import type { BillableState } from "../src/activity/activity-calendar-logic";
 import { timedSegments } from "../src/activity/activity-logic";
 import type { ActivitySegment } from "../src/activity/activity-types";
 import { BRIEF_MS, matchDay } from "../src/activity/day-review-logic";
@@ -1623,5 +1626,69 @@ describe("a selected range set to the minute", () => {
       expect(read).toBe(set);
     }
     expect(skipped).toBe(60);
+  });
+});
+
+describe("an entry's billing", () => {
+  const choices = fc.oneof(
+    fc.constant({ by: "matter" } as const),
+    fc.record({ billable: fc.boolean(), by: fc.constant("member" as const) }),
+    fc.record({
+      billable: fc.boolean(),
+      by: fc.constant("draft" as const),
+      matterId: fc.constantFrom("a", "b"),
+    }),
+  );
+  const defaults = fc.dictionary(
+    fc.constantFrom("a", "b"),
+    fc.constantFrom<BillableState[]>(true, false, "unavailable", "failed"),
+  );
+
+  test("the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise", () => {
+    assertProperty(
+      "the member's choice holds on every matter, a draft's on its own, and the matter's default otherwise",
+      fc.property(
+        choices,
+        fc.constantFrom("a", "b"),
+        defaults,
+        (choice, matterId, known) => {
+          const billable = entryBillable(
+            choice,
+            matterId,
+            (id) => known[id] ?? "reading",
+          );
+          if (choice.by === "member") {
+            expect(billable).toBe(choice.billable);
+          } else if (choice.by === "draft" && choice.matterId === matterId) {
+            expect(billable).toBe(choice.billable);
+          } else {
+            // Unread, the default is not guessed.
+            expect(billable).toBe(known[matterId] ?? "reading");
+          }
+        },
+      ),
+    );
+  });
+
+  test("a draft never replaces the member's choice, and proposing nothing keeps the choice", () => {
+    assertProperty(
+      "a draft never replaces the member's choice, and proposing nothing keeps the choice",
+      fc.property(
+        choices,
+        fc.option(fc.boolean(), { nil: null }),
+        (choice, proposed) => {
+          const next = draftedBillable(choice, proposed, "a");
+          if (choice.by === "member" || proposed === null) {
+            expect(next).toStrictEqual(choice);
+          } else {
+            expect(next).toStrictEqual({
+              billable: proposed,
+              by: "draft",
+              matterId: "a",
+            });
+          }
+        },
+      ),
+    );
   });
 });

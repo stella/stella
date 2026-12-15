@@ -1,4 +1,5 @@
 import type { SQLWrapper } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   CORPUS_FAMILIES,
@@ -32,7 +33,6 @@ import {
 import {
   caseLawIngestionOnlyPolicies,
   globalCaseLawPolicies,
-  p,
   publicLawReaderPolicies,
   pUuid,
   type SafeId,

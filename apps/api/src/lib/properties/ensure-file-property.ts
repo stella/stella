@@ -5,7 +5,7 @@ import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockWorkspacePropertyWrites } from "@/api/lib/properties/property-lock";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 
 type EnsureFilePropertyOptions = {
   tx: Transaction;
@@ -17,7 +17,7 @@ type EnsureFilePropertyOptions = {
 
 /**
  * Gives a matter its file property when it has none, with the same shape a
- * new matter gets, under the workspace's property-write lock so concurrent
+ * new matter gets, under the matter key so concurrent
  * callers add exactly one. Returns whether a property was created.
  */
 export const ensureFileProperty = async ({
@@ -26,7 +26,7 @@ export const ensureFileProperty = async ({
   name,
   recordAuditEvent,
 }: EnsureFilePropertyOptions): Promise<boolean> => {
-  await lockWorkspacePropertyWrites(tx, workspaceId);
+  await lockWorkspaceLifecycle(tx, workspaceId);
   const existing = await tx
     .select({ id: properties.id })
     .from(properties)

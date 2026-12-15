@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { chatSecretPolicies } from "@/api/db/rls";
 
@@ -6,7 +7,6 @@ import { chatThreads } from "./chat";
 import {
   bytea,
   organization,
-  p,
   safeOrganizationId,
   safeUuid,
   timestamptz,

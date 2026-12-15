@@ -56,6 +56,7 @@ import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
   DESKTOP_TELEMETRY_WINDOWS,
+  isAwaitingAccount,
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
@@ -235,7 +236,11 @@ function useActivitySettings(
           return undefined;
         })
         .catch((error: unknown) => {
-          if (disposed || current !== requestId.current) {
+          if (
+            disposed ||
+            current !== requestId.current ||
+            isAwaitingAccount(error)
+          ) {
             return;
           }
           fail(DESKTOP_TELEMETRY_ERROR_CODES.invokeFailed, error);

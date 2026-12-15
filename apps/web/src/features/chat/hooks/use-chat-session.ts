@@ -1312,6 +1312,11 @@ export const useChatSession = ({
       if (acceptance.status === "accepted") {
         return CHAT_SEND_SENT;
       }
+      if (acceptance.status === "not_started") {
+        // Nothing of it was shown or posted: the request the page was still
+        // busy with goes first, and the queue sends this one after it.
+        return await enqueueMessage(message, options);
+      }
       // Refused: the page shows the thread as the server stores it. A message
       // the server stored (it took the turn before the request failed) stays
       // there with its turn; any other goes into the queue when a turn or the

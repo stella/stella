@@ -19,13 +19,13 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { remapNodePropertyIds } from "@/api/lib/conditions/ast-utils";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { PLAYBOOK_RUN_FAILURE_CODE } from "@/api/lib/document-review/playbook-run-refusal";
 import { LIMITS } from "@/api/lib/limits";
 import { requireComputedColumnInputs } from "@/api/lib/properties/computed-column-input";
 import { createDefaultTool } from "@/api/lib/properties/create-schema";
 import { deletePlaybookColumns } from "@/api/lib/properties/delete-playbook-columns";
 import { propertyKindsForTool } from "@/api/lib/properties/property-kinds";
-import { lockWorkspacePropertyWrites } from "@/api/lib/properties/property-lock";
 import type {
   PlaybookScope,
   Position,
@@ -305,7 +305,7 @@ export const materializePlaybookRun = async ({
     return { ok: true, materializedPropertyIds: [] };
   }
 
-  await lockWorkspacePropertyWrites(tx, workspaceId);
+  await lockWorkspaceLifecycle(tx, workspaceId);
 
   // When the playbook is scoped to a document type, gate every materialized
   // column on the workspace's "Document Type" classifier so only matching

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   RECORDING_TRANSCRIPTION_RUN_ACTIVE_STATUSES,
@@ -14,7 +15,6 @@ import {
 } from "../entity-feature-gate-columns";
 import {
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

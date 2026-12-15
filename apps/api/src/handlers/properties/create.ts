@@ -7,6 +7,7 @@ import { propertyRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import { lockWorkspaceLifecycle } from "@/api/lib/db/aggregate-lock";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { requireComputedColumnInputs } from "@/api/lib/properties/computed-column-input";
@@ -17,7 +18,6 @@ import {
   isDocumentTypeClassifierProperty,
 } from "@/api/lib/properties/create-schema";
 import { propertyKindsForTool } from "@/api/lib/properties/property-kinds";
-import { lockWorkspacePropertyWrites } from "@/api/lib/properties/property-lock";
 import { CREATE_PROPERTY_TABLE_ANALYSIS_ACCESS } from "@/api/lib/properties/table-analysis-access";
 
 const config = {
@@ -59,7 +59,7 @@ const createProperty = createSafeHandler(
 
     const txResult = yield* Result.await(
       abortableTx(safeDb, async (tx) => {
-        await lockWorkspacePropertyWrites(tx, workspaceId);
+        await lockWorkspaceLifecycle(tx, workspaceId);
         const existingRows = await tx
           .select({
             id: properties.id,

@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import type { FileKey } from "@/api/lib/file-key";
 
@@ -6,7 +7,6 @@ import { chatThreads } from "./chat";
 import {
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

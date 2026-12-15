@@ -148,6 +148,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DATABASE_POOL_MAX_LIFETIME_S",
   "DATABASE_STATEMENT_TIMEOUT_MS",
   "DATABASE_RLS_POOL_MAX",
+  "DATABASE_RUNTIME_LOGIN",
   "DATABASE_ROOT_POOL_MAX",
   "DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER",
   "DB_LOAD_GATE_EBS_SIGNAL",
@@ -443,6 +444,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Statement timeout in milliseconds set on each root and RLS pool connection; zero keeps the server default.",
   DATABASE_RLS_POOL_MAX:
     "Maximum RLS pool size. Keep its sum with DATABASE_ROOT_POOL_MAX, plus one connection for the periodic login check outside local development, within the process connection budget.",
+  DATABASE_RUNTIME_LOGIN:
+    "Expected non-owner login for application connections. Leave unset for migration and administration tasks.",
   DATABASE_ROOT_POOL_MAX:
     "Maximum root pool size. Keep its sum with DATABASE_RLS_POOL_MAX, plus one connection for the periodic login check outside local development, within the process connection budget.",
   PUBLIC_CORPUS_RESERVED_CONNECTIONS:
@@ -906,6 +909,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DATABASE_POOL_IDLE_TIMEOUT_S: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_POOL_MAX_LIFETIME_S: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_RLS_POOL_MAX: ENV_CREDENTIAL_KIND.notCredential,
+  DATABASE_RUNTIME_LOGIN: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_ROOT_POOL_MAX: ENV_CREDENTIAL_KIND.notCredential,
   DATABASE_STATEMENT_TIMEOUT_MS: ENV_CREDENTIAL_KIND.notCredential,
   DATA_INVARIANT_CASE_LAW_CANARIES: ENV_CREDENTIAL_KIND.notCredential,

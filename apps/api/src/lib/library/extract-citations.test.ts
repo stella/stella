@@ -169,4 +169,61 @@ describe("extractLibraryRevisionCitations", () => {
       section2Id,
     ]);
   });
+
+  test("resolves ISO-2 jurisdiction codes and bounds oversized reference labels", async () => {
+    const sectionId = createSafeId<"librarySection">();
+    const longIdentifier = `25 Cdo ${"9".repeat(600)}/2020`;
+    const result = await extractLibraryRevisionCitations({
+      sections: [
+        {
+          id: sectionId,
+          sectionIndex: 0,
+          slug: "sec-1",
+          title: "§ 655",
+          blocks: [
+            {
+              id: "b-0",
+              anchorId: "b-0",
+              type: "paragraph",
+              plainText: "Viz § 655 a 25 Cdo 1/2020.",
+              inlines: [{ type: "text", text: "Viz § 655 a 25 Cdo 1/2020." }],
+            },
+          ],
+          notes: [],
+          scopeActEli: null,
+        },
+      ],
+      workKind: "commentary",
+      workPrimaryActEli: "eli/cz/sb/2012/89",
+      editionPrimaryActEliOverride: null,
+      jurisdiction: "CZ",
+      language: "cs",
+      editorialCutoffDate: null,
+      resolveDecisionIds: () => Result.ok(new Map()),
+      caseLawExtractor: {
+        extractCitations: () => [
+          {
+            citationText: "25 Cdo 1/2020",
+            identifierType: "case-number",
+            identifierValue: longIdentifier,
+          },
+        ],
+        normalizeDecisionIdentifierValueIn: (_j, _t, value) => value,
+      },
+    });
+    expect(Result.isOk(result)).toBe(true);
+    if (Result.isError(result)) {
+      return;
+    }
+    const statuteHit = result.value.find(
+      (o) =>
+        o.targetKind === "statute_provision" &&
+        o.targetProvisionAnchor === "par_655",
+    );
+    expect(statuteHit).toBeDefined();
+    const caseHit = result.value.find(
+      (o) => o.targetKind === "case_law_decision",
+    );
+    expect(caseHit?.targetReferenceLabel?.length).toBe(512);
+  });
 });

@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { AGENT_HARNESSES } from "@stll/api-contract/agent-harness";
 import {
   CHAT_LOCAL_FILES_UNDO_COMPUTER_REFUSALS,
@@ -35,7 +37,6 @@ import {
   bytea,
   jsonb,
   organization,
-  p,
   safeOrganizationId,
   sql,
   timestamptz,

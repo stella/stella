@@ -1,13 +1,15 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { panic } from "better-result";
-import { afterAll, afterEach, expect, test } from "bun:test";
+import { afterAll, afterEach, expect, mock, spyOn, test } from "bun:test";
 
+import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import { CHAT_RESPONSE_HEADER } from "@stll/api-contract/chat-response-headers";
 import { CHAT_LOCAL_RUN_REFUSAL } from "@stll/api-contract/chat-run-target";
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
+import type { ChatQueueItem } from "@/features/chat/chat-queue";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/chat" });
 
@@ -25,6 +27,7 @@ globalThis.fetch = Object.assign(
   { preconnect: () => undefined },
 );
 
+const { ChatClient } = await import("@tanstack/ai-client");
 const { act } = await import("react");
 const { cleanup, waitFor, within } = await import("@testing-library/react");
 const { openChatThreadDomPage } =
@@ -39,6 +42,7 @@ const { EditorContent } = await import("@tiptap/react");
 const { useExternalSyncEffect } = await import("@stll/ui/effects");
 
 afterEach(async () => {
+  mock.restore();
   await act(async () => cleanup());
   routeRequest = undefined;
   __resetChatRequestStateForTests();
@@ -96,6 +100,7 @@ type Server = {
   stored: StoredMessage[];
   revision: number;
   posted: Record<string, unknown>[];
+  queued: ChatQueueItem[];
   unexpected: string[];
 };
 
@@ -105,6 +110,7 @@ const serve = (history: StoredMessage[]) => {
     stored: history,
     revision: history.length === 0 ? 0 : 1,
     posted: [],
+    queued: [],
     unexpected: [],
   };
   routeRequest = async (input, init) => {
@@ -139,13 +145,31 @@ const serve = (history: StoredMessage[]) => {
         webSearchEnabled: false,
       });
     }
-    // Nothing is queued in the chat; a thread the server does not store
-    // has no queue either.
+    // Nothing is queued in the chat unless the test queues it; a thread the
+    // server does not store has no queue either.
     if (
       request.method === "GET" &&
       url.pathname === `/v1/chat/threads/${THREAD_ID}/queue`
     ) {
-      return Response.json({ hold: null, items: [] });
+      return Response.json({ hold: null, items: state.queued });
+    }
+    if (
+      request.method === "POST" &&
+      url.pathname === `/v1/chat/threads/${THREAD_ID}/queue`
+    ) {
+      const item = {
+        attachmentCount: 0,
+        createdAt: "2026-01-01T00:00:20.000Z",
+        id: toSafeId<"chatMessage">(REFUSED_ID),
+        position: 1,
+        preview: REFUSED_TEXT,
+        revision: 0,
+        runTarget: null,
+        senderUserId: "00000000-0000-7000-8000-0000000000d1",
+        sendMode: CHAT_SEND_MODE.rawOverride,
+      } satisfies ChatQueueItem;
+      state.queued = [item];
+      return Response.json({ item });
     }
     if (request.method === "POST" && url.pathname === "/v1/chat") {
       const body: unknown = await request.json();
@@ -347,5 +371,38 @@ test("a send refused before it is stored leaves the page for the composer, and i
   const page = within(container);
   expect(page.getAllByText(REFUSED_TEXT)).toHaveLength(1);
   expect(page.getByText("First answer.")).toBeDefined();
+  expect(server.unexpected).toEqual([]);
+});
+
+test("a send the page's client was still too busy to start is queued, not failed", async () => {
+  const server = serve([
+    stored(FIRST_ID, "user", "First question"),
+    stored(FIRST_ANSWER_ID, "assistant", "First answer."),
+  ]);
+  const live = await openChatThreadDomPage({
+    organizationId: ORGANIZATION_ID,
+    threadId: THREAD_ID,
+  });
+  // The client drops a send without an error while it still finishes another
+  // request, which can outlast what the page shows of it.
+  const dropped = spyOn(
+    ChatClient.prototype,
+    "sendMessage",
+  ).mockImplementationOnce(async () => await Promise.resolve());
+  let outcome: unknown;
+  await act(async () => {
+    outcome = await live.session().sendMessage({
+      content: REFUSED_TEXT,
+      id: toSafeId<"chatMessage">(REFUSED_ID),
+    });
+  });
+  expect(dropped).toHaveBeenCalledTimes(1);
+
+  expect(outcome).toMatchObject(CHAT_SEND_SENT);
+  expect(server.queued.map(({ id }) => id)).toEqual([
+    toSafeId<"chatMessage">(REFUSED_ID),
+  ]);
+  expect(server.posted).toEqual([]);
+  expect(live.session().error).toBeUndefined();
   expect(server.unexpected).toEqual([]);
 });

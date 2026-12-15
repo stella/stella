@@ -1,6 +1,8 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { denyStellaAccessPolicies } from "@/api/db/rls";
 
-import { p, sql, timestamptz } from "./common";
+import { sql, timestamptz } from "./common";
 
 const ownerAccess = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.desktop_device_proof_replays'::regclass)`;
 

@@ -1,0 +1,11 @@
+{
+  "activity account is unavailable": "accountUnavailable",
+  "draft time entry is unavailable": "accountUnavailable",
+  "local feature is not available now": "featureUnavailable",
+  "activity timeline is not available here": "windowRefused",
+  "activity settings are not available here": "windowRefused",
+  "activity setup is not available here": "windowRefused",
+  "clipboard history is not available here": "windowRefused",
+  "clipboard settings are not available here": "windowRefused",
+  "billing draft request failed": "billingRequestFailed"
+}

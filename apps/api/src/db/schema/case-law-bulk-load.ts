@@ -1,7 +1,9 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { caseLawSources } from "./case-law";
 import {
   caseLawIngestionOnlyPolicies,
-  p,
+  jsonb,
   safeUuid,
   sql,
   timestamptz,
@@ -90,7 +92,7 @@ export const caseLawBulkLoadShards = p.pgTable(
     /** When the last decision's outcome committed. */
     loadedAt: timestamptz("loaded_at"),
     /** Verified inventory and location recorded before tagging the output for expiry. */
-    finalization: p.jsonb().$type<{
+    finalization: jsonb().$type<{
       location: string;
       manifest: unknown;
       /** Absent on pre-inventory checkpoints. A shared raw pack is never eligible. */

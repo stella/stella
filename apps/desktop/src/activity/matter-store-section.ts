@@ -14,6 +14,7 @@ import type { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import {
   DESKTOP_TELEMETRY_ERROR_CODES,
   DESKTOP_TELEMETRY_OPERATIONS,
+  isAwaitingAccount,
   rejectionReason,
   reportDesktopError,
 } from "../telemetry/desktop-telemetry";
@@ -91,6 +92,10 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
     const next = await binding
       .read()
       .catch((error: unknown): StoredState<T> => {
+        if (isAwaitingAccount(error)) {
+          // Never the last read: it may be the previous account's.
+          return { type: "loading" };
+        }
         report(
           binding.window,
           DESKTOP_TELEMETRY_OPERATIONS.activityRead,
@@ -115,6 +120,7 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
     return subscribeDesktopEvent({
       event: ACTIVITY_CHANGED_EVENT,
       handler: reloadReported,
+      onSubscribed: reloadReported,
       onError: (rejection) =>
         report(
           binding.window,
@@ -166,7 +172,9 @@ export function useStoredSection<T>(binding: StoreBinding<T>) {
         }
         setSaveFailed(
           outcome === SAVE_OUTCOMES.conflict ||
-            outcome === SAVE_OUTCOMES.failed,
+            outcome === SAVE_OUTCOMES.failed ||
+            (first === SAVE_OUTCOMES.conflict &&
+              outcome === SAVE_OUTCOMES.notLoaded),
         );
         return undefined;
       })

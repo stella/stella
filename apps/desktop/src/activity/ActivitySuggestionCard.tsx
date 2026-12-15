@@ -50,6 +50,8 @@ import {
 } from "./activity-calendar-logic";
 import type {
   ActivitySuggestion,
+  BillableChoice,
+  BillableState,
   EvidenceRow,
   RangeBreakdown,
   RangeEdge,
@@ -68,10 +70,11 @@ import { useMatchReasonLabel } from "./matter-rule-label";
 import { MatterPicker } from "./MatterPicker";
 import { useDurationLabel, useMinutesLabel } from "./use-duration-label";
 
-/** The editable fields of one suggestion. `written` counts stella AI
- * descriptions, so each new one fades in. */
-export type SuggestionEdit = {
-  billable: boolean;
+/** The editable fields of one suggestion as the day keeps them. `written`
+ * counts stella AI descriptions, so each new one fades in. Billing keeps who
+ * chose it, so a new matter's default replaces only a default. */
+export type StoredSuggestionEdit = {
+  billable: BillableChoice;
   matter: DesktopMatter | null;
   narrative: string;
   written: number;
@@ -79,9 +82,49 @@ export type SuggestionEdit = {
   classification: DesktopTimeEntryClassification | null;
   /** What the last applied stella AI change replaced, for Undo. */
   undo: Pick<
-    SuggestionEdit,
+    StoredSuggestionEdit,
     "narrative" | "classification" | "billable"
   > | null;
+};
+
+type RevertibleFields = Pick<
+  StoredSuggestionEdit,
+  "narrative" | "classification"
+> & {
+  /** Whether the entry bills on its matter (`entryBillable`). */
+  billable: BillableState;
+};
+
+/** The editable fields of one suggestion as a card shows them, billing
+ * resolved for the card's matter (`entryBillable`). */
+export type SuggestionEdit = Omit<StoredSuggestionEdit, "billable" | "undo"> &
+  RevertibleFields & { undo: RevertibleFields | null };
+
+/** A change a card makes; billing set here is the member's own choice. */
+export type SuggestionEditChange = Partial<
+  Pick<StoredSuggestionEdit, "matter" | "narrative" | "classification">
+> & { billable?: boolean };
+
+/** Why an entry cannot be created yet for its billing, or `undefined` once
+ * its billing is known. */
+export const billingBlockedReason = (
+  billable: BillableState,
+  t: ReturnType<typeof useTranslations<"activity">>,
+) => {
+  switch (billable) {
+    case true:
+    case false:
+      return undefined;
+    case "reading":
+      return t("readingMatterBilling");
+    case "unavailable":
+      return t("aiDraftRefused");
+    case "failed":
+      return t("matterBillingFailed");
+    default:
+      billable satisfies never;
+      return panic("Unknown billing state");
+  }
 };
 
 /** What the stella AI strip under the narrative shows. `hidden` when the
@@ -160,7 +203,7 @@ type ActivitySuggestionCardProps = {
   onDismissProposal: () => void;
   onUndo: () => void;
   onRestoreTemplate: () => void;
-  onEdit: (change: Partial<SuggestionEdit>) => void;
+  onEdit: (change: SuggestionEditChange) => void;
   onAccept: () => void;
   /** Creates the entries the proposed split or move makes. */
   onAcceptStructure: () => void;
@@ -295,6 +338,10 @@ export const ActivitySuggestionCard = ({
     }
     if (edit.matter === null) {
       return t("chooseMatterForEntry");
+    }
+    const billing = billingBlockedReason(edit.billable, t);
+    if (billing !== undefined) {
+      return billing;
     }
     if (refusesMatter(assist)) {
       return t("aiDraftRefused");
@@ -471,12 +518,18 @@ export const ActivitySuggestionCard = ({
           <GuidelineFlags
             flags={flags}
             onSplit={
-              editable && structure?.type === "split" ? onAcceptStructure : null
+              editable &&
+              typeof edit.billable === "boolean" &&
+              structure?.type === "split"
+                ? onAcceptStructure
+                : null
             }
           />
           {structure === null ? null : (
             <StructureProposal
-              editingDisabledReason={editingDisabledReason}
+              editingDisabledReason={
+                editingDisabledReason ?? billingBlockedReason(edit.billable, t)
+              }
               onAccept={onAcceptStructure}
               structure={structure}
             />
@@ -496,8 +549,8 @@ export const ActivitySuggestionCard = ({
         <div className="flex flex-wrap items-center gap-2">
           <Label className="gap-2 text-xs">
             <Switch
-              checked={edit.billable}
-              disabled={!editable}
+              checked={edit.billable === true}
+              disabled={!editable || typeof edit.billable !== "boolean"}
               onCheckedChange={(billable) => onEdit({ billable })}
             />
             {t("entryBillable")}

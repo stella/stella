@@ -4,98 +4,98 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## case_law_replay_batches · `caseLawReplayBatches` · case-law-replay.ts:56 · rls
+## case_law_replay_batches · `caseLawReplayBatches` · case-law-replay.ts:58 · rls
 
 Unchanged rows consume read+parse work and count toward the daily row budget.
 
 ```text
-case_law_replay_batches.id                      text         pk,not null       case-law-replay.ts:59
-case_law_replay_batches.source_id               safeUuid     fk,not null       case-law-replay.ts:60
-case_law_replay_batches.first_decision_id       safeUuid     not null          case-law-replay.ts:63
-case_law_replay_batches.last_decision_id        safeUuid     not null          case-law-replay.ts:64
-case_law_replay_batches.parser_version_from     integer      null              case-law-replay.ts:65
-case_law_replay_batches.parser_version_to       integer      not null          case-law-replay.ts:66
-case_law_replay_batches.shared_text_rule_epoch  integer      default,not null  case-law-replay.ts:67
-case_law_replay_batches.source_raw_s3_key       varchar      null              case-law-replay.ts:72  Immutable raw generation captured when this reservation was created; null for legacy reservations.
-case_law_replay_batches.budget_day              date         not null          case-law-replay.ts:73
-case_law_replay_batches.status                  text         not null          case-law-replay.ts:74
-case_law_replay_batches.outcome                 text         null              case-law-replay.ts:75
-case_law_replay_batches.attempted               integer      not null          case-law-replay.ts:76
-case_law_replay_batches.applied                 integer      default,not null  case-law-replay.ts:77
-case_law_replay_batches.blocked                 integer      default,not null  case-law-replay.ts:78
-case_law_replay_batches.failed                  integer      default,not null  case-law-replay.ts:79
-case_law_replay_batches.duration_ms             integer      default,not null  case-law-replay.ts:80
-case_law_replay_batches.gate_verdict            jsonb        not null          case-law-replay.ts:81
-case_law_replay_batches.created_at              timestamptz  default,not null  case-law-replay.ts:82
-case_law_replay_batches.completed_at            timestamptz  null              case-law-replay.ts:83
-case_law_replay_batches.superseded_at           timestamptz  null              case-law-replay.ts:84
-case_law_replay_batches.attempts                integer      default,not null  case-law-replay.ts:85
-case_law_replay_batches.readmissions            integer      default,not null  case-law-replay.ts:86
-case_law_replay_batches.systemic_failures       integer      default,not null  case-law-replay.ts:87
-case_law_replay_batches.systemic_progress       bigint       default,not null  case-law-replay.ts:88
-case_law_replay_batches.attempt_state           text         default,not null  case-law-replay.ts:92
-case_law_replay_batches.retry_at                timestamptz  null              case-law-replay.ts:96
-case_law_replay_batches.failure_code            text         null              case-law-replay.ts:97
-case_law_replay_batches.failure_message_class   text         null              case-law-replay.ts:98
+case_law_replay_batches.id                      text         pk,not null       case-law-replay.ts:61
+case_law_replay_batches.source_id               safeUuid     fk,not null       case-law-replay.ts:62
+case_law_replay_batches.first_decision_id       safeUuid     not null          case-law-replay.ts:65
+case_law_replay_batches.last_decision_id        safeUuid     not null          case-law-replay.ts:66
+case_law_replay_batches.parser_version_from     integer      null              case-law-replay.ts:67
+case_law_replay_batches.parser_version_to       integer      not null          case-law-replay.ts:68
+case_law_replay_batches.shared_text_rule_epoch  integer      default,not null  case-law-replay.ts:69
+case_law_replay_batches.source_raw_s3_key       varchar      null              case-law-replay.ts:74   Immutable raw generation captured when this reservation was created; null for legacy reservations.
+case_law_replay_batches.budget_day              date         not null          case-law-replay.ts:75
+case_law_replay_batches.status                  text         not null          case-law-replay.ts:76
+case_law_replay_batches.outcome                 text         null              case-law-replay.ts:77
+case_law_replay_batches.attempted               integer      not null          case-law-replay.ts:78
+case_law_replay_batches.applied                 integer      default,not null  case-law-replay.ts:79
+case_law_replay_batches.blocked                 integer      default,not null  case-law-replay.ts:80
+case_law_replay_batches.failed                  integer      default,not null  case-law-replay.ts:81
+case_law_replay_batches.duration_ms             integer      default,not null  case-law-replay.ts:82
+case_law_replay_batches.gate_verdict            jsonb        not null          case-law-replay.ts:83
+case_law_replay_batches.created_at              timestamptz  default,not null  case-law-replay.ts:84
+case_law_replay_batches.completed_at            timestamptz  null              case-law-replay.ts:85
+case_law_replay_batches.superseded_at           timestamptz  null              case-law-replay.ts:86
+case_law_replay_batches.attempts                integer      default,not null  case-law-replay.ts:87
+case_law_replay_batches.readmissions            integer      default,not null  case-law-replay.ts:88
+case_law_replay_batches.systemic_failures       integer      default,not null  case-law-replay.ts:89
+case_law_replay_batches.systemic_progress       bigint       default,not null  case-law-replay.ts:90
+case_law_replay_batches.attempt_state           text         default,not null  case-law-replay.ts:94
+case_law_replay_batches.retry_at                timestamptz  null              case-law-replay.ts:98
+case_law_replay_batches.failure_code            text         null              case-law-replay.ts:99
+case_law_replay_batches.failure_message_class   text         null              case-law-replay.ts:100
 ```
 
-## case_law_replay_blocked · `caseLawReplayBlocked` · case-law-replay.ts:170 · rls
+## case_law_replay_blocked · `caseLawReplayBlocked` · case-law-replay.ts:172 · rls
 
 One current terminal receipt per decision and target parser.
 
 ```text
-case_law_replay_blocked.source_id               safeUuid     fk,not null       case-law-replay.ts:173
-case_law_replay_blocked.decision_id             safeUuid     not null          case-law-replay.ts:176
-case_law_replay_blocked.source_raw_s3_key       varchar      null              case-law-replay.ts:178  Exact raw generation verified at completion; null means unknown.
-case_law_replay_blocked.parser_version_from     integer      null              case-law-replay.ts:179
-case_law_replay_blocked.parser_version_to       integer      not null          case-law-replay.ts:180
-case_law_replay_blocked.shared_text_rule_epoch  integer      default,not null  case-law-replay.ts:181
-case_law_replay_blocked.outcome                 text         not null          case-law-replay.ts:185
-case_law_replay_blocked.reason                  text         null              case-law-replay.ts:186
-case_law_replay_blocked.detail                  text         null              case-law-replay.ts:187
-case_law_replay_blocked.created_at              timestamptz  default,not null  case-law-replay.ts:188
+case_law_replay_blocked.source_id               safeUuid     fk,not null       case-law-replay.ts:175
+case_law_replay_blocked.decision_id             safeUuid     not null          case-law-replay.ts:178
+case_law_replay_blocked.source_raw_s3_key       varchar      null              case-law-replay.ts:180  Exact raw generation verified at completion; null means unknown.
+case_law_replay_blocked.parser_version_from     integer      null              case-law-replay.ts:181
+case_law_replay_blocked.parser_version_to       integer      not null          case-law-replay.ts:182
+case_law_replay_blocked.shared_text_rule_epoch  integer      default,not null  case-law-replay.ts:183
+case_law_replay_blocked.outcome                 text         not null          case-law-replay.ts:187
+case_law_replay_blocked.reason                  text         null              case-law-replay.ts:188
+case_law_replay_blocked.detail                  text         null              case-law-replay.ts:189
+case_law_replay_blocked.created_at              timestamptz  default,not null  case-law-replay.ts:190
 ```
 
-## case_law_replay_daily_rows · `caseLawReplayDailyRows` · case-law-replay.ts:219 · rls
+## case_law_replay_daily_rows · `caseLawReplayDailyRows` · case-law-replay.ts:221 · rls
 
 Recovery can charge the same reservation on a later UTC day, once per day.
 
 ```text
-case_law_replay_daily_rows.batch_id    text      fk,not null  case-law-replay.ts:222
-case_law_replay_daily_rows.budget_day  date      not null     case-law-replay.ts:223
-case_law_replay_daily_rows.source_id   safeUuid  fk,not null  case-law-replay.ts:224
+case_law_replay_daily_rows.batch_id    text      fk,not null  case-law-replay.ts:224
+case_law_replay_daily_rows.budget_day  date      not null     case-law-replay.ts:225
+case_law_replay_daily_rows.source_id   safeUuid  fk,not null  case-law-replay.ts:226
 ```
 
-## case_law_replay_evidence_daily_rows · `caseLawReplayEvidenceDailyRows` · case-law-replay.ts:250 · rls
+## case_law_replay_evidence_daily_rows · `caseLawReplayEvidenceDailyRows` · case-law-replay.ts:252 · rls
 
 Evidence erasure leaves its spent allowance charged for the day.
 
 ```text
-case_law_replay_evidence_daily_rows.source_id   safeUuid     fk,not null       case-law-replay.ts:253
-case_law_replay_evidence_daily_rows.budget_day  date         not null          case-law-replay.ts:254
-case_law_replay_evidence_daily_rows.claim_id    varchar      not null          case-law-replay.ts:255
-case_law_replay_evidence_daily_rows.created_at  timestamptz  default,not null  case-law-replay.ts:256
+case_law_replay_evidence_daily_rows.source_id   safeUuid     fk,not null       case-law-replay.ts:255
+case_law_replay_evidence_daily_rows.budget_day  date         not null          case-law-replay.ts:256
+case_law_replay_evidence_daily_rows.claim_id    varchar      not null          case-law-replay.ts:257
+case_law_replay_evidence_daily_rows.created_at  timestamptz  default,not null  case-law-replay.ts:258
 ```
 
-## case_law_replay_source_progress · `caseLawReplaySourceProgress` · case-law-replay.ts:279 · rls
+## case_law_replay_source_progress · `caseLawReplaySourceProgress` · case-law-replay.ts:281 · rls
 
 ```text
-case_law_replay_source_progress.source_id               safeUuid     fk,not null       case-law-replay.ts:282
-case_law_replay_source_progress.ticks_without_progress  integer      default,not null  case-law-replay.ts:283
-case_law_replay_source_progress.last_completed_at       timestamptz  null              case-law-replay.ts:287
-case_law_replay_source_progress.completed_rows          bigint       default,not null  case-law-replay.ts:288
+case_law_replay_source_progress.source_id               safeUuid     fk,not null       case-law-replay.ts:284
+case_law_replay_source_progress.ticks_without_progress  integer      default,not null  case-law-replay.ts:285
+case_law_replay_source_progress.last_completed_at       timestamptz  null              case-law-replay.ts:289
+case_law_replay_source_progress.completed_rows          bigint       default,not null  case-law-replay.ts:290
 ```
 
-## case_law_replay_audit_events · `caseLawReplayAuditEvents` · case-law-replay.ts:353 · rls
+## case_law_replay_audit_events · `caseLawReplayAuditEvents` · case-law-replay.ts:355 · rls
 
 Independent of receipt FKs: audit history survives bounded receipt compaction.
 
 ```text
-case_law_replay_audit_events.id           text         not null          case-law-replay.ts:356
-case_law_replay_audit_events.source_id    safeUuid     fk,null           case-law-replay.ts:357
-case_law_replay_audit_events.service_id   text         not null          case-law-replay.ts:358
-case_law_replay_audit_events.action       text         not null          case-law-replay.ts:359
-case_law_replay_audit_events.resource_id  text         not null          case-law-replay.ts:360
-case_law_replay_audit_events.details      jsonb        not null          case-law-replay.ts:361
-case_law_replay_audit_events.created_at   timestamptz  default,not null  case-law-replay.ts:362
+case_law_replay_audit_events.id           text         not null          case-law-replay.ts:358
+case_law_replay_audit_events.source_id    safeUuid     fk,null           case-law-replay.ts:359
+case_law_replay_audit_events.service_id   text         not null          case-law-replay.ts:360
+case_law_replay_audit_events.action       text         not null          case-law-replay.ts:361
+case_law_replay_audit_events.resource_id  text         not null          case-law-replay.ts:362
+case_law_replay_audit_events.details      jsonb        not null          case-law-replay.ts:363
+case_law_replay_audit_events.created_at   timestamptz  default,not null  case-law-replay.ts:364
 ```

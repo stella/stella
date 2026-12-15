@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   CHAT_THREAD_PARTICIPANT_ROLES,
@@ -12,7 +13,6 @@ import {
   chatThreadReaderStatePolicies,
   chatThreadSharePolicies,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

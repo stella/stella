@@ -77,6 +77,7 @@ const DVORAK = contact(
 const BOTH = [KROUPA, DVORAK];
 
 const listRequests: URL[] = [];
+const exportsRequested: unknown[] = [];
 const connectorRequests: URL[] = [];
 const unexpected: string[] = [];
 const clients: InstanceType<typeof QueryClient>[] = [];
@@ -95,6 +96,13 @@ const serve = (contacts: readonly ContactItem[]) => {
           .filter((item) => item.displayName.toLowerCase().includes(term))
           .filter((item) => type === null || item.type === type);
         return Response.json({ items, nextCursor: null });
+      }
+      if (
+        url.pathname.endsWith("/contacts/selection/export") &&
+        request.method === "POST"
+      ) {
+        exportsRequested.push(await request.json());
+        return Response.json({ csv: "displayName\nSample" });
       }
       // The new-contact dialog reads the connector catalog for its registry
       // lookup.
@@ -137,6 +145,7 @@ afterEach(() => {
   clients.length = 0;
   globalThis.fetch = previousFetch;
   listRequests.length = 0;
+  exportsRequested.length = 0;
   connectorRequests.length = 0;
   unexpected.length = 0;
 });
@@ -328,6 +337,59 @@ describe("contacts page empty states", () => {
     expect(document.activeElement === searchBox(ui)).toBe(true);
     expect(emptyStateKind(ui)).toBeNull();
     expect(hasText(ui, missLine("arbitration"))).toBe(false);
+    expect(unexpected).toEqual([]);
+  });
+
+  test("CSV actions export only the selection and leave it checked", async () => {
+    serve(BOTH);
+    const ui = await openContacts();
+    await ui.findAllByRole("checkbox");
+    const downloads: string[] = [];
+    const capture = (event: MouseEvent) => {
+      if (event.target instanceof HTMLAnchorElement && event.target.download) {
+        event.preventDefault();
+        downloads.push(event.target.download);
+      }
+    };
+    document.addEventListener("click", capture);
+    try {
+      for (const [index, item] of BOTH.entries()) {
+        const box = ui.getByRole("checkbox", {
+          name: messages.contacts.selectContact.replace(
+            "{name}",
+            () => item.displayName,
+          ),
+        });
+        await testing.act(async () => {
+          testing.fireEvent.click(box);
+        });
+        const buttons = ui.getAllByRole("button", {
+          name: messages.workspaces.views.exportCsv,
+        });
+        expect(buttons).toHaveLength(2);
+        await testing.act(async () => {
+          const button = buttons.at(index);
+          if (!button) {
+            return;
+          }
+          testing.fireEvent.click(button);
+        });
+        await testing.waitFor(() => expect(downloads).toHaveLength(index + 1));
+        expect(ui.queryAllByRole("checkbox", { checked: true })).toHaveLength(
+          index + 1,
+        );
+      }
+    } finally {
+      document.removeEventListener("click", capture);
+    }
+    expect(downloads).toEqual([
+      "contacts-selected.csv",
+      "contacts-selected.csv",
+    ]);
+    expect(exportsRequested).toEqual([
+      { contactIds: [KROUPA.id] },
+      { contactIds: [KROUPA.id, DVORAK.id] },
+    ]);
     expect(unexpected).toEqual([]);
   });
 

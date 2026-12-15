@@ -56,6 +56,8 @@ const CHROME = { identifier: "com.google.chrome", name: "Google Chrome" };
 /** Renders the pane over a native side whose reads follow `native`. */
 const renderPane = async (native: {
   readable: boolean;
+  /** What an unreadable native side rejects with, besides an error. */
+  refusal?: string;
   /** Fields of the settings snapshot besides the defaults. */
   snapshot?: Record<string, unknown>;
   draftConsent?: "granted" | "revoked";
@@ -127,6 +129,10 @@ const renderPane = async (native: {
       }
       if (command === "activity_get_settings") {
         if (!native.readable) {
+          if (native.refusal !== undefined) {
+            // oxlint-disable-next-line typescript/only-throw-error -- a native command rejects with a plain string
+            throw native.refusal;
+          }
           throw new Error("activity account unavailable");
         }
         return {
@@ -242,6 +248,31 @@ test("a read that succeeds clears the error an earlier read left", async () => {
 
   await findByRole("switch", { name: messages.detectCalls });
   expect(queryByText(messages.errorRead)).toBeNull();
+});
+
+test("a read refused while the account opens waits without an error", async () => {
+  const native = {
+    readable: false,
+    refusal: "local feature is not available now",
+    calls: new Array<{ command: string; args: unknown }>(),
+  };
+  const { findByRole, queryByText } = await renderPane(native);
+  await waitFor(() =>
+    expect(native.calls.map(({ command }) => command)).toContain(
+      "activity_get_settings",
+    ),
+  );
+  expect(queryByText(messages.errorRead)).toBeNull();
+
+  native.readable = true;
+  await act(async () => {
+    await emit(ACTIVITY_CHANGED_EVENT);
+  });
+
+  await findByRole("switch", { name: messages.detectCalls });
+  expect(native.calls.map(({ command }) => command)).not.toContain(
+    "desktop_report_error",
+  );
 });
 
 test("a read that succeeds leaves the error of a failed change in place", async () => {

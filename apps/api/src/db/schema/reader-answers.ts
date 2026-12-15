@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import * as p from "drizzle-orm/pg-core";
 
 import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { READER_ANNOTATION_VISIBILITIES } from "@stll/api-contract/legal-reader-annotations";
@@ -19,7 +20,6 @@ import {
   authoredNotePolicies,
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

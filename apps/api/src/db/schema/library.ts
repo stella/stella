@@ -1,4 +1,5 @@
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import * as p from "drizzle-orm/pg-core";
 
 import {
   LIBRARY_ACT_CONTEXT_BASES,
@@ -24,7 +25,6 @@ import {
   jsonb,
   organization,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

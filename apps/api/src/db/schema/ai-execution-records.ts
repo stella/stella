@@ -1,10 +1,11 @@
+import * as p from "drizzle-orm/pg-core";
+
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 
 import { chatThreads } from "./chat";
 import {
   organization,
   organizationOptionalWorkspacePolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

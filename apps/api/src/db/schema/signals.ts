@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   SIGNAL_KIND_ORIGIN,
   SIGNAL_KINDS,
@@ -18,7 +20,6 @@ import {
   organizationCheck,
   organizationOptionalWorkspacePolicies,
   orgPolicies,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

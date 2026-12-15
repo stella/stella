@@ -4,43 +4,43 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## case_law_bulk_load_shards · `caseLawBulkLoadShards` · case-law-bulk-load.ts:68 · rls
+## case_law_bulk_load_shards · `caseLawBulkLoadShards` · case-law-bulk-load.ts:70 · rls
 
 A bulk load's progress through one shard of the offline transform's output.
 
 ```text
-case_law_bulk_load_shards.source_id          safeUuid     fk,not null       case-law-bulk-load.ts:71
-case_law_bulk_load_shards.run_id             varchar      not null          case-law-bulk-load.ts:72
-case_law_bulk_load_shards.shard_id           varchar      not null          case-law-bulk-load.ts:73
-case_law_bulk_load_shards.extract            varchar      not null          case-law-bulk-load.ts:75   The scope extract the part was cut from.
-case_law_bulk_load_shards.part               varchar      not null          case-law-bulk-load.ts:77   The extract part whose claim admitted the shard.
-case_law_bulk_load_shards.manifest_sha256    varchar      not null          case-law-bulk-load.ts:79   SHA-256 of the shard manifest's bytes, as the load first read them.
-case_law_bulk_load_shards.decisions          integer      not null          case-law-bulk-load.ts:81   Decision lines the manifest states.
-case_law_bulk_load_shards.quarantined        integer      not null          case-law-bulk-load.ts:83   Quarantine lines the manifest states; recorded when the shard opens.
-case_law_bulk_load_shards.next_record        integer      default,not null  case-law-bulk-load.ts:85   Decisions, in file order, whose outcome committed.
-case_law_bulk_load_shards.inserted           integer      default,not null  case-law-bulk-load.ts:87   Of those, the decisions inserted as rows.
-case_law_bulk_load_shards.excepted           integer      default,not null  case-law-bulk-load.ts:89   Of those, the decisions recorded as exceptions.
-case_law_bulk_load_shards.loaded_at          timestamptz  null              case-law-bulk-load.ts:91   When the last decision's outcome committed.
-case_law_bulk_load_shards.finalization       jsonb        null              case-law-bulk-load.ts:93   Verified inventory and location recorded before tagging the output for expiry.
-case_law_bulk_load_shards.objects_marked_at  timestamptz  null              case-law-bulk-load.ts:102  When the shard's objects were marked loaded for expiry.
-case_law_bulk_load_shards.created_at         timestamptz  default,not null  case-law-bulk-load.ts:103
-case_law_bulk_load_shards.updated_at         timestamptz  default,not null  case-law-bulk-load.ts:104
+case_law_bulk_load_shards.source_id          safeUuid     fk,not null       case-law-bulk-load.ts:73
+case_law_bulk_load_shards.run_id             varchar      not null          case-law-bulk-load.ts:74
+case_law_bulk_load_shards.shard_id           varchar      not null          case-law-bulk-load.ts:75
+case_law_bulk_load_shards.extract            varchar      not null          case-law-bulk-load.ts:77   The scope extract the part was cut from.
+case_law_bulk_load_shards.part               varchar      not null          case-law-bulk-load.ts:79   The extract part whose claim admitted the shard.
+case_law_bulk_load_shards.manifest_sha256    varchar      not null          case-law-bulk-load.ts:81   SHA-256 of the shard manifest's bytes, as the load first read them.
+case_law_bulk_load_shards.decisions          integer      not null          case-law-bulk-load.ts:83   Decision lines the manifest states.
+case_law_bulk_load_shards.quarantined        integer      not null          case-law-bulk-load.ts:85   Quarantine lines the manifest states; recorded when the shard opens.
+case_law_bulk_load_shards.next_record        integer      default,not null  case-law-bulk-load.ts:87   Decisions, in file order, whose outcome committed.
+case_law_bulk_load_shards.inserted           integer      default,not null  case-law-bulk-load.ts:89   Of those, the decisions inserted as rows.
+case_law_bulk_load_shards.excepted           integer      default,not null  case-law-bulk-load.ts:91   Of those, the decisions recorded as exceptions.
+case_law_bulk_load_shards.loaded_at          timestamptz  null              case-law-bulk-load.ts:93   When the last decision's outcome committed.
+case_law_bulk_load_shards.finalization       jsonb        null              case-law-bulk-load.ts:95   Verified inventory and location recorded before tagging the output for expiry.
+case_law_bulk_load_shards.objects_marked_at  timestamptz  null              case-law-bulk-load.ts:104  When the shard's objects were marked loaded for expiry.
+case_law_bulk_load_shards.created_at         timestamptz  default,not null  case-law-bulk-load.ts:105
+case_law_bulk_load_shards.updated_at         timestamptz  default,not null  case-law-bulk-load.ts:106
 ```
 
-## case_law_bulk_load_exceptions · `caseLawBulkLoadExceptions` · case-law-bulk-load.ts:146 · rls
+## case_law_bulk_load_exceptions · `caseLawBulkLoadExceptions` · case-law-bulk-load.ts:148 · rls
 
 A record of a loaded shard that did not become a row, kept for the online path: the publisher document it names, why, and the line it was read from.
 
 ```text
-case_law_bulk_load_exceptions.source_id           safeUuid     fk,not null       case-law-bulk-load.ts:149
-case_law_bulk_load_exceptions.run_id              varchar      fk,not null       case-law-bulk-load.ts:150
-case_law_bulk_load_exceptions.shard_id            varchar      fk,not null       case-law-bulk-load.ts:151
-case_law_bulk_load_exceptions.line_file           varchar      not null          case-law-bulk-load.ts:153  The shard file holding the record.
-case_law_bulk_load_exceptions.line                integer      not null          case-law-bulk-load.ts:160  The record's line in that file, from zero.
-case_law_bulk_load_exceptions.source_document_id  varchar      null              case-law-bulk-load.ts:166  The publisher's id of the decision, as long as a decision row stores one; null only for a quarantined record that named none, or one longer than any row's.
-case_law_bulk_load_exceptions.kind                varchar      not null          case-law-bulk-load.ts:169
-case_law_bulk_load_exceptions.quarantine_stage    varchar      null              case-law-bulk-load.ts:173  The transform step that refused a quarantined record.
-case_law_bulk_load_exceptions.quarantine_reason   text         null              case-law-bulk-load.ts:175  The refusing error's tag, for a quarantined record.
-case_law_bulk_load_exceptions.quarantine_message  text         null              case-law-bulk-load.ts:177  The refusing error's message, for a quarantined record.
-case_law_bulk_load_exceptions.created_at          timestamptz  default,not null  case-law-bulk-load.ts:178
+case_law_bulk_load_exceptions.source_id           safeUuid     fk,not null       case-law-bulk-load.ts:151
+case_law_bulk_load_exceptions.run_id              varchar      fk,not null       case-law-bulk-load.ts:152
+case_law_bulk_load_exceptions.shard_id            varchar      fk,not null       case-law-bulk-load.ts:153
+case_law_bulk_load_exceptions.line_file           varchar      not null          case-law-bulk-load.ts:155  The shard file holding the record.
+case_law_bulk_load_exceptions.line                integer      not null          case-law-bulk-load.ts:162  The record's line in that file, from zero.
+case_law_bulk_load_exceptions.source_document_id  varchar      null              case-law-bulk-load.ts:168  The publisher's id of the decision, as long as a decision row stores one; null only for a quarantined record that named none, or one longer than any row's.
+case_law_bulk_load_exceptions.kind                varchar      not null          case-law-bulk-load.ts:171
+case_law_bulk_load_exceptions.quarantine_stage    varchar      null              case-law-bulk-load.ts:175  The transform step that refused a quarantined record.
+case_law_bulk_load_exceptions.quarantine_reason   text         null              case-law-bulk-load.ts:177  The refusing error's tag, for a quarantined record.
+case_law_bulk_load_exceptions.quarantine_message  text         null              case-law-bulk-load.ts:179  The refusing error's message, for a quarantined record.
+case_law_bulk_load_exceptions.created_at          timestamptz  default,not null  case-law-bulk-load.ts:180
 ```

@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import * as p from "drizzle-orm/pg-core";
 
 import { LIST_SOURCE_KINDS } from "@stll/api-contract/list-source-kinds";
 import {
@@ -30,7 +31,6 @@ import {
 import {
   jsonb,
   LIST_ITEM_TYPES,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,

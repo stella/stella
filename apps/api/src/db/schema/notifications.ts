@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import {
   NOTIFICATION_ENTITY_TYPES,
   NOTIFICATION_KINDS,
@@ -8,7 +10,6 @@ import {
   jsonb,
   notificationPolicies,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeWorkspaceId,

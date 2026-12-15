@@ -1,3 +1,4 @@
+import type { ESTree } from "@oxlint/plugins";
 import { eslintCompatPlugin } from "@oxlint/plugins";
 // Require the custom JSONB column in Drizzle schema files.
 //
@@ -26,6 +27,7 @@ import {
   isAstNode,
   isFileIn,
   isIdentifier,
+  reexportsModuleMember,
   staticStringValue,
 } from "./utils.ts";
 
@@ -34,6 +36,10 @@ const PG_CORE_MODULE = "drizzle-orm/pg-core";
 // The file that legitimately defines the custom JSONB type and may reference
 // pg-core's customType. Matched by suffix so it works from any cwd.
 const ALLOWLISTED_FILE = "apps/api/src/db/columns.ts";
+
+// What this guard checks at its call sites; a re-export would carry either to
+// a file whose own imports never name pg-core.
+const GUARDED_MEMBERS: ReadonlySet<string> = new Set(["jsonb", "customType"]);
 
 const isJsonbLiteral = (node: unknown): boolean =>
   staticStringValue(node) === "jsonb";
@@ -128,6 +134,11 @@ export default eslintCompatPlugin({
           handRolledJsonbType:
             "Do not hand-roll a JSONB customType outside apps/api/src/db/columns.ts. " +
             "Import the safe `jsonb` from @/api/db/columns instead.",
+          pgCoreReexport:
+            "Do not re-export drizzle-orm/pg-core, its `jsonb` or its `customType`: " +
+            "this guard checks each file's own pg-core import, so a stock column " +
+            "behind a re-export goes unchecked. Import from drizzle-orm/pg-core " +
+            "where it is used, or the safe `jsonb` from @/api/db/columns.",
         },
       },
       createOnce(context) {
@@ -142,6 +153,20 @@ export default eslintCompatPlugin({
         // Local bindings for pg-core `customType`, to detect hand-rolled
         // JSONB types outside columns.ts.
         const customTypeAliases = new Set<string>();
+        // Re-exporting pg-core, its stock column or customType hands it to
+        // files whose own imports never name pg-core.
+        const reportPgCoreReexport = (node: ESTree.Node): void => {
+          if (
+            reexportsModuleMember(
+              context,
+              node,
+              PG_CORE_MODULE,
+              GUARDED_MEMBERS,
+            )
+          ) {
+            context.report({ node, messageId: "pgCoreReexport" });
+          }
+        };
 
         return {
           before() {
@@ -186,6 +211,12 @@ export default eslintCompatPlugin({
               }
             }
           },
+
+          ExportAllDeclaration: reportPgCoreReexport,
+
+          ExportDefaultDeclaration: reportPgCoreReexport,
+
+          ExportNamedDeclaration: reportPgCoreReexport,
 
           CallExpression(node) {
             const callee = node.callee;

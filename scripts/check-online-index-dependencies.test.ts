@@ -153,7 +153,6 @@ test.each([
   'p.uniqueIndex("chat_turns_org_run_id_uidx").on(chatTurns.organizationId, chatTurns.runId)',
   'p.unique("chat_turns_org_run_id_uidx").on(chatTurns.organizationId, chatTurns.runId)',
   'namespace.uniqueIndex("chat_turns_org_run_id_uidx").on(chatTurns.organizationId, chatTurns.runId)',
-  'schemaPg.unique("chat_turns_org_run_id_uidx").on(chatTurns.organizationId, chatTurns.runId)',
   'defineUnique("chat_turns_org_run_id_uidx").on(chatTurns.organizationId, chatTurns.runId)',
   'export const ACTIVE_INDEX = "chat_turns_org_run_id_uidx"; p.uniqueIndex(ACTIVE_INDEX).on(chatTurns.organizationId, chatTurns.runId)',
 ])(
@@ -162,7 +161,7 @@ test.each([
     expect(
       await checkOnlineIndexDependencySource({
         file: "apps/api/src/db/schema/example.ts",
-        source: `import { uniqueIndex, unique as defineUnique } from "drizzle-orm/pg-core"; import * as namespace from "drizzle-orm/pg-core"; import { p } from "./common"; import { p as schemaPg } from "@/api/db/schema/common";\n${source}`,
+        source: `import { uniqueIndex, unique as defineUnique } from "drizzle-orm/pg-core"; import * as namespace from "drizzle-orm/pg-core"; import * as p from "drizzle-orm/pg-core";\n${source}`,
         indexes: [index],
         newestMigration: index.introducedBy,
       }),
@@ -182,7 +181,7 @@ test.each([
   async (source) => {
     const findings = await checkOnlineIndexDependencySource({
       file: "apps/api/src/db/schema/example.ts",
-      source: `import { p } from "./common";\n${source}`,
+      source: `import * as p from "drizzle-orm/pg-core";\n${source}`,
       indexes: [index],
       newestMigration: index.introducedBy,
     });
@@ -199,7 +198,7 @@ test.each([
   async (runtime) => {
     const findings = await checkOnlineIndexDependencySource({
       file: "apps/api/src/db/schema/example.ts",
-      source: `import { p } from "./common";\nexport const ACTIVE_INDEX = "chat_turns_org_run_id_uidx";\np.uniqueIndex(ACTIVE_INDEX);\n${runtime}`,
+      source: `import * as p from "drizzle-orm/pg-core";\nexport const ACTIVE_INDEX = "chat_turns_org_run_id_uidx";\np.uniqueIndex(ACTIVE_INDEX);\n${runtime}`,
       indexes: [index],
       newestMigration: index.introducedBy,
     });
@@ -212,7 +211,6 @@ test.each([
   'other.uniqueIndex("chat_turns_org_run_id_uidx")',
   'other.unique("chat_turns_org_run_id_uidx")',
   'uniqueIndex("chat_turns_org_run_id_uidx")',
-  'import { p } from "./common"; const run = (p) => p.uniqueIndex("chat_turns_org_run_id_uidx")',
   'import { uniqueIndex } from "drizzle-orm/pg-core"; const run = (uniqueIndex) => uniqueIndex("chat_turns_org_run_id_uidx")',
   'import * as pg from "drizzle-orm/pg-core"; const run = (pg) => pg.unique("chat_turns_org_run_id_uidx")',
   'import { p } from "./other"; p.uniqueIndex("chat_turns_org_run_id_uidx")',
@@ -228,7 +226,7 @@ test.each([
 test("a shadowed declaration binding does not authorize a runtime name initializer", async () => {
   const findings = await checkOnlineIndexDependencySource({
     file: "apps/api/src/db/schema/example.ts",
-    source: `import { p } from "./common";
+    source: `import * as p from "drizzle-orm/pg-core";
 export const ACTIVE_INDEX = "chat_turns_org_run_id_uidx";
 const build = (ACTIVE_INDEX) => p.uniqueIndex(ACTIVE_INDEX);
 error.constraint_name === ACTIVE_INDEX;`,

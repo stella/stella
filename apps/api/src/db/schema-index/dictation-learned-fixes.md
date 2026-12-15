@@ -4,16 +4,16 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## dictation_learned_fixes · `dictationLearnedFixes` · dictation-learned-fixes.ts:23 · rls
+## dictation_learned_fixes · `dictationLearnedFixes` · dictation-learned-fixes.ts:24 · rls
 
 The spelling fixes dictation learned from how one member corrects it in one organization, so every device of theirs applies the same ones.
 
 ```text
-dictation_learned_fixes.organization_id  safeOrganizationId  fk,not null       dictation-learned-fixes.ts:26
-dictation_learned_fixes.user_id          text                fk,not null       dictation-learned-fixes.ts:29
-dictation_learned_fixes.generation       integer             default,not null  dictation-learned-fixes.ts:37  How often the member deleted everything stella learned; changes a device made before the latest deletion are dropped.
-dictation_learned_fixes.revision         integer             default,not null  dictation-learned-fixes.ts:39  Bumped by every write; a write made from an older read is retried.
-dictation_learned_fixes.ciphertext       bytea               not null          dictation-learned-fixes.ts:40
-dictation_learned_fixes.iv               bytea               not null          dictation-learned-fixes.ts:41
-dictation_learned_fixes.updated_at       timestamptz         default,not null  dictation-learned-fixes.ts:42
+dictation_learned_fixes.organization_id  safeOrganizationId  fk,not null       dictation-learned-fixes.ts:27
+dictation_learned_fixes.user_id          text                fk,not null       dictation-learned-fixes.ts:30
+dictation_learned_fixes.generation       integer             default,not null  dictation-learned-fixes.ts:38  How often the member deleted everything stella learned; changes a device made before the latest deletion are dropped.
+dictation_learned_fixes.revision         integer             default,not null  dictation-learned-fixes.ts:40  Bumped by every write; a write made from an older read is retried.
+dictation_learned_fixes.ciphertext       bytea               not null          dictation-learned-fixes.ts:41
+dictation_learned_fixes.iv               bytea               not null          dictation-learned-fixes.ts:42
+dictation_learned_fixes.updated_at       timestamptz         default,not null  dictation-learned-fixes.ts:43
 ```

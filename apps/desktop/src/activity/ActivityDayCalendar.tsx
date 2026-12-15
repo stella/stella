@@ -44,11 +44,12 @@ import { callEventTitle } from "./activity-calendar-events";
 import type { CalendarEventBlock } from "./activity-calendar-events";
 import {
   activityBlocks,
-  billableByDefault,
   blockDetails,
   calendarHours,
   contiguousRuns,
+  draftedBillable,
   draftedBlocks,
+  entryBillable,
   hourRowAt,
   manualSuggestion,
   matchedSuggestions,
@@ -59,10 +60,12 @@ import {
   suggestionSummary,
   toSuggestion,
   UNAVAILABLE_MATTER_TOPIC,
+  undoneBillable,
 } from "./activity-calendar-logic";
 import type {
   ActivityBlock,
   ActivitySuggestion,
+  BillableState,
   SuggestionSummary,
 } from "./activity-calendar-logic";
 import { calendarDate, MINUTE_MS, timedSegments } from "./activity-logic";
@@ -93,7 +96,9 @@ import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import { ActivitySuggestionCard } from "./ActivitySuggestionCard";
 import type {
   DraftAssistView,
+  StoredSuggestionEdit,
   SuggestionEdit,
+  SuggestionEditChange,
   SuggestionTimes,
 } from "./ActivitySuggestionCard";
 import {
@@ -161,6 +166,9 @@ type CandidateState =
       /** Every id a resolve read has answered: a read that names no matter
        * for an id still settles it, so matching never waits on it forever. */
       answered: readonly string[];
+      /** Matters chosen from search whose read failed: choosing one again
+       * asks again. A failed read of the day's own ids fails the day. */
+      unread: readonly string[];
       /** The candidates read this answers, so a newer one asks again. */
       generation: number;
     } & DesktopMatterCandidatesResponse);
@@ -453,6 +461,7 @@ const suggestionAcceptance = ({
     if (
       !editable ||
       edit.matter === null ||
+      typeof edit.billable !== "boolean" ||
       edit.narrative.trim().length === 0 ||
       suggestion.workedMinutes === 0
     ) {
@@ -466,6 +475,7 @@ const suggestionAcceptance = ({
         items: [
           cardEntryItem({
             edit,
+            billable: edit.billable,
             matterId: edit.matter.id,
             suggestion,
             date,
@@ -485,6 +495,7 @@ const suggestionAcceptance = ({
       !editable ||
       structure === null ||
       edit.matter === null ||
+      typeof edit.billable !== "boolean" ||
       suggestion.workedMinutes === 0
     ) {
       return;
@@ -545,7 +556,11 @@ export function useActivityDaySession({
       setLocalDrafts((current) => [...current, ...drafted]),
   });
   const skips = useSkippedRows(snapshot);
+  /** Matters the member chose from search, whose billing default is read
+   * for the day. */
+  const [chosenMatterIds, setChosenMatterIds] = useState<readonly string[]>([]);
   const review = useDayReview({
+    chosenMatterIds,
     leftOut: skips.leftOut,
     localDrafts,
     nowMs,
@@ -564,6 +579,7 @@ export function useActivityDaySession({
     date: snapshot.date,
     timeZone,
     captureDetails: snapshot.captureDetails,
+    billingDefault: review.billingDefault,
   });
   /** Accepting saves through the confirmed batch, teaches this computer the
    * evidence, then hands the suggestion to `onSaved` (the view's next). */
@@ -596,27 +612,25 @@ export function useActivityDaySession({
   );
   const restore = (id: string) => skips.set(id, false);
   /** Files the entry under `matter`. Codes follow the matter's billing
-   * format, so a new matter drops them until it is drafted again. The first
-   * matter chosen on an entry that started on none sets the firm's billing
-   * default for it, as every matter's entry starts; a later choice keeps the
-   * member's own. The default is the one the day resolved for the matter,
-   * shortlisted or recorded. */
+   * format, so a new matter drops them until it is drafted again. Billing
+   * follows the new matter's default unless the member chose it
+   * (`entryBillable`); a matter found only by search has its default read
+   * for the day first. */
   const chooseMatter = (
     suggestion: ActivitySuggestion,
     matter: DesktopMatter,
-  ) =>
-    narratives.update(suggestion, {
-      matter,
-      classification: null,
-      ...(narratives.editFor(suggestion).matter === null
-        ? {
-            billable: billableByDefault(
-              review.matters.find(({ id }) => id === matter.id) ??
-                review.day.openMatters.get(matter.id),
-            ),
-          }
-        : {}),
-    });
+  ) => {
+    const billing = review.billingDefault(matter.id);
+    if (billing === "reading" || billing === "failed") {
+      setChosenMatterIds((current) =>
+        current.includes(matter.id) ? current : [...current, matter.id],
+      );
+    }
+    if (billing === "failed") {
+      review.retryRead(matter.id);
+    }
+    narratives.update(suggestion, { matter, classification: null });
+  };
   return {
     acceptance,
     chooseMatter,
@@ -929,6 +943,8 @@ const usePositionOnce = ({
 
 type CardEntryOptions = {
   edit: SuggestionEdit;
+  /** The edit's billing, once its matter's default is read. */
+  billable: boolean;
   /** The edit's matter, once the card has one. */
   matterId: string;
   suggestion: ActivitySuggestion;
@@ -940,6 +956,7 @@ type CardEntryOptions = {
  * server bills them under the organization's minimum unit. */
 const cardEntryItem = ({
   edit,
+  billable,
   matterId,
   suggestion,
   date,
@@ -951,7 +968,7 @@ const cardEntryItem = ({
     timezoneId: timeZone,
     durationMinutes: suggestion.workedMinutes,
     narrative: edit.narrative,
-    billable: edit.billable,
+    billable,
     ...(edit.classification === null
       ? {}
       : { classification: edit.classification }),
@@ -966,6 +983,7 @@ const entryBilling = (candidates: CandidateState): EntryBilling =>
     : { type: "unknown" };
 
 type DayReviewOptions = {
+  chosenMatterIds: readonly string[];
   leftOut: ReadonlySet<string>;
   localDrafts: DraftedEntries;
   nowMs: number;
@@ -975,6 +993,7 @@ type DayReviewOptions = {
 /** The day matched (`useDayMatters`), with what the member took in by their
  * own action, as suggestions and brief touches. */
 function useDayReview({
+  chosenMatterIds,
   leftOut,
   localDrafts,
   nowMs,
@@ -983,6 +1002,7 @@ function useDayReview({
   const additions = useMemberAdditions();
   const draftedEntries = [...snapshot.draftedEntries, ...localDrafts];
   const { learningStore, learnFrom, ...matched } = useDayMatters({
+    chosenMatterIds,
     snapshot,
     manualAssignments: additions.withSlivers(snapshot.manualAssignments),
     draftedEntries,
@@ -1700,6 +1720,8 @@ type SuggestionDraftsOptions = {
   date: string;
   timeZone: string;
   captureDetails: boolean;
+  /** Whether time on a matter bills by default on the reviewed day. */
+  billingDefault: (matterId: string) => BillableState;
 };
 
 /** What a written draft leaves on a card. */
@@ -1761,20 +1783,73 @@ const draftedFrom = (
   refineFailure: null,
 });
 
-/** What stella AI changes on a card; a `null` billable keeps the card's. */
-type AiChange = Pick<SuggestionEdit, "narrative" | "classification"> & {
-  billable: boolean | null;
+/** A card no one has touched: its template, on the suggestion's matter. */
+const untouchedEdit = (
+  suggestion: ActivitySuggestion,
+  narrative: string,
+): StoredSuggestionEdit => ({
+  // The firm's default for whichever matter the entry is on, as web
+  // suggestions take it, until the member chooses.
+  billable: { by: "matter" },
+  matter: suggestion.matter,
+  narrative,
+  written: 0,
+  classification: null,
+  undo: null,
+});
+
+/** A card with its last stella AI change taken back (`undoneBillable`). */
+const undoneEdit = (
+  edit: StoredSuggestionEdit,
+  undo: NonNullable<StoredSuggestionEdit["undo"]>,
+): StoredSuggestionEdit => ({
+  ...edit,
+  ...undo,
+  billable: undoneBillable(edit.billable, undo.billable),
+  undo: null,
+});
+
+/** The stored fields with billing resolved for the edit's matter. */
+const shownEdit = (
+  edit: StoredSuggestionEdit,
+  billingDefault: (matterId: string) => BillableState,
+): SuggestionEdit => {
+  const matterId = edit.matter?.id ?? null;
+  // Undo shows what taking the change back leaves (`undoneEdit`).
+  return {
+    ...edit,
+    billable: entryBillable(edit.billable, matterId, billingDefault),
+    undo:
+      edit.undo === null
+        ? null
+        : {
+            ...edit.undo,
+            billable: entryBillable(
+              undoneBillable(edit.billable, edit.undo.billable),
+              matterId,
+              billingDefault,
+            ),
+          },
+  };
 };
 
-/** A card with AI text applied, keeping what it replaces for Undo. */
+/** What stella AI changes on a card, drafted for `matterId`; a `null`
+ * billable keeps the card's. */
+type AiChange = Pick<StoredSuggestionEdit, "narrative" | "classification"> & {
+  billable: boolean | null;
+  matterId: string;
+};
+
+/** A card with AI text applied, keeping what it replaces for Undo. The
+ * member's own billing choice is never replaced (`draftedBillable`). */
 const withAiText = (
-  edit: SuggestionEdit,
+  edit: StoredSuggestionEdit,
   change: AiChange,
-): SuggestionEdit => ({
+): StoredSuggestionEdit => ({
   ...edit,
   narrative: change.narrative.slice(0, DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH),
   classification: change.classification,
-  billable: change.billable ?? edit.billable,
+  billable: draftedBillable(edit.billable, change.billable, change.matterId),
   written: edit.written + 1,
   undo: {
     narrative: edit.narrative,
@@ -1876,10 +1951,11 @@ function useSuggestionDrafts({
   date,
   timeZone,
   captureDetails,
+  billingDefault,
 }: SuggestionDraftsOptions) {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const [edits, setEdits] = useState<Record<string, SuggestionEdit>>({});
+  const [edits, setEdits] = useState<Record<string, StoredSuggestionEdit>>({});
   const [statuses, setStatuses] = useState<Record<string, DraftStatus>>({});
 
   // The template never exceeds what a time entry accepts. A card that starts
@@ -1906,17 +1982,11 @@ function useSuggestionDrafts({
           });
     return text.slice(0, DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH);
   };
+  const storedFor = (suggestion: ActivitySuggestion): StoredSuggestionEdit =>
+    edits[suggestion.id] ?? untouchedEdit(suggestion, template(suggestion));
+  const shown = (edit: StoredSuggestionEdit) => shownEdit(edit, billingDefault);
   const editFor = (suggestion: ActivitySuggestion): SuggestionEdit =>
-    edits[suggestion.id] ?? {
-      // The firm's default for the matter, as web suggestions take it; with
-      // no matter yet, the entry starts billable.
-      billable: billableByDefault(suggestion.matter),
-      matter: suggestion.matter,
-      narrative: template(suggestion),
-      written: 0,
-      classification: null,
-      undo: null,
-    };
+    shown(storedFor(suggestion));
   const statusFor = (suggestion: ActivitySuggestion): DraftStatus =>
     statuses[suggestion.id] ?? { type: "template" };
   const setStatus = (id: string, status: DraftStatus) =>
@@ -1943,8 +2013,8 @@ function useSuggestionDrafts({
     when: (edit: SuggestionEdit) => boolean = () => true,
   ) =>
     setEdits((current) => {
-      const edit = current[suggestion.id] ?? editFor(suggestion);
-      return when(edit)
+      const edit = current[suggestion.id] ?? storedFor(suggestion);
+      return when(shown(edit))
         ? { ...current, [suggestion.id]: withAiText(edit, change) }
         : current;
     });
@@ -2031,6 +2101,7 @@ function useSuggestionDrafts({
           narrative: answer.draft.narrative,
           classification: answer.draft.classification,
           billable: answer.draft.billable,
+          matterId: matter.id,
         },
         (edit) => edit.matter?.id === matter.id && edit.narrative === before,
       );
@@ -2091,12 +2162,18 @@ function useSuggestionDrafts({
 
   return {
     editFor,
-    update: (suggestion: ActivitySuggestion, change: Partial<SuggestionEdit>) =>
+    update: (
+      suggestion: ActivitySuggestion,
+      { billable, ...change }: SuggestionEditChange,
+    ) =>
       setEdits((current) => ({
         ...current,
         [suggestion.id]: {
-          ...(current[suggestion.id] ?? editFor(suggestion)),
+          ...(current[suggestion.id] ?? storedFor(suggestion)),
           ...change,
+          ...(billable === undefined
+            ? {}
+            : { billable: { billable, by: "member" } }),
         },
       })),
     /** With consent, a card the user has not touched is drafted as it opens. */
@@ -2133,6 +2210,7 @@ function useSuggestionDrafts({
             ? status.proposal.classification
             : null,
         billable: status.proposal.billable,
+        matterId: status.drafted.matterId,
       });
       setStatus(suggestion.id, { ...status.drafted, type: "drafted" });
     },
@@ -2146,18 +2224,15 @@ function useSuggestionDrafts({
     },
     undo: (suggestion: ActivitySuggestion) =>
       setEdits((current) => {
-        const edit = current[suggestion.id] ?? editFor(suggestion);
+        const edit = current[suggestion.id] ?? storedFor(suggestion);
         return edit.undo === null
           ? current
-          : {
-              ...current,
-              [suggestion.id]: { ...edit, ...edit.undo, undo: null },
-            };
+          : { ...current, [suggestion.id]: undoneEdit(edit, edit.undo) };
       }),
     /** Puts the template back; Undo returns the text it replaced. */
     restoreTemplate: (suggestion: ActivitySuggestion) =>
       setEdits((current) => {
-        const edit = current[suggestion.id] ?? editFor(suggestion);
+        const edit = current[suggestion.id] ?? storedFor(suggestion);
         return {
           ...current,
           [suggestion.id]: {
@@ -2292,6 +2367,9 @@ function useBatchSubmission({
 type LearningStore = ReturnType<typeof useMatterLearning>;
 
 type DayMattersOptions = {
+  /** Matters chosen from search: read for their billing default only, so
+   * choosing one never changes how the day matches. */
+  chosenMatterIds: readonly string[];
   snapshot: ActivityDaySnapshot;
   /** The stored assignments with what the member included meanwhile. */
   manualAssignments: readonly ActivityManualAssignment[];
@@ -2302,6 +2380,7 @@ type DayMattersOptions = {
  * learned weight names, resolved under the member's access before anything
  * is suggested. */
 function useDayMatters({
+  chosenMatterIds,
   snapshot,
   manualAssignments,
   draftedEntries,
@@ -2313,25 +2392,38 @@ function useDayMatters({
     learningStore.state.type === "ready"
       ? learningStore.state.value
       : EMPTY_MATTER_LEARNING;
-  const { candidates, refreshCandidates, resolving } = useMatterCandidates(
-    snapshot.date,
-    [
-      ...recordedMatterIds(snapshot),
-      ...suggestedMatterIds({
-        evidence: timed.map((segment) =>
-          segmentEvidence(segment, snapshot.captureDetails),
-        ),
-        learning,
-        nowMs,
-      }),
-    ],
-  );
+  const dayMatterIds = [
+    ...recordedMatterIds(snapshot),
+    ...suggestedMatterIds({
+      evidence: timed.map((segment) =>
+        segmentEvidence(segment, snapshot.captureDetails),
+      ),
+      learning,
+      nowMs,
+    }),
+  ];
+  const { candidates, refreshCandidates, resolving, retryRead } =
+    useMatterCandidates(snapshot.date, dayMatterIds, chosenMatterIds);
   useForgetInaccessible({ candidates, learningStore });
   const matters = candidates.type === "ready" ? candidates.matters : [];
+  const resolved = candidates.type === "ready" ? candidates.resolved : [];
+  const billingDefaults = new Map(
+    [
+      ...matters,
+      ...resolved.flatMap((resolution) =>
+        resolution.type === "accessible" ? [resolution.matter] : [],
+      ),
+    ].map(({ id, billableByDefault }) => [id, billableByDefault]),
+  );
+  const daySet = new Set(dayMatterIds);
   const day = matchDay({
     segments: timed,
     candidates: matters,
-    resolved: candidates.type === "ready" ? candidates.resolved : [],
+    resolved: resolved.filter((resolution) =>
+      daySet.has(
+        resolution.type === "accessible" ? resolution.matter.id : resolution.id,
+      ),
+    ),
     captureDetails: snapshot.captureDetails,
     manualAssignments,
     draftedEntries,
@@ -2352,6 +2444,24 @@ function useDayMatters({
   return {
     day,
     matters,
+    /** Whether time on a matter bills by default on the day: read, still
+     * being read, or never, because the member cannot record time on it or
+     * its read failed. */
+    billingDefault: (matterId: string): BillableState => {
+      const known = billingDefaults.get(matterId);
+      if (known !== undefined) {
+        return known;
+      }
+      if (candidates.type !== "ready") {
+        // A failed read is asked again when the matter is chosen again.
+        return candidates.type === "failed" ? "failed" : "reading";
+      }
+      if (candidates.unread.includes(matterId)) {
+        return "failed";
+      }
+      return candidates.answered.includes(matterId) ? "unavailable" : "reading";
+    },
+    retryRead,
     candidates,
     refreshCandidates,
     resolving,
@@ -2519,7 +2629,11 @@ export const MatterLearningNotice = ({
 /** The shortlist, plus every matter id the day names outside it, resolved
  * under the member's own access as the day names it, each with its billing
  * default on the reviewed `date`. */
-function useMatterCandidates(date: string, recordedIds: readonly string[]) {
+function useMatterCandidates(
+  date: string,
+  recordedIds: readonly string[],
+  chosenIds: readonly string[],
+) {
   const [candidates, setCandidates] = useState<CandidateState>({
     type: "loading",
   });
@@ -2536,6 +2650,7 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
             timeMinimumUnitMinutes,
             resolved: [],
             answered: [],
+            unread: [],
             generation: request,
           });
         }
@@ -2555,16 +2670,18 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
   }, [refreshCandidates]);
   // One key per set of unanswered ids, so a day that names a new matter
   // asks once, and an answered day asks nothing.
-  const unresolved =
+  const unanswered = (ids: readonly string[]) =>
     candidates.type === "ready"
       ? unresolvedMatterIds({
-          ids: recordedIds,
+          ids,
           candidates: candidates.matters,
           resolved: candidates.resolved,
-        })
-          .filter((id) => !candidates.answered.includes(id))
-          .join(" ")
-      : "";
+        }).filter((id) => !candidates.answered.includes(id))
+      : [];
+  const unresolved = unanswered([
+    ...new Set([...recordedIds, ...chosenIds]),
+  ]).join(" ");
+  const dayUnresolved = unanswered(recordedIds).length > 0;
   const generation = candidates.type === "ready" ? candidates.generation : 0;
   useExternalSyncEffect(() => {
     if (unresolved === "") {
@@ -2599,15 +2716,49 @@ function useMatterCandidates(date: string, recordedIds: readonly string[]) {
         return undefined;
       })
       .catch(() => {
-        if (settles()) {
-          setCandidates({ type: "failed" });
+        if (!settles()) {
+          return;
         }
+        // Only matters chosen from search were asked: the day's matching
+        // stands, and each of them says its billing could not be read.
+        setCandidates((current) =>
+          current.type === "ready" && !dayUnresolved
+            ? {
+                ...current,
+                answered: [...current.answered, ...asked],
+                unread: [...current.unread, ...asked],
+              }
+            : { type: "failed" },
+        );
       });
     return () => {
       live = false;
     };
-  }, [date, generation, unresolved]);
-  return { candidates, refreshCandidates, resolving: unresolved !== "" };
+  }, [date, dayUnresolved, generation, unresolved]);
+  /** Asks again for a chosen matter whose read failed: the matter alone,
+   * or the whole day when its own read failed. */
+  const retryRead = (id: string) => {
+    if (candidates.type === "failed") {
+      refreshCandidates();
+      return;
+    }
+    setCandidates((current) =>
+      current.type === "ready"
+        ? {
+            ...current,
+            answered: current.answered.filter((answered) => answered !== id),
+            unread: current.unread.filter((unread) => unread !== id),
+          }
+        : current,
+    );
+  };
+  // A chosen matter's default is read without holding the day's matching.
+  return {
+    candidates,
+    refreshCandidates,
+    resolving: dayUnresolved,
+    retryRead,
+  };
 }
 
 /**

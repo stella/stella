@@ -14,13 +14,13 @@
  */
 
 import type { SQLWrapper } from "drizzle-orm";
+import * as p from "drizzle-orm/pg-core";
 
 import { caseLawDecisions } from "./case-law";
 import {
   bytea,
   globalCaseLawPolicies,
   jsonb,
-  p,
   publicLawReaderPolicies,
   safeUuid,
   sql,

@@ -1,3 +1,5 @@
+import * as p from "drizzle-orm/pg-core";
+
 import { denyStellaAccessPolicies } from "@/api/db/rls";
 
 import {
@@ -7,7 +9,6 @@ import {
   agentSkillRevisionPolicies,
   jsonb,
   organization,
-  p,
   pUuid,
   safeOrganizationId,
   safeUuid,
