@@ -540,6 +540,29 @@ const declaresInBlock = (statements: readonly Node[], name: string) =>
           bindingContains(declaration.id, name),
         )),
   );
+/**
+ * A method's parameters, read at the method itself: TypeScript's method node
+ * also holds the computed key and decorators, which oxc keeps beside the
+ * function value rather than inside it.
+ */
+const methodParameters = (scope: Node): readonly Node[] => {
+  if (
+    (scope.type === "MethodDefinition" ||
+      scope.type === "TSAbstractMethodDefinition") &&
+    scope.kind === "method"
+  ) {
+    return scope.value.params;
+  }
+  if (
+    scope.type === "Property" &&
+    scope.method &&
+    scope.kind === "init" &&
+    scope.value.type === "FunctionExpression"
+  ) {
+    return scope.value.params;
+  }
+  return [];
+};
 const shadowed = (syntax: Syntax, node: Node, name: string) => {
   for (const scope of ancestorsOf(node, syntax.parents)) {
     const role =
@@ -550,10 +573,9 @@ const shadowed = (syntax: Syntax, node: Node, name: string) => {
       scope.type === "ArrowFunctionExpression" ||
       scope.type === "FunctionDeclaration" ||
       scope.type === "TSDeclareFunction" ||
-      (scope.type === "FunctionExpression" &&
-        (role === "function" || role === "method"))
+      (scope.type === "FunctionExpression" && role === "function")
         ? scope.params
-        : [];
+        : methodParameters(scope);
     if (
       parameters.some((parameter) =>
         bindingContains(parameterBinding(parameter).name, name),
