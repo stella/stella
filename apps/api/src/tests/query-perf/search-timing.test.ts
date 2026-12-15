@@ -95,7 +95,8 @@ const PHRASING_FIELDS = [
   "pageWordsMs",
   "postScanMs",
   "countsMs",
-  "admissionWaitMs",
+  "admissionQueuedMs",
+  "admissionWaitSumMs",
   "unattributedMs",
 ] as const;
 
@@ -122,7 +123,8 @@ const phrasingTimes = (record: LogRecord): TimedCall["phrasings"][number] => ({
   pageWordsMs: numberAt(record, "pageWordsMs"),
   postScanMs: numberAt(record, "postScanMs"),
   countsMs: numberAt(record, "countsMs"),
-  admissionWaitMs: numberAt(record, "admissionWaitMs"),
+  admissionQueuedMs: numberAt(record, "admissionQueuedMs"),
+  admissionWaitSumMs: numberAt(record, "admissionWaitSumMs"),
   unattributedMs: numberAt(record, "unattributedMs"),
 });
 

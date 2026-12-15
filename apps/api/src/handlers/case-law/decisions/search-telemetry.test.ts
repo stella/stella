@@ -8,15 +8,18 @@ import {
   spyOn,
   test,
 } from "bun:test";
+import fc from "fast-check";
 
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
 import { observeRegistryRequest } from "@stll/business-registries/shared/request-observer";
+import { assertProperty } from "@stll/property-testing";
 
 import {
   countDroppedIdentityCandidates,
   reportMissingSearchSnippets,
 } from "@/api/handlers/case-law/decisions/search";
 import {
+  admissionQueuedMs,
   CASE_LAW_SEARCH_STAGE,
   caseLawSearchCallPhrasings,
   caseLawSearchStageInContext,
@@ -43,6 +46,7 @@ import {
   reportCorpusEngineAnswer,
   runAsCorpusEngineRequest,
 } from "@/api/lib/legal-search/corpus-engine-answer";
+import { reportCorpusAdmissionWait } from "@/api/lib/legal-search/corpus-index-admission";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
 import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
@@ -73,7 +77,8 @@ const timeWith = (
     postScan: 0,
   },
   arms: { alternatesMs: 0, pageWordsMs: 0, countsMs: 0, topUpMs: 0 },
-  admissionWaitMs: 0,
+  admissionQueuedMs: 0,
+  admissionWaitSumMs: 0,
   unattributedMs,
 });
 
@@ -497,7 +502,8 @@ describe("the completed-search record", () => {
       scanAndFacetsMs: 97,
       countsMs: 0,
       topUpMs: 0,
-      admissionWaitMs: 0,
+      admissionQueuedMs: 0,
+      admissionWaitSumMs: 0,
       unattributedMs: 33,
       ...engineAttributesWith(),
       dbReads: 6,
@@ -933,6 +939,7 @@ describe("the search-call record", () => {
       restMs,
       partialPass,
       ending,
+      admissionWaitMs = 0,
     }: {
       index: number;
       country: string;
@@ -944,6 +951,8 @@ describe("the search-call record", () => {
       restMs: number;
       partialPass: boolean;
       ending: "completes" | "cancelled";
+      /** An engine slot it waited for before its stages, ending as they start. */
+      admissionWaitMs?: number;
     }) =>
       await Result.tryPromise({
         try: async () =>
@@ -957,6 +966,9 @@ describe("the search-call record", () => {
                 run: async (trace) => {
                   const startedAt = clock.nowMs;
                   trace.partialPass = partialPass;
+                  if (admissionWaitMs > 0) {
+                    reportCorpusAdmissionWait(admissionWaitMs);
+                  }
                   for (const [stage, ms] of stages) {
                     // db-await-in-loop: stages of one search run in order.
                     await trace.stages.time(stage, async () => {
@@ -1080,6 +1092,51 @@ describe("the search-call record", () => {
       }
       return callRecords().at(0)?.attributes ?? {};
     };
+
+    test("counts countries that waited for the engine together once, and each in the sum", async () => {
+      const clock = { nowMs: 1000 };
+      const performanceNow = spyOn(performance, "now").mockImplementation(
+        () => clock.nowMs,
+      );
+      try {
+        await recordCaseLawSearchCall({
+          surface: SEARCH_CALL_SURFACE.mcp,
+          kind: SEARCH_CALL_KIND.countries,
+          profile,
+          country: undefined,
+          outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+          run: async () => {
+            // Both waited for the same 30 ms; the clock stands still, so
+            // neither wait moves past the other however they interleave.
+            await Promise.all(
+              ["CZE", "SVK"].map(
+                async (country, index) =>
+                  await countrySearch({
+                    index,
+                    country,
+                    clock,
+                    stages: [],
+                    restMs: 0,
+                    partialPass: false,
+                    ending: "completes",
+                    admissionWaitMs: 30,
+                  }),
+              ),
+            );
+            return "answer";
+          },
+        });
+      } finally {
+        performanceNow.mockRestore();
+      }
+      expect(callRecords().at(0)?.attributes).toMatchObject({
+        phrasingRecords: 2,
+        admissionQueuedMs: 30,
+        admissionWaitSumMs: 60,
+        slowestAdmissionQueuedMs: 30,
+        slowestAdmissionWaitSumMs: 30,
+      });
+    });
 
     test("names its slowest country, whose stages and remainder add up to its time", async () => {
       const attributes = await callAcross({ nowMs: 1000 }, "completes");
@@ -1503,6 +1560,66 @@ describe("incomplete search-answer counters", () => {
       ]);
     } finally {
       recording.restore();
+    }
+  });
+});
+
+describe("the time a search spent queued for the engine", () => {
+  test("waits that overlap count once in the queued time and each in the sum", () => {
+    assertProperty(
+      "waits that overlap count once in the queued time and each in the sum",
+      fc.property(
+        fc.array(
+          fc.record({
+            endedAtMs: fc.integer({ min: 0, max: 200 }),
+            waitedMs: fc.integer({ min: 0, max: 60 }),
+          }),
+          { maxLength: 12 },
+        ),
+        (waits) => {
+          // Brute force over whole milliseconds: each one some wait covers.
+          const covered = new Set(
+            waits.flatMap(({ endedAtMs, waitedMs }) =>
+              Array.from(
+                { length: waitedMs },
+                (_, at) => endedAtMs - waitedMs + at,
+              ),
+            ),
+          );
+          const queued = admissionQueuedMs(waits);
+          expect(queued).toBe(covered.size);
+          expect(queued).toBeLessThanOrEqual(
+            waits.reduce((sum, { waitedMs }) => sum + waitedMs, 0),
+          );
+          expect(queued).toBeGreaterThanOrEqual(
+            Math.max(0, ...waits.map(({ waitedMs }) => waitedMs)),
+          );
+        },
+      ),
+    );
+  });
+
+  test("a search whose reads waited together reports the wait once and the sum beside it", async () => {
+    const performanceNow = spyOn(performance, "now").mockImplementation(
+      () => 1000,
+    );
+    try {
+      const account = await runTracedCaseLawSearch({
+        country: "CZE",
+        observer: "unobserved",
+        run: async (trace) => {
+          // Three reads that waited for the same 100 ms, reported as they end.
+          reportCorpusAdmissionWait(100);
+          reportCorpusAdmissionWait(100);
+          reportCorpusAdmissionWait(100);
+          trace.reported = true;
+          return await Promise.resolve(caseLawSearchTimeAccount(trace, 150));
+        },
+      });
+      expect(account.admissionQueuedMs).toBe(100);
+      expect(account.admissionWaitSumMs).toBe(300);
+    } finally {
+      performanceNow.mockRestore();
     }
   });
 });

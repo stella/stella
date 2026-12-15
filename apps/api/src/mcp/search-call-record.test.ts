@@ -43,7 +43,10 @@ const PHRASING_RECORDS = new Set([
   "case_law.search.incomplete",
 ]);
 
-/** The work fields a call sums from its phrasings' records. */
+/**
+ * The work fields a call sums from its phrasings' records. Not
+ * `admissionQueuedMs`: a call counts phrasings that queued together once.
+ */
 const WORK_FIELDS = [
   "engineRequests",
   "rounds",
@@ -78,7 +81,7 @@ const WORK_FIELDS = [
   "scanAndFacetsMs",
   "countsMs",
   "topUpMs",
-  "admissionWaitMs",
+  "admissionWaitSumMs",
   "unattributedMs",
 ] as const;
 
@@ -174,7 +177,8 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
         postScan: 0,
       },
       arms: { alternatesMs: 1, pageWordsMs: n % 4, countsMs: 0, topUpMs: 0 },
-      admissionWaitMs: n % 2,
+      admissionQueuedMs: 0,
+      admissionWaitSumMs: n % 2,
       unattributedMs: 1,
     },
     totalMs: 9,
