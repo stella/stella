@@ -27,12 +27,12 @@ import {
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@stll/ui/tabs";
 
 import { usePermissions } from "@/hooks/use-permissions";
+import { useAnalytics } from "@/lib/analytics/provider";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { bulkMutateMemories } from "@/lib/memory-api";
 import type { BulkMemoryAction } from "@/lib/memory-api";
-import { captureError } from "@/lib/telemetry/capture";
 import { MemoryCreateForm } from "@/routes/_protected.settings/-components/account/memory/memory-create-form";
 import { canManageMatterMemory } from "@/routes/_protected.settings/-components/account/memory/memory-panel.logic";
 import {
@@ -396,6 +396,7 @@ const MemoryListBody = ({
   const t = useTranslations("memory");
   const commonT = useTranslations("common");
   const tErrors = useTranslations("errors");
+  const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -420,7 +421,7 @@ const MemoryListBody = ({
       });
     },
     onError: (error) => {
-      captureError(error, {
+      analytics.captureError(error, {
         feature: "memory.bulk",
         scope: { type: "handler", handlerId: "MemoryListBody:bulk" },
       });
