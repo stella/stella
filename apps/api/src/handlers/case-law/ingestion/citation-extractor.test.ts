@@ -1695,6 +1695,16 @@ describe("extractCitations", () => {
       ).toEqual(["CE:ECHR:2018:0405JUD004016012"]);
     });
 
+    test("keeps its printed place beside addresses", () => {
+      const ecli = "CE:ECHR:2018:0405JUD004016012";
+      const address = `https://example.org/😀/é?a=(${ecli})`;
+      const text = `${address} viz ${ecli} a ${address}`;
+      const [citation] = extractCitations([{ index: 0, text }]);
+      expect(citation?.citationText).toBe(ecli);
+      expect(shortEclisIn(text)).toEqual([ecli]);
+      expect(shortEclisIn(`${address} a ${address}`)).toEqual([]);
+    });
+
     test("ends where the full form ends, whatever follows it", () => {
       const short = "CE:ECHR:2018:0405JUD004016012";
       for (const tail of ["", ".", ", § 78", ")", ".A", ".A further", ".1."]) {

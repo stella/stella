@@ -1018,6 +1018,27 @@ const CZE_GATED_PATTERNS: ReadonlySet<RegExp> = new Set([
   CZ_FILE_NUMBER_LETTER_FIRST_PATTERN,
 ]);
 
+/**
+ * The short ECLI habit for the European Court of Human Rights: the Court of
+ * Justice cites it as "CE:ECHR:2018:0405JUD004016012". The ordinal is the
+ * Court's own: month and day, document type (judgment, decision or
+ * Commission report, the three it gives an ECLI), nine-digit application
+ * number. It is read whole or not at all: cut short, it would name every
+ * judgment of that day. What follows a dot is read as the full form reads it,
+ * so both spellings keep one key. An address is not a citation: neither a
+ * path or query part, nor anything later in the same URL (`withoutAddresses`).
+ */
+const SHORT_ECHR_ECLI_PATTERN =
+  /(?<!ECLI:|[\w/=?&#%+])CE:ECHR:(?:19[5-9]|20\d)\d:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:JUD|DEC|REP)\d{9}(?!\w)(?:\.[\w.]*)?/gu;
+
+/**
+ * The text with each address blanked from its "://" on, every offset kept.
+ * One pass over the text, where a lookbehind from each match would walk the
+ * same address again.
+ */
+const withoutAddresses = (text: string): string =>
+  text.replaceAll(/:\/\/\S*/gu, (address) => " ".repeat(address.length));
+
 const CITATION_PATTERNS: RegExp[] = [
   // Czech/Slovak case number: "sp. zn. 21 Cdo 1234/2020", "sp. zn.
   // 33 Cb/209/2010", "sp.zn.: 38Csp/281/2025", "sp. zn 5Obdo/23/2016" (no
@@ -1132,15 +1153,7 @@ const CITATION_PATTERNS: RegExp[] = [
   // identifier.
   /(?<!ECLI:)\bEU:[CTF]:\d{4}:\d+\b/gu,
 
-  // The same habit for the European Court of Human Rights: the Court of
-  // Justice cites it as "CE:ECHR:2018:0405JUD004016012". The ordinal is the
-  // Court's own: month and day, document type (judgment, decision or
-  // Commission report, the three it gives an ECLI), nine-digit application
-  // number. It is read whole or not at all: cut short, it would name every
-  // judgment of that day. What follows a dot is read as the full form above
-  // reads it, so both spellings keep one key. An address is not a citation:
-  // neither a path or query part, nor anything later in the same URL.
-  /(?<!ECLI:|[\w/=?&#%+])CE:ECHR:(?:19[5-9]|20\d)\d:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?:JUD|DEC|REP)\d{9}(?!\w)(?:\.[\w.]*)?(?<!:\/\/\S*)/gu,
+  SHORT_ECHR_ECLI_PATTERN,
 
   // Pre-1989 CJEU case numbers carry no C-/T- prefix (the Court introduced
   // it in 1989): "60/81", or joined as "169/83 e 136/84" / "15/76 and
@@ -2472,11 +2485,15 @@ const citationsOf = (
       // End of a joined KIO run too long to key as one citation; the
       // dockets up to it are read one at a time.
       let kioRunEnd = -1;
+      const searched =
+        pattern === SHORT_ECHR_ECLI_PATTERN
+          ? withoutAddresses(section.text)
+          : section.text;
 
       for (
-        let match = pattern.exec(section.text);
+        let match = pattern.exec(searched);
         match !== null;
-        match = pattern.exec(section.text)
+        match = pattern.exec(searched)
       ) {
         const projected = storageBoundedCitationMatch({
           pattern,
