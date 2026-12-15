@@ -84,17 +84,23 @@ test("publisher identity does not collapse corrigenda, versions or legacy number
 
 test("a CELEX number states the kind of text it names, and nothing else does", () => {
   for (const [identifier, kind] of [
-    ["32011L0083", "act"],
+    ["32011L0083", { type: "act" }],
     // A number qualifier names another act of that number, not a correction.
-    ["31962R0031(01)", "act"],
-    ["12016E/TXT", "act"],
-    ["32011L0083R(01)", "corrigendum"],
-    ["31962R0031(01)R(02)", "corrigendum"],
-    [" celex:32011l0083r(01) ", "corrigendum"],
-    ["02011L0083-20220528", "consolidation"],
-    ["01962R0031(01)-20140501", "consolidation"],
+    ["31962R0031(01)", { type: "act" }],
+    ["12016E/TXT", { type: "act" }],
+    ["32011L0083R(01)", { type: "corrigendum" }],
+    ["31962R0031(01)R(02)", { type: "corrigendum" }],
+    [" celex:32011l0083r(01) ", { type: "corrigendum" }],
+    ["02011L0083-20220528", { type: "consolidation", on: "2022-05-28" }],
+    ["01962R0031(01)-20140501", { type: "consolidation", on: "2014-05-01" }],
+    ["02011L0083-20240229", { type: "consolidation", on: "2024-02-29" }],
+    // A consolidation of a day that does not exist.
+    ["02011L0083-20230229", null],
+    ["02011L0083-20221301", null],
+    ["02011L0083-00000101", null],
     // Unread, so without a kind, however it ends.
     ["22012A0314R(01)", null],
+    ["02011A001-20220528", null],
     ["02011L0083-20220528R(01)", null],
     ["32011L0083R()", null],
     ["R(01)", null],

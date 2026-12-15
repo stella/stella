@@ -1,7 +1,9 @@
 import { Result } from "better-result";
 
+import { isApiDate } from "@stll/api-contract/api-date";
+
 const CELEX_SECONDARY =
-  /^(?:3\d{4}[RLDS]\d{4,}(?:\(\d+\))?(?<corrigendum>R\(\d+\))?|0\d{4}[RLDS]\d{4,}(?:\(\d+\))?(?<consolidation>-\d{8}))$/u;
+  /^(?:3\d{4}[RLDS]\d{4,}(?:\(\d+\))?(?<corrigendum>R\(\d+\))?|0\d{4}[RLDS]\d{4,}(?:\(\d+\))?-(?<consolidatedOn>\d{8}))$/u;
 const CELEX_PRIMARY = /^1\d{4}[MEP]\/TXT$/u;
 const ELI_SECONDARY =
   /^\/eli\/(?:reg|dir|dec)(?:_del|_impl)?\/\d{4}\/[1-9]\d*(?:\(\d+\))?(?:\/[a-zA-Z0-9_.()-]+)*$/u;
@@ -9,11 +11,16 @@ const ELI_PRIMARY =
   /^\/eli\/treaty\/(?:teu|tfeu|char)_\d{4}(?:\/[a-zA-Z0-9_.()-]+)*$/u;
 
 /** What a CELEX number itself says the text it names is. */
-export type EuCelexKind = "act" | "corrigendum" | "consolidation";
+export type EuCelexKind =
+  | { type: "act" }
+  | { type: "corrigendum" }
+  /** `on` is the day the number itself is dated, as YYYY-MM-DD. */
+  | { type: "consolidation"; on: string };
 
 /**
  * The kind a bare or prefixed CELEX number states, or null for anything this
- * grammar does not read: never a kind guessed from part of a number.
+ * grammar does not read, a consolidation of no calendar day included: never a
+ * kind guessed from part of a number.
  */
 export const readEuCelexKind = (raw: string): EuCelexKind | null => {
   const identifier = normalizeEuLegalIdentifier(raw);
@@ -21,16 +28,21 @@ export const readEuCelexKind = (raw: string): EuCelexKind | null => {
     return null;
   }
   if (CELEX_PRIMARY.test(identifier)) {
-    return "act";
+    return { type: "act" };
   }
   const suffixes = CELEX_SECONDARY.exec(identifier)?.groups;
   if (suffixes === undefined) {
     return null;
   }
   if (suffixes["corrigendum"] !== undefined) {
-    return "corrigendum";
+    return { type: "corrigendum" };
   }
-  return suffixes["consolidation"] === undefined ? "act" : "consolidation";
+  const day = suffixes["consolidatedOn"];
+  if (day === undefined) {
+    return { type: "act" };
+  }
+  const on = `${day.slice(0, 4)}-${day.slice(4, 6)}-${day.slice(6)}`;
+  return isApiDate(on) ? { type: "consolidation", on } : null;
 };
 
 /**
