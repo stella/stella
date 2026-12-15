@@ -201,6 +201,7 @@ test.each(["eu", "global"] as const)(
     expect(result.decisions.eligible).toEqual({
       state: "undecided",
       reason: "failed",
+      failureReason: "tagged_failure",
       confidence: null,
       source: "generative",
       model: null,

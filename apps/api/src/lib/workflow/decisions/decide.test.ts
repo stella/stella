@@ -1275,6 +1275,40 @@ describe("decide", () => {
   });
 });
 
+test("a generated choice that contradicts itself is the model's failure, not a defect", async () => {
+  const decision = await decide({
+    id: "test.contradicting-output",
+    dataClass: "customer",
+    orgAIConfig: null,
+    state,
+    question: choice("Is it signed?", { yes: "Signed", no: "Not signed" }),
+    client: null,
+    generator: async () =>
+      await Promise.resolve({
+        model: "generative-test",
+        output: {
+          answers: [
+            {
+              id: "answer",
+              answer: {
+                type: "choice",
+                choice: "yes",
+                probabilities: { yes: 0.6, no: 0.6 },
+                confidence: 0.6,
+              },
+              evidence: null,
+            },
+          ],
+        },
+      }),
+  });
+  expect(decision).toMatchObject({
+    state: "undecided",
+    reason: "failed",
+    failureReason: "model_output_invalid",
+  });
+});
+
 test("a question that cannot fit the provider budget fails without dispatching", async () => {
   const organizationId = toSafeId<"organization">("org-decision-oversize");
   let dispatched = 0;

@@ -861,7 +861,7 @@ const bindGeneratedDecision = ({
     return failed(
       observeDecisionFailure({
         decisionId,
-        error: bound.error,
+        error: classifyFailure(bound.error, "model_output_invalid"),
         source: "generative",
       }),
     );
