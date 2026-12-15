@@ -302,14 +302,12 @@ const linkRepublished = async (
       retiredDecisionId: retiredId,
       canonicalDecisionId: canonicalId,
     });
-    await tx
-      .insert(caseLawDecisionAliasMovedIdentities)
-      .values(
-        moved.map((identity) => ({
-          ...identity,
-          retiredDecisionId: retiredId,
-        })),
-      );
+    await tx.insert(caseLawDecisionAliasMovedIdentities).values(
+      moved.map((identity) => ({
+        ...identity,
+        retiredDecisionId: retiredId,
+      })),
+    );
   });
 };
 
