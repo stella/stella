@@ -34,3 +34,30 @@ export const markOpaqueCursor = ({
   OPAQUE_CURSOR_MARKERS.has(valibotAction)
     ? { ...jsonSchema, [OPAQUE_CURSOR_KEYWORD]: true }
     : undefined;
+
+const ISSUED_CURSOR_REQUIREMENTS = new WeakSet<object>();
+
+/**
+ * Refuses a string no encoder behind the property issued. It runs on every
+ * parse and the published schema leaves it out: a caller cannot act on the
+ * shape of an opaque value, only on the refusal.
+ */
+export const issuedCursorCheck = (
+  isIssued: (value: string) => boolean,
+  message: string,
+) => {
+  // A fresh function, so registering it never marks a predicate that another
+  // schema uses for something else.
+  const requirement = (value: string): boolean => isIssued(value);
+  ISSUED_CURSOR_REQUIREMENTS.add(requirement);
+  return v.check(requirement, message);
+};
+
+/** Whether an action, or the issue it raised, is an {@link issuedCursorCheck}. */
+export const isIssuedCursorCheck = (source: {
+  type: string;
+  requirement?: unknown;
+}): boolean =>
+  source.type === "check" &&
+  typeof source.requirement === "function" &&
+  ISSUED_CURSOR_REQUIREMENTS.has(source.requirement);

@@ -336,9 +336,6 @@ const searchBoeLegislationArgsSchema = nullAsAbsent(
         description: "nextCursor from the previous page",
         // The one surface not paginated by a base64 codec: the BOE numbers its
         // own pages, so the offset it issued is what a continuation echoes.
-        // The offset's own width lives in the reader rather than in a declared
-        // maxLength, so a made-up value wider than an offset is read as no
-        // cursor instead of refused for being too long.
         issuedBy: isBoeOffsetCursor,
       }),
       law_id: v.optional(

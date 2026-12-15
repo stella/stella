@@ -6719,7 +6719,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  test("search_legislation answers a made-up cursor with the first page", async () => {
+  test("search_legislation answers an empty cursor with the first page", async () => {
     searchLegislationHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
       items: [],
@@ -6730,7 +6730,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const result = await handleMcpToolCall({
       // What a client that must fill every declared property sends before it
       // has a cursor to send.
-      args: { country: "cze", cursor: " ", query: "nahrada skody" },
+      args: { country: "cze", cursor: "", query: "nahrada skody" },
       context: createContext(),
       toolName: "search_legislation",
     });
@@ -6741,6 +6741,23 @@ describe("OpenAI-compatible MCP tools", () => {
       limit: 10,
       query: "nahrada skody",
     });
+  });
+
+  test("search_legislation refuses a made-up cursor and says to omit it", async () => {
+    const result = await handleMcpToolCall({
+      args: { country: "cze", cursor: "none", query: "nahrada skody" },
+      context: createContext(),
+      toolName: "search_legislation",
+    });
+
+    expect(validationEnvelope(result)["issues"]).toEqual([
+      {
+        path: "cursor",
+        message: expect.stringContaining("Omit it"),
+        reason: "malformed_cursor",
+      },
+    ]);
+    expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
   });
 
   test("search_legislation names the admitted codes for a country outside the corpus", async () => {
@@ -9468,7 +9485,7 @@ describe("OpenAI-compatible MCP tools", () => {
         args: {
           queries: ["promlčení náhrady škody"],
           limit: 10,
-          cursor: " ",
+          cursor: "",
           court: " ",
           country: "CZE",
           language: "-",

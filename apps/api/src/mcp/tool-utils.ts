@@ -9,6 +9,7 @@ import {
   askSentence,
 } from "@stll/agent-input";
 import { resolveLegalCitationLinks } from "@stll/api-contract/legal-citation-links";
+import { isIssuedCursorCheck } from "@stll/api-contract/opaque-cursor";
 import { workspaceAcceptsWrites } from "@stll/api-contract/workspace-status";
 import { declareFailureClass } from "@stll/errors";
 import {
@@ -545,6 +546,9 @@ const valibotIssueReason = (
   }
   if (OBJECT_ISSUE_TYPES.has(issue.type) && issue.expected === "never") {
     return AGENT_INPUT_REFUSAL_REASON.unknownParameter;
+  }
+  if (isIssuedCursorCheck(issue)) {
+    return AGENT_INPUT_REFUSAL_REASON.malformedCursor;
   }
   if (issue.type === "partial_check") {
     return AGENT_INPUT_REFUSAL_REASON.conflict;
