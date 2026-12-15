@@ -67,7 +67,7 @@ jobs:
       required: ${{ steps.changes.outputs.required }}
     steps:
       - name: Checkout
-        uses: stella/.github/actions/partial-clone-checkout@7d719a3632282d73b7b66d7e684abd3328879f87
+        uses: stella/.github/actions/partial-clone-checkout@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -114,14 +114,14 @@ jobs:
           persist-credentials: false
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
 
       - name: Autobuild
-        uses: github/codeql-action/autobuild@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/autobuild@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
 
       - name: Run CodeQL analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:${{ matrix.language }}"

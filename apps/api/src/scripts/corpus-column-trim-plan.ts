@@ -2,8 +2,8 @@ import * as v from "valibot";
 
 import { namesEmptyCorpusPayload } from "@/api/lib/case-law/stored-payload";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
-import { payloadCarriesDocument } from "@/api/lib/legal-search/corpus-content-hash";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
+import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 
 /**
  * Decision logic for the corpus column trim (`corpus-column-trim.ts`),

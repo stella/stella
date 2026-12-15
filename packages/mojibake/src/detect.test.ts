@@ -541,3 +541,12 @@ describe("short mis-decoded text in letters alone", () => {
     },
   );
 });
+
+test("foreign institution names alone do not establish a charset change", () => {
+  const title = "Direcţia Generală de Soluţionare a Contestaţiilor";
+  for (const count of [1, 2, 5]) {
+    expect(checkTextEncoding(`${title} `.repeat(count), "fi")).toEqual({
+      status: "clean",
+    });
+  }
+});

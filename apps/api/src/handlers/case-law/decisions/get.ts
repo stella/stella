@@ -625,7 +625,7 @@ const readHostDecisionBody = async ({
     readerAst,
     body,
     // Stored sections alone do not make a read readable: such a row stays
-    // pending, so the on-demand document fetch still runs for it.
+    // pending, so the ingestion queue still fetches its document.
     hasLegacyReadableDocument: hostAstIsUsable || Boolean(fulltext),
     projectionDigest: astRead.projectionDigest,
     documentAstSource: astRead.source,

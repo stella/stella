@@ -58,7 +58,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Bun
-        uses: stella/.github/actions/setup-bun-cached@7d719a3632282d73b7b66d7e684abd3328879f87
+        uses: stella/.github/actions/setup-bun-cached@6addb5b2b11b202554eee18beedcc84fadd09fee
         with:
           save: ${{ github.ref == 'refs/heads/main' }}
           bun-version-file: "package.json"
@@ -109,7 +109,9 @@ jobs:
 
       - name: Convert every converted format
         working-directory: apps/api
-        run: bun run test src/lib/files/converted-formats.converter.test.ts
+        # Only the converter suite: the API's `test` script also runs every
+        # Tear suite, which ci.yml covers and which needs the full API env.
+        run: bun run generate:runtime && bun scripts/run-tests.ts src/lib/files/converted-formats.converter.test.ts
         env:
           STELLA_RUN_CONVERTER_TESTS: "true"
           GOTENBERG_URL: "http://127.0.0.1:3000"

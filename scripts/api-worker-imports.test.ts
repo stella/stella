@@ -270,11 +270,11 @@ const packageLaunches = [
   "packages/scripts/src/test-fixtures/job-launcher-leader.ts:96",
   "packages/scripts/src/test-fixtures/signal-cleanup-child.ts:29",
   "packages/scripts/src/test-source-write-census.ts:547",
-  "packages/scripts/src/tsc-native.ts:45",
+  "packages/scripts/src/tsc-native.ts:51",
   "packages/scripts/src/web-generation-cache.test.ts:126",
   "packages/scripts/src/web-generation-cache.test.ts:458",
   "packages/scripts/src/web-generation-cache.test.ts:519",
-  "packages/scripts/src/workspace-hygiene.ts:175",
+  "packages/scripts/src/workspace-hygiene.ts:177",
   "packages/test-state/src/test-state.test.ts:34",
   "packages/typescript-config/bun-test-each.test.ts:80",
   "packages/ui/src/components/hex-color-picker.tsx:251",
@@ -359,7 +359,7 @@ for (const file of [
   }
 }
 launch(
-  "lib/subprocess.ts:403",
+  "lib/subprocess.ts:415",
   "Text and binary subprocess helper forwards workerPath from its callers",
   ...[...forwarded].map((file) => `/${file}`),
 );

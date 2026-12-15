@@ -462,7 +462,8 @@ export const STEP_ANSWER_SHAPES = {
           {
             status: "pending",
             decisionId: DECISION_ID,
-            message: "Read this decision again on its own.",
+            message: "Read this decision again later.",
+            decision: decisionWithoutDetails,
           },
           {
             status: "read_failed",

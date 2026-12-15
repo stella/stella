@@ -13,6 +13,7 @@ import { HttpStatusResponse, status } from "@/api/http/status";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import type { CaseLawCountrySearch } from "@/api/lib/legal-search/case-law-multi-country";
+import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
@@ -26,7 +27,12 @@ const DECISION_ID = "00000000-0000-4000-8000-0000000d0001";
 const scopedDb = asTestRaw<ScopedDb>({});
 
 type SearchCall = {
-  body: { country: string; limit: number; cursor?: string };
+  body: {
+    country: string;
+    limit: number;
+    cursor?: string;
+    projection?: string;
+  };
   signal?: AbortSignal;
 };
 
@@ -124,6 +130,22 @@ describe("the palette's case-law section", () => {
         PUBLIC_CASE_LAW_COUNTRIES.length,
       ),
     );
+  });
+
+  test("asks every country for a preview: the excerpt, not the words", async () => {
+    const { calls, search } = corpus();
+    await searchCaseLawSectionHandler({
+      body: body(),
+      organizationId: ORGANIZATION_ID,
+      scopedDb,
+      search,
+      loadJurisdictions: practising([]),
+    });
+
+    expect(calls.length).toBe(PUBLIC_CASE_LAW_COUNTRIES.length);
+    expect(
+      new Set(calls.map(({ body: { projection } }) => projection)),
+    ).toEqual(new Set([LEGAL_SEARCH_PROJECTION.preview]));
   });
 
   test("answers corpus hits in the global-search hit shape", async () => {

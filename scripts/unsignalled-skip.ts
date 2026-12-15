@@ -15,7 +15,7 @@ import { isExcludedSource } from "./source-globs";
 // generic utilities are outside this metric's source surface.
 export const UNSIGNALLED_SKIP_SOURCE_GLOBS = [
   "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
-  "apps/api/src/handlers/case-law/decisions/{read*,get,by-slug,document-on-demand}.ts",
+  "apps/api/src/handlers/case-law/decisions/{read*,get,by-slug,document-demand}.ts",
   "apps/api/src/handlers/legislation/{get,read,by-slug,provision*,version*,resolve}.ts",
   "apps/api/src/lib/legal-search/**/*.ts",
   "apps/api/src/lib/case-law/{decision-text,stored-payload,stored-analysis,published-decisions,analysis-store*}.ts",

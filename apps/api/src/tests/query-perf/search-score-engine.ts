@@ -6,6 +6,10 @@ import { sleep } from "@stll/concurrency/sleep";
 import { caseLawSearchPhrasingInContext } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import {
+  type CorpusEngineRequestKind,
+  corpusEngineRequestKindInContext,
+} from "@/api/lib/legal-search/corpus-engine-answer";
+import {
   type CorpusSearchAdmissionGate,
   reportCorpusAdmissionWait,
 } from "@/api/lib/legal-search/corpus-index-admission";
@@ -98,8 +102,14 @@ const textOf = (query: string | { query: unknown }): string =>
   typeof query === "string" ? query : JSON.stringify(query.query);
 
 /** What one engine call asked for, the units the scorecard counts. */
-type SearchScoreEngineCall = {
+export type SearchScoreEngineCall = {
   method: "search" | "scoredSearch" | "aggregate";
+  /** What the request reads for (the scan, the excerpts, the words...). */
+  kind: CorpusEngineRequestKind;
+  /** The phrasing of the call it belongs to (a country, for `search`). */
+  phrasing: number | undefined;
+  /** The index asked: one per country and generation. */
+  indexId: string;
   /** Hits asked for; zero for an aggregation. */
   requestedHits: number;
   startOffset: number;
@@ -239,12 +249,15 @@ export const installSearchScoreEngine = ({
   const chains = createEngineChains();
   const spies = [
     spyOn(engine, "scoredSearch").mockImplementation(
-      async ({ query, from, size }) => {
+      async ({ indexId, query, from, size }) => {
         const text = textOf(query);
         const answers = answersTo(text);
         const chain = chains.start();
         calls.push({
           method: "scoredSearch",
+          kind: corpusEngineRequestKindInContext(),
+          phrasing: caseLawSearchPhrasingInContext(),
+          indexId,
           requestedHits: size,
           startOffset: from,
           orLeaves: orLeavesOf(text),
@@ -265,12 +278,15 @@ export const installSearchScoreEngine = ({
       },
     ),
     spyOn(engine, "search").mockImplementation(
-      async ({ query, maxHits, startOffset, snippetFields }) => {
+      async ({ indexId, query, maxHits, startOffset, snippetFields }) => {
         const answers = answersTo(query);
         const from = startOffset ?? 0;
         const chain = chains.start();
         calls.push({
           method: "search",
+          kind: corpusEngineRequestKindInContext(),
+          phrasing: caseLawSearchPhrasingInContext(),
+          indexId,
           requestedHits: maxHits,
           startOffset: from,
           orLeaves: orLeavesOf(query),
@@ -292,28 +308,33 @@ export const installSearchScoreEngine = ({
         return answer;
       },
     ),
-    spyOn(engine, "aggregate").mockImplementation(async ({ query, aggs }) => {
-      const chain = chains.start();
-      calls.push({
-        method: "aggregate",
-        requestedHits: 0,
-        startOffset: 0,
-        orLeaves: orLeavesOf(query),
-        aggregations: Object.keys(aggs).length,
-        depth: chain.depth,
-      });
-      const answer = await served("aggregate", () => {
-        const aggregations = requestWorkAggregations(Object.keys(aggs));
-        const decisions = decisionsIn(query);
-        return Result.ok(
-          decisions !== undefined && "decisions" in aggregations
-            ? { ...aggregations, decisions }
-            : aggregations,
-        );
-      });
-      chain.settle();
-      return answer;
-    }),
+    spyOn(engine, "aggregate").mockImplementation(
+      async ({ indexId, query, aggs }) => {
+        const chain = chains.start();
+        calls.push({
+          method: "aggregate",
+          kind: corpusEngineRequestKindInContext(),
+          phrasing: caseLawSearchPhrasingInContext(),
+          indexId,
+          requestedHits: 0,
+          startOffset: 0,
+          orLeaves: orLeavesOf(query),
+          aggregations: Object.keys(aggs).length,
+          depth: chain.depth,
+        });
+        const answer = await served("aggregate", () => {
+          const aggregations = requestWorkAggregations(Object.keys(aggs));
+          const decisions = decisionsIn(query);
+          return Result.ok(
+            decisions !== undefined && "decisions" in aggregations
+              ? { ...aggregations, decisions }
+              : aggregations,
+          );
+        });
+        chain.settle();
+        return answer;
+      },
+    ),
   ];
   return {
     /** The calls made since the last take, which it clears. */
@@ -338,6 +359,20 @@ export type SearchScoreEngineWork = {
   engineOrLeaves: number;
   /** The longest chain of engine round trips one waited on the next. */
   engineDepth: number;
+};
+
+/**
+ * Requests by what each read for: which output field the engine was asked
+ * for, measured rather than estimated.
+ */
+export const searchScoreRequestsByKind = (
+  calls: readonly SearchScoreEngineCall[],
+): Partial<Record<CorpusEngineRequestKind, number>> => {
+  const counts: Partial<Record<CorpusEngineRequestKind, number>> = {};
+  for (const { kind } of calls) {
+    counts[kind] = (counts[kind] ?? 0) + 1;
+  }
+  return counts;
 };
 
 /** One call's engine work, as the scorecard compares it. */

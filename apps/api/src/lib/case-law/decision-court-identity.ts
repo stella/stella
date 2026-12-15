@@ -15,7 +15,12 @@
 import { panic, Result, TaggedError } from "better-result";
 
 import {
+  type CaseLawJurisdiction,
+  isCaseLawJurisdiction,
+} from "@stll/api-contract/case-law-jurisdictions";
+import {
   isPrintedCourtJurisdiction,
+  type PrintedCourtJurisdiction,
   readPrintedCourt,
 } from "@stll/api-contract/court-identity";
 import {
@@ -29,6 +34,27 @@ import {
   isCourtDirectoryJurisdiction,
 } from "@/api/lib/case-law/decision-court-id-sql";
 import { toPlainText } from "@/api/lib/case-law/plain-text";
+
+// A new jurisdiction must either supply a directory or explicitly accept
+// printed names alone. A directory promotion invalidates the old declaration.
+export const COURT_IDENTITY_MODE = {
+  AUT: "no_directory_yet",
+  BRA: "no_directory_yet",
+  COE: "no_directory_yet",
+  CZE: "printed_directory",
+  EU: "no_directory_yet",
+  GBR: "no_directory_yet",
+  HUN: "no_directory_yet",
+  POL: "no_directory_yet",
+  SVK: "printed_directory",
+  USA: "id_directory",
+} as const satisfies {
+  [J in CaseLawJurisdiction]: J extends CourtDirectoryJurisdiction
+    ? "id_directory"
+    : J extends PrintedCourtJurisdiction
+      ? "printed_directory"
+      : "no_directory_yet";
+};
 
 /**
  * The directory that admits a jurisdiction's court ids for writing: every
@@ -135,6 +161,14 @@ export const resolveDecisionCourt = ({
         reason,
       }),
     );
+  if (
+    !isCaseLawJurisdiction(country) ||
+    COURT_IDENTITY_MODE[country] === "no_directory_yet"
+  ) {
+    return courtId === undefined
+      ? Result.ok({ court, courtId: null })
+      : reject("unexpected");
+  }
   if (isPrintedCourtJurisdiction(country)) {
     if (courtId !== undefined) {
       return reject("unexpected");
@@ -156,9 +190,7 @@ export const resolveDecisionCourt = ({
     }
   }
   if (!isCourtDirectoryJurisdiction(country)) {
-    return courtId === undefined
-      ? Result.ok({ court, courtId: null })
-      : reject("unexpected");
+    return panic(`Missing decision court directory for ${country}`);
   }
   if (courtId === undefined) {
     return reject("missing");

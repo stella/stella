@@ -64,8 +64,7 @@ export { listDeferredDocumentDrains } from "@/api/handlers/case-law/ingestion/ad
 
 /**
  * The graded budget each deferred-document fetch starts, carried with the
- * drains so a drain outside this slice grades a slow publisher the same way
- * the read-through path does.
+ * drains so a drain outside this slice grades a slow publisher the same way.
  */
 export { startDocumentFetchBudget } from "@/api/lib/legal-search/document-fetch-budget";
 

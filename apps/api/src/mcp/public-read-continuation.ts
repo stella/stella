@@ -10,6 +10,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { env } from "@/api/env";
+import { runWithSearchCallerSlotWait } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { runOutsideQueryCounter } from "@/api/lib/db-query-counter";
 import {
@@ -65,7 +66,10 @@ import {
 } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import type { McpRequestContext } from "@/api/mcp/context";
-import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
+import {
+  markMcpToolCallStillRunning,
+  MCP_INTERNAL_TOOL_FAILURE,
+} from "@/api/mcp/tool-call-outcome";
 import { MCP_TOOL_LATENCY_DEFAULT_BUDGET_MS } from "@/api/mcp/tool-latency-budgets";
 import type {
   InternalToolResult,
@@ -620,6 +624,8 @@ const continuedWork = <TArgs, TData, P>({
         context.testDependencies?.publicReadRunClock ??
         (() => performance.now());
       const startedAtMs = runClock();
+      // Told before the admitted run starts; a search call inside reports it.
+      let callerSlotWaitMs = 0;
       const read = await runOutsideQueryCounter(
         async () =>
           await runOutsidePublicReadScope(
@@ -641,10 +647,17 @@ const continuedWork = <TArgs, TData, P>({
                             // No request waits on it: the run budget ends
                             // the wait, as capacity.
                             wait: { type: "until_aborted" },
+                            onWaited: (waitedMs) => {
+                              callerSlotWaitMs = waitedMs;
+                            },
                             run: async (signal) =>
-                              await runWithPublicReadScope(
-                                { budgetMs: statementBudgetMs, signal },
-                                async () => await execute(runArgs, run),
+                              await runWithSearchCallerSlotWait(
+                                callerSlotWaitMs,
+                                async () =>
+                                  await runWithPublicReadScope(
+                                    { budgetMs: statementBudgetMs, signal },
+                                    async () => await execute(runArgs, run),
+                                  ),
                               ),
                           }),
                         engineReads,
@@ -766,14 +779,18 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
     case "finished":
       return await finish(withCollectingRequestId(outcome.result));
     case "running":
-      return toolDataResult<PublicReadRunning<P>, PublicReadRunning<P>>({
-        status: "running",
-        continuationToken: outcome.token,
-        retryAfterMs: outcome.retryAfterMs,
-        phase: outcome.phase,
-        message: runningMessage(toolName, outcome.phase),
-        partial: outcome.progress,
-      });
+      // Not the result yet: the call's outcome says so, so a minute of these
+      // reads as slow rather than healthy.
+      return markMcpToolCallStillRunning(
+        toolDataResult<PublicReadRunning<P>, PublicReadRunning<P>>({
+          status: "running",
+          continuationToken: outcome.token,
+          retryAfterMs: outcome.retryAfterMs,
+          phase: outcome.phase,
+          message: runningMessage(toolName, outcome.phase),
+          partial: outcome.progress,
+        }),
+      );
     case "timed_out":
       return publicReadTimedOutResult(toolName, outcome);
     case "exhausted":

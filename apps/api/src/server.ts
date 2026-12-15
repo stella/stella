@@ -10,10 +10,8 @@ import { readRootPoolReport } from "@/api/db/root";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { startFeatureAccessGrantsRefresh } from "@/api/env-feature-access";
-import {
-  computeCaseLawCoverageAnswer,
-  storedCoverageAnswerReadable,
-} from "@/api/handlers/case-law/decisions/coverage";
+import { storedCoverageAnswerReadable } from "@/api/handlers/case-law/decisions/coverage";
+import { computeCaseLawCoverageAnswer } from "@/api/handlers/case-law/decisions/coverage-computation";
 import { reapOwnerlessChatTurnOnTx } from "@/api/handlers/chat/chat-turn-persistence";
 import {
   chatTurnRelinquishmentOf,

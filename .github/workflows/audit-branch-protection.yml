@@ -28,7 +28,7 @@ jobs:
   audit-branch:
     permissions:
       contents: read
-    uses: stella/.github/.github/workflows/audit-branch-protection.yml@7d719a3632282d73b7b66d7e684abd3328879f87
+    uses: stella/.github/.github/workflows/audit-branch-protection.yml@6addb5b2b11b202554eee18beedcc84fadd09fee
     with:
       expected-config-path: .github/branch-protection/ruleset-main.json
     secrets:
@@ -38,7 +38,7 @@ jobs:
   audit-tag:
     permissions:
       contents: read
-    uses: stella/.github/.github/workflows/audit-branch-protection.yml@7d719a3632282d73b7b66d7e684abd3328879f87
+    uses: stella/.github/.github/workflows/audit-branch-protection.yml@6addb5b2b11b202554eee18beedcc84fadd09fee
     with:
       expected-config-path: .github/branch-protection/tags-v.json
     secrets:

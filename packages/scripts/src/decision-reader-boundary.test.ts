@@ -303,7 +303,28 @@ const removedReaderModules = new Set(
   removedReaderPaths.map((file) => canonicalModuleId(file, "")),
 );
 
+/**
+ * A specifier that resolves to a removed module spells `/` and the last
+ * segment of its canonical id (the directory name for an `index` file) in the
+ * source, unless an escape sequence spells it, or it is `./index` from
+ * inside a directory of that name. Sources outside all three cases
+ * import none and skip the parse; CSS is matched by a cheap regex anyway.
+ */
+const removedReaderNames = removedReaderPaths.map(
+  (file) => `/${path.posix.basename(canonicalModuleId(file, ""))}`,
+);
+
+const mayImportRemovedReader = (file: string, source: string) =>
+  file.endsWith(".css") ||
+  source.includes("\\") ||
+  removedReaderNames.some(
+    (name) => source.includes(name) || file.includes(`${name}/`),
+  );
+
 const removedReaderImportViolations = (file: string, source: string) => {
+  if (!mayImportRemovedReader(file, source)) {
+    return [];
+  }
   const specifiers = file.endsWith(".css")
     ? [
         ...source
@@ -440,6 +461,31 @@ test("source imports never reference any removed reader module", () => {
   }
   expect(violations).toEqual([]);
 }, 30_000);
+
+test("the parse skip never hides an escaped, directory-relative or commented specifier", () => {
+  const importer = "apps/web/src/components/legal-reader/reader-page.tsx";
+  expect(
+    removedReaderImportViolations(
+      importer,
+      'import { CitationLink } from "./citation-\\u006cink";\n',
+    ),
+  ).toEqual(["./citation-link"]);
+  expect(
+    removedReaderImportViolations(
+      "apps/web/src/components/legal-reader/citation-link/part.ts",
+      'export * from "./index";\n',
+    ),
+  ).toEqual(["./index"]);
+  expect(
+    removedReaderImportViolations(
+      "apps/web/src/components/legal-reader/page.css",
+      "@import url(./rea/* note */der.css);\n",
+    ),
+  ).toEqual(["./reader.css"]);
+  expect(
+    removedReaderImportViolations(importer, 'import { x } from "./kept";\n'),
+  ).toEqual([]);
+});
 
 const removedReaderMutationFile =
   "apps/web/src/features/statutes/components/statute-compare-view.tsx";

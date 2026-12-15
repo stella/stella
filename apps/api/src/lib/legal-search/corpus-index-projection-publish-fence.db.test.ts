@@ -18,6 +18,7 @@ import {
   repairAppliedCorpusProjectionDriftTx,
 } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -39,14 +40,18 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const acceptAppendAt = async (acceptedAt: Date) =>
-  await db
-    .update(corpusIndexProjectionIntents)
-    .set({
-      appendStartedAt: acceptedAt,
-      appendCommittedAt: acceptedAt,
-      appliedAt: acceptedAt,
-    })
-    .where(eq(corpusIndexProjectionIntents.id, REVISION));
+  await travelCorpusProjectionClock(
+    client,
+    async () =>
+      await db
+        .update(corpusIndexProjectionIntents)
+        .set({
+          appendStartedAt: acceptedAt,
+          appendCommittedAt: acceptedAt,
+          appliedAt: acceptedAt,
+        })
+        .where(eq(corpusIndexProjectionIntents.id, REVISION)),
+  );
 
 const censusCandidates = async () =>
   await db.transaction(

@@ -4,11 +4,37 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-import { resetCaseLawSearchAnswersForTesting } from "@/api/handlers/case-law/decisions/search";
+import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+
+import {
+  resetCaseLawSearchAnswersForTesting,
+  searchDecisionsHandler,
+} from "@/api/handlers/case-law/decisions/search";
+import {
+  SEARCH_INPUT_ROLE,
+  searchCallProfileOf,
+  searchPhrasingClass,
+} from "@/api/handlers/case-law/decisions/search-call-shape";
+import {
+  recordCaseLawSearchCall,
+  SEARCH_CALL_KIND,
+  SEARCH_CALL_OUTCOME,
+  SEARCH_CALL_SURFACE,
+  timeCaseLawSearchPhrasing,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
+import {
+  type CaseLawCountrySearch,
+  searchCaseLawCountries,
+} from "@/api/lib/legal-search/case-law-multi-country";
 import { createCorpusSearchAdmission } from "@/api/lib/legal-search/corpus-index-admission";
+import {
+  LEGAL_SEARCH_PROJECTION,
+  type LegalSearchProjection,
+} from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import type { LogRecord } from "@/api/lib/observability/logger";
+import { isSearchCaseLawSuccess } from "@/api/mcp/public-law-handlers";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 import { withQueryPerfFixture } from "./fixture";
@@ -76,6 +102,8 @@ const PHRASING_FIELDS = [
 type TimedCall = {
   shape: string;
   callMs: number;
+  /** The call's own record: its slowest phrasing's breakdown among it. */
+  call: NonNullable<LogRecord["attributes"]>;
   phrasings: Record<(typeof PHRASING_FIELDS)[number], number>[];
 };
 
@@ -164,6 +192,7 @@ describe.skipIf(!enabled)(
               return {
                 shape,
                 callMs: numberAt(call, "totalMs"),
+                call: call?.attributes ?? {},
                 phrasings: recording.records
                   .filter(
                     ({ message }) => message === "case_law.search.completed",
@@ -400,6 +429,186 @@ describe.skipIf(!enabled || CONCURRENT_CALLERS.length === 0)(
         });
       },
       SEARCH_TIMING_TIMEOUT_MS + 60_000, // timeout: seeds the fixture and times every round inside the fixture's own deadline.
+    );
+  },
+);
+
+/**
+ * One OpenAI-compatible-shaped call: one query across every public country,
+ * each country a phrasing of one call record, as `compat-corpus.ts` records
+ * it. `hitBearing` asks the home country once per country with another
+ * topic, so every country's search finds hits: the fixture's answers are all
+ * in one country.
+ */
+const COUNTRIES_SHAPES = ["countries", "hitBearing"] as const;
+
+describe.skipIf(!enabled)(
+  "one search across countries under one engine queue, by projection",
+  () => {
+    test(
+      "times one call per projection with production's slots",
+      async () => {
+        const databaseUrl =
+          process.env["DATABASE_URL"] ??
+          panic("DATABASE_URL required for the search timing mode");
+        await withQueryPerfFixture({
+          databaseUrl,
+          profileId: "search_timing",
+          timeoutMs: SEARCH_TIMING_TIMEOUT_MS,
+          run: async (db, deadline, openClient) => {
+            const { db: reader } = openClient({
+              max: 10,
+              connection: QUERY_PERF_CONNECTION_SETTINGS,
+            });
+            await deadline.run(
+              "seed",
+              async () =>
+                await seedRequestWorkCorpus(db, { languageAlternates: true }),
+            );
+            const caseLawDb = measuredCaseLawDb(reader);
+            const query = phrasingsOf(1)[0] ?? panic("no phrasing");
+            const timeCall = async (
+              shape: (typeof COUNTRIES_SHAPES)[number],
+              projection: LegalSearchProjection,
+            ) => {
+              resetCaseLawSearchAnswersForTesting();
+              resetPublicCaseLawConfigForTesting(caseLawDb);
+              const engine = installSearchScoreEngine({
+                delayMs: ENGINE_DELAY_MS,
+                admission: createCorpusSearchAdmission({
+                  slots: LIMITS.corpusIndexSearchConcurrency,
+                }),
+                countByTopic: true,
+              });
+              const recording = installRecordingLogger();
+              const positions: readonly string[] = PUBLIC_CASE_LAW_COUNTRIES;
+              const search: CaseLawCountrySearch = async (options) => {
+                const index = positions.indexOf(options.body.country);
+                return await timeCaseLawSearchPhrasing({
+                  index,
+                  country: options.body.country,
+                  answered: isSearchCaseLawSuccess,
+                  run: async () =>
+                    await searchDecisionsHandler({
+                      ...options,
+                      body:
+                        shape === "hitBearing"
+                          ? {
+                              ...options.body,
+                              country: REQUEST_WORK_HOME,
+                              query:
+                                phrasingsOf(index + 1).at(-1) ??
+                                panic("no phrasing"),
+                            }
+                          : options.body,
+                      caseLawDb,
+                    }),
+                });
+              };
+              try {
+                await recordCaseLawSearchCall({
+                  surface: SEARCH_CALL_SURFACE.mcp,
+                  kind: SEARCH_CALL_KIND.countries,
+                  profile: searchCallProfileOf<{ query: string }>({
+                    input: { query },
+                    roles: { query: SEARCH_INPUT_ROLE.query },
+                    phrasingClasses: [searchPhrasingClass(query, undefined)],
+                  }),
+                  country: undefined,
+                  outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+                  run: async () =>
+                    await searchCaseLawCountries({
+                      query,
+                      projection,
+                      countries: PUBLIC_CASE_LAW_COUNTRIES,
+                      cursors: {},
+                      cap: LIMITS.mcpCompatDecisionPageSizeDefault,
+                      observer: "unobserved",
+                      search,
+                    }),
+                });
+              } finally {
+                recording.restore();
+                engine.restore();
+              }
+              const engineRequests = engine.take().length;
+              const call = recording.records.findLast(
+                ({ message }) => message === "case_law.search_call.completed",
+              );
+              return {
+                shape,
+                projection,
+                engineRequests,
+                callMs: numberAt(call, "totalMs"),
+                slowestPhrasingMs: numberAt(call, "slowestPhrasingMs"),
+                slowestAdmissionWaitMs: numberAt(
+                  call,
+                  "slowestAdmissionWaitMs",
+                ),
+              };
+            };
+            const runs = COUNTRIES_SHAPES.flatMap((shape) =>
+              Object.values(LEGAL_SEARCH_PROJECTION).map((projection) => ({
+                shape,
+                projection,
+              })),
+            );
+            const timed: Awaited<ReturnType<typeof timeCall>>[] = [];
+            await deadline.run("time", async () => {
+              for (const { shape, projection } of runs) {
+                // db-await-in-loop: calls run one at a time, so each call's
+                // countries compete only with each other. The first is a warm-up.
+                await timeCall(shape, projection);
+                for (let repeat = 0; repeat < REPEATS; repeat += 1) {
+                  // db-await-in-loop: as above.
+                  timed.push(await timeCall(shape, projection));
+                }
+              }
+            });
+            resetPublicCaseLawConfigForTesting();
+            const summary = runs.map(({ shape, projection }) => {
+              const calls = timed.filter(
+                (call) =>
+                  call.shape === shape && call.projection === projection,
+              );
+              return {
+                shape,
+                projection,
+                calls: calls.length,
+                engineRequests: median(
+                  calls.map((call) => call.engineRequests),
+                ),
+                callMs: median(calls.map((call) => call.callMs)),
+                slowestPhrasingMs: median(
+                  calls.map((call) => call.slowestPhrasingMs),
+                ),
+                slowestAdmissionWaitMs: median(
+                  calls.map((call) => call.slowestAdmissionWaitMs),
+                ),
+              };
+            });
+            console.info(
+              JSON.stringify({
+                label,
+                delayMs: ENGINE_DELAY_MS,
+                countries: summary,
+              }),
+            );
+            if (outputDirectory !== undefined) {
+              mkdirSync(outputDirectory, { recursive: true });
+              writeFileSync(
+                path.join(
+                  outputDirectory,
+                  `search-timing-countries-${label}.json`,
+                ),
+                `${JSON.stringify({ label, delayMs: ENGINE_DELAY_MS, summary, timed }, null, 2)}\n`,
+              );
+            }
+            expect(timed.length).toBe(runs.length * REPEATS);
+          },
+        });
+      },
+      SEARCH_TIMING_TIMEOUT_MS + 60_000, // timeout: seeds the fixture and times every projection inside the fixture's own deadline.
     );
   },
 );

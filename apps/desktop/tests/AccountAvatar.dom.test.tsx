@@ -46,7 +46,10 @@ const connected = (avatar: string | null) =>
 
 const renderAvatar = (avatar: string | null) => {
   const display = accountDisplay(connected(avatar));
-  return { display, view: render(<AccountAvatar display={display} />) };
+  return {
+    display,
+    view: render(<AccountAvatar avatar={display.avatar} name={display.name} />),
+  };
 };
 
 test("an account without a picture shows its initials and no image", async () => {

@@ -28,6 +28,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { citationTextRevisionFingerprintSql } from "@/api/lib/case-law/citation-text-revision";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-storage";
+import { recordDocumentFetchRequest } from "@/api/lib/legal-search/deferred-document-state";
 import {
   claimDocumentFetch,
   DOCUMENT_FETCH_FAILURE,
@@ -40,7 +41,6 @@ import {
   MAX_DOCUMENT_FETCH_ATTEMPTS,
   MAX_DOCUMENT_PDF_BYTES,
   MAX_PRIORITY_FETCH_ATTEMPTS,
-  recordDocumentFetchRequest,
   storeBackfilledDocument,
 } from "@/api/lib/legal-search/sk-document-backfill";
 import type {

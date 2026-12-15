@@ -1,9 +1,6 @@
 import * as v from "valibot";
 
-import {
-  readsSharedPublicLawCorpus,
-  STORED_ONLY_DOCUMENT_HYDRATION,
-} from "@/api/handlers/case-law/decisions/get-deferred-document";
+import { readsSharedPublicLawCorpus } from "@/api/handlers/case-law/decisions/get-deferred-document";
 import { verifyDecisionQuotation } from "@/api/handlers/case-law/decisions/quotes/verification";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
@@ -202,7 +199,6 @@ const handleVerifyQuote: TypedMcpToolHandler<
     locator: { kind: "id", id: brandPersistedCaseLawDecisionId(decisionId) },
     citationsCursor: null,
     caller: "attributed",
-    documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
     surface: "identity",
   });
   if (read === null || handlerStatusOf(read)?.code === 404) {

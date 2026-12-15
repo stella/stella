@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import {
   countedSearchTotal,
@@ -7,13 +15,20 @@ import {
 } from "@stll/api-contract/search";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
+import type { PracticeJurisdiction } from "@/api/db/schema";
 import { env } from "@/api/env";
+import * as practiceJurisdictionsOwner from "@/api/handlers/organization-settings/practice-jurisdictions";
+import updatePracticeJurisdictions from "@/api/handlers/organization-settings/practice-jurisdictions/update";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import {
+  createTestHandlerContext,
+  NO_DB,
+} from "@/api/tests/helpers/handler-context";
 import { modelViewOf } from "@/api/tests/helpers/mcp-model-view";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -317,6 +332,67 @@ describe("set_practice_jurisdictions MCP tool", () => {
         { countryCode: "SK", isPrimary: false },
       ],
     });
+  });
+
+  test("saves through the same owner as the settings page and onboarding", async () => {
+    const save = spyOn(practiceJurisdictionsOwner, "savePracticeJurisdictions");
+    try {
+      const requested = [
+        { countryCode: "sk", isPrimary: false },
+        { countryCode: "CZ", isPrimary: false },
+        { countryCode: "SK", isPrimary: false },
+      ];
+      const expected: PracticeJurisdiction[] = [
+        { countryCode: "SK", isPrimary: true },
+        { countryCode: "CZ", isPrimary: false },
+      ];
+      const mcpAudit = createRecordAuditEventMock();
+      const mcpResult = await handleMcpToolCall({
+        args: {
+          // The tool takes country codes in capitals; the settings page
+          // accepts them in any case.
+          jurisdictions: [
+            { country_code: "SK", is_primary: false },
+            { country_code: "CZ", is_primary: false },
+            { country_code: "SK", is_primary: false },
+          ],
+        },
+        context: createContext({ recordAuditEvent: mcpAudit }),
+        toolName: "set_practice_jurisdictions",
+      });
+      expect(save).toHaveBeenCalledTimes(1);
+      const settingsAudit = createRecordAuditEventMock();
+      const settingsResult = await updatePracticeJurisdictions.handler(
+        createTestHandlerContext<
+          Parameters<typeof updatePracticeJurisdictions.handler>[0]
+        >({
+          audit: settingsAudit,
+          body: { practiceJurisdictions: requested },
+          safeDb: toSafeDbMock(createScopedDb()),
+          scopedDb: NO_DB,
+          session: { activeOrganizationId: toSafeId<"organization">("org_1") },
+        }),
+      );
+
+      // One call from each path: the tool's, then the settings page's.
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(parseToolPayload(mcpResult)).toEqual({
+        practiceJurisdictions: expected,
+      });
+      expect(settingsResult).toEqual({ practiceJurisdictions: expected });
+      for (const audit of [mcpAudit, settingsAudit]) {
+        expect(audit).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({
+            changes: {
+              practiceJurisdictions: { new: expected, old: [] },
+            },
+          }),
+        );
+      }
+    } finally {
+      save.mockRestore();
+    }
   });
 
   test("rejects more than one primary jurisdiction", async () => {

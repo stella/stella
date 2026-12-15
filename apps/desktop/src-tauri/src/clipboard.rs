@@ -61,6 +61,21 @@ const WINDOWS_MONITOR_PROCESSING_EXCLUSION_FORMAT: &str =
   "ExcludeClipboardContentFromMonitorProcessing";
 const MAX_HISTORY_ITEMS: usize = 500;
 const MAX_ITEM_TEXT_BYTES: usize = 64 * 1024;
+/// Text past `MAX_ITEM_TEXT_BYTES` is a long clip: kept whole, as plain text,
+/// so a long log or report pastes back complete. The windows get its first
+/// `MAX_ITEM_TEXT_BYTES` as a preview, it cannot be edited, and unless the
+/// user keeps it, history drops it after `LARGE_TEXT_RETENTION_HOURS`.
+const MAX_LARGE_ITEM_TEXT_BYTES: usize = 8 * 1024 * 1024;
+const LARGE_TEXT_RETENTION_HOURS: i64 = 24;
+/// Long clips in plain history; the oldest leave first. They sit outside
+/// `MAX_HISTORY_ITEMS`, each counts only its preview toward `MAX_HISTORY_BYTES`,
+/// and at that cap long clips leave before short ones, so long clips never
+/// push short clips out.
+const MAX_HISTORY_LARGE_TEXT_BYTES: usize = 16 * 1024 * 1024;
+const MAX_ORGANISED_LARGE_TEXT_BYTES: usize = 16 * 1024 * 1024;
+const ORGANISED_LARGE_TEXT_QUOTA_ERROR: &str =
+  "kept long clipboard clips exceed the storage limit";
+const LARGE_TEXT_EDIT_ERROR: &str = "a long clipboard clip cannot be edited as text";
 const MAX_ITEM_HTML_BYTES: usize = 128 * 1024;
 const MAX_ITEM_RTF_BYTES: usize = 256 * 1024;
 const MAX_ITEM_IMAGE_BYTES: usize = 20 * 1024 * 1024;
@@ -262,6 +277,15 @@ pub enum ClipboardItem {
   Text {
     #[serde(rename = "copiedAt", alias = "copied_at")]
     copied_at: DateTime<Utc>,
+    /// Set only on the webview copy of a long clip, whose `plain_text` there
+    /// is a preview: the length of the whole text in bytes.
+    #[serde(
+      default,
+      rename = "fullByteSize",
+      skip_deserializing,
+      skip_serializing_if = "Option::is_none"
+    )]
+    full_byte_size: Option<usize>,
     #[serde(rename = "groupId", alias = "group_id")]
     group_id: Option<String>,
     /// When the clip joined its group. Groups list clips in this order, so
@@ -361,9 +385,11 @@ pub enum ClipboardItem {
 }
 
 impl ClipboardItem {
+  /// Bytes the clip counts toward `MAX_HISTORY_BYTES`: what crosses IPC. A
+  /// long clip counts its preview; `large_text_byte_len` bounds the rest.
   fn byte_len(&self) -> usize {
     let content_bytes = match self {
-      Self::Text { plain_text, .. } => plain_text.len(),
+      Self::Text { plain_text, .. } => plain_text.len().min(MAX_ITEM_TEXT_BYTES),
       Self::FormattedText {
         html,
         plain_text,
@@ -404,6 +430,20 @@ impl ClipboardItem {
         Some(plain_text)
       }
       Self::Image { .. } => None,
+    }
+  }
+
+  /// A long clip: text past the editable maximum, kept whole but shown as a
+  /// preview and never edited.
+  fn is_large_text(&self) -> bool {
+    self.large_text_byte_len() > 0
+  }
+
+  /// The whole text's length for a long clip, else 0.
+  fn large_text_byte_len(&self) -> usize {
+    match self.plain_text().map_or(0, str::len) {
+      len if len > MAX_ITEM_TEXT_BYTES => len,
+      _ => 0,
     }
   }
 
@@ -451,17 +491,22 @@ impl ClipboardItem {
         plain_text,
         source_app,
         ..
-      } => Self::Text {
-        copied_at: *copied_at,
-        group_id: group_id.clone(),
-        grouped_at: *grouped_at,
-        id: id.clone(),
-        name: name.clone(),
-        origin: *origin,
-        plain_text: plain_text.clone(),
-        retention_class: ClipboardItemRetentionClass::History,
-        source_app: source_app.clone(),
-      },
+      } => {
+        let preview = text_preview(plain_text);
+        Self::Text {
+          copied_at: *copied_at,
+          full_byte_size: (preview.len() < plain_text.len())
+            .then_some(plain_text.len()),
+          group_id: group_id.clone(),
+          grouped_at: *grouped_at,
+          id: id.clone(),
+          name: name.clone(),
+          origin: *origin,
+          plain_text: preview.to_string(),
+          retention_class: ClipboardItemRetentionClass::History,
+          source_app: source_app.clone(),
+        }
+      }
       Self::FormattedText {
         copied_at,
         group_id,
@@ -705,6 +750,7 @@ impl ClipboardItem {
       },
       None => Self::Text {
         copied_at,
+        full_byte_size: None,
         group_id,
         grouped_at,
         id,
@@ -734,6 +780,7 @@ impl ClipboardItem {
         ..
       } => Self::Text {
         copied_at,
+        full_byte_size: None,
         group_id: group_id.clone(),
         grouped_at: group_id.as_ref().map(|_| copied_at),
         id,
@@ -1498,6 +1545,7 @@ pub(crate) fn compose_clipboard_items(
   }
   Ok(ClipboardItem::Text {
     copied_at: Utc::now(),
+    full_byte_size: None,
     group_id: None,
     grouped_at: None,
     id: String::new(),
@@ -1789,6 +1837,10 @@ impl ClipboardManager {
     let checkpoint = self.checkpoint();
     let duplicate = item.duplicate_at(copied_at);
     self.items.insert(0, duplicate);
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
+      self.restore(checkpoint);
+      return Err(error);
+    }
     prune_items(&mut self.items, self.retention, copied_at);
     self.persist_or_restore(checkpoint)?;
     Ok(true)
@@ -1865,7 +1917,7 @@ impl ClipboardManager {
     if let Some(item_index) = item_index {
       self.items[item_index].set_group_id(Some(id.clone()), Utc::now());
     }
-    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
       self.restore(checkpoint);
       return Err(error);
     }
@@ -1953,7 +2005,7 @@ impl ClipboardManager {
         }
       }
     }
-    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
       self.restore(checkpoint);
       return Err(error);
     }
@@ -1987,6 +2039,9 @@ impl ClipboardManager {
     if matches!(&*item, ClipboardItem::Image { .. }) {
       return Err("clipboard image cannot be edited as text".to_string());
     }
+    if item.is_large_text() {
+      return Err(LARGE_TEXT_EDIT_ERROR.to_string());
+    }
     if !item.same_text_content(plain_text, html.as_deref()) {
       item.replace_content(plain_text.to_string(), html);
     }
@@ -2016,7 +2071,7 @@ impl ClipboardManager {
     }
     let checkpoint = self.checkpoint();
     self.items[item_index].set_group_id(group_id, Utc::now());
-    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
       self.restore(checkpoint);
       return Err(error);
     }
@@ -2037,7 +2092,7 @@ impl ClipboardManager {
       return Ok(true);
     }
     item.set_name(name);
-    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
       self.restore(checkpoint);
       return Err(error);
     }
@@ -2085,15 +2140,22 @@ impl ClipboardManager {
     let now = Utc::now();
     let item = &mut self.items[index];
     let mut edited = false;
-    match (matches!(&*item, ClipboardItem::Image { .. }), text) {
-      (true, Some(_)) => {
+    // A long clip opens as a read-only preview, so like an image it saves
+    // its name and group alone.
+    let text_editable =
+      !matches!(&*item, ClipboardItem::Image { .. }) && !item.is_large_text();
+    match (text_editable, text) {
+      (false, Some(_)) if item.is_large_text() => {
+        return Err(LARGE_TEXT_EDIT_ERROR.to_string());
+      }
+      (false, Some(_)) => {
         return Err("clipboard image cannot be edited as text".to_string());
       }
-      (false, None) => {
+      (true, None) => {
         return Err("clipboard item text is invalid".to_string());
       }
-      (true, None) => {}
-      (false, Some((plain_text, html))) => {
+      (false, None) => {}
+      (true, Some((plain_text, html))) => {
         if !item.same_text_content(plain_text, html.as_deref()) {
           item.replace_content(plain_text.to_string(), html);
           edited = true;
@@ -2109,7 +2171,7 @@ impl ClipboardManager {
     if item.group_id() != group_id.as_deref() {
       item.set_group_id(group_id, now);
     }
-    if let Err(error) = check_organised_image_quota(&checkpoint.items, &self.items) {
+    if let Err(error) = check_organised_quotas(&checkpoint.items, &self.items) {
       self.restore(checkpoint);
       return Err(error);
     }
@@ -2306,12 +2368,21 @@ impl ClipboardManager {
   fn capture_text(&mut self, capture: ClipboardTextCapture) -> Result<bool, String> {
     let ClipboardTextCapture {
       copied_at,
-      html,
+      mut html,
       plain_text,
-      rtf,
+      mut rtf,
       source_app,
       source_app_visual,
     } = capture;
+    if plain_text.trim().is_empty() || plain_text.len() > MAX_LARGE_ITEM_TEXT_BYTES {
+      return Ok(false);
+    }
+    // A long clip is kept as plain text: its formatting would be shown in
+    // neither the preview nor the editor.
+    if plain_text.len() > MAX_ITEM_TEXT_BYTES {
+      html = None;
+      rtf = None;
+    }
     if matches!(
       &self.suppressed_content,
       Some(ClipboardSuppression::Text {
@@ -2349,6 +2420,7 @@ impl ClipboardManager {
       },
       None => ClipboardItem::Text {
         copied_at,
+        full_byte_size: None,
         group_id,
         grouped_at,
         id,
@@ -2439,6 +2511,7 @@ impl ClipboardManager {
       0,
       ClipboardItem::Text {
         copied_at: at,
+        full_byte_size: None,
         group_id,
         grouped_at,
         id,
@@ -2809,6 +2882,16 @@ fn prune_items(
   prune_items_preserving(items, retention, now, None)
 }
 
+/// The start of a long clip the windows show: at most `MAX_ITEM_TEXT_BYTES`,
+/// cut at a character boundary. Shorter text is returned whole.
+fn text_preview(text: &str) -> &str {
+  let mut end = text.len().min(MAX_ITEM_TEXT_BYTES);
+  while !text.is_char_boundary(end) {
+    end -= 1;
+  }
+  &text[..end]
+}
+
 fn image_blob_ids(items: &[ClipboardItem]) -> HashSet<String> {
   items
     .iter()
@@ -2965,7 +3048,7 @@ fn migrate_legacy_image_source_names(state: &mut PersistedClipboardState) -> boo
   true
 }
 
-fn check_organised_image_quota(
+fn check_organised_quotas(
   before: &[ClipboardItem],
   after: &[ClipboardItem],
 ) -> Result<(), String> {
@@ -2975,7 +3058,21 @@ fn check_organised_image_quota(
   {
     return Err(ORGANISED_IMAGE_QUOTA_ERROR.to_string());
   }
+  let after_bytes = organised_large_text_bytes(after);
+  if after_bytes > MAX_ORGANISED_LARGE_TEXT_BYTES
+    && after_bytes > organised_large_text_bytes(before)
+  {
+    return Err(ORGANISED_LARGE_TEXT_QUOTA_ERROR.to_string());
+  }
   Ok(())
+}
+
+fn organised_large_text_bytes(items: &[ClipboardItem]) -> usize {
+  items
+    .iter()
+    .filter(|item| item.is_organised())
+    .map(ClipboardItem::large_text_byte_len)
+    .sum()
 }
 
 fn prune_image_history(items: &mut Vec<ClipboardItem>) -> bool {
@@ -3042,33 +3139,64 @@ fn prune_items_preserving(
 ) -> bool {
   let original_len = items.len();
   let oldest = now - Duration::days(retention.days());
+  let oldest_large_text = now - Duration::hours(LARGE_TEXT_RETENTION_HOURS);
   items.retain(|item| {
-    Some(item.id()) == preserved_id || item.is_organised() || item.copied_at() >= oldest
+    Some(item.id()) == preserved_id
+      || item.is_organised()
+      || (item.copied_at() >= oldest
+        && (!item.is_large_text() || item.copied_at() >= oldest_large_text))
   });
 
   // Items are newest first, so `rposition` picks the oldest candidate.
   let is_plain =
     |item: &ClipboardItem| Some(item.id()) != preserved_id && !item.is_organised();
 
-  // The count cap bounds plain history; organised items sit outside it.
-  let mut plain_count = items.iter().filter(|item| is_plain(item)).count();
+  // Long clips have their own budget in plain history, so a burst of them
+  // drops older long clips rather than short ones. The preserved item counts
+  // toward it (it may have just lost its name) but is never the one dropped.
+  let mut large_text_bytes = items
+    .iter()
+    .filter(|item| !item.is_organised())
+    .map(ClipboardItem::large_text_byte_len)
+    .sum::<usize>();
+  while large_text_bytes > MAX_HISTORY_LARGE_TEXT_BYTES {
+    let Some(index) = items
+      .iter()
+      .rposition(|item| is_plain(item) && item.is_large_text())
+    else {
+      break;
+    };
+    large_text_bytes -= items.remove(index).large_text_byte_len();
+  }
+
+  // The count cap bounds plain history; organised items sit outside it, and
+  // so do long clips, which their own budget above already bounds.
+  let is_counted = |item: &ClipboardItem| is_plain(item) && !item.is_large_text();
+  let mut plain_count = items.iter().filter(|item| is_counted(item)).count();
   while plain_count > MAX_HISTORY_ITEMS {
-    let Some(index) = items.iter().rposition(is_plain) else {
+    let Some(index) = items.iter().rposition(is_counted) else {
       break;
     };
     items.remove(index);
     plain_count -= 1;
   }
 
-  // The byte cap is the one hard limit: it removes plain history first and
-  // touches organised items only once none is left.
+  // The byte cap is the one hard limit: it removes plain long clips first,
+  // then the rest of plain history, and touches organised items only once
+  // none is left. Long clips go first so that many of them, each counting
+  // its preview, never push short clips out.
   let mut total_bytes = items.iter().map(ClipboardItem::byte_len).sum::<usize>();
   while total_bytes > MAX_HISTORY_BYTES {
-    let Some(index) = items.iter().rposition(is_plain).or_else(|| {
-      items
-        .iter()
-        .rposition(|item| Some(item.id()) != preserved_id)
-    }) else {
+    let Some(index) = items
+      .iter()
+      .rposition(|item| is_plain(item) && item.is_large_text())
+      .or_else(|| items.iter().rposition(is_plain))
+      .or_else(|| {
+        items
+          .iter()
+          .rposition(|item| Some(item.id()) != preserved_id)
+      })
+    else {
       break;
     };
     total_bytes -= items.remove(index).byte_len();
@@ -3686,14 +3814,20 @@ impl ClipboardHandler for HistoryClipboardHandler {
       }
     }
     let plain_text = match self.clipboard.get_text() {
-      Ok(text) if !text.trim().is_empty() && text.len() <= MAX_ITEM_TEXT_BYTES => text,
+      Ok(text)
+        if !text.trim().is_empty() && text.len() <= MAX_LARGE_ITEM_TEXT_BYTES =>
+      {
+        text
+      }
       Ok(_) => return,
       Err(error) => {
         tracing::debug!(error = %error, "clipboard change did not contain readable text");
         return;
       }
     };
-    let html = if self.clipboard.has(ContentFormat::Html) {
+    // A long clip keeps no formatting (see `capture_text`), so none is read.
+    let long_clip = plain_text.len() > MAX_ITEM_TEXT_BYTES;
+    let html = if !long_clip && self.clipboard.has(ContentFormat::Html) {
       self
         .clipboard
         .get_html()
@@ -4799,6 +4933,7 @@ mod tests {
   fn text_item(copied_at: DateTime<Utc>, text: &str) -> ClipboardItem {
     ClipboardItem::Text {
       copied_at,
+      full_byte_size: None,
       group_id: None,
       grouped_at: None,
       id: uuid::Uuid::new_v4().to_string(),
@@ -5850,6 +5985,7 @@ mod tests {
     *width = 0;
     let text = ClipboardItem::Text {
       copied_at: Utc::now(),
+      full_byte_size: None,
       group_id: None,
       grouped_at: None,
       id: "text".to_string(),
@@ -8245,6 +8381,278 @@ mod tests {
     );
     assert_eq!(item.for_webview().origin(), ClipboardItemOrigin::Dictation);
     assert_eq!(item.id(), id);
+  }
+
+  /// Text one byte past the editable maximum, ending in a multi-byte
+  /// character that straddles the preview boundary.
+  fn long_text() -> String {
+    let mut text = "x".repeat(MAX_ITEM_TEXT_BYTES - 1);
+    text.push('č');
+    text
+  }
+
+  fn long_capture(plain_text: &str, copied_at: DateTime<Utc>) -> ClipboardCapture {
+    ClipboardCapture::Text(ClipboardTextCapture {
+      copied_at,
+      html: Some("<b>log</b>".to_string()),
+      plain_text: plain_text.to_string(),
+      rtf: Some("{\\rtf1 log}".to_string()),
+      source_app: None,
+      source_app_visual: None,
+    })
+  }
+
+  #[test]
+  fn a_long_copy_is_kept_whole_as_plain_text_and_the_window_gets_a_preview() {
+    let mut manager = ready_manager();
+    let text = long_text();
+    assert!(matches!(
+      manager.capture(long_capture(&text, Utc::now())),
+      Ok(ClipboardCaptureOutcome::Captured)
+    ));
+    let item = &manager.items[0];
+    assert!(matches!(item, ClipboardItem::Text { .. }));
+    assert_eq!(item.plain_text(), Some(text.as_str()));
+    assert!(item.is_large_text());
+
+    let ClipboardItem::Text {
+      full_byte_size,
+      plain_text,
+      ..
+    } = item.for_webview()
+    else {
+      panic!("a long clip reaches the window as text");
+    };
+    assert_eq!(full_byte_size, Some(text.len()));
+    assert_eq!(plain_text, "x".repeat(MAX_ITEM_TEXT_BYTES - 1));
+    let json = serde_json::to_value(item.for_webview()).unwrap();
+    assert_eq!(json["fullByteSize"], text.len());
+    assert!(
+      serde_json::to_value(item)
+        .unwrap()
+        .get("fullByteSize")
+        .is_none()
+    );
+  }
+
+  #[test]
+  fn a_short_copy_reaches_the_window_whole_without_a_size() {
+    let item = text_item(Utc::now(), &"x".repeat(MAX_ITEM_TEXT_BYTES));
+    assert!(!item.is_large_text());
+    let json = serde_json::to_value(item.for_webview()).unwrap();
+    assert!(json.get("fullByteSize").is_none());
+    assert_eq!(
+      json["plainText"].as_str().map(str::len),
+      Some(MAX_ITEM_TEXT_BYTES)
+    );
+  }
+
+  #[test]
+  fn a_copy_past_the_long_clip_maximum_is_not_kept() {
+    let mut manager = ready_manager();
+    let text = "x".repeat(MAX_LARGE_ITEM_TEXT_BYTES + 1);
+    assert!(matches!(
+      manager.capture(long_capture(&text, Utc::now())),
+      Ok(ClipboardCaptureOutcome::Ignored)
+    ));
+    assert!(manager.items.is_empty());
+  }
+
+  #[test]
+  fn a_long_clip_leaves_history_after_a_day_unless_kept() {
+    let now = Utc::now();
+    let day_ago =
+      now - Duration::hours(LARGE_TEXT_RETENTION_HOURS) - Duration::minutes(1);
+    let short = text_item(day_ago, "short");
+    let long = text_item(day_ago, &long_text());
+    let mut kept = text_item(day_ago, &long_text());
+    kept.set_name(Some("Crash log".to_string()));
+    let fresh = text_item(now, &long_text());
+    let mut items = vec![fresh.clone(), short.clone(), long, kept.clone()];
+
+    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    let ids: Vec<_> = items.iter().map(ClipboardItem::id).collect();
+    assert_eq!(ids, [fresh.id(), short.id(), kept.id()]);
+  }
+
+  #[test]
+  fn long_clips_have_their_own_budget_and_never_push_short_clips_out() {
+    let now = Utc::now();
+    let per_item = MAX_LARGE_ITEM_TEXT_BYTES;
+    let count = MAX_HISTORY_LARGE_TEXT_BYTES / per_item + 1;
+    let mut items: Vec<_> = (0..count)
+      .map(|index| {
+        text_item(
+          now - Duration::seconds(i64::try_from(index).unwrap()),
+          &"x".repeat(per_item),
+        )
+      })
+      .collect();
+    let short = text_item(now - Duration::hours(1), "short");
+    items.push(short.clone());
+    let oldest_long = items[count - 1].id().to_string();
+
+    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    assert_eq!(items.len(), count);
+    assert!(items.iter().all(|item| item.id() != oldest_long));
+    assert!(items.iter().any(|item| item.id() == short.id()));
+    let long_bytes: usize = items.iter().map(ClipboardItem::large_text_byte_len).sum();
+    assert!(long_bytes <= MAX_HISTORY_LARGE_TEXT_BYTES);
+  }
+
+  #[test]
+  fn many_small_long_clips_leave_before_short_clips_at_the_byte_cap() {
+    let now = Utc::now();
+    let long_len = MAX_ITEM_TEXT_BYTES + 1;
+    let long_count = MAX_HISTORY_LARGE_TEXT_BYTES / long_len;
+    let mut items: Vec<_> = (0..long_count)
+      .map(|index| {
+        text_item(
+          now - Duration::seconds(i64::try_from(index).unwrap()),
+          &"x".repeat(long_len),
+        )
+      })
+      .collect();
+    let shorts = [
+      text_item(now - Duration::hours(1), &"s".repeat(40_000)),
+      text_item(now - Duration::hours(2), &"t".repeat(40_000)),
+    ];
+    items.extend(shorts.iter().cloned());
+    assert!(
+      items.iter().map(ClipboardItem::byte_len).sum::<usize>() > MAX_HISTORY_BYTES
+    );
+
+    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    for short in &shorts {
+      assert!(items.iter().any(|item| item.id() == short.id()));
+    }
+    assert!(
+      items.iter().map(ClipboardItem::byte_len).sum::<usize>() <= MAX_HISTORY_BYTES
+    );
+  }
+
+  #[test]
+  fn a_long_clip_never_pushes_short_clips_out_at_the_count_cap() {
+    let now = Utc::now();
+    let mut items = vec![text_item(now, &"x".repeat(MAX_ITEM_TEXT_BYTES + 1))];
+    items.extend((1..=MAX_HISTORY_ITEMS).map(|index| {
+      text_item(
+        now - Duration::seconds(i64::try_from(index).unwrap()),
+        "short",
+      )
+    }));
+
+    assert!(!prune_items(&mut items, ClipboardRetention::Month, now));
+    assert_eq!(items.len(), MAX_HISTORY_ITEMS + 1);
+
+    // A further short clip still drops the oldest short one, not the long clip.
+    let long_id = items[0].id().to_string();
+    let oldest_short = items[MAX_HISTORY_ITEMS].id().to_string();
+    items.insert(0, text_item(now + Duration::seconds(1), "newest"));
+    assert!(prune_items(&mut items, ClipboardRetention::Month, now));
+    assert!(items.iter().any(|item| item.id() == long_id));
+    assert!(items.iter().all(|item| item.id() != oldest_short));
+  }
+
+  #[test]
+  fn a_preserved_long_clip_counts_toward_the_long_clip_budget() {
+    let now = Utc::now();
+    let per_item = MAX_LARGE_ITEM_TEXT_BYTES;
+    let count = MAX_HISTORY_LARGE_TEXT_BYTES / per_item + 1;
+    let mut items: Vec<_> = (0..count)
+      .map(|index| {
+        text_item(
+          now - Duration::seconds(i64::try_from(index).unwrap()),
+          &"x".repeat(per_item),
+        )
+      })
+      .collect();
+    // The oldest is the one being saved, e.g. its name was just cleared.
+    let preserved = items[count - 1].id().to_string();
+    let next_oldest = items[count - 2].id().to_string();
+
+    assert!(prune_items_preserving(
+      &mut items,
+      ClipboardRetention::Month,
+      now,
+      Some(&preserved),
+    ));
+    assert!(items.iter().any(|item| item.id() == preserved));
+    assert!(items.iter().all(|item| item.id() != next_oldest));
+    let long_bytes: usize = items.iter().map(ClipboardItem::large_text_byte_len).sum();
+    assert!(long_bytes <= MAX_HISTORY_LARGE_TEXT_BYTES);
+  }
+
+  #[test]
+  fn a_long_clip_cannot_be_edited_but_can_be_named_and_grouped() {
+    let mut manager = ready_manager();
+    let text = long_text();
+    manager.capture(long_capture(&text, Utc::now())).unwrap();
+    let id = manager.items[0].id().to_string();
+    let preview = text_preview(&text).to_string();
+
+    assert_eq!(
+      manager.save_editor_item(
+        &id,
+        ClipboardEditorNameUpdate::Preserve,
+        None,
+        Some((preview.as_str(), None)),
+      ),
+      Err(LARGE_TEXT_EDIT_ERROR.to_string())
+    );
+    assert_eq!(
+      manager.update_item(&id, &preview, None, None),
+      Err(LARGE_TEXT_EDIT_ERROR.to_string())
+    );
+    assert!(
+      manager
+        .save_editor_item(
+          &id,
+          ClipboardEditorNameUpdate::Set {
+            value: "Crash log".to_string(),
+          },
+          None,
+          None,
+        )
+        .unwrap()
+    );
+    let item = &manager.items[0];
+    assert_eq!(item.name(), Some("Crash log"));
+    assert_eq!(item.plain_text(), Some(text.as_str()));
+  }
+
+  #[test]
+  fn kept_long_clips_are_refused_past_their_quota() {
+    let mut manager = ready_manager();
+    let now = Utc::now();
+    let per_item = MAX_LARGE_ITEM_TEXT_BYTES;
+    let kept_count = MAX_ORGANISED_LARGE_TEXT_BYTES / per_item;
+    let capture_next = |manager: &mut ClipboardManager, index: usize| {
+      manager
+        .capture(long_capture(
+          &format!("{index}{}", "x".repeat(per_item - 2)),
+          now + Duration::seconds(i64::try_from(index).unwrap()),
+        ))
+        .unwrap();
+      manager.items[0].id().to_string()
+    };
+    let mut kept = Vec::new();
+    for index in 0..kept_count {
+      let id = capture_next(&mut manager, index);
+      assert!(manager.set_item_name(&id, "Kept").unwrap());
+      kept.push(id);
+    }
+    let plain = capture_next(&mut manager, kept_count);
+    assert_eq!(
+      manager.set_item_name(&plain, "One too many"),
+      Err(ORGANISED_LARGE_TEXT_QUOTA_ERROR.to_string())
+    );
+    assert_eq!(manager.items[0].name(), None);
+    assert_eq!(
+      manager.duplicate_item(&kept[0]),
+      Err(ORGANISED_LARGE_TEXT_QUOTA_ERROR.to_string())
+    );
+    assert_eq!(manager.items.len(), kept_count + 1);
   }
 }
 

@@ -394,6 +394,14 @@ export const withPublicReadIo = async <T>(
   });
 };
 
-registerPublicReadIo(
-  async (transport, fn) => await withPublicReadIo(transport, fn),
-);
+/**
+ * A public read answers from the store. One that reaches a publisher is a
+ * defect and stops here, before the connection opens; ingestion runs outside
+ * every public-read context.
+ */
+registerPublicReadIo(async (transport, fn) => {
+  if (publicReadTimeout.getStore() !== undefined) {
+    return panic("A public read reached for a publisher connection");
+  }
+  return await withPublicReadIo(transport, fn);
+});

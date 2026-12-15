@@ -25,9 +25,8 @@ export const gradedDocumentFetchBudget = (budget: AbortSignal): AbortSignal => {
 
 /**
  * Starts one document fetch's wall-clock budget, graded on expiry. Every
- * caller that fetches a deferred document (the read-through path and the
- * background drain) starts its budget here, so an expiry is graded the same
- * way whichever of them ran out of time.
+ * drain that fetches a deferred document starts its budget here, so an expiry
+ * is graded the same way whichever of them ran out of time.
  */
 export const startDocumentFetchBudget = (
   budgetMs: number = DOCUMENT_FETCH_BUDGET_MS,

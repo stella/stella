@@ -11,6 +11,7 @@
 // parser-output-unchanged: [pl-kis] limiter/admission failure grades only classify telemetry; parsed values and rejection decisions are unchanged.
 // parser-output-unchanged: [pl-uokik] limiter/admission failure grades only classify telemetry; parsed values and rejection decisions are unchanged.
 // parser-output-unchanged: failure grading and guarded telemetry fingerprint reads preserve parsed values and rejection decisions.
+// parser-output-unchanged: one unused failure grade is removed; no parser reads it.
 // Failure vocabulary and classification, shared by every runtime that throws
 // or observes a failure.
 
@@ -115,10 +116,6 @@ export const FAILURE_REASON_GRADE = {
   optional_file_absent: "anticipated",
   // parser-output-unchanged: research retrieval reasons grade observed failures only; no parser reads them.
   research_index_not_ready: "anticipated",
-  // parser-output-unchanged: a refusal grade for deferred document reads; no parser reads it.
-  // A read-through document fetch found the decision's source held by another
-  // owner, or lost it to one mid-fetch. The decision stays queued for them.
-  deferred_document_owned_elsewhere: "anticipated",
   // parser-output-unchanged: a refusal grade for OCR requests no worker would run; no parser reads it.
   document_ocr_unconfigured: "anticipated",
   // parser-output-unchanged: a refusal grade for files the preview renderer cannot decode or bound; no parser reads it.

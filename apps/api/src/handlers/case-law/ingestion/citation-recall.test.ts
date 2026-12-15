@@ -9,6 +9,7 @@ describe("publisherCitationGap", () => {
   test("prefix and dash spellings of the same number are not gaps", () => {
     expect(
       publisherCitationGap({
+        caseNumber: "C-12/25",
         extracted: ["sygn. akt II CSK 123/20", "C‑283/81"],
         publisherCited: ["II CSK 123/20", "C-283/81"],
       }),
@@ -18,6 +19,7 @@ describe("publisherCitationGap", () => {
   test("a publisher citation the extractor missed is reported verbatim", () => {
     expect(
       publisherCitationGap({
+        caseNumber: "C-12/25",
         extracted: ["sp. zn. 21 Cdo 1234/2020"],
         publisherCited: ["II CSK 999/20", "21 Cdo 1234/2020"],
       }),
@@ -26,13 +28,18 @@ describe("publisherCitationGap", () => {
 
   test("blank publisher entries are ignored", () => {
     expect(
-      publisherCitationGap({ extracted: [], publisherCited: ["  ", ""] }),
+      publisherCitationGap({
+        caseNumber: "C-12/25",
+        extracted: [],
+        publisherCited: ["  ", ""],
+      }),
     ).toEqual({ publisherCitedCount: 0, missed: [] });
   });
 
   test("spelling variants of one publisher citation count once", () => {
     expect(
       publisherCitationGap({
+        caseNumber: "C-12/25",
         extracted: [],
         publisherCited: ["U 1/86", "U 1 /86"],
       }),
@@ -42,6 +49,7 @@ describe("publisherCitationGap", () => {
   test("an EU case-law CELEX number is compared as its docket", () => {
     expect(
       publisherCitationGap({
+        caseNumber: "C-12/25",
         extracted: ["C‑181/97", "T-181/97"],
         publisherCited: ["61997TO0181", "62002TJ0190", "61997CJ0181"],
       }),
@@ -51,6 +59,7 @@ describe("publisherCitationGap", () => {
   test("one EU case cited through several of its documents counts once", () => {
     expect(
       publisherCitationGap({
+        caseNumber: "C-12/25",
         extracted: [],
         publisherCited: ["62019CJ0311", "62019CC0311", "62019CO0311"],
       }),
@@ -60,6 +69,7 @@ describe("publisherCitationGap", () => {
   test("EU legislation and pre-1989 dockets are not counted", () => {
     expect(
       publisherCitationGap({
+        caseNumber: "C-12/25",
         extracted: [],
         publisherCited: [
           "12008E263",
@@ -78,6 +88,7 @@ describe("publisherListRecall", () => {
     expect(
       publisherListRecall(
         publisherCitationGap({
+          caseNumber: "C-12/25",
           extracted: ["sp. zn. 21 Cdo 1234/2020"],
           publisherCited: ["II CSK 999/20", "21 Cdo 1234/2020", "U 1/86"],
         }),
@@ -88,8 +99,24 @@ describe("publisherListRecall", () => {
   test("is null, not perfect, when nothing on the list is comparable", () => {
     expect(
       publisherListRecall(
-        publisherCitationGap({ extracted: [], publisherCited: ["32017R1001"] }),
+        publisherCitationGap({
+          caseNumber: "C-12/25",
+          extracted: [],
+          publisherCited: ["32017R1001"],
+        }),
       ),
     ).toBeNull();
   });
+});
+
+test("self references do not enter either side of publisher recall", () => {
+  for (const own of ["C-12/25", "C‑12/25", "62025CJ0012"]) {
+    expect(
+      publisherCitationGap({
+        caseNumber: "C-12/25",
+        extracted: [],
+        publisherCited: [own, "C-13/25"],
+      }),
+    ).toEqual({ publisherCitedCount: 1, missed: ["C-13/25"] });
+  }
 });

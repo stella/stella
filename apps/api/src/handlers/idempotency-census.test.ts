@@ -86,6 +86,18 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "read",
   },
+  "POST /v1/library/imports/uploads": {
+    type: "non-replay",
+    reason: "external-effect",
+  },
+  "POST /v1/library/imports/uploads/commit": {
+    type: "non-replay",
+    reason: "external-effect",
+  },
+  "POST /v1/library/imports/uploads/inspect": {
+    type: "non-replay",
+    reason: "read",
+  },
   "POST /v1/library/works/:workId": {
     type: "non-replay",
     reason: "current-state",

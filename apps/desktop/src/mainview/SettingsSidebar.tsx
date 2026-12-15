@@ -13,19 +13,21 @@ import {
   SlidersHorizontalIcon,
 } from "@stll/ui/icons";
 import type { LucideIcon } from "@stll/ui/icons";
-import { ListItemStatus } from "@stll/ui/list";
+import { ScrollArea } from "@stll/ui/scroll-area";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { DesktopSidebarFooter } from "../shared/DesktopSidebarFooter";
+import type { SidebarAccount } from "../shared/DesktopSidebarFooter";
 import { accountDisplay, accountStatusTone } from "./account-presentation";
 import type { DesktopAccountState } from "./account-presentation";
-import { AccountAvatar } from "./AccountAvatar";
 import { SETTINGS_PAGES_AFTER_DIVIDER } from "./settings-pages";
 import type { SettingsPage } from "./settings-pages";
 
 /**
- * The Settings window's navigation: who this computer is linked as, then
- * one entry per page. Only the content beside it scrolls.
+ * The Settings window's navigation: one entry per page, then who this
+ * computer is linked as at the bottom. The pages scroll
+ * when the window is too short to hold them all.
  */
 export const SettingsSidebar = ({
   accountState,
@@ -43,32 +45,42 @@ export const SettingsSidebar = ({
   topInset: "titleBar" | "none";
 }) => {
   const t = useTranslations("settings");
+  const sidebarAccount = useSettingsAccount(accountState);
   const before = pages.filter((page) => !isAfterDivider(page));
   const after = pages.filter(isAfterDivider);
 
   return (
     <aside
       className={cn(
-        "bg-sidebar text-sidebar-foreground border-sidebar-border flex w-51 shrink-0 flex-col gap-3 overflow-hidden border-e px-4 pb-3",
-        // The account at the top keeps the window's edge inset.
-        topInset === "titleBar" ? "pt-11" : "pt-4",
+        "bg-sidebar text-sidebar-foreground border-sidebar-border flex w-51 shrink-0 flex-col gap-3 overflow-hidden border-e px-4 pb-4",
+        // The pages start below the title bar; the account closes the sidebar.
+        topInset === "titleBar" ? "pt-11" : "pt-6",
       )}
     >
-      <SidebarIdentity
-        accountState={accountState}
-        onOpen={() => {
+      <ScrollArea axis="vertical" className="min-h-0 flex-1">
+        <nav aria-label={t("title")} className="flex flex-col gap-2">
+          <SidebarPages current={current} onSelect={onSelect} pages={before} />
+          {after.length > 0 ? (
+            <>
+              <div
+                aria-hidden="true"
+                className="bg-sidebar-border mx-1.5 h-px"
+              />
+              <SidebarPages
+                current={current}
+                onSelect={onSelect}
+                pages={after}
+              />
+            </>
+          ) : null}
+        </nav>
+      </ScrollArea>
+      <DesktopSidebarFooter
+        account={sidebarAccount}
+        onOpenAccount={() => {
           onSelect("general");
         }}
       />
-      <nav aria-label={t("title")} className="flex flex-col gap-2">
-        <SidebarPages current={current} onSelect={onSelect} pages={before} />
-        {after.length > 0 ? (
-          <>
-            <div aria-hidden="true" className="bg-sidebar-border mx-1.5 h-px" />
-            <SidebarPages current={current} onSelect={onSelect} pages={after} />
-          </>
-        ) : null}
-      </nav>
     </aside>
   );
 };
@@ -128,63 +140,15 @@ const SidebarPages = ({
   );
 };
 
-/** Who this computer is linked as, and how that link is doing. A press
- *  opens General, where the account is. */
-const SidebarIdentity = ({
-  accountState,
-  onOpen,
-}: {
-  accountState: DesktopAccountState;
-  onOpen: () => void;
-}) => {
+/** The Settings window's account as the sidebar footer shows it. */
+const useSettingsAccount = (state: DesktopAccountState): SidebarAccount => {
   const t = useTranslations("settings");
-  const display = accountDisplay(accountState);
+  const display = accountDisplay(state);
   const tone = accountStatusTone(display.presentation.status);
-
-  return (
-    // No end padding: the status line gets the room to name the usual host
-    // whole, and the avatar stays in line with the page icons below.
-    <Button
-      className="h-auto w-full min-w-0 justify-start gap-2 py-1.5 ps-2 pe-0 text-start font-normal sm:h-auto"
-      data-sidebar-account=""
-      onClick={onOpen}
-      variant="ghost"
-    >
-      <AccountAvatar display={display} />
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <TruncatedText className="block text-sm font-semibold">
-          {display.name ?? t("stellaDesktop")}
-        </TruncatedText>
-        {tone === null ? null : (
-          // One row: a host too long for the sidebar is cut first, and the
-          // status only when it alone does not fit. General shows the host
-          // whole.
-          <ListItemStatus
-            className="flex w-full min-w-0"
-            data-slot="sidebar-account-status"
-            tone={tone}
-          >
-            <span className="flex min-w-0 flex-1 overflow-hidden">
-              <TruncatedText className="shrink-0">
-                {t(display.presentation.statusKey)}
-              </TruncatedText>
-              {display.presentation.host ? (
-                <span className="flex min-w-0 overflow-hidden">
-                  <span aria-hidden="true" className="shrink-0 whitespace-pre">
-                    {" · "}
-                  </span>
-                  <TruncatedText
-                    data-slot="sidebar-account-host"
-                    render={<bdi dir="ltr" />}
-                  >
-                    {display.presentation.host}
-                  </TruncatedText>
-                </span>
-              ) : null}
-            </span>
-          </ListItemStatus>
-        )}
-      </span>
-    </Button>
-  );
+  return {
+    avatar: display.avatar,
+    name: display.name,
+    status:
+      tone === null ? null : { label: t(display.presentation.statusKey), tone },
+  };
 };

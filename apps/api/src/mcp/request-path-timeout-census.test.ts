@@ -499,18 +499,14 @@ const CENSUS: readonly CensusEntry[] = [
   },
   // --- Public corpus handlers the tools share --------------------------------
   {
-    site: "apps/api/src/handlers/case-law/decisions/document-on-demand.ts#requestBoundedTimeoutMs(READ_BUDGET_MS)",
-    path: "request",
-    tools: ["fetch", "read_case_law_decision"],
-    http: ["browse"],
-    bound: "request",
-    onExpiry: "degrades",
-    why: "Waits for pending decision text within the request's remaining budget; past it the decision answers without its text, marked pending.",
+    site: "apps/api/src/handlers/case-law/decisions/document-demand.ts#DEMAND_WRITE_TIMEOUT_MS",
+    path: "off-request",
+    why: "Records a reader's request for a missing document; the write starts after the read has answered and no reader waits for it.",
   },
   {
-    site: "apps/api/src/handlers/case-law/decisions/document-on-demand-deps.ts#15_000",
+    site: "apps/api/src/handlers/case-law/decisions/document-demand.ts#Math.min(DEMAND_STATEMENT_TIMEOUT_MS, leftMs)",
     path: "off-request",
-    why: "Records the fetch request inside the read's own READ_BUDGET_MS wait, which the read stops at; the recording finishes for the next reader.",
+    why: "The database's bound on that request's transaction, at most what the write's deadline has left, so the transaction ends before the next write starts; no reader waits for it.",
   },
   {
     site: "apps/api/src/handlers/case-law/decisions/collection-body.ts#requestBoundedTimeoutMs(COLLECTION_READ_TIMEOUT_MS)",
@@ -713,7 +709,7 @@ const CENSUS: readonly CensusEntry[] = [
   {
     site: "apps/api/src/lib/legal-search/document-fetch-budget.ts#budgetMs",
     path: "off-request",
-    why: "The publisher download a deferred-document fetch starts: a read stops waiting for it at READ_BUDGET_MS and it keeps running for the next reader; the background drain holds no request.",
+    why: "One publisher download of the ingestion queue, which holds no request.",
   },
   {
     site: "apps/api/src/lib/public-law-read-db.ts#statement_timeout 30s",
@@ -800,7 +796,7 @@ describe("request-path timeout census", () => {
     (argument) => {
       expect(
         resolveBudgetMs(
-          "apps/api/src/handlers/case-law/decisions/document-on-demand.ts",
+          "apps/api/src/handlers/case-law/decisions/collection-body.ts",
           `requestBoundedTimeoutMs(${argument})`,
         ),
       ).toBeUndefined();

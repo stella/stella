@@ -11,7 +11,7 @@ import type {
   DecisionIdentifierType,
 } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
-import { normalizeUnicode } from "@stll/text-normalize";
+import { normalizeUnicode, stripUnicodeMarks } from "@stll/text-normalize";
 
 import { czUohsDecisionIdentifiers } from "@/api/handlers/case-law/ingestion/adapters/cz-uohs";
 import {
@@ -4255,4 +4255,111 @@ describe("European Commission competition case numbers", () => {
       ).toEqual([]);
     },
   );
+});
+
+test("decomposing docket letters preserves printed spans and citation keys", () => {
+  for (const citation of [
+    "sen. zn. 29 NSČR 112/2013",
+    "sp. zn. PK 1 Tš 24/2006",
+    "I. ÚS 1135/17",
+  ]) {
+    const text = `Podle rozhodnutí ${citation}.`;
+    const decomposed = normalizeUnicode(text, "NFD");
+    expect(decomposed).not.toBe(text);
+    const original = extractCitations([{ index: 0, text }]);
+    expect(original).toHaveLength(1);
+    const found = extractCitations([{ index: 0, text: decomposed }]);
+    expect(found).toHaveLength(1);
+    const printed = original.at(0)?.citationText ?? "";
+    const decomposedPrinted = found.at(0)?.citationText ?? "";
+    expect(printed).not.toBe("");
+    expect(decomposedPrinted).toBe(normalizeUnicode(printed, "NFD"));
+    expect(bareCitationKey(decomposedPrinted)).toBe(bareCitationKey(printed));
+  }
+});
+
+const withoutMarks = (text: string): string =>
+  stripUnicodeMarks(text, { form: "NFD", markClass: "combining" });
+
+const graphemeEdges = (text: string): Set<number> => {
+  const edges = new Set([text.length]);
+  for (const part of new Intl.Segmenter(undefined, {
+    granularity: "grapheme",
+  }).segment(text)) {
+    edges.add(part.index);
+  }
+  return edges;
+};
+
+test("a printed citation keeps every letter whole when marks are decomposed or trail its last character", () => {
+  const citations = [
+    "sen. zn. 29 NSČR 112/2013",
+    "sp. zn. PK 1 Tš 24/2006",
+    "I. ÚS 1135/17",
+  ];
+  assertProperty(
+    "a printed citation keeps every letter whole when marks are decomposed or trail its last character",
+    fc.property(
+      fc.constantFrom(...citations),
+      fc.array(fc.boolean(), { minLength: 32, maxLength: 32 }),
+      fc.array(fc.constantFrom("́", "̣", "̈", "̱"), {
+        maxLength: 2,
+      }),
+      (citation, decompose, trailing) => {
+        const spelled = Array.from(citation)
+          .map((character, position) =>
+            decompose[position % decompose.length] === true
+              ? normalizeUnicode(character, "NFD")
+              : character,
+          )
+          .join("");
+        const text = `Podle rozhodnutí ${spelled}${trailing.join("")} a dále.`;
+        const [clean] = extractCitations([
+          { index: 0, text: `Podle rozhodnutí ${citation} a dále.` },
+        ]);
+        const found = extractCitations([{ index: 0, text }]);
+        expect(found).toHaveLength(1);
+        const printed = found.at(0)?.citationText ?? "";
+        expect(withoutMarks(printed)).toBe(
+          withoutMarks(clean?.citationText ?? "missing"),
+        );
+        const start = text.indexOf(printed);
+        expect(start).toBeGreaterThanOrEqual(0);
+        const edges = graphemeEdges(text);
+        expect(edges.has(start)).toBe(true);
+        expect(edges.has(start + printed.length)).toBe(true);
+      },
+    ),
+  );
+});
+
+test("Polish docket labels retain bounded gaps across line endings", () => {
+  for (const gap of [" ", "\n\n\n ", "\r\n\r\n", "\t \n "]) {
+    const text = `sygn.${gap}XVII AmC 3357/10`;
+    const found = extractCitations([{ index: 0, text }]);
+    expect(found.map((item) => item.citationText)).toEqual([text]);
+    expect(bareCitationKey(text)).toBe(bareCitationKey("XVII AmC 3357/10"));
+  }
+});
+
+test("a slashed WSA division is retained and keys with its spaced form", () => {
+  for (const chamber of ["I", "II", "VIII"]) {
+    const text = `sygn. akt ${chamber}/SA/WR 439/11`;
+    expect(
+      extractCitations([{ index: 0, text }]).map((item) => item.citationText),
+    ).toEqual([text]);
+    expect(bareCitationKey(text)).toBe(
+      bareCitationKey(`${chamber} SA/Wr 439/11`),
+    );
+  }
+});
+
+test("Slovak Special Court branch prefixes remain distinct in the printed citation and key", () => {
+  for (const branch of ["BB", "PK"]) {
+    const text = `sp. zn. ${branch} 4 T 13/2007`;
+    expect(
+      extractCitations([{ index: 0, text }]).map((item) => item.citationText),
+    ).toEqual([text]);
+    expect(bareCitationKey(text)).not.toBe(bareCitationKey("4 T 13/2007"));
+  }
 });
