@@ -488,6 +488,10 @@ const typeReferenceName = ({ typeName }: TSTypeReference) => lastName(typeName);
 const importTypeName = ({ qualifier }: TSImportType) =>
   qualifier === null ? undefined : lastName(qualifier);
 
+/** `typeof import(…)` is one type in TypeScript, starting at `typeof`. */
+const importTypeSite = (node: TSImportType, parent: Node | undefined): Node =>
+  parent?.type === "TSTypeQuery" && parent.exprName === node ? parent : node;
+
 /**
  * Whether naming a counted helper here is a call to it or a plain import of
  * it. An alias, a re-export, a type query, or the bare function passed or
@@ -583,7 +587,7 @@ const usesIn = (file: SourceFile, mapNames: ReadonlySet<string>) => {
     } else if (node.type === "TSImportType") {
       const name = importTypeName(node);
       if (name !== undefined && NAME_TYPES.has(name)) {
-        record("tool-name-type-import", node);
+        record("tool-name-type-import", importTypeSite(node, parent));
       }
     } else if (node.type === "TSTypeReference") {
       if (
