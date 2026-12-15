@@ -1,5 +1,8 @@
+import { panic } from "better-result";
+import { is } from "drizzle-orm";
 import type { AnyRelations } from "drizzle-orm";
-import type { PgAsyncTransaction, PgQueryResultHKT } from "drizzle-orm/pg-core";
+import { PgAsyncTransaction } from "drizzle-orm/pg-core";
+import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
 import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy";
 
 import type { Transaction } from "@/api/db/root";
@@ -21,10 +24,13 @@ export type DriverTransaction = PgAsyncTransaction<
 /**
  * A test driver's open transaction, typed as production's. Only the driver's
  * result types differ; the handle is the real transaction, so `SAVEPOINT`,
- * `SET LOCAL` and a rollback on error behave as they do in production.
+ * `SET LOCAL` and a rollback on error behave as they do in production. The class
+ * is checked when it runs too, since a cast gets past the type.
  */
 export const testTransaction = (tx: DriverTransaction): Transaction =>
-  asTestRaw<Transaction>(tx);
+  is(tx, PgAsyncTransaction)
+    ? asTestRaw<Transaction>(tx)
+    : panic("A test transaction must be one a driver opened.");
 
 /**
  * A scripted double typed as a transaction: an object that answers only the
