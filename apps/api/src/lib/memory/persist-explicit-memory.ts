@@ -301,11 +301,20 @@ export type PersistExplicitMemoryResult =
       type: "authority_unavailable";
     };
 
-const aiMemorySupersedeLifecycle = defineLifecycle({
-  active: ["archived"],
-  stale: ["archived"],
-  suggested: [],
-  archived: [],
+const AI_MEMORY_SUPERSEDE_LIFECYCLE = defineLifecycle({
+  table: aiMemories,
+  key: "id",
+  graphs: {
+    status: {
+      edges: {
+        active: ["archived"],
+        stale: ["archived"],
+        suggested: [],
+        archived: [],
+      },
+      terminal: [],
+    },
+  },
 });
 
 type SupersedeCandidateRow = {
@@ -419,16 +428,14 @@ const supersedePredecessorMemory = async ({
 
   const transitioned = await transitionLifecycle({
     tx,
-    table: aiMemories,
+    spec: AI_MEMORY_SUPERSEDE_LIFECYCLE,
     id: predecessor.id,
-    lifecycle: aiMemorySupersedeLifecycle,
-    from: predecessor.status,
-    to: "archived",
+    moves: { status: { from: ["active", "stale"], to: "archived" } },
     set: {
       archivedAt: new Date(),
       supersededById: successorId,
     },
-    audit: async (auditTx) => {
+    recordTransitionAuditEvent: async (auditTx) => {
       await recordAuditEvent(auditTx, {
         action: AUDIT_ACTION.UPDATE,
         resourceType: AUDIT_RESOURCE_TYPE.AI_MEMORY,
