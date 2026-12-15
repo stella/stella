@@ -568,11 +568,13 @@ test("a matter the member cannot record on, or whose read failed, says so instea
 });
 
 test("when the day's matters could not be read, choosing a matter again reads them again", async () => {
-  const { hook, item } = await billingSession(resolveSearched, 1);
+  const { hook, item } = await billingSession(resolveSearched, 2);
   const work = item(null);
+  // The first choice asks again, and that read fails too.
   testing.act(() => {
     hook.result.current.chooseMatter(work, SEARCHED);
   });
+  await testing.act(nextMacrotask);
   expect(hook.result.current.narratives.editFor(work).billable).toBe("failed");
   testing.act(() => {
     hook.result.current.chooseMatter(work, SEARCHED);
