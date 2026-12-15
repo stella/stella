@@ -43,7 +43,7 @@ const DECISION_FETCH_METADATA = v.strictObject({
     v.pipe(
       v.picklist(COMPAT_DECISION_TEXT_STATES),
       v.description(
-        "Why text is empty. pending: not stored yet, fetch again later; retry: it changed during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher.",
+        "Why text is empty. pending: not stored yet, fetch again later; retry: it changed or could not be checked during this read, fetch again; unavailable: this corpus has none. source_url opens the decision at the publisher.",
       ),
     ),
   ),

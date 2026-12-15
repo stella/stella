@@ -1,7 +1,10 @@
 import * as v from "valibot";
 
 import { readsSharedPublicLawCorpus } from "@/api/handlers/case-law/decisions/get-deferred-document";
-import { verifyDecisionQuotation } from "@/api/handlers/case-law/decisions/quotes/verification";
+import {
+  CANNOT_VERIFY_TEXT_STATES,
+  verifyDecisionQuotation,
+} from "@/api/handlers/case-law/decisions/quotes/verification";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { LIMITS } from "@/api/lib/limits";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
@@ -131,13 +134,7 @@ export const verifyQuoteOutputSchema = v.variant("status", [
     status: v.literal("cannot_verify"),
     verified: v.literal(false),
     decisionId: decisionIdSchema,
-    textState: v.picklist([
-      "pending",
-      "unavailable",
-      "withheld",
-      "failed",
-      "empty",
-    ]),
+    textState: v.picklist(CANNOT_VERIFY_TEXT_STATES),
     hint: boundedString(512),
   }),
   v.object({

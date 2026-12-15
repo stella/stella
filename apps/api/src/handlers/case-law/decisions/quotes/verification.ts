@@ -26,6 +26,39 @@ type VerifyDecisionQuotationOptions = {
   readSharedCorpus?: typeof readsSharedPublicLawCorpus;
 };
 
+export const CANNOT_VERIFY_TEXT_STATES = [
+  "pending",
+  "unavailable",
+  "withheld",
+  "failed",
+  "empty",
+] as const;
+
+type CannotVerifyTextState = (typeof CANNOT_VERIFY_TEXT_STATES)[number];
+
+/** Why no stored text could check a quote, and what the caller can do next. */
+const CANNOT_VERIFY_HINT = {
+  pending:
+    "The text is not stored yet. Retry verify_quote later, or open the publisher document through read_case_law_decision.",
+  unavailable:
+    "This corpus holds no text for this decision. Open the publisher document through read_case_law_decision.",
+  withheld:
+    "The source's terms keep this text from quote checks. Open the publisher document through read_case_law_decision.",
+  failed:
+    "The text could not be read or checked right now. Retry verify_quote with the same decision_id.",
+  empty:
+    "Use read_case_law_decision to inspect metadata and the publisher URL; no stored text can verify this quote.",
+} satisfies Record<CannotVerifyTextState, string>;
+
+const cannotVerify = (decisionId: string, textState: CannotVerifyTextState) =>
+  ({
+    status: "cannot_verify",
+    verified: false,
+    decisionId,
+    textState,
+    hint: CANNOT_VERIFY_HINT[textState],
+  }) as const;
+
 export const verifyDecisionQuotation = ({
   read,
   quote,
@@ -37,11 +70,9 @@ export const verifyDecisionQuotation = ({
     state !== "available" ||
     read.documentReadFailed
   ) {
-    return {
-      status: "cannot_verify" as const,
-      verified: false as const,
-      decisionId: read.id.toString(),
-      textState: (() => {
+    return cannotVerify(
+      read.id.toString(),
+      (() => {
         const hold = decisionTextHold(read);
         switch (hold) {
           case DECISION_TEXT_HOLD.keptBack:
@@ -71,8 +102,7 @@ export const verifyDecisionQuotation = ({
             return panic("Unhandled decision document state");
         }
       })(),
-      hint: "Open the publisher document through read_case_law_decision; retry verify_quote after stored text becomes available.",
-    };
+    );
   }
   const ast = parseCachedDecisionAst(read.documentAst);
   const parsedBlocks = ast?.blocks ?? null;
@@ -128,13 +158,7 @@ export const verifyDecisionQuotation = ({
   const blocks = astText !== null && astText.length > 0 ? parsedBlocks : null;
   const text = blocks === null ? read.fulltext : astText;
   if (text === null || text.trim().length === 0) {
-    return {
-      status: "cannot_verify" as const,
-      verified: false as const,
-      decisionId: read.id.toString(),
-      textState: "empty" as const,
-      hint: "Use read_case_law_decision to inspect metadata and the publisher URL; no stored text can verify this quote.",
-    };
+    return cannotVerify(read.id.toString(), "empty");
   }
   let offset = 0;
   const located: LocatedDecisionBlock[] =
