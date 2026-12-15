@@ -68,10 +68,13 @@ const buildPage = async (rotation: StampRotation) => {
   return await created.save();
 };
 
+/** An attribute value, or one built in the document (to hold references). */
+type AttributeValue = PdfObject | ((created: PDF) => PdfObject);
+
 type PageGeometry = {
   /** Page attributes set on the page's /Parent node and left off the page. */
-  inherited?: Readonly<Record<string, PdfObject>>;
-  own?: Readonly<Record<string, PdfObject>>;
+  inherited?: Readonly<Record<string, AttributeValue>>;
+  own?: Readonly<Record<string, AttributeValue>>;
 };
 
 const boxArray = (values: readonly number[]) =>
@@ -82,8 +85,10 @@ const buildGeometry = async ({ inherited = {}, own = {} }: PageGeometry) => {
   const created = PDF.create();
   const page = created.addPage({ width: 620, height: 840 });
   page.dict.delete("MediaBox");
+  const build = (value: AttributeValue) =>
+    typeof value === "function" ? value(created) : value;
   for (const [key, value] of Object.entries(own)) {
-    page.dict.set(key, value);
+    page.dict.set(key, build(value));
   }
   const parentRef = page.dict.get("Parent");
   const parent =
@@ -92,7 +97,7 @@ const buildGeometry = async ({ inherited = {}, own = {} }: PageGeometry) => {
     throw new TypeError("a created page always has a /Parent node");
   }
   for (const [key, value] of Object.entries(inherited)) {
-    parent.set(key, value);
+    parent.set(key, build(value));
   }
   return await PDF.load(await created.save());
 };
@@ -255,6 +260,61 @@ describe("placing a stamp drawn on the displayed page", () => {
       status: "placed",
       rect: [10, 740, 100, 820],
       rotation: 0,
+    });
+  });
+
+  test("places a stamp on the part of the CropBox inside the MediaBox", async () => {
+    const pdf = await buildGeometry({
+      own: {
+        CropBox: boxArray([-100, -100, 300, 400]),
+        MediaBox: boxArray([0, 0, 620, 840]),
+      },
+    });
+    const half = { x: 0, y: 0, width: 0.5, height: 0.25 };
+
+    // The view is [0, 0, 300, 400]: half its width, a quarter of its height.
+    expect(placeStamp({ box: half, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [0, 300, 150, 400],
+    });
+  });
+
+  test.each([
+    [-90, 270, [550, 700, 610, 820]],
+    [450, 90, [10, 20, 70, 140]],
+  ] as const)(
+    "reads a /Rotate of %d as a turn of %d",
+    async (rotate, rotation, rect) => {
+      const pdf = await buildGeometry({
+        own: {
+          CropBox: boxArray([10, 20, 610, 820]),
+          MediaBox: boxArray([0, 0, 620, 840]),
+          Rotate: PdfNumber.of(rotate),
+        },
+      });
+
+      expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+        status: "placed",
+        rect: [...rect],
+        rotation,
+      });
+    },
+  );
+
+  test("reads box corners stored as indirect objects", async () => {
+    const pdf = await buildGeometry({
+      own: {
+        CropBox: (created) =>
+          new PdfArray(
+            [10, 20, 610, 820].map((v) => created.register(PdfNumber.of(v))),
+          ),
+        MediaBox: boxArray([0, 0, 620, 840]),
+      },
+    });
+
+    expect(placeStamp({ box, pageIndex: 0, pdf })).toMatchObject({
+      status: "placed",
+      rect: [10, 740, 100, 820],
     });
   });
 
