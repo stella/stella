@@ -1317,7 +1317,8 @@ test("a whole-source slice that owes decisions is walked next, and its due retri
     slice: OWED_SLICE,
     reported: 2,
     collected: 0,
-    checkedAt: NOW,
+    // Last counted the day before: a census today would rest the backlog.
+    checkedAt: addUtcDays(NOW, -1),
   });
   for (const offset of [0, -1]) {
     await seedSlice({
@@ -1619,7 +1620,8 @@ test("the first repeated internal failures stop a whole-source backlog without c
     slice,
     reported: itemCount,
     collected: 0,
-    checkedAt,
+    // Last counted the day before: a census today would rest the backlog.
+    checkedAt: addUtcDays(checkedAt, -1),
   });
   let attempted = 0;
   const run = async () =>
@@ -1777,7 +1779,8 @@ test("a durable park advances the backlog without spending the whole day", async
     slice: OWED_SLICE,
     reported: 2,
     collected: 0,
-    checkedAt: NOW,
+    // Last counted the day before: a census today would rest the backlog.
+    checkedAt: addUtcDays(NOW, -1),
   });
   for (const offset of [0, -1]) {
     await seedSlice({
@@ -2428,11 +2431,24 @@ test("a body refused as an error page stays owed and is stored once the publishe
     const due = parked?.nextAttemptAt ?? panic("A refused body must stay due");
 
     served = "Soud rozhodl takto: žaloba se zamítá.";
-    const fetched = await runUnitWith({
-      sourceId,
-      reconciliation,
-      now: () => due,
-    });
+    // Due listing work may take its turn first: the rotation goes by last
+    // attempt, and the retries ran last.
+    let fetched: Awaited<ReturnType<typeof runUnitWith>> | undefined;
+    for (let turn = 0; turn < 4; turn += 1) {
+      // db-await-in-loop: one turn of the source after another
+      const outcome = await runUnitWith({
+        sourceId,
+        reconciliation,
+        now: () => due,
+      });
+      if (
+        outcome.type === "worked" &&
+        outcome.summary.unit === "parked-retries"
+      ) {
+        fetched = outcome;
+        break;
+      }
+    }
     expect(fetched).toMatchObject({
       type: "worked",
       summary: { unit: "parked-retries", written: 1 },
@@ -6856,7 +6872,11 @@ test("the settlement refuses while a listed item has no row, and the next turn w
  * A governor whose verdict is healthy for the first `healthyReads` reads and
  * stopped after, on the test's own clock: the real hold backoff and memory.
  */
-const busyAfter = (healthyReads: number, clock: () => number) => {
+const busyAfter = (
+  healthyReads: number,
+  clock: () => number,
+  planningStepMs = PLANNING_STEP_MS,
+) => {
   const state = { reads: 0, healthyReads };
   const governor = createReconciliationLoadGovernor({
     readVerdict: async () => {
@@ -6868,9 +6888,49 @@ const busyAfter = (healthyReads: number, clock: () => number) => {
     },
     config: defaultConfig,
     clock,
+    planningStepMs,
   });
   return { ...governor, state };
 };
+
+/** The runner's longest idle sleep between two turns of a source. */
+const PLANNING_STEP_MS = 15 * 60_000;
+/** How long a held walk stays alive from a held turn, with the defaults. */
+const HOLD_GRACE_MS = defaultConfig.holdBackoffCapMs + PLANNING_STEP_MS;
+
+/**
+ * A tip walk staged before it wrote anything: the governor admits the walk
+ * and holds its first owed batch, so no owed row is due beside it.
+ */
+const stageHeldTipWalk = async (planningStepMs = PLANNING_STEP_MS) => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    listSlicePage: wideListing(day(0), 30, 3),
+  };
+  const clock = { at: NOW };
+  const governor = busyAfter(1, () => clock.at.getTime(), planningStepMs);
+  const runWith = async (owner: ReturnType<typeof busyAfter>) =>
+    await runUnitWith({
+      sourceId,
+      reconciliation,
+      now: () => clock.at,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: owner.admitOwedBatch,
+      listingAdmission: owner.listingAdmission,
+    });
+  expect(await runWith(governor)).toMatchObject({ type: "yielded" });
+  expect(await itemStates(sourceId)).toEqual([]);
+  const staged = (await activeWalk(sourceId)) ?? panic("Expected a walk");
+  expect(staged.expiresAt.getTime()).toBe(
+    staged.observedAt.getTime() + RECONCILIATION_SLICE_STALE_MS,
+  );
+  return { sourceId, clock, governor, runWith, staged };
+};
+
+const walkExpiry = async (sourceId: SafeId<"caseLawSource">) =>
+  (await activeWalk(sourceId))?.expiresAt.getTime();
 
 test("a governor hold costs no page read, row lock or listing request over 100 held rotations", async () => {
   const sourceId = await seedSource();
@@ -6929,12 +6989,8 @@ test("a governor hold costs no page read, row lock or listing request over 100 h
   // hold ends, and each hold in a row is longer (30 s doubling to 30 min),
   // so 55 minutes of rotations end at most six holds.
   expect(governor.state.reads - readsBefore).toBeLessThanOrEqual(6);
-  // The held time counts towards no expiry: 55 minutes held, credited in
-  // steps of ten, so at most one step and a rotation or two short.
-  const held = await activeWalk(sourceId);
-  expect(
-    (held?.expiresAt.getTime() ?? 0) - (staged?.expiresAt.getTime() ?? 0),
-  ).toBeGreaterThanOrEqual(40 * 60_000);
+  // The walk outlives this hold by far, so the hold writes no expiry either.
+  expect(await walkExpiry(sourceId)).toBe(staged?.expiresAt.getTime());
   mock.restore();
 
   // The database recovers: the walk resumes from its staged pages, writes
@@ -6987,6 +7043,72 @@ test("a staged walk held by the governor past its day does not expire into a new
   });
   expect(listed.length).toBe(listedBefore);
   expect(await itemStates(sourceId)).toHaveLength(30);
+});
+
+test("two owners keeping a walk alive through the same hold move its expiry once", async () => {
+  const { sourceId, clock, governor, runWith, staged } =
+    await stageHeldTipWalk();
+  // Late in the walk's day the database is still busy, and a second process
+  // (a rolling deployment) sees the same hold.
+  const other = busyAfter(0, () => clock.at.getTime());
+  clock.at = new Date(staged.expiresAt.getTime() - 10 * 60_000);
+  const heldThrough = clock.at.getTime() + HOLD_GRACE_MS;
+  for (const owner of [governor, other, governor, other]) {
+    // db-await-in-loop: each owner's held turn in a row, at the same instant
+    expect(await runWith(owner)).toEqual({ type: "idle" });
+    expect(await walkExpiry(sourceId)).toBe(heldThrough);
+  }
+});
+
+test("time between two holds earns a staged walk nothing", async () => {
+  const { sourceId, clock, governor, runWith, staged } =
+    await stageHeldTipWalk();
+  // A short hold early in the walk's day: it outlives the hold anyway.
+  clock.at = new Date(staged.observedAt.getTime() + 60_000);
+  expect(await runWith(governor)).toEqual({ type: "idle" });
+  expect(await walkExpiry(sourceId)).toBe(staged.expiresAt.getTime());
+  // Ten hours with no held turn, then another hold: still nothing earned.
+  clock.at = new Date(clock.at.getTime() + 10 * 60 * 60_000);
+  expect(await runWith(governor)).toEqual({ type: "idle" });
+  expect(await walkExpiry(sourceId)).toBe(staged.expiresAt.getTime());
+  // A hold at the end of the day carries the walk one grace past that
+  // turn, not ten hours past its day.
+  clock.at = new Date(staged.expiresAt.getTime() - 5 * 60_000);
+  expect(await runWith(governor)).toEqual({ type: "idle" });
+  expect(await walkExpiry(sourceId)).toBe(clock.at.getTime() + HOLD_GRACE_MS);
+});
+
+test("a walk held for four days expires at its maximum age, and listing starts afresh once the hold ends", async () => {
+  // A held turn every three hours, and a planning step to match, so the walk
+  // is carried from turn to turn and only its maximum age ends it.
+  const stepMs = 3 * 60 * 60_000;
+  const { sourceId, clock, governor, runWith, staged } =
+    await stageHeldTipWalk(stepMs);
+  const listedBefore = listed.length;
+  const maxExpiry = staged.observedAt.getTime() + walkStore.WALK_MAX_AGE_MS;
+  const end = staged.observedAt.getTime() + 4 * DAY_IN_MS;
+  let carried = 0;
+  while (clock.at.getTime() + stepMs <= end) {
+    clock.at = new Date(clock.at.getTime() + stepMs);
+    // db-await-in-loop: one held turn of the source after another
+    expect(await runWith(governor)).toEqual({ type: "idle" });
+    const expiry = await walkExpiry(sourceId);
+    if (clock.at.getTime() < maxExpiry) {
+      expect(expiry).toBeGreaterThan(clock.at.getTime());
+      carried += 1;
+    } else {
+      expect(expiry).toBe(maxExpiry);
+    }
+  }
+  expect(carried).toBeGreaterThan(0);
+  expect(listed.length).toBe(listedBefore);
+  // The database recovers: the expired walk is discarded rather than
+  // resumed, and the source lists afresh.
+  governor.state.healthyReads = Number.POSITIVE_INFINITY;
+  clock.at = new Date(clock.at.getTime() + defaultConfig.holdBackoffCapMs);
+  expect(await runWith(governor)).toMatchObject({ type: "worked" });
+  expect((await activeWalk(sourceId))?.id).not.toBe(staged.id);
+  expect(listed.length).toBeGreaterThan(listedBefore);
 });
 
 test("a staged walk left past its day without a hold expires, and the slice is listed again", async () => {
@@ -7097,14 +7219,17 @@ test("a multi-page tip that does not finish in one turn keeps the listing slot, 
   expect(await activeWalk(sourceId)).toBeUndefined();
 });
 
-/** A whole-source backlog slice that owes 30 items over three pages. */
+/**
+ * A whole-source backlog slice that owes 30 items over three pages; its last
+ * census was the day before, since one today would rest it until tomorrow.
+ */
 const seedBacklog = async (sourceId: SafeId<"caseLawSource">) => {
   await seedSlice({
     sourceId,
     slice: OWED_SLICE,
     reported: 30,
     collected: 0,
-    checkedAt: NOW,
+    checkedAt: addUtcDays(NOW, -1),
   });
   for (const offset of [0, -1]) {
     // db-await-in-loop: two fresh tips, so the backlog is the work owed
@@ -7136,12 +7261,13 @@ const seedBacklog = async (sourceId: SafeId<"caseLawSource">) => {
 const backlogResumedAfterRetries = async (
   sourceId: SafeId<"caseLawSource">,
   reconciliation: SourceReconciliation,
+  now: () => Date = () => NOW,
 ) => {
   const refuse = spyOn(
     reconciliationStore,
     "hasUntrackedListedItem",
   ).mockResolvedValue(true);
-  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+  expect(await runUnitWith({ sourceId, reconciliation, now })).toMatchObject({
     type: "yielded",
     summary: { reason: SLICE_WALK_REASON.BACKLOG },
   });
@@ -7151,7 +7277,7 @@ const backlogResumedAfterRetries = async (
   expect(await activeWalk(sourceId)).toBeDefined();
   expect((await wholeSourceSpend(sourceId, OWED_SLICE))?.requests ?? 0).toBe(0);
   refuse.mockRestore();
-  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+  expect(await runUnitWith({ sourceId, reconciliation, now })).toMatchObject({
     type: "worked",
     summary: { unit: "parked-retries" },
   });
@@ -7163,21 +7289,42 @@ const backlogResumedAfterRetries = async (
   expect(await activeWalk(sourceId)).toBeDefined();
 };
 
-test("a resumed backlog walk closes its request day only together with its census", async () => {
+test("a resumed backlog walk's census rests the backlog for the day and leaves its requests to the due retries", async () => {
   const sourceId = await seedSource();
   const reconciliation = await seedBacklog(sourceId);
-  await backlogResumedAfterRetries(sourceId, reconciliation);
+  // Early in a UTC day, so the parked rows come due again the same day.
+  let at = new Date(`${toUtcDateString(NOW)}T01:00:00.000Z`);
+  await backlogResumedAfterRetries(sourceId, reconciliation, () => at);
   const spentBefore =
     (await wholeSourceSpend(sourceId, OWED_SLICE))?.requests ?? 0;
   expect(spentBefore).toBeLessThan(4000);
-  expect(await runUnitWith({ sourceId, reconciliation })).toMatchObject({
+  expect(
+    await runUnitWith({ sourceId, reconciliation, now: () => at }),
+  ).toMatchObject({
     type: "worked",
     summary: { slice: OWED_SLICE, reason: SLICE_WALK_REASON.BACKLOG },
   });
   expect(await activeWalk(sourceId)).toBeUndefined();
-  expect(await wholeSourceSpend(sourceId, OWED_SLICE)).toMatchObject({
-    requests: 4000,
-  });
+  // The census spends nothing: the day's requests are what retries spent.
+  expect((await wholeSourceSpend(sourceId, OWED_SLICE))?.requests ?? 0).toBe(
+    spentBefore,
+  );
+  // The parked rows come due the same day and take their retry turn; the
+  // backlog, listed today, is not listed again.
+  const [firstDue] = await db
+    .select({ at: caseLawReconciliationItems.nextAttemptAt })
+    .from(caseLawReconciliationItems)
+    .where(eq(caseLawReconciliationItems.sourceId, sourceId))
+    .orderBy(caseLawReconciliationItems.nextAttemptAt)
+    .limit(1);
+  const due = firstDue?.at ?? panic("Expected a parked row");
+  expect(toUtcDateString(due)).toBe(toUtcDateString(at));
+  const listedBefore = listed.length;
+  at = due;
+  expect(
+    await runUnitWith({ sourceId, reconciliation, now: () => at }),
+  ).toMatchObject({ type: "worked", summary: { unit: "parked-retries" } });
+  expect(listed.length).toBe(listedBefore);
   const [coverage] = await db
     .select({
       reported: caseLawCoverageSlices.reported,

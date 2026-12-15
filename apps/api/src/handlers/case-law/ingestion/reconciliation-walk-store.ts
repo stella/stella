@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { ReconciliationSlicePage } from "@stll/case-law-ingestion-core/ingestion-types";
 import { PUBLISHER_BODY_MAX_BYTES } from "@stll/case-law-ingestion-core/publisher-response-limit";
+import { DAY_IN_MS } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -193,24 +194,48 @@ export const settleReconciliationWalk = async (
 };
 
 /**
- * Credit time the shared load governor held a staged walk back: its expiry
- * moves by exactly that much, so the hold does not count towards its life.
- * One row, no page read; an expiry that only moves later is safe to write
- * beside any other owner. Returns the new expiry, or undefined when the walk
- * is gone.
+ * The longest a staged walk lives, however long the governor holds it back.
+ * Its listing proof grows no fresher while held, so past this age the walk
+ * expires and its slice is listed again: a changed listing is seen within
+ * three days at the latest, and a hold of up to two days past the ordinary
+ * day costs no listing.
  */
-export const creditHeldReconciliationWalk = async (
+export const WALK_MAX_AGE_MS = 3 * DAY_IN_MS;
+
+/**
+ * Keep a live staged walk alive while the governor holds it: its expiry
+ * becomes `least(observed_at + WALK_MAX_AGE_MS, greatest(expires_at,
+ * heldThrough))`. The value is absolute, so two owners writing it for the
+ * same hold write the same expiry, time not held earns nothing, and the
+ * walk never outlives its maximum age. An expired walk stays expired. One
+ * row and no page read, written only when the expiry moves. Returns the new
+ * expiry, or undefined when nothing moved.
+ */
+export const extendHeldReconciliationWalk = async (
   scopedDb: ScopedDb,
-  { walkId, heldMs }: { walkId: WalkId; heldMs: number },
+  {
+    walkId,
+    heldAt,
+    heldThrough,
+  }: { walkId: WalkId; heldAt: Date; heldThrough: Date },
 ): Promise<Date | undefined> =>
   await scopedDb(async (tx) => {
+    const extended = sql`least(
+      ${walks.observedAt} + make_interval(secs => ${WALK_MAX_AGE_MS / 1000}),
+      greatest(${walks.expiresAt}, ${heldThrough.toISOString()}::timestamptz)
+    )`;
     // audit: skip — crawl bookkeeping, not a user action
     const [row] = await tx
       .update(walks)
-      .set({
-        expiresAt: sql`${walks.expiresAt} + make_interval(secs => ${heldMs / 1000})`,
-      })
-      .where(eq(walks.id, walkId))
+      .set({ expiresAt: extended })
+      .where(
+        and(
+          eq(walks.id, walkId),
+          sql`${walks.expiresAt} > ${heldAt.toISOString()}::timestamptz`,
+          // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- skips only a write that would not move the expiry; a sub-millisecond difference to the clock-derived grace end writes one row more or less, never a wrong expiry
+          sql`${walks.expiresAt} < ${extended}`,
+        ),
+      )
       .returning({ expiresAt: walks.expiresAt });
     return row?.expiresAt;
   });

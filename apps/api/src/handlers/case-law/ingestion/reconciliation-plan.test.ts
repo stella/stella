@@ -547,6 +547,7 @@ describe("a whole-source slice that still owes decisions", () => {
     terminal: 0,
     failed: false,
     documentRequestsLeft: 4000,
+    listedToday: false,
     ...overrides,
   });
 
@@ -575,6 +576,19 @@ describe("a whole-source slice that still owes decisions", () => {
     expect(wholeSourceBacklogOf(ledger({ documentRequestsLeft: 1 }))).toBe(
       "all",
     );
+  });
+
+  test("a slice listed today owes no second listing that day, its requests left or not", () => {
+    for (const documentRequestsLeft of [4000, 1]) {
+      expect(
+        wholeSourceBacklogOf(
+          ledger({ listedToday: true, documentRequestsLeft }),
+        ),
+      ).toBeNull();
+      expect(wholeSourceBacklogOf(ledger({ documentRequestsLeft }))).toBe(
+        "all",
+      );
+    }
   });
 
   test("a failed walk and an unwalked source owe the backlog arm nothing", () => {

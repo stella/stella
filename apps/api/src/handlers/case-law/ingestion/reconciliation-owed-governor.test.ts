@@ -6,12 +6,15 @@ import type { Verdict } from "@stll/db-load-gate/health";
 import { createReconciliationLoadGovernor } from "@/api/handlers/case-law/ingestion/reconciliation-owed-governor";
 
 const verdictOf = (kind: Verdict["kind"]): Verdict => ({ kind, signals: [] });
+/** The runner's longest idle sleep between two turns of a source. */
+const PLANNING_STEP_MS = 15 * 60_000;
 
 test("a healthy database runs the next owed batch after the governor's gap", async () => {
   const { admitOwedBatch } = createReconciliationLoadGovernor({
     readVerdict: async () => await Promise.resolve(verdictOf("normal")),
     config: defaultConfig,
     clock: () => 0,
+    planningStepMs: PLANNING_STEP_MS,
   });
   const first = await admitOwedBatch({ lastBatchMs: null });
   expect(first.type).toBe("run");
@@ -25,6 +28,7 @@ test("a stopped database holds the next owed batch", async () => {
     readVerdict: async () => await Promise.resolve(verdictOf("stop")),
     config: defaultConfig,
     clock: () => 0,
+    planningStepMs: PLANNING_STEP_MS,
   });
   expect(await admitOwedBatch({ lastBatchMs: null })).toEqual({
     type: "hold",
@@ -43,6 +47,7 @@ test("a hold is answered from memory until it ends, and each hold in a row lasts
       },
       config: defaultConfig,
       clock: () => nowMs,
+      planningStepMs: PLANNING_STEP_MS,
     },
   );
   expect(await listingAdmission.admit()).toBe("hold");
@@ -84,18 +89,16 @@ test("a hold is answered from memory until it ends, and each hold in a row lasts
   expect(await listingAdmission.admit()).toBe("run");
 });
 
-test("held time is taken per source in steps and starts afresh once listing runs again", () => {
-  const { listingAdmission } = createReconciliationLoadGovernor({
-    readVerdict: async () => await Promise.resolve(verdictOf("stop")),
-    config: defaultConfig,
-    clock: () => 0,
-  });
-  expect(listingAdmission.takeHeldTime("a", 0, 600_000)).toBe(0);
-  expect(listingAdmission.takeHeldTime("a", 300_000, 600_000)).toBe(0);
-  expect(listingAdmission.takeHeldTime("b", 300_000, 600_000)).toBe(0);
-  expect(listingAdmission.takeHeldTime("a", 600_000, 600_000)).toBe(600_000);
-  expect(listingAdmission.takeHeldTime("a", 700_000, 0)).toBe(100_000);
-  listingAdmission.releaseHeldTime("a");
-  expect(listingAdmission.takeHeldTime("a", 900_000, 0)).toBe(0);
-  expect(listingAdmission.takeHeldTime("b", 900_000, 600_000)).toBe(600_000);
+test("a held walk's grace is the configured hold cap plus one planning step", () => {
+  for (const holdBackoffCapMs of [60_000, defaultConfig.holdBackoffCapMs]) {
+    const { listingAdmission } = createReconciliationLoadGovernor({
+      readVerdict: async () => await Promise.resolve(verdictOf("stop")),
+      config: { ...defaultConfig, holdBackoffCapMs },
+      clock: () => 0,
+      planningStepMs: PLANNING_STEP_MS,
+    });
+    expect(listingAdmission.holdGraceMs).toBe(
+      holdBackoffCapMs + PLANNING_STEP_MS,
+    );
+  }
 });

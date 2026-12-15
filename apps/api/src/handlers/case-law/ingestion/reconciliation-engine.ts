@@ -147,11 +147,11 @@ import {
 } from "@/api/handlers/case-law/ingestion/reconciliation-turn";
 import {
   beginReconciliationWalk,
-  creditHeldReconciliationWalk,
   discardExpiredReconciliationWalk,
   discardReconciliationWalk,
   discardReconciliationWalkWith,
   discardStoppedReconciliationWalk,
+  extendHeldReconciliationWalk,
   readReconciliationWalk,
   readReconciliationWalkPage,
   type ReconciliationWalk,
@@ -468,20 +468,12 @@ export type ListingAdmission = {
   /** One verdict before a walk; a hold starts or extends `holding`. */
   admit: () => Promise<"run" | "hold">;
   /**
-   * Time held back since this source's held time was last taken, once it
-   * reaches `minStepMs`; 0 before that. The first call after listing work
-   * last ran starts the count, which runs across holds in a row.
+   * How long a held staged walk must stay alive from any held turn: the
+   * longest hold plus one planning step, so it lives until the hold is next
+   * asked about and a turn after it, and no longer.
    */
-  takeHeldTime: (sourceId: string, nowMs: number, minStepMs: number) => number;
-  /** Listing work runs again for the source: its held time starts afresh. */
-  releaseHeldTime: (sourceId: string) => void;
+  holdGraceMs: number;
 };
-
-/**
- * Held time is credited to a staged walk in steps of at least this much, so
- * a long hold costs one small row write per step rather than per turn.
- */
-const WALK_HOLD_CREDIT_STEP_MS = 10 * 60_000;
 
 export type ReconciliationWorkUnitOptions = {
   adapterKey: string;
@@ -1169,6 +1161,7 @@ const selectWholeSourceLedger = async (
             reported: caseLawCoverageSlices.reported,
             collected: caseLawCoverageSlices.collected,
             walkError: caseLawCoverageSlices.walkError,
+            checkedAt: caseLawCoverageSlices.checkedAt,
             documentRequestDay: caseLawCoverageSlices.documentRequestDay,
             documentRequests: caseLawCoverageSlices.documentRequests,
             rolloverCharge: outstandingRolloverCharge(day),
@@ -1197,6 +1190,9 @@ const selectWholeSourceLedger = async (
       spent: ledger.documentRequests,
     }) - ledger.rolloverCharge,
   );
+  // A counted, unfailed row's `checkedAt` is its last census, on the engine's
+  // clock (a failed one rests on its own arm).
+  const listedToday = utcDayOf(ledger.checkedAt) === day;
   if (ledger.walkError !== null) {
     return {
       slice,
@@ -1205,6 +1201,7 @@ const selectWholeSourceLedger = async (
       ...tracked,
       failed: true,
       documentRequestsLeft: left,
+      listedToday,
     };
   }
   if (ledger.reported === null || ledger.collected === null) {
@@ -1217,6 +1214,7 @@ const selectWholeSourceLedger = async (
     ...tracked,
     failed: false,
     documentRequestsLeft: left,
+    listedToday,
   };
 };
 
@@ -2774,7 +2772,6 @@ const settleListedSlice = async ({
   listing,
   listedIdentityKeys,
   now,
-  reason,
   scopedDb,
   slice,
   sourceId,
@@ -2896,34 +2893,12 @@ const settleListedSlice = async ({
             collected: summary.heldBefore + accountedByOwner,
           },
         });
+        // The census's own stamp rests a whole-source backlog for the rest
+        // of the UTC day (`wholeSourceBacklogOf`): nothing else closes it, so
+        // a refused settlement leaves it open, and the day's requests stay
+        // with the retries of its owed and parked items.
         if (walk !== undefined) {
           await settleReconciliationWalk(tx, walk.id);
-        }
-        // A backlog walk that leaves nothing owed in its slice cannot
-        // explain its gap with items; it would list the same slice on every
-        // turn of the day. The day closes only here, with the census, so a
-        // refused settlement leaves it open; and the owed rows are read from
-        // the rows in the same transaction, so a walk whose owed rows took
-        // several turns still keeps the day open for them.
-        const inSettlement: ScopedDb = async <T>(
-          work: (inner: Transaction) => Promise<T>,
-        ) => await work(tx);
-        if (
-          wholeSource !== undefined &&
-          reason === SLICE_WALK_REASON.BACKLOG &&
-          (
-            await countTrackedReconciliationItems(inSettlement, {
-              sourceId,
-              slice,
-            })
-          ).owed === 0
-        ) {
-          await closeWholeSourceRequestDay(inSettlement, {
-            ceiling: wholeSource.dailyDocumentRequests,
-            day: utcDayOf(now()),
-            slice,
-            sourceId,
-          });
         }
       },
     },
@@ -4588,17 +4563,24 @@ const executeReconciliationUnit = async (
   // Listing work asks the shared load governor before anything else: no
   // lease row, no staged page, no row lock and no publisher request while it
   // holds. A hold ends the turn here; the planner then leaves listing work
-  // out until the hold's end, and the candidate keeps its place. The held
-  // time credited to a staged walk counts on until listing work runs again.
+  // out until the hold's end, and the candidate keeps its place. A staged
+  // walk this unit would have resumed stays alive through the hold.
   const { listingAdmission } = options;
   if (
     listingAdmission !== undefined &&
-    readsListing(unit, reconciliation.storedListingRevisionKey !== undefined)
+    readsListing(unit, reconciliation.storedListingRevisionKey !== undefined) &&
+    (await listingAdmission.admit()) === "hold"
   ) {
-    if ((await listingAdmission.admit()) === "hold") {
-      return Result.ok({ type: "idle" });
+    if (options.resumed !== undefined) {
+      await extendHeldWalk({
+        adapterKey,
+        holdGraceMs: listingAdmission.holdGraceMs,
+        now: now(),
+        scopedDb,
+        walk: options.resumed,
+      });
     }
-    listingAdmission.releaseHeldTime(sourceId);
+    return Result.ok({ type: "idle" });
   }
   turn.enter("acquiring-lease", turn.databaseWindowMs);
   // Lease expiry is a database wall-clock timestamp. The planner and tests
@@ -4965,6 +4947,9 @@ const planLegacyReconciliationUnit = async ({
   const wholeSource = reconciliation.wholeSource;
   if (
     unit.type === "idle" &&
+    // A crawl recovery reads a listing too; under a hold it waits like the
+    // rest, without reading the crawl proof on every held rotation.
+    !listingHeld &&
     wholeSource?.crawlRecovery === "same-complete-listing" &&
     spentWholeSourceSlice === undefined &&
     wholeSourceCrawlProofIsUsable(
@@ -5067,41 +5052,32 @@ const reconciliationPlanForTurn = async ({
 };
 
 /**
- * Time the governor held a staged walk back does not count towards its life:
- * credit it to the expiry in steps, or at once when the walk would otherwise
- * expire before the next step. `walk_held_ms` is the walk's whole held time,
- * since only holds move its expiry past the ordinary freshness window.
+ * A hold is in force now: the staged walk stays alive until the hold is next
+ * asked about and a turn after it, never past its maximum age, and an
+ * expired walk stays expired (`extendHeldReconciliationWalk`). The expiry is
+ * written only when it moves. `walk_held_ms` is how far a hold has carried
+ * the walk past its ordinary day, so at most two days.
  */
-const creditWalkHold = async ({
+const extendHeldWalk = async ({
   adapterKey,
-  listingAdmission,
+  holdGraceMs,
   now,
   scopedDb,
-  sourceId,
   walk,
 }: {
   adapterKey: string;
-  listingAdmission: ListingAdmission;
+  holdGraceMs: number;
   now: Date;
   scopedDb: ScopedDb;
-  sourceId: SafeId<"caseLawSource">;
   walk: ReconciliationWalk;
-}): Promise<ReconciliationWalk | undefined> => {
-  const leftMs = walk.expiresAt.getTime() - now.getTime();
-  const heldMs = listingAdmission.takeHeldTime(
-    sourceId,
-    now.getTime(),
-    leftMs <= WALK_HOLD_CREDIT_STEP_MS ? 0 : WALK_HOLD_CREDIT_STEP_MS,
-  );
-  if (heldMs <= 0) {
-    return walk;
-  }
-  const expiresAt = await creditHeldReconciliationWalk(scopedDb, {
+}): Promise<ReconciliationWalk> => {
+  const expiresAt = await extendHeldReconciliationWalk(scopedDb, {
     walkId: walk.id,
-    heldMs,
+    heldAt: now,
+    heldThrough: new Date(now.getTime() + holdGraceMs),
   });
   if (expiresAt === undefined) {
-    return undefined;
+    return walk;
   }
   logger.info("case_law.reconciliation.walk_held", {
     adapterKey,
@@ -5197,12 +5173,11 @@ const planAndRunReconciliationUnit = async (
   const listingHeld = listingAdmission?.holding(startedAt.getTime()) === true;
   let pendingWalk = await readReconciliationWalk(scopedDb, sourceId);
   if (listingHeld && pendingWalk !== undefined) {
-    pendingWalk = await creditWalkHold({
+    pendingWalk = await extendHeldWalk({
       adapterKey,
-      listingAdmission,
+      holdGraceMs: listingAdmission.holdGraceMs,
       now: startedAt,
       scopedDb,
-      sourceId,
       walk: pendingWalk,
     });
   }

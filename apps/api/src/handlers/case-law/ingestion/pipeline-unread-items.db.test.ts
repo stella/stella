@@ -6,11 +6,12 @@ import {
   describe,
   expect,
   setSystemTime,
-  spyOn,
-  test,
+  spyOn as bunSpyOn,
+  test as bunTest,
 } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 import { atCourtsAdapter } from "@stll/case-law-adapters/at-courts";
 import { readPublisherCooldown } from "@stll/case-law-adapters/publisher-policy";
@@ -224,8 +225,200 @@ const withLogicalPublisherWaits =
     }
   };
 
+// bun does not stop a test body when its test times out: the body keeps
+// running into the tests after it. Every test body here runs in its own
+// scope, and each fetch mock and replaced method answers only the test that
+// installed it. A call from any other body reaches that body's own
+// replacement, or the method as it was before. A body's replacements are
+// removed when the body itself settles, whichever test is running by then.
+type TestScope = {
+  fetch: typeof fetch | undefined;
+  replacements: WeakMap<object, Map<PropertyKey, unknown>>;
+  removals: (() => void)[];
+};
+const testScope = new AsyncLocalStorage<TestScope>();
+
+const runInOwnScope = (argument: unknown): unknown =>
+  typeof argument === "function"
+    ? async (...args: unknown[]): Promise<unknown> => {
+        const scope: TestScope = {
+          fetch: undefined,
+          replacements: new WeakMap(),
+          removals: [],
+        };
+        return await testScope.run(scope, async () => {
+          try {
+            const settled: unknown = await Reflect.apply(
+              argument,
+              undefined,
+              args,
+            );
+            return settled;
+          } finally {
+            for (const remove of scope.removals.toReversed()) {
+              remove();
+            }
+          }
+        });
+      }
+    : argument;
+
+const scopedRegistrars = new WeakMap<object, object>();
+const scopedRegistrar: ProxyHandler<object> = {
+  apply: (target, thisArg: unknown, args: unknown[]) => {
+    if (typeof target !== "function") {
+      return panic("A test registrar is a function");
+    }
+    const receiver =
+      typeof thisArg === "function" ? scopedRegistrars.get(thisArg) : thisArg;
+    const registered: unknown = Reflect.apply(
+      target,
+      receiver ?? thisArg,
+      args.map(runInOwnScope),
+    );
+    return typeof registered === "function"
+      ? scopeTestBodies(registered)
+      : registered;
+  },
+  get: (target, key) => {
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === "function" ? scopeTestBodies(value) : value;
+  },
+};
+/** `test`, `test.each(...)` and their modifiers run each body in its own scope. */
+const scopeTestBodies = <Registrar extends object>(
+  registrar: Registrar,
+): Registrar => {
+  const scoped = new Proxy<Registrar>(registrar, scopedRegistrar);
+  scopedRegistrars.set(scoped, registrar);
+  return scoped;
+};
+const test = scopeTestBodies(bunTest);
+
+type ReplacementGate = {
+  owner: TestScope;
+  replacement: unknown;
+  previous: unknown;
+};
+const replacementGates = new WeakMap<object, ReplacementGate>();
+
+/**
+ * Installs `replacement` as `object[key]` for the running test alone and
+ * returns its removal, which splices it out even when a later test's
+ * replacement now stands above it.
+ */
+const installReplacement = (
+  object: object,
+  key: PropertyKey,
+  replacement: unknown,
+  previous: unknown,
+) => {
+  const owner =
+    testScope.getStore() ??
+    panic("Replace a shared method only inside a test body");
+  const owned =
+    owner.replacements.get(object) ?? new Map<PropertyKey, unknown>();
+  owned.set(key, replacement);
+  owner.replacements.set(object, owned);
+  const state: ReplacementGate = { owner, replacement, previous };
+  const gate = function (this: unknown, ...args: unknown[]): unknown {
+    const caller = testScope.getStore();
+    const target =
+      caller === state.owner
+        ? state.replacement
+        : (caller?.replacements.get(object)?.get(key) ?? state.previous);
+    return typeof target === "function"
+      ? Reflect.apply(target, this, args)
+      : panic(`Replaced ${String(key)} is not a method`);
+  };
+  replacementGates.set(gate, state);
+  if (!Reflect.set(object, key, gate)) {
+    panic(`Could not replace ${String(key)}`);
+  }
+  let removed = false;
+  const remove = () => {
+    if (removed) {
+      return;
+    }
+    removed = true;
+    let above: unknown = Reflect.get(object, key);
+    if (above === gate) {
+      Reflect.set(object, key, state.previous);
+      return;
+    }
+    while (typeof above === "function") {
+      const aboveState = replacementGates.get(above);
+      if (aboveState === undefined) {
+        return;
+      }
+      if (aboveState.previous === gate) {
+        aboveState.previous = state.previous;
+        return;
+      }
+      above = aboveState.previous;
+    }
+  };
+  owner.removals.push(remove);
+  return remove;
+};
+
+/** Replaces `object[key]` until the running test body settles. */
+const replaceForThisTest = <Target extends object, Key extends keyof Target>(
+  object: Target,
+  key: Key,
+  replacement: Target[Key],
+) => {
+  installReplacement(object, key, replacement, Reflect.get(object, key));
+};
+
+/** A bun spy that counts only the calls of the test that created it. */
+const spyOn: typeof bunSpyOn = (object, key) => {
+  const previous: unknown = Reflect.get(object, key);
+  const spy = bunSpyOn(object, key);
+  const remove = installReplacement(object, key, spy, previous);
+  // bun's own restore writes the original back over whatever stands there,
+  // which would remove a later test's spy.
+  if (
+    !Reflect.defineProperty(spy, "mockRestore", {
+      value: remove,
+      configurable: true,
+      writable: true,
+    })
+  ) {
+    panic(`Could not scope the restore of ${String(key)}`);
+  }
+  return spy;
+};
+
 const originalFetchPage = czNsAdapter.fetchPage;
-const testFetchState = createTestFetch();
+const fileFetchState = createTestFetch();
+/** The file's fetch fixture, bound to the test that sets each mock. */
+const testFetchState = {
+  ...fileFetchState,
+  set: <Replacement extends typeof fetch>(
+    replacement: Replacement,
+  ): Replacement => {
+    const owner =
+      testScope.getStore() ?? panic("Set a fetch mock only inside a test body");
+    owner.fetch = replacement;
+    fileFetchState.set(
+      Object.assign(
+        async (
+          input: Parameters<typeof fetch>[0],
+          init?: Parameters<typeof fetch>[1],
+        ): Promise<Response> => {
+          const caller = testScope.getStore();
+          const target = caller === owner ? replacement : caller?.fetch;
+          return target === undefined
+            ? panic("A fetch from a test without its own mock")
+            : await target(input, init);
+        },
+        { preconnect: replacement.preconnect },
+      ),
+    );
+    return replacement;
+  },
+};
 
 afterEach(() => {
   bindIngestionDatabase(client);
@@ -465,12 +658,13 @@ const cycle = async (
   sourceId: SafeId<"caseLawSource">,
   page: Omit<SyncPage, "nextCursor" | "publisherRequest">,
 ) => {
-  czNsAdapter.fetchPage = async () =>
+  replaceForThisTest(czNsAdapter, "fetchPage", async () =>
     Result.ok({
       ...page,
       publisherRequest: PUBLISHER_REQUEST.ANSWERED,
       nextCursor: "page-2",
-    });
+    }),
+  );
   return await runSourceCycle(sourceId);
 };
 
@@ -2264,9 +2458,13 @@ describe("a listed item whose read stays unavailable", () => {
         buildSpy.mockRestore();
       }
     },
+    // timeout: unzips and parses the recorded Findok decision in each crawl
+    // cycle; 3.3 s alone on the mini (load 4), past 5 s in the full file at
+    // load ~21 on the MacBook. 20 s is 6x the mini run, 4x the loaded one.
+    20_000,
   );
 
-  test.each([
+  const euNoticeFaults = [
     "refusal",
     "standard stand-in",
     "reconciliation discovery",
@@ -2284,9 +2482,13 @@ describe("a listed item whose read stays unavailable", () => {
     "refused Formex canary",
     "gone Formex canary",
     "served Formex canary",
-  ] as const)(
+  ] as const;
+  // Spelled out: with a timeout argument, inference through the generic
+  // wrapper would leave the case unknown.
+  type EuNoticeFault = (typeof euNoticeFaults)[number];
+  test.each(euNoticeFaults)(
     "an EU notice %s defers the listed variant under a bounded revision retry",
-    withLogicalPublisherWaits(async (noticeFault) => {
+    withLogicalPublisherWaits(async (noticeFault: EuNoticeFault) => {
       resetPublisherGateFixtures();
       const observedAt = new Date("2023-12-07T12:00:00Z");
       setSystemTime(observedAt);
@@ -2654,7 +2856,10 @@ describe("a listed item whose read stays unavailable", () => {
         }
         return await reconcile(now);
       };
-      const dueRetry = { type: "worked", summary: { unit: "parked-retries" } };
+      const dueRetry = {
+        type: "worked",
+        summary: { unit: "parked-retries" },
+      };
       if (
         noticeFault === "notice no-content" ||
         noticeFault === "formex no-content"
@@ -3390,6 +3595,10 @@ describe("a listed item whose read stays unavailable", () => {
       });
       expect(noticeRequests).toBe(3);
     }),
+    // timeout: parses the recorded EU judgment and its Formex in each turn;
+    // 2.3 s alone on the mini (load 6), still running at 6.4 s alone at load
+    // ~20 on the MacBook. 20 s is 9x the mini run, 3x the loaded one.
+    20_000,
   );
 
   test.each(["reconciliation", "unchanged decision"] as const)(
@@ -6076,15 +6285,19 @@ describe("a listed item whose read stays unavailable", () => {
     const sourceLease =
       (await acquireCaseLawSourceIngestionLease({ scopedDb, sourceId })) ??
       panic("expected the source lease to be free");
-    czNsAdapter.fetchPage = async () =>
-      await Promise.resolve(
-        Result.ok({
-          decisions: [],
-          unreadItems: [forbidden("slotted")],
-          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
-          nextCursor: "page-2",
-        }),
-      );
+    replaceForThisTest(
+      czNsAdapter,
+      "fetchPage",
+      async () =>
+        await Promise.resolve(
+          Result.ok({
+            decisions: [],
+            unreadItems: [forbidden("slotted")],
+            publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+            nextCursor: "page-2",
+          }),
+        ),
+    );
     const slot = { acquired: 0, released: 0 };
 
     await runIngestionPipeline({

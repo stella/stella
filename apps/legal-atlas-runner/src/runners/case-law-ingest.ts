@@ -1605,9 +1605,12 @@ export const runCaseLawIngest = async (
     const fetchDelayMs = LEGAL_ATLAS_RUNNER_ENV.reconciliationFetchDelayMs;
     const reconcilable: ReconciliationSource[] = [];
     // One governor for every source's walks and owed-item batches: the turns
-    // are serial, and the database they read and write is shared.
+    // are serial, and the database they read and write is shared. A held
+    // source's turns come back no later than the loop's longest idle sleep.
     const { admitOwedBatch, listingAdmission } =
-      createReconciliationLoadGovernorRuntime(ingestionDb);
+      createReconciliationLoadGovernorRuntime(ingestionDb, {
+        planningStepMs: RECONCILIATION_LOOP_TIMING.idleSleepMaxMs,
+      });
     let nextExpirySweep = 0;
     const expire = async () => {
       const at = new Date();

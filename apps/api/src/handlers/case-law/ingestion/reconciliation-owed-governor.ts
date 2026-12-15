@@ -29,15 +29,20 @@ export type ReconciliationLoadGovernor = {
  * with each hold in a row, up to the configured cap) every question is
  * answered from memory, so a held source costs the database nothing. Its
  * state lives with the process, like every other governed loop.
+ *
+ * `planningStepMs` is the longest the caller waits between two turns of a
+ * source; with the hold cap it bounds how long a held walk must stay alive.
  */
 export const createReconciliationLoadGovernor = ({
   readVerdict,
   config,
   clock,
+  planningStepMs,
 }: {
   readVerdict: () => Promise<Verdict>;
   config: HealthConfig;
   clock: () => number;
+  planningStepMs: number;
 }): ReconciliationLoadGovernor => {
   let state = initialBatchState(config);
   const holding = (nowMs: number) =>
@@ -53,7 +58,6 @@ export const createReconciliationLoadGovernor = ({
     state = decision.state;
     return decision;
   };
-  const heldSince = new Map<string, number>();
   return {
     admitOwedBatch: async ({ lastBatchMs }) => {
       if (holding(clock())) {
@@ -72,22 +76,7 @@ export const createReconciliationLoadGovernor = ({
         }
         return (await decide(null)).action === "run" ? "run" : "hold";
       },
-      takeHeldTime: (sourceId, nowMs, minStepMs) => {
-        const since = heldSince.get(sourceId);
-        if (since === undefined) {
-          heldSince.set(sourceId, nowMs);
-          return 0;
-        }
-        const elapsed = nowMs - since;
-        if (elapsed <= 0 || elapsed < minStepMs) {
-          return 0;
-        }
-        heldSince.set(sourceId, nowMs);
-        return elapsed;
-      },
-      releaseHeldTime: (sourceId) => {
-        heldSince.delete(sourceId);
-      },
+      holdGraceMs: config.holdBackoffCapMs + planningStepMs,
     },
   };
 };
@@ -95,6 +84,7 @@ export const createReconciliationLoadGovernor = ({
 /** The governor on the ingestion role, with the scheduler backfills' floors. */
 export const createReconciliationLoadGovernorRuntime = (
   db: IngestionScopedDb,
+  { planningStepMs }: { planningStepMs: number },
 ): ReconciliationLoadGovernor => {
   const config = schedulerBackfillConfig();
   const clock = () => Temporal.Now.instant().epochMilliseconds;
@@ -109,5 +99,6 @@ export const createReconciliationLoadGovernorRuntime = (
     readVerdict: async () => await readVerdict(),
     config,
     clock,
+    planningStepMs,
   });
 };

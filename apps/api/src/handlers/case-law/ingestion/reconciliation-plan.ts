@@ -137,11 +137,10 @@ export type WholeSourceLedger = {
   terminal: number;
   /** Whether the slice's last walk failed; a failure waits for the retry arm. */
   failed: boolean;
-  /**
-   * Document requests left in the UTC day under the source's declared
-   * ceiling. A backlog walk that stored nothing leaves none.
-   */
+  /** Document requests left in the UTC day under the source's declared ceiling. */
   documentRequestsLeft: number;
+  /** Whether a census of the slice settled during the current UTC day. */
+  listedToday: boolean;
 };
 
 /**
@@ -153,11 +152,19 @@ export type WholeSourceLedger = {
  * listing read, on every turn while nothing could be fetched. A failed walk
  * is the retry arm's, which rests a day. A day with no document requests
  * left owes the publisher nothing more: the backlog waits for the next one.
+ * Nor does a slice listed today: a gap its census could not explain with
+ * items is the same gap on a second listing that day, while the day's
+ * requests stay with the retries of its owed and parked items.
  */
 export const wholeSourceBacklogOf = (
   ledger: WholeSourceLedger | null,
 ): string | null => {
-  if (ledger === null || ledger.failed || ledger.documentRequestsLeft === 0) {
+  if (
+    ledger === null ||
+    ledger.failed ||
+    ledger.listedToday ||
+    ledger.documentRequestsLeft === 0
+  ) {
     return null;
   }
   const { collected, parked, reported, slice, terminal } = ledger;
