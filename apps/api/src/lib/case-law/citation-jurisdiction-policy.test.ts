@@ -4,6 +4,8 @@ import {
   CASE_LAW_JURISDICTIONS,
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
@@ -14,6 +16,7 @@ import {
   graphCitationReachFor,
   resolvableJurisdictionsFrom,
 } from "@/api/lib/case-law/citation-jurisdiction-policy";
+import type { CitationResolutionJurisdictionPolicy } from "@/api/lib/case-law/citation-jurisdiction-policy";
 import {
   CITATION_MODE,
   citationModeOf,
@@ -24,6 +27,7 @@ test("graph reach covers exactly the ordinary and named graph citers of every ho
     const reach = graphCitationReachFor({
       jurisdiction,
       decisionDate: "1990-01-01",
+      identifierType: null,
     });
     return new Set([
       ...(reach?.citingCountries ?? []),
@@ -52,7 +56,11 @@ test("graph reach covers exactly the ordinary and named graph citers of every ho
 
 test("Slovak citations reach Czech holders only by name and the CSK holding ends in 1993", () => {
   const reach = (decisionDate: string) =>
-    graphCitationReachFor({ jurisdiction: "CZE", decisionDate });
+    graphCitationReachFor({
+      jurisdiction: "CZE",
+      decisionDate,
+      identifierType: null,
+    });
   const historical = reach("1992-12-31");
   expect(historical?.citingCountries).toEqual(["CZE"]);
   expect(historical?.courtCountryCues).toContain("SVK:CSK");
@@ -134,25 +142,67 @@ test("every declared jurisdiction resolves into its own corpus", () => {
 
 test("a jurisdiction never declares itself as its own supranational reach", () => {
   for (const jurisdiction of CASE_LAW_JURISDICTIONS) {
-    expect(
-      CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction].alsoResolvesTo,
-    ).not.toContain(jurisdiction);
+    const policy: CitationResolutionJurisdictionPolicy =
+      CITATION_RESOLUTION_JURISDICTION_POLICY[jurisdiction];
+    expect(policy.alsoResolvesTo).not.toContain(jurisdiction);
+    expect(policy.alsoResolvesToByEcli).not.toContain(jurisdiction);
   }
 });
 
 test("the declared cross-jurisdiction reach is exact", () => {
-  expect(CITATION_RESOLUTION_JURISDICTION_POLICY).toEqual({
-    AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-    BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
-    COE: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
-    CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
-    EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
-    GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-    HUN: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-    POL: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
-    SVK: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["CZE", "CSK"] },
-    USA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  const national: CitationResolutionJurisdictionPolicy = {
+    alsoResolvesTo: [],
+    alsoResolvesToByEcli: [],
+    alsoResolvesToWhenNamed: [],
+  };
+  const european: CitationResolutionJurisdictionPolicy = {
+    alsoResolvesTo: ["EU"],
+    alsoResolvesToByEcli: ["COE"],
+    alsoResolvesToWhenNamed: [],
+  };
+  const declared: Record<
+    CaseLawJurisdiction,
+    CitationResolutionJurisdictionPolicy
+  > = CITATION_RESOLUTION_JURISDICTION_POLICY;
+  expect(declared).toEqual({
+    AUT: european,
+    BRA: national,
+    COE: national,
+    CZE: { ...european, alsoResolvesToWhenNamed: ["SVK"] },
+    EU: { ...national, alsoResolvesToByEcli: ["COE"] },
+    GBR: european,
+    HUN: european,
+    POL: european,
+    SVK: { ...european, alsoResolvesToWhenNamed: ["CZE", "CSK"] },
+    USA: national,
   });
+});
+
+test("only an ECLI reaches the Court of Human Rights from another jurisdiction", () => {
+  const citers = (identifierType: DecisionIdentifierType | null) =>
+    graphCitationReachFor({
+      jurisdiction: "COE",
+      decisionDate: "2018-04-05",
+      identifierType,
+    })?.citingCountries.toSorted();
+  expect(citers(DECISION_IDENTIFIER_TYPES.ECLI)).toEqual([
+    "AUT",
+    "COE",
+    "CZE",
+    "EU",
+    "GBR",
+    "HUN",
+    "POL",
+    "SVK",
+  ]);
+  for (const type of [
+    null,
+    ...Object.values(DECISION_IDENTIFIER_TYPES).filter(
+      (candidate) => candidate !== DECISION_IDENTIFIER_TYPES.ECLI,
+    ),
+  ]) {
+    expect(citers(type), String(type)).toEqual(["COE"]);
+  }
 });
 
 test("a named state opens only a reach the declared one lacks", () => {

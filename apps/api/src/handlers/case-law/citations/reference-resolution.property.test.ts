@@ -54,13 +54,27 @@ const REACH_BEFORE_COURT_COUNTRIES = {
   readonly CaseLawJurisdiction[]
 >;
 
+/** The states whose courts reach the Court of Human Rights, by ECLI alone. */
+const REACHES_STRASBOURG_BY_ECLI: readonly CaseLawJurisdiction[] = [
+  "AUT",
+  "CZE",
+  "EU",
+  "GBR",
+  "HUN",
+  "POL",
+  "SVK",
+];
+
 const reachedBefore = (
-  citing: CaseLawJurisdiction,
+  { citing, identifierType }: Pick<GeneratedCase, "citing" | "identifierType">,
   holder: ReferenceHolder,
 ): boolean =>
   REACH_BEFORE_COURT_COUNTRIES[citing].some(
     (jurisdiction) => jurisdiction === holder.jurisdiction,
-  );
+  ) ||
+  (identifierType === DECISION_IDENTIFIER_TYPES.ECLI &&
+    holder.jurisdiction === "COE" &&
+    REACHES_STRASBOURG_BY_ECLI.includes(citing));
 
 const DATES = [
   null,
@@ -96,6 +110,7 @@ const caseArbitrary = fc.record({
   identifierType: fc.constantFrom(
     DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
     DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER,
+    DECISION_IDENTIFIER_TYPES.ECLI,
   ),
   hints: fc.record({
     court: fc.constantFrom(null, "Najvyššieho súdu Českej republiky"),
@@ -163,15 +178,14 @@ const resolvedBefore = (
   const resolution = resolve(
     generated,
     null,
-    holders.filter((holder) => reachedBefore(generated.citing, holder)),
+    holders.filter((holder) => reachedBefore(generated, holder)),
   );
   return resolution?.status === CITATION_RESOLUTION_STATUS.UNMATCHED
     ? {
         status: CITATION_RESOLUTION_STATUS.UNMATCHED,
         jurisdictionBlocked: holders.some(
           (holder) =>
-            citableBy(generated, holder) &&
-            !reachedBefore(generated.citing, holder),
+            citableBy(generated, holder) && !reachedBefore(generated, holder),
         ),
       }
     : resolution;

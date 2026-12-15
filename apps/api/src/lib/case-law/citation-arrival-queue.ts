@@ -57,10 +57,13 @@ export const enqueueCitationArrivals = async (
   tx: CitationGraphTransaction,
   decisions: readonly DecisionIdentifiersArrival[],
 ): Promise<number> => {
-  const arrivals = decisions.flatMap((decision) =>
-    graphCitationReachFor(decision) === null
-      ? []
-      : citationArrivalsOf(decision),
+  const arrivals = decisions.flatMap(citationArrivalsOf).filter(
+    ({ type, jurisdiction, decisionDate }) =>
+      graphCitationReachFor({
+        jurisdiction,
+        decisionDate,
+        identifierType: type,
+      }) !== null,
   );
   if (arrivals.length === 0) {
     return 0;
