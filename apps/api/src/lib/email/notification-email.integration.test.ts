@@ -105,7 +105,7 @@ const delivery = () =>
     frontendUrl: FRONTEND,
     key,
     now: () => now,
-    send: async (email) => {
+    sendEmail: async (email) => {
       sent.push(email);
       return { type: "accepted_untracked" };
     },

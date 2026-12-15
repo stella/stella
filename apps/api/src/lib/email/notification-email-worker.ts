@@ -93,7 +93,7 @@ export type NotificationEmailDeps = {
   };
   /** The matter a notification points into, in the app. */
   appUrl: (workspaceId: SafeId<"workspace">) => string;
-  send: (email: NotificationEmail) => Promise<EmailSendOutcome>;
+  sendEmail: (email: NotificationEmail) => Promise<EmailSendOutcome>;
 };
 
 export type NotificationEmailResult =
@@ -157,7 +157,7 @@ export const deliverNotificationEmail = async (
   const links = deps.unsubscribeLinks(recipient.userId);
   return {
     status: "sent",
-    outcome: await deps.send({
+    outcome: await deps.sendEmail({
       to: account.email,
       lang: account.locale ?? "en",
       actorName: metadata.output.actorName,
@@ -180,7 +180,7 @@ export type NotificationEmailOptions = {
   frontendUrl: string;
   key: Uint8Array;
   now: () => number;
-  send: NotificationEmailDeps["send"];
+  sendEmail: NotificationEmailDeps["sendEmail"];
 };
 
 /** Delivery that reads the database as the worker does. */
@@ -192,7 +192,7 @@ export const createNotificationEmailDeps = (
     key,
     now,
     rlsDatabase,
-    send,
+    sendEmail,
   }: NotificationEmailOptions,
 ): NotificationEmailDeps => ({
   readRecipient: async (notificationId) => {
@@ -254,7 +254,7 @@ export const createNotificationEmailDeps = (
       `/workspaces/${encodeURIComponent(workspaceId)}`,
       frontendUrl,
     ).toString(),
-  send,
+  sendEmail,
 });
 
 /**
@@ -269,7 +269,7 @@ export const initNotificationEmailWorker = ({ db }: BullMqWorkerContext) => {
         frontendUrl: env.FRONTEND_URL,
         key: deriveSigningKey("emailUnsubscribe"),
         now: () => Temporal.Now.instant().epochMilliseconds,
-        send: async (email) => await sendTaskAssignedEmail(email),
+        sendEmail: async (email) => await sendTaskAssignedEmail(email),
       })
     : null;
 
