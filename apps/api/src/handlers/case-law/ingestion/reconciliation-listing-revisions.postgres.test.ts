@@ -1000,15 +1000,26 @@ describe.skipIf(!enabled)(
           expect(tracked?.nextAttemptAt?.getTime()).toBe(fixture.now.getTime());
         }
         expect(attempted).toEqual([]);
-        await fixture.walk(reconciliation, { budget: 1 });
-        const rows = await Promise.all(ids.map(fixture.row));
-        for (const row of rows) {
-          expect(row).toMatchObject({
-            status: RECONCILIATION_ITEM_STATUS.PARKED,
-            attempts: LEGACY_TERMINAL_ATTEMPTS + 1,
-          });
+        // A retry turn attempts as many items as its budget; the rest stay due.
+        for (const spent of [1, 2]) {
+          await fixture.walk(reconciliation, { budget: 1 });
+          const rows = await Promise.all(ids.map(fixture.row));
+          const tried = rows.filter(
+            (row) => row?.attempts === LEGACY_TERMINAL_ATTEMPTS + 1,
+          );
+          const untried = rows.filter(
+            (row) => row?.attempts === LEGACY_TERMINAL_ATTEMPTS,
+          );
+          expect(tried).toHaveLength(spent);
+          expect(untried).toHaveLength(ids.length - spent);
+          for (const row of rows) {
+            expect(row?.status).toBe(RECONCILIATION_ITEM_STATUS.PARKED);
+          }
+          for (const row of untried) {
+            expect(row?.nextAttemptAt?.getTime()).toBe(fixture.now.getTime());
+          }
+          expect(attempted).toHaveLength(spent);
         }
-        expect(attempted).toHaveLength(2);
       });
     }, 60_000);
     test("transient failures after a correction stay retryable without consuming terminal revivals", async () => {
