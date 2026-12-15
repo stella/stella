@@ -30,8 +30,10 @@ export type BulkShardVersions = {
  * hold; `row-exists` and `identity-held` are the settled writer's declines, met
  * when another write took the key between the pre-check and the chunk;
  * `quarantined` is the transform's own refusal, kept with its stage and
- * reason. A payload whose upload reservation ran out is no exception: its
- * chunk commits nothing and is staged again.
+ * reason. The last five are a replace load's (`bulk-load/replace-precheck.ts`):
+ * a decision it does not store, or a stored one it may not replace. A payload
+ * whose upload reservation ran out is no exception: its chunk commits nothing
+ * and is staged again.
  */
 export const CASE_LAW_BULK_LOAD_EXCEPTION_KINDS = [
   "stored",
@@ -44,9 +46,21 @@ export const CASE_LAW_BULK_LOAD_EXCEPTION_KINDS = [
   "row-exists",
   "identity-held",
   "quarantined",
+  "not-stored",
+  "withdrawn",
+  "newer-stored",
+  "upload-pending",
+  "stored-unreadable",
 ] as const;
 export type CaseLawBulkLoadExceptionKind =
   (typeof CASE_LAW_BULK_LOAD_EXCEPTION_KINDS)[number];
+
+/**
+ * What a load does with a shard's decisions: insert the ones nothing stores,
+ * or replace the content of the ones already stored.
+ */
+export const CASE_LAW_BULK_LOAD_WRITES = ["insert", "replace"] as const;
+export type CaseLawBulkLoadWrites = (typeof CASE_LAW_BULK_LOAD_WRITES)[number];
 
 /** The shard file a ledger line names: its decisions or its quarantine. */
 export const CASE_LAW_BULK_LOAD_LINE_FILES = [
@@ -87,6 +101,15 @@ export const caseLawBulkLoadShards = p.pgTable(
     nextRecord: p.integer("next_record").default(0).notNull(),
     /** Of those, the decisions inserted as rows. */
     inserted: p.integer().default(0).notNull(),
+    /** What the load does with the shard's decisions, fixed when it opens. */
+    writes: p
+      .varchar({ length: 16, enum: CASE_LAW_BULK_LOAD_WRITES })
+      .default("insert")
+      .notNull(),
+    /** Of those, the stored decisions whose content was replaced. */
+    replaced: p.integer().default(0).notNull(),
+    /** Of those, the stored decisions that already held this content. */
+    unchanged: p.integer().default(0).notNull(),
     /** Of those, the decisions recorded as exceptions. */
     excepted: p.integer().default(0).notNull(),
     /** When the last decision's outcome committed. */
@@ -124,8 +147,15 @@ export const caseLawBulkLoadShards = p.pgTable(
       "case_law_bulk_load_shards_counts",
       sql`${t.decisions} >= 0 AND ${t.quarantined} >= 0
         AND ${t.nextRecord} BETWEEN 0 AND ${t.decisions}
-        AND ${t.inserted} >= 0 AND ${t.excepted} >= 0
-        AND ${t.inserted} + ${t.excepted} = ${t.nextRecord}`,
+        AND ${t.inserted} >= 0 AND ${t.replaced} >= 0
+        AND ${t.unchanged} >= 0 AND ${t.excepted} >= 0
+        AND ${t.inserted} + ${t.replaced} + ${t.unchanged} + ${t.excepted} = ${t.nextRecord}`,
+    ),
+    // A replace load adds no decision, and an insert load changes no stored one.
+    p.check(
+      "case_law_bulk_load_shards_writes",
+      sql`(${t.writes} = 'insert' AND ${t.replaced} = 0 AND ${t.unchanged} = 0)
+        OR (${t.writes} = 'replace' AND ${t.inserted} = 0)`,
     ),
     p.check(
       "case_law_bulk_load_shards_loaded",

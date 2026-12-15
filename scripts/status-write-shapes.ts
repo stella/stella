@@ -816,11 +816,40 @@ export const replayWriteSetColumns = ({
   return columns;
 };
 
+/**
+ * Builders a write must spread its columns from, with every column each
+ * returns: the spread is then as readable as the columns spelled out. The
+ * test calls each builder, so a column it gains is read here too.
+ */
+export const COLUMN_BUILDERS = {
+  decisionDocketColumns: {
+    source:
+      "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns",
+    columns: ["caseNumber", "caseNumberType", "citationKey", "docketFamilyKey"],
+  },
+} as const satisfies Record<
+  string,
+  { source: string; columns: readonly string[] }
+>;
+
 const payloadsFor = (
   inspector: ReturnType<typeof mutationsFor>,
   replayColumns: ReturnType<typeof replayPlansFor>,
 ) => {
   const { bindingFor, mutations, origin, payloadKey } = inspector;
+  /** The columns an imported builder's call returns, when it is a known one. */
+  const builderColumns = (value: Expression): readonly string[] | undefined => {
+    if (value.type !== "CallExpression" || value.callee.type !== "Identifier") {
+      return undefined;
+    }
+    const binding = bindingFor(value.callee.name, value.callee);
+    return Object.entries(COLUMN_BUILDERS).find(
+      ([name, { source }]) =>
+        binding?.type === "import" &&
+        binding.name === name &&
+        binding.source === source,
+    )?.[1].columns;
+  };
   const containsStatus = (
     expression: Expression,
     keys: readonly string[],
@@ -887,6 +916,10 @@ const payloadsFor = (
       ) {
         return containsStatus(argument, keys, seen);
       }
+    }
+    const built = builderColumns(value);
+    if (built !== undefined) {
+      return built.some((column) => keys.includes(column));
     }
     if (value.type !== "ObjectExpression") {
       return !(

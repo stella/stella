@@ -351,6 +351,7 @@ export const ENUM_COLUMNS = {
   case_law_analysis_failures: ["code", "key_source"],
   case_law_browse_facet_counts: ["kind"],
   case_law_bulk_load_exceptions: ["kind", "line_file"],
+  case_law_bulk_load_shards: ["writes"],
   case_law_calendar_counts: ["granularity"],
   case_law_calendar_deltas: ["granularity"],
   case_law_citation_doctrine_reviews: ["doctrinal_treatment", "origin"],

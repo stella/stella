@@ -47,6 +47,10 @@ const MUTATION_OWNERS = {
   "handlers/case-law/withdraw-document.ts": {
     emptyRowTx: "emptyRowTx",
   },
+  "handlers/case-law/ingestion/pipeline/settled-decision-replacer.ts": {
+    replaceRowTx: "replaceSettledDecisions",
+    replaceSettledDecisions: "replaceSettledDecisions",
+  },
   "handlers/case-law/ingestion/pipeline/settled-decision-writer.ts": {
     placeSettledRowsTx: "writeSettledDecisions",
     writeSettledDecisions: "writeSettledDecisions",

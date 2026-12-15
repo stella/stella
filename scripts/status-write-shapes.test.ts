@@ -9,6 +9,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { decisionDocketColumns } from "../apps/api/src/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { STATUS_TRANSITION_OWNERSHIP } from "./ownership";
 import {
   assessMeasurements,
@@ -17,6 +18,7 @@ import {
   scanTree,
 } from "./ratchet";
 import {
+  COLUMN_BUILDERS,
   countUnmanagedTransitionSpecs,
   replayWriteSetColumns,
   statusWriteCalls,
@@ -344,6 +346,38 @@ describe("lifecycle ratchets", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("column builders", () => {
+  const builder = COLUMN_BUILDERS.decisionDocketColumns;
+  const imports = `import { decisionDocketColumns } from "${builder.source}"; import { caseLawDecisions } from "@/api/db/schema";`;
+  const count = (body: string) => measure(`${imports} ${body}`);
+  test("the docket builder returns exactly the columns read for it", () => {
+    expect(
+      Object.keys(
+        decisionDocketColumns({
+          caseNumber: "21-1234",
+          caseNumberType: "case-number",
+          country: "USA",
+        }),
+      ).toSorted(),
+    ).toEqual([...builder.columns].toSorted());
+  });
+  test("a builder's spread is readable, and hides no lifecycle column beside it", () => {
+    const set = (values: string) =>
+      `db.update(caseLawDecisions).set({ ...decisionDocketColumns(row), ${values} });`;
+    expect(count(set("court: row.court"))).toBe(0);
+    expect(count(set('corpusMirrorStatus: "settled"'))).toBe(1);
+    expect(count(set("...row"))).toBe(1);
+  });
+  test("a builder is known by its module, not its name", () => {
+    const write =
+      "db.update(caseLawDecisions).set({ ...decisionDocketColumns(row) });";
+    expect(count(`function inner(decisionDocketColumns) { ${write} }`)).toBe(1);
+    expect(
+      measure(`${imports.replace(builder.source, "./elsewhere")} ${write}`),
+    ).toBe(1);
   });
 });
 

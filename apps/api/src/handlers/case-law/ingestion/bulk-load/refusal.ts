@@ -38,10 +38,15 @@ export type BulkLoadRefusal =
   /** Some payloads of the chunk did not land in a pack; load it again. */
   | { type: "payloads-unstaged"; decisions: number }
   /** An online write reserved a publisher document the chunk was writing. */
-  | { type: "identity-raced"; sourceDocumentIds: readonly string[] };
+  | { type: "identity-raced"; sourceDocumentIds: readonly string[] }
+  /** A stored decision changed between its comparison and its replacement. */
+  | { type: "stored-moved"; decisions: number }
+  /** The store did not answer for a stored document; read it again. */
+  | { type: "stored-unread"; decisions: number };
 
 export class BulkLoadRefusedError extends TaggedError("BulkLoadRefusedError")<{
   message: string;
   refusal: BulkLoadRefusal;
-  packFailures?: readonly unknown[];
+  /** What each failed transfer or read of the chunk raised. */
+  failures?: readonly unknown[];
 }> {}

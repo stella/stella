@@ -17,6 +17,7 @@ import {
 import type {
   CaseLawCorpusUploadReservationInput,
   CaseLawCorpusUploadReservations,
+  StagedCorpusReservations,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
 import {
@@ -142,10 +143,10 @@ export type CorpusPackBatch = {
 const stagedCorpusWriteBrand = Symbol("stella.stagedCorpusWrite");
 
 /**
- * A new decision's payloads, durable in a pack and owned by an active upload
- * reservation. The only value a row may be inserted settled from: it is made
- * here, after the transfer landed, and nowhere else, so an insert cannot
- * point at payloads that were never written.
+ * A decision's payloads, durable in a pack and owned by an active upload
+ * reservation. The only value a row may be inserted settled from, or a stored
+ * row replaced from: it is made here, after the transfer landed, and nowhere
+ * else, so no such write can point at payloads that were never written.
  */
 export type StagedCorpusWrite = {
   readonly [stagedCorpusWriteBrand]: true;
@@ -231,6 +232,7 @@ export const stageNewCorpusPayloads = async ({
   const { staged: landed } = await stagePlans({
     scopedDb,
     putPacks,
+    rows: "new",
     planned,
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
@@ -263,6 +265,12 @@ export type FramedCorpusStageEntry = {
   members: readonly FramedCorpusMember[];
 };
 
+/**
+ * Whether a stage's decisions have rows yet: new ones are staged to be
+ * inserted, stored ones to have their rows replaced.
+ */
+type StagedDecisionRows = "new" | "stored";
+
 type FramedCorpusStage = {
   staged: Map<SafeId<"caseLawDecision">, LandedStage>;
   packFailures: readonly unknown[];
@@ -279,20 +287,23 @@ type FramedCorpusStage = {
  * Every entry must carry its text, sections and ast frames, as a row's
  * corpus pointers name all three. A decision comes back with every address
  * its pack gave it (a raw member's among them) only once that pack landed
- * under its reservation; one already stored, reserved elsewhere or whose
- * pack did not land is absent, and the caller treats it as not loaded.
+ * under its reservation; one reserved elsewhere, whose pack did not land or
+ * whose row does not stand as `rows` says is absent, and the caller treats it
+ * as not loaded.
  */
 export const stageFramedCorpusPayloads = async ({
   scopedDb,
   putPacks,
   signal,
   s3Policy,
+  rows,
   entries,
 }: {
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
+  rows: StagedDecisionRows;
   entries: readonly FramedCorpusStageEntry[];
 }): Promise<FramedCorpusStage> => {
   if (signal?.aborted === true) {
@@ -338,10 +349,51 @@ export const stageFramedCorpusPayloads = async ({
   return await stagePlans({
     scopedDb,
     putPacks,
+    rows,
     planned,
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
   });
+};
+
+/**
+ * Reserve a pack's decisions as their rows stand: a new decision is reserved
+ * only while nothing stores it, a stored one only while its row is there and
+ * not redacted, under the fence redaction waits on.
+ */
+const reserveStagedRows = async (
+  rows: StagedDecisionRows,
+  options: Parameters<typeof reserveNewCaseLawCorpusUploadIntents>[0],
+): Promise<Result<StagedCorpusReservations, unknown>> => {
+  switch (rows) {
+    case "new":
+      return Result.ok(await reserveNewCaseLawCorpusUploadIntents(options));
+    case "stored":
+      return (await reserveCaseLawCorpusUploadIntents(options)).map(
+        (outcomes): StagedCorpusReservations => {
+          const reserved = [...outcomes].flatMap(([decisionId, outcome]) =>
+            outcome.type === "reserved" ? [{ decisionId, ...outcome }] : [],
+          );
+          const [first] = reserved;
+          return first === undefined
+            ? { type: "none" }
+            : {
+                type: "reserved",
+                intents: new Map(
+                  reserved.map(({ decisionId, intentId }) => [
+                    decisionId,
+                    intentId,
+                  ]),
+                ),
+                // One reservation call gives every decision the same lease.
+                leaseExpiresAt: first.leaseExpiresAt,
+              };
+        },
+      );
+    default:
+      rows satisfies never;
+      return panic("Unhandled staged decision rows");
+  }
 };
 
 /**
@@ -354,12 +406,14 @@ const stagePlans = async ({
   putPacks,
   signal,
   s3Policy,
+  rows,
   planned,
 }: {
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
+  rows: StagedDecisionRows;
   planned: readonly StagedPlan[];
 }): Promise<FramedCorpusStage> => {
   const staged = new Map<SafeId<"caseLawDecision">, LandedStage>();
@@ -388,6 +442,7 @@ const stagePlans = async ({
               scopedDb,
               putPacks,
               jurisdiction,
+              rows,
               group: packGroup,
               ...(signal === undefined ? {} : { signal }),
               ...(s3Policy === undefined ? {} : { s3Policy }),
@@ -497,6 +552,7 @@ const stagePack = async ({
   scopedDb,
   putPacks,
   jurisdiction,
+  rows,
   group,
   signal,
   s3Policy,
@@ -504,6 +560,7 @@ const stagePack = async ({
   scopedDb: ScopedDb;
   putPacks: typeof putCorpusPacks;
   jurisdiction: string;
+  rows: StagedDecisionRows;
   group: readonly StagedPlan[];
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
@@ -533,7 +590,7 @@ const stagePack = async ({
       fulltextBytes: plan.fulltextBytes,
     };
   });
-  const reserved = await reserveNewCaseLawCorpusUploadIntents({
+  const reservation = await reserveStagedRows(rows, {
     reservations: addressed.map(({ decisionId, packKey, written }) => ({
       contentHash: written.contentHash,
       decisionId,
@@ -543,8 +600,13 @@ const stagePack = async ({
     })),
     scopedDb,
   });
-  // Every decision already had a row or another writer's reservation, or
-  // the pack's address is being removed: nothing to stage, and nothing failed.
+  if (Result.isError(reservation)) {
+    return Result.err(reservation.error);
+  }
+  const reserved = reservation.value;
+  // No decision's row stood as the stage was told, another writer holds each
+  // one's reservation, or the pack's address is being removed: nothing to
+  // stage, and nothing failed.
   if (reserved.type === "none") {
     return Result.ok(landed);
   }
