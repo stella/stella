@@ -22,6 +22,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { AI_FAILURE_CODES } from "@stll/api-contract";
+import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
 
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
@@ -333,7 +334,7 @@ export const createCheckCitation = ({
         statedKindUnheld:
           cited.type === "decision" &&
           linkedStated !== null &&
-          cited.decision.decisionTypeKind !== null &&
+          namedDecisionTypeKind(cited.decision.decisionTypeKind) !== null &&
           cited.decision.decisionTypeKind !== linkedStated,
       });
       switch (cited.type) {

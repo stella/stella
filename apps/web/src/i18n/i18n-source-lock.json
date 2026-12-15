@@ -4312,6 +4312,7 @@
   "inspector.anonymization.matchCount": "{count, plural, one {# match} other {# matches}} highlighted in this document.",
   "inspector.anonymization.matchedWorkspaceTermsHeading": "Matching workspace terms ({count})",
   "inspector.anonymization.noMatchesInDocument": "None of your workspace terms appear in this document.",
+  "inspector.anonymization.noText": "This document has no text to anonymize. If it is a scan, run text recognition on it first.",
   "inspector.anonymization.openFullViewHint": "Open the file in full view to see anonymization highlights and per-document match counts.",
   "inspector.anonymization.restoreAction": "Restore in this document",
   "inspector.anonymization.scanFailed": "The scan failed. Retry to detect matches.",

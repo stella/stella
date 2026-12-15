@@ -8,6 +8,7 @@ import { detectFileAnonymizationTerms } from "@/lib/anonymize/file-anonymization
 import { extractPdfAnonymizationText } from "@/lib/anonymize/pdf-anonymization-geometry";
 import { ClientOperationError } from "@/lib/errors/client";
 import { rasterizeAnonymizedPdf } from "@/lib/pdf/anonymized-export";
+import { AnonymizedExportNoTextError } from "@/lib/pdf/anonymized-export-errors";
 import { buildAnonymizedExportMasks } from "@/lib/pdf/anonymized-export.logic";
 import type { ManualRedactionExport } from "@/lib/pdf/manual-redaction.logic";
 import { downloadFile } from "@/lib/utils";
@@ -38,8 +39,7 @@ export const downloadAnonymizedFile = async ({
       const extraction = extractPdfAnonymizationText(source.getPages());
       if (!extraction.text.trim()) {
         return Result.err(
-          new ClientOperationError({
-            action: "anonymized-export",
+          new AnonymizedExportNoTextError({
             message: "The file has no readable text to anonymize",
           }),
         );

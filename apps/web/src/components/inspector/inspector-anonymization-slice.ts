@@ -76,6 +76,16 @@ export const createInspectorAnonymizationSlice = (
       state.anonymizationPipelineStatusByFieldId[fieldId] = "ready";
     }),
 
+  markAnonymizationPipelineNoText: (fieldId) =>
+    set((state) => {
+      state.anonymizationPipelineStatusByFieldId[fieldId] = "no-text";
+      state.anonymizationMatchesByFieldId = Object.fromEntries(
+        Object.entries(state.anonymizationMatchesByFieldId).filter(
+          ([id]) => id !== fieldId,
+        ),
+      );
+    }),
+
   markAnonymizationPipelineFailed: (fieldId) =>
     set((state) => {
       state.anonymizationPipelineStatusByFieldId[fieldId] = "error";

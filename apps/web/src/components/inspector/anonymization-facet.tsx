@@ -72,7 +72,10 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
-import { UnsupportedAnonymizedExportError } from "@/lib/pdf/anonymized-export-errors";
+import {
+  AnonymizedExportNoTextError,
+  UnsupportedAnonymizedExportError,
+} from "@/lib/pdf/anonymized-export-errors";
 import { queryView } from "@/lib/query-view.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { useQueryViewError } from "@/lib/use-query-view";
@@ -649,6 +652,15 @@ export const AnonymizationFacet = ({
   const canDownloadAnonymized =
     activeFieldId !== null && matchesReady && downloadStatus === "idle";
 
+  const downloadDisabledReason = (() => {
+    if (downloadStatus === "running") {
+      return t("common.preparing");
+    }
+    return pipelineStatus === "no-text"
+      ? t("inspector.anonymization.noText")
+      : t("inspector.anonymization.waitForMatches");
+  })();
+
   const handleDownloadAnonymized = async () => {
     if (!activeFieldId || !canDownloadAnonymized) {
       return;
@@ -674,7 +686,11 @@ export const AnonymizationFacet = ({
       });
     }).then((result) => (result.isErr() ? result : result.value));
     setDownloadStatus("idle");
-    // An anticipated answer, not a failure: say what to do, report nothing.
+    // Anticipated answers, not failures: say what to do, report nothing.
+    if (download.isErr() && AnonymizedExportNoTextError.is(download.error)) {
+      notifyUserProblem(t("inspector.anonymization.noText"));
+      return;
+    }
     if (download.isErr() && BrowserFeatureUnsupportedError.is(download.error)) {
       notifyUserProblem(t("browserUpdate.pdfTitle"), {
         description: `${t("browserUpdate.minimums", minimumVersions("pdf"))} ${t("browserUpdate.otherBrowser")}`,
@@ -801,11 +817,7 @@ export const AnonymizationFacet = ({
             aria-label={t("inspector.anonymization.downloadAction")}
             className="w-full justify-start"
             disabled={!canDownloadAnonymized}
-            disabledReason={
-              downloadStatus === "running"
-                ? t("common.preparing")
-                : t("inspector.anonymization.waitForMatches")
-            }
+            disabledReason={downloadDisabledReason}
             onClick={() => {
               detached(
                 handleDownloadAnonymized(),

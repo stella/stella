@@ -13,7 +13,7 @@
  * decision again replaces the metadata, and with it both, so the row cannot
  * be published and absorbed at once.
  */
-import type { Column, SQL } from "drizzle-orm";
+import type { Column, SQL, SQLWrapper } from "drizzle-orm";
 import { sql } from "drizzle-orm";
 
 import {
@@ -22,6 +22,7 @@ import {
 } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 
 import type { SafeId } from "@/api/lib/branded-types";
+import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -67,6 +68,39 @@ export const readDecisionAbsorption = (
 /** The record as a SQL value: NULL on every row that was never absorbed. */
 export const decisionAbsorptionSql = (metadata: Column): SQL =>
   sql`${metadata} -> ${sql.raw(`'${ABSORBED_INTO_METADATA_KEY}'`)}`;
+
+/**
+ * The id of the decision the row went into, as text: NULL on every row that
+ * was never absorbed. The expression `case_law_decisions_absorbed_into_idx`
+ * is built on, so a read of the rows absorbed into a decision seeks it.
+ */
+export const decisionAbsorbedIntoSql = (
+  metadata: SQLWrapper,
+): SQL<string | null> =>
+  sql<
+    string | null
+  >`(${metadata} -> ${sql.raw(`'${ABSORBED_INTO_METADATA_KEY}'`)} ->> 'decisionId')`;
+
+/**
+ * The most rows a read of what went into one decision returns. A decision
+ * absorbs its supplements, a handful; the bound keeps a malformed record set
+ * from turning one read into a scan.
+ */
+const DECISION_ABSORBED_ROWS_MAX = 64;
+
+/**
+ * The rows absorbed into the decision `decisionId` names, as a subquery
+ * inside a statement: one seek of `case_law_decisions_absorbed_into_idx` per
+ * evaluation. An absorbed row is never published, which the subquery checks
+ * as the public gate does.
+ */
+export const rowsAbsorbedIntoSql = (decisionId: SQLWrapper): SQL => sql`
+  SELECT absorbed.id
+    FROM case_law_unredacted_decisions absorbed
+   WHERE ${decisionAbsorbedIntoSql(sql`absorbed.metadata`)} = (${decisionId})::text
+     AND NOT ${sql.raw(publishedCaseLawDecisionSqlFor("absorbed"))}
+   LIMIT ${DECISION_ABSORBED_ROWS_MAX}
+`;
 
 /** The metadata with the record written, as a SQL value. */
 export const metadataWithDecisionAbsorption = (

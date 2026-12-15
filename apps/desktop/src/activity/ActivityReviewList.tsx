@@ -4,7 +4,6 @@ import type { ComponentProps } from "react";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/desktop-time-entries";
-import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
 import {
@@ -36,12 +35,13 @@ import { TimeField, TimeFieldGroup } from "@stll/ui/time-field";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 
 import {
+  manualDefaultRange,
   manualSuggestion,
   wallClockTime,
   withMovedEdge,
 } from "./activity-calendar-logic";
 import type { ActivitySuggestion, RangeEdge } from "./activity-calendar-logic";
-import { calendarDate, MINUTE_MS, shiftDate } from "./activity-logic";
+import { calendarDate, shiftDate } from "./activity-logic";
 import { STOP_REASON_KEYS } from "./activity-outages";
 import { useActivityTime } from "./activity-time";
 import type { ActivityDaySnapshot } from "./activity-types";
@@ -54,6 +54,7 @@ import type { ActivityDaySession } from "./ActivityDayCalendar";
 import { ActivitySentFacts, useStoredFact } from "./ActivityDisclosure";
 import { ActivityRecordingControl } from "./ActivityRecordingControl";
 import {
+  billingBlockedReason,
   DraftAssistStrip,
   RecordedElsewhereNote,
   refusesMatter,
@@ -366,7 +367,7 @@ const EntryEditor = ({
   const [remember, setRemember] = useState(false);
   // Only a billable entry bills time.
   const durationLabel =
-    session.billing.type === "known" && edit.billable
+    session.billing.type === "known" && edit.billable === true
       ? t("review.durationValue", {
           billed: billed(
             suggestion.workedMinutes,
@@ -381,6 +382,10 @@ const EntryEditor = ({
     }
     if (edit.matter === null) {
       return t("chooseMatterForEntry");
+    }
+    const billing = billingBlockedReason(edit.billable, t);
+    if (billing !== undefined) {
+      return billing;
     }
     if (refusesMatter(assist)) {
       return t("aiDraftRefused");
@@ -482,8 +487,11 @@ const EntryEditor = ({
           </span>
           <Checkbox
             aria-label={t("entryBillable")}
-            checked={edit.billable}
-            disabled={editingDisabledReason !== undefined}
+            checked={edit.billable === true}
+            disabled={
+              editingDisabledReason !== undefined ||
+              typeof edit.billable !== "boolean"
+            }
             onCheckedChange={(checked) =>
               narratives.update(suggestion, { billable: checked })
             }
@@ -584,12 +592,6 @@ const ReviewRow = ({
   );
 };
 
-/** A wall-clock time on the reviewed day, `HH:MM`, as an instant. */
-const instantAt = (date: string, time: string, timeZone: string) =>
-  Temporal.PlainDate.from(date)
-    .toZonedDateTime({ plainTime: Temporal.PlainTime.from(time), timeZone })
-    .toInstant().epochMilliseconds;
-
 /** Time worked that Activity did not record: a range the member sets, with
  * the same entry editor. The range is the claim. */
 const ManualEntry = ({
@@ -607,22 +609,14 @@ const ManualEntry = ({
   // Each opening is its own entry: what one left behind never prefills the
   // next.
   const [id] = useState(() => `manual:review:${crypto.randomUUID()}`);
-  // The last half hour, or 10:00 on a past day, and never before the day
-  // began.
-  const [range, setRange] = useState(() => {
-    const dayStartMs = Temporal.PlainDate.from(snapshot.date)
-      .toZonedDateTime({ timeZone })
-      .toInstant().epochMilliseconds;
-    const endMs =
-      snapshot.date === snapshot.today
-        ? session.nowMs - (session.nowMs % MINUTE_MS)
-        : instantAt(snapshot.date, "10:00", timeZone);
-    const startMs = Math.max(dayStartMs, endMs - 30 * MINUTE_MS);
-    return {
-      endMs: Math.max(endMs, startMs + 30 * MINUTE_MS),
-      startMs,
-    };
-  });
+  const [range, setRange] = useState(() =>
+    manualDefaultRange({
+      date: snapshot.date,
+      nowMs: session.nowMs,
+      timeZone,
+      today: snapshot.today,
+    }),
+  );
   const suggestion = manualSuggestion({
     drafted: session.review.draftedEntries,
     id,

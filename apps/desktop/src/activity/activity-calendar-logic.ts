@@ -874,6 +874,39 @@ type MovedEdgeOptions = {
 };
 
 /**
+ * Where a range added by hand starts: on the reviewed day, the half hour
+ * that ends at the current minute; on a past day, 09:30 to 10:00. It stays
+ * within the day, and on the day itself never ends after now, so shortly
+ * after midnight it is shorter than half an hour, and a window left open
+ * past midnight ends it at the day's end.
+ */
+export const manualDefaultRange = ({
+  date,
+  nowMs,
+  timeZone,
+  today,
+}: {
+  date: string;
+  nowMs: number;
+  timeZone: string;
+  today: string;
+}): { endMs: number; startMs: number } => {
+  const day = Temporal.PlainDate.from(date);
+  const dayStartMs = day.toZonedDateTime({ timeZone }).epochMilliseconds;
+  const dayEndMs = day
+    .add({ days: 1 })
+    .toZonedDateTime({ timeZone }).epochMilliseconds;
+  const endMs =
+    date === today
+      ? Math.min(dayEndMs, Math.max(dayStartMs, nowMs - (nowMs % MINUTE_MS)))
+      : day.toZonedDateTime({
+          plainTime: Temporal.PlainTime.from("10:00"),
+          timeZone,
+        }).epochMilliseconds;
+  return { endMs, startMs: Math.max(dayStartMs, endMs - 30 * MINUTE_MS) };
+};
+
+/**
  * The range with one edge set to a wall-clock time on `date`. A new start
  * moves the range and keeps its length, as far as the day allows; a new end
  * resizes it and may land at or before the start, which the card reports
@@ -1057,10 +1090,64 @@ export const draftedBlocks = (
 };
 
 /**
- * Whether an entry on `matter` bills by default on the reviewed day: the
- * firm's rule as the shortlist carries it. No matter yet, or one found only
- * by search, which carries no default, starts billable.
+ * Who set an entry's billable flag. The matter's default stands until the
+ * member sets the flag; a stella AI draft's choice holds only for the matter
+ * it was drafted for, and never over the member's own.
  */
-export const billableByDefault = (
-  matter: DesktopTimeEntryMatterCandidate | null | undefined,
-) => matter?.billableByDefault ?? true;
+export type BillableChoice =
+  | { by: "matter" }
+  | { billable: boolean; by: "member" }
+  | { billable: boolean; by: "draft"; matterId: string };
+
+/**
+ * Whether an entry bills: `true` or `false` once known; `reading` while its
+ * matter's default is still being read for the day; `unavailable` when the
+ * member cannot record time on the matter; `failed` when the read failed.
+ */
+export type BillableState = boolean | "reading" | "unavailable" | "failed";
+
+/**
+ * Whether the entry bills on `matterId`: the member's choice, a draft's for
+ * that matter, else the matter's default on the reviewed day, as the firm's
+ * rule gives it. With no matter yet, the entry shows as billable; it cannot
+ * be created before one is chosen.
+ */
+export const entryBillable = (
+  choice: BillableChoice,
+  matterId: string | null,
+  defaultOf: (matterId: string) => BillableState,
+): BillableState => {
+  switch (choice.by) {
+    case "member":
+      return choice.billable;
+    case "draft":
+      if (choice.matterId === matterId) {
+        return choice.billable;
+      }
+      break;
+    case "matter":
+      break;
+    default:
+      choice satisfies never;
+      return panic("Unknown billable choice");
+  }
+  return matterId === null ? true : defaultOf(matterId);
+};
+
+/** A draft's billable proposal for `matterId` over `choice`: a member's own
+ * choice stands, and a draft proposing nothing keeps the choice. */
+export const draftedBillable = (
+  choice: BillableChoice,
+  proposed: boolean | null,
+  matterId: string,
+): BillableChoice =>
+  choice.by === "member" || proposed === null
+    ? choice
+    : { billable: proposed, by: "draft", matterId };
+
+/** The billing Undo leaves when it takes back a draft: the member's own
+ * choice, made after the draft, stays; otherwise the choice before it. */
+export const undoneBillable = (
+  current: BillableChoice,
+  before: BillableChoice,
+): BillableChoice => (current.by === "member" ? current : before);

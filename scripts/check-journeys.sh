@@ -37,6 +37,10 @@ report() {
   if [[ "$2" != failed ]]; then return; fi
   failed=1
   case "$1" in
+    web_*)
+      # Only the script's own words: page output stays private.
+      printf 'journey-detail %s %s\n' "$1" "${detail:-check failed: $3}"
+      ;;
     cli_*|mcp_*)
       local excerpt="$detail"
       if [[ -z "$excerpt" && -s "$scratch/error" ]]; then
@@ -98,6 +102,7 @@ web_check() {
   local redirect_limit=1
   request "$1" || return 1
   reason=missing_marker
+  detail="page check: expected heading or result element is not rendered"
   # Only rendered tags count, not the dehydrated router payload.
   jq -rRs 'gsub("<script\\b[^>]*>[\\s\\S]*?</script>"; "")' "$scratch/body" > "$scratch/html" 2>"$scratch/error" || return 1
   grep -Eq '<h1[ >]' "$scratch/html" && grep -Eq "$2" "$scratch/html" || return 1

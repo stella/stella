@@ -540,6 +540,7 @@
       "matchCount": "{count, plural, one {# találat} other {# találat}} kiemelve ebben a dokumentumban.",
       "matchedWorkspaceTermsHeading": "Egyező munkaterületi kifejezések ({count})",
       "noMatchesInDocument": "A munkaterületi kifejezések egyike sem szerepel ebben a dokumentumban.",
+      "noText": "Ebben az iratban nincs anonimizálható szöveg. Ha szkennelt irat, először futtassa rajta a szövegfelismerést.",
       "openFullViewHint": "Nyissa meg a fájlt teljes nézetben az anonimizálási kiemelések és a dokumentumon belüli találatszámok megtekintéséhez.",
       "restoreAction": "Visszaállítás ebben a dokumentumban",
       "scanFailed": "A vizsgálat sikertelen. Próbálja újra az egyezések felismeréséhez.",

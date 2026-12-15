@@ -7,7 +7,6 @@ import {
   apportionWhole,
   appTotals,
   documentName,
-  recordedMinutes,
   shiftDate,
   timedSegments,
   totalDurationMs,
@@ -378,16 +377,6 @@ describe("activity day logic", () => {
     expect(parsed.at(0)?.windowTitle).toBeNull();
     expect(documentName("/private/folder/memo.docx")).toBe("memo.docx");
     expect(documentName("C:\\private\\folder\\memo.docx")).toBe("memo.docx");
-  });
-
-  test("recorded durations become whole minutes that never exceed the recorded total", () => {
-    // A glance of five seconds claims nothing on its own.
-    expect(recordedMinutes([5000])).toEqual([0]);
-    expect(recordedMinutes([31 * MINUTE + 30_000])).toEqual([31]);
-    // 31.6 + 10.5 minutes hold 42 whole minutes; the larger remainder takes
-    // the one the rounded-down values leave over.
-    expect(recordedMinutes([1_896_000, 630_000])).toEqual([32, 10]);
-    expect(recordedMinutes([])).toEqual([]);
   });
 
   test("apportioning keeps a fixed total and refuses one outside the values' range", () => {
