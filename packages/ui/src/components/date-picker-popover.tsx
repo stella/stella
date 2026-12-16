@@ -602,17 +602,13 @@ const DatePickerPopoverContent = (props: DatePickerPopoverContentProps) => {
   );
   const decadeBase = decadeBaseOverride ?? decadeStart(viewYear);
 
-  const days = useMemo(
-    () =>
-      getMonthDays({
-        year: viewYear,
-        month: viewMonth,
-        firstDow,
-        weekendDays,
-        today,
-      }),
-    [viewYear, viewMonth, firstDow, weekendDays, today],
-  );
+  const days = getMonthDays({
+    year: viewYear,
+    month: viewMonth,
+    firstDow,
+    weekendDays,
+    today,
+  });
   const weekdays = useMemo(
     () => getWeekdayLabels(locale, firstDow, weekendDays),
     [locale, firstDow, weekendDays],

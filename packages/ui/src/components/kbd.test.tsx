@@ -62,8 +62,8 @@ describe("Kbd", () => {
 });
 
 // A shortcut always names a key: an empty list would draw an empty cap.
-const emptyKeysContract = () => (
+// Exported so the compiler keeps checking constructions nothing calls.
+export const emptyKeysContract = () => (
   // @ts-expect-error an empty combination draws an empty key cap
   <Kbd keys={[]} />
 );
-void emptyKeysContract;
