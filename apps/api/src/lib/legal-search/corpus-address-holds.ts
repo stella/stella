@@ -29,6 +29,7 @@ import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
+import { readCapped } from "@/api/lib/db/read-bounded";
 import {
   timestampCasToken,
   timestampMatchesCasToken,
@@ -836,10 +837,7 @@ export const settleCorpusAddressHolds = async ({
 };
 
 /** The most holds one report counts. */
-const COUNTED_HOLDS = 1000;
-
-const countedHolds = (count: number): string =>
-  count > COUNTED_HOLDS ? `${COUNTED_HOLDS}+` : String(count);
+export const CORPUS_ADDRESS_HOLDS_COUNTED = 1000;
 
 /**
  * By the clock as it stands: a transaction that began before a hold became
@@ -849,11 +847,12 @@ const overdueSql = (createdAt: SQLWrapper) =>
   sql<boolean>`${createdAt} < clock_timestamp() - make_interval(secs => ${CORPUS_ADDRESS_HOLD_OVERDUE_MS / 1000})`;
 
 /**
- * The longest-standing holds, one more than a report counts: however many
- * there are, the index gives these without reading the others.
+ * The longest-standing holds: however many there are, the index gives these
+ * without reading the others.
  */
 export const oldestCorpusAddressHoldsQuery = (
   tx: Pick<Transaction, "select">,
+  limit: number,
 ) =>
   tx
     .select({
@@ -866,7 +865,7 @@ export const oldestCorpusAddressHoldsQuery = (
     })
     .from(corpusAddressHolds)
     .orderBy(asc(corpusAddressHolds.createdAt), asc(corpusAddressHolds.address))
-    .limit(COUNTED_HOLDS + 1);
+    .limit(limit);
 
 /**
  * Take the report that holds are overdue, if it is due: the last one is long
@@ -948,36 +947,45 @@ const endOverdueReportTx = async (tx: Transaction): Promise<boolean> => {
 export const reportCorpusAddressHoldAges = async (
   scopedDb: ScopedDb,
 ): Promise<void> => {
-  const { holds, overdue, change } = await scopedDb(async (tx) => {
-    const oldest = await oldestCorpusAddressHoldsQuery(tx);
-    const overdueCount = oldest.filter((hold) => hold.overdue).length;
+  const { oldest, overdue, change } = await scopedDb(async (tx) => {
+    const read = await readCapped(
+      { limit: (limit) => oldestCorpusAddressHoldsQuery(tx, limit) },
+      CORPUS_ADDRESS_HOLDS_COUNTED,
+    );
+    const overdueCount = read.rows.filter((hold) => hold.overdue).length;
     if (overdueCount > 0) {
       const taken = await takeOverdueReportTx(tx);
       return {
-        holds: oldest,
+        oldest: read,
         overdue: overdueCount,
         change: taken ? "report-due" : "none",
       } as const;
     }
     const ended = await endOverdueReportTx(tx);
     return {
-      holds: oldest,
+      oldest: read,
       overdue: overdueCount,
       change: ended ? "ended" : "none",
     } as const;
   });
+  // A count that reaches the cap of a cut read may go on past it.
+  const counted = (count: number): string =>
+    oldest.truncated && count === CORPUS_ADDRESS_HOLDS_COUNTED
+      ? `${count}+`
+      : String(count);
+  const held = counted(oldest.rows.length);
   if (change === "ended") {
     logger.info("corpus_address_holds.overdue_ended", {
-      "corpusAddressHolds.held": countedHolds(holds.length),
+      "corpusAddressHolds.held": held,
     });
   }
-  const first = holds.at(0);
+  const first = oldest.rows.at(0);
   if (first === undefined) {
     return;
   }
   const attributes = {
-    "corpusAddressHolds.held": countedHolds(holds.length),
-    "corpusAddressHolds.overdue": countedHolds(overdue),
+    "corpusAddressHolds.held": held,
+    "corpusAddressHolds.overdue": counted(overdue),
     "corpusAddressHolds.oldestAddress": first.address,
     "corpusAddressHolds.oldestAgeMinutes": Math.floor(first.ageMs / MINUTE_MS),
   };
