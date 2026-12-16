@@ -11,7 +11,7 @@ import {
   unwrapExpression,
 } from "./utils.ts";
 
-const OWNER = "ui-accessibility";
+const RULE_NAME = "ui-accessibility";
 const FIELDS = new Set(["input", "select", "textarea", "button", "a"]);
 const CONTROL = /(?:Button|Trigger|Link|Input|RowActions)$/u;
 const HOVER = /(?:^|:)(?:group-)?hover(?:\/[^:]+)?:opacity-[1-9]\d*!?$/u;
@@ -174,7 +174,7 @@ const rule = (
           attribute.range[1],
         ).line;
         for (let line = first; line <= last; line++) {
-          if (guardEnforcesLine({ guard: OWNER, file, line })) {
+          if (guardEnforcesLine({ guard: RULE_NAME, file, line })) {
             context.report({ node: attribute, messageId: "inaccessible" });
             return;
           }
@@ -185,7 +185,7 @@ const rule = (
 });
 
 export default eslintCompatPlugin({
-  meta: { name: OWNER },
+  meta: { name: RULE_NAME },
   rules: {
     "reveal-on-focus": rule(
       "Reveal hover actions on keyboard focus too. Use focus-visible:opacity-100 on a control or focus-within:opacity-100 on its wrapper.",
