@@ -12,8 +12,8 @@ import { scanDirectives } from "@stll/folio-react";
 import type { DocxEditorRef } from "@stll/folio-react";
 
 import {
+  resolveStudioSuggestions,
   type StudioSuggestion,
-  studioSuggestionRange,
 } from "./template-studio-suggestions";
 
 // The decoration plugin is optional (including when the eye is off). Cache
@@ -299,8 +299,9 @@ export const suggestionChange = (
 ): SuggestionChange => {
   const change: SuggestionChange = { edits: [], applied: [], stale: [] };
   const taken: Span[] = [];
+  const resolve = resolveStudioSuggestions(doc);
   for (const suggestion of suggestions) {
-    const anchor = studioSuggestionRange(doc, suggestion);
+    const anchor = resolve(suggestion)?.range;
     if (
       !anchor ||
       taken.some(({ from, to }) => anchor.from < to && anchor.to > from)

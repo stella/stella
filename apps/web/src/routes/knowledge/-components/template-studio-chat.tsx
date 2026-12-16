@@ -137,7 +137,7 @@ import {
   extractFieldMarkerPath,
   filledByForFieldMeta,
   operationFingerprint,
-  studioSuggestionRange,
+  resolveStudioSuggestions,
   toTemplateEditOperation,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
 import type {
@@ -396,22 +396,31 @@ const TemplateStudioChatInner = ({
   useMountEffect(() => {
     documentChangeRef.current = (doc) => {
       setSuggestions((previous) => {
-        if (
-          !previous.some(
-            (item) => item.status === "pending" && item.sourceDoc !== doc,
-          )
-        ) {
+        if (!previous.some((item) => item.status === "pending")) {
           return previous;
         }
-        return previous.map((item) => {
+        const resolve = resolveStudioSuggestions(doc);
+        const next = previous.map((item): StudioSuggestion => {
           if (item.status !== "pending") {
             return item;
           }
-          const range = studioSuggestionRange(doc, item);
-          return range
-            ? { ...item, sourceDoc: doc, range }
-            : { ...item, status: "stale" };
+          const anchor = resolve(item);
+          if (!anchor) {
+            return { ...item, status: "stale" };
+          }
+          if (
+            anchor.sourceText === item.sourceText &&
+            anchor.offset === item.offset &&
+            anchor.range.from === item.range.from &&
+            anchor.range.to === item.range.to
+          ) {
+            return item;
+          }
+          return { ...item, ...anchor };
         });
+        return next.some((item, index) => item !== previous[index])
+          ? next
+          : previous;
       });
     };
     return () => {
@@ -498,7 +507,11 @@ const TemplateStudioChatInner = ({
     if (!editorView) {
       return;
     }
-    const meta = setAISuggestionsMeta(suggestions);
+    const meta = setAISuggestionsMeta(
+      suggestions.map(
+        ({ sourceText: _text, offset: _offset, ...item }) => item,
+      ),
+    );
     editorView.dispatch(editorView.state.tr.setMeta(meta.key, meta.payload));
   }, [editorView, suggestions]);
 
@@ -616,7 +629,7 @@ const TemplateStudioChatInner = ({
     if (!view || !target) {
       return;
     }
-    const anchor = studioSuggestionRange(view.state.doc, target);
+    const anchor = resolveStudioSuggestions(view.state.doc)(target)?.range;
     if (anchor) {
       scrollEditorToPos(view, anchor.from);
     }

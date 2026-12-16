@@ -45,35 +45,50 @@ export type ReplacementSpec = {
   scopeText?: string;
 };
 
-export type StudioSuggestion = AISuggestion & { sourceDoc: PMNode };
+export type StudioSuggestion = AISuggestion & {
+  sourceText: string;
+  offset: number;
+};
 
-// Canonical edits can replace a whole paragraph. Keep only the unchanged
-// prefix and suffix. If the two overlap (deleting one of two identical
-// phrases), either occurrence could have changed, so trust neither.
-export const studioSuggestionRange = (
-  doc: PMNode,
-  { sourceDoc, range, originalText }: StudioSuggestion,
-) => {
-  const start = sourceDoc.content.findDiffStart(doc.content);
-  if (start === null) {
-    return range;
-  }
-  const end = sourceDoc.content.findDiffEnd(doc.content);
-  if (!end) {
-    return null;
-  }
-  const shift = end.b - end.a;
-  if (range.to <= Math.min(start, end.a, end.b)) {
-    return range;
-  }
-  if (range.from < Math.max(end.a, start, start - shift)) {
-    return null;
-  }
-  const from = range.from + shift;
-  const to = range.to + shift;
-  return doc.textBetween(from, to, "\n", "\n") === originalText
-    ? { from, to }
-    : null;
+// Canonical edits can recreate the entire paragraph, including its marks.
+// Compare the same text projection used for placement, once per source.
+// Overlapping prefix and suffix matches make repeated text ambiguous.
+export const resolveStudioSuggestions = (doc: PMNode) => {
+  const { text, pmRangeAt } = buildPositionalText(doc);
+  const windows = new Map<string, { prefix: number; suffix: number }>();
+  return ({ sourceText, offset, originalText }: StudioSuggestion) => {
+    let start = offset;
+    if (sourceText !== text) {
+      let unchanged = windows.get(sourceText);
+      if (!unchanged) {
+        const limit = Math.min(sourceText.length, text.length);
+        let prefix = 0;
+        let suffix = 0;
+        while (prefix < limit && sourceText[prefix] === text[prefix]) {
+          prefix++;
+        }
+        while (
+          suffix < limit &&
+          sourceText.at(-1 - suffix) === text.at(-1 - suffix)
+        ) {
+          suffix++;
+        }
+        unchanged = { prefix, suffix };
+        windows.set(sourceText, unchanged);
+      }
+      const { prefix, suffix } = unchanged;
+      const limit = Math.min(sourceText.length, text.length);
+      if (offset + originalText.length > Math.min(prefix, limit - suffix)) {
+        const distance = sourceText.length - offset;
+        if (distance > Math.min(suffix, limit - prefix)) {
+          return null;
+        }
+        start = text.length - distance;
+      }
+    }
+    const range = pmRangeAt(start, start + originalText.length);
+    return range ? { range, sourceText: text, offset: start } : null;
+  };
 };
 
 export type BuildReplacementSuggestionsResult = {
@@ -136,7 +151,8 @@ export const buildReplacementSuggestions = (
         spec.registerMeta?.(id);
         placedSpecIds.add(spec.id);
         const suggestion: StudioSuggestion = {
-          sourceDoc: doc,
+          sourceText: haystack,
+          offset: matchRange.start,
           id,
           topic: spec.topic,
           severity: "substantive",

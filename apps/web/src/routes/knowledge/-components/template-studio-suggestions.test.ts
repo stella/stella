@@ -15,7 +15,7 @@ import {
   extractCompletedStreamingOperations,
   extractFieldMarkerPath,
   operationFingerprint,
-  studioSuggestionRange,
+  resolveStudioSuggestions,
 } from "./template-studio-suggestions";
 import type {
   BuildReplaceSpecArgs,
@@ -199,9 +199,10 @@ describe("buildReplacementSuggestions", () => {
       [spec({ literalText: "Ada", suggestedText: "{{signer}}" })],
     );
     const remaining = makeDoc(["Ada"]);
-    expect(
-      suggestions.map((item) => studioSuggestionRange(remaining, item)),
-    ).toEqual([null, null]);
+    expect(suggestions.map(resolveStudioSuggestions(remaining))).toEqual([
+      null,
+      null,
+    ]);
   });
 
   test("matches the previous scoped, ordered literal-scan outputs for generated inputs", () => {
