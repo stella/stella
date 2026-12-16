@@ -48,6 +48,7 @@ import {
   type IngestionStopKind,
 } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: held checkpoint bookkeeping does not change parsed decisions.
+// parser-output-unchanged: a failed source total carries its refusal and the refusal hold is documented; parsed decisions are unchanged.
 // parser-output-unchanged: adds a stored-document constructor; standing crawl and stored replay outputs are unchanged.
 // parser-output-unchanged: a decision type spelled as an address is refused at this boundary; every registered adapter emits printed labels, so their output is unchanged.
 // parser-output-unchanged: Removes migration-only field exclusions after all producers migrate.
