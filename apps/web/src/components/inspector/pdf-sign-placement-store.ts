@@ -32,6 +32,7 @@ export type PdfSignPlacementNotice = "page_too_small";
  * stamp, or `undefined` to sign without a visible mark.
  */
 export type PdfSignPlacementSession = {
+  owner: "viewer" | "document-route";
   cancel: () => void;
   confirm: (stamp: PdfSigningStamp | undefined) => void;
   draft: StampDraft | null;
@@ -62,19 +63,21 @@ const updateSession = (
 
 /** Start placing the stamp on `fieldId`'s pages; replaces any other placement. */
 export const beginPdfSignPlacement = ({
+  owner,
   cancel,
   confirm,
   fieldId,
   isCurrent,
 }: Pick<
   PdfSignPlacementSession,
-  "cancel" | "confirm" | "fieldId" | "isCurrent"
+  "owner" | "cancel" | "confirm" | "fieldId" | "isCurrent"
 >) => {
   if (!isCurrent()) {
     return;
   }
   usePdfSignPlacementStore.setState({
     session: {
+      owner,
       cancel,
       confirm,
       draft: null,
@@ -167,7 +170,7 @@ const countViewer = (fieldId: string, change: 1 | -1) => {
 };
 
 /**
- * Count a viewer showing `fieldId`. Placement ends once the last viewer of
+ * Count a viewer showing `fieldId`. Viewer-owned placement ends once the last viewer of
  * its file goes away, so it never waits on a page nobody can see. The check
  * runs after the current commit, so a viewer that remounts in the same
  * commit keeps the placement.
@@ -178,7 +181,11 @@ export const attachPdfSignViewer = (fieldId: string) => {
     countViewer(fieldId, -1);
     queueMicrotask(() => {
       const { session, viewers } = usePdfSignPlacementStore.getState();
-      if (viewers[fieldId] === undefined && session?.fieldId === fieldId) {
+      if (
+        viewers[fieldId] === undefined &&
+        session?.fieldId === fieldId &&
+        session.owner === "viewer"
+      ) {
         endPdfSignPlacement();
       }
     });

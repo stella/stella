@@ -86,6 +86,7 @@ const mount = () => {
   );
   act(() => {
     beginPdfSignPlacement({
+      owner: "viewer",
       cancel: () => undefined,
       confirm: (stamp) => {
         confirmed.push(stamp);

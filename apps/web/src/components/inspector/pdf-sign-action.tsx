@@ -11,6 +11,7 @@ import {
   beginPdfSignPlacement,
   endOwnedPdfSignPlacement,
   endPdfSignPlacement,
+  type PdfSignPlacementSession,
   usePdfSignPlacementStore,
 } from "@/components/inspector/pdf-sign-placement-store";
 import type { PdfSignableFile } from "@/components/inspector/pdf-signing";
@@ -114,6 +115,7 @@ export const usePdfSignFlow = (
   const place = (
     target: PdfSignTarget,
     authority = createAuthority(target),
+    owner: PdfSignPlacementSession["owner"] = "viewer",
   ) => {
     sessionRef.current = authority;
     const isCurrent = () =>
@@ -128,6 +130,7 @@ export const usePdfSignFlow = (
     };
     authority.cancelPlacement = cancel;
     beginPdfSignPlacement({
+      owner,
       cancel,
       confirm: (stamp) => {
         if (!isCurrent()) {
@@ -192,7 +195,9 @@ export const usePdfSignFlow = (
       if (allowSavedField && target.fieldId !== authority.fieldId) {
         authority.allowedNextFieldId = target.fieldId;
       }
-      place(target, authority);
+      // The saved viewer can remount across commits. The document route
+      // still revokes its authority on navigation or unmount.
+      place(target, authority, allowSavedField ? "document-route" : "viewer");
       reveal?.();
       return true;
     },
