@@ -51,7 +51,7 @@ const durations = measured?.unwrapOr({}) ?? {};
 
 loadTestEnv(path.resolve(import.meta.dir, "../.env.test"));
 const parsedWorkers = parsePostgresWorkerCount(Bun.argv.slice(2));
-let clusterExclusivePaths = new Set<string>();
+let isolation: Awaited<ReturnType<typeof classifyPostgresTestIsolation>>;
 
 const withMigratedTemplate = async (
   testPaths: readonly string[],
@@ -143,7 +143,7 @@ process.exitCode = await runGatedTests({
   },
   validateTestPlan: async (apiRoot, files) => {
     assertTemplateDatabaseTestsAreExclusive();
-    clusterExclusivePaths = await classifyPostgresTestIsolation(apiRoot, files);
+    isolation = await classifyPostgresTestIsolation(apiRoot, files);
     const shard = parseApiTestShard(shardValue);
     if (shard !== null) {
       planPostgresTestShards({ files, durations, count: shard.count });
@@ -183,8 +183,7 @@ process.exitCode = await runGatedTests({
       const status = await runPostgresWorkers({
         files,
         durations,
-        exclusivePaths: EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS,
-        clusterExclusivePaths,
+        ...isolation,
         workers: parsedWorkers.workers,
         databaseUrl,
         admin: {
