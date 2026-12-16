@@ -8,7 +8,7 @@ import * as v from "valibot";
 import { createOpaqueOrganizationSlug } from "@stll/auth-model";
 import { classifyFailure, declareFailureClass } from "@stll/errors";
 
-import { AUTH_LOGIN, authenticationDatabaseUrl } from "@/api/db-url";
+import { authenticationDatabaseUrl } from "@/api/db-url";
 import { agentRegistration } from "@/api/db/agent-auth-schema";
 import { member, organization, user } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
@@ -250,8 +250,11 @@ const authenticationDb =
       });
 
 export const assertAuthenticationLogin = async () => {
-  if (authenticationDb !== rootDb) {
-    await assertDatabaseLoginPosture(authenticationDb, AUTH_LOGIN);
+  if (envBase.AUTH_DATABASE_LOGIN !== undefined) {
+    await assertDatabaseLoginPosture(
+      authenticationDb,
+      envBase.AUTH_DATABASE_LOGIN,
+    );
   }
 };
 
