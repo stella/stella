@@ -20,6 +20,7 @@ import {
   type CorpusProjectionRevision,
   corpusRevisionClause,
 } from "@/api/lib/legal-search/corpus-index-revision-clause";
+import { polledSettlement } from "@/api/tests/helpers/corpus-settlement-verdict";
 
 /**
  * A new revision appended beside an older revision of the same entity whose
@@ -128,18 +129,14 @@ const leaseFor = ({
   leaseToken: LEASE_TOKEN,
 });
 
+/** One poll: undefined when the engine's read is worth asking again. */
 const judge = async (task: CorpusIndexDeleteTask) => {
-  const verdict = (
-    await CorpusProjectionCleanupSettlementProof.verifyAll({
-      client,
-      indexId: INDEX_ID,
-      leases: [leaseFor(task)],
-    })
-  ).at(0);
-  if (verdict === undefined || verdict.result.isErr()) {
-    return panic("Expected one settlement verdict", verdict?.result);
-  }
-  return verdict.result.value;
+  const [verdict] = await CorpusProjectionCleanupSettlementProof.verifyAll({
+    client,
+    indexId: INDEX_ID,
+    leases: [leaseFor(task)],
+  });
+  return polledSettlement(verdict);
 };
 
 /** Published splits and their document counts, read from the engine. */
@@ -221,7 +218,11 @@ describe.skipIf(!runEngineTests)(
         if (task.isErr()) {
           throw task.error;
         }
-        const committed = await judge(task.value);
+        const committed = await waitFor(async () => await judge(task.value), {
+          description: "the committed delete to be judged",
+          intervalMs: POLL_MS,
+          timeoutMs: SETTLE_TIMEOUT_MS,
+        });
         expect(committed.status).toBe("pending");
         if (committed.status === "pending") {
           expect(committed.reason).toBe("immature_split");
@@ -252,7 +253,7 @@ describe.skipIf(!runEngineTests)(
         const settled = await waitFor(
           async () => {
             const verdict = await judge(task.value);
-            return verdict.status === "verified" ? verdict : undefined;
+            return verdict?.status === "verified" ? verdict : undefined;
           },
           {
             description: "the old revision's delete to settle",
