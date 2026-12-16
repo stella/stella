@@ -365,7 +365,7 @@ export const AskUserCard = ({
   // Stable rehype-plugins identity so Streamdown's internal memo
   // can short-circuit when nothing actually changed.
   const analysisRehypePlugins = [
-    ...answerBaseRehypePlugins(),
+    ...answerBaseRehypePlugins("block"),
     ...(pairs.length > 0 ? [[rehypeAnonSpans, pairs] satisfies Pluggable] : []),
     rehypeChatLinks,
   ];

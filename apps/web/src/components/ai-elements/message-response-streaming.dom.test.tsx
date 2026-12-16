@@ -80,6 +80,7 @@ const inline = fc.oneof(
     .constantFrom(...MODEL_NAMES)
     .map((name) => `<span id="${name}">named</span>`),
   fc.constant('<a name="top">anchor</a>'),
+  fc.constant('`<i id="top">`'),
   // Weighted so a link and its target often land in different blocks.
   { arbitrary: fc.constant("[jump](#top)"), weight: IN_PAGE_LINK_WEIGHT },
 );
@@ -92,7 +93,13 @@ const paragraph = fc
   .map((parts) => parts.join(" "));
 
 const fence = fc.constantFrom("```", "````", "~~~");
-const codeLine = fc.oneof(words, fc.constant("```"), fc.constant("~~~"));
+const codeLine = fc.oneof(
+  words,
+  fc.constant("```"),
+  fc.constant("~~~"),
+  // Code that shows an id declares none, so a link to it has no target.
+  fc.constant('<h2 id="top">shown</h2>'),
+);
 const codeBlock = fc
   .record({
     fence,
@@ -586,6 +593,35 @@ describe("streamed chat answers", () => {
       });
       expect(brokenFragments(view.root)).toEqual([]);
       await view.unmount();
+    }
+  });
+
+  test("a link to an id the answer only shows keeps the fragment it was written with", async () => {
+    const shown = {
+      "code block": '```html\n<h2 id="top">Heading</h2>\n```',
+      "unclosed code block": '```\n<h2 id="top">Heading</h2>',
+      "inline code": 'Write `<h2 id="top">` first.',
+      comment: '<!-- <h2 id="top"> -->',
+      "link title": '[page](https://example.test/page "an id=top here")',
+    };
+    for (const [place, example] of Object.entries(shown)) {
+      const source = `Go to [the top](#top).\n\n${example}`;
+      for (const config of RENDERER_CONFIGS) {
+        const view = await mountAnswer(source, {
+          ...config.options,
+          isAnimating: true,
+        });
+        await view.update(source, { ...config.options, sourceOffsets: true });
+        const links = [...view.root.querySelectorAll('a[href^="#"]')].map(
+          (link) => link.getAttribute("href"),
+        );
+        expect({ place, config: config.name, links }).toEqual({
+          place,
+          config: config.name,
+          links: ["#top"],
+        });
+        await view.unmount();
+      }
     }
   });
 

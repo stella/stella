@@ -454,36 +454,33 @@ const collectViolations = (): string[] =>
     .flatMap((file) => inspectOnce(file).violations)
     .toSorted();
 
-const collectPropertyScriptWorkspaces = async (): Promise<Set<string>> => {
+const collectWorkspaceScripts = async (): Promise<
+  Map<string, Record<string, string>>
+> => {
   const glob = new Bun.Glob(PACKAGE_JSON_GLOB);
-  const workspaces = new Set<string>();
+  const workspaces = new Map<string, Record<string, string>>();
   for await (const relativePath of glob.scan({ cwd: REPO_ROOT })) {
     const manifest: { scripts?: Record<string, string> } = await Bun.file(
       path.resolve(REPO_ROOT, relativePath),
     ).json();
-    if (manifest.scripts?.[PROPERTY_SCRIPT] !== undefined) {
-      workspaces.add(path.posix.dirname(relativePath));
-    }
+    workspaces.set(path.posix.dirname(relativePath), manifest.scripts ?? {});
   }
   return workspaces;
 };
 
-const collectPropertyScriptCommands = async (): Promise<
-  Map<string, string>
-> => {
-  const glob = new Bun.Glob(PACKAGE_JSON_GLOB);
-  const commands = new Map<string, string>();
-  for await (const relativePath of glob.scan({ cwd: REPO_ROOT })) {
-    const manifest: { scripts?: Record<string, string> } = await Bun.file(
-      path.resolve(REPO_ROOT, relativePath),
-    ).json();
-    const command = manifest.scripts?.[PROPERTY_SCRIPT];
-    if (command !== undefined) {
-      commands.set(path.posix.dirname(relativePath), command);
-    }
-  }
-  return commands;
-};
+const collectPropertyScriptCommands = async (): Promise<Map<string, string>> =>
+  new Map(
+    [...(await collectWorkspaceScripts())].flatMap(([workspace, scripts]) => {
+      const command = scripts[PROPERTY_SCRIPT];
+      return command === undefined ? [] : [[workspace, command] as const];
+    }),
+  );
+
+const UNIT_TEST_SCRIPTS = ["test", "test:unit"];
+
+/** A `bun test` flag or a runner script that gives test files own globals. */
+const isolatesTestFiles = (command: string): boolean =>
+  /(?:^|\s)--isolate(?:\s|$)|\bscripts\/run-tests\.ts(?:\s|$)/u.test(command);
 
 describe("property-test convention", () => {
   test("every property runner call uses configured parameters", () => {
@@ -601,6 +598,25 @@ describe("property-test convention", () => {
     expect(violations).toEqual([]);
   });
 
+  // Files that need their own globals in the unit run need them here too: in
+  // one shared process a hung file breaks every file after it, and memory
+  // grows over the whole run.
+  test("a workspace that isolates its test files isolates its property run", async () => {
+    const isolated = [...(await collectWorkspaceScripts())].filter(
+      ([, scripts]) =>
+        scripts[PROPERTY_SCRIPT] !== undefined &&
+        UNIT_TEST_SCRIPTS.some((name) =>
+          isolatesTestFiles(scripts[name] ?? ""),
+        ),
+    );
+    expect(isolated.map(([workspace]) => workspace)).toContain("apps/web");
+    expect(
+      isolated.flatMap(([workspace, scripts]) =>
+        isolatesTestFiles(scripts[PROPERTY_SCRIPT] ?? "") ? [] : [workspace],
+      ),
+    ).toEqual([]);
+  });
+
   test("every workspace property selector includes both assertion APIs", async () => {
     const fixtureRoot = mkdtempSync(path.join(tmpdir(), "property-selectors-"));
     try {
@@ -708,7 +724,7 @@ describe("property-test convention", () => {
         return runner.type === "property-script" ? [runner.workspace] : [];
       }),
     );
-    const withScript = await collectPropertyScriptWorkspaces();
+    const withScript = (await collectPropertyScriptCommands()).keys();
     expect(withPropertyTests.size).toBeGreaterThan(0);
     expect([...withPropertyTests].toSorted()).toEqual(
       [...withScript].toSorted(),
