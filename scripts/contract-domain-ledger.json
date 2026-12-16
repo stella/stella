@@ -24,18 +24,6 @@
     "reason": "Existing healthSchema UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/components/billing/duration-input.tsx::DurationInput::max:59::1",
-    "reason": "Existing DurationInput UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/billing/expense-form.tsx::ExpenseForm::max:100::1",
-    "reason": "Existing ExpenseForm UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/billing/time-entry-narrative-field.tsx::TimeEntryNarrativeField::maxLength:10000::1",
-    "reason": "Existing TimeEntryNarrativeField UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/components/chat-pasted-text-extension.ts::PASTED_TEXT_SOURCES::domain:[\"paste\",\"prompt\",\"skill\",\"command\"]::1",
     "reason": "Existing PASTED_TEXT_SOURCES domain; contract ownership pending migration."
   },
@@ -232,14 +220,6 @@
     "reason": "Existing SKELETON_ROWS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/time-timers/timer-form.tsx::TimerForm::maxLength:10000::1",
-    "reason": "Existing TimerForm UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/time-timers/timer-form.tsx::form::maxLength:10000::1",
-    "reason": "Existing form UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/lib/analytics/posthog-ingestion.ts::INGESTION_REQUIRED_KEYS::domain:[\"token\",\"distinct_id\",\"$cookieless_mode\"]::1",
     "reason": "Existing INGESTION_REQUIRED_KEYS domain; contract ownership pending migration."
   },
@@ -298,18 +278,6 @@
   {
     "id": "apps/web/src/lib/tools-catalogue.ts::TOOLS_KIND_FILTERS::domain:[\"all\",\"skill\",\"mcp\",\"native-tool\"]::1",
     "reason": "Existing TOOLS_KIND_FILTERS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/usage-queries.ts::organizationAccessKeys::domain:[\"usage\",\"access\"]::1",
-    "reason": "Existing organizationAccessKeys domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/usage-queries.ts::usageEntitlementKeys::domain:[\"usage\",\"entitlement\"]::1",
-    "reason": "Existing usageEntitlementKeys domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/usage-queries.ts::usageLaneKeys::domain:[\"usage\",\"lane\"]::1",
-    "reason": "Existing usageLaneKeys domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/lib/workspaces/calculations.ts::COUNTING_KINDS::domain:[\"count\",\"count-filled\",\"count-empty\",\"count-unique\",\"percent-filled\",\"percent-empty\"]::1",
@@ -378,26 +346,6 @@
   {
     "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy-card.test.tsx::<module>::domain:[\"minimumUnit\",\"minimumUnitHelp\",\"editWindow\",\"editWindowHelp\",\"lockedThrough\",\"lockedThroughHelp\",\"narrativeRequired\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/vat-rate-form.logic.ts::vatRateFormSchema::maxLength:128::1",
-    "reason": "Existing vatRateFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/vat-rate-form.logic.ts::vatRateFormSchema::maxLength:64::1",
-    "reason": "Existing vatRateFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/vat-rate-form.tsx::VatRateForm::maxLength:128::1",
-    "reason": "Existing VatRateForm UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/vat-rate-form.tsx::VatRateForm::maxLength:64::1",
-    "reason": "Existing VatRateForm UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-queries/anonymization-blacklist.ts::organizationAnonymizationBlacklistKeys::domain:[\"organization-settings\",\"anonymization-blacklist\"]::1",
-    "reason": "Existing organizationAnonymizationBlacklistKeys domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/routes/_protected.settings/organization/-queries/usage-policies.ts::usagePoliciesKeys::domain:[\"settings\",\"usage\",\"policies\"]::1",

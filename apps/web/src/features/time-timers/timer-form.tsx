@@ -6,7 +6,10 @@ import { Link } from "@tanstack/react-router";
 import { useNow, useTranslations } from "use-intl";
 import * as v from "valibot";
 
-import { roundToBillingIncrement } from "@stll/api-contract/billing";
+import {
+  roundToBillingIncrement,
+  TIME_ENTRY_NARRATIVE_MAX_LENGTH,
+} from "@stll/api-contract/billing";
 import { BILLING_MATTER_READ_PERMISSION } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
@@ -185,7 +188,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
       schema: v.object({
         description: v.pipe(
           v.string(),
-          v.maxLength(10_000),
+          v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH),
           v.check(
             (value) => !requiresNarrative || value.trim().length > 0,
             t("billing.globalTimer.narrativeRequired"),
@@ -305,7 +308,7 @@ export const TimerForm = ({ timer, initialMatter, onDone }: TimerFormProps) => {
             </Label>
             <Textarea
               id={`${id}-description`}
-              maxLength={10_000}
+              maxLength={TIME_ENTRY_NARRATIVE_MAX_LENGTH}
               value={field.state.value}
               onBlur={field.handleBlur}
               onChange={(event) => field.handleChange(event.target.value)}

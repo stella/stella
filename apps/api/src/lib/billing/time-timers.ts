@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
+
 import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   BILLING_STATUS,
@@ -25,7 +27,11 @@ import { hasCurrentTimerMatterAccess } from "@/api/lib/time-entry-timer-access";
 export const timerParams = v.object({ id: resourceIdSchema("timeTimer") });
 export const timerDetails = v.object({
   matterId: v.optional(v.nullable(resourceIdSchema("workspace"))),
-  description: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(10_000)))),
+  description: v.optional(
+    v.nullable(
+      v.pipe(v.string(), v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH)),
+    ),
+  ),
 });
 
 export type TimerOwner = {

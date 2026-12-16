@@ -1,15 +1,14 @@
 import * as v from "valibot";
 
 import { API_CALENDAR_DATE_CHECK } from "@stll/api-contract/api-date";
+import { timeEntryNarrativeInputSchema } from "@stll/api-contract/domain-schemas";
 
 import { narrativeLanguageSchema } from "@/api/lib/billing/narrative-language";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 /** The work narrative a time entry records. */
 export const timeEntryNarrativeSchema = v.pipe(
-  v.string(),
-  v.minLength(0),
-  v.maxLength(10_000),
+  timeEntryNarrativeInputSchema,
   v.description("Description of the work"),
 );
 

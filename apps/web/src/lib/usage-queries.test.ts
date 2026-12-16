@@ -1,8 +1,23 @@
-import { QueryClient } from "@tanstack/react-query";
+import { hashKey, QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test } from "bun:test";
 
 import { env } from "@/env";
-import { usageEntitlementOptions, usageLaneOptions } from "@/lib/usage-queries";
+import {
+  organizationAccessOptions,
+  usageEntitlementOptions,
+  usageLaneOptions,
+} from "@/lib/usage-queries";
+
+test("usage caches separate endpoints, organizations and user budgets", () => {
+  const keys = ["org-a", "org-b"].flatMap((organizationId) => [
+    usageEntitlementOptions({ organizationId }).queryKey,
+    organizationAccessOptions({ organizationId }).queryKey,
+    ...["user-a", "user-b"].map(
+      (userId) => usageLaneOptions({ organizationId, userId }).queryKey,
+    ),
+  ]);
+  expect(new Set(keys.map(hashKey)).size).toBe(keys.length);
+});
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {

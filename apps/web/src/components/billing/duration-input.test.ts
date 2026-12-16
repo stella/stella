@@ -16,6 +16,15 @@ describe("duration parts", () => {
     expect(splitDurationMinutes(value)).toEqual(expected);
   });
 
+  test("round-trips every minute through the first day boundary", () => {
+    for (let total = 0; total <= 24 * 60; total += 1) {
+      const parts = splitDurationMinutes(total);
+      expect(parts.minutes).toBeGreaterThanOrEqual(0);
+      expect(parts.minutes).toBeLessThan(60);
+      expect(combineDurationParts(parts)).toBe(total);
+    }
+  });
+
   test("combines explicit units into exact minutes", () => {
     expect(combineDurationParts({ hours: 2, minutes: 15 })).toBe(135);
   });

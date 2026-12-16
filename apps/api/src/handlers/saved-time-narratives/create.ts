@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/billing";
+
 import { savedTimeNarratives } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
@@ -26,7 +28,11 @@ const config = {
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   body: v.object({
     name: displayNameSchema({ maxLength: 128 }),
-    narrative: v.pipe(v.string(), v.minLength(1), v.maxLength(10_000)),
+    narrative: v.pipe(
+      v.string(),
+      v.minLength(1),
+      v.maxLength(TIME_ENTRY_NARRATIVE_MAX_LENGTH),
+    ),
     narrativeLanguage: v.optional(narrativeLanguageSchema),
   }),
 } satisfies HandlerConfig;
