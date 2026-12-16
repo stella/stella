@@ -1,5 +1,7 @@
 import { Result } from "better-result";
 
+import { DEV_QUICK_START_STORAGE } from "@stll/api-contract/browser-storage";
+
 import { mergeLegacyLawHistory } from "@/lib/account/law-history-legacy-merge";
 import {
   CLAIMED_GUEST_ANNOTATIONS_STORAGE_KEY,
@@ -447,7 +449,7 @@ export const DEVICE_STORAGE_FAMILIES = [
   { area: "session", prefix: "stella:oauth-restart-at", restoration: "data" },
   {
     area: "session",
-    prefix: "stella.devQuickStart.attempt",
+    prefix: DEV_QUICK_START_STORAGE.key,
     restoration: "data",
   },
   { area: "session", prefix: "stella.storage-owner", restoration: "data" },

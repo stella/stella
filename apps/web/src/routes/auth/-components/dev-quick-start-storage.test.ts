@@ -1,10 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import {
-  ATTEMPT_EMAIL_MAX_LENGTH,
-  ATTEMPT_FIELD_MAX_LENGTH,
-  parseDevQuickStartAttempt,
-} from "./dev-quick-start-storage";
+import { DEV_QUICK_START_STORAGE } from "@stll/api-contract/browser-storage";
+
+import { parseDevQuickStartAttempt } from "./dev-quick-start-storage";
 import { DEV_QUICK_START_PHASE } from "./dev-quick-start.logic";
 
 const STORED_ATTEMPT = {
@@ -29,7 +27,9 @@ describe("parseDevQuickStartAttempt", () => {
     "preserves stored field bounds for %s",
     (field) => {
       const max =
-        field === "email" ? ATTEMPT_EMAIL_MAX_LENGTH : ATTEMPT_FIELD_MAX_LENGTH;
+        field === "email"
+          ? DEV_QUICK_START_STORAGE.emailMaxLength
+          : DEV_QUICK_START_STORAGE.fieldMaxLength;
       for (const length of [0, 1, max, max + 1]) {
         const value = "a".repeat(length);
         const attempt =

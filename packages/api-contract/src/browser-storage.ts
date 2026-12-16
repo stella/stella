@@ -17,6 +17,13 @@ export const ownerStorageKey = (base: string, owner: StorageOwner): string =>
     ? `${base}${USER_SEGMENT}${owner.userId}`
     : `${base}${VISITOR_SUFFIX}`;
 
+// A tab owns its own attempt, including the identity used to resume it.
+export const DEV_QUICK_START_STORAGE = {
+  key: "stella.devQuickStart.attempt",
+  fieldMaxLength: 128,
+  emailMaxLength: 254,
+} as const;
+
 export const INSPECTOR_STORAGE = {
   state: { prefix: "stella:inspector-state:v1", version: 1 },
   minimized: { prefix: "stella:inspector-minimized:v1", version: 1 },
