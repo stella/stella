@@ -1,25 +1,19 @@
 import { panic } from "better-result";
 import * as v from "valibot";
 
+import { isValidTimeMinimumUnit } from "@stll/api-contract/billing";
 import { parsePlainDate, Temporal, todayFor } from "@stll/time";
 
 import type { TranslationKey } from "@/i18n/types";
 import type { WebApiRoutes } from "@/lib/api-contract";
 import { APIError } from "@/lib/errors/api";
 
-const TIME_POLICY_FIELDS = [
-  "timeMinimumUnitMinutes",
-  "timeEditWindowDays",
-  "timeLockedThroughMonth",
-  "timeNarrativeRequired",
-] as const satisfies readonly (keyof WebApiRoutes["organization-settings"]["post"]["body"])[];
-
 type OrganizationSettings =
   WebApiRoutes["organization-settings"]["get"]["response"][200];
 
 export type TimePolicy = Pick<
   OrganizationSettings,
-  (typeof TIME_POLICY_FIELDS)[number]
+  keyof v.InferOutput<ReturnType<typeof timePolicyFormSchema>>
 >;
 
 /**
@@ -126,10 +120,7 @@ export const timePolicyFormSchema = ({
   return v.object({
     timeMinimumUnitMinutes: v.pipe(
       v.number(),
-      v.integer(messages.minimumUnit),
-      v.minValue(1, messages.minimumUnit),
-      v.maxValue(60, messages.minimumUnit),
-      v.check((value) => 60 % value === 0, messages.minimumUnit),
+      v.check(isValidTimeMinimumUnit, messages.minimumUnit),
     ),
     timeEditWindowDays: v.pipe(
       v.string(),

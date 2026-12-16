@@ -4,6 +4,7 @@ import type { InferSelectModel } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { isValidTimeMinimumUnit } from "@stll/api-contract/billing";
 import {
   documentNamePatternProblem,
   MAX_DOCUMENT_NAME_PATTERN_LENGTH,
@@ -508,7 +509,7 @@ export const updateOrganizationSettingsHandler = async function* ({
 
   if (
     body.timeMinimumUnitMinutes !== undefined &&
-    (body.timeMinimumUnitMinutes < 1 || 60 % body.timeMinimumUnitMinutes !== 0)
+    !isValidTimeMinimumUnit(body.timeMinimumUnitMinutes)
   ) {
     return Result.err(
       new HandlerError({

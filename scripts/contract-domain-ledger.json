@@ -520,52 +520,8 @@
     "reason": "Existing MEMORY_TAB_PRIMED_STATUSES domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.logic.test.ts::<module>::domain:[\"invoice\",\"advance\",\"credit_note\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.logic.ts::numberSeriesFormSchema::maxLength:128::1",
-    "reason": "Existing numberSeriesFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.logic.ts::numberSeriesFormSchema::maxLength:128::2",
-    "reason": "Existing numberSeriesFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.logic.ts::numberSeriesFormSchema::maxValue:6::1",
-    "reason": "Existing numberSeriesFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.logic.ts::numberSeriesFormSchema::minLength:5::1",
-    "reason": "Existing numberSeriesFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.logic.ts::numberSeriesFormSchema::minValue:1::1",
-    "reason": "Existing numberSeriesFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.tsx::NumberSeriesForm::maxLength:128::1",
-    "reason": "Existing NumberSeriesForm UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/number-series-form.tsx::NumberSeriesForm::maxLength:128::2",
-    "reason": "Existing NumberSeriesForm UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy-card.test.tsx::<module>::domain:[\"minimumUnit\",\"minimumUnitHelp\",\"editWindow\",\"editWindowHelp\",\"lockedThrough\",\"lockedThroughHelp\",\"narrativeRequired\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy.logic.ts::TIME_POLICY_FIELDS::domain:[\"timeMinimumUnitMinutes\",\"timeEditWindowDays\",\"timeLockedThroughMonth\",\"timeNarrativeRequired\"]::1",
-    "reason": "Existing TIME_POLICY_FIELDS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy.logic.ts::timePolicyFormSchema::maxValue:60::1",
-    "reason": "Existing timePolicyFormSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy.logic.ts::timePolicyFormSchema::minValue:1::1",
-    "reason": "Existing timePolicyFormSchema UI validation or presentation bound; contract migration pending."
   },
   {
     "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/vat-rate-form.logic.ts::vatRateFormSchema::maxLength:128::1",

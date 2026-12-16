@@ -4,6 +4,7 @@ import { useForm, useSelector } from "@tanstack/react-form";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { NUMBER_SERIES_LIMITS } from "@stll/api-contract/billing";
 import { Button } from "@stll/ui/button";
 import { DialogFooter, DialogPanel } from "@stll/ui/dialog";
 import {
@@ -104,7 +105,7 @@ export const NumberSeriesForm = ({
                 </FieldLabel>
                 <Input
                   id={`${id}-name`}
-                  maxLength={128}
+                  maxLength={NUMBER_SERIES_LIMITS.nameMaxLength}
                   required
                   onBlur={field.handleBlur}
                   onChange={(event) =>
@@ -157,7 +158,7 @@ export const NumberSeriesForm = ({
                 <Input
                   id={`${id}-pattern`}
                   dir="ltr"
-                  maxLength={128}
+                  maxLength={NUMBER_SERIES_LIMITS.patternMaxLength}
                   required
                   onBlur={field.handleBlur}
                   onChange={(event) =>

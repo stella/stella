@@ -16,6 +16,7 @@ import {
   VIEW_SORTS_MAX,
   WORKSPACES_PER_ORGANIZATION_MAX,
 } from "@stll/api-contract";
+import { TIME_MINIMUM_UNIT_MINUTES } from "@stll/api-contract/billing";
 import {
   CASE_LAW_BROWSE_COURTS_MAX,
   CASE_LAW_BROWSE_LISTING_DEPTH,
@@ -66,8 +67,8 @@ export const LIMITS = {
   matterNumberPatternMaxLength: 128,
   matterNumberPaddingMin: 1,
   matterNumberPaddingMax: 6,
-  timeMinimumUnitMinutesMin: 1,
-  timeMinimumUnitMinutesMax: 60,
+  timeMinimumUnitMinutesMin: TIME_MINIMUM_UNIT_MINUTES.min,
+  timeMinimumUnitMinutesMax: TIME_MINIMUM_UNIT_MINUTES.max,
   timeEditWindowDaysMin: 0,
   legalListsPageSizeDefault: 50,
   legalListsPageSizeMax: 100,
