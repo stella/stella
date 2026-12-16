@@ -9,6 +9,7 @@ import {
   PopoverPanel,
   PopoverTrigger,
 } from "@stll/ui/popover";
+import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
 import type {
@@ -110,7 +111,7 @@ export const AiColumnSelectionAction = ({
           disabledReason={disabledReason}
           onClick={onRun}
           size="sm"
-          tooltip={mode.placement === "floating" ? undefined : estimate}
+          tooltip={mode.placement === "floating" ? undefined : label}
           render={mode.placement === "floating" ? <PopoverClose /> : undefined}
           variant={mode.placement === "floating" ? "default" : "outline"}
           {...capabilityProps}
@@ -131,7 +132,9 @@ export const AiColumnSelectionAction = ({
     return (
       <>
         {runButton}
-        <span className="sr-only">{estimate}</span>
+        <TruncatedText className="text-muted-foreground text-xs tabular-nums @max-xl/selection:sr-only">
+          {estimate}
+        </TruncatedText>
       </>
     );
   }
