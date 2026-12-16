@@ -32,6 +32,7 @@
     "scripts/autofix-ratchet-boundary.test.ts",
     "scripts/autofix-type-aware.test.ts",
     "scripts/autofix-workflow.test.ts",
+    "scripts/bridge-surface-files.sh",
     "scripts/bundle-baseline.ts",
     "scripts/canonical-base.test.sh",
     "scripts/capability-shard-merge.test.ts",
