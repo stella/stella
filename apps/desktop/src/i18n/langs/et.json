@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Kohalikud taasteandmed lähtestati",
     "revisionCreatedBody": "{fileName} salvestatud versioonina {versionNumber}. Töölaua muutmine lõpetatud",
     "revisionCreatedTitle": "stella versioon loodud",
-    "sessionClosedSaved": "{fileName}: kohalik koopia jääb säilitatuks Ajutistes töökoopiates",
-    "sessionClosedUnsaved": "{fileName}: teil on salvestamata kohalikud muudatused. Leidke oma koopia Ajutiste töökoopiate alt.",
+    "sessionClosedSaved": "{fileName}: kohalik koopia jääb alles seadete jaotisse „{section}“.",
+    "sessionClosedUnsaved": "{fileName}: teil on salvestamata kohalikud muudatused. Leiate oma koopia seadete jaotisest „{section}“.",
     "takenOverBody": "{fileName}: avage uuesti rakendusest stella, et muutmine tagasi võtta",
     "takenOverLocalError": "Töölaua muutmine teisaldatud teise seadmesse. See kohalik koopia on säilitatud.",
     "takenOverTitle": "Muutmine teisaldatud teise seadmesse"

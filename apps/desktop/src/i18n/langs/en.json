@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Local recovery data was reset",
     "revisionCreatedBody": "{fileName} saved as version {versionNumber}. Desktop editing finished",
     "revisionCreatedTitle": "stella revision created",
-    "sessionClosedSaved": "{fileName}: Local copy stays preserved in Temporary working copies",
-    "sessionClosedUnsaved": "{fileName}: You have unsaved local edits. Find your copy in Temporary working copies.",
+    "sessionClosedSaved": "{fileName}: Your local copy stays in “{section}” in Settings.",
+    "sessionClosedUnsaved": "{fileName}: You have unsaved local edits. Find your copy in “{section}” in Settings.",
     "takenOverBody": "{fileName}: Reopen from stella here to take editing back",
     "takenOverLocalError": "Desktop editing moved to another device. This local copy is preserved.",
     "takenOverTitle": "Editing moved to another device"

@@ -22,7 +22,7 @@ use crate::diagnostics::{
   DiagnosticUpdate, DiagnosticsInput, render_diagnostics,
 };
 use crate::document_sessions::{
-  self, AccountOwner, CopyRetirement, EditorState, RetiredSession,
+  self, AccountOwner, CheckpointLanding, CopyRetirement, EditorState, RetiredSession,
 };
 use crate::http_client::DesktopHttpClient;
 use crate::session_store::{self, PersistedDesktopSession, StoreLoadIssue};
@@ -270,6 +270,12 @@ enum RetirementPass {
   ObserveEditors,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum RemoteClose {
+  Closed,
+  AwaitingFinalize,
+}
+
 pub struct SessionManager {
   store_access: SessionStoreAccess,
   account_owner: Option<AccountOwner>,
@@ -515,6 +521,25 @@ fn sanitize_path_segment(value: &str) -> String {
 
 fn hash_bytes(data: &[u8]) -> String {
   hex::encode(Sha256::digest(data))
+}
+
+/// An unedited copy is not kept, so its notice names only the file.
+fn closed_session_body(session: &DesktopSession) -> String {
+  let local = Some(session.last_local_sha.as_str());
+  let key = match session.last_checkpoint_sha.as_deref() {
+    None if local == session.download_sha.as_deref() => {
+      return session.file_name.clone();
+    }
+    checkpoint if local == checkpoint => "notification.sessionClosedSaved",
+    _ => "notification.sessionClosedUnsaved",
+  };
+  crate::i18n::t_fmt(
+    key,
+    &[
+      ("fileName", &session.file_name),
+      ("section", crate::i18n::t("settings.recoveryTitle")),
+    ],
+  )
 }
 
 fn did_remote_checkpoint_advance(
@@ -817,7 +842,9 @@ impl SessionManager {
     let quarantine = self.quarantine_root();
     let plans = persisted
       .into_iter()
-      .map(|session| RetiredSession::plan(session, &quarantine))
+      .map(|session| {
+        RetiredSession::plan(session, CheckpointLanding::Unconfirmed, &quarantine)
+      })
       .collect::<Result<Vec<_>, _>>()?;
     for session in self.sessions.values_mut() {
       session.cancel_timers();
@@ -1090,9 +1117,11 @@ impl SessionManager {
       self.account_owner.as_ref(),
     );
     for retired in partition.retired {
-      self
-        .retired_sessions
-        .push(RetiredSession::plan(retired, &self.quarantine_root())?);
+      self.retired_sessions.push(RetiredSession::plan(
+        retired,
+        CheckpointLanding::Unconfirmed,
+        &self.quarantine_root(),
+      )?);
     }
     let persisted_sessions = partition.active;
     for owned in &persisted_sessions {
@@ -1120,9 +1149,11 @@ impl SessionManager {
         Ok(Some(token)) => token,
         Ok(None) => {
           self.unconfirmed_sessions.remove(&persisted.id);
-          self
-            .retired_sessions
-            .push(RetiredSession::plan(persisted, &self.quarantine_root())?);
+          self.retired_sessions.push(RetiredSession::plan(
+            persisted,
+            CheckpointLanding::Unconfirmed,
+            &self.quarantine_root(),
+          )?);
           continue;
         }
         Err(crate::keychain::KeychainReadUnavailable) => {
@@ -1374,7 +1405,9 @@ impl SessionManager {
 
     // Clean up existing session if any
     if let Some(eid) = existing_id {
-      self.cleanup_session_internal(&eid).await?;
+      self
+        .cleanup_session_internal(&eid, CheckpointLanding::Unconfirmed)
+        .await?;
     }
 
     if self.retired_sessions.iter().any(|record| {
@@ -1443,7 +1476,10 @@ impl SessionManager {
 
     // Open in default app
     if let Err(e) = open_path_native(&file_path) {
-      if let Err(error) = self.cleanup_session_internal(&session_id).await {
+      if let Err(error) = self
+        .cleanup_session_internal(&session_id, CheckpointLanding::Unconfirmed)
+        .await
+      {
         tracing::warn!(error = %error, "document cleanup remains pending");
       }
       return Err(e);
@@ -1751,8 +1787,22 @@ impl SessionManager {
     self.mark_session_taken_over(session_id, message).await;
   }
 
-  pub async fn close_remote_session_public(&mut self, session_id: &str, message: &str) {
+  /// A finalize in flight closes the remote session itself, and only its
+  /// answer says whether the edit became a version.
+  pub async fn close_remote_session_public(
+    &mut self,
+    session_id: &str,
+    message: &str,
+  ) -> RemoteClose {
+    if self
+      .sessions
+      .get(session_id)
+      .is_some_and(|session| session.finalize_in_flight)
+    {
+      return RemoteClose::AwaitingFinalize;
+    }
     self.close_remote_session(session_id, message).await;
+    RemoteClose::Closed
   }
 
   /// Show a takeover request notification and add tray actions.
@@ -2271,7 +2321,10 @@ impl SessionManager {
             ],
           )),
         );
-        match self.cleanup_session_internal(session_id).await {
+        match self
+          .cleanup_session_internal(session_id, CheckpointLanding::InVersion)
+          .await
+        {
           Ok(()) => true,
           Err(error) => {
             tracing::warn!(error = %error, "document cleanup remains pending");
@@ -2293,7 +2346,12 @@ impl SessionManager {
           return false;
         }
 
-        match self.cleanup_session_internal(session_id).await {
+        // Finalize runs only for a saved checkpoint, and the server answers
+        // "no changes" to one that equals its base version.
+        match self
+          .cleanup_session_internal(session_id, CheckpointLanding::InVersion)
+          .await
+        {
           Ok(()) => true,
           Err(error) => {
             tracing::warn!(error = %error, "document cleanup remains pending");
@@ -2514,31 +2572,27 @@ impl SessionManager {
 
   async fn close_remote_session(&mut self, session_id: &str, message: &str) {
     if let Some(session) = self.sessions.get(session_id) {
-      let file_name = session.file_name.clone();
-      let has_unsaved = session
-        .last_checkpoint_sha
-        .as_deref()
-        .is_none_or(|cs| session.last_local_sha != cs);
-
-      let body_key = if has_unsaved {
-        "notification.sessionClosedUnsaved"
-      } else {
-        "notification.sessionClosedSaved"
-      };
-      let body = crate::i18n::t_fmt(body_key, &[("fileName", &file_name)]);
-
+      let body = closed_session_body(session);
       self.show_notification(NotifType::SyncIssues, message, Some(&body));
     }
-    if let Err(error) = self.cleanup_session_internal(session_id).await {
+    if let Err(error) = self
+      .cleanup_session_internal(session_id, CheckpointLanding::Unconfirmed)
+      .await
+    {
       tracing::warn!(error = %error, "document cleanup remains pending");
     }
   }
 
-  async fn cleanup_session_internal(&mut self, session_id: &str) -> Result<(), String> {
+  async fn cleanup_session_internal(
+    &mut self,
+    session_id: &str,
+    landing: CheckpointLanding,
+  ) -> Result<(), String> {
     let Some(session) = self.sessions.get(session_id) else {
       return Ok(());
     };
-    let record = RetiredSession::plan(session.to_persisted(), &self.quarantine_root())?;
+    let record =
+      RetiredSession::plan(session.to_persisted(), landing, &self.quarantine_root())?;
     self.retired_sessions.push(record);
     let mut session = self
       .sessions
@@ -3428,7 +3482,12 @@ mod tests {
     );
     let mut stored = persisted_session_for_test("session");
     stored.file_path = preserved.to_string_lossy().into_owned();
-    let mut record = RetiredSession::plan(stored, &manager.quarantine_root()).unwrap();
+    let mut record = RetiredSession::plan(
+      stored,
+      CheckpointLanding::Unconfirmed,
+      &manager.quarantine_root(),
+    )
+    .unwrap();
     record.token = document_sessions::TokenRetirement::Deleted;
     manager.retired_sessions.push(record);
 
@@ -3551,7 +3610,12 @@ mod tests {
     let mut stored = persisted_session_for_test("missing");
     let source = manager.edit_root.join("missing/document.docx");
     stored.file_path = source.to_string_lossy().into_owned();
-    let mut record = RetiredSession::plan(stored, &manager.quarantine_root()).unwrap();
+    let mut record = RetiredSession::plan(
+      stored,
+      CheckpointLanding::Unconfirmed,
+      &manager.quarantine_root(),
+    )
+    .unwrap();
     record.token = document_sessions::TokenRetirement::Deleted;
     let CopyRetirement::Pending { destination, .. } = &record.copy else {
       unreachable!();
@@ -3600,14 +3664,14 @@ mod tests {
   #[tokio::test]
   async fn missing_quarantined_copy_retires_after_two_observations_across_a_restart() {
     let (mut manager, source, destination) = missing_copy_manager();
-    let synced_sha = match &manager.retired_sessions[0].copy {
-      CopyRetirement::Pending { synced_sha, .. } => synced_sha.clone(),
+    let landed_sha = match &manager.retired_sessions[0].copy {
+      CopyRetirement::Pending { landed_sha, .. } => landed_sha.clone(),
       _ => unreachable!(),
     };
     manager.retired_sessions[0].copy = CopyRetirement::Quarantined {
       source,
       path: destination,
-      synced_sha,
+      landed_sha,
     };
     manager
       .retry_retired_sessions(RetirementPass::ObserveEditors)
@@ -3715,6 +3779,301 @@ mod tests {
     }
   }
 
+  #[derive(Debug, Clone, Copy)]
+  enum CloseReason {
+    Finalized,
+    NoChanges,
+    FinalizeRefused,
+    CheckpointRefused,
+    RemoteClosed,
+    Replaced,
+    AccountSwitched,
+    OwnerChanged,
+    CredentialMissing,
+  }
+
+  impl CloseReason {
+    const ALL: [Self; 9] = [
+      Self::Finalized,
+      Self::NoChanges,
+      Self::FinalizeRefused,
+      Self::CheckpointRefused,
+      Self::RemoteClosed,
+      Self::Replaced,
+      Self::AccountSwitched,
+      Self::OwnerChanged,
+      Self::CredentialMissing,
+    ];
+
+    const fn lands_checkpoint(self) -> bool {
+      matches!(self, Self::Finalized | Self::NoChanges)
+    }
+
+    async fn close(self, manager: &mut SessionManager, id: &str) {
+      let generation = manager.sessions.get(id).map(|session| session.generation);
+      let finalized = match self {
+        Self::Finalized => FinalizeResult::Finalized { version_number: 2 },
+        Self::NoChanges => FinalizeResult::NoChanges,
+        Self::FinalizeRefused => FinalizeResult::SessionClosed("closed".into()),
+        Self::CheckpointRefused => {
+          let fingerprint = FileFingerprint {
+            size: 0,
+            modified: std::time::UNIX_EPOCH,
+            identity: 0,
+          };
+          let closed = CheckpointResult::SessionClosed("closed".into());
+          manager
+            .apply_checkpoint(id, fingerprint, generation.unwrap(), closed)
+            .await;
+          return;
+        }
+        Self::RemoteClosed => {
+          assert_eq!(
+            manager.close_remote_session_public(id, "closed").await,
+            RemoteClose::Closed
+          );
+          return;
+        }
+        Self::Replaced => {
+          manager
+            .cleanup_session_internal(id, CheckpointLanding::Unconfirmed)
+            .await
+            .unwrap();
+          return;
+        }
+        // These retire every session of the manager at once.
+        Self::AccountSwitched => {
+          let other = Some(AccountOwner::fixture("other"));
+          manager.set_account_owner(other).await.unwrap();
+          return;
+        }
+        Self::OwnerChanged | Self::CredentialMissing => {
+          if manager.sessions.is_empty() {
+            return;
+          }
+          manager.persist_sessions_result().await.unwrap();
+          manager.sessions.clear();
+          let owner = match self {
+            Self::CredentialMissing => "account",
+            _ => "other",
+          };
+          manager
+            .initialize_with_tokens(Some(AccountOwner::fixture(owner)), |_| async {
+              Ok(None)
+            })
+            .await
+            .unwrap();
+          return;
+        }
+      };
+      manager
+        .apply_finalize(id, true, generation.unwrap(), finalized)
+        .await;
+    }
+  }
+
+  /// One closed editing session and what a version holds of it.
+  struct ClosedEdit {
+    id: String,
+    local: &'static [u8],
+    checkpoint: Option<&'static [u8]>,
+    resumed: bool,
+  }
+
+  impl ClosedEdit {
+    const DOWNLOAD: &'static [u8] = b"download";
+    const CHECKPOINT: &'static [u8] = b"checkpoint";
+    const EDIT: &'static [u8] = b"edit";
+
+    fn all() -> Vec<Self> {
+      let mut edits = Vec::new();
+      for resumed in [false, true] {
+        for checkpointed in [false, true] {
+          for local in [Self::DOWNLOAD, Self::CHECKPOINT, Self::EDIT] {
+            edits.push(Self {
+              id: format!("edit-{}", edits.len()),
+              local,
+              checkpoint: if checkpointed {
+                Some(Self::CHECKPOINT)
+              } else {
+                resumed.then_some(Self::DOWNLOAD)
+              },
+              resumed,
+            });
+          }
+        }
+      }
+      edits
+    }
+
+    fn session(&self, root: &Path, editor_state: EditorState) -> DesktopSession {
+      let source = root.join(&self.id).join("document.docx");
+      crate::local_store::create_private_dir(source.parent().unwrap()).unwrap();
+      crate::local_store::write_private_atomic(&source, self.local).unwrap();
+      let mut stored = persisted_session_for_test(&self.id);
+      stored.file_path = source.to_string_lossy().into_owned();
+      stored.editor_state = editor_state;
+      stored.download_sha = Some(hash_bytes(Self::DOWNLOAD));
+      stored.last_checkpoint_sha = self.checkpoint.map(hash_bytes);
+      stored.last_local_sha = hash_bytes(self.local);
+      desktop_session_for_test(stored, "token")
+    }
+
+    fn landed(&self, reason: CloseReason) -> bool {
+      (!self.resumed && self.local == Self::DOWNLOAD)
+        || (reason.lands_checkpoint() && self.checkpoint == Some(self.local))
+    }
+
+    /// The desktop can tell that the copy landed without asking the server.
+    fn landing_is_proven(&self, reason: CloseReason) -> bool {
+      if reason.lands_checkpoint() {
+        self.checkpoint == Some(self.local)
+      } else {
+        self.checkpoint.is_none() && self.local == Self::DOWNLOAD
+      }
+    }
+
+    fn kept(&self, manager: &SessionManager) -> Option<Vec<u8>> {
+      let record = manager
+        .retired_sessions
+        .iter()
+        .find(|record| record.session_id == self.id)?;
+      match &record.copy {
+        CopyRetirement::Pending {
+          source,
+          destination,
+          ..
+        } => std::fs::read(source)
+          .or_else(|_| std::fs::read(destination))
+          .ok(),
+        CopyRetirement::Quarantined { path, .. } => std::fs::read(path).ok(),
+        CopyRetirement::Removed => None,
+      }
+    }
+  }
+
+  #[tokio::test]
+  async fn closing_a_session_removes_only_bytes_a_version_holds() {
+    crate::i18n::init_en();
+    let states = [
+      EditorState::Unknown,
+      EditorState::Missing,
+      EditorState::Attached,
+      EditorState::Closed,
+    ];
+    join_all(CloseReason::ALL.into_iter().flat_map(|reason| {
+      states
+        .into_iter()
+        .map(move |state| check_closed_edits(reason, state))
+    }))
+    .await;
+  }
+
+  async fn check_closed_edits(reason: CloseReason, editor_state: EditorState) {
+    let sandbox =
+      std::env::temp_dir().join(format!("desktop-close-{}", uuid::Uuid::new_v4()));
+    let mut manager = test_manager();
+    manager.store_path = sandbox.join("sessions.json");
+    manager.edit_root = sandbox.join("editing");
+    manager.open_file_probe = Arc::new(FixedOpenFileProbe(editor_state));
+    let edits = ClosedEdit::all();
+    for edit in &edits {
+      let session = edit.session(&manager.edit_root, editor_state);
+      manager.sessions.insert(session.id.clone(), session);
+    }
+    for edit in &edits {
+      reason.close(&mut manager, &edit.id).await;
+    }
+    assert!(manager.sessions.is_empty(), "{reason:?}");
+
+    let check = |manager: &SessionManager, step: &str| {
+      for edit in edits.iter().filter(|edit| !edit.landed(reason)) {
+        assert_eq!(
+          edit.kept(manager).as_deref(),
+          Some(edit.local),
+          "{step}: {reason:?}, {editor_state:?}, {}",
+          edit.id
+        );
+      }
+    };
+    check(&manager, "closed");
+    for _ in 0..2 {
+      manager
+        .retry_retired_sessions(RetirementPass::ObserveEditors)
+        .await
+        .unwrap();
+    }
+    check(&manager, "observed");
+    if editor_state == EditorState::Closed {
+      for edit in edits.iter().filter(|edit| edit.landing_is_proven(reason)) {
+        assert_eq!(edit.kept(&manager), None, "{reason:?}, {}", edit.id);
+      }
+    }
+
+    let stored = session_store::load_session_store(&manager.store_path).await;
+    manager.retired_sessions = stored.retired_sessions;
+    manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
+    for _ in 0..2 {
+      manager
+        .retry_retired_sessions(RetirementPass::ObserveEditors)
+        .await
+        .unwrap();
+    }
+    check(&manager, "restarted");
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+
+  #[tokio::test]
+  async fn a_remote_close_waits_for_a_finalize_in_flight() {
+    crate::i18n::init_en();
+    let sandbox =
+      std::env::temp_dir().join(format!("desktop-finalize-{}", uuid::Uuid::new_v4()));
+    let mut manager = test_manager();
+    manager.store_path = sandbox.join("sessions.json");
+    manager.edit_root = sandbox.join("editing");
+    let edit = ClosedEdit {
+      id: "edit".into(),
+      local: ClosedEdit::CHECKPOINT,
+      checkpoint: Some(ClosedEdit::CHECKPOINT),
+      resumed: false,
+    };
+    let session = edit.session(&manager.edit_root, EditorState::Closed);
+    manager.sessions.insert(session.id.clone(), session);
+    manager.prepare_finalize(&edit.id).await.unwrap();
+    assert_eq!(
+      manager
+        .close_remote_session_public(&edit.id, "closed")
+        .await,
+      RemoteClose::AwaitingFinalize
+    );
+    CloseReason::Finalized.close(&mut manager, &edit.id).await;
+    assert_eq!(edit.kept(&manager), None);
+    std::fs::remove_dir_all(sandbox).unwrap();
+  }
+
+  #[test]
+  fn a_close_notice_describes_the_kept_copy() {
+    crate::i18n::init_en();
+    let root =
+      std::env::temp_dir().join(format!("desktop-notice-{}", uuid::Uuid::new_v4()));
+    for edit in ClosedEdit::all() {
+      let session = edit.session(&root, EditorState::Closed);
+      let body = closed_session_body(&session);
+      if edit.landing_is_proven(CloseReason::RemoteClosed) {
+        assert_eq!(body, session.file_name);
+        continue;
+      }
+      assert!(body.contains(crate::i18n::t("settings.recoveryTitle")));
+      assert_eq!(
+        body.contains("unsaved"),
+        edit.checkpoint != Some(edit.local),
+        "{}",
+        edit.id
+      );
+    }
+    std::fs::remove_dir_all(root).unwrap();
+  }
+
   #[tokio::test]
   async fn account_profile_updates_keep_document_sessions() {
     let sandbox =
@@ -3796,11 +4155,16 @@ mod tests {
       .join("saved/file.docx")
       .to_string_lossy()
       .into_owned();
-    let mut record = RetiredSession::plan(stored, &manager.quarantine_root()).unwrap();
+    let mut record = RetiredSession::plan(
+      stored,
+      CheckpointLanding::Unconfirmed,
+      &manager.quarantine_root(),
+    )
+    .unwrap();
     record.token = document_sessions::TokenRetirement::Deleted;
     record.copy = CopyRetirement::Quarantined {
       source: PathBuf::from("/unused"),
-      synced_sha: None,
+      landed_sha: None,
       path: manager
         .quarantine_root()
         .join(owner.as_str())
@@ -4726,9 +5090,14 @@ mod tests {
       .join("a/document.docx")
       .to_string_lossy()
       .into_owned();
-    manager
-      .retired_sessions
-      .push(RetiredSession::plan(persisted, &manager.quarantine_root()).unwrap());
+    manager.retired_sessions.push(
+      RetiredSession::plan(
+        persisted,
+        CheckpointLanding::Unconfirmed,
+        &manager.quarantine_root(),
+      )
+      .unwrap(),
+    );
     let sessions = Arc::new(Mutex::new(manager));
     // A link owns this lease while updating the durable account and manager.
     // Poll the read at the old account-read boundary; it must wait for the link.
@@ -4788,7 +5157,10 @@ mod tests {
     manager
       .unconfirmed_sessions
       .insert(id.into(), manager.sessions[id].to_persisted());
-    manager.cleanup_session_internal(id).await.unwrap();
+    manager
+      .cleanup_session_internal(id, CheckpointLanding::Unconfirmed)
+      .await
+      .unwrap();
     assert!(!manager.unconfirmed_sessions.contains_key(id));
     manager.persist_sessions_result().await.unwrap();
     let before = session_store::load_session_store(&manager.store_path).await;

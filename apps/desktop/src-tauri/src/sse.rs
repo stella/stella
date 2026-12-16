@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
-use crate::session_manager::SessionManager;
+use crate::session_manager::{RemoteClose, SessionManager};
 use crate::types::ErrorResponse;
 
 const RECONNECT_DELAY: Duration = Duration::from_secs(5);
@@ -80,12 +80,15 @@ pub fn spawn_sse_listener(
                 match probe_remote_session_status(&manager, &session_id).await {
                   RemoteSessionStatus::Open | RemoteSessionStatus::Retry => {}
                   RemoteSessionStatus::Closed(message) => {
-                    manager
+                    let close = manager
                       .lock()
                       .await
                       .close_remote_session_public(&session_id, &message)
                       .await;
-                    return;
+                    match close {
+                      RemoteClose::Closed => return,
+                      RemoteClose::AwaitingFinalize => {}
+                    }
                   }
                   RemoteSessionStatus::TakenOver(message) => {
                     manager
@@ -308,11 +311,14 @@ async fn handle_sse_event(
         .await;
     }
     "session-closed" => {
-      manager
+      let close = manager
         .lock()
         .await
         .close_remote_session_public(session_id, "Desktop edit session was closed.")
         .await;
+      if close == RemoteClose::AwaitingFinalize {
+        tracing::debug!(session_id, "remote close waits for the finalize answer");
+      }
     }
     _ => {
       tracing::debug!(event_type = %event.event_type, "unknown SSE event");

@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Lokale Wiederherstellungsdaten wurden zurückgesetzt",
     "revisionCreatedBody": "{fileName} als Version {versionNumber} gespeichert. Desktop-Bearbeitung abgeschlossen",
     "revisionCreatedTitle": "stella-Revision erstellt",
-    "sessionClosedSaved": "{fileName}: Lokale Kopie bleibt in Temporäre Arbeitskopien erhalten",
-    "sessionClosedUnsaved": "{fileName}: Sie haben nicht gespeicherte lokale Änderungen. Ihre Kopie finden Sie in Temporäre Arbeitskopien.",
+    "sessionClosedSaved": "{fileName}: Ihre lokale Kopie bleibt in den Einstellungen unter „{section}“ erhalten.",
+    "sessionClosedUnsaved": "{fileName}: Sie haben nicht gespeicherte lokale Änderungen. Ihre Kopie finden Sie in den Einstellungen unter „{section}“.",
     "takenOverBody": "{fileName}: Öffnen Sie erneut aus stella, um die Bearbeitung zurückzuholen",
     "takenOverLocalError": "Desktop-Bearbeitung auf anderes Gerät verschoben. Diese lokale Kopie bleibt erhalten.",
     "takenOverTitle": "Bearbeitung auf anderes Gerät verschoben"

@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Les données de récupération locales ont été réinitialisées",
     "revisionCreatedBody": "{fileName} enregistré en tant que version {versionNumber}. Modification sur le bureau terminée",
     "revisionCreatedTitle": "Révision stella créée",
-    "sessionClosedSaved": "{fileName} : la copie locale reste préservée dans Copies de travail temporaires",
-    "sessionClosedUnsaved": "{fileName} : vous avez des modifications locales non enregistrées. Retrouvez votre copie dans Copies de travail temporaires.",
+    "sessionClosedSaved": "{fileName} : votre copie locale reste dans « {section} », dans les paramètres.",
+    "sessionClosedUnsaved": "{fileName} : vous avez des modifications locales non enregistrées. Retrouvez votre copie dans « {section} », dans les paramètres.",
     "takenOverBody": "{fileName} : rouvrez depuis stella ici pour reprendre la modification",
     "takenOverLocalError": "La modification sur le bureau a été déplacée vers un autre appareil. Cette copie locale est préservée.",
     "takenOverTitle": "Modification déplacée vers un autre appareil"

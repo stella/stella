@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Os dados locais de recuperação foram redefinidos",
     "revisionCreatedBody": "{fileName} salvo como versão {versionNumber}. Edição no desktop concluída",
     "revisionCreatedTitle": "Revisão da stella criada",
-    "sessionClosedSaved": "{fileName}: a cópia local permanece preservada em Cópias de trabalho temporárias",
-    "sessionClosedUnsaved": "{fileName}: você tem edições locais não salvas. Encontre sua cópia em Cópias de trabalho temporárias.",
+    "sessionClosedSaved": "{fileName}: sua cópia local permanece em “{section}”, em Configurações.",
+    "sessionClosedUnsaved": "{fileName}: você tem edições locais não salvas. Encontre sua cópia em “{section}”, em Configurações.",
     "takenOverBody": "{fileName}: reabra pela stella aqui para retomar a edição",
     "takenOverLocalError": "A edição no desktop foi movida para outro dispositivo. Esta cópia local está preservada.",
     "takenOverTitle": "A edição foi movida para outro dispositivo"

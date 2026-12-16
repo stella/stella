@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Lokalne dane odzyskiwania zostały zresetowane",
     "revisionCreatedBody": "{fileName} zapisany jako wersja {versionNumber}. Edycja pulpitu zakończona",
     "revisionCreatedTitle": "Wersja stella utworzona",
-    "sessionClosedSaved": "{fileName}: lokalna kopia pozostaje zachowana w Tymczasowych kopiach roboczych",
-    "sessionClosedUnsaved": "{fileName}: masz niezapisane lokalne edycje. Swoją kopię znajdziesz w Tymczasowych kopiach roboczych.",
+    "sessionClosedSaved": "{fileName}: lokalna kopia pozostaje w Ustawieniach w sekcji „{section}”.",
+    "sessionClosedUnsaved": "{fileName}: masz niezapisane lokalne edycje. Swoją kopię znajdziesz w Ustawieniach w sekcji „{section}”.",
     "takenOverBody": "{fileName}: otwórz ponownie ze stella, aby odzyskać edycję",
     "takenOverLocalError": "Edycja pulpitu przeniesiona na inne urządzenie. Ta lokalna kopia jest zachowana.",
     "takenOverTitle": "Edycja przeniesiona na inne urządzenie"

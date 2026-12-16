@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "A helyi helyreállítási adatok visszaállítva",
     "revisionCreatedBody": "{fileName} mentve {versionNumber}. verzióként. Asztali szerkesztés befejezve",
     "revisionCreatedTitle": "stella verzió létrehozva",
-    "sessionClosedSaved": "{fileName}: a helyi másolat megőrzésre kerül az Ideiglenes munkamásolatokban",
-    "sessionClosedUnsaved": "{fileName}: mentetlen helyi szerkesztései vannak. Másolatát az Ideiglenes munkamásolatok között találja.",
+    "sessionClosedSaved": "{fileName}: a helyi másolat megmarad a Beállítások „{section}” részében.",
+    "sessionClosedUnsaved": "{fileName}: mentetlen helyi szerkesztései vannak. Másolatát a Beállítások „{section}” részében találja.",
     "takenOverBody": "{fileName}: nyissa meg újra a stella-ból, hogy visszavegye a szerkesztést",
     "takenOverLocalError": "Az asztali szerkesztés másik eszközre lett áthelyezve. Ez a helyi másolat megőrzésre kerül.",
     "takenOverTitle": "Szerkesztés másik eszközre áthelyezve"
