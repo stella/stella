@@ -1679,6 +1679,9 @@ export const QUERY_PLAN_REGISTRY = [
     build: (tx) =>
       onPublishedFlag(flagListPage(tx, { court: sampleListCourt })),
     seed: "case-law",
+    // The seed's court holds fewer rows than a page, so its own costs read
+    // them all and sort.
+    planMode: "covering-index",
     contract: planContracts["case-law.published-flag.decisions-list-court"],
   },
   {
@@ -1698,6 +1701,10 @@ export const QUERY_PLAN_REGISTRY = [
     build: (tx) =>
       onPublishedFlag(flagListPage(tx, { decisionType: "Stated type" })),
     seed: "case-law",
+    // The planner takes no statistics of the folded type from a partial
+    // index, so it expects a few rows of the seed whatever types it holds,
+    // and its own costs read them all and sort.
+    planMode: "covering-index",
     contract:
       planContracts["case-law.published-flag.decisions-list-decision-type"],
   },
