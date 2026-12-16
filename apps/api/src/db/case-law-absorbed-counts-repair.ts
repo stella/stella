@@ -1,5 +1,5 @@
 /**
- * Decisions absorbed before `20261216071822_case_law_absorbed_counts` leave
+ * Decisions absorbed before `20261216130213_case_law_absorbed_counts` leave
  * the pending-text population bucket: the online repair behind that
  * migration's absorbed counts. From that migration on, the bucket function
  * counts no absorbed row as awaiting text, but a projection is written only
@@ -63,7 +63,7 @@ export const createCaseLawAbsorbedCountsRepair = ({
   createPendingRowBackfill(
     {
       name: "case-law-absorbed-counts",
-      introducedBy: "20261216071823_decision_absorption_one_hop",
+      introducedBy: "20261216130214_decision_absorption_one_hop",
       tableName: "case_law_decisions",
       reason:
         "decisions absorbed before the absorbed counts await their projection",
