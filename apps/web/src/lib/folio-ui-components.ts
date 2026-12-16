@@ -130,6 +130,22 @@ const FolioButton = (props: FolioButtonProps) =>
 const FolioDialogPopup = (props: DialogPrimitive.Popup.Props) =>
   createElement(DialogPrimitive.Popup, props);
 
+// Folio opens its alignment popover from the toolbar's "More" menu, so the
+// popover takes the menu's `popup` layer; on the default layer it painted
+// behind its opener. Folio's `className` lays out the options, which the
+// design-system popup wraps in its own viewport, so it goes on a wrapper
+// around them.
+const FolioPopoverPopup = ({
+  className,
+  children,
+  ...props
+}: ComponentProps<FolioUIComponents["Popover"]["Popup"]>) =>
+  createElement(
+    PopoverPopup,
+    { ...props, layer: "popup", padding: "none" },
+    createElement("div", { className }, children),
+  );
+
 /**
  * Chrome UI primitives injected into folio's `DocxEditor` so the editor keeps
  * the app's design system while folio itself stays UI-agnostic. The object
@@ -176,7 +192,7 @@ export const folioUIComponents: Partial<FolioUIComponents> = {
   Popover: {
     Root: Popover,
     Trigger: PopoverTrigger,
-    Popup: PopoverPopup,
+    Popup: FolioPopoverPopup,
     Close: PopoverClose,
   },
 };
