@@ -124,8 +124,9 @@ type InstallNativeBoundaryOptions = {
   /** The view the window last showed. The calendar unless a test reviews
    * the day: most tests here drive the calendar. */
   windowView?: ActivityWindowView;
-  /** The member's entries on the day from every device and the web. */
-  dayEntries?: DesktopDayEntriesResponse["entries"];
+  /** The member's entries on the day from every device and the web, or a
+   * timesheet that cannot be read. */
+  dayEntries?: DesktopDayEntriesResponse["entries"] | "unreadable";
   /** Whether this computer's matter learning can be read. */
   matterLearning?: "stored" | "unreadable";
   /** How a matter the day names outside the shortlist is resolved: the
@@ -781,12 +782,17 @@ const installNativeBoundary = async ({
         // Nothing on these matters from another computer or the web, unless
         // a test says so.
         // No receipt is forgotten: the day holds every entry made here.
-        time_entry_day_entries: () => ({
-          ...({
-            entries: dayEntriesFixture,
-          } satisfies DesktopDayEntriesResponse),
-          forgotten: [],
-        }),
+        time_entry_day_entries: () => {
+          if (dayEntriesFixture === "unreadable") {
+            throw new Error("Response unavailable");
+          }
+          return {
+            ...({
+              entries: dayEntriesFixture,
+            } satisfies DesktopDayEntriesResponse),
+            forgotten: [],
+          };
+        },
         time_entry_submit_batch_confirmed: async (args) => {
           batchAttempts += 1;
           if (validation === "hold-first" && batchAttempts === 1) {
@@ -4429,13 +4435,113 @@ test("with every row skipped, the review is not caught up and its totals count w
   }
   await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
-  await expect(page.locator("header")).toContainText("45 min skipped");
   await expect(
-    page.locator("header").getByText(/to review|all in time entries/u),
-  ).toHaveCount(0);
+    page.locator('[data-activity-day-line] [data-part="unassigned"]'),
+  ).toHaveText(
+    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
+      duration: "45 min",
+      skipped: "45 min",
+    }),
+  );
 });
 
-test("a matter's seconds that claim no whole minute leave nothing to review in the header either", async ({
+/** One part of the header's day line. */
+const dayLinePart = (page: Page, part: string) =>
+  page.locator(`[data-activity-day-line] [data-part="${part}"]`);
+
+/** A message with its arguments in place. */
+const filled = (message: string, values: Record<string, string>) => {
+  let text = message;
+  for (const [name, value] of Object.entries(values)) {
+    text = text.replace(`{${name}}`, () => value);
+  }
+  return text;
+};
+
+test("the day line sets recorded time against the timesheet, and the review lists the timesheet's entries", async ({
+  page,
+}) => {
+  const entry = {
+    matterId: "matter-1",
+    matterName: "Lease review",
+    matterReference: "L/7",
+  };
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    dayEntries: [
+      {
+        ...entry,
+        id: "web-1",
+        narrative: "Reviewed the lease and its annexes",
+        durationMinutes: 45,
+        billedMinutes: 48,
+        splitFrom: null,
+      },
+      {
+        ...entry,
+        id: "web-2",
+        narrative: "Call with the landlord",
+        durationMinutes: 12,
+        billedMinutes: 0,
+        splitFrom: null,
+      },
+    ],
+  });
+  const { dayLine } = enMessages.activity;
+  for (const [part, duration] of [
+    ["recorded", "45 min"],
+    ["entered", "57 min"],
+    ["unassigned", "45 min"],
+    ["missing", "0 min"],
+    ["billed", "48 min"],
+  ] as const) {
+    await expect(dayLinePart(page, part)).toHaveText(
+      filled(dayLine[part], { duration }),
+    );
+  }
+  const entries = page.getByRole("region", {
+    name: enMessages.activity.timeEntries,
+  });
+  await expect(entries.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    entries.getByRole("listitem").filter({ hasText: "Reviewed the lease" }),
+  ).toContainText("45 min · bills 48 min");
+  await expect(
+    entries.getByRole("listitem").filter({ hasText: "Call with the landlord" }),
+  ).toContainText("12 min · not billed");
+});
+
+test("a timesheet that cannot be read leaves the day line's entered and billed time unknown, with a way to read it again", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    dayEntries: "unreadable",
+  });
+  const { dayLine } = enMessages.activity;
+  for (const part of ["entered", "billed"] as const) {
+    await expect(dayLinePart(page, part)).toHaveText(
+      filled(dayLine[part], { duration: dayLine.unknown }),
+    );
+  }
+  await expect(page.getByText(review.timeEntriesUnread)).toBeVisible();
+  const reads = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "time_entry_day_entries",
+    ).length;
+  const before = await reads();
+  await page
+    .locator("header")
+    .getByRole("button", { name: enMessages.activity.retry })
+    .click();
+  await expect.poll(reads).toBe(before + 1);
+});
+
+test("a matter's seconds that claim no whole minute leave nothing to review, and the day line still counts them as unassigned", async ({
   page,
 }) => {
   await installNativeBoundary({
@@ -4465,8 +4571,14 @@ test("a matter's seconds that claim no whole minute leave nothing to review in t
     .getByRole("button", { name: enMessages.onboarding.skip })
     .click();
   await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
-  await expect(page.locator("header")).toContainText("30 min skipped");
-  await expect(page.locator("header").getByText(/to review/u)).toHaveCount(0);
+  // Unassigned is recorded time no entry holds: the skipped row and the
+  // seconds in no row alike.
+  await expect(dayLinePart(page, "unassigned")).toHaveText(
+    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
+      duration: "30 min",
+      skipped: "30 min",
+    }),
+  );
 });
 
 test("with only short activities left, nothing hidden opens and no search message shows", async ({
@@ -4700,7 +4812,11 @@ test("an entry says what its matter already has from elsewhere that day", async 
       {
         id: "web-1",
         matterId: "matter-1",
+        matterName: "Lease review",
+        matterReference: "L/7",
+        narrative: "Reviewed the lease",
         durationMinutes: 45,
+        billedMinutes: 48,
         splitFrom: null,
       },
     ],
