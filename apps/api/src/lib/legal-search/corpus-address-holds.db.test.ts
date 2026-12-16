@@ -11,7 +11,7 @@ import {
   test,
 } from "bun:test";
 import { eq, getColumnTable, getTableName, inArray, sql } from "drizzle-orm";
-import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import type { PgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -879,6 +879,38 @@ const NOT_IN_USE_BY: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+/** The columns the question about this address compares, in what it sends. */
+const columnsAskedAbout = async (address: string): Promise<string[]> => {
+  const statements: string[] = [];
+  const logged = transactionScopedDb(
+    drizzle({
+      client,
+      logger: {
+        logQuery: (statement) => {
+          statements.push(statement);
+        },
+      },
+    }),
+  );
+  expect(
+    await logged(async (tx) => await isCorpusObjectInUseTx(tx, address)),
+  ).toBe(false);
+  const compared = statements.flatMap((statement) =>
+    statement
+      .split(/\bunion all\b/iu)
+      .flatMap((leg) => leg.split(/\bwhere\b/iu).slice(1)),
+  );
+  return [
+    ...new Set(
+      compared.flatMap((filter) =>
+        [...filter.matchAll(/"[a-z_0-9]+"\."[a-z_0-9]+"/gu)].map(([name]) =>
+          name.replaceAll('"', ""),
+        ),
+      ),
+    ),
+  ];
+};
+
 test("every column that can name a corpus object is asked before a delete, or has a reason not to be", async () => {
   // Object keys are varchar(512) in these tables; a column of another type
   // counts when its name says it holds one.
@@ -900,17 +932,33 @@ test("every column that can name a corpus object is asked before a delete, or ha
   const inSchema = v
     .parse(v.array(v.object({ name: v.string() })), rows)
     .map(({ name }) => name);
-  const groups: readonly Record<string, PgColumn>[] = Object.values(
-    CORPUS_OBJECT_USE_COLUMNS,
+  // Each question is read off the statements it sends, not off the list it is
+  // built from: a listed group that one of them passes over fails here.
+  const askedAbout = async (address: string) =>
+    (await columnsAskedAbout(address)).filter((name) =>
+      inSchema.includes(name),
+    );
+  const aboutPack = await askedAbout(ADDRESS);
+  const aboutObject = await askedAbout(STANDALONE.textKey);
+  const listed = (
+    asks: (use: (typeof CORPUS_OBJECT_USE_COLUMNS)[number]) => boolean,
+  ) =>
+    CORPUS_OBJECT_USE_COLUMNS.filter(asks).flatMap(({ columns }) =>
+      Object.values(columns).map(
+        (column) =>
+          `${getTableName(getColumnTable<PgTable>(column))}.${column.name}`,
+      ),
+    );
+  expect(aboutPack.toSorted()).toEqual(
+    listed(
+      ({ names }) => names.type === "pack" || names.packs === "by-pointer",
+    ).toSorted(),
   );
-  const asked = groups.flatMap((columns) =>
-    Object.values(columns).map(
-      (column) =>
-        `${getTableName(getColumnTable<PgTable>(column))}.${column.name}`,
-    ),
+  expect(aboutObject.toSorted()).toEqual(
+    listed(({ names }) => names.type === "document").toSorted(),
   );
 
-  expect(asked.length).toBeGreaterThan(0);
+  const asked = new Set([...aboutPack, ...aboutObject]);
   // A new column belongs in CORPUS_OBJECT_USE_COLUMNS when a document's
   // object stays in use through it, and here with its reason otherwise.
   expect([...asked, ...Object.values(NOT_IN_USE_BY).flat()].toSorted()).toEqual(
