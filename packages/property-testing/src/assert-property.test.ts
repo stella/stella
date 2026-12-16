@@ -27,7 +27,7 @@ const neutralEnv = (): void => {
 };
 // Settles the run first, so assertions after it see the finished run.
 const rejectionOf = async (run: Promise<void>): Promise<unknown> =>
-  Promise.allSettled([run]).then(([settlement]) =>
+  Promise.allSettled([run]).then(([settlement]): unknown =>
     settlement.status === "fulfilled" ? undefined : settlement.reason,
   );
 const FILE = "packages/property-testing/src/assert-property.test.ts";
