@@ -51,14 +51,9 @@ const malformedWorkspaceQuery = (
       return {
         toSQL: () => scoped.toSQL(),
         as: (alias: string) => scoped.as(alias),
-        orderBy: (order: SQL) => {
-          const ordered = scoped.orderBy(order);
-          return {
-            for: async (...args: Parameters<typeof ordered.for>) => {
-              await ordered.for(...args);
-              return rows;
-            },
-          };
+        for: async (...args: Parameters<typeof scoped.for>) => {
+          await scoped.for(...args);
+          return rows;
         },
       };
     },
@@ -1085,16 +1080,11 @@ describe("NOWAIT acquisition fencing", () => {
               return {
                 toSQL: () => scoped.toSQL(),
                 as: (alias: string) => scoped.as(alias),
-                orderBy: (order: SQL) => {
-                  const ordered = scoped.orderBy(order);
-                  return {
-                    for: async (...args: Parameters<typeof ordered.for>) => {
-                      const rows = await ordered.for(...args);
-                      ready.resolve(undefined);
-                      await release.promise;
-                      return rows;
-                    },
-                  };
+                for: async (...args: Parameters<typeof scoped.for>) => {
+                  const rows = await scoped.for(...args);
+                  ready.resolve(undefined);
+                  await release.promise;
+                  return rows;
                 },
               };
             },

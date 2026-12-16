@@ -2624,7 +2624,7 @@ export const caseLawCorpusUploadIntents = p.pgTable(
      * shard under the same name and takes them over, where any other writer
      * waits for their lease to end.
      */
-    reservedBy: p.varchar("reserved_by", { length: 256 }),
+    reservedFor: p.varchar("reserved_for", { length: 256 }),
     status: p
       .varchar({
         length: 16,

@@ -259,13 +259,13 @@ type ReserveStoredCaseLawCorpusUploadIntentsOptions =
      * that stopped without releasing them. Only for work that runs once at a
      * time. A writer that names none waits for another's lease to end.
      */
-    reservedBy?: string;
+    reservedFor?: string;
   };
 
 const intentValues = (
   reservation: CaseLawCorpusUploadReservationInput,
   intentId: SafeId<"caseLawCorpusUploadIntent">,
-  reservedBy: string | null,
+  reservedFor: string | null,
 ) => ({
   id: intentId,
   decisionId: reservation.decisionId,
@@ -273,7 +273,7 @@ const intentValues = (
   normalizedS3Key: reservation.written.sectionsKey,
   astS3Key: reservation.written.astKey,
   packKey: reservation.packKey,
-  reservedBy,
+  reservedFor,
   leaseExpiresAt: corpusUploadLeaseEnd(),
 });
 
@@ -432,7 +432,7 @@ const readUnreservableDecisionsTx = async (
  * instead of deadlocking.
  *
  * A decision's one active reservation is taken over once its lease has
- * ended, or before that by the work it was reserved for (`reservedBy`). What
+ * ended, or before that by the work it was reserved for (`reservedFor`). What
  * the earlier transfer may still land stays owned either way: the same
  * addresses take the same bytes under the renewed reservation, and other
  * ones are left to cleanup, due when the earlier lease ends.
@@ -443,7 +443,7 @@ const readUnreservableDecisionsTx = async (
 export const reserveCaseLawCorpusUploadIntents = async ({
   reservations,
   scopedDb,
-  reservedBy,
+  reservedFor,
 }: ReserveStoredCaseLawCorpusUploadIntentsOptions): Promise<
   Result<CaseLawCorpusUploadReservations, unknown>
 > => {
@@ -470,7 +470,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           decisionIds,
         });
         const leaseEndsMs = corpusUploadLeaseEndsMs();
-        const holder = reservedBy ?? null;
+        const holder = reservedFor ?? null;
         const pending = decisionIds.filter(
           (decisionId) => !outcomes.has(decisionId),
         );
@@ -530,7 +530,8 @@ export const reserveCaseLawCorpusUploadIntents = async ({
         for (const row of active) {
           const reservation =
             byDecision.get(row.decisionId) ?? panic("Reservation lost");
-          const own = reservedBy !== undefined && row.reservedBy === reservedBy;
+          const own =
+            reservedFor !== undefined && row.reservedFor === reservedFor;
           if (!own && row.leaseRemainingMs > 0) {
             outcomes.set(row.decisionId, {
               type: "busy",
@@ -566,7 +567,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
         if (renewed.length > 0) {
           const write = replayWrite(caseLawCorpusUploadIntents, {
             leaseExpiresAt: corpusUploadLeaseEnd(),
-            reservedBy: holder,
+            reservedFor: holder,
           });
           await tx
             .update(caseLawCorpusUploadIntents)

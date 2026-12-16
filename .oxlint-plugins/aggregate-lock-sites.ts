@@ -1183,15 +1183,29 @@ const tablesOutOfIdOrder = ({
   return [...new Set(locked)];
 };
 /**
- * Row locks inside the owner that may take several rows, waiting for each, in
- * no stated order, or not in the one order their table has: two of them can
- * each hold the row the other waits for.
+ * Whether a site names a table every waiting lock takes in id order. A lock
+ * whose table the site does not write (a fragment, a generic helper's query)
+ * is not read here; the shared decision lock clauses are covered by the
+ * Postgres lock order suite.
+ */
+const locksIdOrderedTable = ({ rowLock }: AggregateLockSite): boolean =>
+  rowLock?.type === "relations" &&
+  rowLock.relations.some((relation) =>
+    ID_ORDERED_ROW_LOCK_SPELLINGS.has(relation),
+  );
+/**
+ * Row locks inside the owner on decisions or upload reservations that may
+ * take several rows, waiting for each, in no stated order, or not in id
+ * order: two of them can each hold the row the other waits for.
  */
 export const unorderedOwnerRowLockProblems = (
   sites: readonly AggregateLockSite[],
 ) =>
   sites.flatMap((site) => {
-    if (!AGGREGATE_LOCK_OWNER_FILES.has(site.file)) {
+    if (
+      !AGGREGATE_LOCK_OWNER_FILES.has(site.file) ||
+      !locksIdOrderedTable(site)
+    ) {
       return [];
     }
     if (site.rowLockOrder === "unordered") {

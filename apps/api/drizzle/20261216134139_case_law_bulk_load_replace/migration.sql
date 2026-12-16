@@ -19,7 +19,7 @@ ALTER TABLE "case_law_bulk_load_shards" ADD CONSTRAINT "case_law_bulk_load_shard
 
 -- The shard an upload was reserved for, so that its load takes the reservation
 -- over when it resumes. Null for every existing reservation.
-ALTER TABLE "case_law_corpus_upload_intents" ADD COLUMN "reserved_by" varchar(256);--> statement-breakpoint
+ALTER TABLE "case_law_corpus_upload_intents" ADD COLUMN "reserved_for" varchar(256);--> statement-breakpoint
 
 -- What a replace load leaves as it is gets exception kinds of its own. No
 -- existing exception has them, so the widened check holds for every row.

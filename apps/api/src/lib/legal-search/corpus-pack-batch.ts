@@ -270,7 +270,7 @@ export type FramedCorpusStageEntry = {
  * that may take the reservations over when it is started again.
  */
 type StagedDecisionRows =
-  { type: "new" } | { type: "stored"; reservedBy: string };
+  { type: "new" } | { type: "stored"; reservedFor: string };
 
 /** What one pack's stage came to. */
 type PackStage = {
@@ -408,7 +408,7 @@ const reserveStagedRows = async (
       return (
         await reserveCaseLawCorpusUploadIntents({
           ...options,
-          reservedBy: rows.reservedBy,
+          reservedFor: rows.reservedFor,
         })
       ).map((outcomes) => {
         const reserved = [...outcomes].flatMap(([decisionId, outcome]) =>

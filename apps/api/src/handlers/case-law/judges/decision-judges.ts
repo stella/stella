@@ -202,10 +202,11 @@ const rosterIdsByKey = async (
   return new Map(roster.map(({ id, ...name }) => [rosterKey(name), id]));
 };
 
-type CourtRoster = Pick<
-  typeof caseLawJudges.$inferSelect,
-  "id" | "fullName" | "nameKey"
->[];
+type CourtRoster = {
+  id: SafeId<"caseLawJudge">;
+  fullName: string;
+  nameKey: string;
+}[];
 
 /** The whole roster of each court asked for, in one read; a court without one has an empty roster. */
 const courtRosters = async (

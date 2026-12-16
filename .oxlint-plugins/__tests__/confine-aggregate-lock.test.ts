@@ -101,29 +101,29 @@ const unorderedLines = (source: string, file = OWNER_FILE) =>
 
 test("the owner states an order for every lock that may wait for several rows", async () => {
   const unordered = [
-    'await tx.select().from(items).where(w).for("update");',
-    'await tx.select().from(items).limit(2).for("update");',
-    'await tx.select().from(items).limit(size).for("share", { noWait: true });',
-    'await tx.select().from(items).for("update", { skipLocked: maybe });',
-    "await tx.execute(sql`SELECT id FROM items WHERE id = ANY(${ids}) FOR UPDATE`);",
-    "await tx.execute(sql`SELECT id FROM items LIMIT 10 FOR UPDATE NOWAIT`);",
+    'await tx.select().from(decisions).where(w).for("update");',
+    'await tx.select().from(decisions).limit(2).for("update");',
+    'await tx.select().from(decisions).limit(size).for("share", { noWait: true });',
+    'await tx.select().from(decisions).for("update", { skipLocked: maybe });',
+    "await tx.execute(sql`SELECT id FROM case_law_decisions WHERE id = ANY(${ids}) FOR UPDATE`);",
+    "await tx.execute(sql`SELECT id FROM case_law_decisions LIMIT 10 FOR UPDATE NOWAIT`);",
     // An order of a nested query is not the order the rows are locked in.
-    "await tx.execute(sql`SELECT id FROM items WHERE id IN (SELECT id FROM picks ORDER BY id LIMIT 1) FOR UPDATE`);",
-    "await tx.execute(sql`SELECT array_agg(id ORDER BY id) FROM items FOR UPDATE`);",
-    "await tx.execute(sql`WITH held AS (SELECT id FROM items FOR UPDATE) SELECT id FROM held ORDER BY id`);",
+    "await tx.execute(sql`SELECT id FROM case_law_decisions WHERE id IN (SELECT id FROM picks ORDER BY id LIMIT 1) FOR UPDATE`);",
+    "await tx.execute(sql`SELECT array_agg(id ORDER BY id) FROM case_law_decisions FOR UPDATE`);",
+    "await tx.execute(sql`WITH held AS (SELECT id FROM case_law_decisions FOR UPDATE) SELECT id FROM held ORDER BY id`);",
     // Nor is an order that only a comment or a literal states.
-    "await tx.execute(sql`SELECT id FROM items WHERE name = 'ORDER BY' /* ORDER BY id */ FOR UPDATE`);",
+    "await tx.execute(sql`SELECT id FROM case_law_decisions WHERE name = 'ORDER BY' /* ORDER BY id */ FOR UPDATE`);",
     // A second clause that skips does not speak for the first.
-    "await tx.execute(sql`SELECT i.id FROM items i JOIN tags t ON true FOR UPDATE OF i FOR SHARE OF t SKIP LOCKED`);",
+    "await tx.execute(sql`SELECT i.id FROM case_law_decisions i JOIN tags t ON true FOR UPDATE OF i FOR SHARE OF t SKIP LOCKED`);",
     // A subquery's rows are locked as it returns them, before the outer sort.
-    "await tx.execute(sql`SELECT s.id FROM (SELECT id FROM items LIMIT 10) s ORDER BY s.id FOR UPDATE`);",
-    "await tx.execute(sql`SELECT s.id FROM (SELECT id FROM items LIMIT 10) s LIMIT 1 FOR UPDATE`);",
-    "await tx.execute(sql`SELECT i.id FROM tags t JOIN LATERAL (SELECT id FROM items) i ON true ORDER BY i.id FOR UPDATE`);",
-    'const sub = tx.select().from(items).limit(10).as("sub"); await tx.select().from(sub).orderBy(sub.id).for("update");',
+    "await tx.execute(sql`SELECT s.id FROM (SELECT id FROM case_law_decisions LIMIT 10) s ORDER BY s.id FOR UPDATE`);",
+    "await tx.execute(sql`SELECT s.id FROM (SELECT id FROM case_law_decisions LIMIT 10) s LIMIT 1 FOR UPDATE`);",
+    "await tx.execute(sql`SELECT i.id FROM tags t JOIN LATERAL (SELECT id FROM case_law_decisions) i ON true ORDER BY i.id FOR UPDATE`);",
+    'const decisions = tx.select().from(caseLawDecisions).limit(10).as("decisions"); await tx.select().from(decisions).orderBy(decisions.id).for("update");',
     // A limit that only starts with 1 takes more than one row.
-    "await tx.execute(sql`SELECT id FROM items LIMIT 1 + ${n} FOR UPDATE`);",
+    "await tx.execute(sql`SELECT id FROM case_law_decisions LIMIT 1 + ${n} FOR UPDATE`);",
     // The fragment is read in the statement it completes.
-    'await tx.execute(sql`SELECT id FROM items ${sql.raw("FOR UPDATE")}`);',
+    'await tx.execute(sql`SELECT id FROM case_law_decisions ${sql.raw("FOR UPDATE")}`);',
   ];
   expect(unorderedLines(unordered.join("\n"))).toEqual(
     unordered.map((_, index) => String(index + 1)),
@@ -131,26 +131,26 @@ test("the owner states an order for every lock that may wait for several rows", 
   expect(
     unorderedLines(
       [
-        'await tx.select().from(items).orderBy(asc(items.id)).for("update");',
-        'await tx.select().from(items).limit(1).for("update");',
-        'await tx.select().from(items).for("update").limit(1);',
-        'await tx.select().from(items).for("update", { skipLocked: true });',
-        "const page = () => tx.select().from(items).orderBy(items.id);",
+        'await tx.select().from(decisions).orderBy(asc(decisions.id)).for("update");',
+        'await tx.select().from(decisions).limit(1).for("update");',
+        'await tx.select().from(decisions).for("update").limit(1);',
+        'await tx.select().from(decisions).for("update", { skipLocked: true });',
+        "const page = () => tx.select().from(decisions).orderBy(decisions.id);",
         'await page().for("update");',
-        "await tx.execute(sql`SELECT id FROM items WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`);",
-        "await tx.execute(sql`SELECT id FROM items WHERE id = ${id} LIMIT 1 FOR UPDATE`);",
-        "await tx.execute(sql`SELECT id FROM items WHERE id = ${id} FOR UPDATE LIMIT 1`);",
-        "await tx.execute(sql`SELECT i.id FROM items i FOR UPDATE OF i SKIP LOCKED`);",
-        "await tx.execute(sql`SELECT i.id FROM (SELECT id FROM tags) t JOIN items i ON i.id = t.id ORDER BY i.id FOR UPDATE OF i`);",
-        "await tx.execute(sql`SELECT id FROM items WHERE id = ${id} LIMIT 1 OFFSET 0 FOR UPDATE`);",
-        "await tx.execute(sql`WITH held AS (SELECT id FROM items ORDER BY id FOR UPDATE) SELECT id FROM held`);",
-        'await tx.execute(sql`SELECT id FROM items ORDER BY id ${sql.raw("FOR UPDATE")}`);',
-        "await tx.execute(sql`SELECT id FROM items LIMIT 1 ${sql.raw(`FOR ${mode}`)}`);",
+        "await tx.execute(sql`SELECT id FROM case_law_decisions WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`);",
+        "await tx.execute(sql`SELECT id FROM case_law_decisions WHERE id = ${id} LIMIT 1 FOR UPDATE`);",
+        "await tx.execute(sql`SELECT id FROM case_law_decisions WHERE id = ${id} FOR UPDATE LIMIT 1`);",
+        "await tx.execute(sql`SELECT i.id FROM case_law_decisions i FOR UPDATE OF i SKIP LOCKED`);",
+        "await tx.execute(sql`SELECT i.id FROM (SELECT id FROM tags) t JOIN case_law_decisions i ON i.id = t.id ORDER BY i.id FOR UPDATE OF i`);",
+        "await tx.execute(sql`SELECT id FROM case_law_decisions WHERE id = ${id} LIMIT 1 OFFSET 0 FOR UPDATE`);",
+        "await tx.execute(sql`WITH held AS (SELECT id FROM case_law_decisions ORDER BY id FOR UPDATE) SELECT id FROM held`);",
+        'await tx.execute(sql`SELECT id FROM case_law_decisions ORDER BY id ${sql.raw("FOR UPDATE")}`);',
+        "await tx.execute(sql`SELECT id FROM case_law_decisions LIMIT 1 ${sql.raw(`FOR ${mode}`)}`);",
       ].join("\n"),
     ),
   ).toEqual([]);
   // Outside the owner the baseline speaks; the lint reports inside it.
-  const planted = 'tx.select().from(items).where(w).for("update");';
+  const planted = 'tx.select().from(decisions).where(w).for("update");';
   expect(unorderedLines(planted, "apps/api/src/handlers/planted.ts")).toEqual(
     [],
   );
@@ -177,7 +177,7 @@ test("a single-row lock repeated for each outer row takes the outer query's orde
     found?: string;
     limit?: string;
   } = {}) =>
-    `await tx.execute(sql\`WITH page AS MATERIALIZED (${page}) SELECT held.id FROM page LEFT JOIN LATERAL (SELECT i.id FROM items i WHERE ${found} ${limit} FOR UPDATE) held ON true\`);`;
+    `await tx.execute(sql\`WITH page AS MATERIALIZED (${page}) SELECT held.id FROM page LEFT JOIN LATERAL (SELECT i.id FROM case_law_decisions i WHERE ${found} ${limit} FOR UPDATE) held ON true\`);`;
   expect(
     unorderedLines(
       [
@@ -197,9 +197,9 @@ test("a single-row lock repeated for each outer row takes the outer query's orde
     // The page is in order, but not by what the subquery finds its row by.
     lateral({ page: "SELECT id, at FROM picks ORDER BY at, id" }),
     lateral({ limit: "LIMIT 2" }),
-    "await tx.execute(sql`SELECT held.id FROM picks p CROSS JOIN LATERAL (SELECT i.id FROM items i WHERE i.id = p.id LIMIT 1 FOR UPDATE) held ORDER BY p.id`);",
-    'const held = tx.select().from(items).where(w).limit(1).for("update").as("held");',
-    'const last = tx.select().from(items).where(w).for("update").limit(1).as("last");',
+    "await tx.execute(sql`SELECT held.id FROM picks p CROSS JOIN LATERAL (SELECT i.id FROM case_law_decisions i WHERE i.id = p.id LIMIT 1 FOR UPDATE) held ORDER BY p.id`);",
+    'const held = tx.select().from(decisions).where(w).limit(1).for("update").as("held");',
+    'const last = tx.select().from(decisions).where(w).for("update").limit(1).as("last");',
   ];
   expect(unorderedLines(unordered.join("\n"))).toEqual(
     unordered.map((_, index) => String(index + 1)),

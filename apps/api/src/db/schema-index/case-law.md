@@ -526,7 +526,7 @@ case_law_corpus_upload_intents.text_s3_key            varchar      not null     
 case_law_corpus_upload_intents.normalized_s3_key      varchar      not null          case-law.ts:2608
 case_law_corpus_upload_intents.ast_s3_key             varchar      not null          case-law.ts:2613
 case_law_corpus_upload_intents.pack_key               varchar      null              case-law.ts:2620  The pack the three addresses above are members of, or null when they name standalone objects.
-case_law_corpus_upload_intents.reserved_by            varchar      null              case-law.ts:2627  The bulk load shard this was reserved for, or null for every other writer.
+case_law_corpus_upload_intents.reserved_for           varchar      null              case-law.ts:2627  The bulk load shard this was reserved for, or null for every other writer.
 case_law_corpus_upload_intents.status                 varchar      default,not null  case-law.ts:2628
 case_law_corpus_upload_intents.lease_expires_at       timestamptz  not null          case-law.ts:2635
 case_law_corpus_upload_intents.cleanup_attempt_count  integer      default,not null  case-law.ts:2636

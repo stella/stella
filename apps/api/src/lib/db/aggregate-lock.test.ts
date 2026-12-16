@@ -517,7 +517,6 @@ describe("aggregate acquisition ordering", () => {
         { id: createSafeId<"requestIdempotencyReceipt">() },
       ];
       const selectedPredicates: ReturnType<PgDialect["sqlToQuery"]>[] = [];
-      const selectedOrders: string[] = [];
       const execute = async (statement: SQL) =>
         await Promise.resolve(aggregateExecutionRows(statement));
       const select = () => ({
@@ -525,23 +524,18 @@ describe("aggregate acquisition ordering", () => {
           where: (predicate: SQL) => {
             selectedPredicates.push(new PgDialect().sqlToQuery(predicate));
             return {
-              orderBy: (order: SQL) => {
-                selectedOrders.push(new PgDialect().sqlToQuery(order).sql);
-                return {
-                  for: async (mode: string, config?: { noWait?: boolean }) => {
-                    expect(mode).toBe("update");
-                    expect(config).toEqual({ noWait: true });
-                    if (availability === "busy") {
-                      return await Promise.reject(
-                        new DatabaseError({
-                          message: "The receipt row is locked",
-                          code: PG_ERROR.LOCK_NOT_AVAILABLE,
-                        }),
-                      );
-                    }
-                    return await Promise.resolve(rows);
-                  },
-                };
+              for: async (mode: string, config?: { noWait?: boolean }) => {
+                expect(mode).toBe("update");
+                expect(config).toEqual({ noWait: true });
+                if (availability === "busy") {
+                  return await Promise.reject(
+                    new DatabaseError({
+                      message: "The receipt row is locked",
+                      code: PG_ERROR.LOCK_NOT_AVAILABLE,
+                    }),
+                  );
+                }
+                return await Promise.resolve(rows);
               },
             };
           },
@@ -568,9 +562,6 @@ describe("aggregate acquisition ordering", () => {
       expect(selectedPredicates.at(0)?.params).toEqual([
         organizationId,
         userId,
-      ]);
-      expect(selectedOrders).toEqual([
-        '"request_idempotency_receipts"."id" asc',
       ]);
       if (availability === "busy") {
         expect(result.status).toBe("busy");

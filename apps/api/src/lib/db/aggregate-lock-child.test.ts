@@ -46,29 +46,24 @@ test("joined source locks preserve every target and retain child rank history", 
           return {
             toSQL: () => scoped.toSQL(),
             as: (alias: string) => scoped.as(alias),
-            orderBy: (order: SQL) => {
-              const ordered = scoped.orderBy(order);
-              return {
-                for: async (...args: Parameters<typeof ordered.for>) => {
-                  const of = args[1]?.of;
-                  if (Array.isArray(of)) {
-                    targets.push(of.map(getTableName));
-                  } else {
-                    targets.push(of ? [getTableName(of)] : []);
-                  }
-                  queries.push(ordered.for(...args).toSQL().sql);
-                  return [
-                    {
-                      entityId: fixture.entityId,
-                      workspaceId: fixture.workspaceId,
-                      versionId: fixture.versionId,
-                      versionWorkspaceId: fixture.workspaceId,
-                      fieldId: fixture.fieldId,
-                      fieldWorkspaceId: fixture.workspaceId,
-                    },
-                  ];
+            for: async (...args: Parameters<typeof scoped.for>) => {
+              const of = args[1]?.of;
+              if (Array.isArray(of)) {
+                targets.push(of.map(getTableName));
+              } else {
+                targets.push(of ? [getTableName(of)] : []);
+              }
+              queries.push(scoped.for(...args).toSQL().sql);
+              return [
+                {
+                  entityId: fixture.entityId,
+                  workspaceId: fixture.workspaceId,
+                  versionId: fixture.versionId,
+                  versionWorkspaceId: fixture.workspaceId,
+                  fieldId: fixture.fieldId,
+                  fieldWorkspaceId: fixture.workspaceId,
                 },
-              };
+              ];
             },
           };
         },
@@ -78,7 +73,7 @@ test("joined source locks preserve every target and retain child rank history", 
   expect(result.status).toBe("locked");
   expect(targets).toEqual([["entities", "entity_versions", "fields"]]);
   expect(queries.at(0)).toContain(
-    'order by "entities"."id" for update of "entities", "entity_versions", "fields"',
+    'for update of "entities", "entity_versions", "fields"',
   );
   expect(
     await rejectionOf(

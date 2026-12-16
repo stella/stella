@@ -523,7 +523,7 @@ export const replaceBulkChunk = async (
     await stageFramedCorpusPayloads({
       scopedDb,
       putPacks,
-      rows: { type: "stored", reservedBy: stagedBy(key) },
+      rows: { type: "stored", reservedFor: stagedBy(key) },
       entries,
       ...(signal === undefined ? {} : { signal }),
     });

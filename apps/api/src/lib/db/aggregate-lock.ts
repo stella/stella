@@ -375,10 +375,7 @@ export const tryHoldCorpusProjectionWritersForMaintenance = async (
 
 type OrganizationFencedRepairBatchOptions = {
   connection: Pick<OnlineMigrationConnection, "query">;
-  /** The batch's SELECT over `target`, before its order, limit and lock. */
   query: string;
-  /** The parameter holding the batch size. */
-  limit: "$1" | "$2";
   params: readonly OnlineMigrationParam[];
 };
 
@@ -390,13 +387,9 @@ type OrganizationFencedRepairBatchOptions = {
 export const queryOrganizationFencedRepairBatch = async ({
   connection,
   query,
-  limit,
   params,
 }: OrganizationFencedRepairBatchOptions) =>
-  await connection.query(
-    `${query} ORDER BY target.id LIMIT ${limit} FOR KEY SHARE OF tenant`,
-    params,
-  );
+  await connection.query(`${query} FOR KEY SHARE OF tenant`, params);
 
 export const SEARCH_HISTORY_LEGACY_DOCUMENT_SQL =
   "country IS NULL AND kind <> 'search'";
@@ -434,7 +427,7 @@ export const lockBackfillCheckpoint = async (
   name: string,
 ) =>
   await connection.query(
-    "SELECT cursor AS last_country FROM public.database_backfill_states WHERE name = $1 LIMIT 1 FOR UPDATE",
+    "SELECT cursor AS last_country FROM public.database_backfill_states WHERE name = $1 FOR UPDATE",
     [name],
   );
 
@@ -1886,7 +1879,7 @@ const rowStatement = (
   return sql`SELECT ${sql.join(
     resource.columns.map((column) => sql.identifier(column)),
     sql`, `,
-  )} FROM ${sql.identifier("public")}.${sql.identifier(resource.table)} WHERE ${sql.join(keys, sql` AND `)} LIMIT 1 ${sql.raw(`FOR ${mode.toUpperCase()}`)} ${wait === "nowait" ? sql`NOWAIT` : sql``}`;
+  )} FROM ${sql.identifier("public")}.${sql.identifier(resource.table)} WHERE ${sql.join(keys, sql` AND `)} ${sql.raw(`FOR ${mode.toUpperCase()}`)} ${wait === "nowait" ? sql`NOWAIT` : sql``}`;
 };
 /** The second key and lock order of an aggregate one string identifies. */
 const hashedId = ({
@@ -2717,9 +2710,7 @@ export const lockOpenSigningPage = async ({
 };
 
 type AggregateLockableQuery<Row> = {
-  orderBy: (order: SQL) => {
-    for: (mode: RowLockMode, config?: LockConfig) => PromiseLike<Row[]>;
-  };
+  for: (mode: RowLockMode, config?: LockConfig) => PromiseLike<Row[]>;
   toSQL: () => { sql: string };
   as: (alias: string) => Subquery;
 };
@@ -2749,32 +2740,6 @@ type AggregateRowsResult<Row> =
   | { status: "locked" | "missing"; rows: Row[] }
   | { status: "busy"; error: AggregateLockBusy };
 
-/** A table whose rows a lock can name by primary key. */
-type IdentifiedTable = PgTable & { id: PgColumn };
-
-/** A SELECT without an order or a lock clause of its own. */
-type OrderableSelect<Row> = {
-  orderBy: (order: SQL) => {
-    for: (strength: LockStrength, config?: LockConfig) => PromiseLike<Row[]>;
-  };
-};
-
-/**
- * Lock every row a query matches, in primary key order. It takes no limit:
- * the caller acts on the whole set, so a bound would leave rows unlocked.
- */
-const lockEveryRowInOrder = async <Row>({
-  table,
-  query,
-  strength,
-  config,
-}: {
-  table: IdentifiedTable;
-  query: OrderableSelect<Row>;
-  strength: LockStrength;
-  config?: LockConfig;
-}): Promise<Row[]> => await query.orderBy(asc(table.id)).for(strength, config);
-
 type RequestReceiptPrincipalRowsOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
@@ -2795,20 +2760,16 @@ export const lockRequestReceiptPrincipalRows = async ({
         const history = lockHistory(child);
         assertAggregateLevelAvailable(history);
         history.status = "acquiring";
-        const rows = await lockEveryRowInOrder({
-          table: requestIdempotencyReceipts,
-          query: child
-            .select({ id: requestIdempotencyReceipts.id })
-            .from(requestIdempotencyReceipts)
-            .where(
-              and(
-                eq(requestIdempotencyReceipts.organizationId, organizationId),
-                eq(requestIdempotencyReceipts.userId, userId),
-              ),
+        const rows = await child
+          .select({ id: requestIdempotencyReceipts.id })
+          .from(requestIdempotencyReceipts)
+          .where(
+            and(
+              eq(requestIdempotencyReceipts.organizationId, organizationId),
+              eq(requestIdempotencyReceipts.userId, userId),
             ),
-          strength: "update",
-          config: { noWait: true },
-        });
+          )
+          .for("update", { noWait: true });
         for (const { id } of rows) {
           const requested = rowLock(
             { aggregate: "requestReceipt", id: { id, organizationId, userId } },
@@ -3339,19 +3300,10 @@ export async function withAggregateRowQuery<Row>(
     aggregateSelectTarget(scopedQuery.toSQL().sql);
     assertAggregateLevelAvailable(queryHistory);
     queryHistory.status = "acquiring";
-    const rows = await scopedQuery
-      .orderBy(
-        sql.join(
-          primaryResource.columns.map(
-            (column) => sql`${sql.identifier(table)}.${sql.identifier(column)}`,
-          ),
-          sql`, `,
-        ),
-      )
-      .for(
-        options.mode,
-        wait === "nowait" ? { ...lockConfig, noWait: true } : lockConfig,
-      );
+    const rows = await scopedQuery.for(
+      options.mode,
+      wait === "nowait" ? { ...lockConfig, noWait: true } : lockConfig,
+    );
     // PostgreSQL may lock a snapshot-matching row and omit it after rechecking
     // an updated predicate. Reserve its order, but only returned rows confirm
     // held coverage for later acquisitions of the same identity.
@@ -3490,7 +3442,6 @@ export const lockCaseLawSitemapRefreshCursor = async (tx: ExecuteTransaction) =>
       SELECT last_country, last_year, last_month
       FROM case_law_sitemap_refresh_cursor
       WHERE slot = 0
-      LIMIT 1
       FOR UPDATE
     `),
   );
@@ -3517,7 +3468,6 @@ export const lockCaseLawCitationHostReopen = async ({
       SELECT cursor_citation_id::text AS cursor
       FROM case_law_citation_host_reopens
       WHERE id = ${id}::bigint
-      LIMIT 1
       FOR UPDATE
     `),
   ).at(0);
@@ -4054,7 +4004,7 @@ export const lockCaseLawCorpusUploadReservationsOf = async ({
           textKey: intents.textS3Key,
           sectionsKey: intents.normalizedS3Key,
           astKey: intents.astS3Key,
-          reservedBy: intents.reservedBy,
+          reservedFor: intents.reservedFor,
           leaseRemainingMs: corpusUploadLeaseRemainingMs(
             intents.leaseExpiresAt,
           ),
@@ -4364,7 +4314,6 @@ export const lockCaseLawReconciliationListings = async ({
         ),
       ),
     )
-    .orderBy(asc(items.id))
     .for("update", { of: items })
     .limit(incoming.length);
 
@@ -5006,7 +4955,7 @@ export const holdOrganizationReference = async ({
   open,
 }: HoldOrganizationReferenceOptions): Promise<void> => {
   await open(
-    sql`(SELECT ${organization.id} FROM ${organization} WHERE ${organization.id} = ${organizationId} LIMIT 1 FOR KEY SHARE)`,
+    sql`(SELECT ${organization.id} FROM ${organization} WHERE ${organization.id} = ${organizationId} FOR KEY SHARE)`,
   );
   organizationReferenceTransactions.add(tx);
 };
@@ -5121,7 +5070,6 @@ export const lockChatThreadForTurnOnTx = async ({
       .select({ id: chatThreads.id })
       .from(chatThreads)
       .where(eq(chatThreads.id, threadId))
-      .limit(1)
       .for("update")
   ).length === 1;
 
@@ -5204,8 +5152,6 @@ export const lockOrganizationSettingsWrites = async ({
     .select({ organizationId: organizationSettings.organizationId })
     .from(organizationSettings)
     .where(inArray(organizationSettings.organizationId, [...organizationIds]))
-    .orderBy(asc(organizationSettings.organizationId))
-    .limit(organizationIds.length)
     .for("share");
 };
 
@@ -5232,7 +5178,6 @@ export const lockSellerProfileForIssue = async ({
         eq(sellerProfiles.organizationId, organizationId),
       ),
     )
-    .limit(1)
     .for("share");
 };
 
@@ -6383,11 +6328,12 @@ export const lockUnbillableRateCandidates = async (
       .where(condition),
   });
 
-/**
- * The SELECT a caller builds for `lockRowsForWrite`, before its order and lock
- * clause: the lock orders it by primary key, so it carries no order of its own.
- */
-type LockableSelect<Row> = OrderableSelect<Row> & {
+/** A table whose rows a lock can name by primary key. */
+type IdentifiedTable = PgTable & { id: PgColumn };
+
+/** The SELECT a caller builds for `lockRowsForWrite`, before its lock clause. */
+type LockableSelect<Row> = {
+  for: (strength: LockStrength, config?: LockConfig) => PromiseLike<Row[]>;
   toSQL: () => { sql: string };
   as: (alias: string) => Subquery;
 };
@@ -6467,12 +6413,7 @@ export const lockRowsForWrite = async <
   ) {
     panic("Locked rows must project the locked table's own id column");
   }
-  const rows: readonly Row[] = await lockEveryRowInOrder({
-    table,
-    query,
-    strength: mode,
-    config: { of: table },
-  });
+  const rows: readonly Row[] = await query.for(mode, { of: table });
   const ids: readonly Row["id"][] = rows.map(({ id }) => id);
   return {
     /** The rows the lock returned. */
@@ -6495,12 +6436,7 @@ export const readLockedLegalHolds = async ({
   tx: Transaction;
   predicate: SQL;
   mode: "share" | "update";
-}) =>
-  await lockEveryRowInOrder({
-    table: legalHolds,
-    query: tx.select().from(legalHolds).where(predicate),
-    strength: mode,
-  });
+}) => await tx.select().from(legalHolds).where(predicate).for(mode);
 
 const legalHoldOrganizationRowSchema = v.object({ id: v.string() });
 
@@ -6578,7 +6514,7 @@ export const lockOrganizationRowWithLegalHoldFence = async ({
 }): Promise<boolean> => {
   const rows = executedRows(
     await tx.execute(
-      sql`SELECT ordered.id FROM (SELECT ${organization.id} AS id FROM ${organization} WHERE ${organization.id} = ${organizationId} LIMIT 1 FOR UPDATE) ordered CROSS JOIN LATERAL (SELECT pg_advisory_xact_lock(hashtext(${organizationObjectIntentLockKey(organizationId)})), pg_advisory_xact_lock(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(ordered.id))) fence`,
+      sql`SELECT ordered.id FROM (SELECT ${organization.id} AS id FROM ${organization} WHERE ${organization.id} = ${organizationId} FOR UPDATE) ordered CROSS JOIN LATERAL (SELECT pg_advisory_xact_lock(hashtext(${organizationObjectIntentLockKey(organizationId)})), pg_advisory_xact_lock(${LEGAL_HOLD_ORGANIZATION_LOCK_NAMESPACE}, hashtext(ordered.id))) fence`,
     ),
   ).map((row) => v.parse(legalHoldOrganizationRowSchema, row));
   if (rows.length > 0) {
@@ -6597,31 +6533,28 @@ export const lockAccountDeletionPendingUploads = async ({
   currentUserId: string;
   retainedWorkspaceIds: readonly SafeId<"workspace">[];
 }) =>
-  await lockEveryRowInOrder({
-    table: pendingUploads,
-    query: tx
-      .select({
-        declaredMime: pendingUploads.declaredMime,
-        id: pendingUploads.id,
-        organizationId: pendingUploads.organizationId,
-        purpose: pendingUploads.purpose,
-        purposeData: pendingUploads.purposeData,
-        status: pendingUploads.status,
-        workspaceId: pendingUploads.workspaceId,
-      })
-      .from(pendingUploads)
-      .where(
-        and(
-          eq(pendingUploads.userId, currentUserId),
-          outsideRetainedMatters(
-            pendingUploads.workspaceId,
-            retainedWorkspaceIds,
-          ),
-          sql`${pendingUploads.status} <> 'finalized'`,
+  await tx
+    .select({
+      declaredMime: pendingUploads.declaredMime,
+      id: pendingUploads.id,
+      organizationId: pendingUploads.organizationId,
+      purpose: pendingUploads.purpose,
+      purposeData: pendingUploads.purposeData,
+      status: pendingUploads.status,
+      workspaceId: pendingUploads.workspaceId,
+    })
+    .from(pendingUploads)
+    .where(
+      and(
+        eq(pendingUploads.userId, currentUserId),
+        outsideRetainedMatters(
+          pendingUploads.workspaceId,
+          retainedWorkspaceIds,
         ),
+        sql`${pendingUploads.status} <> 'finalized'`,
       ),
-    strength: "update",
-  });
+    )
+    .for("update");
 
 const caseLawProjectionCanonicalColumns = (
   decisions: typeof caseLawDecisions,
@@ -7007,6 +6940,7 @@ export const lockWorkspaceViewsForReorder = async (
       })
       .from(workspaceViews)
       .where(eq(workspaceViews.workspaceId, workspaceId))
+      .orderBy(workspaceViews.id)
       .limit(limit),
   });
 /**

@@ -111,7 +111,7 @@ const reservations = async (scopedDb: ScopedDb) =>
           id: caseLawCorpusUploadIntents.id,
           status: caseLawCorpusUploadIntents.status,
           packKey: caseLawCorpusUploadIntents.packKey,
-          reservedBy: caseLawCorpusUploadIntents.reservedBy,
+          reservedFor: caseLawCorpusUploadIntents.reservedFor,
           leaseExpiresAt: caseLawCorpusUploadIntents.leaseExpiresAt,
           nextCleanupAt: caseLawCorpusUploadIntents.nextCleanupAt,
         })
