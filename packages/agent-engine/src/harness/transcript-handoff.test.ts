@@ -225,7 +225,9 @@ describe("turn prompt from the portable transcript", () => {
             64 * 1024 + 256,
           );
           expect(text).toEndWith(`Current request:\n${request}`);
-          expect(text).toContain(`turn ${texts.length - 1}: `);
+          // A turn's text is trimmed; its first words show it was kept.
+          const newest = `turn ${texts.length - 1}: ${texts.at(-1) ?? ""}`;
+          expect(text).toContain(newest.slice(0, 64).trim());
         },
       ),
       { numRuns: 40 },

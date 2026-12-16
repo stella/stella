@@ -31,7 +31,8 @@ reporting. Pass raw run parameters to `assertProperty`: it applies
 
 Every workspace with properties needs a `test:property` script preloading
 `@stll/property-testing/preload`. Property runners select both `fc.assert` and
-`assertProperty`; the convention guard checks workspace/script agreement.
+`assertProperty`; the convention guard checks workspace/script agreement. A
+workspace whose unit run isolates its test files isolates its property run too.
 
 Low-level `fc.check` calls that inspect run details must pass parameters through
 `propertyConfig`, directly or through a configured helper. The convention guard

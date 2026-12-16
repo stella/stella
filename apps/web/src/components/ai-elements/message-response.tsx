@@ -102,7 +102,7 @@ export const MessageResponseImpl = memo(
       // a caller's `rehypePlugins` only add to it. Replacing it would render
       // raw HTML as literal text and leave link hardening to the components.
       // Ids and names from raw HTML then move into the answer namespace.
-      ...answerBaseRehypePlugins(),
+      ...answerBaseRehypePlugins(parsedWhole ? "answer" : "block"),
       ...(rehypePlugins ?? EMPTY_REHYPE_PLUGINS),
       ...(sourceOffsets ? [rehypeMarkdownSourceOffsets] : []),
       rehypeChatLinks,

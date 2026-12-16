@@ -7,6 +7,7 @@ test.each([
   { payload: [null, { absent: null, present: "value" }], count: 10 },
   { payload: { absent: null }, count: 2 },
   { payload: [null], count: 2 },
+  { payload: { absent: undefined, present: "value" }, count: 3 },
 ])(
   "every eligible registry field mutation changes the fixture: %j",
   async ({ payload, count }) => {

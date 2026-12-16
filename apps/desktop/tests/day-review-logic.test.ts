@@ -56,8 +56,11 @@ const MATTER_IDS = [
 ] as const;
 /** The review runs a day after the fixtures; nothing here is learned. */
 const NOW_MS = Date.UTC(2026, 9, 10);
+const DAY_START_MS = Date.UTC(2026, 9, 9, 9);
+// `Date.UTC` drops a fraction of a second, so 331 s written as minutes and
+// back (330.99…) would move by a whole second.
 const at = (seconds: number) =>
-  new Date(Date.UTC(2026, 9, 9, 9, 0, seconds)).toISOString();
+  new Date(DAY_START_MS + Math.round(seconds * 1000)).toISOString();
 const segment = (
   start: number,
   end: number,
