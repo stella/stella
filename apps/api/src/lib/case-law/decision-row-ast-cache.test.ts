@@ -7,6 +7,10 @@ import { createSafeId } from "@/api/lib/branded-types";
 import { createDecisionRowAstCache } from "@/api/lib/case-law/decision-row-ast-cache";
 import { runWithQueryCounter } from "@/api/lib/db-query-counter";
 import {
+  findRequestBudgetExpiry,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
+import {
   currentReadWork,
   recordDbResult,
 } from "@/api/lib/observability/request-work";
@@ -115,4 +119,28 @@ test("a row AST larger than the budget is never retained", async () => {
   await cache({ documentId: decisionId, key: "oversized", read });
   await cache({ documentId: decisionId, key: "oversized", read });
   expect(reads).toBe(2);
+});
+
+test("a reader of a row another request is loading leaves at its own deadline while the load goes on", async () => {
+  const cache = createDecisionRowAstCache({ maxBytes: 8 * 1024 * 1024 });
+  const document = astFor("reasoning");
+  const gate = Promise.withResolvers<undefined>();
+  let reads = 0;
+  const read = async () => {
+    reads++;
+    await gate.promise;
+    return document;
+  };
+  const options = { documentId: decisionId, key: "decision/update-1", read };
+
+  const starter = cache(options);
+  const waiter = runWithinRequestLatencyBudget(
+    { label: "read_case_law_decision", budgetMs: 5 },
+    async () => await cache(options),
+  );
+  expect(findRequestBudgetExpiry(await rejectionOf(waiter))).toBeDefined();
+  gate.resolve(undefined);
+
+  expect(await starter).toEqual(document);
+  expect(reads).toBe(1);
 });

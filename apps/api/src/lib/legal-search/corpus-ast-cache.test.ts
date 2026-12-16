@@ -10,6 +10,10 @@ import { CorpusMemberTombstonedError } from "@/api/lib/errors/tagged-errors";
 import { createCorpusAstCache } from "@/api/lib/legal-search/corpus-ast-cache";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { SizedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
+import {
+  findRequestBudgetExpiry,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
 import { currentReadWork } from "@/api/lib/observability/request-work";
 
 const astFor = (storedKey: string): DocumentAst => ({
@@ -89,6 +93,29 @@ describe("a consolidation read through the AST cache", () => {
       Array.from({ length: 6 }, async () => await cache.read(OBJECT_KEY)),
     );
 
+    expect(store.readsOf(OBJECT_KEY)).toBe(1);
+  });
+
+  test("is left by a concurrent reader at its own deadline while the read goes on", async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const store = fakeStore({});
+    const cache = createCorpusAstCache({
+      maxHeapBytes: 1024 * 1024,
+      read: async (storedKey: string) => {
+        await gate.promise;
+        return await store.read(storedKey);
+      },
+    });
+
+    const starter = cache.read(OBJECT_KEY);
+    const waiter = runWithinRequestLatencyBudget(
+      { label: "read_case_law_decision", budgetMs: 5 },
+      async () => await cache.read(OBJECT_KEY),
+    );
+    expect(findRequestBudgetExpiry(await rejectionOf(waiter))).toBeDefined();
+    gate.resolve(undefined);
+
+    expect(await starter).toEqual(astFor(OBJECT_KEY));
     expect(store.readsOf(OBJECT_KEY)).toBe(1);
   });
 

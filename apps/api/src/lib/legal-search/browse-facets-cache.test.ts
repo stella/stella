@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock, deferred } from "@stll/test-kit";
 
 import { LegalBrowseFacetsError } from "@/api/lib/legal-search/browse-facets";
@@ -12,6 +13,10 @@ import type {
   LegalBrowseFacets,
   LegalBrowseFacetsQuery,
 } from "@/api/lib/legal-search/types";
+import {
+  findRequestBudgetExpiry,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
 
 /**
  * The cache is what keeps the browse page off a multi-million-row aggregation
@@ -123,6 +128,26 @@ test("concurrent misses share one provider call", async () => {
   release();
   await Promise.all(inFlight);
 
+  expect(calls).toBe(1);
+});
+
+test("a waiter leaves the shared provider call at its own deadline, which goes on for the rest", async () => {
+  let calls = 0;
+  const gate = deferred<undefined>();
+  const browseFacets = cacheOf(async () => {
+    calls += 1;
+    await gate.promise;
+    return Result.ok(facets("CZE"));
+  });
+  const query = { excludedSourceIds: [], limit: 20 };
+  const starter = browseFacets(query);
+  const waiter = runWithinRequestLatencyBudget(
+    { label: "search_case_law", budgetMs: 5 },
+    async () => await browseFacets(query),
+  );
+  expect(findRequestBudgetExpiry(await rejectionOf(waiter))).toBeDefined();
+  gate.resolve(undefined);
+  expect(await starter).toEqual(Result.ok(facets("CZE")));
   expect(calls).toBe(1);
 });
 

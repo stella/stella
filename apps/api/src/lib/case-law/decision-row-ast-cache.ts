@@ -1,6 +1,7 @@
 import { createWindowReadCache } from "@/api/lib/files/window-read-cache";
 import { parsePersistedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
+import { awaitSharedRead } from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 
@@ -43,7 +44,7 @@ export const createDecisionRowAstCache = ({
     const pending = inFlight.get(key);
     if (pending !== undefined) {
       recordReadWork("cacheHits");
-      const result = await pending;
+      const result = await awaitSharedRead(pending);
       if (result === DECISION_ROW_AST_VERSION_CHANGED) {
         onVersionChanged?.();
         return null;

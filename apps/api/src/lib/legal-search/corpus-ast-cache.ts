@@ -11,6 +11,7 @@ import {
 import type { SizedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
+import { awaitSharedRead } from "@/api/lib/legal-search/public-read-timeout-context";
 import type { StoredAstReportContext } from "@/api/lib/legal-search/stored-ast-outcome";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 
@@ -120,7 +121,7 @@ export const createCorpusAstCache = <Context = never>({
     const pending = inFlight.get(cacheKey);
     if (pending !== undefined) {
       recordReadWork("cacheHits");
-      return await pending;
+      return await awaitSharedRead(pending);
     }
     // A failed read is not kept, so the next request retries it.
     const loading = (async () => {

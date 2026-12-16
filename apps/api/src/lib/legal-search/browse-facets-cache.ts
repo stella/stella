@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { Temporal } from "@stll/time";
 
 import type { LegalBrowseFacetsError } from "@/api/lib/legal-search/browse-facets";
+import { awaitSharedRead } from "@/api/lib/legal-search/public-read-timeout-context";
 import type {
   LegalBrowseFacets,
   LegalBrowseFacetsQuery,
@@ -49,7 +50,8 @@ type CacheEntry<TValue, TError> = {
   expiresAt: number;
   /**
    * The in-flight call, not its value: concurrent misses share one provider
-   * round-trip instead of stampeding it.
+   * round-trip instead of stampeding it, each waiting within its own
+   * deadline (`awaitSharedRead`).
    */
   pending: Promise<Result<TValue, TError>>;
 };
@@ -70,7 +72,7 @@ export const createTtlResultCache = <TQuery, TValue, TError>({
 
     const cached = entries.get(key);
     if (cached && cached.expiresAt > now) {
-      return await cached.pending;
+      return await awaitSharedRead(cached.pending);
     }
 
     const entry: CacheEntry<TValue, TError> = {

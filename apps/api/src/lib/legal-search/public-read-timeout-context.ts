@@ -9,10 +9,16 @@ import type { Transaction } from "@/api/db/types";
 import { detached } from "@/api/lib/analytics/capture";
 import { contextStore } from "@/api/lib/async-context/context-stores";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { TimeoutError } from "@/api/lib/errors/tagged-errors";
+import {
+  requestBoundedTimeout,
+  requestBudgetExpiry,
+} from "@/api/lib/load/request-latency-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { rebuildResponse } from "@/api/lib/observability/server-error-answer";
 import { fetchPublicReadRequest } from "@/api/lib/safe-outbound-fetch";
+import { withTimeout } from "@/api/lib/with-timeout";
 
 import type {
   PublicReadIoMethods,
@@ -46,6 +52,46 @@ export const combinedPublicReadSignal = (
 export const getPublicReadStatementTimeoutMs = () =>
   publicReadTimeout.getStore()?.budgetMs;
 export const getPublicReadSignal = () => publicReadTimeout.getStore()?.signal;
+
+/** The label of a wait `awaitSharedRead` ended at the request's deadline. */
+const SHARED_READ_WAIT = "shared-read-wait";
+
+/**
+ * Wait for a read another request started (a cache's pending load) within
+ * this request's own deadline and public-read cancellation. The waiter
+ * leaves at either, answering its own budget expiry or cancellation, and the
+ * read goes on for its starter and every other waiter. Outside a request
+ * scope, `shared` is awaited as it is.
+ */
+export const awaitSharedRead = async <T>(shared: Promise<T>): Promise<T> => {
+  const { timeoutMs, endsAtRequestDeadline } = requestBoundedTimeout(0);
+  const signal = getPublicReadSignal();
+  if (timeoutMs <= 0 && signal === undefined) {
+    return await shared;
+  }
+  const waited = await Result.tryPromise({
+    try: async () =>
+      await withTimeout(async () => await shared, {
+        label: SHARED_READ_WAIT,
+        signal,
+        timeoutMs,
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isOk(waited)) {
+    return waited.value;
+  }
+  signal?.throwIfAborted();
+  const expiry =
+    waited.error instanceof TimeoutError &&
+    waited.error.label === SHARED_READ_WAIT
+      ? (requestBudgetExpiry(waited.error, {
+          clampedTimeout: endsAtRequestDeadline,
+        }) ?? waited.error)
+      : undefined;
+  // Anything else is the read's own failure, which awaiting it answers.
+  return expiry === undefined ? await shared : await Promise.reject(expiry);
+};
 
 type PublicReadTimeoutOptions = {
   budgetMs: number;
