@@ -43,7 +43,7 @@ const MIGRATION_SQL = readFileSync(
 /** Adds the publication evidence and one more expression kind. */
 const WORDING_PUBLICATION_MIGRATION_SQL = readFileSync(
   new URL(
-    "../../drizzle/20261216053322_legislation_wording_publication/migration.sql",
+    "../../drizzle/20261216102546_legislation_wording_publication/migration.sql",
     import.meta.url,
   ),
   "utf-8",

@@ -3,10 +3,10 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-const INTRODUCED_BY = "20261216053323_system_audit_run_changed_ids";
+const INTRODUCED_BY = "20261216102547_system_audit_run_changed_ids";
 
 /**
- * The check migration 20261216053323_system_audit_run_changed_ids adds NOT
+ * The check migration 20261216102547_system_audit_run_changed_ids adds NOT
  * VALID. It reads a column the migration adds as NULL, so validation has no
  * data work.
  */
