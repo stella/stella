@@ -5,8 +5,18 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { createTestClock } from "@stll/test-kit";
 
 import { organization } from "@/api/db/auth-schema";
-import { workspaces } from "@/api/db/schema";
+import {
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
+  bufferObjectCleanupIntents,
+  workspaces,
+} from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  lockObjectCleanupIntentsForWriter,
+  lockOrganizationObjectIntentsForWriter,
+} from "@/api/lib/buffer-intent-reconciliation";
 import { recordOrganizationStorageTeardown } from "@/api/lib/organization-storage-teardown";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -98,5 +108,133 @@ if (!databaseUrl || !enabled) {
         }
       });
     });
+
+    type PublicationIds = {
+      intentId: SafeId<"pendingUpload">;
+      organizationId: SafeId<"organization">;
+      workspaceId: SafeId<"workspace">;
+    };
+
+    const lockMatter = async (
+      tx: Transaction,
+      { workspaceId }: PublicationIds,
+    ) =>
+      await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .for("update");
+
+    const PUBLICATIONS = [
+      {
+        name: "locks its matter, then its intent",
+        open: lockMatter,
+        finish: async (tx: Transaction, { intentId }: PublicationIds) =>
+          await lockObjectCleanupIntentsForWriter(tx, [intentId]),
+      },
+      {
+        name: "opens with the object fence and ends with an audit row",
+        open: async (tx: Transaction, ids: PublicationIds) => {
+          await lockOrganizationObjectIntentsForWriter(tx, ids.organizationId);
+          await lockMatter(tx, ids);
+        },
+        finish: async (
+          tx: Transaction,
+          { intentId, organizationId }: PublicationIds,
+        ) => {
+          await lockObjectCleanupIntentsForWriter(tx, [intentId]);
+          // The foreign-key check of the audit row.
+          await tx
+            .select({ id: organization.id })
+            .from(organization)
+            .where(eq(organization.id, organizationId))
+            .for("key share");
+        },
+      },
+    ] as const;
+
+    test.each(PUBLICATIONS)(
+      "the teardown waits out a publication that $name",
+      async ({ open, finish }) => {
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { db } = openClient();
+          const ids: PublicationIds = {
+            intentId: createSafeId<"pendingUpload">(),
+            organizationId: mintAuthProviderId<"organization">(),
+            workspaceId: createSafeId<"workspace">(),
+          };
+          const { intentId, organizationId, workspaceId } = ids;
+          const intentRow = eq(bufferObjectCleanupIntents.id, intentId);
+          try {
+            await db.insert(organization).values({
+              id: organizationId,
+              name: "Teardown publication fixture",
+              slug: `teardown-publication-${organizationId}`,
+              createdAt: new Date(clock.now()),
+            });
+            await db.insert(workspaces).values({
+              id: workspaceId,
+              organizationId,
+              name: "Teardown publication fixture",
+              reference: workspaceId,
+            });
+            await withInterleaving({
+              databaseUrl,
+              schedules: [
+                ["a.open", "b.teardown", "a.finish", "a.commit", "b.commit"],
+              ],
+              a: {
+                steps: [
+                  { name: "open", run: async (tx) => await open(tx, ids) },
+                  { name: "finish", run: async (tx) => await finish(tx, ids) },
+                ],
+              },
+              b: {
+                steps: [
+                  {
+                    name: "teardown",
+                    run: async (tx) =>
+                      await recordOrganizationStorageTeardown({
+                        organizationId,
+                        tx,
+                      }),
+                  },
+                ],
+              },
+              reset: async () => {
+                await db
+                  .update(workspaces)
+                  .set({ status: WORKSPACE_STATUS.active })
+                  .where(eq(workspaces.id, workspaceId));
+                await db.delete(bufferObjectCleanupIntents).where(intentRow);
+                await db.insert(bufferObjectCleanupIntents).values({
+                  id: intentId,
+                  objectKey: `${organizationId}/${workspaceId}/${intentId}.docx`,
+                  organizationId,
+                  status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.WRITING,
+                  workspaceId,
+                });
+              },
+              readState: async () =>
+                await db
+                  .select({ status: bufferObjectCleanupIntents.status })
+                  .from(bufferObjectCleanupIntents)
+                  .where(intentRow),
+              invariant: ({ blocked, outcomes, state }) => {
+                expect(blocked).toEqual(["b.teardown"]);
+                expect(outcomes.a).toEqual({ status: "committed" });
+                expect(outcomes.b).toEqual({ status: "committed" });
+                expect(state).toEqual([
+                  { status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.RECOVERING },
+                ]);
+              },
+            });
+          } finally {
+            await db.delete(bufferObjectCleanupIntents).where(intentRow);
+            await deleteOrganizationsForTest(db, [organizationId]);
+          }
+        });
+      },
+    );
   });
 }
