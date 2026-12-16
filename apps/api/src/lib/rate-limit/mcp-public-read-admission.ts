@@ -1,5 +1,4 @@
 import { panic, Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { declareFingerprintFields } from "@stll/errors";
@@ -8,6 +7,7 @@ import { sha256Hex } from "@stll/sha256/bun";
 
 import { env } from "@/api/env";
 import { detached } from "@/api/lib/analytics/capture";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -142,7 +142,9 @@ export const mcpPublicReadCallerKey = (
     ]),
   );
 
-const slotWaitSink = new AsyncLocalStorage<(waitedMs: number) => void>();
+const slotWaitSink = contextStore<(waitedMs: number) => void>(
+  "public-read.slot-wait-sink",
+);
 
 /**
  * Run `fn` with the time its request spent waiting for a slot reported to

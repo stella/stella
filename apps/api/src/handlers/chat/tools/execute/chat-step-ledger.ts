@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 import type * as v from "valibot";
 
 import {
@@ -20,6 +19,7 @@ import {
   type RegistryReadToolName,
 } from "@/api/handlers/chat/tools/registry-adapter/ref-field-map";
 import type { RegistryReadAnswer } from "@/api/handlers/chat/tools/registry-adapter/run-registry-tool";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { DECISION_READ_STATUS } from "@/api/lib/case-law/decision-read-vocabulary";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
@@ -761,7 +761,7 @@ export const createChatStepLedgerRecorder = (
 };
 
 /** The read in flight on this async path, inside a recorded step. */
-const currentStepCall = new AsyncLocalStorage<ChatStepCallSink>();
+const currentStepCall = contextStore<ChatStepCallSink>("chat.step-call");
 
 /**
  * Run one read of a recorded step, settling its ledger entry by how it

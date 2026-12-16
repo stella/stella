@@ -1,10 +1,10 @@
 import { panic, Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DecisionQueryIntent } from "@stll/api-contract/decision-query-intent";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
 import type { SearchCallProfile } from "@/api/handlers/case-law/decisions/search-call-shape";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import type { CorpusAggregateCacheOutcome } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import {
   CORPUS_ENGINE_REQUEST_KIND,
@@ -386,7 +386,9 @@ const createCaseLawSearchStageTimer = (): CaseLawSearchStageTimer => {
 };
 
 /** The stage timer of the search the current code runs in, if any. */
-const searchStageStore = new AsyncLocalStorage<CaseLawSearchStageTimer>();
+const searchStageStore = contextStore<CaseLawSearchStageTimer>(
+  "case-law.search-stage",
+);
 
 /**
  * Which stage the search the current code runs in is in: a stage, `unstaged`
@@ -756,8 +758,8 @@ type CaseLawSearchCall = {
   readonly work: CaseLawSearchPhrasingWork;
 };
 
-const searchCallStore = new AsyncLocalStorage<CaseLawSearchCall>();
-const searchPhrasingStore = new AsyncLocalStorage<number>();
+const searchCallStore = contextStore<CaseLawSearchCall>("case-law.search-call");
+const searchPhrasingStore = contextStore<number>("case-law.search-phrasing");
 
 /**
  * The index of the phrasing the current code runs in, if any: which of a
@@ -783,7 +785,9 @@ export const caseLawSearchCallPhrasings = (): number | undefined => {
  * The wait for the caller's fleet-wide read slot, set by the run that holds
  * the slot around the work it admits; a call started inside reports it.
  */
-const callerSlotWaitStore = new AsyncLocalStorage<number>();
+const callerSlotWaitStore = contextStore<number>(
+  "case-law.search-caller-slot-wait",
+);
 
 export const runWithSearchCallerSlotWait = async <TValue>(
   waitedMs: number,

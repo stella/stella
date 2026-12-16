@@ -16,7 +16,6 @@
 // parser-output-unchanged: the GLEIF and FDIC gate labels apply only to their own request scheduling.
 // parser-output-unchanged: adaptive pacing widens and narrows the gap between requests; responses and parsed output are unchanged.
 import { panic, Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { parseDecimalToken } from "@stll/agent-input/numeric-token";
 import { LIMITER_STORE_UNAVAILABLE } from "@stll/api-contract/action-admission";
@@ -44,6 +43,7 @@ import { publisherGateKeys } from "@stll/redis-config/keys";
 import { Temporal } from "@stll/time";
 
 import type * as RedisClientModule from "@/api/lib/admission-redis";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import { LimiterStoreUnavailableError } from "@/api/lib/rate-limit/store-unavailable";
 import { isUnknownArray } from "@/api/lib/type-guards";
@@ -278,8 +278,9 @@ const paceBoundsArgument = (
   return { floorMs: floorMs.value, maxIntervalMs: maxIntervalMs.value };
 };
 
-const fixtureDependencies =
-  new AsyncLocalStorage<PublisherRequestGateDependencies>();
+const fixtureDependencies = contextStore<PublisherRequestGateDependencies>(
+  "rate-limit.publisher-gate-fixture",
+);
 
 /** Invalidate default local gate state without replacing captured singleton slots. */
 export const resetPublisherGateFixtures = () => {

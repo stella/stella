@@ -1,9 +1,9 @@
 import { Result } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import { withTimeout } from "@/api/lib/with-timeout";
 
@@ -42,7 +42,9 @@ type RequestLatencyScope = {
   readonly answerAtMs?: number | undefined;
 };
 
-const requestLatencyScope = new AsyncLocalStorage<RequestLatencyScope>();
+const requestLatencyScope = contextStore<RequestLatencyScope>(
+  "load.request-latency",
+);
 
 /**
  * The one way a scope is made. An answer due before the work began is due at

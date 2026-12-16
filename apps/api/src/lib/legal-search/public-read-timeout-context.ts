@@ -1,5 +1,4 @@
 import { panic, Result, TaggedError } from "better-result";
-import { AsyncLocalStorage } from "node:async_hooks";
 
 import { registerPublicReadIo } from "@stll/case-law-ingestion-core/public-read-io-hook";
 import { declareFingerprintFields } from "@stll/errors";
@@ -8,6 +7,7 @@ import type { Fetcher, FetchWithTimeoutInit } from "@stll/fetch";
 import type { AnyDrizzle } from "@/api/db/scoped";
 import type { Transaction } from "@/api/db/types";
 import { detached } from "@/api/lib/analytics/capture";
+import { contextStore } from "@/api/lib/async-context/context-stores";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -29,7 +29,9 @@ type PublicReadContext = {
   work?: PublicReadWork | undefined;
 };
 
-const publicReadTimeout = new AsyncLocalStorage<PublicReadContext>();
+const publicReadTimeout = contextStore<PublicReadContext>(
+  "public-read.timeout",
+);
 
 /** Undefined when there is nothing to combine. */
 export const combinedPublicReadSignal = (
