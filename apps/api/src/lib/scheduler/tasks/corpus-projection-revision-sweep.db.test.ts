@@ -15,7 +15,7 @@ import {
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readCorpusIndexProjectionRevisionTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { sweepSupersededCorpusProjectionRevisions } from "./corpus-projection-revision-sweep";
@@ -36,7 +36,7 @@ const ingestionDb: IngestionScopedDb = async <T>(
 ): Promise<T> =>
   await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-    return await work(asTestRaw<Transaction>(tx));
+    return await work(testTransaction(tx));
   });
 
 const SUBJECT = createSafeId<"schedulerJobRun">();
@@ -96,10 +96,7 @@ const revisionsOf = async (target: Target): Promise<number[]> =>
 const latestOf = async (target: Target): Promise<number> =>
   await db.transaction(
     async (tx) =>
-      await readCorpusIndexProjectionRevisionTx(
-        asTestRaw<Transaction>(tx),
-        target,
-      ),
+      await readCorpusIndexProjectionRevisionTx(testTransaction(tx), target),
   );
 
 /** One committed mutation transaction of the target, as its triggers record it. */

@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import {
   auditLogs,
   chatMessages,
@@ -23,6 +22,7 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 import { readScalingViolations } from "@/api/tests/read-scaling/measurement";
 import {
@@ -83,7 +83,7 @@ const seedAuditRow = async ({ workspaceId, createdAt }: SeedAuditOptions) => {
     },
   });
   await testDb.transaction(async (tx) => {
-    await record(asTestRaw<Transaction>(tx), {
+    await record(testTransaction(tx), {
       action: AUDIT_ACTION.UPDATE,
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
       resourceId,
@@ -330,7 +330,7 @@ describe("my suggestion range", () => {
     });
     await testDb.transaction(async (tx) => {
       await record(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         morningResourceIds.map((resourceId) => ({
           action: AUDIT_ACTION.UPDATE,
           resourceType: AUDIT_RESOURCE_TYPE.ENTITY,

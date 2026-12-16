@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { corpusIndexGenerations } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -16,7 +15,7 @@ import {
   readCorpusProjectionUnservedCountsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-unserved";
 import { seedCorpusProjectionIntentHistory } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import unservedIndexes from "./online-migration-entries/indexes-corpus-projection-unserved-gauge";
@@ -257,10 +256,7 @@ test("the migration's indexes, built online over rows of every class, count exac
 
   const counts = await db.transaction(
     async (tx) =>
-      await readCorpusProjectionUnservedCountsTx(
-        asTestRaw<Transaction>(tx),
-        TARGET,
-      ),
+      await readCorpusProjectionUnservedCountsTx(testTransaction(tx), TARGET),
   );
   const read = Result.isError(counts)
     ? panic("The unserved count read failed", counts.error)

@@ -22,7 +22,7 @@ import {
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -46,7 +46,7 @@ const restrictedRunner = (db: GatedTestDb, role: string, schema: string) => ({
       ).at(0);
       expect(visibility?.["role"]).toBe(role);
       expect(visibility?.["visible"]).toBe(false);
-      return await fn(asTestRaw<Transaction>(tx));
+      return await fn(testTransaction(tx));
     }),
 });
 
@@ -391,8 +391,7 @@ describe.skipIf(!enabled)(
               }
               const verdict = await createDatabaseLoadVerdictReader({
                 db: {
-                  transaction: async (fn) =>
-                    await fn(asTestRaw<Transaction>(tx)),
+                  transaction: async (fn) => await fn(testTransaction(tx)),
                 },
                 tableName: target,
                 config,

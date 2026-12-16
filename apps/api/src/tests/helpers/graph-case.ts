@@ -25,7 +25,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { writeGraphEdges } from "@/api/lib/lists/graph/edge-writer";
 import { writeFactSourceEdges } from "@/api/lib/lists/graph/fact-source-edges";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createScopedQuery } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -42,7 +42,7 @@ const asOwner = async <T>(
 ): Promise<T> =>
   await db.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
-    return await fn(asTestRaw<Transaction>(tx));
+    return await fn(testTransaction(tx));
   });
 
 /** The organization and its one verified member every case is read by. */
@@ -114,7 +114,7 @@ export const seedGraphCase = async ({
     await createScopedQuery(db)(
       [workspaceId],
       organizationId,
-      async (tx) => await fn(asTestRaw<Transaction>(tx)),
+      async (tx) => await fn(testTransaction(tx)),
       userId,
     );
   const listId = createSafeId<"legalList">();

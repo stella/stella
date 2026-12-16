@@ -9,12 +9,11 @@ import {
 } from "bun:test";
 
 import { user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { workspaceMembers } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { resolveMentionTargets } from "@/api/lib/notifications";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -40,7 +39,7 @@ const mentionsIn = async (text: string) =>
     async (tx) =>
       // The embedded database's transaction handle is structurally the same
       // API with a different driver brand; the helper is driver-agnostic.
-      await resolveMentionTargets(asTestRaw<Transaction>(tx), {
+      await resolveMentionTargets(testTransaction(tx), {
         actorUserId: ids.userA1,
         organizationId: ids.orgA,
         text,

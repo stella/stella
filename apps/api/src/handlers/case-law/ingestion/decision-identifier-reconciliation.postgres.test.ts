@@ -26,6 +26,7 @@ import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { withQueryPerfRollback } from "@/api/tests/query-perf/rollback";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -46,7 +47,7 @@ describe.skipIf(!enabled)(
         async ({ openClient }) => {
           const { db } = openClient({ max: 1 });
           await withQueryPerfRollback(db, async (rollbackTx) => {
-            const tx = asTestRaw<Transaction>(rollbackTx);
+            const tx = testTransaction(rollbackTx);
             const owner = v.parse(
               v.object({
                 actor: v.string(),

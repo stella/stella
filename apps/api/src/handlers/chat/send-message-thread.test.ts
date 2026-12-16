@@ -3,14 +3,13 @@ import { describe, expect, mock, test } from "bun:test";
 
 import { CHAT_THREAD_PLACEHOLDER_TITLE } from "@stll/api-contract/chat-thread-state";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { chatThreads } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { PG_ERROR } from "@/api/lib/pg-error";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedDbMock,
   createSelectQueryMock,
@@ -184,7 +183,7 @@ describe("send-message thread loading", () => {
         constraint: "audit_log_event_id_key",
       }),
     });
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       insert: () => ({ values: async () => undefined }),
       query: { chatThreads: { findFirst: async () => null } },
     });

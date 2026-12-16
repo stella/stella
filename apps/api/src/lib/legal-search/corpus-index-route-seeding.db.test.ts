@@ -32,7 +32,7 @@ import {
   readCorpusIndexRouteSeedingsTx,
 } from "@/api/lib/legal-search/corpus-index-route-seeding";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const CASE_LAW_SOURCE_ID = toSafeId<"caseLawSource">(
@@ -76,7 +76,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const inTx = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await work(testTransaction(tx)));
 
 const advance = async (
   target: CorpusIndexSeedingTarget,
@@ -292,7 +292,7 @@ test("a page that rolls back leaves neither its states nor its cursor", async ()
 
   const rolledBack = await db
     .transaction(async (raw) => {
-      const tx = asTestRaw<Transaction>(raw);
+      const tx = testTransaction(raw);
       await advanceCorpusIndexGenerationSeedingTx(tx, CASE_LAW, { limit: 2 });
       throw new Error("abort after the page");
     })
@@ -567,7 +567,7 @@ test("the seeding guard fails a commit that leaves a canonical row unseeded in a
   // A projection-epoch write is a claimed change too.
   const bumped = await db
     .transaction(async (raw) => {
-      const tx = asTestRaw<Transaction>(raw);
+      const tx = testTransaction(raw);
       await tx
         .delete(corpusIndexProjectionStates)
         .where(eq(corpusIndexProjectionStates.entityId, decisionId(7)));
@@ -692,7 +692,7 @@ test("a decision that settles behind the cursor is seeded in every generation by
   // Settling without projecting leaves a settled row with no state: refused.
   const unprojected = await db
     .transaction(async (raw) => {
-      await asTestRaw<Transaction>(raw)
+      await testTransaction(raw)
         .update(caseLawDecisions)
         .set({ corpusMirrorStatus: "settled" })
         .where(eq(caseLawDecisions.id, decisionId(1)));

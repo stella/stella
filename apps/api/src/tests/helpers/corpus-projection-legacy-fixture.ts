@@ -9,7 +9,6 @@ import {
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
@@ -29,7 +28,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 /**
  * Rows an earlier release writes, and what this release does with them. The
@@ -295,7 +294,7 @@ export const corpusProjectionLegacyFixture = (
     await database().transaction(
       async (tx) =>
         await advanceCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subjectOf(entityId),
         ),
     );
@@ -310,7 +309,7 @@ export const corpusProjectionLegacyFixture = (
     await database().execute(sql`SELECT pg_sleep(0.002)`);
     await database().transaction(
       async (tx) =>
-        await recordCorpusWithdrawalAuditEvent(asTestRaw<Transaction>(tx), {
+        await recordCorpusWithdrawalAuditEvent(testTransaction(tx), {
           decisionId,
           reason: "Stored payload no longer parses as a document",
         }),
@@ -591,7 +590,7 @@ export const corpusProjectionLegacyFixture = (
   const claim = async (): Promise<CorpusProjectionCleanupClaim> =>
     await database().transaction(
       async (tx) =>
-        await claimCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+        await claimCorpusProjectionCleanupTx(testTransaction(tx), {
           family,
           generation,
           indexId: INDEX_ID,

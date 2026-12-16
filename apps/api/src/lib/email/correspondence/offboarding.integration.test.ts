@@ -12,7 +12,6 @@ import {
   SETTING_WORKSPACE_IDS,
   WORKSPACE_ACCESS_MODE,
 } from "@/api/db/rls";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -32,6 +31,7 @@ import { createAuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveInboundSender } from "@/api/lib/email/inbound/sender";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -140,7 +140,7 @@ describe("correspondence offboarding", () => {
     try {
       await testDb.transaction(async (tx) => {
         const options = {
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           organizationId: ids.orgA,
           userId: ids.userA1,
         };
@@ -392,11 +392,11 @@ describe("correspondence offboarding", () => {
             error: { cause: { code: "42501" } },
           });
           await eraseCorrespondenceActorDisplays({
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             userId: ids.userA1,
           });
           await eraseCorrespondenceActorDisplays({
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             userId: ids.userA1,
           });
           expect(
@@ -635,7 +635,7 @@ describe("correspondence offboarding", () => {
 
           const clearedCount =
             await clearCorrespondenceAssignmentsForOffboarding({
-              tx: asTestRaw<Transaction>(tx),
+              tx: testTransaction(tx),
               userId: ids.userA1,
               scope:
                 scope === "account"
@@ -907,7 +907,7 @@ describe("correspondence offboarding", () => {
           expect(await senders()).toHaveLength(2);
           expect(
             await resolveInboundSender({
-              tx: asTestRaw<Transaction>(tx),
+              tx: testTransaction(tx),
               organizationId: ids.orgA,
               workspaceId: ids.wsA2,
               sender: `${senderId}@example.test`,
@@ -920,7 +920,7 @@ describe("correspondence offboarding", () => {
           });
           expect(
             await resolveInboundSender({
-              tx: asTestRaw<Transaction>(tx),
+              tx: testTransaction(tx),
               organizationId: ids.orgA,
               workspaceId: ids.wsA1,
               sender: `${senderId}@example.test`,
@@ -1048,14 +1048,14 @@ describe("correspondence offboarding", () => {
             }
             case "organization":
               await clearOrganizationCorrespondenceAssignments({
-                tx: asTestRaw<Transaction>(tx),
+                tx: testTransaction(tx),
                 organizationId: ids.orgA,
                 userId: ids.userA1,
               });
               break;
             case "account":
               await reassignActiveTaskAssignmentsAndDropMemberships({
-                tx: asTestRaw<Transaction>(tx),
+                tx: testTransaction(tx),
                 currentUserId: ids.userA1,
                 deletionRequestId: createSafeId<"accountDeletionRequest">(),
                 reassignments: [],

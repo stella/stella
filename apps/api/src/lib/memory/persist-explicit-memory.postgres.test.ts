@@ -32,7 +32,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -301,7 +301,7 @@ if (databaseUrl && runPostgresTests) {
 
       try {
         await testDb.transaction(async (rawTx) => {
-          const tx = asTestRaw<Transaction>(rawTx);
+          const tx = testTransaction(rawTx);
           await tx
             .update(workspaces)
             .set({ status: "archived" })

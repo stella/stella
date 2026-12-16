@@ -1,12 +1,11 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withMatterAccess } from "@/api/lib/workspaces/matter-access-proof";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const organizationId = toSafeId<"organization">("proof_org");
 const userId = toSafeId<"user">("proof_user");
@@ -20,7 +19,7 @@ describe("matter access evidence", () => {
       for (const role of ["owner", "external"] as const) {
         test(`${need} evidence with database access ${String(allowed)} and ${role} permission`, async () => {
           let executions = 0;
-          const tx = asTestRaw<Transaction>({
+          const tx = transactionDouble({
             select: () => ({
               from: () => ({
                 where: () => ({
@@ -67,7 +66,7 @@ describe("matter access evidence", () => {
       Result.err(new HandlerError({ status: 409, message: "Lock refused" })),
     ]) {
       const events: string[] = [];
-      const tx = asTestRaw<Transaction>({
+      const tx = transactionDouble({
         select: () => {
           events.push("check");
           return {

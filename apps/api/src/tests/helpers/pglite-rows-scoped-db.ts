@@ -5,8 +5,12 @@ import type { rootDb, Transaction } from "@/api/db/root";
 import type { SafeDb, SafeDbError, ScopedDb } from "@/api/db/safe-db";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  type DriverTransaction,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 
-type ExecuteOnlyTransaction = {
+type ExecuteOnlyTransaction = DriverTransaction & {
   execute: (query: SQL) => PromiseLike<unknown>;
 };
 
@@ -30,8 +34,10 @@ const isPgliteNestedTransaction = (
  * driver does, instead of PGlite's `{ rows }` wrapper. Other transaction
  * methods pass through unchanged, and nested transactions use the same adapter.
  */
-const adaptTransaction = (tx: ExecuteOnlyTransaction): Transaction =>
-  asTestRaw<Transaction>(
+export const executeRowsTransaction = (
+  tx: ExecuteOnlyTransaction,
+): Transaction =>
+  testTransaction(
     new Proxy(tx, {
       get: (target, property) => {
         if (property === "execute") {
@@ -41,9 +47,10 @@ const adaptTransaction = (tx: ExecuteOnlyTransaction): Transaction =>
         const value: unknown = Reflect.get(target, property, target);
         if (property === "transaction" && isPgliteNestedTransaction(value)) {
           return async (run: (nested: Transaction) => Promise<unknown>) => {
-            const result: unknown = await value(
-              async (nested) => await run(adaptTransaction(nested)),
-            );
+            const result: unknown = await Reflect.apply(value, target, [
+              async (nested: ExecuteOnlyTransaction) =>
+                await run(executeRowsTransaction(nested)),
+            ]);
             return result;
           };
         }
@@ -61,7 +68,7 @@ const adaptTransaction = (tx: ExecuteOnlyTransaction): Transaction =>
 export const executeRowsScopedDb =
   (scopedDb: PgliteScopedDb): ScopedDb =>
   async <T>(fn: (tx: Transaction) => Promise<T>): Promise<T> =>
-    await scopedDb(async (tx) => await fn(adaptTransaction(tx)));
+    await scopedDb(async (tx) => await fn(executeRowsTransaction(tx)));
 
 /** SafeDb counterpart of executeRowsScopedDb. */
 export const executeRowsSafeDb = (safeDb: unknown): SafeDb => {
@@ -72,7 +79,7 @@ export const executeRowsSafeDb = (safeDb: unknown): SafeDb => {
       ) => Promise<Result<T, SafeDbError>>
     >(safeDb);
   return async (fn) =>
-    await pgliteSafeDb(async (tx) => await fn(adaptTransaction(tx)));
+    await pgliteSafeDb(async (tx) => await fn(executeRowsTransaction(tx)));
 };
 
 /** Adapt only transaction callbacks while preserving the database's query API. */
@@ -88,7 +95,7 @@ export const executeRowsDatabase = (database: PgliteDatabase): typeof rootDb =>
           ): Promise<unknown> =>
             await Reflect.apply(value, target, [
               async (tx: ExecuteOnlyTransaction) =>
-                await run(adaptTransaction(tx)),
+                await run(executeRowsTransaction(tx)),
               config,
             ]);
         }

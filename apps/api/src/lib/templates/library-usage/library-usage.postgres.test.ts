@@ -41,6 +41,7 @@ import {
 } from "@/api/lib/templates/library-usage/recount";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -168,7 +169,7 @@ const recount = async (
 ) =>
   await db.transaction(
     async (tx) =>
-      await recountLibraryUsageItems(asTestRaw<Transaction>(tx), {
+      await recountLibraryUsageItems(testTransaction(tx), {
         keys: [{ organizationId: org, itemKind: "template", itemId }],
         now,
       }),
@@ -863,7 +864,7 @@ describe.skipIf(!enabled)("library usage", () => {
         .where(eq(libraryUsageItems.itemId, NDA));
 
       await db.transaction(
-        async (tx) => await deleteLibraryUsage(asTestRaw<Transaction>(tx), bob),
+        async (tx) => await deleteLibraryUsage(testTransaction(tx), bob),
       );
 
       expect((await usesOf(orgA, NDA)).map(({ userId }) => userId)).toEqual([

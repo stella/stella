@@ -52,7 +52,6 @@ import {
 } from "@stll/legal-atlas/ingestion-cycle";
 import { createSha256 } from "@stll/sha256/node";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisionIdentifiers,
@@ -113,7 +112,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const insertFixture = (table: unknown) => ({
   values:
@@ -205,7 +204,7 @@ const cursorOnlyDb =
 
     // SAFETY: these cases exercise only the case_law_sources cursor update;
     // the fake implements that chain.
-    return await callback(asTestRaw<Transaction>(tx));
+    return await callback(transactionDouble(tx));
   };
 
 afterEach(() => {
@@ -969,7 +968,7 @@ describe("runIngestionPipeline — database timeouts", () => {
 
       // SAFETY: this test exercises only the final case_law_sources cursor
       // update after the synthetic timeout; the fake implements that chain.
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(transactionDouble(tx));
     };
 
     const result = await runIngestionPipeline({
@@ -1173,7 +1172,7 @@ describe("runIngestionPipeline — failure records", () => {
 
       // SAFETY: this fake implements identity, polarity, and retry-record reads,
       // failure-record inserts, and cursor updates. A decision insert fails explicitly.
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(transactionDouble(tx));
     };
     return { scopedDb, state };
   };
@@ -1577,7 +1576,7 @@ describe("runIngestionPipeline — empty-page cursor progress", () => {
       // SAFETY: this test exercises only the final case_law_sources cursor
       // update (the empty page performs no decision writes); the fake
       // implements that chain.
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(transactionDouble(tx));
     };
 
     const result = await runIngestionPipeline({
@@ -2372,7 +2371,7 @@ describe("processDecision — corpus storage off", () => {
 
       // SAFETY: the refresh path walks only these chains; anything else
       // would throw and fail the test loudly.
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(transactionDouble(tx));
     };
 
     const outcome = (
@@ -2483,7 +2482,7 @@ describe("processDecision — the decision's judges", () => {
       try {
         // SAFETY: the refresh path walks only these chains; anything else
         // would throw and fail the test loudly.
-        return await callback(asTestRaw<Transaction>(tx));
+        return await callback(transactionDouble(tx));
       } finally {
         inTransaction = false;
       }
@@ -2648,7 +2647,7 @@ describe("processDecision — fields on an existing row", () => {
 
       // SAFETY: the refresh path walks only these chains; anything else
       // would throw and fail the test loudly.
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(transactionDouble(tx));
     };
 
     (
@@ -2794,7 +2793,7 @@ describe("processDecision — source raw upload failure", () => {
 
       // SAFETY: the raw upload runs before any decision write, so the
       // dedup lookup is the only chain this path reaches.
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(transactionDouble(tx));
     };
 
     const outcome = (
@@ -2887,7 +2886,7 @@ describe("processDecision — source raw upload failure", () => {
 
       // SAFETY: the raw upload runs before any decision write, so the
       // dedup lookup is the only chain this path reaches.
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(transactionDouble(tx));
     };
 
     (

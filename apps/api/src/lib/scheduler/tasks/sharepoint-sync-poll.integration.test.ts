@@ -76,6 +76,7 @@ import {
 } from "@/api/tests/helpers/sharepoint-documents";
 import { withTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -1120,7 +1121,7 @@ describe("a re-import that found the bytes unchanged", () => {
         .select({ entityId: sharepointFileLinks.entityId })
         .from(sharepointFileLinks)
         .where(eq(sharepointFileLinks.itemId, "01LEASE"));
-      await recordUnchangedLinkedCopy(asTestRaw<Transaction>(tx), {
+      await recordUnchangedLinkedCopy(testTransaction(tx), {
         workspaceId: ids.wsA1,
         entityId: link?.entityId ?? panic("Seed the link first"),
         source: {

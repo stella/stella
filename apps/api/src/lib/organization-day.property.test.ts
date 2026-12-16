@@ -6,7 +6,6 @@ import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { parseTimeZoneId, Temporal } from "@stll/time";
 import type { TimeZoneId } from "@stll/time";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import { BILLING_STATUS } from "@/api/db/schema";
 import type { PracticeJurisdiction } from "@/api/db/schema";
@@ -18,6 +17,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { daysUntilDate } from "@/api/lib/scouts/work-attention.logic";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 // Every path that decides "which day is it" for an organization must answer
 // with the calendar day in the organization's zone, including the hours after
@@ -137,7 +137,7 @@ type SettingsRow = {
 
 /** A transaction whose settings reads return `row`; writes are accepted. */
 const settingsTx = (row: SettingsRow) =>
-  asTestRaw<Transaction>({
+  transactionDouble({
     select: settingsSelectFixture(() => [{ organizationId, ...row }]),
     insert: () => ({
       values: () => ({

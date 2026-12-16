@@ -12,7 +12,6 @@ import { eq, inArray } from "drizzle-orm";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   aiMemories,
@@ -69,6 +68,7 @@ import {
   seedReadyOrganizationAuditExport,
 } from "@/api/tests/helpers/organization-audit-export";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -501,7 +501,7 @@ afterAll(async () => {
       await completeOrganizationDeletion({
         deletedBy: fixture.actorUserId,
         organizationId: fixture.organizationId,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
       }),
   );
   await deleteAccountExports(testDb, fixture.actorUserId);
@@ -581,7 +581,7 @@ describe("workspace deletion", () => {
         database: {
           transaction: async (callback) =>
             await testDb.transaction(
-              async (tx) => await callback(asTestRaw<Transaction>(tx)),
+              async (tx) => await callback(testTransaction(tx)),
             ),
         },
         enqueueCleanup: async () => {},
@@ -671,7 +671,7 @@ describe("workspace deletion", () => {
         database: {
           transaction: async (callback) =>
             await testDb.transaction(
-              async (tx) => await callback(asTestRaw<Transaction>(tx)),
+              async (tx) => await callback(testTransaction(tx)),
             ),
         },
         enqueueCleanup: async () => {},
@@ -734,7 +734,7 @@ describe("workspace deletion", () => {
     const database: WorkspaceDeletionDatabase = {
       transaction: async (callback) =>
         await testDb.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         ),
     };
     const result = await executeAuthorizedWorkspaceDeletion(
@@ -942,7 +942,7 @@ describe("workspace deletion", () => {
     const database: WorkspaceDeletionDatabase = {
       transaction: async (callback) =>
         await testDb.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         ),
     };
     const auditFailure = new Error("audit unavailable");
@@ -1011,7 +1011,7 @@ describe("workspace deletion", () => {
     const database: WorkspaceDeletionDatabase = {
       transaction: async (callback) =>
         await testDb.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         ),
     };
     const flushedWorkspaceIds: string[][] = [];
@@ -1050,7 +1050,7 @@ describe("workspace deletion", () => {
     const database: WorkspaceDeletionDatabase = {
       transaction: async (callback) =>
         await testDb.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         ),
     };
     const clientId = createSafeId<"contact">();

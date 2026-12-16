@@ -11,7 +11,6 @@ import { buildScreeningIndex, SANCTIONS_SOURCES } from "@stll/sanctions";
 import type { SanctionsEntry, SanctionsSource } from "@stll/sanctions";
 import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   sanctionsEditionEntries,
@@ -58,6 +57,7 @@ import {
 } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /** The public sanctions route on a real port behind the error boundary. */
@@ -219,15 +219,13 @@ beforeAll(async () => {
   publicDb = createSanctionsPublicReadDb(
     markRlsDatabase({
       transaction: async (fn) =>
-        await db.transaction(
-          async (tx) => await fn(asTestRaw<Transaction>(tx)),
-        ),
+        await db.transaction(async (tx) => await fn(testTransaction(tx))),
     }),
   );
   requestDb = async (fn) =>
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella`);
-      return await fn(asTestRaw<Transaction>(tx));
+      return await fn(testTransaction(tx));
     });
   for (const source of sanctionsSourceIds()) {
     const id = toSafeId<"sanctionsEdition">(Bun.randomUUIDv7());

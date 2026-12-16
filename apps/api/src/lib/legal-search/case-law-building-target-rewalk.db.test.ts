@@ -29,7 +29,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const V8 = CORPUS_INDEX_MANIFESTS.case_law_v8;
@@ -53,7 +53,7 @@ let db: ReturnType<typeof drizzle>;
 let seededSnapshot: Blob;
 
 const inTx = async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (tx) => await run(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await run(testTransaction(tx)));
 
 beforeAll(async () => {
   await using template = await createTestPglite();

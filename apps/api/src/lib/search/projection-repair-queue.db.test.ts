@@ -3,7 +3,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   contacts,
   entities,
@@ -29,6 +28,10 @@ import type {
   SearchProjectionRepairOutcome,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 import { pgliteSearchRepairDeps } from "@/api/tests/search/projection-repair-pglite";
 
@@ -55,9 +58,6 @@ const entityId = (suffix: number): SafeId<"entity"> =>
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
-
-/** pglite stands in for both the request transaction and the owner handle. */
-const asTx = () => asTestRaw<Transaction>(db);
 
 type RepairLog = {
   failing: Set<string>;
@@ -175,7 +175,7 @@ test("the dirty mark rolls back with the mutation that wrote it", async () => {
   // type-aware lint; capture the rejection explicitly instead.
   const rejection: unknown = await db
     .transaction(async (tx) => {
-      await enqueueEntitySearchRepairs(asTestRaw<Transaction>(tx), [document]);
+      await enqueueEntitySearchRepairs(testTransaction(tx), [document]);
       throw new Error("mutation failed after enqueue");
     })
     .then(
@@ -189,7 +189,7 @@ test("the dirty mark rolls back with the mutation that wrote it", async () => {
   expect(await queueRows()).toEqual([]);
 
   await db.transaction(async (tx) => {
-    await enqueueEntitySearchRepairs(asTestRaw<Transaction>(tx), [document]);
+    await enqueueEntitySearchRepairs(testTransaction(tx), [document]);
   });
 
   expect(await queueRows()).toMatchObject([
@@ -201,7 +201,9 @@ test("repeat edits collapse onto one row and reset its schedule", async () => {
   const matter = await seedWorkspace(workspaceId(1));
   const document = await seedEntity(entityId(10), matter);
 
-  await enqueueEntitySearchRepairs(asTx(), [document]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+  );
   const first = (await queueRows()).at(0);
 
   // A row already backed off is due again once the source changes: the new
@@ -210,7 +212,9 @@ test("repeat edits collapse onto one row and reset its schedule", async () => {
     .update(searchProjectionRepairQueue)
     .set({ attempts: 4, nextAttemptAt: new Date(Date.now() + 3_600_000) })
     .where(eq(searchProjectionRepairQueue.sourceId, document));
-  await enqueueEntitySearchRepairs(asTx(), [document, document]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document, document]),
+  );
 
   const rows = await queueRows();
   expect(rows).toHaveLength(1);
@@ -230,7 +234,9 @@ test("a drained repair removes its row; a failed one backs off out of the batch"
   const healthy = await seedEntity(entityId(10), matter);
   const poison = await seedEntity(entityId(11), matter);
 
-  await enqueueEntitySearchRepairs(asTx(), [healthy, poison]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [healthy, poison]),
+  );
 
   const log = emptyLog();
   log.failing.add(poison);
@@ -259,7 +265,9 @@ test("overlapping failures spend one retry and a late flush respects the delay",
     entityId(10),
     await seedWorkspace(workspaceId(1)),
   );
-  await enqueueEntitySearchRepairs(asTx(), [document]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+  );
   const log = emptyLog();
   log.failing.add(document);
   const deps = repairDeps(log);
@@ -288,7 +296,9 @@ test("a permanently failing repair parks at the attempt cap and un-parks on a re
   const matter = await seedWorkspace(workspaceId(1));
   const poison = await seedEntity(entityId(10), matter);
 
-  await enqueueEntitySearchRepairs(asTx(), [poison]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [poison]),
+  );
   // One failure away from the cap (REPAIR_MAX_ATTEMPTS = 8), due now.
   await db
     .update(searchProjectionRepairQueue)
@@ -320,7 +330,9 @@ test("a permanently failing repair parks at the attempt cap and un-parks on a re
   expect(await queueRows()).toMatchObject([{ attempts: 8 }]);
 
   // A real edit re-marks the row, resetting the schedule and un-parking it.
-  await enqueueEntitySearchRepairs(asTx(), [poison]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [poison]),
+  );
   const fresh = emptyLog();
   expect(
     await drainSearchProjectionRepairQueue({ deps: repairDeps(fresh) }),
@@ -332,7 +344,9 @@ test("a queued source that no longer exists is dropped, not resurrected", async 
   const matter = await seedWorkspace(workspaceId(1));
   const document = await seedEntity(entityId(10), matter);
 
-  await enqueueEntitySearchRepairs(asTx(), [document]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+  );
   await db.delete(entities).where(eq(entities.id, document));
 
   // The upsert helpers this stands in for read their source and write
@@ -348,7 +362,9 @@ test("an edit that lands mid-repair survives the repair it raced", async () => {
   const matter = await seedWorkspace(workspaceId(1));
   const document = await seedEntity(entityId(10), matter);
 
-  await enqueueEntitySearchRepairs(asTx(), [document]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+  );
   const log = emptyLog();
   const deps = repairDeps(log);
   const racing: SearchProjectionRepairDeps = {
@@ -356,7 +372,9 @@ test("an edit that lands mid-repair survives the repair it raced", async () => {
     repair: {
       ...deps.repair,
       entity: async (claim) => {
-        await enqueueEntitySearchRepairs(asTx(), [document]);
+        await transactionScopedDb(db)(
+          async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+        );
         await deps.repair.entity(claim);
       },
     },
@@ -378,7 +396,9 @@ test("a drain claims at most one batch and leaves the rest queued", async () => 
     Array.from({ length: overflow }, (_unused, index) => entityId(100 + index)),
     matter,
   );
-  await enqueueEntitySearchRepairs(asTx(), documents);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, documents),
+  );
 
   const log = emptyLog();
   expect(
@@ -411,7 +431,7 @@ test("removing a party marks its matter, which nothing else records", async () =
           eq(workspaceContacts.contactId, party),
         ),
       );
-    await enqueueWorkspaceSearchRepairs(asTestRaw<Transaction>(tx), [matter]);
+    await enqueueWorkspaceSearchRepairs(testTransaction(tx), [matter]);
   });
 
   const survivor = await db
@@ -443,9 +463,15 @@ test("a flush repairs only the sources it was handed", async () => {
   const party = await seedContact(contactId(20));
   const document = await seedEntity(entityId(10), matter);
 
-  await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
-  await enqueueContactSearchRepairs(asTx(), [party]);
-  await enqueueEntitySearchRepairs(asTx(), [document]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueWorkspaceSearchRepairs(tx, [matter]),
+  );
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueContactSearchRepairs(tx, [party]),
+  );
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+  );
 
   const log = emptyLog();
   expect(
@@ -472,7 +498,9 @@ test("a second worker for a settled contact preserves a later matter retry", asy
     .update(workspaces)
     .set({ clientId: party })
     .where(eq(workspaces.id, matter));
-  await enqueueContactSearchRepairs(asTx(), [party]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueContactSearchRepairs(tx, [party]),
+  );
   const deps = pgliteSearchRepairDeps(client);
   const failed = emptyLog();
   failed.failing.add(matter);
@@ -488,7 +516,9 @@ test("a second worker for a settled contact preserves a later matter retry", asy
             kind: "contact",
             sourceIds: [party],
           });
-          await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
+          await transactionScopedDb(db)(
+            async (tx) => await enqueueWorkspaceSearchRepairs(tx, [matter]),
+          );
           await flushSearchRepairs({
             deps: repairDeps(failed),
             kind: "workspace",
@@ -532,9 +562,15 @@ test("a drain rebuilds every projection kind on the connection it is handed", as
     .set({ currentVersionId: version })
     .where(eq(entities.id, document));
 
-  await enqueueContactSearchRepairs(asTx(), [party]);
-  await enqueueWorkspaceSearchRepairs(asTx(), [matter]);
-  await enqueueEntitySearchRepairs(asTx(), [document]);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueContactSearchRepairs(tx, [party]),
+  );
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueWorkspaceSearchRepairs(tx, [matter]),
+  );
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, [document]),
+  );
 
   expect(
     await drainSearchProjectionRepairQueue({

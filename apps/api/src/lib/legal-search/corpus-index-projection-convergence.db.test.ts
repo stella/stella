@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -22,7 +21,7 @@ import {
 import { readCorpusIndexProjectionConvergenceTx } from "@/api/lib/legal-search/corpus-index-projection-convergence";
 import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -67,10 +66,7 @@ let db: ReturnType<typeof drizzle>;
 const readStatus = async () =>
   await db.transaction(
     async (tx) =>
-      await readCorpusIndexProjectionConvergenceTx(
-        asTestRaw<Transaction>(tx),
-        TARGET,
-      ),
+      await readCorpusIndexProjectionConvergenceTx(testTransaction(tx), TARGET),
   );
 
 type QuietGenerationFixture = {
@@ -521,7 +517,7 @@ test("stalled cleanup keeps an otherwise quiet generation from census", async ()
     await db.transaction(
       async (tx) =>
         await readCorpusIndexProjectionConvergenceTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           target,
         ),
     );
@@ -589,11 +585,11 @@ test("unpublished revisions hold only their own generation's census", async () =
     );
     const statuses = await db.transaction(async (tx) => ({
       other: await readCorpusIndexProjectionConvergenceTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         other,
       ),
       target: await readCorpusIndexProjectionConvergenceTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         target,
       ),
     }));

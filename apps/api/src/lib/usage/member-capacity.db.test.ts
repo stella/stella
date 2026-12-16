@@ -54,6 +54,10 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -160,7 +164,7 @@ const withRolledBackTx = async (
     await testDb.transaction(async (rawTx) => {
       // SAFETY: PGlite drizzle transaction is structurally compatible
       // with prod BunSQL transaction for the queries we run here.
-      await fn(asTestRaw<Transaction>(rawTx));
+      await fn(testTransaction(rawTx));
       rawTx.rollback();
     });
   } catch (error) {
@@ -630,63 +634,64 @@ describe("AI access for members", () => {
     );
 
   testState.beforeAll(async () => {
-    const owner = asTestRaw<Transaction>(testDb);
-    assignedUserId = await insertUser(owner);
-    unassignedUserId = await insertUser(owner);
-    departedUserId = await insertUser(owner);
-    fixtureUserIds.push(assignedUserId, unassignedUserId, departedUserId);
-    boundedOrgId = await insertOrganization(owner, {
-      state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
-      entitlement: { priceBasis: "per_seat", maxMembers: 10, seats: 2 },
-    });
-    selfManagedOrgId = await insertOrganization(owner, {
-      state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
-      entitlement: { priceBasis: "per_seat", maxMembers: 10, seats: 2 },
-    });
-    unboundedOrgId = await insertOrganization(owner, {
-      state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
-      entitlement: null,
-    });
-    unlimitedPolicyOrgId = await insertOrganization(owner, {
-      state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
-      entitlement: { priceBasis: "flat", maxMembers: null, seats: 2 },
-    });
-    seatBoundOrgId = await insertOrganization(owner, {
-      state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
-      entitlement: { priceBasis: "per_seat", maxMembers: null, seats: 2 },
-    });
-    fixtureOrgIds.push(
-      boundedOrgId,
-      selfManagedOrgId,
-      unboundedOrgId,
-      unlimitedPolicyOrgId,
-      seatBoundOrgId,
-    );
-    for (const organizationId of fixtureOrgIds) {
-      await insertMember(owner, organizationId, assignedUserId);
-      await insertMember(owner, organizationId, unassignedUserId);
-      await owner.insert(usageSeatAssignments).values({
-        organizationId,
-        userId: assignedUserId,
+    await transactionScopedDb(testDb)(async (owner) => {
+      assignedUserId = await insertUser(owner);
+      unassignedUserId = await insertUser(owner);
+      departedUserId = await insertUser(owner);
+      fixtureUserIds.push(assignedUserId, unassignedUserId, departedUserId);
+      boundedOrgId = await insertOrganization(owner, {
+        state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
+        entitlement: { priceBasis: "per_seat", maxMembers: 10, seats: 2 },
       });
-    }
-    // The bounded organization runs on its own key: a seat is required
-    // whichever key would serve the work.
-    const ownConfig = await encryptAIConfig(boundedOrgId, {
-      providers: [{ provider: "google", apiKey: "own-key" }],
-      overrideModels: {
-        chat: { provider: "google", modelId: "model-a" },
-        fast: { provider: "google", modelId: "model-a" },
-        pdf: { provider: "google", modelId: "model-a" },
-        reasoning: { provider: "google", modelId: "model-a" },
-      },
-      decision: null,
-    });
-    await owner.insert(organizationSettings).values({
-      id: createSafeId<"organizationSettings">(),
-      organizationId: boundedOrgId,
-      aiConfigEncrypted: ownConfig.ciphertext,
-      aiConfigIv: ownConfig.iv,
+      selfManagedOrgId = await insertOrganization(owner, {
+        state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
+        entitlement: { priceBasis: "per_seat", maxMembers: 10, seats: 2 },
+      });
+      unboundedOrgId = await insertOrganization(owner, {
+        state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
+        entitlement: null,
+      });
+      unlimitedPolicyOrgId = await insertOrganization(owner, {
+        state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
+        entitlement: { priceBasis: "flat", maxMembers: null, seats: 2 },
+      });
+      seatBoundOrgId = await insertOrganization(owner, {
+        state: ORGANIZATION_ACCESS_STATE.evaluationPeriod,
+        entitlement: { priceBasis: "per_seat", maxMembers: null, seats: 2 },
+      });
+      fixtureOrgIds.push(
+        boundedOrgId,
+        selfManagedOrgId,
+        unboundedOrgId,
+        unlimitedPolicyOrgId,
+        seatBoundOrgId,
+      );
+      for (const organizationId of fixtureOrgIds) {
+        await insertMember(owner, organizationId, assignedUserId);
+        await insertMember(owner, organizationId, unassignedUserId);
+        await owner.insert(usageSeatAssignments).values({
+          organizationId,
+          userId: assignedUserId,
+        });
+      }
+      // The bounded organization runs on its own key: a seat is required
+      // whichever key would serve the work.
+      const ownConfig = await encryptAIConfig(boundedOrgId, {
+        providers: [{ provider: "google", apiKey: "own-key" }],
+        overrideModels: {
+          chat: { provider: "google", modelId: "model-a" },
+          fast: { provider: "google", modelId: "model-a" },
+          pdf: { provider: "google", modelId: "model-a" },
+          reasoning: { provider: "google", modelId: "model-a" },
+        },
+        decision: null,
+      });
+      await owner.insert(organizationSettings).values({
+        id: createSafeId<"organizationSettings">(),
+        organizationId: boundedOrgId,
+        aiConfigEncrypted: ownConfig.ciphertext,
+        aiConfigIv: ownConfig.iv,
+      });
     });
   });
 
@@ -733,20 +738,16 @@ describe("AI access for members", () => {
       null,
     ]);
     expect(
-      await memberMayUseAI(
-        asTestRaw<Transaction>(testDb),
-        boundedOrgId,
-        unassignedUserId,
+      await transactionScopedDb(testDb)(
+        async (tx) => await memberMayUseAI(tx, boundedOrgId, unassignedUserId),
       ),
     ).toBe(true);
   });
 
   test("current membership is required even while access-state enforcement is off", async () => {
     expect(
-      await memberMayUseAI(
-        asTestRaw<Transaction>(testDb),
-        boundedOrgId,
-        departedUserId,
+      await transactionScopedDb(testDb)(
+        async (tx) => await memberMayUseAI(tx, boundedOrgId, departedUserId),
       ),
     ).toBe(false);
     expect(
@@ -760,10 +761,8 @@ describe("AI access for members", () => {
     });
     enforce();
     expect(
-      await memberMayUseAI(
-        asTestRaw<Transaction>(testDb),
-        boundedOrgId,
-        departedUserId,
+      await transactionScopedDb(testDb)(
+        async (tx) => await memberMayUseAI(tx, boundedOrgId, departedUserId),
       ),
     ).toBe(false);
   });
@@ -781,13 +780,17 @@ describe("AI access for members", () => {
 
   test("a per-seat policy without a member bound admits only seated members", async () => {
     enforce();
-    const owner = asTestRaw<Transaction>(testDb);
-    expect(await memberMayUseAI(owner, seatBoundOrgId, unassignedUserId)).toBe(
-      false,
-    );
-    expect(await memberMayUseAI(owner, seatBoundOrgId, assignedUserId)).toBe(
-      true,
-    );
+    expect(
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await memberMayUseAI(tx, seatBoundOrgId, unassignedUserId),
+      ),
+    ).toBe(false);
+    expect(
+      await transactionScopedDb(testDb)(
+        async (tx) => await memberMayUseAI(tx, seatBoundOrgId, assignedUserId),
+      ),
+    ).toBe(true);
   });
 
   test("an assigned member keeps AI access", async () => {
@@ -803,19 +806,17 @@ describe("AI access for members", () => {
 
   test("self-managed keys and organizations without a member bound need no seat", async () => {
     enforce();
-    for (const organizationId of [
-      selfManagedOrgId,
-      unboundedOrgId,
-      unlimitedPolicyOrgId,
-    ]) {
-      expect(
-        await memberMayUseAI(
-          asTestRaw<Transaction>(testDb),
-          organizationId,
-          unassignedUserId,
-        ),
-      ).toBe(true);
-    }
+    await transactionScopedDb(testDb)(async (tx) => {
+      for (const organizationId of [
+        selfManagedOrgId,
+        unboundedOrgId,
+        unlimitedPolicyOrgId,
+      ]) {
+        expect(await memberMayUseAI(tx, organizationId, unassignedUserId)).toBe(
+          true,
+        );
+      }
+    });
     // Self-managed keys still keep the own-key rule of the access state.
     expect(await authStatus(selfManagedOrgId, unassignedUserId)).toBe(
       ORG_AI_CONFIG_STATUS.ownKeyRequired,

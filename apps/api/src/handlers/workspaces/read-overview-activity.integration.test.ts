@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import { auditLogs, entities } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -25,6 +24,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { withTenantActionSizePolicy } from "@/api/lib/rate-limit/action-size-limits";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -84,12 +84,15 @@ const seedActivity = async ({
       trigger: { type: "direct" },
     },
   });
-  await recorder(asTestRaw<Transaction>(testDb), {
-    action,
-    resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-    resourceId,
-    ...(changes && { changes }),
-  });
+  await transactionScopedDb(testDb)(
+    async (tx) =>
+      await recorder(tx, {
+        action,
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+        resourceId,
+        ...(changes && { changes }),
+      }),
+  );
 
   const written = await testDb
     .select({ id: auditLogs.id })
@@ -120,11 +123,14 @@ const seedFormulaAgentActivity = async (): Promise<SafeId<"auditLog">> => {
       },
     },
   });
-  await recorder(asTestRaw<Transaction>(testDb), {
-    action: AUDIT_ACTION.UPDATE,
-    resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
-    resourceId,
-  });
+  await transactionScopedDb(testDb)(
+    async (tx) =>
+      await recorder(tx, {
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
+        resourceId,
+      }),
+  );
 
   const written = await testDb
     .select({ id: auditLogs.id })

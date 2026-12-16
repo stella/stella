@@ -11,7 +11,6 @@ import { eq, sql } from "drizzle-orm";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   documentReviewFindings,
   documentReviewRuns,
@@ -42,6 +41,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -256,7 +256,7 @@ const startDeletion = ({
       database: {
         transaction: async (work) =>
           await db.transaction(async (tx) => {
-            const outcome = await work(asTestRaw<Transaction>(tx));
+            const outcome = await work(testTransaction(tx));
             await beforeCommit?.();
             return outcome;
           }),
@@ -392,7 +392,7 @@ if (!databaseUrl || !runPostgresTests) {
         const releaseDocument = Promise.withResolvers<undefined>();
         const holder = holderDb.transaction(async (tx) => {
           await lockDocxSuggestionPendingCapacity({
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             workspaceId: ids.reviewedWorkspaceId,
             entityId: ids.entityId,
           });

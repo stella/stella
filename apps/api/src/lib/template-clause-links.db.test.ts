@@ -11,7 +11,6 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { CLAUSE_DIRECTIVES_INVALID_CODE } from "@stll/api-contract";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   clauses,
@@ -28,7 +27,7 @@ import {
   syncClauseHandler,
 } from "@/api/lib/template-clause-links";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -79,7 +78,7 @@ const linkIds = {
 const scopedDb: ScopedDb = async (callback) =>
   await testDb.transaction(async (tx) => {
     await tx.execute(sql.raw("RESET ROLE"));
-    return await callback(asTestRaw<Transaction>(tx));
+    return await callback(testTransaction(tx));
   });
 
 const noAuditRows: AuditRecorder = async () => undefined;

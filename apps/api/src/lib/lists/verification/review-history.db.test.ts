@@ -10,7 +10,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   legalListClaimReviewEvents,
@@ -26,7 +25,7 @@ import {
   reviewHistoryCursor,
 } from "@/api/lib/lists/verification/review-history";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -217,7 +216,7 @@ const readPage = async (
   await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
     const result = await readReviewHistory({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       workspaceId,
       organizationId,
       runId,
@@ -251,7 +250,7 @@ describe("review history", () => {
         await tx.execute(sql.raw("RESET ROLE"));
         return (
           await readReviewHistory({
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             workspaceId,
             organizationId,
             runId: args.runId ?? runId,

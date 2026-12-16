@@ -41,6 +41,7 @@ import { processSingleLegislationDocument } from "@/api/tests/helpers/legislatio
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const SOURCE_ID = toSafeId<"legislationSource">(
   "0198e331-e578-7000-8000-000000000a01",
@@ -308,7 +309,7 @@ export const registerExpressionBackfillCases = ({
           execute: options.db.execute.bind(options.db),
           transaction: async <T>(work: (tx: Transaction) => Promise<T>) =>
             await options.db.transaction(async (tx) => {
-              const failingTx = asTestRaw<Transaction>(
+              const failingTx = testTransaction(
                 new Proxy(tx, {
                   get: (target, property) => {
                     if (property === "insert") {

@@ -4,7 +4,6 @@ import { PgDialect } from "drizzle-orm/pg-core";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { Transaction } from "@/api/db/types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import {
   withAggregateEntityBatch,
@@ -12,7 +11,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import type { RowLockMode } from "@/api/lib/db/aggregate-lock";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const batchRecorder = () => {
   const predicates: ReturnType<PgDialect["sqlToQuery"]>[] = [];
@@ -38,7 +37,7 @@ const batchRecorder = () => {
       return [];
     },
   };
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     select: () => query,
     execute: async () => [],
   });

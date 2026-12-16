@@ -24,7 +24,7 @@ import {
   PARTIAL_OBSERVATION_KEY,
 } from "@/api/lib/legal-search/partial-observation-sql";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -47,9 +47,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const inTx = async <T>(operation: (tx: Transaction) => Promise<T>) =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 const decision = (
   id: ReturnType<typeof decisionId>,

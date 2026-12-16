@@ -65,7 +65,7 @@ import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -86,9 +86,7 @@ let nextDocument = 0;
 const runInTransaction = async <TResult>(
   operation: (tx: Transaction) => Promise<TResult>,
 ): Promise<TResult> =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 const documentId = (index: number): string =>
   `0198e331-e578-7000-8000-${String(index).padStart(12, "0")}`;
@@ -774,7 +772,7 @@ const failingOnce = (
   return async (operation) =>
     await db.transaction(async (tx) => {
       const before = await countStarted(tx, entityIds);
-      const value = await operation(asTestRaw<Transaction>(tx));
+      const value = await operation(testTransaction(tx));
       if (
         !failed &&
         fails({ before, after: await countStarted(tx, entityIds) })

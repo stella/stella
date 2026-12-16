@@ -1,13 +1,12 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   validateOrgUserId,
   validateOrgUserIds,
 } from "@/api/lib/validated-org-user-id";
 import { mintAuthProviderIdValue } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 // `user.id` and `member.user_id` are text columns holding whatever the auth
 // provider mints. The default generator produces base62 text and a configured
@@ -16,7 +15,7 @@ const AUTH_GENERATED_ID = mintAuthProviderIdValue();
 const UUID_ID = "0191d14d-9a63-7d2e-a021-06053e542c85";
 
 const txReturning = (rows: { userId: string }[]) =>
-  asTestRaw<Transaction>({
+  transactionDouble({
     select: () => ({
       from: () => ({
         where: () => ({
@@ -54,7 +53,7 @@ describe("validateOrgUserId", () => {
 });
 
 const txWhereReturning = (rows: { userId: string }[]) =>
-  asTestRaw<Transaction>({
+  transactionDouble({
     select: () => ({
       from: () => ({
         where: async () => rows,
@@ -85,7 +84,7 @@ describe("validateOrgUserIds", () => {
 
   test("an empty list validates without a read", async () => {
     const validated = await validateOrgUserIds(
-      asTestRaw<Transaction>({}),
+      transactionDouble({}),
       [],
       organizationId,
     );

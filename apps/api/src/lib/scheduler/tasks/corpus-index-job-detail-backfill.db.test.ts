@@ -3,7 +3,6 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawIndexJobs,
@@ -19,7 +18,7 @@ import {
   validateCorpusIndexJobChecksTx,
 } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
 import type { CorpusIndexJobDetailFamily } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -144,7 +143,7 @@ const runBatch = async (options: {
 }) =>
   await db.transaction(
     async (tx) =>
-      await runCorpusIndexJobDetailBatchTx(asTestRaw<Transaction>(tx), options),
+      await runCorpusIndexJobDetailBatchTx(testTransaction(tx), options),
   );
 
 beforeAll(async () => {
@@ -318,8 +317,7 @@ test("the walked trails end with both checks validated", async () => {
   await runBatch({ cursor: null, family: "case_law" });
   await runBatch({ cursor: null, family: "legislation" });
   await db.transaction(
-    async (tx) =>
-      await validateCorpusIndexJobChecksTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await validateCorpusIndexJobChecksTx(testTransaction(tx)),
   );
 
   expect([
@@ -334,8 +332,7 @@ test("the walked trails end with both checks validated", async () => {
   // Validating again is what lets the repair be retried: a validated check is
   // a no-op, not a second scan or an error.
   await db.transaction(
-    async (tx) =>
-      await validateCorpusIndexJobChecksTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await validateCorpusIndexJobChecksTx(testTransaction(tx)),
   );
   expect(
     await isCheckValidated(

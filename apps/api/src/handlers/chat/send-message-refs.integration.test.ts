@@ -1,6 +1,7 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { inArray } from "drizzle-orm";
+import { inArray, is } from "drizzle-orm";
+import { PgAsyncTransaction } from "drizzle-orm/pg-core";
 
 import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
 import {
@@ -50,6 +51,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createChatStreamMock } from "@/api/tests/helpers/chat-stream-mock";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -93,7 +95,11 @@ const sendMessage = createSendMessage({
   loadWebSearchProviders: async (tx) => {
     // In the request's own transaction: the test database has one
     // connection.
-    await beforeAcceptance?.(asTestRaw<Transaction>(tx));
+    // The handler types its transaction as a reader.
+    if (!is(tx, PgAsyncTransaction)) {
+      return panic("The handler read its providers outside a transaction");
+    }
+    await beforeAcceptance?.(testTransaction(tx));
     return { urlFetcher: null, webSearchProvider: null };
   },
   rollbackSideEffects: rollbackUnpersistedChatSideEffects,

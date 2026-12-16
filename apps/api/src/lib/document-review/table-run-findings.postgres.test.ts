@@ -19,7 +19,6 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { createTestClock } from "@stll/test-kit";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   documentReviewFindings,
@@ -63,6 +62,10 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -260,15 +263,18 @@ const openRun = async (
   playbook: PlaybookFixture,
   projection: PlaybookRunProjection,
 ): Promise<RunFixture> => {
-  const { runs } = await createPlaybookTableRuns({
-    tx: asTestRaw<Transaction>(db),
-    workspaceId: ids.workspaceId,
-    organizationId: ids.organizationId,
-    userId: ids.userId,
-    playbook: playbook.playbook,
-    docTypeGate: null,
-    projection,
-  });
+  const { runs } = await transactionScopedDb(db)(
+    async (tx) =>
+      await createPlaybookTableRuns({
+        tx,
+        workspaceId: ids.workspaceId,
+        organizationId: ids.organizationId,
+        userId: ids.userId,
+        playbook: playbook.playbook,
+        docTypeGate: null,
+        projection,
+      }),
+  );
   const run = runs.at(0) ?? panic("The fixture document opened no run");
   return { ...playbook, runId: run.runId };
 };
@@ -488,7 +494,7 @@ if (!databaseUrl || !runPostgresTests) {
         await withGatedTestClients(databaseUrl, async ({ openClient }) => {
           const { db: holderDb } = openClient();
           await holderDb.transaction(async (tx) => {
-            await lockActiveTableRun(asTestRaw<Transaction>(tx), {
+            await lockActiveTableRun(testTransaction(tx), {
               workspaceId: ids.workspaceId,
               entityId: ids.entityId,
             });

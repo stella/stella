@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { workspaceMembers, workspaces } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
@@ -17,7 +16,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -104,7 +103,7 @@ if (!databaseUrl || !runPostgresTests) {
             async (tx) =>
               await withMatterAccess(
                 {
-                  tx: asTestRaw<Transaction>(tx),
+                  tx: testTransaction(tx),
                   organizationId: seeded.home,
                   userId: seeded.userId,
                   workspaceId,

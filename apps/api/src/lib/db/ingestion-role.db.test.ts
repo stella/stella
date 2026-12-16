@@ -6,7 +6,7 @@ import type { Transaction } from "@/api/db/types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>> | undefined;
@@ -27,7 +27,7 @@ const roleOf = async (tx: Transaction) =>
 
 test("the work runs as the ingestion role and the transaction gets its own role back", async () => {
   await db.transaction(async (raw) => {
-    const tx = asTestRaw<Transaction>(raw);
+    const tx = testTransaction(raw);
     const before = await roleOf(tx);
     expect(await asIngestionRole(tx, async () => await roleOf(tx))).toEqual({
       role: "stella_ingestion",
@@ -38,7 +38,7 @@ test("the work runs as the ingestion role and the transaction gets its own role 
 
 test("a throw inside the work reaches the caller as itself, and the transaction keeps its own role", async () => {
   await db.transaction(async (raw) => {
-    const tx = asTestRaw<Transaction>(raw);
+    const tx = testTransaction(raw);
     const before = await roleOf(tx);
     const failure = new Error("work failed");
     const thrown = await asIngestionRole(tx, async () => {
@@ -51,7 +51,7 @@ test("a throw inside the work reaches the caller as itself, and the transaction 
 
 test("a failed statement inside the work keeps its SQLSTATE, and the transaction goes on as its own role", async () => {
   await db.transaction(async (raw) => {
-    const tx = asTestRaw<Transaction>(raw);
+    const tx = testTransaction(raw);
     const before = await roleOf(tx);
     const thrown = await asIngestionRole(
       tx,
@@ -74,7 +74,7 @@ test("a handle outside a transaction is refused before the work runs", async () 
 
 test("under a role already set, the work returns to that role", async () => {
   await db.transaction(async (raw) => {
-    const tx = asTestRaw<Transaction>(raw);
+    const tx = testTransaction(raw);
     await tx.execute(sql`SELECT set_config('role', 'stella', true)`);
     await asIngestionRole(tx, async () => await roleOf(tx));
     expect(await roleOf(tx)).toEqual({ role: "stella" });

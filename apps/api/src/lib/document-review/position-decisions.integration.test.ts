@@ -18,7 +18,6 @@ import {
 } from "bun:test";
 import { inArray } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import { documentReviewFindings, documentReviewRuns } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -31,6 +30,7 @@ import type {
 } from "@/api/lib/document-review/run-contract";
 import { membershipScopedDb } from "@/api/tests/helpers/application-role-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -274,7 +274,7 @@ describe("position decision overlay", () => {
   test("asking about no positions asks the database nothing", async () => {
     expect(
       await readPositionDecisionOverlay({
-        tx: asTestRaw<Transaction>({
+        tx: transactionDouble({
           select: () => {
             throw new Error("unexpected query");
           },

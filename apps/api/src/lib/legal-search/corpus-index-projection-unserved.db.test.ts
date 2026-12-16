@@ -7,7 +7,6 @@ import fc from "fast-check";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -32,7 +31,7 @@ import {
   readCorpusProjectionUnservedPageTx,
 } from "@/api/lib/legal-search/corpus-index-projection-unserved";
 import { isRecord } from "@/api/lib/type-guards";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = { family: "case_law", generation: "case_law_v5" } as const;
@@ -606,10 +605,7 @@ const readCounts = async () =>
   okValue(
     await db.transaction(
       async (tx) =>
-        await readCorpusProjectionUnservedCountsTx(
-          asTestRaw<Transaction>(tx),
-          TARGET,
-        ),
+        await readCorpusProjectionUnservedCountsTx(testTransaction(tx), TARGET),
     ),
   );
 
@@ -647,25 +643,19 @@ const readPage = async (
   await db.transaction(async (tx) => {
     switch (kind) {
       case "at_risk":
-        return await readCorpusProjectionUnservedPageTx(
-          asTestRaw<Transaction>(tx),
-          {
-            ...TARGET,
-            kind,
-            limit: PAGE_SIZE,
-            after: after?.kind === "at_risk" ? after : null,
-          },
-        );
+        return await readCorpusProjectionUnservedPageTx(testTransaction(tx), {
+          ...TARGET,
+          kind,
+          limit: PAGE_SIZE,
+          after: after?.kind === "at_risk" ? after : null,
+        });
       case "absent":
-        return await readCorpusProjectionUnservedPageTx(
-          asTestRaw<Transaction>(tx),
-          {
-            ...TARGET,
-            kind,
-            limit: PAGE_SIZE,
-            after: after?.kind === "absent" ? after : null,
-          },
-        );
+        return await readCorpusProjectionUnservedPageTx(testTransaction(tx), {
+          ...TARGET,
+          kind,
+          limit: PAGE_SIZE,
+          after: after?.kind === "absent" ? after : null,
+        });
       default:
         kind satisfies never;
         return panic("Unhandled unserved kind");

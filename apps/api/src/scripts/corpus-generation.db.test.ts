@@ -159,7 +159,7 @@ const PENDING_ENTITY_ID = "0198e331-e578-7000-8000-000000000799";
 const rootHandle = (): CaseLawRootHandle =>
   asTestRaw<CaseLawRootHandle>({
     transaction: async <T>(fn: (tx: Transaction) => Promise<T>) =>
-      await db.transaction(async (tx) => await fn(asTestRaw<Transaction>(tx))),
+      await db.transaction(async (tx) => await fn(testTransaction(tx))),
     execute: async (query: Parameters<typeof db.execute>[0]) =>
       await db.execute(query),
   });
@@ -492,9 +492,7 @@ describe("corpus generation operator command", () => {
   test("serve flips through the command: a dry run, then --apply with its receipt, each exit 0", async () => {
     const fixture = createCorpusFlipFixture(
       async (work) =>
-        await db.transaction(
-          async (tx) => await work(asTestRaw<Transaction>(tx)),
-        ),
+        await db.transaction(async (tx) => await work(testTransaction(tx))),
     );
     await fixture.readyPair();
     const serve = async (
@@ -680,9 +678,7 @@ describe("corpus generation operator command", () => {
   test("serve takes an older unrevoked proof only when the operator names the acceptance, on the dry run and the apply alike, and the receipt records it", async () => {
     const fixture = createCorpusFlipFixture(
       async (work) =>
-        await db.transaction(
-          async (tx) => await work(asTestRaw<Transaction>(tx)),
-        ),
+        await db.transaction(async (tx) => await work(testTransaction(tx))),
     );
     await fixture.readyPair();
     const aged = flipRouteOf("case_law_v10");
@@ -1425,7 +1421,7 @@ describe("retire", () => {
         db.transaction(
           async (tx) =>
             await purgeRetiredBookkeepingPageTx(
-              asTestRaw<Transaction>(tx),
+              testTransaction(tx),
               { family: "case_law", generation: "case_law_v6" },
               { keyset: { task: null, revision: null }, limit: 10 },
             ),

@@ -8,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
@@ -31,7 +30,7 @@ import {
   revertCourtIdentityTx,
   selectCourtIdentityPageStatement,
 } from "@/api/scripts/repair-court-identity-plan";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -234,7 +233,7 @@ describe("repair-court-identity statements", () => {
       (
         await db.transaction(
           async (tx) =>
-            await assignDecisionCourtIdsTx(asTestRaw<Transaction>(tx), {
+            await assignDecisionCourtIdsTx(testTransaction(tx), {
               sourceId: regionalSourceId,
               assignments: idOnly.map(({ row, to, courtId }) => ({
                 decisionId: row.id,

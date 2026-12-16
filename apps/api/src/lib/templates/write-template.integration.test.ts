@@ -2,7 +2,6 @@ import { Result, UnhandledException } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -26,6 +25,7 @@ import { writeStoredTemplate } from "@/api/lib/templates/write-template";
 import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -388,7 +388,7 @@ test("a reclaimed upload cannot publish after its writer ownership expires", asy
     await Result.tryPromise(
       async () =>
         await testDb.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         ),
     );
   const result = await Result.gen(() =>

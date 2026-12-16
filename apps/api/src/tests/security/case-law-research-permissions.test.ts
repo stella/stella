@@ -23,6 +23,7 @@ import {
 } from "@/api/lib/permission-authorization";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { discoverSafeHandlers } from "../../../scripts/lib/enumerate-safe-handlers";
 
@@ -208,7 +209,7 @@ describe("an answer run is priced before it claims cells", () => {
       fn: (tx: Transaction) => Promise<T>,
     ): Promise<Result<T, SafeDbError>> => {
       transactions += 1;
-      return Result.ok(await fn(asTestRaw<Transaction>(noEntitlementTx)));
+      return Result.ok(await fn(transactionDouble(noEntitlementTx)));
     };
 
     const result = await runResearchAnswers.handler(

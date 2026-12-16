@@ -66,6 +66,7 @@ import {
   FLIP_V10,
 } from "@/api/tests/helpers/corpus-flip-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -335,7 +336,7 @@ const runSeed = async (
   const out: string[] = [];
   const rootDb = asTestRaw<CaseLawRootHandle>({
     transaction: async <T>(fn: (tx: Transaction) => Promise<T>) =>
-      await db.transaction(async (tx) => await fn(asTestRaw<Transaction>(tx))),
+      await db.transaction(async (tx) => await fn(testTransaction(tx))),
     execute: async (query: Parameters<typeof db.execute>[0]) =>
       await db.execute(query),
   });
@@ -655,9 +656,7 @@ if (!databaseUrl || !runPostgresTests) {
         ]);
         const fixture = createCorpusFlipFixture(
           async (work) =>
-            await db.transaction(
-              async (tx) => await work(asTestRaw<Transaction>(tx)),
-            ),
+            await db.transaction(async (tx) => await work(testTransaction(tx))),
         );
         // The suite runs alone on a fresh clone and this test runs last, so
         // the pair it registers and flips is left as it ends.

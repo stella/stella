@@ -3,7 +3,6 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import {
@@ -17,7 +16,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { CORPUS_PROJECTION_DELETE_COALESCING } from "@/api/lib/legal-search/corpus-index-projection-delete-batch";
 import { CORPUS_PROJECTION_DELETE_TASK_MAX_REVISIONS } from "@/api/lib/legal-search/corpus-index-projection-engine";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -126,16 +125,13 @@ const turn = async (
 ): Promise<CoalescedCorpusProjectionCleanupClaim> =>
   await db.transaction(
     async (tx) =>
-      await claimCoalescedCorpusProjectionCleanupTx(
-        asTestRaw<Transaction>(tx),
-        {
-          family: target.family,
-          generation: target.generation,
-          indexId: target.indexId,
-          leaseMs: 60_000,
-          testNow: new Date(nowMs),
-        },
-      ),
+      await claimCoalescedCorpusProjectionCleanupTx(testTransaction(tx), {
+        family: target.family,
+        generation: target.generation,
+        indexId: target.indexId,
+        leaseMs: 60_000,
+        testNow: new Date(nowMs),
+      }),
   );
 
 const requestOf = (claim: CoalescedCorpusProjectionCleanupClaim) =>
@@ -244,15 +240,12 @@ test("an expired task comes back a page at a time and goes out again as one", as
     recovered += (
       await db.transaction(
         async (tx) =>
-          await recoverExpiredCorpusProjectionIntentsTx(
-            asTestRaw<Transaction>(tx),
-            {
-              family: STORED.family,
-              generation: STORED.generation,
-              limit: 128,
-              testNow: new Date(recoverAt + page * MINUTE_MS),
-            },
-          ),
+          await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+            family: STORED.family,
+            generation: STORED.generation,
+            limit: 128,
+            testNow: new Date(recoverAt + page * MINUTE_MS),
+          }),
       )
     ).length;
     // Between recovery pages the returned revisions wait their new window.

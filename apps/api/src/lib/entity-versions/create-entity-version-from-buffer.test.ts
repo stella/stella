@@ -38,6 +38,7 @@ import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const workerState = testState.forConfig(envDocumentProcessingWorker);
@@ -125,7 +126,7 @@ const requestedKeys = (method: FakeS3Method): string[] =>
     .map((request) => request.key);
 
 const createTestTransaction = (): Transaction =>
-  asTestRaw<Transaction>({
+  transactionDouble({
     delete: (table: unknown) => {
       if (table === bufferObjectCleanupIntents) {
         return { where: async () => undefined };

@@ -5,7 +5,6 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import type { ParsedList, SanctionsSource } from "@stll/sanctions";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { sanctionsSources } from "@/api/db/schema";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -16,7 +15,7 @@ import {
 import { sanctionsSourceIds } from "@/api/lib/lists/sanctions/source-config";
 import { SanctionsRefreshError } from "@/api/lib/lists/sanctions/source-fetch";
 import { SCHEDULER_MAX_RUNTIME_MS } from "@/api/lib/scheduler/run-limits";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_URL =
@@ -33,7 +32,7 @@ beforeAll(async () => {
   scopedDb = async (fn) =>
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      return await fn(asTestRaw<Transaction>(tx));
+      return await fn(testTransaction(tx));
     });
 });
 

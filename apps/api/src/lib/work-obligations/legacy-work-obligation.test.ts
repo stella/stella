@@ -8,7 +8,6 @@ import {
 } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   WORK_OBLIGATION_EVENT_TYPE,
@@ -24,7 +23,7 @@ import {
   legacyWorkObligationValues,
 } from "@/api/lib/work-obligations/legacy-work-obligation";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -179,7 +178,7 @@ const bridge = async (entityId: SafeId<"entity">) =>
   await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
     await ensureLegacyWorkObligation({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       entityId,
       workspaceId: ids.wsA1,
     });

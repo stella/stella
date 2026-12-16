@@ -44,6 +44,7 @@ import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemet
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock, toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const storedZip = async (
@@ -381,7 +382,7 @@ const listedTemplateContext = () =>
     ]),
   });
 const WORKSPACE_ID = "00000000-0000-4000-8000-000000000009";
-const fakeTransaction = asTestRaw<Transaction>({});
+const fakeTransaction = transactionDouble({});
 
 type PersistFilledDocumentInput = {
   afterCreate: (tx: Transaction, created: unknown) => Promise<void>;

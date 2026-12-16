@@ -35,7 +35,7 @@ import {
   caseLawWaitingReplacementsQuery,
 } from "@/api/lib/observability/case-law-freshness-metrics";
 import { planLines } from "@/api/tests/helpers/explain-plan";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const INDEX_ID = "case_law_v5_cs_sk";
@@ -172,7 +172,7 @@ const explain = async (
   } = {},
 ): Promise<Plan> =>
   await db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     // A table this small lets the planner hash or sort where production,
     // with millions of rows, walks the index; pin the production shape.
     await tx.execute(sql`SET LOCAL enable_hashjoin = off`);
@@ -393,7 +393,7 @@ test("the claim's decision probes the erasure records of its page alone, however
     });
   // The fixture reaches the records: without them no row would be kept.
   const decided = await db.transaction(
-    async (tx) => await decide(asTestRaw<Transaction>(tx)),
+    async (tx) => await decide(testTransaction(tx)),
   );
   expect(decided.map(({ disposition }) => disposition)).toEqual(
     Array.from({ length: LIMIT }, () => "kept_superseded"),

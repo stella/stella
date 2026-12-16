@@ -3,7 +3,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   documentProcessingRuns,
   entities,
@@ -20,7 +19,7 @@ import { lookupByVerificationCode } from "@/api/lib/entity-versions/document-ref
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -260,7 +259,7 @@ const runCopy = async (
           await tx.execute(sql.raw("RESET ROLE"));
           return await copyEntities({
             organizationId: matter.organizationId,
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             targetWorkspaceId: matter.workspaceId,
             targetParentId: null,
             userId: matter.userId,
@@ -401,7 +400,7 @@ test("rolling back after the copy also removes its extraction runs", async () =>
         await tx.execute(sql.raw("RESET ROLE"));
         await copyEntities({
           organizationId: matter.organizationId,
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           targetWorkspaceId: matter.workspaceId,
           targetParentId: null,
           userId: matter.userId,
@@ -583,7 +582,7 @@ const lookUpCode = async (
   await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
     return await lookupByVerificationCode({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       organizationId,
       verificationCode,
     });
@@ -604,7 +603,7 @@ test("a move requires a complete live version snapshot before writing target row
       });
       return await copyEntities({
         organizationId: sourceMatter.organizationId,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         targetWorkspaceId: targetMatter.workspaceId,
         targetParentId: null,
         userId: sourceMatter.userId,
@@ -661,7 +660,7 @@ test("a move carries every version with its frozen stamp and verification code",
           await tx.execute(sql.raw("RESET ROLE"));
           const result = await copyEntities({
             organizationId: sourceMatter.organizationId,
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             targetWorkspaceId: targetMatter.workspaceId,
             targetParentId: null,
             userId: sourceMatter.userId,
@@ -785,7 +784,7 @@ test("a copy mints new codes and leaves the source's codes in place", async () =
           await tx.execute(sql.raw("RESET ROLE"));
           return await copyEntities({
             organizationId: sourceMatter.organizationId,
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             targetWorkspaceId: targetMatter.workspaceId,
             targetParentId: null,
             userId: sourceMatter.userId,

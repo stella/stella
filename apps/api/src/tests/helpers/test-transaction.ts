@@ -1,3 +1,10 @@
+import { panic } from "better-result";
+import { is } from "drizzle-orm";
+import type { AnyRelations } from "drizzle-orm";
+import { PgAsyncTransaction } from "drizzle-orm/pg-core";
+import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
+import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy";
+
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
@@ -5,18 +12,28 @@ import type { CreateIngestionDbOptions } from "@/api/db/scoped";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
- * A transaction a test driver opened. A database handle is not one: only a
- * transaction can roll back, so a database passed here does not typecheck.
+ * A transaction a test driver opened: Drizzle's own class, whose protected
+ * member no object literal can declare. Neither a database nor a scripted
+ * double is one, whatever methods it has.
  */
-type DriverTransaction = { rollback: () => never };
+export type DriverTransaction = PgAsyncTransaction<
+  PgQueryResultHKT,
+  AnyRelations
+>;
 
 /**
  * A test driver's open transaction, typed as production's. Only the driver's
  * result types differ; the handle is the real transaction, so `SAVEPOINT`,
- * `SET LOCAL` and a rollback on error behave as they do in production.
+ * `SET LOCAL` and a rollback on error behave as they do in production. The class
+ * is checked when it runs too, since a cast gets past the type.
  */
 export const testTransaction = (tx: DriverTransaction): Transaction =>
-  asTestRaw<Transaction>(tx);
+  is(tx, PgAsyncTransaction)
+    ? asTestRaw<Transaction>(tx)
+    : panic("A test transaction must be one a driver opened.");
+
+/** The calls a script answers, under whatever names the code under test uses. */
+type ScriptedMembers = Record<string, unknown>;
 
 /**
  * A scripted double typed as a transaction: an object that answers only the
@@ -25,8 +42,35 @@ export const testTransaction = (tx: DriverTransaction): Transaction =>
  * here; code that needs SQL semantics runs on `transactionScopedDb`.
  */
 export const transactionDouble = (
-  double: object & { transaction?: never; rollback?: never },
+  double: ScriptedMembers & { transaction?: never; rollback?: never },
 ): Transaction => asTestRaw<Transaction>(double);
+
+/**
+ * A scripted double that nests work in savepoints: `transaction` runs its
+ * callback on the script's own savepoint, and `rollback` aborts it by
+ * throwing. No SQL runs, so it covers code that only needs the two to exist;
+ * a transaction a driver opened goes through `testTransaction`.
+ */
+export const savepointDouble = (
+  double: ScriptedMembers & {
+    transaction: (
+      run: (savepoint: Transaction) => Promise<unknown>,
+    ) => Promise<unknown>;
+    rollback: () => never;
+    nestedIndex?: never;
+  },
+): Transaction => asTestRaw<Transaction>(double);
+
+/**
+ * A proxy database whose script answers every statement, typed as a
+ * transaction. No server stands behind it, so there is no transaction to
+ * leave and nothing to roll back; the double covers query building and row
+ * mapping only. A database with a client, or a transaction, does not typecheck
+ * here: those run on `transactionScopedDb`.
+ */
+export const scriptedProxyTransaction = (
+  database: PgRemoteDatabase & { $client?: never; rollback?: never },
+): Transaction => asTestRaw<Transaction>(database);
 
 /**
  * A scripted scoped database: a unit double that answers each scope with

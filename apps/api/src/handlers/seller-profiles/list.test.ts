@@ -9,6 +9,7 @@ import type { ApiRoutePath } from "@/api/http/api-route-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 
 import listSellerProfiles from "./list";
@@ -18,7 +19,7 @@ type ListContext = Parameters<typeof listSellerProfiles.handler>[0];
 describe("seller profile listing", () => {
   test("scopes the list to the active organization", async () => {
     let where: SQL | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: () => ({
         from: () => ({
           where: (condition: SQL) => {

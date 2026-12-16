@@ -77,7 +77,7 @@ import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expr
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -281,7 +281,7 @@ const transactionRunner =
     const dies = crash.type === "transaction" && crash.index === index;
     crashIf(model, dies && crash.phase === "before", `transaction ${index}`);
     return await db.transaction(async (tx) => {
-      const value = await operation(asTestRaw<Transaction>(tx));
+      const value = await operation(testTransaction(tx));
       crashIf(model, dies, `commit of transaction ${index}`);
       return value;
     });
@@ -388,7 +388,7 @@ const shardsOf = async (leases: readonly CorpusProjectionIntentLease[]) => {
   const caps = await db.transaction(
     async (tx) =>
       await readCorpusProjectionOfflineRequestCapsTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         leases,
       ),
   );
@@ -689,18 +689,15 @@ const applyCommand = async (model: Model, next: Command) => {
       const sweptAt = await now(model);
       await db.transaction(
         async (tx) =>
-          await recoverExpiredCorpusProjectionIntentsTx(
-            asTestRaw<Transaction>(tx),
-            {
-              ...TARGET,
-              scope: {
-                type: "subjects",
-                entityIds: model.entityIds.map(toLegislationId),
-              },
-              limit: 32,
-              testNow: sweptAt,
+          await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+            ...TARGET,
+            scope: {
+              type: "subjects",
+              entityIds: model.entityIds.map(toLegislationId),
             },
-          ),
+            limit: 32,
+            testNow: sweptAt,
+          }),
       );
       return;
     }
@@ -737,19 +734,16 @@ const applyCommand = async (model: Model, next: Command) => {
       const readAt = await now(model);
       const provable = await db.transaction(
         async (tx) =>
-          await readProvableCorpusProjectionAppendsTx(
-            asTestRaw<Transaction>(tx),
-            {
-              ...TARGET,
-              scope: {
-                type: "subjects",
-                entityIds: model.entityIds.map(toLegislationId),
-              },
-              afterIndexId: null,
-              limit: 32,
-              testNow: readAt,
+          await readProvableCorpusProjectionAppendsTx(testTransaction(tx), {
+            ...TARGET,
+            scope: {
+              type: "subjects",
+              entityIds: model.entityIds.map(toLegislationId),
             },
-          ),
+            afterIndexId: null,
+            limit: 32,
+            testNow: readAt,
+          }),
       );
       if (provable === null) {
         return;
@@ -764,19 +758,16 @@ const applyCommand = async (model: Model, next: Command) => {
       const provedAt = await now(model);
       await db.transaction(
         async (tx) =>
-          await proveAcceptedCorpusProjectionAppendsTx(
-            asTestRaw<Transaction>(tx),
-            {
-              indexId: provable.indexId,
-              census: census.isOk() ? census.value : panic("Census failed"),
-              timing: {
-                type: "after_barrier",
-                censusStart: provable.censusStart,
-                publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
-              },
-              testNow: provedAt,
+          await proveAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+            indexId: provable.indexId,
+            census: census.isOk() ? census.value : panic("Census failed"),
+            timing: {
+              type: "after_barrier",
+              censusStart: provable.censusStart,
+              publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
             },
-          ),
+            testNow: provedAt,
+          }),
       );
       return;
     }
@@ -814,18 +805,15 @@ const applyCommand = async (model: Model, next: Command) => {
         const erasedAt = await now(model);
         await db.transaction(
           async (tx) =>
-            await advanceCorpusProjectionErasuresTx(
-              asTestRaw<Transaction>(tx),
-              {
-                ...TARGET,
-                scope: {
-                  type: "subjects",
-                  entityIds: [toLegislationId(entityId)],
-                },
-                limit: 1,
-                testNow: erasedAt,
+            await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
+              ...TARGET,
+              scope: {
+                type: "subjects",
+                entityIds: [toLegislationId(entityId)],
               },
-            ),
+              limit: 1,
+              testNow: erasedAt,
+            }),
         );
       }
       return;
@@ -1265,17 +1253,14 @@ const startWholeRequest = async (
 ) =>
   await db.transaction(
     async (tx) =>
-      await startCorpusProjectionOfflineRequestChunkTx(
-        asTestRaw<Transaction>(tx),
-        {
-          request: {
-            requestId: Bun.randomUUIDv7(),
-            plannedRevisionCount: leases.length,
-          },
-          leases,
-          testNow,
+      await startCorpusProjectionOfflineRequestChunkTx(testTransaction(tx), {
+        request: {
+          requestId: Bun.randomUUIDv7(),
+          plannedRevisionCount: leases.length,
         },
-      ),
+        leases,
+        testNow,
+      }),
   );
 
 const intentOf = async (intentId: IntentId) =>
@@ -1314,7 +1299,7 @@ const capsOfPending = async (model: Model) => {
   const caps = await db.transaction(
     async (tx) =>
       await readCorpusProjectionOfflineRequestCapsTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         leases,
       ),
   );
@@ -1435,21 +1420,15 @@ describe("offline request caps", () => {
     const recordedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await recordAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            accepted: started.map(
-              ({ intentId, leaseToken, documentCount }) => ({
-                intentId,
-                leaseToken: leaseToken ?? panic("Started without a lease"),
-                documentCount:
-                  documentCount ?? panic("Started without a count"),
-              }),
-            ),
-            delivery: { type: "offline_indexer", fault: "documents" },
-            testNow: recordedAt,
-          },
-        ),
+        await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          accepted: started.map(({ intentId, leaseToken, documentCount }) => ({
+            intentId,
+            leaseToken: leaseToken ?? panic("Started without a lease"),
+            documentCount: documentCount ?? panic("Started without a count"),
+          })),
+          delivery: { type: "offline_indexer", fault: "documents" },
+          testNow: recordedAt,
+        }),
     );
     await runCommands(model, [
       { type: "advance", ms: LEASE_MS + ENDED_AFTER_MS },
@@ -1491,7 +1470,7 @@ describe("offline request caps", () => {
       return await db.transaction(
         async (tx) =>
           await startCorpusProjectionOfflineRequestChunkTx(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             { request, leases: part, testNow: at },
           ),
       );
@@ -1560,7 +1539,7 @@ describe("offline request caps", () => {
     const caps = await db.transaction(
       async (tx) =>
         await readCorpusProjectionOfflineRequestCapsTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           leases,
         ),
     );
@@ -1577,7 +1556,7 @@ describe("offline request caps", () => {
         db.transaction(
           async (tx) =>
             await startCorpusProjectionOfflineRequestChunkTx(
-              asTestRaw<Transaction>(tx),
+              testTransaction(tx),
               {
                 request,
                 leases: [{ lease, expectedDocumentCount: 1 }],
@@ -1617,14 +1596,11 @@ describe("offline request caps", () => {
     // transaction of the request waits for this one and counts its rows. It
     // is the same lock however the caller spells the request's identity.
     const held = await db.transaction(async (tx) => {
-      await startCorpusProjectionOfflineRequestChunkTx(
-        asTestRaw<Transaction>(tx),
-        {
-          request: { ...request, requestId: request.requestId.toUpperCase() },
-          leases: counts.slice(0, MODEL_START_CHUNK),
-          testNow: startedAt,
-        },
-      );
+      await startCorpusProjectionOfflineRequestChunkTx(testTransaction(tx), {
+        request: { ...request, requestId: request.requestId.toUpperCase() },
+        leases: counts.slice(0, MODEL_START_CHUNK),
+        testNow: startedAt,
+      });
       return await requestLocks(tx);
     });
     expect(held).toEqual([{ held: 1 }]);
@@ -1633,7 +1609,7 @@ describe("offline request caps", () => {
       db.transaction(
         async (tx) =>
           await startCorpusProjectionOfflineRequestChunkTx(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             {
               request,
               leases: counts.slice(MODEL_START_CHUNK, MODEL_START_CHUNK + 1),
@@ -1669,14 +1645,11 @@ describe("offline request caps", () => {
     const startedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionOfflineRequestChunkTx(
-          asTestRaw<Transaction>(tx),
-          {
-            request,
-            leases: [{ lease, expectedDocumentCount: 1 }],
-            testNow: startedAt,
-          },
-        ),
+        await startCorpusProjectionOfflineRequestChunkTx(testTransaction(tx), {
+          request,
+          leases: [{ lease, expectedDocumentCount: 1 }],
+          testNow: startedAt,
+        }),
     );
     expect((await intentOf(lease.intentId)).appendRequestRevisionCount).toBe(
       ENTITIES_PER_RUN,
@@ -1684,7 +1657,7 @@ describe("offline request caps", () => {
     const abandonedAt = await now(model);
     const abandoned = await db.transaction(
       async (tx) =>
-        await abandonCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await abandonCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           errorMessage: "the indexer refused the document",
@@ -1738,7 +1711,7 @@ describe("offline settlement", () => {
     const restStartedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
           leases: [rest],
           testNow: restStartedAt,
         }),
@@ -1754,20 +1727,17 @@ describe("offline settlement", () => {
     const recordedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await recordAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            accepted: [
-              {
-                intentId: lease.intentId,
-                leaseToken: lease.leaseToken,
-                documentCount: 2,
-              },
-            ],
-            delivery: { type: "offline_indexer", fault: "documents" },
-            testNow: recordedAt,
-          },
-        ),
+        await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          accepted: [
+            {
+              intentId: lease.intentId,
+              leaseToken: lease.leaseToken,
+              documentCount: 2,
+            },
+          ],
+          delivery: { type: "offline_indexer", fault: "documents" },
+          testNow: recordedAt,
+        }),
     );
     // Recorded at the exit: provable at once, but an empty count is not
     // final while the run could still be writing.
@@ -1805,24 +1775,21 @@ describe("offline settlement", () => {
     const recordedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await recordAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            accepted: [
-              {
-                intentId: lease.intentId,
-                leaseToken: lease.leaseToken,
-                documentCount: 1,
-              },
-            ],
-            delivery: {
-              type: "offline_indexer",
-              fault: "documents",
-              killedAlone: true,
+        await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          accepted: [
+            {
+              intentId: lease.intentId,
+              leaseToken: lease.leaseToken,
+              documentCount: 1,
             },
-            testNow: recordedAt,
+          ],
+          delivery: {
+            type: "offline_indexer",
+            fault: "documents",
+            killedAlone: true,
           },
-        ),
+          testNow: recordedAt,
+        }),
     );
     model.engine.published.set(lease.intentId, 1);
     model.offsetMs += ENDED_AFTER_MS + 10 * 60_000;
@@ -1840,10 +1807,10 @@ describe("offline settlement", () => {
 
     const outcome = await db.transaction(
       async (tx) =>
-        await reconcileCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
-          { family: TARGET.family, entityId: toLegislationId(entityId) },
-        ),
+        await reconcileCorpusProjectionDesiredStateTx(testTransaction(tx), {
+          family: TARGET.family,
+          entityId: toLegislationId(entityId),
+        }),
     );
 
     expect(outcome.isOk() && outcome.value).toMatchObject({
@@ -1865,38 +1832,32 @@ describe("offline settlement", () => {
     const recordedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await recordAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            accepted: [
-              {
-                intentId: lease.intentId,
-                leaseToken: lease.leaseToken,
-                documentCount: 1,
-              },
-            ],
-            delivery: { type: "offline_indexer", fault: "documents" },
-            testNow: recordedAt,
-          },
-        ),
+        await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          accepted: [
+            {
+              intentId: lease.intentId,
+              leaseToken: lease.leaseToken,
+              documentCount: 1,
+            },
+          ],
+          delivery: { type: "offline_indexer", fault: "documents" },
+          testNow: recordedAt,
+        }),
     );
     const readAt = await now(model);
     const provable =
       (await db.transaction(
         async (tx) =>
-          await readProvableCorpusProjectionAppendsTx(
-            asTestRaw<Transaction>(tx),
-            {
-              ...TARGET,
-              scope: {
-                type: "subjects",
-                entityIds: model.entityIds.map(toLegislationId),
-              },
-              afterIndexId: null,
-              limit: 8,
-              testNow: readAt,
+          await readProvableCorpusProjectionAppendsTx(testTransaction(tx), {
+            ...TARGET,
+            scope: {
+              type: "subjects",
+              entityIds: model.entityIds.map(toLegislationId),
             },
-          ),
+            afterIndexId: null,
+            limit: 8,
+            testNow: readAt,
+          }),
       )) ?? panic("Expected a provable revision");
     expect(provable.censusStart.at).toEqual(readAt);
     const census = await proveCorpusProjectionRevisionsPresent({
@@ -1915,19 +1876,16 @@ describe("offline settlement", () => {
     ).toBeLessThan(provedAt.getTime());
     const outcomes = await db.transaction(
       async (tx) =>
-        await proveAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            indexId: provable.indexId,
-            census: census.isOk() ? census.value : panic("Census failed"),
-            timing: {
-              type: "after_barrier",
-              censusStart: provable.censusStart,
-              publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
-            },
-            testNow: provedAt,
+        await proveAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          indexId: provable.indexId,
+          census: census.isOk() ? census.value : panic("Census failed"),
+          timing: {
+            type: "after_barrier",
+            censusStart: provable.censusStart,
+            publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
           },
-        ),
+          testNow: provedAt,
+        }),
     );
     expect(outcomes).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
@@ -1948,19 +1906,16 @@ describe("offline settlement", () => {
     ).toBe(true);
     const published = await db.transaction(
       async (tx) =>
-        await proveAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            indexId: provable.indexId,
-            census: census.isOk() ? census.value : panic("Census failed"),
-            timing: {
-              type: "after_barrier",
-              censusStart: provable.censusStart,
-              publication,
-            },
-            testNow: provedAt,
+        await proveAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          indexId: provable.indexId,
+          census: census.isOk() ? census.value : panic("Census failed"),
+          timing: {
+            type: "after_barrier",
+            censusStart: provable.censusStart,
+            publication,
           },
-        ),
+          testNow: provedAt,
+        }),
     );
     expect(published).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
@@ -2006,18 +1961,15 @@ describe("offline settlement", () => {
         const recordedAt = await now(model);
         await db.transaction(
           async (tx) =>
-            await recordAcceptedCorpusProjectionAppendsTx(
-              asTestRaw<Transaction>(tx),
-              {
-                accepted: leases.map(({ intentId, leaseToken }) => ({
-                  intentId,
-                  leaseToken,
-                  documentCount: 3,
-                })),
-                delivery: { type: "offline_indexer", fault },
-                testNow: recordedAt,
-              },
-            ),
+            await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+              accepted: leases.map(({ intentId, leaseToken }) => ({
+                intentId,
+                leaseToken,
+                documentCount: 3,
+              })),
+              delivery: { type: "offline_indexer", fault },
+              testNow: recordedAt,
+            }),
         );
       }
       model.offsetMs += LEASE_MS + ENDED_AFTER_MS;
@@ -2037,10 +1989,9 @@ describe("offline settlement", () => {
       // known, so nothing halves.
       const caps = await db.transaction(
         async (tx) =>
-          await readCorpusProjectionOfflineRequestCapsTx(
-            asTestRaw<Transaction>(tx),
-            [{ ...partial, intentId: exact.intentId }],
-          ),
+          await readCorpusProjectionOfflineRequestCapsTx(testTransaction(tx), [
+            { ...partial, intentId: exact.intentId },
+          ]),
       );
       expect([...caps.values()]).toEqual([nextCap]);
       // The revision the same request applied exactly, later cleaned up by an
@@ -2058,10 +2009,9 @@ describe("offline settlement", () => {
       expect((await intentOf(exact.intentId)).status).toBe("cleanup_pending");
       const repairedCaps = await db.transaction(
         async (tx) =>
-          await readCorpusProjectionOfflineRequestCapsTx(
-            asTestRaw<Transaction>(tx),
-            [{ ...exact, intentId: partial.intentId }],
-          ),
+          await readCorpusProjectionOfflineRequestCapsTx(testTransaction(tx), [
+            { ...exact, intentId: partial.intentId },
+          ]),
       );
       expect([...repairedCaps.values()]).toEqual([
         CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
@@ -2085,10 +2035,12 @@ describe("offline settlement", () => {
         ReturnType<typeof readSettledCorpusProjectionCensusPageTx>
       > = await db.transaction(
         async (tx) =>
-          await readSettledCorpusProjectionCensusPageTx(
-            asTestRaw<Transaction>(tx),
-            { ...TARGET, indexId: lease.indexId, after: cursor, limit: 16 },
-          ),
+          await readSettledCorpusProjectionCensusPageTx(testTransaction(tx), {
+            ...TARGET,
+            indexId: lease.indexId,
+            after: cursor,
+            limit: 16,
+          }),
       );
       walked.push(...page.candidates.map(({ revision }) => revision));
       if (page.complete) {
@@ -2104,7 +2056,7 @@ describe("offline settlement", () => {
     expect(
       await db.transaction(
         async (tx) =>
-          await reopenCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+          await reopenCorpusProjectionCleanupTx(testTransaction(tx), {
             intentIds: [lease.intentId],
             indexId: lease.indexId,
             errorMessage: "withdrawn revision observed",
@@ -2224,7 +2176,7 @@ describe("offline delivery guards", () => {
     const startedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
           leases: [lease],
           testNow: startedAt,
         }),
@@ -2232,20 +2184,17 @@ describe("offline delivery guards", () => {
     const recordedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await recordAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            accepted: [
-              {
-                intentId: lease.intentId,
-                leaseToken: lease.leaseToken,
-                documentCount: 1,
-              },
-            ],
-            delivery: { type: "ingest_api" },
-            testNow: recordedAt,
-          },
-        ),
+        await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          accepted: [
+            {
+              intentId: lease.intentId,
+              leaseToken: lease.leaseToken,
+              documentCount: 1,
+            },
+          ],
+          delivery: { type: "ingest_api" },
+          testNow: recordedAt,
+        }),
     );
     const rejected = async (update: Promise<unknown>) =>
       await update.then(
@@ -2314,7 +2263,7 @@ describe("offline delivery guards", () => {
     const startedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
           leases: [refused, claimed],
           testNow: startedAt,
         }),
@@ -2401,7 +2350,7 @@ describe("offline delivery guards", () => {
       const startedAt = await now(model);
       await db.transaction(
         async (tx) =>
-          await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+          await startCorpusProjectionAppendBatchTx(testTransaction(tx), {
             leases,
             testNow: startedAt,
           }),
@@ -2438,20 +2387,17 @@ describe("offline delivery guards", () => {
     const recordedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await recordAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            accepted: [
-              {
-                intentId: accepted.intentId,
-                leaseToken: accepted.leaseToken,
-                documentCount: 1,
-              },
-            ],
-            delivery: { type: "ingest_api" },
-            testNow: recordedAt,
-          },
-        ),
+        await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          accepted: [
+            {
+              intentId: accepted.intentId,
+              leaseToken: accepted.leaseToken,
+              documentCount: 1,
+            },
+          ],
+          delivery: { type: "ingest_api" },
+          testNow: recordedAt,
+        }),
     );
     await db.execute(queueCleanup(unclaimed.intentId, 0));
     await db.execute(queueCleanup(claimed.intentId, 1));
@@ -2481,20 +2427,17 @@ describe("offline delivery guards", () => {
     const recordedAt = await now(model);
     await db.transaction(
       async (tx) =>
-        await recordAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            accepted: [
-              {
-                intentId: lease.intentId,
-                leaseToken: lease.leaseToken,
-                documentCount: 1,
-              },
-            ],
-            delivery: { type: "offline_indexer", fault: "documents" },
-            testNow: recordedAt,
-          },
-        ),
+        await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+          accepted: [
+            {
+              intentId: lease.intentId,
+              leaseToken: lease.leaseToken,
+              documentCount: 1,
+            },
+          ],
+          delivery: { type: "offline_indexer", fault: "documents" },
+          testNow: recordedAt,
+        }),
     );
     expect((await intentOf(lease.intentId)).appendFault).toBe("documents");
     const rejected = await db

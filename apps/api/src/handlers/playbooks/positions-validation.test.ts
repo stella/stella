@@ -8,7 +8,7 @@ import type {
   Position,
 } from "@/api/lib/workflow/playbook-positions";
 import { assertPositionsValid } from "@/api/lib/workflow/playbook-positions-validation";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
@@ -17,7 +17,7 @@ const textContent = { version: 1, type: "text" } as const;
 
 // A tx whose clause existence query resolves to `rows` (select→from→where).
 const clauseTx = (rows: { id: string }[]): Transaction =>
-  asTestRaw<Transaction>({
+  transactionDouble({
     select: () => clauseTx(rows),
     from: () => clauseTx(rows),
     where: async () => rows,
@@ -25,7 +25,7 @@ const clauseTx = (rows: { id: string }[]): Transaction =>
 
 // A tx that fails if any DB call is made; the pure invariants must short-circuit
 // before touching the database.
-const noDbTx: Transaction = asTestRaw<Transaction>({
+const noDbTx: Transaction = transactionDouble({
   select: () => {
     throw new Error("unexpected DB access");
   },

@@ -7,7 +7,6 @@ import {
   test,
 } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { createScopedDb } from "@/api/db/scoped";
 import { availableRegistryHandlersForOrg } from "@/api/lib/business-registries/credentials";
@@ -18,6 +17,7 @@ import {
 } from "@/api/mcp/context";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -111,7 +111,7 @@ describe("MCP audit approval", () => {
       userId: ids.userA1,
     });
     const approvedContext = bindApprovedMcpAuditContext(context);
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       insert: () => ({
         values: async (rows: Record<string, unknown>[]) => {
           inserted = rows;

@@ -8,7 +8,6 @@ import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawReconciliationWalks, caseLawSources } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { recordCompletenessCensus } from "@/api/lib/case-law/completeness-census-writer";
 import {
@@ -20,7 +19,7 @@ import {
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { withRenewingCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { logger } from "@/api/lib/observability/logger";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scriptedProxyTransaction } from "@/api/tests/helpers/test-transaction";
 
 import {
   RECONCILIATION_INGEST_BUDGET_MS,
@@ -314,7 +313,7 @@ const leaseFixture = (
       expect(query).toStartWith("select ");
       return { rows: [] };
     });
-    const result = await work(asTestRaw<Transaction>(transport));
+    const result = await work(scriptedProxyTransaction(transport));
     ledgerWrites.push(...stagedWrites);
     censusWrites.push(...stagedCensus);
     return result;

@@ -72,7 +72,7 @@ import {
   flipEntityId,
   flipRouteOf,
 } from "@/api/tests/helpers/corpus-flip-fixture";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -89,7 +89,7 @@ type Fixture = ReturnType<typeof createCorpusFlipFixture>;
 const runnerOf =
   (db: GatedTestDb) =>
   async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-    await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+    await db.transaction(async (tx) => await work(testTransaction(tx)));
 
 /** v7 serves, v10 builds, both show `DECISIONS`, every group attested, nothing proven. */
 const standPair = async (db: GatedTestDb): Promise<Fixture> => {
@@ -685,7 +685,7 @@ if (!databaseUrl || !runPostgresTests) {
               await observer.transaction(
                 async (tx) =>
                   await revokeCorpusIndexRouteProofTx(
-                    asTestRaw<Transaction>(tx),
+                    testTransaction(tx),
                     revokedLater,
                     "present_drift",
                   ),
@@ -746,7 +746,7 @@ if (!databaseUrl || !runPostgresTests) {
               await observer.transaction(
                 async (tx) =>
                   await revokeCorpusIndexRouteProofTx(
-                    asTestRaw<Transaction>(tx),
+                    testTransaction(tx),
                     POL_ROUTE,
                     "present_drift",
                   ),
@@ -875,7 +875,7 @@ if (!databaseUrl || !runPostgresTests) {
         const fenced = Promise.withResolvers<undefined>();
         const release = Promise.withResolvers<undefined>();
         const flip = flipDb.transaction(async (tx) => {
-          await lockCorpusIndexProjectionFlipTx(asTestRaw<Transaction>(tx));
+          await lockCorpusIndexProjectionFlipTx(testTransaction(tx));
           fenced.resolve(undefined);
           await release.promise;
         });
@@ -1561,7 +1561,7 @@ if (!databaseUrl || !runPostgresTests) {
         const fenced = Promise.withResolvers<undefined>();
         const release = Promise.withResolvers<undefined>();
         const flip = flipDb.transaction(async (tx) => {
-          await lockCorpusIndexProjectionFlipTx(asTestRaw<Transaction>(tx));
+          await lockCorpusIndexProjectionFlipTx(testTransaction(tx));
           fenced.resolve(undefined);
           await release.promise;
         });

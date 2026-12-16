@@ -5,7 +5,6 @@ import * as v from "valibot";
 
 import { moneySchema } from "@stll/api-contract/billing-money";
 
-import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   contacts,
@@ -28,6 +27,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { scheduledMeasurementDatabase } from "@/api/tests/query-perf/scheduled-run";
 import {
   getRlsFixture,
@@ -112,7 +112,7 @@ test("state-specific retention drains bounded mixed expiry batches and leaves th
       await testDb.transaction(async (tx) => {
         const deleted = await sweepExpiredRequestReceipts({
           db: asTestRaw<SchedulerDb>(
-            scheduledMeasurementDatabase(asTestRaw<Transaction>(tx)),
+            scheduledMeasurementDatabase(testTransaction(tx)),
           ),
           now,
           signal: new AbortController().signal,

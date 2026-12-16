@@ -11,7 +11,6 @@ import {
 } from "@stll/api-contract/desktop-billing-drafts";
 import { createTestState } from "@stll/test-state";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   agentSkillResources,
@@ -39,6 +38,7 @@ import {
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -142,7 +142,7 @@ const write = async ({ userId = ids.userA1, change, timeZone }: WriteOptions) =>
         await tx.execute(sql`select set_config('TimeZone', ${timeZone}, true)`);
       }
       return await writeOwnBillingDraftSettings({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         organizationId: ids.orgA,
         userId,
         change,
@@ -455,7 +455,7 @@ const gateOf = async (
     )(
       async (tx) =>
         await readBillingDraftGate({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           organizationId,
           userId,
         }),
@@ -659,7 +659,7 @@ test("the effective mode follows the organization's switch and its firm guidelin
     )(
       async (tx) =>
         await readEffectiveDraftMode({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           organizationId: ids.orgA,
           organizationMode: "disabled",
         }),

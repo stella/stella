@@ -12,7 +12,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
@@ -41,7 +40,7 @@ import {
   listRunSummaries,
 } from "@/api/lib/lists/verification/run-summary";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -330,7 +329,7 @@ const testSafeDb: SafeDb = async (fn) =>
     try: async () =>
       await testDb.transaction(async (tx: TestDatabaseTransaction) => {
         await tx.execute(sql.raw("RESET ROLE"));
-        return await fn(asTestRaw<Transaction>(tx));
+        return await fn(testTransaction(tx));
       }),
     catch: (cause) =>
       new DatabaseError({ message: "test transaction failed", cause }),
@@ -341,7 +340,7 @@ const testSafeDb: SafeDb = async (fn) =>
 const viewCounts = async () =>
   await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
-    const raw = asTestRaw<Transaction>(tx);
+    const raw = testTransaction(tx);
     const claims = await raw
       .select({
         id: legalListClaims.id,

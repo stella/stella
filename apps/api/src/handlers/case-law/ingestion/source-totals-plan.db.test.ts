@@ -2,7 +2,6 @@ import { panic } from "better-result";
 import { beforeAll, describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import { caseLawSources } from "@/api/db/schema";
 import {
   sourceStoredTotalCountQuery,
@@ -11,7 +10,7 @@ import {
 import { createSafeId } from "@/api/lib/branded-types";
 import { isRecord } from "@/api/lib/type-guards";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   explainRoot,
   indexedAccessPaths,
@@ -146,7 +145,7 @@ describe.skipIf(!enabled)("stored total planning on PostgreSQL 18", () => {
 
   test("the production refresh claim uses the source primary key with one bounded row", async () => {
     await db.transaction(async (actualTx) => {
-      const tx = asTestRaw<Transaction>(actualTx);
+      const tx = testTransaction(actualTx);
       const query = sourceStoredTotalRefreshClaimStatement({
         tx,
         sourceId: first,

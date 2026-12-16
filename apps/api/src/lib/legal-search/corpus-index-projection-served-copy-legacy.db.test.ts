@@ -6,7 +6,6 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
@@ -24,7 +23,7 @@ import {
   GENERATION,
 } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -205,13 +204,10 @@ describe("cleanup of revisions the previous release left served", () => {
     // so reconciliation moves every generation to a newer epoch.
     await db.transaction(
       async (tx) =>
-        await reconcileCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
-          {
-            family: "legislation",
-            entityId: toSafeId<"legislationDocument">(entityId),
-          },
-        ),
+        await reconcileCorpusProjectionDesiredStateTx(testTransaction(tx), {
+          family: "legislation",
+          entityId: toSafeId<"legislationDocument">(entityId),
+        }),
     );
     expect(await stateOf(entityId)).toEqual({
       desiredAction: "upsert",
@@ -298,7 +294,7 @@ describe("cleanup of revisions the previous release left served", () => {
     await previousErasureFence(revision);
     await db.transaction(
       async (tx) =>
-        await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+        await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
           family: "legislation",
           generation: GENERATION,
           limit: 16,
@@ -322,13 +318,10 @@ describe("cleanup of revisions the previous release left served", () => {
     `);
     await db.transaction(
       async (tx) =>
-        await advanceCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
-          {
-            family: "legislation",
-            entityId: toSafeId<"legislationDocument">(entityId),
-          },
-        ),
+        await advanceCorpusProjectionDesiredStateTx(testTransaction(tx), {
+          family: "legislation",
+          entityId: toSafeId<"legislationDocument">(entityId),
+        }),
     );
     expect(await stateOf(entityId)).toEqual({
       desiredAction: "upsert",
@@ -509,7 +502,7 @@ describe("the cleanup claim's row lock", () => {
   const lockDue = async (revision: string) =>
     await db.transaction(
       async (tx) =>
-        await lockPendingCorpusProjectionCleanups(asTestRaw<Transaction>(tx), [
+        await lockPendingCorpusProjectionCleanups(testTransaction(tx), [
           toSafeId<"corpusIndexProjectionIntent">(revision),
         ]),
     );

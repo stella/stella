@@ -58,6 +58,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock, toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -684,7 +685,7 @@ describe("createEntityFromBuffer", () => {
     const scopedDb = asTestRaw<ScopedDb>(
       async <T>(run: (transaction: Transaction) => Promise<T>) => {
         callCount += 1;
-        const value = await run(asTestRaw<Transaction>(tx));
+        const value = await run(transactionDouble(tx));
         if (callCount === 3) {
           throw commitError;
         }

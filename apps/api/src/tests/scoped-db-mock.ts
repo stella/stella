@@ -15,7 +15,7 @@ import {
   legalHolds,
 } from "@/api/db/schema";
 import { advisoryExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 export const toSafeDbMock =
   (scopedDb: ScopedDb): SafeDb =>
@@ -359,7 +359,7 @@ export const createScopedDbMock = (
       },
       select: fixtureSelect(tx, options),
     };
-    return await callback(asTestRaw<Transaction>(transaction));
+    return await callback(transactionDouble(transaction));
   };
 
   return {

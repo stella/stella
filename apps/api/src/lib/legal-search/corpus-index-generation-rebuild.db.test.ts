@@ -18,7 +18,7 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -53,9 +53,7 @@ let db: ReturnType<typeof drizzle>;
 const runInTransaction = async <Value>(
   operation: (tx: Transaction) => Promise<Value>,
 ): Promise<Value> =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 const errorMessageChain = (error: unknown): string => {
   const messages: string[] = [];

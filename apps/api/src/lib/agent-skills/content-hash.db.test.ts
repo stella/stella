@@ -9,7 +9,6 @@ import {
   agentSkills,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
 import { createSkillPackageTools } from "@/api/handlers/chat/tools/skill-package-tools";
 import createSkill from "@/api/handlers/skills/create";
 import createSkillFromBlueprint from "@/api/handlers/skills/from-blueprint/create";
@@ -44,6 +43,7 @@ import {
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import { asTestExecutable, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -252,7 +252,7 @@ const MUTATION_PATHS = {
     await testDb.transaction(async (tx) => {
       await seedDefaultSkills({
         organizationId: ids.orgA,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         userId: ids.userA2,
       });
     });

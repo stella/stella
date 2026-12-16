@@ -12,7 +12,6 @@ import { eq, inArray } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   fileComparisonUploads,
@@ -43,6 +42,7 @@ import type {
 } from "@/api/tests/helpers/recording-telemetry";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -254,9 +254,7 @@ const uploadIds = Array.from({ length: 3 }, () =>
 const safeDb: SafeDb = async (run) =>
   await Result.tryPromise(
     async () =>
-      await testDb.transaction(
-        async (tx) => await run(asTestRaw<Transaction>(tx)),
-      ),
+      await testDb.transaction(async (tx) => await run(testTransaction(tx))),
   );
 
 const runInRunner = async (

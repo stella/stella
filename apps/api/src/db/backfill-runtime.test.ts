@@ -20,7 +20,7 @@ import {
 } from "@stll/db-load-gate/indicators";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   BACKFILL_TABLE_CONTENTION,
@@ -31,7 +31,6 @@ import {
   onSuppliedSlot,
 } from "./backfill-runtime";
 import type { OnlineMigrationConnection } from "./online-migration-connection";
-import type { Transaction } from "./root";
 
 test.each([
   BACKFILL_TABLE_CONTENTION.WRITE,
@@ -594,7 +593,7 @@ for (const mode of ["database", "script"] as const) {
           : { statementTimeoutPolicy }),
       };
       const dialect = new PgDialect();
-      const transaction = asTestRaw<Transaction>({
+      const transaction = transactionDouble({
         execute: async (
           statement: Parameters<typeof dialect.sqlToQuery>[0],
         ) => {
@@ -723,7 +722,7 @@ const runAgainstBusyTable = async ({
     return await Promise.resolve([{ acquired: true }]);
   };
   const dialect = new PgDialect();
-  const transaction = asTestRaw<Transaction>({
+  const transaction = transactionDouble({
     execute: async (statement: Parameters<typeof dialect.sqlToQuery>[0]) =>
       await query(dialect.sqlToQuery(statement).sql),
   });

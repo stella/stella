@@ -13,7 +13,7 @@ import type { Transaction } from "@/api/db/types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -55,7 +55,7 @@ const runRolledBack = async <T>(
   try {
     await testDb.transaction(async (tx) => {
       // oxlint-disable-next-line node/callback-return -- must call tx.rollback() after capturing the value
-      value = await callback(asTestRaw<Transaction>(tx));
+      value = await callback(testTransaction(tx));
       tx.rollback();
     });
   } catch (error) {

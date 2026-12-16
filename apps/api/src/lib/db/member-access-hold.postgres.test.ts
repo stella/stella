@@ -30,7 +30,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -207,14 +207,11 @@ if (!databaseUrl || !runPostgresTests) {
               userId: seeded.userId,
             });
             const holding = safeDb(async (tx) => {
-              const hold = await holdMemberAccessOnTx(
-                asTestRaw<Transaction>(tx),
-                {
-                  organizationId: seeded.organizationId,
-                  userId: seeded.userId,
-                  workspaceIds: [seeded.workspaceId],
-                },
-              );
+              const hold = await holdMemberAccessOnTx(testTransaction(tx), {
+                organizationId: seeded.organizationId,
+                userId: seeded.userId,
+                workspaceIds: [seeded.workspaceId],
+              });
               const pid = await tx.execute<{ pid: number }>(
                 sql`SELECT pg_backend_pid() AS pid`,
               );
@@ -325,7 +322,7 @@ if (!databaseUrl || !runPostgresTests) {
               matterLocked.resolve(undefined);
               const timerPid = await timerStarted.promise;
               await expectTransactionToBlockClient(tx, timerPid);
-              return await fn(asTestRaw<Transaction>(tx));
+              return await fn(testTransaction(tx));
             }),
         );
         const granting = Result.gen(() =>
@@ -557,7 +554,7 @@ if (!databaseUrl || !runPostgresTests) {
           const hold = async () =>
             await safeDb(
               async (tx) =>
-                await holdMemberAccessOnTx(asTestRaw<Transaction>(tx), {
+                await holdMemberAccessOnTx(testTransaction(tx), {
                   organizationId: seeded.organizationId,
                   userId: seeded.userId,
                   workspaceIds: [seeded.workspaceId],

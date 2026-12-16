@@ -40,6 +40,7 @@ import {
 } from "@/api/tests/helpers/desktop-device-proof";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -76,7 +77,7 @@ beforeAll(async () => {
               return Reflect.get(target, key, receiver) as unknown;
             },
           });
-          return callback(asTestRaw<Transaction>(bunRowsTx));
+          return callback(testTransaction(bunRowsTx));
         }),
     tenantless: asTestRaw<TokenScopedDatabase["tenantless"]>(
       createTenantlessDb(testDb),

@@ -1,7 +1,6 @@
 import { beforeAll } from "bun:test";
 
 import { caseLawDecisions, corpusIndexGenerations } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -20,7 +19,7 @@ import {
   CORPUS_PROJECTION_SEEDING_GUARD_TRIGGER,
   corpusProjectionSeedingGuardStatements,
 } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 /**
  * Guard a Postgres suite with the seeding guard
@@ -92,7 +91,7 @@ export const insertProjectedFixtureDecisions = async (
 ): Promise<void> => {
   await db.transaction(async (tx) => {
     await tx.insert(caseLawDecisions).values([...rows]);
-    const writer = asTestRaw<Transaction>(tx);
+    const writer = testTransaction(tx);
     const ids = rows.map(({ id }) => id);
     const lock = await lockCaseLawProjectabilitySourcesTx(writer, ids);
     if (lock !== null) {

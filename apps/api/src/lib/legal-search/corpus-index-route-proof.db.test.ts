@@ -75,7 +75,7 @@ import {
 } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v10;
@@ -197,7 +197,7 @@ const engineClient = {
 const runInTransaction = async <T>(
   work: (tx: Transaction) => Promise<T>,
 ): Promise<T> =>
-  await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await work(testTransaction(tx)));
 
 /** One decision the projection applied to the route, held by the engine. */
 const seedApplied = async (index: number, indexId: string = ROUTE.indexId) => {

@@ -5,7 +5,6 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { Temporal } from "@stll/time";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   corpusIndexGenerations,
@@ -25,7 +24,7 @@ import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus
 import { retireLegacyUnprovenServedCopiesTx } from "@/api/lib/legal-search/corpus-index-projection-legacy-retire";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -100,7 +99,7 @@ const continuousReconciles = async (entityId: string) =>
   await db.transaction(
     async (tx) =>
       await reconcileCorpusProjectionDesiredStateTx(
-        asTestRaw<Transaction>(tx),
+        testTransaction(tx),
         subjectOf(entityId),
       ),
   );
@@ -113,7 +112,7 @@ const boundedRepairWrites = async (entityId: string) => {
   // Read before the transaction: the test database has one connection.
   const epoch = (await canonicalEpochOf(entityId)) + 1n;
   return await db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     const subject = {
       family: "case_law",
       entityId: toSafeId<"caseLawDecision">(entityId),
@@ -210,7 +209,7 @@ describe("a repair that would take a served copy away is held", () => {
 
     await db.transaction(
       async (tx) =>
-        await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+        await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
           family: "case_law",
           generation: SERVED,
           limit: 16,
@@ -306,7 +305,7 @@ describe("a repair that would take a served copy away is held", () => {
     return (
       await db.transaction(
         async (tx) =>
-          await retireLegacyUnprovenServedCopiesTx(asTestRaw<Transaction>(tx), {
+          await retireLegacyUnprovenServedCopiesTx(testTransaction(tx), {
             family: "case_law",
             generation: SERVED,
             cutoverAt: Temporal.Instant.from(now),

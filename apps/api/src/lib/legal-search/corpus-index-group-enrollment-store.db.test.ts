@@ -40,7 +40,7 @@ import {
   startCorpusProjectionAppendTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v7;
@@ -70,7 +70,7 @@ let db: ReturnType<typeof drizzle>;
 let seededSnapshot: Blob;
 
 const inTx = async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (tx) => await run(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await run(testTransaction(tx)));
 
 const readiness = async () =>
   await inTx(

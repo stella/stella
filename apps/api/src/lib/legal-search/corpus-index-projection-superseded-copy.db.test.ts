@@ -6,7 +6,6 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   claimCorpusProjectionCleanupTx,
@@ -19,7 +18,7 @@ import {
   replayableProjectionDdl,
 } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -386,7 +385,7 @@ describe("the claim's decision about a drifted copy a state still names", () => 
       await db.transaction(
         async (tx) =>
           await advanceCorpusProjectionDesiredStateTx(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             subjectOf(served.entityId),
           ),
       );
@@ -554,7 +553,7 @@ describe("a copy the claim kept", () => {
     await db.transaction(
       async (tx) =>
         await advanceCorpusProjectionDesiredStateTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           subjectOf(served.entityId),
         ),
     );
@@ -589,7 +588,7 @@ describe("a copy the claim kept", () => {
     const turn = async () =>
       await db.transaction(
         async (tx) =>
-          await claimCorpusProjectionCleanupTx(asTestRaw<Transaction>(tx), {
+          await claimCorpusProjectionCleanupTx(testTransaction(tx), {
             family: caseLaw.family,
             generation: caseLaw.generation,
             indexId: caseLaw.indexId,
@@ -796,7 +795,7 @@ describe("the restore guard", () => {
               await db.transaction(
                 async (tx) =>
                   await corpusProjectionCleanupDecisionQuery(
-                    asTestRaw<Transaction>(tx),
+                    testTransaction(tx),
                     {
                       family: caseLaw.family,
                       intentIds: [revisionId(revision)],

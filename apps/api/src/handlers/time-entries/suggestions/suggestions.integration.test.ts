@@ -11,7 +11,6 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import { Temporal } from "@stll/time";
 
 import { user as authUser } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   auditLogs,
   chatMessages,
@@ -37,6 +36,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { brandPersistedTimeEntryId } from "@/api/lib/safe-id-boundaries";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -100,7 +100,7 @@ const seedAuditRow = async ({
     },
   });
   await testDb.transaction(async (tx) => {
-    await record(asTestRaw<Transaction>(tx), {
+    await record(testTransaction(tx), {
       action,
       resourceType,
       resourceId,

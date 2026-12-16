@@ -102,6 +102,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -580,7 +581,7 @@ describe("review organization sender reset", () => {
               expect(executedRows(removed)).toEqual([{ n: 1 }]);
             } else {
               const removed = await sweepReviewOrganization(
-                asTestRaw<Transaction>(tx),
+                testTransaction(tx),
                 fixture.reviewOrgId,
                 fixture.reviewUserId,
               );

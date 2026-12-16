@@ -20,7 +20,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -47,7 +47,7 @@ test("organization removal clears only the departing member's presence and rejoi
   const memberId = Bun.randomUUIDv7();
   const desktopId = Bun.randomUUIDv7();
   const scopedDb = async <T>(run: (tx: Transaction) => Promise<T>) =>
-    await db.transaction(async (tx) => await run(asTestRaw<Transaction>(tx)));
+    await db.transaction(async (tx) => await run(testTransaction(tx)));
   const readPresence = async () => {
     const result = await readEndpoint.handler(
       createTestHandlerContext<Parameters<typeof readEndpoint.handler>[0]>({
