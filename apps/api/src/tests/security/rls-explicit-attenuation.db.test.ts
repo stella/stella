@@ -45,6 +45,8 @@ import {
   createExplicitScopedDb,
   createMembershipScopedDb,
   createScopedDb,
+  createTenantlessDb,
+  markRlsDatabase,
   runScopedWorkInTransaction,
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
@@ -573,6 +575,41 @@ describe("transaction rollback, connection reuse, and nested scope restoration",
         workspaceIds: "{}",
       },
       workspaceIds: [ids.wsA1, ids.wsA2].toSorted(),
+    });
+  });
+
+  test("token-only work starts with empty scope on a reused connection", async () => {
+    await testDb.transaction(async (connection) => {
+      await connection.execute(sql`SELECT
+        set_config('app.organization_id', ${ids.orgA}, true),
+        set_config('app.user_id', ${ids.userAdmin}, true),
+        set_config('app.workspace_access_mode', 'membership', true),
+        set_config('app.workspace_ids', ${`{${ids.wsA1}}`}, true),
+        set_config('app.enabled_features', '["fixture"]', true)`);
+      const database = markRlsDatabase({
+        transaction: async <T>(fn: (tx: typeof connection) => Promise<T>) =>
+          await fn(connection),
+      });
+      await createTenantlessDb(database)(async (tx) => {
+        expect(await readSessionSettings(tx)).toEqual({
+          mode: "",
+          workspaceIds: "{}",
+        });
+        const [settings] = await tx
+          .select({
+            organization: sql<string>`current_setting('app.organization_id')`,
+            user: sql<string>`current_setting('app.user_id')`,
+            features: sql<string>`current_setting('app.enabled_features')`,
+          })
+          .from(sql`(SELECT 1) AS settings`);
+        expect(settings).toEqual({
+          organization: "",
+          user: "",
+          features: "[]",
+        });
+        expect(await tx.$count(entities)).toBe(0);
+        expect(await tx.$count(contacts)).toBe(0);
+      });
     });
   });
 
