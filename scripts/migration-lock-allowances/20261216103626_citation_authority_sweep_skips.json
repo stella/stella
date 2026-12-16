@@ -1,0 +1,3 @@
+{
+  "add-column": "ADD COLUMN with a constant default on case_law_citation_authority_sweep is a catalog-only change to a one-row table; its ACCESS EXCLUSIVE lock waits at most the 1s lock_timeout, and only the sweep's own short batches use the table."
+}

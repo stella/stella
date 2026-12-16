@@ -48,15 +48,15 @@ import {
   runScopedWorkInTransaction,
   TRANSACTION_DEADLINE,
 } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
 import { createWorkspaceAccessBoundary } from "@/api/mcp/workspace-access-boundary";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -376,7 +376,7 @@ describe("explicit workspace ceiling vs pins and live membership", () => {
     // Even if serverValidatedWorkspaceIds carries an out-of-ceiling pin (wsA2),
     // explicit token attenuation restricts RLS strictly to tokenWorkspaceIds ([wsA1]).
     const { scopedDb, safeDb } = createMcpOperationDatabases(
-      asTestRaw<RlsDatabase<Transaction>>(testDb),
+      applicationRoleDatabase(testDb),
       {
         deadline: TRANSACTION_DEADLINE.request,
         organizationId: ids.orgA,
@@ -573,6 +573,45 @@ describe("transaction rollback, connection reuse, and nested scope restoration",
         workspaceIds: "{}",
       },
       workspaceIds: [ids.wsA1, ids.wsA2].toSorted(),
+    });
+  });
+
+  test("nested aggregate work preserves the outer identity", async () => {
+    const outer = createMembershipScopedDb(testDb, {
+      organizationId: ids.orgA,
+      serverValidatedWorkspaceIds: [],
+      userId: ids.userAdmin,
+    });
+    await outer(async (tx) => {
+      const before = await readSessionSettings(tx);
+      let calls = 0;
+      const recordCall = async () => {
+        calls += 1;
+      };
+      for (const identity of [
+        { organizationId: ids.orgB, userId: ids.userAdmin },
+        { organizationId: ids.orgA, userId: ids.userA1 },
+      ]) {
+        let rejected = false;
+        try {
+          await runScopedWorkInTransaction({
+            ...identity,
+            tx: testTransaction(tx),
+            workspaceScope: {
+              type: WORKSPACE_ACCESS_MODE.explicit,
+              workspaceIds: [],
+            },
+            fn: recordCall,
+          });
+        } catch (error) {
+          rejected =
+            error instanceof Error &&
+            error.message.includes("preserve the active organization and user");
+        }
+        expect(rejected).toBe(true);
+        expect(await readSessionSettings(tx)).toEqual(before);
+      }
+      expect(calls).toBe(0);
     });
   });
 

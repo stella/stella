@@ -303,7 +303,7 @@ export const corpusKeys = ({
   };
 };
 
-type WriteCorpusInput = CorpusPayload & {
+export type WriteCorpusInput = CorpusPayload & {
   documentId: string;
   jurisdiction: string;
   /**
@@ -627,6 +627,24 @@ export const corpusPayloadDisposition = ({
 };
 
 /**
+ * What {@link writeCorpusDocument} does with a payload, before it does it: the
+ * input with its AST as it will be stored, and the plan for it.
+ */
+export const prepareCorpusDocumentWrite = (
+  uncheckedInput: WriteCorpusInput,
+) => {
+  const prepared = prepareCorpusAst({
+    ast: uncheckedInput.ast,
+    fallbackText: uncheckedInput.text,
+  });
+  if (prepared.isErr()) {
+    return prepared;
+  }
+  const input = { ...uncheckedInput, ast: prepared.value.ast };
+  return Result.ok({ input, plan: planCorpusDocumentWrite(input) });
+};
+
+/**
  * One document, three standalone objects.
  *
  * Legislation ingests one document per call, with no batch to share a pack
@@ -640,15 +658,11 @@ export const writeCorpusDocument = async (
   uncheckedInput: WriteCorpusInput,
   { signal, s3Policy }: CorpusIoOptions = {},
 ): Promise<Result<CorpusWriteOutcome, StoredCorpusValidationError>> => {
-  const prepared = prepareCorpusAst({
-    ast: uncheckedInput.ast,
-    fallbackText: uncheckedInput.text,
-  });
+  const prepared = prepareCorpusDocumentWrite(uncheckedInput);
   if (prepared.isErr()) {
     return prepared;
   }
-  const input = { ...uncheckedInput, ast: prepared.value.ast };
-  const plan = planCorpusDocumentWrite(input);
+  const { input, plan } = prepared.value;
   if (plan.type !== "put") {
     return Result.ok(plan);
   }

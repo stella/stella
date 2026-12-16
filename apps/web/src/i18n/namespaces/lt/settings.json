@@ -116,7 +116,7 @@
         "needsValidation": "Iš naujo įveskite šio išteklio galinį tašką ir diegimus ir išsaugokite, kad jie būtų patikrinti. Iki tol DI užklausos per Azure nepavyks.",
         "noDeployments": "Diegimų dar nenurodyta.",
         "removeDeployment": "Pašalinti {deployment}",
-        "scope": "Kiekvienam diegimui pasirinkite, ar jis naudoja OpenAI modelį, ar Claude modelį. Claude diegimai aptarnauja ir PDF režimą. Kiti Foundry modeliai, pvz., Mistral, Llama ar DeepSeek, nepalaikomi."
+        "scope": "Kiekvienam diegimui pasirinkite, ar jis naudoja OpenAI modelį, ar Claude modelį. Kiti Foundry modeliai, pvz., Mistral, Llama ar DeepSeek, nepalaikomi."
       },
       "azureModelNotEnabled": "Patikrinkite, ar modelio diegimas yra pasirinktame Azure ištekliuje ir regione ir ar šis raktas turi prieigą prie jo.",
       "baseUrl": "Bazinis URL",

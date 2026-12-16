@@ -115,6 +115,7 @@ import { TEMPLATE_FIELD_REFERENCE_URI } from "@/api/mcp/template-field-reference
 import { TEMPLATE_MARKER_REFERENCE_URI } from "@/api/mcp/template-marker-reference";
 import { offeredSkillCatalog } from "@/api/tests/helpers/offered-skills";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 import { createOrgTools } from "./org-tools";
@@ -711,9 +712,9 @@ describe("chat tool schemas", () => {
     const entityRef = refRegistry.toEntityRef({ entityId, workspaceId });
     const propertyRef = refRegistry.toPropertyRef(propertyId);
     let entityLookups = 0;
-    const scopedDb = asTestRaw<ScopedDb>(
-      async (run: (tx: unknown) => Promise<unknown>) =>
-        await run({
+    const scopedDb: ScopedDb = async (run) =>
+      await run(
+        transactionDouble({
           select: () => {
             entityLookups += 1;
             return {
@@ -740,7 +741,7 @@ describe("chat tool schemas", () => {
             },
           },
         }),
-    );
+      );
     const tool = createWorkspaceTools({
       allowedWorkspaceIds: [workspaceId],
       fieldWriter: activeMatterFieldWriter,

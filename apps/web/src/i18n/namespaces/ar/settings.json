@@ -116,7 +116,7 @@
         "needsValidation": "أدخل نقطة نهاية هذا المورد وعمليات النشر الخاصة به مرة أخرى واحفظ للتحقق منها. حتى ذلك الحين، تفشل طلبات الذكاء الاصطناعي عبر Azure.",
         "noDeployments": "لم تُضف أي عمليات نشر بعد.",
         "removeDeployment": "إزالة {deployment}",
-        "scope": "اختر لكل عملية نشر ما إذا كانت تشغّل نموذج OpenAI أو نموذج Claude. تخدم عمليات نشر Claude أيضًا وضع PDF. لا تُدعم نماذج Foundry الأخرى مثل Mistral أو Llama أو DeepSeek."
+        "scope": "اختر لكل عملية نشر ما إذا كانت تشغّل نموذج OpenAI أو نموذج Claude. لا تُدعم نماذج Foundry الأخرى مثل Mistral أو Llama أو DeepSeek."
       },
       "azureModelNotEnabled": "تحقق من وجود نشر النموذج في مورد Azure والمنطقة المحددين، ومن أن هذا المفتاح يملك صلاحية الوصول إليه.",
       "baseUrl": "عنوان URL الأساسي",

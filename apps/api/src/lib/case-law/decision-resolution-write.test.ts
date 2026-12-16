@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
+import { compareCodeUnit } from "@stll/collation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
+import { caseLawDecisionInputsFor } from "@/api/db/case-law-decision-trigger-inputs";
+import { caseLawDecisions } from "@/api/db/schema";
 import {
   citingChanged,
   groupChangesOf,
@@ -31,6 +36,7 @@ const stored = (
   holder: ["source", "21cdo/5/2019", "CZE", "cs", "2019-01-01"],
   version: ["false"],
   citing: ["CZE", "cs", "2019-01-01"],
+  counted: ["source", "false", "false", "CZE", "2019-01-01"],
   retypeReads: [false],
   identifiers: [caseNumber, ecli],
   citationKey: "21cdo/5/2019",
@@ -43,6 +49,35 @@ const stored = (
 });
 
 const absent: DecisionResolutionState = { present: false };
+
+const MIGRATIONS = path.join(import.meta.dir, "../../../drizzle");
+
+/** The columns the newest definition of the statistics trigger fires on. */
+const statisticsTriggerColumns = (): string[] => {
+  const definition =
+    /CREATE (?:OR REPLACE )?TRIGGER case_law_citation_stats_decision_update\s+BEFORE UPDATE OF ([\w\s,]+?) ON case_law_decisions/gu;
+  const columns = readdirSync(MIGRATIONS)
+    .toSorted(compareCodeUnit)
+    .flatMap((migration) => {
+      const file = path.join(MIGRATIONS, migration, "migration.sql");
+      return existsSync(file)
+        ? [...readFileSync(file, "utf-8").matchAll(definition)]
+        : [];
+    })
+    .at(-1)?.[1];
+  return (columns ?? "").split(",").map((column) => column.trim());
+};
+
+test("the counted inputs are the columns the statistics trigger fires on", () => {
+  const counted = new Set(
+    caseLawDecisionInputsFor("citation-statistics").map(
+      ({ column }) => caseLawDecisions[column].name,
+    ),
+  );
+  expect([...counted].toSorted(compareCodeUnit)).toEqual(
+    statisticsTriggerColumns().toSorted(compareCodeUnit),
+  );
+});
 
 describe("decision resolution diff", () => {
   test("a decision that arrives or leaves changes who holds", () => {

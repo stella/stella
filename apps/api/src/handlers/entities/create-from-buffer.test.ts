@@ -15,7 +15,6 @@ import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { createTestState } from "@stll/test-state";
 
 import { stella } from "@/api/db/rls";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   bufferObjectCleanupIntents,
@@ -57,7 +56,6 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   transactionDouble,
@@ -685,16 +683,14 @@ describe("createEntityFromBuffer", () => {
     });
     const commitError = new Error("connection lost after commit");
     let callCount = 0;
-    const scopedDb = asTestRaw<ScopedDb>(
-      async <T>(run: (transaction: Transaction) => Promise<T>) => {
-        callCount += 1;
-        const value = await run(transactionDouble(tx));
-        if (callCount === 3) {
-          throw commitError;
-        }
-        return value;
-      },
-    );
+    const scopedDb: ScopedDb = async (run) => {
+      callCount += 1;
+      const value = await run(transactionDouble(tx));
+      if (callCount === 3) {
+        throw commitError;
+      }
+      return value;
+    };
 
     const attempted = await Result.tryPromise({
       try: async () =>

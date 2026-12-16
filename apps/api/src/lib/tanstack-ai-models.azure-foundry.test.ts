@@ -45,6 +45,12 @@ const orgId = toSafeId<"organization">("org_test_azure_foundry");
 
 const CHAT_PROD = { name: "chat-prod", family: "openai" } as const;
 const FAST_PROD = { name: "fast-prod", family: "openai" } as const;
+// Azure reported a model of the OpenAI catalog at validation.
+const GPT_KNOWN = {
+  name: "contracts-gpt",
+  family: "openai",
+  servedModel: "gpt-5.4",
+} as const;
 // Azure reported the model at validation; it maps to the Anthropic catalog.
 const CLAUDE = {
   name: "claude-review",
@@ -58,7 +64,7 @@ const AZURE_PROVIDER = {
   provider: "azure_foundry",
   apiKey: "azure-fixture-key",
   baseURL: "https://example.openai.azure.com/openai",
-  deployments: [CHAT_PROD, FAST_PROD, CLAUDE, CLAUDE_UNKNOWN],
+  deployments: [CHAT_PROD, FAST_PROD, GPT_KNOWN, CLAUDE, CLAUDE_UNKNOWN],
 } as const;
 
 const azureConfig = (
@@ -167,7 +173,7 @@ describe("Azure AI Foundry provider support", () => {
 });
 
 describe("Azure AI Foundry deployments", () => {
-  test("only validated deployments run, and only Claude deployments run PDF flows", () => {
+  test("only validated deployments run, and PDF flows run on Claude deployments and OpenAI deployments of a known model", () => {
     const config = azureConfig();
     const providerConfig = config.providers[0] ?? panic("fixture provider");
     for (const task of MODEL_TASKS) {
@@ -178,11 +184,11 @@ describe("Azure AI Foundry deployments", () => {
           task,
         }),
       ).toBe(task !== "pdf");
-      for (const claude of [CLAUDE, CLAUDE_UNKNOWN]) {
+      for (const reader of [GPT_KNOWN, CLAUDE, CLAUDE_UNKNOWN]) {
         expect(
           isAllowedOrgModelForTask({
             providerConfig,
-            modelId: claude.name,
+            modelId: reader.name,
             task,
           }),
         ).toBe(true);
@@ -215,7 +221,7 @@ describe("Azure AI Foundry deployments", () => {
     ).toBe(false);
   });
 
-  test("reports PDF flows on an OpenAI deployment as unavailable, and runs them on a Claude one", () => {
+  test("reports PDF flows on an OpenAI deployment of no known model as unavailable, and runs them on a known one and on a Claude one", () => {
     const openai = requireTanStackAIAvailableForTask({
       configStatus: ORG_AI_CONFIG_STATUS.ok,
       dataClass: "customer",
@@ -227,14 +233,16 @@ describe("Azure AI Foundry deployments", () => {
       expect(openai.error.status).toBe(400);
       expect(openai.error.message).toContain("PDF flows");
     }
-    expect(
-      requireTanStackAIAvailableForTask({
-        configStatus: ORG_AI_CONFIG_STATUS.ok,
-        dataClass: "customer",
-        orgConfig: withRole("pdf", CLAUDE_UNKNOWN.name),
-        task: "pdf",
-      }).isOk(),
-    ).toBe(true);
+    for (const reader of [GPT_KNOWN, CLAUDE_UNKNOWN]) {
+      expect(
+        requireTanStackAIAvailableForTask({
+          configStatus: ORG_AI_CONFIG_STATUS.ok,
+          dataClass: "customer",
+          orgConfig: withRole("pdf", reader.name),
+          task: "pdf",
+        }).isOk(),
+      ).toBe(true);
+    }
   });
 
   test("a deployment's context window is its underlying model's, never its name's", () => {
@@ -278,12 +286,21 @@ describe("Azure AI Foundry deployments", () => {
       withRole("chat", CLAUDE_UNKNOWN.name),
       MODEL_OPTIONS,
     );
+    const known = getTanStackTextModelForTask(
+      "chat",
+      withRole("chat", GPT_KNOWN.name),
+      MODEL_OPTIONS,
+    );
     for (const mimeType of ["application/pdf", "text/plain", "text/csv"]) {
       expect(modelAcceptsDocumentAttachment({ model: openai, mimeType })).toBe(
         false,
       );
       expect(modelAcceptsDocumentAttachment({ model: claude, mimeType })).toBe(
         true,
+      );
+      // The OpenAI adapter takes a PDF `document` part and throws on any other.
+      expect(modelAcceptsDocumentAttachment({ model: known, mimeType })).toBe(
+        mimeType === "application/pdf",
       );
     }
   });
@@ -575,6 +592,111 @@ describe("Azure AI Foundry adapter", () => {
       }
     },
   );
+
+  test("sends a PDF to an OpenAI deployment's Responses API as a base64 input_file, storing nothing", async () => {
+    const recorded = cassetteFor(
+      loadProviderWireCassettes(),
+      "openai",
+      "text",
+    ).exchanges.at(0)?.response.body;
+    if (recorded?.encoding !== "text") {
+      throw new TypeError("The recorded Responses stream is text");
+    }
+    const requests: { url: string; headers: Headers; body: unknown }[] = [];
+    testFetchState.set(
+      Object.assign(
+        async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+          const request =
+            input instanceof Request
+              ? new Request(input, init)
+              : new Request(input.toString(), init);
+          requests.push({
+            url: request.url,
+            headers: request.headers,
+            body: JSON.parse(await request.text()),
+          });
+          return new Response(recorded.text, {
+            status: 200,
+            headers: { "content-type": "text/event-stream; charset=utf-8" },
+          });
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
+    clearByokAdapterCache();
+    try {
+      const model = getTanStackTextModelForTask(
+        "pdf",
+        withRole("pdf", GPT_KNOWN.name),
+        MODEL_OPTIONS,
+      );
+      expect(model).toMatchObject({
+        provider: "azure_foundry",
+        deploymentFamily: "openai",
+        modelId: GPT_KNOWN.name,
+        deployment: { family: "openai", catalogModelId: "gpt-5.4" },
+        modelOptions: { store: false },
+      });
+      const pdf = Buffer.from("%PDF-1.7 fixture").toBase64();
+
+      let text = "";
+      for await (const chunk of model.adapter.chatStream({
+        threadId: "azure-foundry-thread",
+        logger: resolveDebugOption(false),
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", content: "Name the parties." },
+              {
+                type: "document",
+                source: {
+                  type: "data",
+                  value: pdf,
+                  mimeType: "application/pdf",
+                },
+              },
+            ],
+          },
+        ],
+        model: model.adapter.model,
+        modelOptions: model.modelOptions,
+      })) {
+        if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+          text += chunk.delta;
+        }
+      }
+
+      expect(text).toBe("The cassette plays.");
+      expect(requests).toHaveLength(1);
+      const request = requests.at(0) ?? panic("request recorded");
+      expect(request.url).toBe(
+        "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
+      );
+      expect(request.headers.get("api-key")).toBe("azure-fixture-key");
+      expect(request.body).toMatchObject({
+        model: GPT_KNOWN.name,
+        store: false,
+        stream: true,
+        input: [
+          {
+            role: "user",
+            content: expect.arrayContaining([
+              expect.objectContaining({
+                type: "input_file",
+                filename: "document.pdf",
+                file_data: `data:application/pdf;base64,${pdf}`,
+              }),
+            ]),
+          },
+        ],
+      });
+      expect(JSON.stringify(request.body)).not.toContain("file_id");
+    } finally {
+      testFetchState.restore();
+      clearByokAdapterCache();
+    }
+  });
 
   test("sends a failed request once; the generation layer owns retries", async () => {
     let sends = 0;

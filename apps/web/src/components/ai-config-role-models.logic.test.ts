@@ -1060,7 +1060,7 @@ describe("Azure AI Foundry deployments", () => {
     ).toBe("limit");
   });
 
-  test("offers the row's deployments for every mode, and only Claude ones for PDF", () => {
+  test("offers the row's deployments for every mode, and for PDF the Claude ones and the OpenAI ones of a known model", () => {
     const source = azure();
     expect(isProviderRoleSupported("azure_foundry", "chat")).toBe(true);
     expect(isProviderRoleSupported("azure_foundry", "pdf")).toBe(true);
@@ -1075,6 +1075,14 @@ describe("Azure AI Foundry deployments", () => {
         role: "pdf",
       }),
     ).toEqual(["contracts-claude"]);
+    expect(
+      getModelOptionsForRole({
+        source: azure({
+          deployments: [{ ...GPT, catalogModelId: "gpt-5.4" }, MINI, CLAUDE],
+        }),
+        role: "pdf",
+      }),
+    ).toEqual(["contracts-gpt", "contracts-claude"]);
     expect(
       getRolePickerRows({
         providers: [source],

@@ -4,6 +4,7 @@ import type { Context, Variable } from "@oxlint/plugins";
 import {
   CASE_LAW_DECISION_INPUTS,
   CASE_LAW_DECISION_RESOLUTION_WRITE_EXTRA_COLUMNS,
+  isResolutionWritePurpose,
 } from "../apps/api/src/db/case-law-decision-trigger-inputs.ts";
 import type { AstNode, FilenameContext, ScopeContext } from "./utils.ts";
 import {
@@ -94,12 +95,12 @@ const IDENTIFIERS = "caseLawDecisionIdentifiers";
 const CITATIONS = "caseLawCitations";
 
 /**
- * Citation columns that label an edge rather than resolve it: the resolver
- * neither reads nor writes them, so an update setting only these needs no
- * graph admission. Every other citation write does.
+ * Citation columns that label an edge rather than resolve it: neither the
+ * resolver nor the citation statistics read them, so an update setting only
+ * these needs no graph admission. Every other citation write does, `polarity`
+ * among them: the statistics count by it.
  */
 const CITATION_LABEL_COLUMNS: ReadonlySet<string> = new Set([
-  "polarity",
   "polaritySource",
   "polarityClassifierVersion",
   "polarityRuleId",
@@ -129,11 +130,14 @@ const TABLES_BY_SQL_NAME: ReadonlyMap<string, string> = new Map(
 /** The schema exports of every table this rule guards. */
 const GUARDED_TABLES: ReadonlySet<string> = new Set(SQL_NAMES.keys());
 
-/** Decision columns a write may not set outside the resolution write. */
+/**
+ * Decision columns a write may not set outside the resolution write, which
+ * also holds the neighbours' rows a counted input's trigger takes.
+ */
 const RESOLUTION_COLUMNS: ReadonlySet<string> = new Set([
   ...CASE_LAW_DECISION_RESOLUTION_WRITE_EXTRA_COLUMNS,
   ...CASE_LAW_DECISION_INPUTS.filter((input) =>
-    input.purposes.some((purpose) => purpose.startsWith("resolution")),
+    input.purposes.some(isResolutionWritePurpose),
   ).map((input) => input.column),
 ]);
 

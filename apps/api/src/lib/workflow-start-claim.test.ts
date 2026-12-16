@@ -29,7 +29,10 @@ import { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { runQueuedKickoff } from "@/api/lib/rate-limit/queued-action-admission";
 import { startWorkflow } from "@/api/lib/workflow-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  scopedDbDouble,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 
 const state = createTestState({ file: import.meta.path, config: env });
 
@@ -176,7 +179,7 @@ describe("startWorkflow when its run cannot be recorded", () => {
       workspaceId: WORKSPACE_ID,
       organizationId: ORGANIZATION_ID,
       userId: USER_ID,
-      scopedDb: asTestRaw<ScopedDb>(readPlan),
+      scopedDb: scopedDbDouble(readPlan),
       runStateStore: claimingStore,
       extractionRunStore: refusingRunStore,
     });
@@ -266,7 +269,7 @@ describe("accepted extraction kickoff", () => {
           return true;
         },
       });
-      const transaction = asTestRaw<Parameters<Parameters<ScopedDb>[0]>[0]>({
+      const transaction = transactionDouble({
         query: {
           properties: {
             findMany: async () => [

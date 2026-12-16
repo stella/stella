@@ -9,7 +9,8 @@
  * One pass over the corpus in id order, with decay evaluated at one instant
  * for the whole run. Like the daemon, it writes only the decisions whose value
  * moved, and it leaves the daemon's own position alone, so it can run while
- * the daemon does.
+ * the daemon does. A decision another writer holds is skipped and printed; the
+ * daemon's next pass takes it.
  *
  * **Resuming.** Every batch prints the last decision it examined. Pass it back
  * with `--after`, and the instant from the first line with `--as-of`, to
@@ -17,13 +18,17 @@
  *
  *   bun apps/api/src/scripts/backfill-citation-authority.ts
  *   bun apps/api/src/scripts/backfill-citation-authority.ts --as-of 2026-08-16T12:00:00.000Z --after <decision id>
- *   bun apps/api/src/scripts/backfill-citation-authority.ts --batch 2000
+ *   bun apps/api/src/scripts/backfill-citation-authority.ts --batch 50
+ *
+ * `--batch` is the first batch's size; the load governor sizes the rest.
  */
 import { runBackfillPass } from "@stll/db-load-gate/backfill-pass";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
 
 import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import { loadGateHealthConfig } from "@/api/env-online-index";
 import {
+  citationAuthorityBatchConfig,
   loadCitationCourtWeightEntries,
   recomputeCitationAuthorityBatch,
 } from "@/api/lib/case-law/citation-authority";
@@ -51,10 +56,15 @@ await runScriptWithErrorOutput(async () => {
   let after: string | null = rawAfter ?? null;
   let scanned = 0;
   let written = 0;
+  let skipped = 0;
   let cited = 0;
 
   const runtime = plan.open((options) =>
-    createScriptBackfillRuntime({ ...options, db: rootDb }),
+    createScriptBackfillRuntime({
+      ...options,
+      db: rootDb,
+      config: citationAuthorityBatchConfig(loadGateHealthConfig()),
+    }),
   );
   try {
     const pass = await runBackfillPass({
@@ -82,9 +92,15 @@ await runScriptWithErrorOutput(async () => {
         written += batch.written;
         cited += batch.cited;
         after = cursor ?? after;
+        skipped += batch.skipped.length;
         console.log(
-          `  ${scanned} examined, ${written} rewritten, ${cited} cited; last ${after ?? "-"}`,
+          `  ${scanned} examined, ${written} rewritten, ${skipped} skipped, ${cited} cited; last ${after ?? "-"}`,
         );
+        if (batch.skipped.length > 0) {
+          console.log(
+            `  held by another writer, left to the next pass: ${batch.skipped.join(", ")}`,
+          );
+        }
       },
       sleep: Bun.sleep,
     });
@@ -96,7 +112,7 @@ await runScriptWithErrorOutput(async () => {
   }
 
   console.log(
-    `Done. ${scanned} decisions examined, ${written} rewritten, ${cited} carry a citation.`,
+    `Done. ${scanned} decisions examined, ${written} rewritten, ${skipped} skipped, ${cited} carry a citation.`,
   );
 
   process.exit(0);

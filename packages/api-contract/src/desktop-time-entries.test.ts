@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  dayEntryNarrativePreview,
   DESKTOP_ACTIVITY_REVIEW_LIMIT,
+  DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH,
+  desktopDayEntriesResponseSchema,
   desktopMatterCandidatesQuerySchema,
   desktopMatterCandidatesResponseSchema,
   desktopMatterResolveBodySchema,
@@ -162,5 +165,45 @@ test("batch recovery accepts only a key and distinguishes committed receipts fro
     expect(
       v.safeParse(desktopTimeEntryBatchStatusSchema, invalid).success,
     ).toBe(false);
+  }
+});
+
+test("a day entry's narrative arrives as its start, on one line, within the schema's bound", () => {
+  expect(dayEntryNarrativePreview("  Call with\n\tthe client  ")).toBe(
+    "Call with the client",
+  );
+  const pieces = ["a", " ", "\n", "é", "😀", "語", "\uD800"];
+  for (let length = 0; length < 700; length += 7) {
+    const narrative = Array.from(
+      { length },
+      (_, index) => pieces[(index * 5 + length) % pieces.length],
+    ).join("");
+    const preview = dayEntryNarrativePreview(narrative);
+    expect(preview.length).toBeLessThanOrEqual(
+      DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH,
+    );
+    // Never half of a surrogate pair, never a line break.
+    expect(preview).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/u);
+    expect(preview).not.toMatch(/\s{2}|\n/u);
+    const whole = narrative.replaceAll(/\s+/gu, " ").trim();
+    if (whole.length > DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH) {
+      expect(preview.endsWith("…")).toBe(true);
+    }
+    expect(
+      v.safeParse(desktopDayEntriesResponseSchema, {
+        entries: [
+          {
+            id: "entry",
+            matterId: "matter",
+            matterName: "Lease",
+            matterReference: "A/1",
+            narrative: preview,
+            durationMinutes: 45,
+            billedMinutes: 48,
+            splitFrom: null,
+          },
+        ],
+      }).success,
+    ).toBe(true);
   }
 });

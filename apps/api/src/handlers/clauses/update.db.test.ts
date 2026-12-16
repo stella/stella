@@ -35,7 +35,10 @@ import {
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -938,25 +941,29 @@ test("clause resolution scopes relation reads even without the RLS backstop", as
     slotName: "Terms",
   });
   const readRows: unknown[] = [];
-  const observedDb = {
-    query: {
-      ...testDb.query,
-      templateClauses: {
-        findMany: async (
-          options: Parameters<typeof testDb.query.templateClauses.findMany>[0],
-        ) => {
-          const rows = await testDb.query.templateClauses.findMany(options);
-          readRows.push(...rows);
-          return rows;
-        },
-      },
-    },
-    select: testDb.select.bind(testDb),
-  };
-  const unrestricted = asTestRaw<ScopedDb>(
-    async <T>(fn: (tx: typeof observedDb) => Promise<T>) =>
-      await fn(observedDb),
-  );
+  const unrestricted: ScopedDb = async (fn) =>
+    await testDb.transaction(
+      async (tx) =>
+        await fn(
+          transactionDouble({
+            query: {
+              ...tx.query,
+              templateClauses: {
+                findMany: async (
+                  options: Parameters<
+                    typeof tx.query.templateClauses.findMany
+                  >[0],
+                ) => {
+                  const rows = await tx.query.templateClauses.findMany(options);
+                  readRows.push(...rows);
+                  return rows;
+                },
+              },
+            },
+            select: tx.select.bind(tx),
+          }),
+        ),
+    );
   const resolved = await resolveClauseSlotSources(
     templateId,
     [{ name: "Terms", patchKey: "@clause:Terms" }],

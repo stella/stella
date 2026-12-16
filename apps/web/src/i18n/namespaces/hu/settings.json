@@ -116,7 +116,7 @@
         "needsValidation": "Adja meg újra az erőforrás végpontját és üzembe helyezéseit, és mentsen az ellenőrzésükhöz. Addig az Azure-on keresztüli AI-kérések sikertelenek.",
         "noDeployments": "Még nincs megadva üzembe helyezés.",
         "removeDeployment": "{deployment} eltávolítása",
-        "scope": "Válassza ki minden üzembe helyezésnél, hogy OpenAI-modellt vagy Claude-modellt futtat. A Claude üzembe helyezései a PDF módot is kiszolgálják. Más Foundry-modellek, például a Mistral, a Llama vagy a DeepSeek, nem támogatottak."
+        "scope": "Válassza ki minden üzembe helyezésnél, hogy OpenAI-modellt vagy Claude-modellt futtat. Más Foundry-modellek, például a Mistral, a Llama vagy a DeepSeek, nem támogatottak."
       },
       "azureModelNotEnabled": "Ellenőrizze, hogy a modell üzembe helyezése létezik-e a kiválasztott Azure-erőforrásban és régióban, és hogy a kulcs hozzáfér-e.",
       "baseUrl": "Alap-URL",

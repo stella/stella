@@ -53,6 +53,15 @@ const MATTER = {
   reference: null,
   color: null,
 };
+/** An entry on the card's matter, as the timesheet holds it. */
+const dayEntry = {
+  matterId: MATTER.id,
+  matterName: MATTER.name,
+  matterReference: "L/7",
+  narrative: "Reviewed the renewal terms",
+  billedMinutes: 0,
+  splitFrom: null,
+};
 const noop = () => undefined;
 /** No time on the card's matter from another computer or the web. */
 const NOTHING_ELSEWHERE = {
@@ -227,24 +236,9 @@ describe("time on the matter from another computer or the web", () => {
             dayEntries: {
               type: "ready",
               entries: [
-                {
-                  id: "laptop",
-                  matterId: MATTER.id,
-                  durationMinutes: 60,
-                  splitFrom: null,
-                },
-                {
-                  id: "web",
-                  matterId: MATTER.id,
-                  durationMinutes: 30,
-                  splitFrom: null,
-                },
-                {
-                  id: "here",
-                  matterId: MATTER.id,
-                  durationMinutes: 45,
-                  splitFrom: null,
-                },
+                { ...dayEntry, id: "laptop", durationMinutes: 60 },
+                { ...dayEntry, id: "web", durationMinutes: 30 },
+                { ...dayEntry, id: "here", durationMinutes: 45 },
               ],
             },
             // This computer's own entry is not time from elsewhere.

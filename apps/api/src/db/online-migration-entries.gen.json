@@ -2027,6 +2027,31 @@
     ]
   },
   {
+    "id": "indexes-legislation-documents-pack-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legislation_documents_text_pack_idx",
+        "tableName": "legislation_documents",
+        "isUnique": false,
+        "definitionBody": "ON public.legislation_documents USING btree (\"substring\"((text_s3_key)::text, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"((text_s3_key)::text, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "legislation_documents_normalized_pack_idx",
+        "tableName": "legislation_documents",
+        "isUnique": false,
+        "definitionBody": "ON public.legislation_documents USING btree (\"substring\"((normalized_s3_key)::text, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"((normalized_s3_key)::text, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      },
+      {
+        "name": "legislation_documents_ast_pack_idx",
+        "tableName": "legislation_documents",
+        "isUnique": false,
+        "definitionBody": "ON public.legislation_documents USING btree (\"substring\"((ast_s3_key)::text, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text)) WHERE (\"substring\"((ast_s3_key)::text, '^pack:(.+)@[0-9]+[+][0-9]+#[0-9a-f]{64}$'::text) IS NOT NULL)"
+      }
+    ]
+  },
+  {
     "id": "indexes-legislation-documents-work-version-lang-idx",
     "lifecycle": "finalized",
     "type": "indexes",

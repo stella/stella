@@ -14,10 +14,10 @@ import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createOcrSearchablePdfKey } from "@/api/lib/file-key";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   driverScopedDb,
   scopedDbDouble,
+  transactionDouble,
 } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
@@ -39,25 +39,23 @@ describe("OCR text export", () => {
   test("a searchable PDF export never decrypts the extracted text", async () => {
     const fake = startFakeS3();
     let decryptions = 0;
+    const lookup = scopedDbDouble(async () => ({
+      content: { fileName: "smlouva.pdf", type: "file" },
+      entityId,
+      ocrRunId: runId,
+      readText: async () => {
+        decryptions += 1;
+        return await Promise.reject(new Error("text unavailable"));
+      },
+    }));
     let scopedDbCall = 0;
     try {
-      const scopedDb = asTestRaw<ScopedDb>(
-        async (callback: (tx: object) => Promise<unknown>) => {
-          scopedDbCall += 1;
-          if (scopedDbCall === 1) {
-            return {
-              content: { fileName: "smlouva.pdf", type: "file" },
-              entityId,
-              ocrRunId: runId,
-              readText: async () => {
-                decryptions += 1;
-                return await Promise.reject(new Error("text unavailable"));
-              },
-            };
-          }
-          return await callback({});
-        },
-      );
+      const scopedDb: ScopedDb = async (run) => {
+        scopedDbCall += 1;
+        return scopedDbCall === 1
+          ? await lookup(run)
+          : await run(transactionDouble({}));
+      };
       const response = await readOcrExport({
         source: { kind: "request", sessionId: "fixture-session" },
         readSessionAuthority: async () => null,
@@ -223,19 +221,17 @@ describe("OCR text export matter access", () => {
         workspaceIds: [ids.wsA1],
       });
       let reads = 0;
-      const deletingAfterFirstRead = asTestRaw<ScopedDb>(
-        async (fn: Parameters<ScopedDb>[0]) => {
-          const result = await scopedDb(fn);
-          reads += 1;
-          if (reads === 1) {
-            await database
-              .update(entityVersions)
-              .set({ deletedAt: new Date("2026-02-01T00:00:00.000Z") })
-              .where(eq(entityVersions.id, ids.entityVersionA1));
-          }
-          return result;
-        },
-      );
+      const deletingAfterFirstRead: ScopedDb = async (fn) => {
+        const result = await scopedDb(fn);
+        reads += 1;
+        if (reads === 1) {
+          await database
+            .update(entityVersions)
+            .set({ deletedAt: new Date("2026-02-01T00:00:00.000Z") })
+            .where(eq(entityVersions.id, ids.entityVersionA1));
+        }
+        return result;
+      };
       const events: AuditEvent[] = [];
       try {
         const response = await read({
@@ -305,19 +301,17 @@ describe("OCR text export matter access", () => {
       workspaceIds: [ids.wsA1],
     });
     let reads = 0;
-    const deletingAfterFirstRead = asTestRaw<ScopedDb>(
-      async (fn: Parameters<ScopedDb>[0]) => {
-        const result = await scopedDb(fn);
-        reads += 1;
-        if (reads === 1) {
-          await database
-            .update(entityVersions)
-            .set({ deletedAt: new Date("2026-02-01T00:00:00.000Z") })
-            .where(eq(entityVersions.id, ids.entityVersionA1));
-        }
-        return result;
-      },
-    );
+    const deletingAfterFirstRead: ScopedDb = async (fn) => {
+      const result = await scopedDb(fn);
+      reads += 1;
+      if (reads === 1) {
+        await database
+          .update(entityVersions)
+          .set({ deletedAt: new Date("2026-02-01T00:00:00.000Z") })
+          .where(eq(entityVersions.id, ids.entityVersionA1));
+      }
+      return result;
+    };
     const { events, recordAuditEvent } = recordingAudit();
     try {
       const response = await read({

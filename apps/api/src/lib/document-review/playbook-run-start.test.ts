@@ -11,6 +11,7 @@ import {
   WORKFLOW_START_STATUSES,
 } from "@/api/lib/workflow-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const WORKSPACE_ID = toSafeId<"workspace">(
   "01931f4a-0000-7000-8000-000000000101",
@@ -47,7 +48,7 @@ describe("classifying a playbook run's workflow start", () => {
     const removed: string[] = [];
     const cleared: string[] = [];
     const failedRuns: string[] = [];
-    const transaction = asTestRaw<Parameters<Parameters<ScopedDb>[0]>[0]>({
+    const transaction = transactionDouble({
       query: {
         properties: {
           findMany: async () => [

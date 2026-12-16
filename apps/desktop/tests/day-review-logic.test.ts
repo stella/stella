@@ -11,6 +11,7 @@ import { assertProperty } from "@stll/property-testing";
 import { timedSegments, totalDurationMs } from "../src/activity/activity-logic";
 import {
   cleanSharedContext,
+  dayLine,
   matchDay,
   recordedElsewhere,
   recordedMatterIds,
@@ -778,7 +779,11 @@ describe("time recorded elsewhere on a suggestion's matter", () => {
   ) => ({
     id,
     matterId,
+    matterName: `Matter ${matterId}`,
+    matterReference: "A/1",
+    narrative: "Reviewed the draft",
     durationMinutes,
+    billedMinutes: durationMinutes,
     splitFrom,
   });
 
@@ -1078,6 +1083,113 @@ describe("work no matter claimed, as pieces of work", () => {
           recorded.toSorted((x, y) => x - y),
         );
       }),
+    );
+  });
+});
+
+describe("the day line", () => {
+  const MINUTE = 60_000;
+  const recordedSegment = (
+    startMinute: number,
+    endMinute: number,
+    drafted: boolean,
+  ) => ({
+    startMs: startMinute * MINUTE,
+    endMs: endMinute * MINUTE,
+    drafted,
+  });
+  const entry = (durationMinutes: number, billedMinutes: number) => ({
+    id: `entry-${durationMinutes}-${billedMinutes}`,
+    matterId: "a",
+    matterName: "Matter a",
+    matterReference: "A/1",
+    narrative: "Reviewed the draft",
+    durationMinutes,
+    billedMinutes,
+    splitFrom: null,
+  });
+
+  test("sets recorded time against the timesheet, counting overlapping outages once", () => {
+    expect(
+      dayLine({
+        segments: [
+          recordedSegment(0, 30, true),
+          recordedSegment(40, 55, false),
+        ],
+        skippedMs: 5 * MINUTE,
+        outages: [
+          { startMs: 60 * MINUTE, endMs: 90 * MINUTE },
+          { startMs: 80 * MINUTE, endMs: 100 * MINUTE },
+          { startMs: 120 * MINUTE, endMs: 125 * MINUTE },
+        ],
+        dayEntries: { type: "ready", entries: [entry(30, 36), entry(12, 0)] },
+      }),
+    ).toEqual({
+      recordedMs: 45 * MINUTE,
+      unassignedMs: 15 * MINUTE,
+      skippedMs: 5 * MINUTE,
+      missingMs: 45 * MINUTE,
+      timesheet: { type: "ready", enteredMinutes: 42, billedMinutes: 36 },
+    });
+  });
+
+  test("leaves unknown what it could not read", () => {
+    const line = dayLine({
+      segments: [recordedSegment(0, 30, false)],
+      skippedMs: 0,
+      outages: null,
+      dayEntries: { type: "failed" },
+    });
+    expect(line.missingMs).toBeNull();
+    expect(line.timesheet).toEqual({ type: "failed" });
+  });
+
+  test("its parts never exceed what holds them", () => {
+    assertProperty(
+      "its parts never exceed what holds them",
+      fc.property(
+        fc.array(
+          fc.record({
+            start: fc.integer({ min: 0, max: 1400 }),
+            length: fc.integer({ min: 1, max: 120 }),
+            drafted: fc.boolean(),
+          }),
+          { maxLength: 20 },
+        ),
+        fc.array(
+          fc.record({
+            start: fc.integer({ min: 0, max: 1400 }),
+            length: fc.integer({ min: 0, max: 200 }),
+          }),
+          { maxLength: 10 },
+        ),
+        fc.nat({ max: 3000 }),
+        (segments, outages, skippedMinutes) => {
+          const line = dayLine({
+            segments: segments.map(({ start, length, drafted }) =>
+              recordedSegment(start, start + length, drafted),
+            ),
+            skippedMs: skippedMinutes * MINUTE,
+            outages: outages.map(({ start, length }) => ({
+              startMs: start * MINUTE,
+              endMs: (start + length) * MINUTE,
+            })),
+            dayEntries: { type: "loading" },
+          });
+          expect(line.unassignedMs).toBeLessThanOrEqual(line.recordedMs);
+          expect(line.skippedMs).toBeLessThanOrEqual(line.unassignedMs);
+          const first = Math.min(...outages.map(({ start }) => start));
+          const last = Math.max(
+            ...outages.map(({ start, length }) => start + length),
+          );
+          expect(line.missingMs).toBeLessThanOrEqual(
+            outages.length === 0 ? 0 : (last - first) * MINUTE,
+          );
+          expect(line.missingMs).toBeLessThanOrEqual(
+            outages.reduce((sum, { length }) => sum + length, 0) * MINUTE,
+          );
+        },
+      ),
     );
   });
 });

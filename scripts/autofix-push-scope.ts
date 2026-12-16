@@ -65,6 +65,7 @@ const FIXER_INPUTS = [
   "types/**",
   ".github/workflows/autofix.yml",
   "scripts/autofix-*.ts",
+  "scripts/bridge-surface-files.sh",
   "scripts/fix-bridge-version.sh",
   "scripts/ci-generated-sources.ts",
   "scripts/typecheck-coverage.ts",

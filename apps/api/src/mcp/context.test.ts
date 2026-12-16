@@ -7,7 +7,6 @@ import {
   test,
 } from "bun:test";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { createScopedDb } from "@/api/db/scoped";
 import { availableRegistryHandlersForOrg } from "@/api/lib/business-registries/credentials";
 import { BUSINESS_REGISTRY_DISPATCH } from "@/api/lib/business-registries/dispatch";
@@ -17,7 +16,10 @@ import {
 } from "@/api/mcp/context";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -54,7 +56,7 @@ describe("MCP workspace enumeration", () => {
 
     const workspaces = await loadAccessibleMcpWorkspaces({
       organizationId: ids.orgA,
-      scopedDb: asTestRaw<ScopedDb>(explicitScope),
+      scopedDb: driverScopedDb(explicitScope),
     });
 
     expect(workspaces.map((workspace) => workspace.id)).toEqual([ids.wsA1]);

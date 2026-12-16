@@ -42,6 +42,7 @@ import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { readTestJson } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 import { buildTemplateS3Key } from "./storage-keys";
@@ -178,11 +179,7 @@ const stubScopedDb = (
       }),
     }),
   };
-  // SAFETY: the fill service reads registry credentials and, for a stored
-  // source, the pinned clause links and version rows modeled above.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-  return (async (fn: (tx: unknown) => Promise<unknown>) =>
-    fn(fakeTx)) as unknown as ScopedDb;
+  return async (run) => await run(transactionDouble(fakeTx));
 };
 
 /**
@@ -724,11 +721,8 @@ describe("fillStoredTemplateDocx on a stored template", () => {
         return { set: () => ({ where: async () => undefined }) };
       },
     };
-    // SAFETY: test stub; this fill touches the template row, registry
-    // credential configuration, and any update counted above.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-    const scopedDb = (async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn(fakeTx)) as unknown as ScopedDb;
+    const scopedDb: ScopedDb = async (run) =>
+      await run(transactionDouble(fakeTx));
     return { scopedDb, updates: () => updates };
   };
 
@@ -1034,11 +1028,7 @@ describe("describeStoredTemplate gated blocks", () => {
         },
       },
     };
-    // SAFETY: test stub; describeStoredTemplate only reads the templates row
-    // through this scopedDb (the DOCX comes from the fake S3 below).
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-    return (async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn(fakeTx)) as unknown as ScopedDb;
+    return async (run) => await run(transactionDouble(fakeTx));
   };
 
   test("lists every {% if %} block by its governing path and kind", async () => {
@@ -1128,11 +1118,7 @@ describe("describeStoredTemplate array shape", () => {
         },
       },
     };
-    // SAFETY: test stub; describeStoredTemplate only reads the templates row
-    // through this scopedDb (S3 is exercised separately below via fake-s3).
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-    return (async (fn: (tx: unknown) => Promise<unknown>) =>
-      fn(fakeTx)) as unknown as ScopedDb;
+    return async (run) => await run(transactionDouble(fakeTx));
   };
 
   test("groups an {% for %} loop over object items under `arrays`, distinct from `fields`", async () => {

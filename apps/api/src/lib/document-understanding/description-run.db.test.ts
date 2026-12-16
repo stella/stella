@@ -21,8 +21,7 @@ import {
   extractedContent,
   fields,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
-import type { RootDatabase, Transaction } from "@/api/db/types";
+import type { RootDatabase } from "@/api/db/types";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
 import { createSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -47,6 +46,7 @@ import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -220,7 +220,7 @@ const dependenciesWith = (
   describe: desktopAnswer().describe,
   loadAISettings: loadOrgAISettings,
   recordDescription: recordDocumentDescription,
-  rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
+  rlsDatabase: applicationRoleDatabase(testDb),
   ...overrides,
 });
 

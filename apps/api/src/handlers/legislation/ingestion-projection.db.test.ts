@@ -20,7 +20,13 @@ import type { LegislationCorpusDependencies } from "@/api/handlers/legislation/i
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
-import { holdCorpusAddressTx } from "@/api/lib/legal-search/corpus-address-holds";
+import { isCorpusObjectInUseTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  deleteHeldCorpusObject,
+  holdCorpusAddressTx,
+  lockCorpusAddressesTx,
+  recordCorpusAddressHoldsTx,
+} from "@/api/lib/legal-search/corpus-address-holds";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -696,7 +702,7 @@ test("a statute deleted under its refresh comes back without its stored original
   });
   const { id } =
     published.type === "stored" ? published : panic("Missing initial edition");
-  // Text and structure stay standalone; only the original is in a pack.
+  // The refresh brings a new text, so all it keeps is the stored original.
   await db
     .update(legislationDocuments)
     .set({
@@ -707,7 +713,7 @@ test("a statute deleted under its refresh comes back without its stored original
   let attempts = 0;
 
   const result = await processSingleLegislationDocument(
-    { ...observed, status: "repealed" as const },
+    { ...edition(eli, 1), status: "repealed" as const },
     scopedDb,
     {
       corpus: {
@@ -717,7 +723,7 @@ test("a statute deleted under its refresh comes back without its stored original
           await db
             .delete(legislationDocuments)
             .where(eq(legislationDocuments.id, id));
-          return await corpusWrite({ ...payload, stored: null });
+          return await corpusWrite(payload);
         },
       },
     },
@@ -787,11 +793,137 @@ test("a refresh writes nothing while the pack it would keep is being removed", a
   expect(await read()).toEqual({ status: "repealed", ...pack.columns });
 });
 
-test("a refresh locks the pack it keeps before its caller's own lock", async () => {
-  const { read, refreshed, repoint } = await packedStatute(100);
-  const pack = packedPointers("kept");
-  await repoint(pack);
-  const lockedAtFence: boolean[] = [];
+test("a refresh never points a statute back at standalone objects it has left", async () => {
+  const { read, refreshed, repoint } = await packedStatute(101);
+  const current = packedPointers("moved-in");
+  let repointed = false;
+
+  const result = await processSingleLegislationDocument(refreshed, scopedDb, {
+    corpus: {
+      ...corpus,
+      write: async (payload) => {
+        const outcome = await corpusWrite(payload);
+        if (!repointed) {
+          repointed = true;
+          await repoint(current);
+        }
+        return outcome;
+      },
+    },
+  });
+
+  expect(result).toMatchObject({ type: "stored", skipped: false });
+  expect(await read()).toEqual({ status: "repealed", ...current.columns });
+});
+
+const holdObjects = async (addresses: readonly string[]) => {
+  await scopedDb(async (tx) => {
+    await lockCorpusAddressesTx(tx, addresses);
+    await recordCorpusAddressHoldsTx(tx, addresses);
+  });
+};
+
+const endHolds = async (addresses: readonly string[]) => {
+  await db
+    .delete(corpusAddressHolds)
+    .where(inArray(corpusAddressHolds.address, [...addresses]));
+};
+
+/** A statute that has moved on from its first text, and that text's objects. */
+const statuteWithEarlierText = async (number: number) => {
+  const eli = `eli/cz/sb/2012/${number}`;
+  const earlier = edition(eli, 0);
+  const publish = async (
+    observed: ReturnType<typeof edition>,
+    write = corpusWrite,
+  ) =>
+    await processSingleLegislationDocument(observed, scopedDb, {
+      corpus: { ...corpus, write },
+    });
+  const published = await publish(earlier);
+  if (published.type !== "stored") {
+    return panic("Missing initial edition");
+  }
+  const addresses = async () => {
+    const row = await bodyState(published.id);
+    if (!row?.textS3Key || !row.normalizedS3Key || !row.astS3Key) {
+      return panic("A published statute lost a corpus pointer");
+    }
+    return [row.textS3Key, row.normalizedS3Key, row.astS3Key];
+  };
+  const left = await addresses();
+  expect(await publish(edition(eli, 1))).toMatchObject({ type: "stored" });
+  return { addresses, earlier, left, publish };
+};
+
+test("a statute uploads nothing to an address that is being removed", async () => {
+  const { addresses, earlier, left, publish } =
+    await statuteWithEarlierText(102);
+  const current = await addresses();
+  await holdObjects(left.slice(-1));
+  let uploads = 0;
+  const counted: typeof corpusWrite = async (payload) => {
+    uploads += 1;
+    return await corpusWrite(payload);
+  };
+
+  expect(await publish(earlier, counted)).toEqual({
+    type: "corpus-address-busy",
+  });
+  expect(uploads).toBe(0);
+  expect(await addresses()).toEqual(current);
+
+  await endHolds(left);
+  expect(await publish(earlier, counted)).toMatchObject({ type: "stored" });
+  expect(uploads).toBe(1);
+  expect(await addresses()).toEqual(left);
+});
+
+test("a statute is not pointed at an object whose removal began during its upload", async () => {
+  const { addresses, earlier, left, publish } =
+    await statuteWithEarlierText(103);
+  const current = await addresses();
+
+  expect(
+    await publish(earlier, async (payload) => {
+      const uploaded = await corpusWrite(payload);
+      await holdObjects(left.slice(0, 1));
+      return uploaded;
+    }),
+  ).toEqual({ type: "corpus-address-busy" });
+  expect(await addresses()).toEqual(current);
+  await endHolds(left);
+});
+
+test("a statute's object is removed only once the statute has left it", async () => {
+  const { addresses, left } = await statuteWithEarlierText(104);
+  const [used] = await addresses();
+  const [unused] = left;
+  if (used === undefined || unused === undefined) {
+    return panic("A statute has three objects");
+  }
+  const remove = deleteHeldCorpusObject({
+    isInUse: isCorpusObjectInUseTx,
+    scopedDb,
+  });
+  const { signal } = new AbortController();
+
+  expect(await rejectionOf(remove(used, signal))).toMatchObject({
+    _tag: "CorpusObjectNotDeletedError",
+  });
+  await remove(unused, signal);
+  expect(
+    await db
+      .select({ address: corpusAddressHolds.address })
+      .from(corpusAddressHolds)
+      .where(inArray(corpusAddressHolds.address, [used, unused])),
+  ).toEqual([{ address: unused }]);
+  return await endHolds(left);
+});
+
+/** How many locks each transaction that took any held at its caller's own. */
+const countingLocksAtFence = () => {
+  const counts: number[] = [];
   const fencedDb: ScopedDb = fenceTransactions({
     open: scopedDb,
     enter: async (tx) => {
@@ -800,16 +932,39 @@ test("a refresh locks the pack it keeps before its caller's own lock", async () 
           sql`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid()`,
         ),
       );
-      lockedAtFence.push(locks.length > 0);
+      if (locks.length > 0) {
+        counts.push(locks.length);
+      }
     },
   });
+  return { counts, fencedDb };
+};
+
+test("a refresh locks the pack it keeps before its caller's own lock", async () => {
+  const { read, refreshed, repoint } = await packedStatute(100);
+  const pack = packedPointers("kept");
+  await repoint(pack);
+  const { counts, fencedDb } = countingLocksAtFence();
 
   expect(
     await processSingleLegislationDocument(refreshed, fencedDb, { corpus }),
   ).toMatchObject({ type: "stored", skipped: false });
   expect(await read()).toEqual({ status: "repealed", ...pack.columns });
   // Only the transaction that writes the row keeps a pack.
-  expect(lockedAtFence.filter(Boolean)).toHaveLength(1);
+  expect(counts).toEqual([1]);
+});
+
+test("a statute locks the objects it uploads when it asks and when it points at them", async () => {
+  const { counts, fencedDb } = countingLocksAtFence();
+
+  expect(
+    await processSingleLegislationDocument(
+      edition("eli/cz/sb/2012/105", 0),
+      fencedDb,
+      { corpus },
+    ),
+  ).toMatchObject({ type: "stored", inserted: true });
+  expect(counts).toEqual([3, 3]);
 });
 
 test(

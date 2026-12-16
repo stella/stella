@@ -142,15 +142,39 @@ struct ResolveResponse {
   matters: Vec<MatterResolution>,
 }
 
-/// One of the member's own entries on a work date: its matter and minutes,
-/// never a time of day, and the entry it was split from, if any.
+/// One of the member's own entries on a work date as the timesheet holds it:
+/// its matter, the start of its narrative, worked and billed minutes, never a
+/// time of day, and the entry it was split from, if any.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DayEntry {
   id: String,
   matter_id: String,
+  matter_name: String,
+  matter_reference: String,
+  narrative: String,
   duration_minutes: u32,
+  billed_minutes: u32,
   split_from: Option<String>,
+}
+
+impl DayEntry {
+  /// Within the API contract's bounds, counted as it counts them: UTF-16
+  /// code units.
+  fn within_bounds(&self) -> bool {
+    let units = |text: &str| text.encode_utf16().count();
+    !self.id.is_empty()
+      && self.id.len() <= 200
+      && !self.matter_id.is_empty()
+      && self.matter_id.len() <= 200
+      && units(&self.matter_name) <= 1024
+      && units(&self.matter_reference) <= 256
+      && units(&self.narrative) <= DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH
+      && self
+        .split_from
+        .as_deref()
+        .is_none_or(|split_from| units(split_from) <= 200)
+  }
 }
 
 /// The member's own client entries on one work date, from any device or the
@@ -177,6 +201,9 @@ impl DayEntriesResponse {
 
 /// The API contract's `DESKTOP_DAY_ENTRIES_LIMIT`.
 const DAY_ENTRIES_LIMIT: usize = 500;
+
+/// The API contract's `DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH`.
+const DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH: usize = 280;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -365,12 +392,7 @@ pub async fn day_entries(
   let result: DayEntriesResponse =
     serde_json::from_slice(&body).map_err(json_cause_logged(FAILURE))?;
   if result.entries.len() > DAY_ENTRIES_LIMIT
-    || result.entries.iter().any(|entry| {
-      entry.id.is_empty()
-        || entry.id.len() > 200
-        || entry.matter_id.is_empty()
-        || entry.matter_id.len() > 200
-    })
+    || !result.entries.iter().all(DayEntry::within_bounds)
   {
     return Err(FAILURE.to_string());
   }
@@ -609,10 +631,9 @@ mod tests {
             assert_eq!(uri.query(), Some("date=2026-10-07"));
             serde_json::json!({
               "entries": [{
-                "id": "entry",
-                "matterId": "matter",
-                "durationMinutes": 90,
-                "splitFrom": "earlier",
+                "id": "entry", "matterId": "matter", "matterName": "Lease",
+                "matterReference": "A/101", "narrative": "Reviewed the lease",
+                "durationMinutes": 90, "billedMinutes": 96, "splitFrom": "earlier",
               }],
             })
           }
@@ -640,6 +661,8 @@ mod tests {
     let day = day_entries(&account, "2026-10-07").await.unwrap();
     assert_eq!(day.entries.len(), 1);
     assert_eq!(day.entries[0].duration_minutes, 90);
+    assert_eq!(day.entries[0].billed_minutes, 96);
+    assert_eq!(day.entries[0].narrative, "Reviewed the lease");
     assert_eq!(day.entries[0].split_from.as_deref(), Some("earlier"));
     // The entry it was split from still has its time on the day.
     assert_eq!(
@@ -861,5 +884,29 @@ mod tests {
       input[forbidden] = serde_json::json!("unexpected");
       assert!(serde_json::from_value::<ConfirmedTimeEntry>(input).is_err());
     }
+  }
+
+  #[test]
+  fn a_day_entry_is_bounded_as_the_contract_counts_utf16_units() {
+    let entry = |narrative: String| DayEntry {
+      id: "entry".to_string(),
+      matter_id: "matter".to_string(),
+      matter_name: "Lease".to_string(),
+      matter_reference: "A/101".to_string(),
+      narrative,
+      duration_minutes: 45,
+      billed_minutes: 48,
+      split_from: None,
+    };
+    // Each of these is two UTF-16 code units and four bytes.
+    assert!(entry("😀".repeat(140)).within_bounds());
+    assert!(!entry("😀".repeat(141)).within_bounds());
+    assert!(entry("é".repeat(280)).within_bounds());
+    let split = |split_from: String| DayEntry {
+      split_from: Some(split_from),
+      ..entry(String::new())
+    };
+    assert!(split("e".repeat(200)).within_bounds());
+    assert!(!split("e".repeat(201)).within_bounds());
   }
 }

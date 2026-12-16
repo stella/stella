@@ -49,6 +49,7 @@ import {
   caseLawUnredactedDecisionsFixtureSql,
 } from "@/api/tests/helpers/case-law-publication-view-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const NOW = new Date("2026-10-11T12:00:00.000Z");
 const INGESTED_AT = new Date("2026-10-11T11:00:00.000Z");
@@ -199,11 +200,8 @@ if (!databaseUrl || !runPostgresTests) {
             read: (readerTx: CaseLawPublicReadTransaction) => Promise<Value>,
           ) => await read(asTestRaw<CaseLawPublicReadTransaction>(tx)),
         );
-        const scopedDb = asTestRaw<ScopedDb>(
-          async <Value>(
-            read: (scopedTx: CaseLawPublicReadTransaction) => Promise<Value>,
-          ) => await read(asTestRaw(tx)),
-        );
+        const scopedDb: ScopedDb = async (read) =>
+          await read(testTransaction(tx));
         const country =
           publicCaseLawCountry("CZE") ??
           panic("CZE is a public case-law country");

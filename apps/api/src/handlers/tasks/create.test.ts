@@ -25,6 +25,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTaskEntityHandler } from "@/api/lib/tasks/create-task-entity";
 import { entityVersionInsertResult } from "@/api/tests/helpers/entity-version-insert-mock";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedDbMock,
   createSelectQueryMock,
@@ -44,7 +45,6 @@ const TASK_FEATURES_DISABLED = {
 const createTaskHandler = createTaskForFeatures(TASK_FEATURES_ENABLED).handler;
 
 type CreateTaskCtx = Parameters<typeof createTaskHandler>[0];
-type ScopedDb = CreateTaskCtx["scopedDb"];
 
 const workspaceId = toSafeId<"workspace">("ws_test123");
 const userId = toSafeId<"user">("user_abc");
@@ -57,17 +57,17 @@ const assignmentId = toSafeId<"taskAssignee">(
 
 /** Mock scopedDb that throws if called (validates early return). */
 const throwingScopedDb = () =>
-  asTestRaw<ScopedDb>(
+  scopedDbDouble(
     mock(() => {
       throw new Error("scopedDb should not be called");
     }),
   );
 
 /** Mock scopedDb that resolves successfully. */
-const resolvingScopedDb = () =>
-  asTestRaw<ScopedDb & ReturnType<typeof mock>>(
-    mock(async () => ({ entityId: "fake" })),
-  );
+const resolvingScopedDb = () => {
+  const answer = mock(async () => ({ entityId: "fake" }));
+  return { answer, scopedDb: scopedDbDouble(answer) };
+};
 
 const createHandlerContext = ({
   body,
@@ -403,7 +403,7 @@ describe("createTaskHandler validation", () => {
   });
 
   test("valid status and priority proceeds to DB call", async () => {
-    const scopedDb = resolvingScopedDb();
+    const { answer, scopedDb } = resolvingScopedDb();
 
     await createTaskHandler(
       createHandlerContext({
@@ -417,11 +417,11 @@ describe("createTaskHandler validation", () => {
       }),
     );
 
-    expect(scopedDb).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledTimes(1);
   });
 
   test("defaults status to 'open' and priority to 'none'", async () => {
-    const scopedDb = resolvingScopedDb();
+    const { answer, scopedDb } = resolvingScopedDb();
 
     await createTaskHandler(
       createHandlerContext({
@@ -431,7 +431,7 @@ describe("createTaskHandler validation", () => {
       }),
     );
 
-    expect(scopedDb).toHaveBeenCalledTimes(1);
+    expect(answer).toHaveBeenCalledTimes(1);
   });
 
   test("creates unassigned work for an authorized caller without workspace membership", async () => {
@@ -570,7 +570,7 @@ describe("createTaskHandler validation", () => {
     ];
 
     for (const taskStatus of validStatuses) {
-      const scopedDb = resolvingScopedDb();
+      const { answer, scopedDb } = resolvingScopedDb();
 
       await createTaskHandler(
         createHandlerContext({
@@ -580,7 +580,7 @@ describe("createTaskHandler validation", () => {
         }),
       );
 
-      expect(scopedDb).toHaveBeenCalledTimes(1);
+      expect(answer).toHaveBeenCalledTimes(1);
     }
   });
 
@@ -588,7 +588,7 @@ describe("createTaskHandler validation", () => {
     const validPriorities = ["none", "urgent", "high", "medium", "low"];
 
     for (const priority of validPriorities) {
-      const scopedDb = resolvingScopedDb();
+      const { answer, scopedDb } = resolvingScopedDb();
 
       await createTaskHandler(
         createHandlerContext({
@@ -598,7 +598,7 @@ describe("createTaskHandler validation", () => {
         }),
       );
 
-      expect(scopedDb).toHaveBeenCalledTimes(1);
+      expect(answer).toHaveBeenCalledTimes(1);
     }
   });
 
@@ -606,7 +606,7 @@ describe("createTaskHandler validation", () => {
     const itemTypes = ["task", "fact", "issue", "requirement", "event"];
 
     for (const listItemType of itemTypes) {
-      const scopedDb = resolvingScopedDb();
+      const { answer, scopedDb } = resolvingScopedDb();
 
       await createTaskHandler(
         createHandlerContext({
@@ -616,7 +616,7 @@ describe("createTaskHandler validation", () => {
         }),
       );
 
-      expect(scopedDb).toHaveBeenCalledTimes(1);
+      expect(answer).toHaveBeenCalledTimes(1);
     }
   });
 });

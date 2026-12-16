@@ -12,9 +12,9 @@ import type {
   AuthSkyPhase,
   AuthSkyScheme,
 } from "../packages/ui/src/lib/auth-sky.logic";
+import { contrastRatio } from "./contrast-ratio";
 import { authSkySelectors } from "./generate-mobile-ui-theme";
 import {
-  contrastRatio,
   isDarkScheme,
   THEME_SCHEMES,
   themeColorOf,

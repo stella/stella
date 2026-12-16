@@ -35,7 +35,10 @@ import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -424,13 +427,11 @@ test("redaction as the ingestion role erases doctrine evidence quoted from the d
   });
   // The production fence runs on the ingestion connection; the owner would
   // pass on a grant the deployment does not hold.
-  const ingestionDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => {
-        await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-        return await callback(asTestRaw(tx));
-      }),
-  );
+  const ingestionDb: ScopedDb = async (callback) =>
+    await db.transaction(async (tx) => {
+      await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
+      return await callback(testTransaction(tx));
+    });
 
   const outcome = await redactCaseLawDecision({
     reason: "takedown",

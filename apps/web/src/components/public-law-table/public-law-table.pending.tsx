@@ -46,7 +46,7 @@ export const PublicLawTableFrame = ({
       // rather than growing to its rows. Without a bounded box the
       // virtualizer's scroll element never scrolls, so every row is drawn
       // and the frozen header has nothing to freeze against.
-      "border-border/45 bg-background/60 flex min-h-64 flex-1 flex-col overflow-hidden rounded-md border transition-opacity duration-200",
+      "border-border/45 bg-background/60 relative flex min-h-64 flex-1 flex-col overflow-hidden rounded-md border transition-opacity duration-200",
       isRefreshing && "opacity-56",
     )}
     data-slot="public-law-table-frame"

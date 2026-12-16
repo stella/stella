@@ -3,6 +3,7 @@ import {
   and,
   asc,
   eq,
+  getColumnTable,
   inArray,
   isNull,
   lte,
@@ -12,7 +13,7 @@ import {
 } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
-import type { PgColumn } from "drizzle-orm/pg-core";
+import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { DAY_IN_MS, Temporal } from "@stll/time";
@@ -23,6 +24,7 @@ import {
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
+  legislationDocuments,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -57,6 +59,7 @@ import {
   PACK_MEMBER_KINDS,
 } from "@/api/lib/legal-search/corpus-pack";
 import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
+import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import {
   selectCorpusTombstones,
@@ -1246,13 +1249,116 @@ export const giveUpWithdrawnCorpusCopyTx = async (
 const STANDALONE_DOCUMENT_ID =
   /^legal-corpus\/documents\/[^/]+\/(?<documentId>[^/]+)\//u;
 
+/** Publisher originals are not here: a pack holding one is never deleted. */
+type DocumentMemberKind = Exclude<PackMemberKind, "raw">;
+
+/** Columns of one table that name corpus objects, and how each is asked. */
+type CorpusObjectUse = {
+  columns: Readonly<Record<string, PgColumn>>;
+  /** Which of the table's rows keep what they name; undefined for every row. */
+  while: SQL | undefined;
+  names:
+    /** A whole pack, by its key. */
+    | { type: "pack" }
+    /**
+     * Where a document is stored: a standalone object, whose key holds the id
+     * in `documentId`, or a member of a pack. `packs` says what answers for
+     * the pack: these pointers, or a group that names its key.
+     */
+    | {
+        type: "document";
+        documentId: PgColumn;
+        packs: "by-pointer" | "by-pack-key";
+      };
+};
+
+const UPLOAD_STILL_ACTIVE = eq(
+  caseLawCorpusUploadIntents.status,
+  CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
+);
+
 /**
- * The packs among these that anything still reaches into. Two indexed
- * equality lookups: the pointer columns hold addresses, so asking the
- * decisions table the same question would mean a pattern scan of it. They are
- * one statement, so one snapshot: a settle commits its pack reference and
- * drops its reservation together, and two statements could each miss the side
- * the other did not see yet. The caller holds the packs' address locks.
+ * Every column that keeps the corpus object it names in use. Both questions
+ * asked before a delete are built from this list alone, so a group added here
+ * is asked. `corpus-address-holds.db.test.ts` holds what they ask against the
+ * live schema: a new column that can name an object fails there until it is
+ * here or has a reason not to be.
+ */
+export const CORPUS_OBJECT_USE_COLUMNS: readonly CorpusObjectUse[] = [
+  {
+    columns: {
+      text: legislationDocuments.textS3Key,
+      sections: legislationDocuments.normalizedS3Key,
+      ast: legislationDocuments.astS3Key,
+    } satisfies Record<DocumentMemberKind, PgColumn>,
+    while: undefined,
+    names: {
+      type: "document",
+      documentId: legislationDocuments.id,
+      packs: "by-pointer",
+    },
+  },
+  {
+    columns: {
+      text: caseLawDecisions.textS3Key,
+      sections: caseLawDecisions.normalizedS3Key,
+      ast: caseLawDecisions.astS3Key,
+    } satisfies Record<DocumentMemberKind, PgColumn>,
+    while: isNull(caseLawDecisions.redactedAt),
+    names: {
+      type: "document",
+      documentId: caseLawDecisions.id,
+      // By its pack references.
+      packs: "by-pack-key",
+    },
+  },
+  {
+    columns: {
+      text: caseLawCorpusUploadIntents.textS3Key,
+      sections: caseLawCorpusUploadIntents.normalizedS3Key,
+      ast: caseLawCorpusUploadIntents.astS3Key,
+    } satisfies Record<DocumentMemberKind, PgColumn>,
+    while: UPLOAD_STILL_ACTIVE,
+    names: {
+      type: "document",
+      documentId: caseLawCorpusUploadIntents.decisionId,
+      packs: "by-pack-key",
+    },
+  },
+  {
+    columns: { pack: caseLawCorpusUploadIntents.packKey },
+    while: UPLOAD_STILL_ACTIVE,
+    names: { type: "pack" },
+  },
+  {
+    columns: { pack: caseLawCorpusPackRefs.packKey },
+    while: undefined,
+    names: { type: "pack" },
+  },
+];
+
+/** What a group's column says of a pack, or null where another group says it. */
+const packNamedBy = (
+  { names }: CorpusObjectUse,
+  column: PgColumn,
+): SQL<string | null> | null => {
+  switch (names.type) {
+    case "pack":
+      return sql<string | null>`${column}`;
+    case "document":
+      return names.packs === "by-pointer" ? packKeyOfPointerSql(column) : null;
+    default:
+      names satisfies never;
+      return panic(`Unhandled corpus object use: ${String(names)}`);
+  }
+};
+
+/**
+ * The packs among these that anything still reaches into, by indexed equality
+ * lookups. They are one statement, so one snapshot: a settle commits its pack
+ * reference and drops its reservation together, and two statements could each
+ * miss the side the other did not see yet. The caller holds the packs'
+ * address locks.
  */
 const referencedPackKeysTx = async (
   tx: Transaction,
@@ -1261,41 +1367,34 @@ const referencedPackKeysTx = async (
   if (packKeys.length === 0) {
     return new Set();
   }
-  const rows = await unionAll(
-    tx
-      .select({ packKey: caseLawCorpusPackRefs.packKey })
-      .from(caseLawCorpusPackRefs)
-      .where(inArray(caseLawCorpusPackRefs.packKey, [...packKeys])),
-    tx
-      .select({
-        // Never null here: the filter below names the pack.
-        packKey: sql<string>`${caseLawCorpusUploadIntents.packKey}`.as(
-          "pack_key",
-        ),
-      })
-      .from(caseLawCorpusUploadIntents)
-      .where(
-        and(
-          inArray(caseLawCorpusUploadIntents.packKey, [...packKeys]),
-          eq(
-            caseLawCorpusUploadIntents.status,
-            CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-          ),
-        ),
-      ),
+  const [first, second, ...others] = CORPUS_OBJECT_USE_COLUMNS.flatMap((use) =>
+    Object.values(use.columns).flatMap((column) => {
+      const pack = packNamedBy(use, column);
+      return pack === null
+        ? []
+        : [
+            tx
+              // Never null here: the filter names the pack.
+              .select({ packKey: sql<string>`${pack}`.as("pack_key") })
+              .from(getColumnTable<PgTable>(column))
+              .where(and(inArray(pack, [...packKeys]), use.while)),
+          ];
+    }),
   );
+  if (first === undefined || second === undefined) {
+    return panic("No column says which packs are in use");
+  }
+  const rows = await unionAll(first, second, ...others);
   return new Set(rows.map(({ packKey }) => packKey));
 };
 
 /**
- * Whether anything relies on this object: for a pack, a stored pointer into it
- * or an upload that may still settle; for a decision's standalone object, its
- * row when that is not redacted, or such an upload. The caller holds the
- * address lock; the row lock keeps a settlement out until it commits.
- *
- * Statutes are not asked about. One never takes up a held pack, and whoever
- * holds a pack has established that no statute points into it. A statute's
- * standalone object is held only when its document never got a row.
+ * Whether anything relies on this object: for a pack, a decision's or a
+ * statute's pointer into it or an upload that may still settle; for a
+ * standalone object, the statute that names it, the decision that names it and
+ * is not redacted, or such an upload. The caller holds the address lock. A
+ * statute is only ever pointed at an object under that lock; a decision's row
+ * lock keeps a settlement out until it commits.
  */
 export const isCorpusObjectInUseTx = async (
   tx: Transaction,
@@ -1309,50 +1408,37 @@ export const isCorpusObjectInUseTx = async (
   if (documentId === undefined) {
     return false;
   }
-  const decision = eq(caseLawDecisions.id, sql`${documentId}::uuid`);
   const decisionIds = (
     await tx
       .select({ id: caseLawDecisions.id })
       .from(caseLawDecisions)
-      .where(decision)
+      .where(eq(caseLawDecisions.id, sql`${documentId}::uuid`))
   ).map(({ id }) => id);
   await lockCaseLawDecisionRows({ tx, decisionIds });
-  const rows = await tx
-    .select({ id: caseLawDecisions.id })
-    .from(caseLawDecisions)
-    .where(
-      and(
-        decision,
-        isNull(caseLawDecisions.redactedAt),
-        or(
-          eq(caseLawDecisions.textS3Key, address),
-          eq(caseLawDecisions.normalizedS3Key, address),
-          eq(caseLawDecisions.astS3Key, address),
-        ),
-      ),
-    );
-  if (rows.length > 0) {
-    return true;
+  const [first, second, ...others] = CORPUS_OBJECT_USE_COLUMNS.flatMap(
+    ({ columns, names, while: keeps }) => {
+      const pointers = Object.values(columns);
+      const [pointer] = pointers;
+      return names.type === "pack" || pointer === undefined
+        ? []
+        : [
+            tx
+              .select({ named: sql<number>`1`.as("named") })
+              .from(getColumnTable<PgTable>(pointer))
+              .where(
+                and(
+                  eq(names.documentId, sql`${documentId}::uuid`),
+                  or(...pointers.map((column) => eq(column, address))),
+                  keeps,
+                ),
+              ),
+          ];
+    },
+  );
+  if (first === undefined || second === undefined) {
+    return panic("No column says which objects are in use");
   }
-  const uploads = await tx
-    .select({ id: caseLawCorpusUploadIntents.id })
-    .from(caseLawCorpusUploadIntents)
-    .where(
-      and(
-        eq(caseLawCorpusUploadIntents.decisionId, sql`${documentId}::uuid`),
-        eq(
-          caseLawCorpusUploadIntents.status,
-          CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE,
-        ),
-        or(
-          eq(caseLawCorpusUploadIntents.textS3Key, address),
-          eq(caseLawCorpusUploadIntents.normalizedS3Key, address),
-          eq(caseLawCorpusUploadIntents.astS3Key, address),
-        ),
-      ),
-    )
-    .limit(1);
-  return uploads.length > 0;
+  return (await unionAll(first, second, ...others)).length > 0;
 };
 
 export const corpusUploadCleanupDelayMs = (attemptCount: number): number =>

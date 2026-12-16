@@ -14,7 +14,6 @@ import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   documentTranslationRuns,
   entities,
@@ -24,7 +23,6 @@ import {
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { markRlsDatabase } from "@/api/db/scoped";
 import { env } from "@/api/env";
 import {
@@ -50,7 +48,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 // timeout: the run assembles, validates and scans a real DOCX before publishing.
@@ -261,7 +259,7 @@ describe.skipIf(!runPostgresTests)("document translation publication", () => {
           const actor = createRootRunActor(
             { organizationId, workspaceId, userId, runId },
             brandPersistedDocumentTranslationRunId,
-            asTestRaw<RlsDatabase<Transaction>>(markRlsDatabase(db)),
+            applicationRoleDatabase(markRlsDatabase(db)),
           );
 
           const publication = processDocumentTranslationRun(

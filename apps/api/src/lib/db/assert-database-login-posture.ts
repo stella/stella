@@ -84,13 +84,12 @@ export const readDatabaseLoginPosture = async (
 /** Owner-connection hosts call this before accepting work. */
 export const assertDatabaseLoginPosture = async (
   database: DatabaseLoginPostureDatabase,
+  login?: string,
 ): Promise<void> => {
   const { logger } = await import("@/api/lib/observability/logger");
   const { envBase } = await import("@/api/env-base");
-  const posture = await readDatabaseLoginPosture(
-    database,
-    envBase.DATABASE_RUNTIME_LOGIN,
-  );
+  const expectedLogin = login ?? envBase.DATABASE_RUNTIME_LOGIN;
+  const posture = await readDatabaseLoginPosture(database, expectedLogin);
   if (posture !== undefined) {
     const notes = databaseLoginPostureNotes(posture);
     if (notes.length > 0) {
@@ -104,7 +103,7 @@ export const assertDatabaseLoginPosture = async (
   }
   const outcome = databaseLoginPostureResult({
     posture,
-    expectedLogin: envBase.DATABASE_RUNTIME_LOGIN,
+    expectedLogin,
     runtimeMode: runtimeMode(),
     unsafeLocalDevOptIn: envBase.STELLA_ALLOW_PRIVILEGED_DB_LOGIN_FOR_LOCAL_DEV,
   });

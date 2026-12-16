@@ -23,7 +23,6 @@ import type { FieldMeta } from "@stll/docx-engine/types";
 import { filtersFromFieldConfig } from "@stll/template-conditions";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   libraryUsageEvents,
@@ -32,7 +31,6 @@ import {
   workspaceMembers,
 } from "@/api/db/schema";
 import type { ViewLayout } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import * as reportData from "@/api/handlers/reports/build-report-data";
 import {
   DD_REPORT_KEY,
@@ -52,7 +50,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { expectDigestFromHead } from "@/api/tests/helpers/stored-file-digest";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -62,7 +60,7 @@ setDefaultTimeout(120_000);
 
 await initBuiltinReportTemplates();
 const { testDb, ids } = await getRlsFixture();
-const database = asTestRaw<RlsDatabase<Transaction>>(testDb);
+const database = applicationRoleDatabase(testDb);
 const fakeS3 = startFakeS3();
 
 const originalOrganizationMember = (

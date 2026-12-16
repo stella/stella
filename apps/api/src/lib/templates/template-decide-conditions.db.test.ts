@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { templates } from "@/api/db/schema";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -21,10 +21,7 @@ let scopedDb: ScopedDb;
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   // Exercise query-level scope independently of the separate RLS backstop.
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: TestDatabase) => Promise<unknown>) =>
-      await callback(testDb),
-  );
+  scopedDb = transactionScopedDb(testDb);
   await testDb
     .update(templates)
     .set({ manifest: { version: 1, fields: [], clauseSlots: [] } })

@@ -297,11 +297,14 @@ export const applyCzNsCourtRepairTx = async (
   },
 ): Promise<boolean> =>
   (
-    await writeDecisionResolution(tx, [id], async (rowTx) => {
-      // audit: skip — operator repair of a derived attribution
-      const written = executedRows(
-        // sql-perf-allow: changes court on every row it writes (d.court = from), so the update is never heap-only anyway.
-        await rowTx.execute(sql`
+    await writeDecisionResolution(
+      tx,
+      [id],
+      async (rowTx) => {
+        // audit: skip — operator repair of a derived attribution
+        const written = executedRows(
+          // sql-perf-allow: changes court on every row it writes (d.court = from), so the update is never heap-only anyway.
+          await rowTx.execute(sql`
   UPDATE case_law_decisions AS d
      SET court = ${court},
          metadata = jsonb_set(
@@ -312,12 +315,14 @@ export const applyCzNsCourtRepairTx = async (
      AND d.court = ${from}
   RETURNING d.id
 `),
-      );
-      return {
-        value: written.length > 0,
-        written: writtenDecisions(written.length > 0 ? [{ id }] : []),
-      };
-    })
+        );
+        return {
+          value: written.length > 0,
+          written: writtenDecisions(written.length > 0 ? [{ id }] : []),
+        };
+      },
+      { countedInputs: "kept" },
+    )
   ).value;
 
 /** The source id a lookup answered with, or null when no source matches. */
