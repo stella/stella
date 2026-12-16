@@ -4,14 +4,16 @@ import { DATA_BOX_ID_PATTERN, EMAIL_ADDRESS_PATTERN } from "@stll/agent-input";
 
 import { INVOICE_LANGUAGES } from "./billing";
 import { contactBirthDateSchema } from "./contact-date";
+import { CURRENCY_CODE_LENGTH } from "./currency-code";
 import { displayNameSchema } from "./display-name";
+import { CONTACT_WRITE_LIMITS } from "./limits";
 import { PARTY_IDENTIFIER_MAX_LENGTH } from "./party-identifiers";
 import { userIdSchema } from "./safe-id";
 import { CONTACT_TYPES } from "./workspace-contacts";
 
 const contactCurrencyCodeSchema = v.pipe(
   v.string(),
-  v.length(3),
+  v.length(CURRENCY_CODE_LENGTH),
   v.regex(/^[A-Za-z]{3}$/u),
   v.transform((code) => code.toUpperCase()),
 );
@@ -68,8 +70,15 @@ export const contactDataBoxSchema = v.object({
 
 export const contactCustomFieldSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
-  label: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
-  value: v.pipe(v.string(), v.maxLength(2000)),
+  label: v.pipe(
+    v.string(),
+    v.minLength(1),
+    v.maxLength(CONTACT_WRITE_LIMITS.customFieldMaxLength.label),
+  ),
+  value: v.pipe(
+    v.string(),
+    v.maxLength(CONTACT_WRITE_LIMITS.customFieldMaxLength.value),
+  ),
 });
 
 export const contactMetadataSchema = v.object({
@@ -107,23 +116,38 @@ const minorUnitAmountSchema = v.pipe(
   v.maxValue(Number.MAX_SAFE_INTEGER),
 );
 
+const contactNameAffixSchema = v.optional(
+  displayNameSchema({
+    maxLength: CONTACT_WRITE_LIMITS.nameAffixMaxLength,
+    allowEmpty: true,
+  }),
+);
+
+const contactNamePartSchema = v.optional(
+  displayNameSchema({
+    maxLength: CONTACT_WRITE_LIMITS.namePartMaxLength,
+    allowEmpty: true,
+  }),
+);
+
 export const contactCreateFieldsSchema = v.object({
   type: v.picklist(CONTACT_TYPES),
-  prefix: v.optional(displayNameSchema({ maxLength: 32, allowEmpty: true })),
-  firstName: v.optional(
-    displayNameSchema({ maxLength: 256, allowEmpty: true }),
-  ),
-  middleName: v.optional(
-    displayNameSchema({ maxLength: 256, allowEmpty: true }),
-  ),
-  lastName: v.optional(displayNameSchema({ maxLength: 256, allowEmpty: true })),
-  suffix: v.optional(displayNameSchema({ maxLength: 32, allowEmpty: true })),
+  prefix: contactNameAffixSchema,
+  firstName: contactNamePartSchema,
+  middleName: contactNamePartSchema,
+  lastName: contactNamePartSchema,
+  suffix: contactNameAffixSchema,
   dateOfBirth: v.optional(contactBirthDateSchema),
   nationalityCodes: v.optional(contactNationalityCodesSchema),
   organizationName: v.optional(
-    displayNameSchema({ maxLength: 512, allowEmpty: true }),
+    displayNameSchema({
+      maxLength: CONTACT_WRITE_LIMITS.organizationNameMaxLength,
+      allowEmpty: true,
+    }),
   ),
-  displayName: displayNameSchema({ maxLength: 512 }),
+  displayName: displayNameSchema({
+    maxLength: CONTACT_WRITE_LIMITS.displayNameMaxLength,
+  }),
   notes: v.optional(v.string()),
   emails: v.optional(v.pipe(v.array(contactEmailSchema), v.maxLength(20))),
   phones: v.optional(v.pipe(v.array(contactPhoneSchema), v.maxLength(20))),
@@ -146,9 +170,20 @@ export const contactCreateFieldsSchema = v.object({
   ),
   billingAddress: v.optional(contactBillingAddressSchema),
   defaultHourlyRate: v.optional(minorUnitAmountSchema),
-  currency: v.optional(v.pipe(v.string(), v.minLength(3), v.maxLength(3))),
+  currency: v.optional(
+    v.pipe(
+      v.string(),
+      v.minLength(CURRENCY_CODE_LENGTH),
+      v.maxLength(CURRENCY_CODE_LENGTH),
+    ),
+  ),
   paymentTermDays: v.optional(
-    v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(365)),
+    v.pipe(
+      v.number(),
+      v.integer(),
+      v.minValue(0),
+      v.maxValue(CONTACT_WRITE_LIMITS.paymentTermDaysMax),
+    ),
   ),
   invoiceLanguage: v.optional(v.nullable(v.picklist(INVOICE_LANGUAGES))),
   originatingAttorneyId: v.optional(userIdSchema),
@@ -207,10 +242,10 @@ const nullableContactUpdateEntries = {
   billingAddress: v.optional(v.nullable(contactBillingAddressSchema)),
   defaultHourlyRate: v.optional(v.nullable(minorUnitAmountSchema)),
   currency: v.optional(
-    v.nullable(v.pipe(v.string(), v.minLength(3), v.maxLength(3))),
+    v.nullable(contactCreateFieldsSchema.entries.currency.wrapped),
   ),
   paymentTermDays: v.optional(
-    v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(365))),
+    v.nullable(contactCreateFieldsSchema.entries.paymentTermDays.wrapped),
   ),
   invoiceLanguage: v.optional(v.nullable(v.picklist(INVOICE_LANGUAGES))),
   originatingAttorneyId: v.optional(v.nullable(userIdSchema)),

@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
+import {
+  contactCreateFieldsSchema,
+  updateContactBodySchema,
+} from "@stll/api-contract/contact-write";
 import { cents } from "@stll/money";
 
 import {
@@ -7,8 +12,27 @@ import {
   buildNumericContactPayload,
   buildTextContactPayload,
   contactRateInput,
+  EDITABLE_FIELD_POLICY,
   getEditableFieldInputAttributes,
 } from "@/routes/_protected.contacts/-components/editable-row.logic";
+
+describe("contact editor bounds", () => {
+  for (const [field, policy] of Object.entries(EDITABLE_FIELD_POLICY)) {
+    if (policy.valueKind !== "text" || policy.maxLength === null) {
+      continue;
+    }
+    const atLimit = "A".repeat(policy.maxLength);
+    test(`${field} reaches the same limit on create and update`, () => {
+      for (const value of [atLimit, `${atLimit}A`]) {
+        const accepted = value === atLimit;
+        const patch = { [field]: value };
+        const create = { type: "person", displayName: "Ada", ...patch };
+        expect(v.is(contactCreateFieldsSchema, create)).toBe(accepted);
+        expect(v.is(updateContactBodySchema, patch)).toBe(accepted);
+      }
+    });
+  }
+});
 
 describe("contact numeric editable fields", () => {
   test("builds exact payloads for valid integers and clearing", () => {

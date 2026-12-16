@@ -1,7 +1,57 @@
 import { expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { contactBankAccountSchema } from "./contact-write";
+import {
+  contactBankAccountSchema,
+  contactCreateFieldsSchema,
+  contactCustomFieldSchema,
+  updateContactBodySchema,
+} from "./contact-write";
+import { CONTACT_WRITE_LIMITS } from "./limits";
+
+for (const [field, limit] of Object.entries(
+  CONTACT_WRITE_LIMITS.customFieldMaxLength,
+)) {
+  test(`custom field ${field} accepts its editor limit and rejects an extra character`, () => {
+    const input = {
+      id: "field",
+      label: "Reference",
+      value: "",
+      [field]: "A".repeat(limit),
+    };
+    expect(v.is(contactCustomFieldSchema, input)).toBe(true);
+    expect(
+      v.is(contactCustomFieldSchema, {
+        ...input,
+        [field]: "A".repeat(limit + 1),
+      }),
+    ).toBe(false);
+  });
+}
+
+test("contact currency and payment terms retain their bounds when updated or cleared", () => {
+  const limits = {
+    currency: "czk",
+    paymentTermDays: CONTACT_WRITE_LIMITS.paymentTermDaysMax,
+  };
+  const create = { type: "person", displayName: "Ada" };
+  expect(
+    v.parse(contactCreateFieldsSchema, { ...create, ...limits }),
+  ).toMatchObject(limits);
+  expect(v.parse(updateContactBodySchema, limits)).toEqual(limits);
+  for (const patch of [
+    { currency: "CZ" },
+    { paymentTermDays: limits.paymentTermDays + 1 },
+  ]) {
+    expect(v.is(contactCreateFieldsSchema, { ...create, ...patch })).toBe(
+      false,
+    );
+    expect(v.is(updateContactBodySchema, patch)).toBe(false);
+  }
+  expect(
+    v.is(updateContactBodySchema, { currency: null, paymentTermDays: null }),
+  ).toBe(true);
+});
 
 test("bank account properties round-trip and unknown properties are rejected", () => {
   const account = {

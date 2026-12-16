@@ -1,7 +1,11 @@
 import { panic } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { PARTY_IDENTIFIER_MAX_LENGTH } from "@stll/api-contract";
+import {
+  CURRENCY_CODE_LENGTH,
+  PARTY_IDENTIFIER_MAX_LENGTH,
+} from "@stll/api-contract";
+import { CONTACT_WRITE_LIMITS } from "@stll/api-contract/limits";
 import { parseLocaleMinorUnits } from "@stll/money";
 
 import { majorUnitInput } from "@/components/billing/amount-input.logic";
@@ -14,13 +18,34 @@ type EditableFieldPolicy =
   | { valueKind: "money" };
 
 export const EDITABLE_FIELD_POLICY = {
-  prefix: { valueKind: "text", maxLength: 32 },
-  firstName: { valueKind: "text", maxLength: 256 },
-  middleName: { valueKind: "text", maxLength: 256 },
-  lastName: { valueKind: "text", maxLength: 256 },
-  suffix: { valueKind: "text", maxLength: 32 },
-  organizationName: { valueKind: "text", maxLength: 512 },
-  displayName: { valueKind: "text", maxLength: 512 },
+  prefix: {
+    valueKind: "text",
+    maxLength: CONTACT_WRITE_LIMITS.nameAffixMaxLength,
+  },
+  firstName: {
+    valueKind: "text",
+    maxLength: CONTACT_WRITE_LIMITS.namePartMaxLength,
+  },
+  middleName: {
+    valueKind: "text",
+    maxLength: CONTACT_WRITE_LIMITS.namePartMaxLength,
+  },
+  lastName: {
+    valueKind: "text",
+    maxLength: CONTACT_WRITE_LIMITS.namePartMaxLength,
+  },
+  suffix: {
+    valueKind: "text",
+    maxLength: CONTACT_WRITE_LIMITS.nameAffixMaxLength,
+  },
+  organizationName: {
+    valueKind: "text",
+    maxLength: CONTACT_WRITE_LIMITS.organizationNameMaxLength,
+  },
+  displayName: {
+    valueKind: "text",
+    maxLength: CONTACT_WRITE_LIMITS.displayNameMaxLength,
+  },
   notes: { valueKind: "text", maxLength: null },
   registrationNumber: {
     valueKind: "text",
@@ -29,8 +54,11 @@ export const EDITABLE_FIELD_POLICY = {
   taxId: { valueKind: "text", maxLength: PARTY_IDENTIFIER_MAX_LENGTH },
   vatId: { valueKind: "text", maxLength: PARTY_IDENTIFIER_MAX_LENGTH },
   defaultHourlyRate: { valueKind: "money" },
-  currency: { valueKind: "text", maxLength: 3 },
-  paymentTermDays: { valueKind: "nonNegativeInteger", maximum: 365 },
+  currency: { valueKind: "text", maxLength: CURRENCY_CODE_LENGTH },
+  paymentTermDays: {
+    valueKind: "nonNegativeInteger",
+    maximum: CONTACT_WRITE_LIMITS.paymentTermDaysMax,
+  },
 } as const satisfies Record<EditableField, EditableFieldPolicy>;
 
 type NumericEditableField = {

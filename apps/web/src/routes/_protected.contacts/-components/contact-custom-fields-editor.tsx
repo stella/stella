@@ -3,6 +3,7 @@ import { useFormStatus } from "react-dom";
 
 import { useTranslations } from "use-intl";
 
+import { CONTACT_WRITE_LIMITS } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import { Form } from "@stll/ui/form";
 import { PlusIcon, Trash2Icon } from "@stll/ui/icons";
@@ -136,14 +137,14 @@ export const ContactCustomFieldsEditor = ({
           <div className={CUSTOM_FIELD_ROW_CLASS}>
             <Input
               disabled={isPending}
-              maxLength={128}
+              maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.label}
               onChange={(event) => setLabelDraft(event.currentTarget.value)}
               placeholder={t("contacts.customFields.labelPlaceholder")}
               value={labelDraft}
             />
             <Input
               disabled={isPending}
-              maxLength={2000}
+              maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.value}
               onChange={(event) => setValueDraft(event.currentTarget.value)}
               placeholder={t("common.value")}
               value={valueDraft}
@@ -228,7 +229,7 @@ const CustomFieldRow = ({
       <Input
         aria-label={t("contacts.customFields.label")}
         disabled={disabled}
-        maxLength={128}
+        maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.label}
         onBlur={() => {
           detached(save(), "contact-custom-fields-editor.save");
         }}
@@ -238,7 +239,7 @@ const CustomFieldRow = ({
       <Input
         aria-label={t("contacts.customFields.value")}
         disabled={disabled}
-        maxLength={2000}
+        maxLength={CONTACT_WRITE_LIMITS.customFieldMaxLength.value}
         onBlur={() => {
           detached(save(), "contact-custom-fields-editor.save");
         }}

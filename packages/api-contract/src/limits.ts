@@ -22,6 +22,15 @@ export const HTTP_REQUEST_BODY_MAX_BYTES = 128 * 1024 * 1024;
  */
 export const DEFAULT_VARCHAR_MAX_LENGTH = 256;
 
+export const CONTACT_WRITE_LIMITS = {
+  nameAffixMaxLength: 32,
+  namePartMaxLength: DEFAULT_VARCHAR_MAX_LENGTH,
+  organizationNameMaxLength: 512,
+  displayNameMaxLength: 512,
+  customFieldMaxLength: { label: 128, value: 2000 },
+  paymentTermDaysMax: 365,
+} as const;
+
 export const AGENT_CLAIM_CODE_MAX_LENGTH = 32;
 
 /**
