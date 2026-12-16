@@ -18,6 +18,7 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { publishedDecisionAmong } from "@/api/lib/case-law/decision-id-read";
@@ -675,13 +676,20 @@ export const removeDecisionFromIndex = async (
   decisionId: SafeId<"caseLawDecision">,
   scopedDb: ScopedDb,
 ): Promise<void> => {
-  await scopedDb(async (tx) => {
-    // audit: skip — search index maintenance; rebuilds derived state
-    await tx
-      .delete(caseLawSearchDocuments)
-      .where(eq(caseLawSearchDocuments.decisionId, decisionId));
-    await tx
-      .delete(caseLawSearchBackfillFailures)
-      .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId));
-  });
+  await scopedDb(async (tx) => await removeDecisionFromIndexTx(tx, decisionId));
+};
+
+/** The same, in the transaction that takes the decision out of publication. */
+export const removeDecisionFromIndexTx = async (
+  tx: Pick<Transaction, "delete">,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<void> => {
+  // audit: skip — search index maintenance; rebuilds derived state
+  await tx
+    .delete(caseLawSearchDocuments)
+    .where(eq(caseLawSearchDocuments.decisionId, decisionId));
+  // audit: skip — search index maintenance; rebuilds derived state
+  await tx
+    .delete(caseLawSearchBackfillFailures)
+    .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId));
 };

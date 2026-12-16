@@ -18,8 +18,14 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
@@ -45,6 +51,7 @@ import {
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { TRIMMED_CORPUS_PAYLOAD_COLUMNS } from "@/api/lib/legal-search/corpus-storage";
 import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
@@ -367,6 +374,52 @@ const markTextWithdrawn = async <Refused>(
       marked satisfies never;
       return panic("Unhandled withdrawal mark");
   }
+};
+
+/**
+ * Withdraw a row and take it out of publication in one write, with every
+ * stored copy of its document kept, and answer the withdrawal's instant: the
+ * first mark's, when the row was withdrawn before. The caller holds the row
+ * and its citation neighbours (`lockCaseLawDecisionRowsForRemoval`), records
+ * who owns the withdrawal, and audits it.
+ */
+export const withdrawKeepingDocumentTx = async (
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<TimestampCasToken> => {
+  const write = replayWrite(
+    caseLawDecisions,
+    {
+      textWithdrawnAt: sql`COALESCE(${caseLawDecisions.textWithdrawnAt}, ${firstWithdrawalInstant})`,
+      metadata: metadataMarkedListingOnly(caseLawDecisions.metadata),
+    },
+    {
+      modifiedAt: { column: caseLawDecisions.updatedAt, value: new Date() },
+    },
+  );
+  const { value: since } = await writeDecisionResolution(
+    tx,
+    [decisionId],
+    async (rowTx) => {
+      // audit: skip — the caller records it in case_law_index_jobs, in this transaction
+      await rowTx
+        .update(caseLawDecisions)
+        .set(write.set)
+        .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)));
+      // Read back: a row that already says so is not written again.
+      const rows = await rowTx
+        .select({
+          id: caseLawDecisions.id,
+          since: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, decisionId))
+        .limit(1);
+      return { value: rows.at(0)?.since, written: writtenDecisions(rows) };
+    },
+    { reopenReason: "supplement-absorbed" },
+  );
+  return since ?? panic(`Locked decision ${decisionId} was not withdrawn`);
 };
 
 /** What the mark's transaction did. */

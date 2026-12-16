@@ -105,6 +105,11 @@ export const absorbComposedSupplementRows = async ({
         observationOrder,
       });
       if (Result.isError(absorbed)) {
+        // A settled answer, which the absorption logged with the row's id.
+        if (DecisionAbsorptionFullError.is(absorbed.error)) {
+          refused.push(absorbed.error);
+          return [sourceDocumentId];
+        }
         const safeError = sanitizeErrorForOutput(absorbed.error);
         logger.error(SUPPLEMENT_ABSORB_FAILED, {
           sourceId,
@@ -120,9 +125,6 @@ export const absorbComposedSupplementRows = async ({
             step: "absorbComposedSupplementRows",
           }),
         );
-        if (DecisionAbsorptionFullError.is(absorbed.error)) {
-          refused.push(absorbed.error);
-        }
         return [sourceDocumentId];
       }
       if (absorbed.value.type === "withdraw-incomplete") {

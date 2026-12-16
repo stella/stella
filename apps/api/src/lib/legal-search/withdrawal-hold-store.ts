@@ -318,14 +318,14 @@ export const markAbsorptionHoldAbsorbedTx = async (
 };
 
 /**
- * A pending absorption the decision has no place for: it is refused with the
- * error's tag, counted, and not retried. A hold that is not pending (gone, or
- * settled) stays as it is.
+ * A pending absorption that is refused: counted, and not retried, with the
+ * tag of the error that refused it, or none (`WITHDRAWAL_HOLD_STATE.REFUSED`).
+ * A hold that is not pending (gone, or settled) stays as it is.
  */
 export const markAbsorptionHoldRefusedTx = async (
   tx: HoldTransitionTransaction,
   key: WithdrawalHoldKey,
-  tag: FailureTag,
+  tag: FailureTag | null,
 ): Promise<void> => {
   const id = await holdIdOf(tx, key);
   if (id === undefined) {
@@ -346,6 +346,40 @@ export const markAbsorptionHoldRefusedTx = async (
     // emptying audits the document's removal.
     recordTransitionAuditEvent: skipHoldTransitionAudit,
   });
+};
+
+/**
+ * Record, in the transaction that withdrew the row at `since`, that its
+ * absorption into the judgment is refused.
+ */
+export const recordRefusedAbsorptionHoldTx = async (
+  tx: HoldTransitionTransaction & Pick<Transaction, "delete" | "insert">,
+  {
+    decisionId,
+    judgmentId,
+    since,
+    tag,
+    now,
+  }: {
+    decisionId: SafeId<"caseLawDecision">;
+    judgmentId: SafeId<"caseLawDecision">;
+    since: TimestampCasToken;
+    tag: FailureTag | null;
+    now: Date;
+  },
+): Promise<void> => {
+  const key = {
+    decisionId,
+    ownerKind: WITHDRAWAL_HOLD_OWNER.ABSORPTION,
+    ownerDecisionId: judgmentId,
+  };
+  await recordWithdrawalHoldTx(tx, {
+    key,
+    since,
+    state: WITHDRAWAL_HOLD_STATE.PENDING,
+    now,
+  });
+  await markAbsorptionHoldRefusedTx(tx, key, tag);
 };
 
 /**

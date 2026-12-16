@@ -35,9 +35,10 @@ export const WITHDRAWAL_HOLD_STATE = {
    */
   CANNOT_REBUILD: "cannot-rebuild",
   /**
-   * The absorption is refused for good: the decision takes no more rows. The
-   * hold keeps the error's tag; it is counted, and not retried on a schedule.
-   * The supplement's next placement asks again.
+   * The row is not absorbed and stays withdrawn: its decision takes no more
+   * rows, and the hold keeps that error's tag, or its decision was taken down
+   * while the row stood beside it, and the hold names no error. It is counted,
+   * and not retried on a schedule; the supplement's next placement asks again.
    */
   REFUSED: "refused",
 } as const;

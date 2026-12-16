@@ -54,6 +54,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/absorption-row-locks";
 import type { AbsorptionPlaceRefusal } from "@/api/handlers/case-law/ingestion/absorption-row-locks";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import { settleRefusedSupplement } from "@/api/handlers/case-law/ingestion/supplement-withholding";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import {
   DOCUMENT_REMOVAL,
@@ -379,7 +380,8 @@ export class DecisionAbsorptionChainError extends TaggedError(
  * The decision has no place for the row and the rows that go along with it
  * (`DECISION_ABSORBED_ROWS_MAX`). Decided in the mark's transaction, before
  * anything of the row is withdrawn, and final: trying the same absorption
- * again does not make a place.
+ * again does not make a place. The row stays public beside a public judgment
+ * and is withheld beside a redacted one (`settleRefusedAbsorption`).
  */
 export class DecisionAbsorptionFullError extends TaggedError(
   "DecisionAbsorptionFullError",
@@ -675,7 +677,54 @@ const absorptionWriteResult = async <T>(
     },
   });
 
-export const absorbStandaloneSupplementRow = async ({
+/**
+ * A refusal leaves the supplement's row standing, which its judgment allows
+ * only while it is public itself: beside a redacted one the row is withheld
+ * (`supplement-withholding.ts`). A row that could not be settled is the
+ * failure returned, so the placement is asked again.
+ */
+const settleRefusedAbsorption = async (
+  error: DecisionAbsorptionFullError,
+  {
+    scopedDb,
+    observationOrder,
+  }: Pick<
+    AbsorbStandaloneSupplementRowOptions,
+    "scopedDb" | "observationOrder"
+  >,
+): Promise<Result<never, AbsorptionWriteError>> => {
+  const { decisionId, judgmentId, _tag: tag } = error;
+  const settled = await Result.tryPromise({
+    try: async () =>
+      await settleRefusedSupplement({
+        scopedDb,
+        rowId: decisionId,
+        judgmentId,
+        observationOrder,
+        tag,
+      }),
+    catch: (cause) =>
+      new DatabaseError({
+        message: `decision ${decisionId}, refused by ${judgmentId}, was not settled`,
+        cause,
+      }),
+  });
+  return Result.isError(settled) ? settled : Result.err(error);
+};
+
+export const absorbStandaloneSupplementRow = async (
+  options: AbsorbStandaloneSupplementRowOptions,
+): Promise<
+  Result<AbsorbStandaloneSupplementRowOutcome, AbsorptionWriteError>
+> => {
+  const absorbed = await absorbRow(options);
+  return Result.isError(absorbed) &&
+    DecisionAbsorptionFullError.is(absorbed.error)
+    ? await settleRefusedAbsorption(absorbed.error, options)
+    : absorbed;
+};
+
+const absorbRow = async ({
   scopedDb,
   sourceId,
   kind,

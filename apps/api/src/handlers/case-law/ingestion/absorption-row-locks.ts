@@ -11,10 +11,12 @@
  * later statement of the transaction needs.
  */
 import { panic } from "better-result";
-import { eq, inArray, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 
-import { caseLawDecisions } from "@/api/db/schema";
+import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
@@ -113,6 +115,118 @@ export const absorptionDestinations = async (
     : read.rows.map(({ id }) => brandPersistedCaseLawDecisionId(id));
 };
 
+/**
+ * As SQL: the rows that go where this decision goes, as `id`: those absorbed
+ * into it, and those whose pending absorption will bring them there.
+ */
+const rowsAlongSql = (decisionId: SQLWrapper): SQL => sql`
+              SELECT ${caseLawDecisions.id} AS id
+                FROM ${caseLawDecisions}
+               WHERE ${decisionAbsorbedIntoSql(caseLawDecisions.metadata)} = ${decisionId}::text
+              UNION ALL
+              ${rowsReservedInSql(decisionId)}`;
+
+/** A supplement's own row, and the judgment that holds the supplement. */
+export type StandingSupplement = {
+  rowId: SafeId<"caseLawDecision">;
+  judgmentId: SafeId<"caseLawDecision">;
+};
+
+/**
+ * The supplements of these decisions, and of every row that goes into one of
+ * them, whose own row still stands: neither absorbed, nor on its way there
+ * under a pending hold, nor taken down itself. Read under the citation graph,
+ * which every absorption and every redaction holds.
+ */
+export const standingSupplementsOf = async (
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<readonly StandingSupplement[]> => {
+  const rows = await tx
+    .select({
+      rowId: sql<string>`standing.row_id`,
+      judgmentId: sql<string>`standing.judgment_id`,
+    })
+    .from(
+      sql`(
+        WITH RECURSIVE works (id) AS (
+          SELECT unnest(string_to_array(${decisionIds.join(",")}, ',')::uuid[])
+          UNION
+          SELECT along.id
+            FROM works
+            CROSS JOIN LATERAL (${rowsAlongSql(sql`works.id`)}) along
+        )
+        SELECT ${caseLawDecisions.id} AS row_id, works.id AS judgment_id
+          FROM works
+          JOIN ${caseLawDecisionSupplements}
+            ON ${caseLawDecisionSupplements.decisionId} = works.id
+          JOIN ${caseLawDecisions}
+            ON ${caseLawDecisions.sourceId} = ${caseLawDecisionSupplements.sourceId}
+           AND ${caseLawDecisions.sourceDocumentId} = ${caseLawDecisionSupplements.sourceDocumentId}
+         WHERE ${caseLawDecisions.redactedAt} IS NULL
+           AND ${caseLawDecisions.id} NOT IN (SELECT works.id FROM works)
+      ) AS standing`,
+    )
+    // SAFETY: the supplements one docket's rulings hold; a limit would leave
+    // one of them public beside the decision taken down.
+    // oxlint-disable-next-line require-query-limit/require-query-limit -- bounded by one docket's supplements, and every row is needed; see SAFETY above
+    .orderBy(sql`standing.row_id`);
+  return rows.map(({ rowId, judgmentId }) => ({
+    rowId: brandPersistedCaseLawDecisionId(rowId),
+    judgmentId: brandPersistedCaseLawDecisionId(judgmentId),
+  }));
+};
+
+/**
+ * Whether a decision an absorption into the judgment ends up in is redacted.
+ * Asked under the citation graph, which every redaction holds too.
+ */
+export const absorptionMeetsRedaction = async (
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
+  judgmentId: SafeId<"caseLawDecision">,
+): Promise<boolean> => {
+  const destinations = await absorptionDestinations(tx, judgmentId);
+  const redacted = await tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(
+      and(
+        inArray(caseLawDecisions.id, [...destinations]),
+        isNotNull(caseLawDecisions.redactedAt),
+      ),
+    )
+    .limit(1);
+  return redacted.length > 0;
+};
+
+/**
+ * Whether the row still stands as the observation left it: neither absorbed
+ * nor taken down, and written by no later observation, which places the
+ * supplement itself. Asked under the row's lock.
+ */
+export const supplementRowStands = async (
+  tx: Pick<Transaction, "select">,
+  rowId: SafeId<"caseLawDecision">,
+  observationOrder: bigint,
+): Promise<boolean> => {
+  const row = (
+    await tx
+      .select({
+        sourceObservationOrder: caseLawDecisions.sourceObservationOrder,
+      })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.id, rowId),
+          isNull(caseLawDecisions.redactedAt),
+          isNull(decisionAbsorptionSql(caseLawDecisions.metadata)),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  return observationStillOwns(row, observationOrder);
+};
+
 /** Why an absorption is refused a place, or null when it has one. */
 export type AbsorptionPlaceRefusal =
   /** A destination is gone, or is the row itself: there is nowhere to go. */
@@ -173,13 +287,7 @@ export const absorptionPlaceRefusal = async (
           UNION
           SELECT taken.destination, along.id
             FROM taken
-            CROSS JOIN LATERAL (
-              SELECT ${caseLawDecisions.id} AS id
-                FROM ${caseLawDecisions}
-               WHERE ${decisionAbsorbedIntoSql(caseLawDecisions.metadata)} = taken.id::text
-              UNION ALL
-              ${rowsReservedInSql(sql`taken.id`)}
-            ) along
+            CROSS JOIN LATERAL (${rowsAlongSql(sql`taken.id`)}) along
         )
         SELECT taken.destination AS id
           FROM taken

@@ -54,6 +54,7 @@ import {
   RAW_SOURCE_FAMILY,
 } from "@/api/lib/legal-search/raw-source-storage";
 import type { RawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import { readAbsorptionHoldTx } from "@/api/lib/legal-search/withdrawal-hold-store";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { logger } from "@/api/lib/observability/logger";
 
@@ -107,6 +108,43 @@ type PlaceSupplementOptions = {
   supplement: DecisionSupplement;
   observedAt: Date;
   content: ReturnType<typeof supplementContent>;
+};
+
+/**
+ * The redacted one of these rulings that held the supplement: the takedown
+ * removed the supplement's record, and the hold on its own row still names
+ * it. Without it, a docket that holds other rulings would have the reasons
+ * published again, alone or under a ruling they do not explain.
+ */
+const redactedJudgmentHolding = async (
+  tx: Transaction,
+  {
+    sourceId,
+    sourceDocumentId,
+    rulings,
+  }: Pick<PlaceSupplementOptions, "sourceId" | "sourceDocumentId"> & {
+    rulings: readonly SupplementJudgmentRow[];
+  },
+): Promise<SupplementJudgmentRow | undefined> => {
+  const redacted = rulings.filter((ruling) => ruling.redacted);
+  if (redacted.length === 0) {
+    return undefined;
+  }
+  const own = (
+    await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.sourceId, sourceId),
+          eq(caseLawDecisions.sourceDocumentId, sourceDocumentId),
+        ),
+      )
+      .limit(1)
+  ).at(0);
+  const hold =
+    own === undefined ? undefined : await readAbsorptionHoldTx(tx, own.id);
+  return redacted.find(({ id }) => id === hold?.ownerDecisionId);
 };
 
 /**
@@ -216,12 +254,25 @@ export const placeSupplementTx = async (
     row.decisionId !== null &&
     (holder === undefined ||
       !supplementCanJoin({ target: supplement.target, candidate: holder }));
+  const takenDown =
+    row.decisionId === null
+      ? await redactedJudgmentHolding(tx, {
+          sourceId,
+          sourceDocumentId,
+          rulings: rulings.filter((ruling) =>
+            supplementCanJoin({ target: supplement.target, candidate: ruling }),
+          ),
+        })
+      : undefined;
   const judgment = ((): SupplementJudgmentRow | null => {
     if (leavesHolder) {
       return null;
     }
     if (row.decisionId !== null) {
       return { id: row.decisionId, redacted: holder?.redacted === true };
+    }
+    if (takenDown !== undefined) {
+      return takenDown;
     }
     return selection.type === "judgment" ? selection.judgment : null;
   })();

@@ -6,6 +6,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test,
 } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
@@ -114,6 +115,7 @@ import {
   selectDueAbsorptionHolds,
   withdrawalHoldCensusQuery,
 } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { logger } from "@/api/lib/observability/logger";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import {
   createReconcileAbsorptionHoldsTask,
@@ -1091,6 +1093,313 @@ describe("the standalone row of reasons already stored", () => {
     expect((await withdrawalMarkOf(standalone.id)).token).toBeNull();
     expect(await holdsOn(standalone.id)).toEqual([]);
     expect(await publishedIds(fixture.sourceId)).toContain("339001");
+  });
+});
+
+describe("the standalone row a full ruling refuses, once the ruling is redacted", () => {
+  /** A ruling that takes no more rows, beside its reasons' own row. */
+  const standing = async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestStandaloneReasons(fixture);
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    const standalone = await decisionBy(fixture.sourceId, "339001");
+    const filled = await fill(fixture, ruling.id, DECISION_ABSORBED_ROWS_MAX);
+    await db
+      .insert(caseLawSearchDocuments)
+      .values({
+        decisionId: standalone.id,
+        searchableText: REASONS_TEXT,
+        tsv: sql`to_tsvector('simple', ${REASONS_TEXT})`,
+      })
+      .onConflictDoNothing();
+    return { fixture, ruling, standalone, filled };
+  };
+
+  const place = async (fixture: Fixture) =>
+    await processSupplement({
+      supplement: supplementOf(REASONS),
+      sourceId: fixture.sourceId,
+      scopedDb,
+      observedAt: new Date("2026-09-23T10:00:00.000Z"),
+      nextObservationOrder: fixture.nextObservationOrder,
+      reparseStoredRaw,
+      readStoredRaw,
+    });
+
+  const redact = async (id: SafeId<"caseLawDecision">) => {
+    const erased = await redactCaseLawDecision({
+      reason: "takedown",
+      decisionId: id,
+      scopedDb,
+    });
+    expect(Result.isOk(erased) && erased.value.type).toBe("redacted");
+  };
+
+  /** What the row stores, which withholding it must not touch. */
+  const storedOf = async (id: SafeId<"caseLawDecision">) =>
+    (
+      await db
+        .select({
+          fulltext: caseLawDecisions.fulltext,
+          documentAst: caseLawDecisions.documentAst,
+          contentHash: caseLawDecisions.contentHash,
+          textS3Key: caseLawDecisions.textS3Key,
+          sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+          sourceHash: caseLawDecisions.sourceHash,
+          citationKey: caseLawDecisions.citationKey,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id))
+    ).at(0) ?? panic(`no decision ${id}`);
+
+  const expectWithheld = async (
+    { sourceId }: Fixture,
+    {
+      rowId,
+      judgmentId,
+      lastError,
+    }: {
+      rowId: SafeId<"caseLawDecision">;
+      judgmentId: SafeId<"caseLawDecision">;
+      lastError: string | null;
+    },
+  ) => {
+    expect(await publishedIds(sourceId)).not.toContain("339001");
+    const { at } = await withdrawalMarkOf(rowId);
+    expect(decisionTextShown({ redactedAt: null, textWithdrawnAt: at })).toBe(
+      false,
+    );
+    const since = await instantOf(rowId);
+    expect(
+      await db
+        .select({
+          state: caseLawWithdrawalHolds.state,
+          ownerDecisionId: caseLawWithdrawalHolds.ownerDecisionId,
+          since: timestampCasToken(caseLawWithdrawalHolds.since),
+          lastError: caseLawWithdrawalHolds.lastError,
+        })
+        .from(caseLawWithdrawalHolds)
+        .where(eq(caseLawWithdrawalHolds.decisionId, rowId)),
+    ).toEqual([
+      {
+        state: "refused",
+        ownerDecisionId: judgmentId,
+        since,
+        lastError,
+      },
+    ]);
+    expect(await withdrawalCensusOf(sourceId)).toMatchObject({
+      withdrawn: 1,
+      unowned: 0,
+      stale: 0,
+      pending: 0,
+      refused: 1,
+    });
+    expect(
+      await db
+        .select({ id: caseLawSearchDocuments.decisionId })
+        .from(caseLawSearchDocuments)
+        .where(eq(caseLawSearchDocuments.decisionId, rowId)),
+    ).toEqual([]);
+    expect(
+      await db
+        .select({ status: caseLawIndexJobs.status })
+        .from(caseLawIndexJobs)
+        .where(
+          and(
+            eq(caseLawIndexJobs.decisionId, rowId),
+            eq(caseLawIndexJobs.operation, "withdraw"),
+          ),
+        ),
+    ).not.toEqual([]);
+  };
+
+  test("stays public while the ruling is, and the refusal is a warning that names it", async () => {
+    const { fixture, ruling, standalone } = await standing();
+    const stored = await storedOf(standalone.id);
+    const warnings = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const refused = await place(fixture);
+      expect(
+        Result.isError(refused) &&
+          DecisionAbsorptionFullError.is(refused.error),
+      ).toBe(true);
+      expect(warnings).toHaveBeenCalledWith(
+        "case_law.ingestion.supplement_absorb_refused",
+        {
+          decisionId: standalone.id,
+          judgmentId: ruling.id,
+          absorbedRowsMax: DECISION_ABSORBED_ROWS_MAX,
+          withheld: false,
+        },
+      );
+    } finally {
+      warnings.mockRestore();
+    }
+    expect(await publishedIds(fixture.sourceId)).toContain("339001");
+    expect(await storedOf(standalone.id)).toEqual(stored);
+    expect(await holdsOn(standalone.id)).toEqual([]);
+  });
+
+  test("is withheld by the redaction, its document kept, and no placement publishes it again", async () => {
+    const { fixture, ruling, standalone, filled } = await standing();
+    // A later ruling of the docket, which its reasons do not explain.
+    await ingestDecision(
+      fixture,
+      decisionOf(
+        saosRow({
+          id: 339_009,
+          judgmentType: "SENTENCE",
+          judgmentDate: "2018-04-05",
+          body: RULING_TEXT,
+        }),
+      ),
+    );
+    const stored = await storedOf(standalone.id);
+
+    await redact(ruling.id);
+
+    await expectWithheld(fixture, {
+      rowId: standalone.id,
+      judgmentId: ruling.id,
+      lastError: null,
+    });
+    expect(await storedOf(standalone.id)).toEqual(stored);
+
+    // The takedown removed the supplement's record; the hold names the ruling.
+    const since = await instantOf(standalone.id);
+    const again = await place(fixture);
+    expect(
+      Result.isError(again) && DecisionAbsorptionFullError.is(again.error),
+    ).toBe(true);
+    await expectWithheld(fixture, {
+      rowId: standalone.id,
+      judgmentId: ruling.id,
+      lastError: "DecisionAbsorptionFullError",
+    });
+    expect(await instantOf(standalone.id)).toBe(since);
+    expect(await storedOf(standalone.id)).toEqual(stored);
+
+    // With a place free, the placement absorbs the row.
+    const [first = panic("expected filled rows")] = filled;
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, first));
+    expect((await place(fixture)).unwrap()).toEqual({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      disposition: { type: "withheld", judgmentId: ruling.id },
+    });
+    expect((await holdsOn(standalone.id)).map(({ state }) => state)).toEqual([
+      "absorbed",
+    ]);
+    expect((await storedOf(standalone.id)).fulltext).toBeNull();
+  });
+
+  test("is withheld by the refusal when the ruling was redacted before the row stood", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await redact(ruling.id);
+    await ingestStandaloneReasons(fixture);
+    const standalone = await decisionBy(fixture.sourceId, "339001");
+    await fill(fixture, ruling.id, DECISION_ABSORBED_ROWS_MAX);
+    const stored = await storedOf(standalone.id);
+    expect(await publishedIds(fixture.sourceId)).toContain("339001");
+
+    const warnings = spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const refused = await place(fixture);
+      expect(
+        Result.isError(refused) &&
+          DecisionAbsorptionFullError.is(refused.error),
+      ).toBe(true);
+      expect(warnings).toHaveBeenCalledWith(
+        "case_law.ingestion.supplement_absorb_refused",
+        expect.objectContaining({ decisionId: standalone.id, withheld: true }),
+      );
+    } finally {
+      warnings.mockRestore();
+    }
+    await expectWithheld(fixture, {
+      rowId: standalone.id,
+      judgmentId: ruling.id,
+      lastError: "DecisionAbsorptionFullError",
+    });
+    expect(await storedOf(standalone.id)).toEqual(stored);
+  });
+
+  test("is placed again when it could not be withheld", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    await redact(ruling.id);
+    await ingestStandaloneReasons(fixture);
+    const standalone = await decisionBy(fixture.sourceId, "339001");
+    await fill(fixture, ruling.id, DECISION_ABSORBED_ROWS_MAX);
+    await db.execute(
+      sql`ALTER TABLE case_law_decisions ADD CONSTRAINT synthetic_refusal CHECK (text_withdrawn_at IS NULL) NOT VALID`,
+    );
+    try {
+      expect((await place(fixture)).unwrap()).toEqual({
+        status: PROCESS_DECISION_STATUS.RETRYABLE,
+        reason: SUPPLEMENT_RETRY_REASON.ABSORB,
+      });
+    } finally {
+      await db.execute(
+        sql`ALTER TABLE case_law_decisions DROP CONSTRAINT synthetic_refusal`,
+      );
+    }
+    expect(await holdsOn(standalone.id)).toEqual([]);
+
+    expect(Result.isError(await place(fixture))).toBe(true);
+    await expectWithheld(fixture, {
+      rowId: standalone.id,
+      judgmentId: ruling.id,
+      lastError: "DecisionAbsorptionFullError",
+    });
+  });
+
+  test("of a ruling that went into the redacted one is withheld with it", async () => {
+    const { fixture, ruling, standalone } = await standing();
+    const host = createSafeId<"caseLawDecision">();
+    await db.insert(caseLawDecisions).values({
+      id: host,
+      sourceId: fixture.sourceId,
+      sourceDocumentId: `synthetic-${host}`,
+      caseNumber: "II Ka 7/21",
+      court: COURT,
+      country: "POL",
+      language: "pl",
+    });
+    // The rows that name the ruling leave first: one hop is all a record takes.
+    await db
+      .delete(caseLawDecisions)
+      .where(
+        and(
+          eq(caseLawDecisions.sourceId, fixture.sourceId),
+          sql`${caseLawDecisions.metadata} ? ${ABSORBED_INTO_METADATA_KEY}`,
+        ),
+      );
+    await db
+      .update(caseLawDecisions)
+      .set({
+        metadata: {
+          [ABSORBED_INTO_METADATA_KEY]: {
+            decisionId: host,
+            kind: "reasons",
+            sourceDocumentId: "synthetic",
+          },
+        },
+      })
+      .where(eq(caseLawDecisions.id, ruling.id));
+
+    await redact(host);
+
+    await expectWithheld(fixture, {
+      rowId: standalone.id,
+      judgmentId: ruling.id,
+      lastError: null,
+    });
   });
 });
 
