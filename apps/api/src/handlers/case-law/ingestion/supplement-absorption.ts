@@ -47,6 +47,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  absorptionFits,
   absorptionTargetOf,
   lockAbsorptionRowsTx,
 } from "@/api/handlers/case-law/ingestion/absorption-row-locks";
@@ -63,7 +64,9 @@ import {
   runExclusiveCitationGraphTransaction,
 } from "@/api/lib/case-law/citation-graph-transaction";
 import {
+  ABSORBED_ROWS_MAX_CONSTRAINT,
   absorbedAnchorPrefix,
+  DECISION_ABSORBED_ROWS_MAX,
   decisionAbsorbedIntoSql,
   decisionAbsorptionSql,
   metadataWithAbsorptionMoved,
@@ -370,6 +373,39 @@ export class DecisionAbsorptionChainError extends TaggedError(
   cause: unknown;
 }> {}
 
+/**
+ * The decision already holds as many absorbed rows as one takes
+ * (`DECISION_ABSORBED_ROWS_MAX`). Found before the row's document is
+ * withdrawn, it leaves the row as it was; refused by the database at the last
+ * write, it leaves the hold pending.
+ */
+export class DecisionAbsorptionFullError extends TaggedError(
+  "DecisionAbsorptionFullError",
+)<{
+  message: string;
+  decisionId: SafeId<"caseLawDecision">;
+  judgmentId: SafeId<"caseLawDecision">;
+  cause?: unknown;
+}> {}
+
+type AbsorptionIds = Pick<
+  DecisionAbsorptionFullError,
+  "decisionId" | "judgmentId"
+>;
+
+const absorptionFullError = (
+  ids: AbsorptionIds,
+  cause?: unknown,
+): DecisionAbsorptionFullError =>
+  new DecisionAbsorptionFullError({
+    message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: it holds ${DECISION_ABSORBED_ROWS_MAX} absorbed decisions already`,
+    ...ids,
+    cause,
+  });
+
+type AbsorptionWriteError =
+  DatabaseError | DecisionAbsorptionChainError | DecisionAbsorptionFullError;
+
 type AbsorbStandaloneSupplementRowOptions = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
@@ -575,30 +611,32 @@ const absorbDecisionRowTx = async (
 
 /**
  * Run an absorption's last write. A failed write changes nothing and leaves
- * the hold pending, so the failure is returned for the retry to work; a
- * refused chain has its own type.
+ * the hold pending, so the failure is returned for the retry to work; each
+ * refusal of the record has its own type.
  */
 const absorptionWriteResult = async <T>(
-  ids: Pick<DecisionAbsorptionChainError, "decisionId" | "judgmentId">,
+  ids: AbsorptionIds,
   write: () => Promise<T>,
-): Promise<Result<T, DatabaseError | DecisionAbsorptionChainError>> =>
+): Promise<Result<T, AbsorptionWriteError>> =>
   await Result.tryPromise({
     try: write,
-    catch: (cause) =>
-      isPgConstraintError(
-        cause,
-        PG_ERROR.CHECK_VIOLATION,
-        ABSORPTION_ONE_HOP_CONSTRAINT,
-      )
-        ? new DecisionAbsorptionChainError({
-            message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: the record would chain two absorptions`,
-            ...ids,
-            cause,
-          })
+    catch: (cause): AbsorptionWriteError => {
+      const refusedBy = (constraint: string) =>
+        isPgConstraintError(cause, PG_ERROR.CHECK_VIOLATION, constraint);
+      if (refusedBy(ABSORPTION_ONE_HOP_CONSTRAINT)) {
+        return new DecisionAbsorptionChainError({
+          message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: the record would chain two absorptions`,
+          ...ids,
+          cause,
+        });
+      }
+      return refusedBy(ABSORBED_ROWS_MAX_CONSTRAINT)
+        ? absorptionFullError(ids, cause)
         : new DatabaseError({
             message: `the absorption of decision ${ids.decisionId} into ${ids.judgmentId} was not written`,
             cause,
-          }),
+          });
+    },
   });
 
 export const absorbStandaloneSupplementRow = async ({
@@ -611,10 +649,7 @@ export const absorbStandaloneSupplementRow = async ({
   withdraw = withdrawOwnedCaseLawDecisionDocument,
   eraseRaw = eraseRawDocument,
 }: AbsorbStandaloneSupplementRowOptions): Promise<
-  Result<
-    AbsorbStandaloneSupplementRowOutcome,
-    DatabaseError | DecisionAbsorptionChainError
-  >
+  Result<AbsorbStandaloneSupplementRowOutcome, AbsorptionWriteError>
 > => {
   const { row, target } = await scopedDb(async (tx) => ({
     target: await absorptionTargetOf(tx, judgmentId),
@@ -660,6 +695,13 @@ export const absorbStandaloneSupplementRow = async ({
     !observationStillOwns(row, observationOrder)
   ) {
     return Result.ok({ type: "superseded", decisionId: row.id });
+  }
+  const fits = await scopedDb(
+    async (tx) =>
+      await absorptionFits(tx, { rowId: row.id, targetId: target.decisionId }),
+  );
+  if (!fits) {
+    return Result.err(absorptionFullError({ decisionId: row.id, judgmentId }));
   }
 
   const withdrawn = await withdrawFromAbsorptionMark({

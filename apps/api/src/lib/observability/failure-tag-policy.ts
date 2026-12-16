@@ -222,6 +222,7 @@ export const TAGGED_FAILURE_REASON = {
   DatabaseRlsError: "tagged_failure",
   DeadlineError: "tagged_failure",
   DecisionAbsorptionChainError: "tagged_failure",
+  DecisionAbsorptionFullError: "tagged_failure",
   DecisionCourtIdentityError: "tagged_failure",
   DecisionParagraphRangeError: "tagged_failure",
   DecisionTextCompletionReadError: "tagged_failure",

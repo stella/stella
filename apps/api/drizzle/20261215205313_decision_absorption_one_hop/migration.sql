@@ -3,11 +3,13 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- An absorbed row names the decision a read of its id opens, so that decision
 -- is never itself absorbed: one hop is always the last. Absorbing a decision
--- moves the rows that name it first (`supplement-absorption.ts`). Two writers
--- can each hold one half of a chain, so the rule is checked under row locks:
--- the row being absorbed FOR UPDATE, the decision it goes into FOR KEY SHARE,
--- so each check reads what the other writer committed. An absorption holds
--- both already, taken in id order with every row it writes
+-- moves the rows that name it first (`supplement-absorption.ts`). At most 64
+-- rows name one decision (`DECISION_ABSORBED_ROWS_MAX`), so a read limited to
+-- that many returns them all. Two writers can each hold one half of a chain,
+-- or the last free place, so both rules are checked under row locks: the row
+-- being absorbed FOR UPDATE, the decision it goes into FOR NO KEY UPDATE, so
+-- each check reads what the other writer committed. An absorption holds both
+-- already, taken in id order with every row it writes
 -- (`absorption-row-locks.ts`), so here they are only confirmed and never
 -- waited for. The rows that name a decision are read from their partial
 -- index.
@@ -26,7 +28,7 @@ BEGIN
     INTO target_went_into
     FROM public.case_law_decisions AS decision
     WHERE decision.id = target
-    FOR KEY SHARE;
+    FOR NO KEY UPDATE;
   IF target = NEW.id OR target_went_into IS NOT NULL THEN
     RAISE EXCEPTION 'decision % cannot be absorbed into absorbed decision %', NEW.id, target
       USING ERRCODE = 'check_violation',
@@ -39,6 +41,18 @@ BEGIN
     RAISE EXCEPTION 'decision % cannot be absorbed while another row names it', NEW.id
       USING ERRCODE = 'check_violation',
         CONSTRAINT = 'case_law_decision_absorption_one_hop';
+  END IF;
+  IF (
+    SELECT count(*) FROM (
+      SELECT 1 FROM public.case_law_decisions AS decision
+      WHERE (decision.metadata -> '_stellaAbsorbedInto' ->> 'decisionId') = target::text
+        AND decision.id <> NEW.id
+      LIMIT 64
+    ) AS absorbed
+  ) = 64 THEN
+    RAISE EXCEPTION 'decision % already holds as many absorbed decisions as one takes', target
+      USING ERRCODE = 'check_violation',
+        CONSTRAINT = 'case_law_decision_absorbed_rows_max';
   END IF;
   RETURN NEW;
 END;

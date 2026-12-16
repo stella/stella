@@ -18,11 +18,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   absorbedAnchorPrefix,
+  DECISION_ABSORBED_ROWS_MAX,
   decisionAbsorbedIntoSql,
   decisionAbsorptionSql,
   readDecisionAbsorption,
 } from "@/api/lib/case-law/decision-absorption";
 import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 
 type AbsorptionTarget = {
   decisionId: SafeId<"caseLawDecision">;
@@ -54,6 +56,43 @@ export const absorptionTargetOf = async (
       };
 };
 
+/** The absorbed rows that name one of two decisions. */
+const rowsNamingEither = (
+  tx: Pick<Transaction, "select">,
+  decisionIds: readonly [SafeId<"caseLawDecision">, SafeId<"caseLawDecision">],
+) => {
+  const namedBy = decisionAbsorbedIntoSql(caseLawDecisions.metadata);
+  return tx
+    .select({ id: caseLawDecisions.id })
+    .from(caseLawDecisions)
+    .where(or(...decisionIds.map((id) => eq(namedBy, id))));
+};
+
+/**
+ * Whether the decision a row goes into takes it and the rows that name it.
+ * Asked before anything of the row is withdrawn, so a row it does not take
+ * stays as it is. The database decides at the write
+ * (`ABSORBED_ROWS_MAX_CONSTRAINT`).
+ */
+export const absorptionFits = async (
+  tx: Pick<Transaction, "select">,
+  {
+    rowId,
+    targetId,
+  }: { rowId: SafeId<"caseLawDecision">; targetId: SafeId<"caseLawDecision"> },
+): Promise<boolean> => {
+  // The row itself may name the decision already, so one more than fits.
+  const named = await readBounded(
+    rowsNamingEither(tx, [rowId, targetId]),
+    DECISION_ABSORBED_ROWS_MAX,
+  );
+  return (
+    named.type !== "overflow" &&
+    named.rows.filter(({ id }) => id !== rowId).length <
+      DECISION_ABSORBED_ROWS_MAX
+  );
+};
+
 /**
  * Lock the row an absorption takes, the judgment it is placed in, the
  * decision it goes into, every row that names the first or the last, and the
@@ -74,11 +113,7 @@ export const lockAbsorptionRowsTx = async (
   },
 ): Promise<AbsorptionTarget | null> => {
   const target = await absorptionTargetOf(tx, judgmentId);
-  const namedBy = decisionAbsorbedIntoSql(caseLawDecisions.metadata);
-  const namingRows = await tx
-    .select({ id: caseLawDecisions.id })
-    .from(caseLawDecisions)
-    .where(or(eq(namedBy, rowId), eq(namedBy, target.decisionId)));
+  const namingRows = await rowsNamingEither(tx, [rowId, target.decisionId]);
   // The row leaves publication: its neighbours are locked with it.
   await lockCaseLawDecisionRowsForRemoval({
     tx,

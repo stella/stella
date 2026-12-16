@@ -14,6 +14,7 @@ import {
   DEFAULT_SEARCH_SORT,
 } from "@stll/api-contract/search";
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
+import { compareCodeUnit } from "@stll/collation";
 import { createTestClock } from "@stll/test-kit";
 
 import {
@@ -38,7 +39,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { recomputeDecisionCitationAuthority } from "@/api/lib/case-law/citation-authority";
 import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
 import { readCitedDecisions } from "@/api/lib/case-law/cited-decision-reads";
-import { metadataWithDecisionAbsorption } from "@/api/lib/case-law/decision-absorption";
+import {
+  DECISION_ABSORBED_ROWS_MAX,
+  metadataWithDecisionAbsorption,
+} from "@/api/lib/case-law/decision-absorption";
 import { readPublicDecisionBadges } from "@/api/lib/case-law/decision-badges";
 import {
   listIncomingDecisionCitations,
@@ -692,6 +696,48 @@ describe("counts", () => {
     expect(incoming.listed).toEqual([citingId]);
     expect((await sweptFiguresOf(holderId)).citation_count).toBe(1);
     expect((await searchHitOf(holderId)).citation_count).toBe(1);
+  });
+
+  test("a work holds every row absorbed into its decision, and none without a valid record", async () => {
+    const added = Array.from({ length: DECISION_ABSORBED_ROWS_MAX - 2 }, () =>
+      createSafeId<"caseLawDecision">(),
+    );
+    const [invalidId = panic("expected added rows")] = added;
+    await testDb
+      .insert(caseLawDecisions)
+      .values(added.map((id, index) => decisionRow(id, `Further ${index}`)));
+    const workOf = async () =>
+      await withSubject(
+        holderId,
+        async (subject) => await readDecisionWork(subject.tx, subject.id),
+      );
+    const expected = (ids: readonly SafeId<"caseLawDecision">[]) => ({
+      subjectId: holderId,
+      manifestationIds: [holderId, ...ids].toSorted(compareCodeUnit),
+      absorbedIds: ids.toSorted(compareCodeUnit),
+    });
+    try {
+      for (const id of added) {
+        await absorb(id, holderId);
+      }
+      const all = [absorbedId, secondAbsorbedId, ...added];
+      expect(all).toHaveLength(DECISION_ABSORBED_ROWS_MAX);
+      expect(await workOf()).toEqual(expected(all));
+
+      await testDb
+        .update(caseLawDecisions)
+        .set({
+          metadata: sql`jsonb_set(${caseLawDecisions.metadata}, '{_stellaAbsorbedInto,kind}', '"unknown"')`,
+        })
+        .where(eq(caseLawDecisions.id, invalidId));
+      expect(await workOf()).toEqual(
+        expected(all.filter((id) => id !== invalidId)),
+      );
+    } finally {
+      await testDb
+        .delete(caseLawDecisions)
+        .where(inArray(caseLawDecisions.id, added));
+    }
   });
 
   test("a search hit carries the stored count and ranking signal, whatever they count", async () => {

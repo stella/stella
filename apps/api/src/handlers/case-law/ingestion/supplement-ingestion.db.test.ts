@@ -60,6 +60,7 @@ import { processSupplement } from "@/api/handlers/case-law/ingestion/pipeline/su
 import {
   absorbStandaloneSupplementRow,
   DecisionAbsorptionChainError,
+  DecisionAbsorptionFullError,
   rehomeSupplementRaw,
 } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import { settleAbsorptionHold } from "@/api/handlers/case-law/ingestion/supplement-absorption-retry";
@@ -73,7 +74,10 @@ import {
 } from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { ABSORBED_INTO_METADATA_KEY } from "@/api/lib/case-law/decision-absorption";
+import {
+  ABSORBED_INTO_METADATA_KEY,
+  DECISION_ABSORBED_ROWS_MAX,
+} from "@/api/lib/case-law/decision-absorption";
 import { decisionTextShown } from "@/api/lib/case-law/decision-text-availability";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-revision";
@@ -3043,6 +3047,115 @@ describe("a decision that absorbed a row is absorbed itself", () => {
       Result.ok({ type: "absorbed", decisionId: a }),
     );
     expect(await absorbedInto(a)).toMatchObject({ decisionId: c });
+  });
+
+  /** `count` further rows absorbed into `into`, as earlier absorptions left them. */
+  const fill = async (
+    fixture: Fixture,
+    into: SafeId<"caseLawDecision">,
+    count: number,
+  ) => {
+    const rows = Array.from({ length: count }, (_, index) => ({
+      id: createSafeId<"caseLawDecision">(),
+      sourceId: fixture.sourceId,
+      sourceDocumentId: `synthetic-${Bun.randomUUIDv7()}`,
+      caseNumber: `I C ${100 + index}/20`,
+      court: "Sąd Testowy",
+      country: "POL",
+      language: "pl",
+      metadata: {
+        [ABSORBED_INTO_METADATA_KEY]: {
+          decisionId: into,
+          kind: "reasons",
+          sourceDocumentId: "synthetic",
+        },
+      },
+    }));
+    await db.insert(caseLawDecisions).values(rows);
+    return rows.map(({ id }) => id);
+  };
+
+  const expectFull = (
+    outcome: Awaited<ReturnType<typeof absorb>>,
+    ids: Pick<DecisionAbsorptionFullError, "decisionId" | "judgmentId">,
+  ) => {
+    if (!Result.isError(outcome)) {
+      expect.unreachable("A decision takes no more rows than its bound");
+    }
+    expect(DecisionAbsorptionFullError.is(outcome.error)).toBe(true);
+    expect(outcome.error).toMatchObject(ids);
+  };
+
+  test("a decision that holds its bound of rows takes no other, which stays as it was", async () => {
+    const { fixture, a, b } = await standing();
+    const [first = panic("expected filled rows")] = await fill(
+      fixture,
+      b,
+      DECISION_ABSORBED_ROWS_MAX,
+    );
+    const rowOf = async () =>
+      (await decisionRows(fixture.sourceId)).find(({ id }) => id === a);
+    const before = await rowOf();
+
+    expectFull(await absorb(fixture, "339001", b), {
+      decisionId: a,
+      judgmentId: b,
+    });
+    expect(await rowOf()).toEqual(before);
+    expect(await holdsOn(a)).toEqual([]);
+
+    // With one place free, the same absorption completes.
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, first));
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
+  });
+
+  test("the rows a decision brings along count towards the bound", async () => {
+    const { fixture, a, b, c } = await standing();
+    await absorb(fixture, "339001", b);
+    await fill(fixture, c, DECISION_ABSORBED_ROWS_MAX - 1);
+    expectFull(await absorb(fixture, "339002", c), {
+      decisionId: b,
+      judgmentId: c,
+    });
+    expect(await absorbedInto(a)).toMatchObject({ decisionId: b });
+    expect(await holdsOn(b)).toEqual([]);
+  });
+
+  test("the last place taken while a row is withdrawn is refused by the database", async () => {
+    const { fixture, a, b } = await standing();
+    const [first = panic("expected filled rows")] = await fill(
+      fixture,
+      b,
+      DECISION_ABSORBED_ROWS_MAX - 1,
+    );
+    const outcome = await absorbStandaloneSupplementRow({
+      scopedDb,
+      sourceId: fixture.sourceId,
+      kind: "reasons",
+      sourceDocumentId: "339001",
+      judgmentId: b,
+      observationOrder: await fixture.nextObservationOrder(),
+      eraseRaw: async () => {
+        await fill(fixture, b, 1);
+        return Result.ok(undefined);
+      },
+    });
+    expectFull(outcome, { decisionId: a, judgmentId: b });
+    expect(await absorbedInto(a)).toBeUndefined();
+    expect(await holdsOn(a)).toMatchObject([
+      { ownerDecisionId: b, state: "pending" },
+    ]);
+
+    // With a place free again, the same absorption completes.
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, first));
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
+    expect(await holdsOn(a)).toMatchObject([
+      { ownerDecisionId: b, state: "absorbed" },
+    ]);
   });
 
   test("the database refuses a record that makes a chain, from either end", async () => {

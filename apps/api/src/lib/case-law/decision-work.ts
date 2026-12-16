@@ -55,7 +55,10 @@ import {
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
-import { rowsAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
+import {
+  absorbedRowIdsOf,
+  rowsAbsorbedIntoSql,
+} from "@/api/lib/case-law/decision-absorption";
 import { publishedDecisionAt } from "@/api/lib/case-law/decision-id-read";
 import type { DoctrineTreatment } from "@/api/lib/case-law/doctrine";
 import {
@@ -214,9 +217,10 @@ export const decisionWorkQuery = (
   tx
     .select({
       id: sql<string>`decision_work.id`,
-      absorbedIds: sql<
-        string[]
-      >`to_jsonb(ARRAY(${rowsAbsorbedIntoSql(sql`decision_work.id`)}))`,
+      absorbedRows: sql<{ id: string; absorption: unknown }[]>`to_jsonb(ARRAY(
+          SELECT jsonb_build_object('id', absorbed_row.id, 'absorption', absorbed_row.absorption)
+            FROM (${rowsAbsorbedIntoSql(sql`decision_work.id`)}) absorbed_row
+        ))`,
     })
     .from(
       sql`(${decisionWorkMembersSql(sql`${decisionIdOf(subjectId)}`)}) AS decision_work`,
@@ -245,7 +249,7 @@ export const readDecisionWork = async (
   // A row absorbed into a version is part of the judgment: citations that
   // still name it are citations of the work (`rowsAbsorbedIntoSql`).
   const absorbedIds = read.rows
-    .flatMap((row) => row.absorbedIds.map(brandPersistedCaseLawDecisionId))
+    .flatMap((row) => absorbedRowIdsOf(row.absorbedRows))
     .toSorted(compareCodeUnit);
   return {
     subjectId,

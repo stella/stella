@@ -3,7 +3,15 @@ import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
 import type { Transaction } from "@/api/db/types";
-import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
+import {
+  ABSORBED_ROWS_MAX_CONSTRAINT,
+  DECISION_ABSORBED_ROWS_MAX,
+} from "@/api/lib/case-law/decision-absorption";
+import {
+  getPgErrorCode,
+  isPgConstraintError,
+  PG_ERROR,
+} from "@/api/lib/pg-error";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
@@ -30,8 +38,9 @@ describe.skipIf(!enabled)("one hop under concurrent absorptions", () => {
   /**
    * Every order of two sessions that each absorb one row, on a table of the
    * two columns the rule reads, under the installed function and triggers.
+   * `inC` further rows went into C before.
    */
-  const interleave = async (a: Absorption, b: Absorption) => {
+  const interleave = async (a: Absorption, b: Absorption, inC = 0) => {
     if (databaseUrl === undefined) {
       panic("DATABASE_URL required");
     }
@@ -82,6 +91,12 @@ describe.skipIf(!enabled)("one hop under concurrent absorptions", () => {
             await client.unsafe(
               `INSERT INTO ${table} (id) VALUES ('${A}'), ('${B}'), ('${C}')`,
             );
+            await client.unsafe(
+              `INSERT INTO ${table} (id, metadata)
+               SELECT gen_random_uuid(),
+                      jsonb_build_object('_stellaAbsorbedInto', jsonb_build_object('decisionId', '${C}'))
+                 FROM generate_series(1, ${inC})`,
+            );
           },
           readState: async () =>
             await client.unsafe<AbsorbedRow[]>(
@@ -95,7 +110,9 @@ describe.skipIf(!enabled)("one hop under concurrent absorptions", () => {
               ({ status }) => status === "committed",
             );
             expect(committed).toHaveLength(1);
-            expect(state.filter(({ into }) => into !== null)).toHaveLength(1);
+            expect(state.filter(({ into }) => into !== null)).toHaveLength(
+              inC + 1,
+            );
           },
         });
       } finally {
@@ -122,6 +139,31 @@ describe.skipIf(!enabled)("one hop under concurrent absorptions", () => {
           ? getPgErrorCode(refused.error)
           : null,
       ).toBe(PG_ERROR.CHECK_VIOLATION);
+    }
+  });
+
+  test("A into C against B into C with one place left: one takes it", async () => {
+    const results = await interleave(
+      { from: A, into: C },
+      { from: B, into: C },
+      DECISION_ABSORBED_ROWS_MAX - 1,
+    );
+    expect(results).toHaveLength(6);
+    // Where both run before either commits, the second waits for the first.
+    expect(results.filter(({ blocked }) => blocked.length > 0)).toHaveLength(4);
+    for (const { outcomes } of results) {
+      const refused = [outcomes.a, outcomes.b].find(
+        (outcome) => outcome.status !== "committed",
+      );
+      expect(
+        refused !== undefined &&
+          "error" in refused &&
+          isPgConstraintError(
+            refused.error,
+            PG_ERROR.CHECK_VIOLATION,
+            ABSORBED_ROWS_MAX_CONSTRAINT,
+          ),
+      ).toBe(true);
     }
   });
 

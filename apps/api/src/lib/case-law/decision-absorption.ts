@@ -92,26 +92,43 @@ export const decisionAbsorbedIntoSql = (
   >`(${metadata} -> ${sql.raw(`'${ABSORBED_INTO_METADATA_KEY}'`)} ->> 'decisionId')`;
 
 /**
- * The most rows a read of what went into one decision returns. A decision
- * absorbs its supplements, a handful; the bound keeps a malformed record set
- * from turning one read into a scan. A read over several decisions takes this
- * many per decision.
+ * The most rows that go into one decision. A decision absorbs its
+ * supplements, a handful; the database refuses a record past this many
+ * (`ABSORBED_ROWS_MAX_CONSTRAINT`), so a read that takes this many per
+ * decision returns every one.
  */
 export const DECISION_ABSORBED_ROWS_MAX = 64;
 
+/** The name the database refuses a record past that many under. */
+export const ABSORBED_ROWS_MAX_CONSTRAINT =
+  "case_law_decision_absorbed_rows_max";
+
 /**
- * The rows absorbed into the decision `decisionId` names, as a subquery
- * inside a statement: one seek of `case_law_decisions_absorbed_into_idx` per
- * evaluation. An absorbed row is never published, which the subquery checks
- * as the public gate does.
+ * The rows absorbed into the decision `decisionId` names, in id order, as a
+ * subquery inside a statement: one seek of
+ * `case_law_decisions_absorbed_into_idx` per evaluation. An absorbed row is
+ * never published, which the subquery checks as the public gate does. A read
+ * that takes the rows out of the database checks their records with
+ * `absorbedRowIdsOf`.
  */
 export const rowsAbsorbedIntoSql = (decisionId: SQLWrapper): SQL => sql`
-  SELECT absorbed.id
+  SELECT absorbed.id, absorbed.metadata -> ${sql.raw(`'${ABSORBED_INTO_METADATA_KEY}'`)} AS absorption
     FROM case_law_unredacted_decisions absorbed
    WHERE ${decisionAbsorbedIntoSql(sql`absorbed.metadata`)} = (${decisionId})::text
      AND NOT ${sql.raw(publishedCaseLawDecisionSqlFor("absorbed"))}
+   ORDER BY absorbed.id
    LIMIT ${DECISION_ABSORBED_ROWS_MAX}
 `;
+
+/** The ids of such rows, without those whose record is not a valid one. */
+export const absorbedRowIdsOf = (
+  rows: readonly { id: string; absorption: unknown }[],
+): SafeId<"caseLawDecision">[] =>
+  rows.flatMap(({ id, absorption }) =>
+    readDecisionAbsorption(absorption) === null
+      ? []
+      : [brandPersistedCaseLawDecisionId(id)],
+  );
 
 /** The metadata with the record written, as a SQL value. */
 export const metadataWithDecisionAbsorption = (
