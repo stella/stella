@@ -499,6 +499,10 @@ const buildMediationLists = (
 
   walkContainerSchema(schema, [], (path, annotation) => {
     switch (annotation.role) {
+      case "json":
+      case "contentText": {
+        return;
+      }
       case "ref": {
         recordRefField({ kind: annotation.kind, path });
         return;
@@ -521,10 +525,6 @@ const buildMediationLists = (
       }
       case "strip": {
         stripPaths.add(path);
-        return;
-      }
-      case "json":
-      case "contentText": {
         return;
       }
       default: {
