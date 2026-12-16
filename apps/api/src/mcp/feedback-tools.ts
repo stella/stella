@@ -31,6 +31,7 @@ import { sanitizeFeedbackReport } from "@/api/handlers/feedback/sanitize-report"
 import type { SanitizableFeedbackField } from "@/api/handlers/feedback/sanitize-report";
 import { submitFeedbackReport } from "@/api/handlers/feedback/submit";
 import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
+import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import {
   checkFeedbackApproval,
@@ -110,13 +111,13 @@ const reportProperties = {
   title: v.pipe(
     v.string(),
     v.trim(),
-    v.minLength(1),
+    v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(FEEDBACK_LIMITS.title),
     v.description("One line naming the problem, not the symptom's location."),
   ),
   what_happened: v.pipe(
     v.string(),
-    v.minLength(1),
+    v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(FEEDBACK_LIMITS.whatHappened),
     v.description("What stella actually did."),
   ),

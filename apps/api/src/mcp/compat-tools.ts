@@ -243,7 +243,7 @@ const compatSearchArgsSchema = nullAsAbsent(
   v.strictObject({
     query: v.pipe(
       v.string(),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(LIMITS.searchQueryMaxLength),
       v.description("Search query"),
     ),

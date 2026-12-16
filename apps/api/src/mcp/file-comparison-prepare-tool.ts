@@ -17,7 +17,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
-import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
+import { FILE_SIZE_LIMIT_BYTES, LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { projectionPayload } from "@/api/lib/projection-totality";
@@ -92,7 +92,7 @@ const comparisonFileSchema = (side: ComparisonSide) =>
       name: v.pipe(
         v.string(),
         v.trim(),
-        v.minLength(1),
+        v.minLength(LIMITS.mcpNonEmptyMin),
         v.maxLength(255),
         v.description(
           "File name to show the user, including the .docx suffix.",

@@ -1,41 +1,5 @@
 [
   {
-    "id": "apps/api/src/mcp/capability-tools.ts::describeCapabilityArgsSchema::minLength:1::1",
-    "reason": "Existing describeCapabilityArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/capability-tools.ts::listCapabilitiesArgsSchema::minValue:1::1",
-    "reason": "Existing listCapabilitiesArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/compat-ids.ts::compatCorpusIdInputSchema::minLength:1::1",
-    "reason": "Existing compatCorpusIdInputSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/compat-ids.ts::compatIdInputSchema::minLength:1::1",
-    "reason": "Existing compatIdInputSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/compat-law-tools.ts::lawCompatSearchArgsSchema::minLength:1::1",
-    "reason": "Existing lawCompatSearchArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/compat-tools.ts::compatSearchArgsSchema::minLength:1::1",
-    "reason": "Existing compatSearchArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/document-compare-tool.ts::compareSourceSchema::minLength:1::1",
-    "reason": "Existing compareSourceSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/document-tools.ts::listDocumentsArgsSchema::minValue:1::1",
-    "reason": "Existing listDocumentsArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/document-tools.ts::listPropertiesArgsSchema::minValue:1::1",
-    "reason": "Existing listPropertiesArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
     "id": "apps/api/src/mcp/document-tools.ts::saveDocumentArgsSchema::maxLength:1024::1",
     "reason": "Existing saveDocumentArgsSchema MCP input bound; shared LIMITS migration pending."
   },
@@ -44,35 +8,7 @@
     "reason": "Existing saveDocumentArgsSchema MCP input bound; shared LIMITS migration pending."
   },
   {
-    "id": "apps/api/src/mcp/document-tools.ts::saveDocumentArgsSchema::minLength:1::1",
-    "reason": "Existing saveDocumentArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/document-tools.ts::saveDocumentArgsSchema::minLength:1::2",
-    "reason": "Existing saveDocumentArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/document-tools.ts::saveDocumentArgsSchema::minLength:1::3",
-    "reason": "Existing saveDocumentArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/document-tools.ts::setFieldValueContentSchema::minLength:1::1",
-    "reason": "Existing setFieldValueContentSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/feedback-tools.ts::reportProperties::minLength:1::1",
-    "reason": "Existing reportProperties MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/feedback-tools.ts::reportProperties::minLength:1::2",
-    "reason": "Existing reportProperties MCP input bound; shared LIMITS migration pending."
-  },
-  {
     "id": "apps/api/src/mcp/file-comparison-links-tool.ts::linkedFileSchema::maxLength:255::1",
-    "reason": "Existing linkedFileSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/file-comparison-links-tool.ts::linkedFileSchema::minLength:1::1",
     "reason": "Existing linkedFileSchema MCP input bound; shared LIMITS migration pending."
   },
   {
@@ -80,91 +16,19 @@
     "reason": "Existing comparisonFileSchema MCP input bound; shared LIMITS migration pending."
   },
   {
-    "id": "apps/api/src/mcp/file-comparison-prepare-tool.ts::comparisonFileSchema::minLength:1::1",
-    "reason": "Existing comparisonFileSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
     "id": "apps/api/src/mcp/file-comparison-prepare-tool.ts::comparisonFileSchema::minValue:1::1",
     "reason": "Existing comparisonFileSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/gateway/dynamic-tool-policy.ts::SKILL_TOOL_INPUT::minLength:1::1",
-    "reason": "Existing SKILL_TOOL_INPUT MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/playbook-position-input.ts::boundedText::minLength:1::1",
-    "reason": "Existing boundedText MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/reader-annotation-tools.ts::commentBodySchema::minLength:1::1",
-    "reason": "Existing commentBodySchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/reader-annotation-tools.ts::createArgsSchema::minLength:1::1",
-    "reason": "Existing createArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/reader-annotation-tools.ts::listArgsSchema::minValue:1::1",
-    "reason": "Existing listArgsSchema MCP input bound; shared LIMITS migration pending."
   },
   {
     "id": "apps/api/src/mcp/reader-annotation-tools.ts::passageSchema::maxLength:64::1",
     "reason": "Existing passageSchema MCP input bound; shared LIMITS migration pending."
   },
   {
-    "id": "apps/api/src/mcp/reader-annotation-tools.ts::passageSchema::minLength:1::1",
-    "reason": "Existing passageSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/reader-annotation-tools.ts::passageSchema::minLength:1::2",
-    "reason": "Existing passageSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/stella-tools.ts::listMattersArgsSchema::minValue:1::1",
-    "reason": "Existing listMattersArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/stella-tools.ts::readCaseLawDecisionArgsSchema::minLength:1::1",
-    "reason": "Existing readCaseLawDecisionArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
     "id": "apps/api/src/mcp/stella-tools.ts::readCaseLawDecisionArgsSchema::minValue:1::1",
     "reason": "Existing readCaseLawDecisionArgsSchema MCP input bound; shared LIMITS migration pending."
   },
   {
-    "id": "apps/api/src/mcp/stella-tools.ts::searchAcrossMattersArgsSchema::minLength:1::1",
-    "reason": "Existing searchAcrossMattersArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/stella-tools.ts::searchAcrossMattersArgsSchema::minValue:1::1",
-    "reason": "Existing searchAcrossMattersArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/stella-tools.ts::setPracticeJurisdictionsArgsSchema::minLength:1::1",
-    "reason": "Existing setPracticeJurisdictionsArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/template-field-input.ts::templateFieldSourceInputSchema::minLength:1::1",
-    "reason": "Existing templateFieldSourceInputSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/template-tools.ts::createTemplateArgsSchema::minLength:1::1",
-    "reason": "Existing createTemplateArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
     "id": "apps/api/src/mcp/template-tools.ts::saveFilledTemplateArgsSchema::maxLength:128::1",
-    "reason": "Existing saveFilledTemplateArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/template-tools.ts::saveFilledTemplateArgsSchema::maxLength:255::1",
-    "reason": "Existing saveFilledTemplateArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/template-tools.ts::saveFilledTemplateArgsSchema::minLength:1::1",
-    "reason": "Existing saveFilledTemplateArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/template-tools.ts::saveFilledTemplateArgsSchema::minLength:1::2",
     "reason": "Existing saveFilledTemplateArgsSchema MCP input bound; shared LIMITS migration pending."
   },
   {

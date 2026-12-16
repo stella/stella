@@ -318,7 +318,7 @@ const listDocumentsArgsSchema = nullAsAbsent(
         v.pipe(
           v.number(),
           v.integer(),
-          v.minValue(1),
+          v.minValue(LIMITS.mcpListPageSizeMin),
           v.maxValue(MAX_LIST_LIMIT),
           v.description("Max entities to return"),
         ),
@@ -1278,7 +1278,7 @@ const saveDocumentArgsSchema = nullAsAbsent(
       name: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
+          v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(LIMITS.entityNameMaxLength),
           v.description(
             "Display name: required when creating, or the new name when renaming",
@@ -1314,7 +1314,13 @@ const saveDocumentArgsSchema = nullAsAbsent(
       ),
       label: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(128))),
+          v.nullable(
+            v.pipe(
+              v.string(),
+              v.minLength(LIMITS.mcpNonEmptyMin),
+              v.maxLength(128),
+            ),
+          ),
           v.description(
             "New label for version_id; pass null to clear, empty string is not allowed, omit to leave unchanged",
           ),
@@ -1322,7 +1328,13 @@ const saveDocumentArgsSchema = nullAsAbsent(
       ),
       description: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(1024))),
+          v.nullable(
+            v.pipe(
+              v.string(),
+              v.minLength(LIMITS.mcpNonEmptyMin),
+              v.maxLength(1024),
+            ),
+          ),
           v.description(
             "New description for version_id; pass null to clear, empty string is not allowed, omit to leave unchanged",
           ),
@@ -2214,7 +2226,7 @@ const listPropertiesArgsSchema = nullAsAbsent(
       v.pipe(
         v.number(),
         v.integer(),
-        v.minValue(1),
+        v.minValue(LIMITS.mcpListPageSizeMin),
         v.maxValue(MAX_LIST_LIMIT),
         v.description("Max properties to return"),
       ),
@@ -2345,7 +2357,7 @@ const setFieldValueContentSchema = v.variant("type", [
       v.description(SET_FIELD_VALUE_TYPE_DESCRIPTION),
     ),
     value: v.pipe(
-      v.array(v.pipe(v.string(), v.minLength(1))),
+      v.array(v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin))),
       v.description(SET_FIELD_VALUE_VALUE_DESCRIPTION),
     ),
   }),

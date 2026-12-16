@@ -37,6 +37,7 @@ import {
   type JsonSchema,
 } from "@/api/lib/json-schema/valibot-to-json-schema";
 import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
+import { LIMITS } from "@/api/lib/limits";
 import {
   LOCAL_CLIENT_IDENTITY_HEADER,
   LOCAL_CLIENT_SUPPORT,
@@ -961,7 +962,7 @@ const listCapabilitiesArgsSchema = nullAsAbsent(
       v.pipe(
         v.number(),
         v.integer(),
-        v.minValue(1),
+        v.minValue(LIMITS.mcpListPageSizeMin),
         v.maxValue(MAX_LIST_LIMIT),
         v.description("Maximum capabilities to return."),
       ),
@@ -1297,7 +1298,7 @@ const describeCapabilityArgsSchema = nullAsAbsent(
   v.strictObject({
     capability: v.pipe(
       v.string(),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(MAX_TOOL_NAME_CHARS),
       v.description(
         'Capability id to describe, as returned by list_capabilities (e.g. "time-entries.create").',
