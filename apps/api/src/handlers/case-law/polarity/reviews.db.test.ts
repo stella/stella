@@ -1854,9 +1854,9 @@ describe("reviewed citation labels", () => {
   });
 
   test("the classifier's write needs an unlabelled row and a standing rule", async () => {
-    const cited = "sp. zn. 29 Cdo 7007/2015";
+    const cited = "sp. zn. 29 Cdo 7047/2015";
     const citation = await ingestRuleLabelled({
-      caseNumber: "30 Cdo 1007/2026",
+      caseNumber: "30 Cdo 1047/2026",
       cited,
       rawHash: "standing-rule",
     });
@@ -1942,13 +1942,20 @@ describe("reviewed citation labels", () => {
       .update(caseLawPolarityRules)
       .set({ source: RULE_SOURCE.RETIRED })
       .where(eq(caseLawPolarityRules.id, ruleId));
-    const reset = await resetRetiredRuleVerdicts(transactionRunner, [ruleId]);
+    try {
+      const reset = await resetRetiredRuleVerdicts(transactionRunner, [ruleId]);
 
-    expect(reset).toContain(unreviewed.id);
-    expect(reset).not.toContain(reviewed.id);
-    expect(await readCitation("sp. zn. 29 Cdo 6006/2015")).toMatchObject({
-      polarity: POLARITY.NEUTRAL,
-      polarityRuleId: null,
-    });
+      expect(reset).toContain(unreviewed.id);
+      expect(reset).not.toContain(reviewed.id);
+      expect(await readCitation("sp. zn. 29 Cdo 6006/2015")).toMatchObject({
+        polarity: POLARITY.NEUTRAL,
+        polarityRuleId: null,
+      });
+    } finally {
+      await db
+        .update(caseLawPolarityRules)
+        .set({ source: RULE_SOURCE.MANUAL })
+        .where(eq(caseLawPolarityRules.id, ruleId));
+    }
   });
 });
