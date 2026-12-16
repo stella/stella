@@ -140,7 +140,27 @@ const demandOf = (scenario: Scenario): CorpusRankingDemand => ({
           }),
 });
 
-const runLazy = async (scenario: Scenario) => {
+/**
+ * As `rankKnownOf`, but a group is shown under an id of its own (a statute
+ * shown as the version that applies today), not as its best member.
+ */
+const rankFoldedKnownOf =
+  (scenario: Scenario, known: ReadonlySet<string>) => (): RankedHit[] =>
+    rankKnownOf(scenario, known)()
+      .map((hit) => {
+        const group = scenario.candidates.find(
+          ({ id }) => id === hit.id,
+        )?.group;
+        return group === null || group === undefined
+          ? hit
+          : { ...hit, id: `shown:${group}` };
+      })
+      .toSorted(byScoreThenId);
+
+const runLazy = async (
+  scenario: Scenario,
+  { folds = false }: { folds?: boolean } = {},
+) => {
   const known = new Set(
     scenario.candidates
       .filter((_candidate, index) => index % 4 < scenario.knownShare)
@@ -165,8 +185,9 @@ const runLazy = async (scenario: Scenario) => {
       }
       await Promise.resolve();
     },
-    rankKnown: rankKnownOf(scenario, known),
+    rankKnown: (folds ? rankFoldedKnownOf : rankKnownOf)(scenario, known),
     demand: demandOf(scenario),
+    folds,
   });
   return { admitted, probes, knownBefore };
 };
@@ -236,4 +257,78 @@ test("a page settled by the first candidates probes only the first chunk", async
   expect(admitted.ranked.map(({ id }) => id)).toEqual(
     candidates.slice(0, 32).map(({ id }) => id),
   );
+});
+
+test("a ranking that shows a group under an id of its own is still a prefix of the eager one", async () => {
+  await assertProperty(
+    "a ranking that shows a group under an id of its own is still a prefix of the eager one",
+    fc.asyncProperty(scenarioArbitrary, async (scenario) => {
+      const all = new Set(scenario.candidates.map(({ id }) => id));
+      const eager = rankFoldedKnownOf(scenario, all)();
+      const { admitted } = await runLazy(scenario, { folds: true });
+
+      expect(admitted.ranked).toEqual(eager.slice(0, admitted.ranked.length));
+      if (admitted.complete) {
+        expect(admitted.ranked).toEqual(eager);
+      } else {
+        const window = admitted.ranked.filter(afterCursor(scenario.cursor));
+        expect(window.length).toBeGreaterThan(scenario.limit);
+        expect(window.slice(0, scenario.limit + 1)).toEqual(
+          eager
+            .filter(afterCursor(scenario.cursor))
+            .slice(0, scenario.limit + 1),
+        );
+      }
+    }),
+    { numRuns: 600 },
+  );
+});
+
+test("a group shown under an id of its own settles no entry on an id tie-break", async () => {
+  // c001 is read and leads group g1, shown as "shown:g1". c000 is unread, in
+  // group g2, at the same score: the id tie-break between "shown:g1" and
+  // c000 says nothing about where "shown:g2" ranks, so g1 is not settled.
+  const scenario: Scenario = {
+    candidates: [
+      {
+        id: "c000",
+        copyScores: [1],
+        served: { type: "copy", copy: 0 },
+        group: "g2",
+      },
+      {
+        id: "c001",
+        copyScores: [1],
+        served: { type: "copy", copy: 0 },
+        group: "g1",
+      },
+    ],
+    excludedGroups: [],
+    limit: 0,
+    cursor: null,
+    knownShare: 0,
+  };
+  const known = new Set(["c001"]);
+  const admitWith = async (folds: boolean) =>
+    await admitLazily({
+      candidateIds: ["c000", "c001"],
+      upperScoreById: new Map([
+        ["c000", 1],
+        ["c001", 1],
+      ]),
+      isKnown: (id) => known.has(id),
+      probe: async () => {
+        await Promise.resolve();
+      },
+      rankKnown: rankFoldedKnownOf(scenario, known),
+      demand: demandOf(scenario),
+      folds,
+    });
+  const eager = rankFoldedKnownOf(scenario, new Set(["c000", "c001"]))();
+  expect(eager.map(({ id }) => id)).toEqual(["shown:g2", "shown:g1"]);
+  // Tie-broken by the candidate's id, the read entry would wrongly settle first.
+  expect((await admitWith(false)).ranked.map(({ id }) => id)).toEqual([
+    "shown:g1",
+  ]);
+  expect((await admitWith(true)).ranked).toEqual([]);
 });

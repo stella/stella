@@ -291,6 +291,10 @@ type RankingScopeOptions = {
   unseenScoreUpperBound: (nextLexicalScore: number) => number;
 };
 
+/** What a ranker reads a candidate's upper score off (`scannedUpperScores`). */
+export type CorpusScannedUpperScores =
+  CorpusIndexRankingScope["scannedUpperScores"];
+
 /** The scope of a whole ranking; a lazy one adds its `demand`. */
 const rankingScopeOf = ({
   cursor,

@@ -56,6 +56,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type CorpusCandidateRankingInput,
+  type CorpusScannedUpperScores,
   readCorpusIndexSearchPage,
   SCORED_SCAN_TRANSPORT,
   type SearchCursor,
@@ -64,6 +65,10 @@ import {
   type CorpusAppliedProjection,
   corpusAppliedProjection,
 } from "@/api/lib/legal-search/corpus-index-revision-clause";
+import {
+  admitLazily,
+  type CorpusRankingDemand,
+} from "@/api/lib/legal-search/corpus-lazy-admission";
 import {
   partitionCorpusRehydration,
   recordCorpusRehydrationDispositions,
@@ -292,6 +297,18 @@ type RehydrateLegislationCandidatesOptions = CorpusCandidateRankingInput & {
    */
   excludedWorkTokens?: readonly string[] | undefined;
   ranking?: "authority" | "lexical" | undefined;
+  /**
+   * Present when the scan reads only a settled prefix of the ranking: the
+   * candidates' rows are read in order of their upper score until that
+   * prefix is settled (`admitLazily`), and the ranking may be partial.
+   * Absent: every candidate's row is read.
+   */
+  lazy?:
+    | {
+        demand: CorpusRankingDemand;
+        scannedUpperScores: CorpusScannedUpperScores;
+      }
+    | undefined;
   hitDispositions?: CorpusHitDispositionCounter | undefined;
   readCandidateRows?: typeof readLegislationCandidateRows | undefined;
   /**
@@ -495,6 +512,18 @@ export type LegislationHydrationMemo = {
   cursorWork: Map<string, LegislationCursorWork | null>;
 };
 
+/**
+ * What a ranking is computed from: the candidates' rows the request has read,
+ * the Works the query names, the cursor's Work and each read Work's
+ * representative.
+ */
+type HydratedLegislationCandidates = {
+  rows: LegislationCandidateRow[];
+  named: readonly NamedLegislationWork[];
+  cursorWork: LegislationCursorWork | undefined;
+  representatives: RepresentativeRow[];
+};
+
 export const createLegislationHydrationMemo = (): LegislationHydrationMemo => ({
   rows: new Map(),
   representatives: new Map(),
@@ -618,14 +647,13 @@ const readCursorWork = async (
   return work;
 };
 
-/** Representatives of `works`, reading only the Works this request has not. */
+/** Reads the representatives of the `works` this request has not read yet. */
 const readMemoizedWorkRepresentatives = async (
   tx: LegislationReadTransaction,
   works: readonly LegislationWorkRef[],
   filters: readonly SQL[],
   hydration: LegislationHydrationMemo,
-): Promise<RepresentativeRow[]> => {
-  const keys = [...new Set(works.map((work) => legislationWorkRefKey(work)))];
+): Promise<void> => {
   const unread = works.filter(
     (work) => !hydration.representatives.has(legislationWorkRefKey(work)),
   );
@@ -638,10 +666,129 @@ const readMemoizedWorkRepresentatives = async (
       hydration.representatives.set(legislationWorkRefKey(row), row);
     }
   }
-  return keys.flatMap((key) => {
-    const row = hydration.representatives.get(key);
-    return row === null || row === undefined ? [] : [row];
+};
+
+/** The representatives of `works` the request has read, one per Work. */
+const memoizedWorkRepresentatives = (
+  works: readonly LegislationWorkRef[],
+  hydration: LegislationHydrationMemo,
+): RepresentativeRow[] =>
+  [...new Set(works.map((work) => legislationWorkRefKey(work)))].flatMap(
+    (key) => {
+      const row = hydration.representatives.get(key);
+      return row === null || row === undefined ? [] : [row];
+    },
+  );
+
+type RankHydratedLegislationOptions = {
+  read: HydratedLegislationCandidates;
+  generation: string;
+  ranking: "authority" | "lexical";
+  excludedWorkTokens: readonly string[] | undefined;
+  /** The candidates ranked by their applied copy (`selectAppliedCandidates`). */
+  selectApplied: (
+    appliedById: ReadonlyMap<string, CorpusAppliedProjection>,
+  ) => readonly { id: string; score: number }[];
+};
+
+/** The ranking of what `read` holds: rows, named Works, cursor Work. */
+const rankHydratedLegislation = ({
+  read,
+  generation,
+  ranking,
+  excludedWorkTokens,
+  selectApplied,
+}: RankHydratedLegislationOptions) => {
+  const byId = new Map<string, LegislationSearchRow>(
+    read.rows.map((row) => [String(row.id), row]),
+  );
+  const authorityById = new Map(
+    read.rows.map((row) => [String(row.id), row.citationAuthority]),
+  );
+  const appliedById = new Map<string, CorpusAppliedProjection>();
+  const manifest = requireCorpusIndexManifest("legislation", generation);
+  for (const { id, appliedRevision } of read.rows) {
+    if (appliedRevision !== null) {
+      appliedById.set(
+        String(id),
+        corpusAppliedProjection(manifest, appliedRevision),
+      );
+    }
+  }
+  const revisionById = new Map(
+    [...appliedById].map(([id, { revision }]) => [id, revision]),
+  );
+  const appliedCandidates = selectApplied(appliedById);
+  const rankedCandidates =
+    ranking === "authority"
+      ? blendStableCitationAuthority({
+          candidates: appliedCandidates,
+          authorityById,
+        })
+      : appliedCandidates.map(({ id, score }) => ({
+          id,
+          score,
+          lexicalScore: score,
+          citationAuthority: 0,
+        }));
+  const ranked = rankedCandidates.flatMap((hit) => {
+    const row = byId.get(hit.id);
+    return row === undefined
+      ? []
+      : [{ ...hit, work: legislationWorkRefKey(row) }];
   });
+  const representatives = new Map<string, LegislationWorkRepresentative>();
+  for (const { isCurrent, ...row } of read.representatives) {
+    byId.set(String(row.id), row);
+    representatives.set(legislationWorkRefKey(row), {
+      id: String(row.id),
+      isCurrent,
+    });
+  }
+
+  const collapsed = collapseLegislationHitsByWork({
+    ranked,
+    representatives,
+    // Named Works that apply today are placed first; a name only repealed or
+    // not-yet-effective acts carry still places those.
+    namedWorks: pinnedLegislationWorks(
+      read.named.map((work) => legislationWorkRefKey(work)),
+      representatives,
+    ),
+    namedScoreFloor: NAMED_WORK_SCORE_FLOOR,
+    excludedWork:
+      read.cursorWork === undefined
+        ? null
+        : legislationWorkRefKey(read.cursorWork),
+    excludedWorkTokens: new Set(excludedWorkTokens),
+  });
+
+  const recurringTokens = new Set([
+    ...read.rows
+      .filter((row) => row.canRecur)
+      .map((row) => corpusSearchGroupToken(legislationWorkRefKey(row))),
+    // Named Works are inserted independently of physical matches on every page.
+    ...read.named.map((work) =>
+      corpusSearchGroupToken(legislationWorkRefKey(work)),
+    ),
+    ...(read.cursorWork === undefined
+      ? []
+      : [corpusSearchGroupToken(legislationWorkRefKey(read.cursorWork))]),
+  ]);
+
+  // A work is shown as its representative version, and a named work is
+  // placed outright: neither stands on a scanned copy, and neither shows
+  // an excerpt.
+  const selectedIds = new Set(appliedCandidates.map(({ id }) => id));
+  return {
+    context: { byId },
+    revisionById,
+    ranked: collapsed.ranked,
+    placedWithoutCopy: new Set(
+      collapsed.ranked.flatMap(({ id }) => (selectedIds.has(id) ? [] : [id])),
+    ),
+    groups: collapsed.workTokens.filter((token) => recurringTokens.has(token)),
+  };
 };
 
 /**
@@ -662,6 +809,7 @@ export const rehydrateLegislationCandidates = async ({
   namedWorks,
   excludedWorkTokens,
   ranking = "authority",
+  lazy,
   hitDispositions = createCorpusHitDispositionCounter(),
   readCandidateRows = readLegislationCandidateRows,
   observeStage = async (_stage, operation) => await operation(),
@@ -674,37 +822,56 @@ export const rehydrateLegislationCandidates = async ({
       ),
     ),
   ];
-  const unreadIds = ids.filter((id) => !hydration.rows.has(id));
+  /** The candidates' rows this request has read, in candidate order. */
+  const knownRows = () =>
+    ids.flatMap((id) => {
+      const row = hydration.rows.get(id);
+      return row === null || row === undefined ? [] : [row];
+    });
   // Reapply the request filters against the current rows: a stale corpus hit
   // (metadata changed, async re-index/delete pending) must not satisfy filters
   // it no longer matches.
   const requestFilters = legislationRequestFilters(body);
+
+  const rankRead = (read: HydratedLegislationCandidates) =>
+    rankHydratedLegislation({
+      read,
+      generation,
+      ranking,
+      excludedWorkTokens,
+      selectApplied: (appliedById) =>
+        selectAppliedCandidates === undefined
+          ? candidates
+          : selectAppliedCandidates(appliedById),
+    });
+
   const read = await observeStage(
     "candidate_hydration",
     async () =>
       await legislationDb(async (tx) => {
-        const candidateRead =
-          unreadIds.length === 0
-            ? { rows: [], dispositions: [] }
-            : await readCandidateRows(tx, {
-                ids: unreadIds,
-                generation,
-                body,
-              });
-        recordCorpusRehydrationDispositions(
-          candidateRead.dispositions,
-          hitDispositions,
-        );
-        for (const id of unreadIds) {
-          hydration.rows.set(id, null);
-        }
-        for (const row of candidateRead.rows) {
-          hydration.rows.set(String(row.id), row);
-        }
-        const rows = ids.flatMap((id) => {
-          const row = hydration.rows.get(id);
-          return row === null || row === undefined ? [] : [row];
-        });
+        const readRows = async (
+          rowIds: readonly SafeId<"legislationDocument">[],
+        ) => {
+          const unreadIds = rowIds.filter((id) => !hydration.rows.has(id));
+          if (unreadIds.length === 0) {
+            return;
+          }
+          const candidateRead = await readCandidateRows(tx, {
+            ids: unreadIds,
+            generation,
+            body,
+          });
+          recordCorpusRehydrationDispositions(
+            candidateRead.dispositions,
+            hitDispositions,
+          );
+          for (const id of unreadIds) {
+            hydration.rows.set(id, null);
+          }
+          for (const row of candidateRead.rows) {
+            hydration.rows.set(String(row.id), row);
+          }
+        };
         const named =
           namedWorks ??
           (await readNamedLegislationWorks(tx, {
@@ -715,13 +882,71 @@ export const rehydrateLegislationCandidates = async ({
           cursorId === undefined || !isUuid(cursorId)
             ? undefined
             : await readCursorWork(tx, cursorId, hydration);
-        const representatives = await readMemoizedWorkRepresentatives(
-          tx,
-          [...rows, ...named],
-          requestFilters,
-          hydration,
-        );
-        return { rows, named, cursorWork, representatives };
+        const readKnownRepresentatives = async () => {
+          await readMemoizedWorkRepresentatives(
+            tx,
+            [...knownRows(), ...named],
+            requestFilters,
+            hydration,
+          );
+        };
+        const hydrated = (): HydratedLegislationCandidates => {
+          const rows = knownRows();
+          return {
+            rows,
+            named,
+            cursorWork,
+            representatives: memoizedWorkRepresentatives(
+              [...rows, ...named],
+              hydration,
+            ),
+          };
+        };
+        if (lazy === undefined) {
+          await readRows(ids);
+          await readKnownRepresentatives();
+          return { ...hydrated(), settled: undefined };
+        }
+        // Rows earlier rounds read rank without a read; the rest are read in
+        // order of their upper score until the page is settled.
+        await readKnownRepresentatives();
+        const admitted = await admitLazily({
+          candidateIds: ids,
+          upperScoreById: lazy.scannedUpperScores((_fields, lexicalScore) =>
+            ranking === "authority"
+              ? stableBlendUpperBound(lexicalScore)
+              : lexicalScore,
+          ),
+          isKnown: (id) => hydration.rows.has(id),
+          probe: async (probeIds) => {
+            const probed = new Set(probeIds);
+            await readRows(ids.filter((id) => probed.has(id)));
+            await readKnownRepresentatives();
+          },
+          rankKnown: () => rankRead(hydrated()).ranked,
+          demand: lazy.demand,
+          // A Work is shown as its representative, not as a candidate.
+          folds: true,
+        });
+        if (admitted.exhausted) {
+          // A probe reads every id it is given, so the last one leaves none.
+          return panic("Lazy statute admission left candidates unread");
+        }
+        if (admitted.complete) {
+          return { ...hydrated(), settled: undefined };
+        }
+        // A Work is shown as its representative. When that version is a
+        // candidate of this round, its row is read as the eager read reads
+        // it: the page's excerpt comes from its applied copy. Unread, it
+        // ranks below every settled entry, so it joins its Work without
+        // moving one.
+        const shown = new Set(admitted.ranked.map(({ id }) => id));
+        await readRows(ids.filter((id) => shown.has(id)));
+        await readKnownRepresentatives();
+        return {
+          ...hydrated(),
+          settled: { entries: admitted.ranked.length, units: admitted.units },
+        };
       }),
     () => ({ candidateCount: candidates.length }),
   );
@@ -729,103 +954,15 @@ export const rehydrateLegislationCandidates = async ({
   return await observeStage(
     "work_collapse_ranking",
     () => {
-      const byId = new Map<string, LegislationSearchRow>(
-        read.rows.map((row) => [String(row.id), row]),
-      );
-      const authorityById = new Map(
-        read.rows.map((row) => [String(row.id), row.citationAuthority]),
-      );
-      const appliedById = new Map<string, CorpusAppliedProjection>();
-      const manifest = requireCorpusIndexManifest("legislation", generation);
-      for (const { id, appliedRevision } of read.rows) {
-        if (appliedRevision !== null) {
-          appliedById.set(
-            String(id),
-            corpusAppliedProjection(manifest, appliedRevision),
-          );
-        }
-      }
-      const revisionById = new Map(
-        [...appliedById].map(([id, { revision }]) => [id, revision]),
-      );
-      const appliedCandidates =
-        selectAppliedCandidates === undefined
-          ? candidates
-          : selectAppliedCandidates(appliedById);
-      const rankedCandidates =
-        ranking === "authority"
-          ? blendStableCitationAuthority({
-              candidates: appliedCandidates,
-              authorityById,
-            })
-          : appliedCandidates.map(({ id, score }) => ({
-              id,
-              score,
-              lexicalScore: score,
-              citationAuthority: 0,
-            }));
-      const ranked = rankedCandidates.flatMap((hit) => {
-        const row = byId.get(hit.id);
-        return row === undefined
-          ? []
-          : [{ ...hit, work: legislationWorkRefKey(row) }];
-      });
-      const representatives = new Map<string, LegislationWorkRepresentative>();
-      for (const { isCurrent, ...row } of read.representatives) {
-        byId.set(String(row.id), row);
-        representatives.set(legislationWorkRefKey(row), {
-          id: String(row.id),
-          isCurrent,
-        });
-      }
-
-      const collapsed = collapseLegislationHitsByWork({
-        ranked,
-        representatives,
-        // Named Works that apply today are placed first; a name only repealed or
-        // not-yet-effective acts carry still places those.
-        namedWorks: pinnedLegislationWorks(
-          read.named.map((work) => legislationWorkRefKey(work)),
-          representatives,
-        ),
-        namedScoreFloor: NAMED_WORK_SCORE_FLOOR,
-        excludedWork:
-          read.cursorWork === undefined
-            ? null
-            : legislationWorkRefKey(read.cursorWork),
-        excludedWorkTokens: new Set(excludedWorkTokens),
-      });
-
-      const recurringTokens = new Set([
-        ...read.rows
-          .filter((row) => row.canRecur)
-          .map((row) => corpusSearchGroupToken(legislationWorkRefKey(row))),
-        // Named Works are inserted independently of physical matches on every page.
-        ...read.named.map((work) =>
-          corpusSearchGroupToken(legislationWorkRefKey(work)),
-        ),
-        ...(read.cursorWork === undefined
-          ? []
-          : [corpusSearchGroupToken(legislationWorkRefKey(read.cursorWork))]),
-      ]);
-
-      // A work is shown as its representative version, and a named work is
-      // placed outright: neither stands on a scanned copy, and neither shows
-      // an excerpt.
-      const selectedIds = new Set(appliedCandidates.map(({ id }) => id));
-      return {
-        context: { byId },
-        revisionById,
-        ranked: collapsed.ranked,
-        placedWithoutCopy: new Set(
-          collapsed.ranked.flatMap(({ id }) =>
-            selectedIds.has(id) ? [] : [id],
-          ),
-        ),
-        groups: collapsed.workTokens.filter((token) =>
-          recurringTokens.has(token),
-        ),
-      };
+      const ranked = rankRead(read);
+      // The ranking over the same known rows the settled prefix was cut from.
+      return read.settled === undefined
+        ? ranked
+        : {
+            ...ranked,
+            ranked: ranked.ranked.slice(0, read.settled.entries),
+            partial: { units: read.settled.units },
+          };
     },
     (value) =>
       value === undefined ? {} : { resultCount: value.ranked.length },
@@ -1372,6 +1509,25 @@ type ReadCorpusPhaseOptions = {
   cursor: SearchCursor | null;
 };
 
+/**
+ * The relaxed read fills the last places of a page from one round, ranked by
+ * the engine alone: its rows are read only until those places are settled,
+ * not one per candidate of the round.
+ */
+const lazyRankingOf = (
+  phase: CorpusSearchPhase,
+  {
+    demand,
+    scannedUpperScores,
+  }: {
+    demand?: CorpusRankingDemand | undefined;
+    scannedUpperScores: CorpusScannedUpperScores;
+  },
+) =>
+  phase.type === "relaxed" && demand !== undefined
+    ? { demand, scannedUpperScores }
+    : undefined;
+
 /** Where the relaxed phase starts behind a strict page: before every hit. */
 const RELAXED_PHASE_START: SearchCursor = {
   score: Number.MAX_VALUE,
@@ -1470,10 +1626,8 @@ const corpusIndexSearch = async ({
         active.type === "strict" ? stableBlendUpperBound : (score) => score,
       // The scan names what earlier windows showed: a page may read past
       // windows the request's own cursor never named.
-      rankCandidates: async (
-        candidates,
-        { excludedGroups, selectAppliedCandidates, shownHitId },
-      ) => {
+      rankCandidates: async (candidates, scope) => {
+        const { excludedGroups, selectAppliedCandidates, shownHitId } = scope;
         const resumeIndexTiming = indexTiming.pause(candidates.length);
         const pendingRanking = rehydrateLegislationCandidates({
           hitDispositions,
@@ -1486,6 +1640,7 @@ const corpusIndexSearch = async ({
           namedWorks: active.type === "strict" ? namedWorks : [],
           excludedWorkTokens: [...strictWorkTokens, ...excludedGroups],
           ranking: active.type === "strict" ? "authority" : "lexical",
+          lazy: lazyRankingOf(active, scope),
           observeStage,
           readCandidateRows: reads.readCandidateRows,
           hydration,

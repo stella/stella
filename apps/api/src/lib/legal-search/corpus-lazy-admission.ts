@@ -59,6 +59,14 @@ type LazyAdmissionOptions = {
   /** The ranking over the known candidates, exactly as the eager read ranks. */
   rankKnown: () => readonly RankedHit[];
   demand: CorpusRankingDemand;
+  /**
+   * The ranker folds candidates into entries shown under another id (a
+   * statute's versions into its act). An entry's id then says nothing about
+   * where an unknown candidate's entry would break a tie, so an entry is
+   * settled only by a score above every unknown one. Absent: an entry is the
+   * candidate itself, and the id breaks a tie.
+   */
+  folds?: boolean | undefined;
 };
 
 type LazyAdmission = {
@@ -80,8 +88,11 @@ type LazyAdmission = {
 };
 
 /** Ranks before `candidate` were it to reach its upper score. */
-const beats = (hit: RankedHit, upper: { id: string; score: number }) =>
-  byScoreThenId(hit, upper) < 0;
+const beats = (
+  hit: RankedHit,
+  upper: { id: string; score: number },
+  folds: boolean,
+) => (folds ? hit.score > upper.score : byScoreThenId(hit, upper) < 0);
 
 /**
  * Ranks the candidates while probing as few of them as the page needs.
@@ -103,6 +114,7 @@ export const admitLazily = async ({
   probe,
   rankKnown,
   demand,
+  folds = false,
 }: LazyAdmissionOptions): Promise<LazyAdmission> => {
   let ahead = 0;
   for (let probes = 0; ; probes += 1) {
@@ -124,7 +136,7 @@ export const admitLazily = async ({
         exhausted: false,
       };
     }
-    const determined = ranked.findIndex((hit) => !beats(hit, highest));
+    const determined = ranked.findIndex((hit) => !beats(hit, highest, folds));
     const prefix = determined === -1 ? ranked : ranked.slice(0, determined);
     if (demand.settles(prefix)) {
       return {
