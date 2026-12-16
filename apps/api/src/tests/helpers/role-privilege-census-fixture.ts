@@ -1,7 +1,7 @@
 import type { SQL } from "bun";
 import path from "node:path";
 
-import { runMigrations } from "../../db/migration-runner";
+import { runMigrationsUntilSettled } from "../../db/migration-runner";
 import {
   type Census,
   readRolePrivilegeCensus,
@@ -26,7 +26,9 @@ export const withMigratedRolePrivilegeCensus = async (
         const database = openClient().sql;
         const connection = await database.reserve();
         try {
-          await runMigrations({
+          // Online steps replace policies, so a census read before they all
+          // completed would describe a database no release runs on.
+          await runMigrationsUntilSettled({
             connection,
             databaseUrl: scratchUrl,
             migrationsFolder,

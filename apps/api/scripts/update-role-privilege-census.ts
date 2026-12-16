@@ -1,6 +1,15 @@
-import { writeRolePrivilegeCensus } from "@/api/lib/db/role-privilege-census";
-import { withMigratedRolePrivilegeCensus } from "@/api/tests/helpers/role-privilege-census-fixture";
+import { configureFixtureLoadGate } from "../src/tests/fixture-load-gate";
+
+configureFixtureLoadGate(process.env);
+
+// Loaded after the settings above: the migrator's modules parse them once.
+const { writeRolePrivilegeCensus } =
+  await import("@/api/lib/db/role-privilege-census");
+const { withMigratedRolePrivilegeCensus } =
+  await import("@/api/tests/helpers/role-privilege-census-fixture");
+
+const directory = process.argv.at(2);
 
 await withMigratedRolePrivilegeCensus((_database, census) => {
-  writeRolePrivilegeCensus(census);
+  writeRolePrivilegeCensus(census, directory);
 });

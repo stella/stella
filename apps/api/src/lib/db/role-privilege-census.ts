@@ -6,9 +6,6 @@ import path from "node:path";
 import policyCensus from "./role-policy-census.json" with { type: "json" };
 import roleCensus from "./role-privilege-census.json" with { type: "json" };
 
-const censusPath = path.join(import.meta.dir, "role-privilege-census.json");
-const policyCensusPath = path.join(import.meta.dir, "role-policy-census.json");
-
 type RoleCensus = {
   role: string;
   attributes: string[];
@@ -455,11 +452,21 @@ export const assertCompleteCensus = (expected: Census, actual: Census) => {
 
 const formatCensus = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
-export const writeRolePrivilegeCensus = (census: Census) => {
+/** Writes both census files; a test names another directory than this one. */
+export const writeRolePrivilegeCensus = (
+  census: Census,
+  directory = import.meta.dir,
+) => {
   const rolePrivilegeCensus: RolePrivilegeCensus = {
     public: census.public,
     roles: census.roles,
   };
-  writeFileSync(censusPath, formatCensus(rolePrivilegeCensus));
-  writeFileSync(policyCensusPath, formatCensus(census.policies));
+  writeFileSync(
+    path.join(directory, "role-privilege-census.json"),
+    formatCensus(rolePrivilegeCensus),
+  );
+  writeFileSync(
+    path.join(directory, "role-policy-census.json"),
+    formatCensus(census.policies),
+  );
 };
