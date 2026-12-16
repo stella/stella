@@ -192,7 +192,9 @@ test("a transaction check and execution retain structured entity input", async (
   const entered = Promise.withResolvers<undefined>();
   const proceed = Promise.withResolvers<undefined>();
   const entityId = { nested: { key: "authorized" } };
-  const tx = transactionDouble(new AbortController());
+  const tx = transactionDouble({
+    execute: async () => await Promise.resolve([]),
+  });
   const operation = withCheckedTransaction(
     {
       kind: "EntityChecked",

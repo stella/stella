@@ -32,16 +32,17 @@ export const testTransaction = (tx: DriverTransaction): Transaction =>
     ? asTestRaw<Transaction>(tx)
     : panic("A test transaction must be one a driver opened.");
 
+/** The calls a script answers, under whatever names the code under test uses. */
+type ScriptedMembers = Record<string, unknown>;
+
 /**
  * A scripted double typed as a transaction: an object that answers only the
  * calls the code under test makes. A database or a transaction is not one
  * (both open transactions; a transaction rolls back), so neither typechecks
  * here; code that needs SQL semantics runs on `transactionScopedDb`.
  */
-export const transactionDouble = <
-  TDouble extends object & { transaction?: never; rollback?: never },
->(
-  double: TDouble,
+export const transactionDouble = (
+  double: ScriptedMembers & { transaction?: never; rollback?: never },
 ): Transaction => asTestRaw<Transaction>(double);
 
 /**
@@ -50,16 +51,14 @@ export const transactionDouble = <
  * throwing. No SQL runs, so it covers code that only needs the two to exist;
  * a transaction a driver opened goes through `testTransaction`.
  */
-export const savepointDouble = <
-  TDouble extends {
+export const savepointDouble = (
+  double: ScriptedMembers & {
     transaction: (
       run: (savepoint: Transaction) => Promise<unknown>,
     ) => Promise<unknown>;
     rollback: () => never;
     nestedIndex?: never;
   },
->(
-  double: TDouble,
 ): Transaction => asTestRaw<Transaction>(double);
 
 /**
