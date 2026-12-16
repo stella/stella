@@ -10,10 +10,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
-import {
-  MAX_FILENAME_LENGTH,
-  UPLOAD_FILE_MIN_BYTES,
-} from "@stll/api-contract/limits";
+import { UPLOAD_FILE_MIN_BYTES } from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { fileComparisonUploads } from "@/api/db/schema";
@@ -27,7 +24,10 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { presignUploadUrl } from "@/api/lib/s3-presign";
 import type { PresignedUploadHeaders } from "@/api/lib/s3-presign";
-import { sanitizeFilename } from "@/api/lib/sanitize-filename";
+import {
+  MAX_FILENAME_LENGTH,
+  sanitizeFilename,
+} from "@/api/lib/sanitize-filename";
 import {
   FILE_COMPARISON_INPUT_TTL_SECONDS,
   FILE_COMPARISON_ORGANIZATION_OUTSTANDING_BYTE_LIMIT,

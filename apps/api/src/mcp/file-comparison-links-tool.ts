@@ -8,7 +8,6 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
-import { MAX_FILENAME_LENGTH } from "@stll/api-contract/limits";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -19,6 +18,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { presignUploadUrl, putPresignedUpload } from "@/api/lib/s3-presign";
 import { parseSafeOutboundUrl } from "@/api/lib/safe-outbound-fetch";
+import { MAX_FILENAME_LENGTH } from "@/api/lib/sanitize-filename";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
   FILE_COMPARISON_MAX_BYTES,

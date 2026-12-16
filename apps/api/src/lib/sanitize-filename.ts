@@ -1,6 +1,7 @@
 import * as v from "valibot";
 
-import { MAX_FILENAME_LENGTH } from "@stll/api-contract/limits";
+/** A stored filename keeps at most this many UTF-16 code units, including its suffix. */
+export const MAX_FILENAME_LENGTH = 255;
 
 /**
  * Branded type for filenames that have been sanitized.
