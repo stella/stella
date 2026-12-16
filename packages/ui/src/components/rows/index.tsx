@@ -909,7 +909,11 @@ const ItemRow = ({
               ? undefined
               : link
           }
-          wholeLink={selection === undefined && actions === undefined && help === undefined}
+          wholeLink={
+            selection === undefined &&
+            actions === undefined &&
+            help === undefined
+          }
           badge={badge}
           description={description}
           descriptionId={ids.description}

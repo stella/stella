@@ -510,47 +510,47 @@ const MemoryListBody = ({
     <>
       {canManage ? (
         <RowsPanel>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              aria-label={commonT("selectAll")}
-              checked={allVisibleSelected}
-              indeterminate={someVisibleSelected}
-              onCheckedChange={(checked) => toggleSelectAll(checked)}
-            />
-            <span className="text-muted-foreground text-xs">
-              {activeSelectedIds.length > 0
-                ? commonT("selectedCount", {
-                    count: activeSelectedIds.length,
-                  })
-                : commonT("selectAll")}
-            </span>
-          </div>
-          {activeSelectedIds.length > 0 ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              {view !== "archived" ? (
+              <Checkbox
+                aria-label={commonT("selectAll")}
+                checked={allVisibleSelected}
+                indeterminate={someVisibleSelected}
+                onCheckedChange={(checked) => toggleSelectAll(checked)}
+              />
+              <span className="text-muted-foreground text-xs">
+                {activeSelectedIds.length > 0
+                  ? commonT("selectedCount", {
+                      count: activeSelectedIds.length,
+                    })
+                  : commonT("selectAll")}
+              </span>
+            </div>
+            {activeSelectedIds.length > 0 ? (
+              <div className="flex items-center gap-2">
+                {view !== "archived" ? (
+                  <Button
+                    disabled={bulkMutation.isPending}
+                    disabledReason={commonT("loading")}
+                    onClick={() => bulkMutation.mutate("archive")}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {commonT("archive")}
+                  </Button>
+                ) : null}
                 <Button
                   disabled={bulkMutation.isPending}
                   disabledReason={commonT("loading")}
-                  onClick={() => bulkMutation.mutate("archive")}
+                  onClick={() => setConfirmDeleteOpen(true)}
                   size="sm"
-                  variant="outline"
+                  variant="destructive-outline"
                 >
-                  {commonT("archive")}
+                  {commonT("delete")}
                 </Button>
-              ) : null}
-              <Button
-                disabled={bulkMutation.isPending}
-                disabledReason={commonT("loading")}
-                onClick={() => setConfirmDeleteOpen(true)}
-                size="sm"
-                variant="destructive-outline"
-              >
-                {commonT("delete")}
-              </Button>
-            </div>
-          ) : null}
-        </div>
+              </div>
+            ) : null}
+          </div>
         </RowsPanel>
       ) : null}
       {items.map((memory) => (

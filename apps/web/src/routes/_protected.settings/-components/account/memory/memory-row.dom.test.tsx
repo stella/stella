@@ -47,7 +47,10 @@ const memory = {
   sourceDataWorkspaceIds: [],
 } satisfies MemoryListItem;
 
-const mount = (canManage: boolean, onSelectedChange?: (selected: boolean) => void) =>
+const mount = (
+  canManage: boolean,
+  onSelectedChange?: (selected: boolean) => void,
+) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <IntlProvider locale="en" messages={messages} timeZone="UTC">

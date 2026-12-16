@@ -10,7 +10,6 @@ import type {
   AccountSsoSignInResponse,
 } from "@stll/api-contract/sso";
 import { AUTH_SOCIAL_PROVIDER_IDS } from "@stll/auth-model";
-import { GoogleIcon, MicrosoftIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
