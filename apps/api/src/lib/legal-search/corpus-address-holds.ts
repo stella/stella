@@ -5,6 +5,11 @@ import { corpusAddressHolds } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
+import {
+  timestampCasToken,
+  timestampMatchesCasToken,
+} from "@/api/lib/db/timestamp-cas";
+import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { logger } from "@/api/lib/observability/logger";
 import { corpusS3ObjectExists, deleteCorpusS3ObjectOnce } from "@/api/lib/s3";
 
@@ -225,26 +230,39 @@ const corpusObjectExists = async (
     signal,
   });
 
+type HoldState =
+  | { type: "not-held" }
+  | { type: "unsettled" }
+  /** `attempt` names the latest attempt, and so this hold and no later one. */
+  | { type: "settled"; attempt: TimestampCasToken };
+
 const readHoldTx = async (
   tx: Transaction,
   address: string,
-): Promise<"not-held" | "unsettled" | "settled"> => {
+): Promise<HoldState> => {
   const hold = (
     await tx
-      .select({ unsettled: attemptedWithin(CORPUS_ADDRESS_HOLD_SETTLE_MS) })
+      .select({
+        attempt: timestampCasToken(corpusAddressHolds.attemptedAt),
+        unsettled: attemptedWithin(CORPUS_ADDRESS_HOLD_SETTLE_MS),
+      })
       .from(corpusAddressHolds)
       .where(eq(corpusAddressHolds.address, address))
   ).at(0);
   if (hold === undefined) {
-    return "not-held";
+    return { type: "not-held" };
   }
-  return hold.unsettled ? "unsettled" : "settled";
+  return hold.unsettled
+    ? { type: "unsettled" }
+    : { type: "settled", attempt: hold.attempt };
 };
 
 /**
  * End a hold whose removal is over. The store is asked outside a transaction:
  * nothing uploads to a held address, so an absence seen once no request can
- * still land stays true. A failed question throws and the hold stays.
+ * still land stays true for as long as that hold stands. It says nothing
+ * about a later hold, so only the one it was asked for is ended. A failed
+ * question throws and the hold stays.
  */
 export const releaseCorpusAddressHold = async ({
   address,
@@ -253,24 +271,39 @@ export const releaseCorpusAddressHold = async ({
   exists = corpusObjectExists,
 }: ReleaseCorpusAddressHoldOptions): Promise<ReleaseCorpusAddressHoldOutcome> => {
   const before = await scopedDb(async (tx) => await readHoldTx(tx, address));
-  if (before !== "settled") {
-    return { type: before };
+  if (before.type !== "settled") {
+    return before;
   }
   if (await exists(address, signal)) {
     return { type: "stored" };
   }
-  return await scopedDb(async (tx) => {
+  const outcome = await scopedDb(async (tx) => {
     await lockCorpusAddressesTx(tx, [address]);
     // Asked again: since the question above another attempt may have been
     // recorded, which may not have been applied yet, or the hold released.
     const now = await readHoldTx(tx, address);
-    if (now !== "settled") {
-      return { type: now };
+    if (now.type !== "settled") {
+      return now;
     }
     // audit: skip — background corpus storage bookkeeping; public legal data, not user actions
-    await tx
+    const ended = await tx
       .delete(corpusAddressHolds)
-      .where(eq(corpusAddressHolds.address, address));
-    return { type: "released" };
+      .where(
+        and(
+          eq(corpusAddressHolds.address, address),
+          timestampMatchesCasToken(
+            corpusAddressHolds.attemptedAt,
+            before.attempt,
+          ),
+        ),
+      )
+      .returning({ address: corpusAddressHolds.address });
+    return ended.length > 0
+      ? { type: "released" as const }
+      : { type: "replaced" as const };
   });
+  // A later hold has settled meanwhile: ask the store about that one.
+  return outcome.type === "replaced"
+    ? await releaseCorpusAddressHold({ address, scopedDb, signal, exists })
+    : outcome;
 };

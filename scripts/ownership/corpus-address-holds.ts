@@ -23,6 +23,11 @@ export default {
         reason: "Tests the owner, and ages its holds as the test's clock.",
       },
       {
+        path: "apps/api/src/lib/legal-search/corpus-address-holds.postgres.test.ts",
+        reason:
+          "Tests the owner on two connections, and ages its holds as the test's clock.",
+      },
+      {
         path: "apps/api/src/handlers/legislation/ingestion.test.ts",
         reason:
           "Ends a hold to prove the statute page it kept back is stored on the next pass.",

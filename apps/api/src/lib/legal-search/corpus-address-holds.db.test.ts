@@ -443,6 +443,37 @@ test("a hold another release ended while the store was asked is not held", async
   ).toEqual({ type: "not-held" });
 });
 
+test("a settled hold that took the place of the one asked about is asked about itself", async () => {
+  await hold(ADDRESS);
+  await endSettleTime(ADDRESS);
+  const answers: boolean[] = [];
+  let stored = false;
+  const exists = async () => {
+    const answer = stored;
+    answers.push(answer);
+    if (answers.length === 1) {
+      // The hold ends, the pack is written again, and its next removal has
+      // had its whole settle time without deleting it.
+      await db.delete(corpusAddressHolds).where(sql`true`);
+      stored = true;
+      await hold(ADDRESS);
+      await endSettleTime(ADDRESS);
+    }
+    return answer;
+  };
+
+  expect(
+    await releaseCorpusAddressHold({
+      address: ADDRESS,
+      scopedDb,
+      signal,
+      exists,
+    }),
+  ).toEqual({ type: "stored" });
+  expect(answers).toEqual([false, true]);
+  expect(await heldAddresses()).toEqual([ADDRESS]);
+});
+
 test("a store that does not answer keeps the hold", async () => {
   await hold(ADDRESS);
   await endSettleTime(ADDRESS);
