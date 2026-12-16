@@ -13,6 +13,8 @@
 
 import { describe, expect, test } from "bun:test";
 
+import { toSafeId } from "@/api/lib/branded-types";
+
 import {
   RECONCILIATION_CHECK_SLICE_MS,
   RECONCILIATION_TURN,
@@ -20,6 +22,7 @@ import {
   type ReconciliationLoopTiming,
   type ReconciliationSweepSummary,
   type ReconciliationTurnResult,
+  reconciliationTurnResult,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
 
@@ -524,6 +527,56 @@ describe("case law reconciliation loop", () => {
       "cz-ns",
     ]);
     expect(run.summaries.at(0)).toMatchObject({ leaseLost: 2, errored: 0 });
+  });
+
+  const stoppedSliceTurn = (retrySource: boolean): ReconciliationTurnResult =>
+    reconciliationTurnResult({
+      type: "aborted",
+      cause: {
+        type: "phase-wedge",
+        adapterKey: "cz-regional",
+        sourceId: toSafeId<"caseLawSource">(
+          "00000000-0000-4000-8000-000000000001",
+        ),
+        phase: "acquiring-lease",
+        unit: "slice",
+        slice: "2026-01-10",
+      },
+      retrySource,
+    });
+
+  test("repeated stops no slice rests for back off the source further each time", async () => {
+    const run = await runLoop({
+      responders: [["cz-regional", () => stoppedSliceTurn(true)]],
+      turns: 6,
+    });
+
+    expect(gapsBetweenTurns(run)).toEqual([
+      TIMING.unitDelayMs * 2,
+      TIMING.unitDelayMs * 4,
+      TIMING.failureBackoffMaxMs,
+      TIMING.failureBackoffMaxMs,
+      TIMING.failureBackoffMaxMs,
+    ]);
+  });
+
+  test("a stop its own slice rests for costs the source no turn", async () => {
+    const run = await runLoop({
+      responders: [
+        ["cz-regional", () => stoppedSliceTurn(false)],
+        ["cz-ns", () => WORKED],
+      ],
+      turns: 6,
+    });
+
+    expect(turnOrder(run)).toEqual([
+      "cz-regional",
+      "cz-ns",
+      "cz-regional",
+      "cz-ns",
+      "cz-regional",
+      "cz-ns",
+    ]);
   });
 
   test("a failure is reported with the error that caused it", async () => {

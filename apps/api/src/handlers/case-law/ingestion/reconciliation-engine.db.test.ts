@@ -625,6 +625,8 @@ test("an unsurveyed slice whose first walk wedges moves to durable retry", async
   expect(await turn).toMatchObject({
     type: "aborted",
     cause: { type: "phase-wedge", slice: refused },
+    // The slice rests below, so the source keeps its turns.
+    retrySource: false,
   });
   expect(await ledgerRow(sourceId, refused)).toEqual({
     reported: null,
@@ -6344,7 +6346,7 @@ test("a turn cut short between two ledger writes leaves no date unrecorded below
   await expectAllOwedNextDay();
 });
 
-test("a turn stopped before it recorded the owed dates records no failed tip above them", async () => {
+test("every turn stopped before it recorded the owed dates rests its source and records no failed tip above them", async () => {
   const {
     sourceId,
     clock,
@@ -6353,57 +6355,67 @@ test("a turn stopped before it recorded the owed dates records no failed tip abo
     datesFromNewest,
     expectAllOwedNextDay,
   } = await seedLongLedgerGap();
-  const asked = Promise.withResolvers<undefined>();
-  const verdict = Promise.withResolvers<"hold">();
-  const timers = new Map<() => void, number>();
   const sliceRetries: SliceRetrySchedule = new Map();
-  const turn = runReconciliationWorkUnit({
-    adapterKey: "engine-fixture",
-    sourceId,
-    scopedDb,
-    now: () => clock.at,
-    fetchDelayMs: 0,
-    sleep: async () => {},
-    reparseStoredRaw: undefined,
-    sliceRetries,
-    reconciliation,
-    // The turn has planned its slice and still waits for the governor.
-    listingAdmission: {
-      holding: () => false,
-      holdStartedAt: () => null,
-      expiryHolds: async () => await Promise.resolve({ holdStartedAt: null }),
-      admit: async () => {
-        asked.resolve(undefined);
-        return await verdict.promise;
+  const stoppedTurn = async () => {
+    const asked = Promise.withResolvers<undefined>();
+    const verdict = Promise.withResolvers<"hold">();
+    const timers = new Map<() => void, number>();
+    const turn = runReconciliationWorkUnit({
+      adapterKey: "engine-fixture",
+      sourceId,
+      scopedDb,
+      now: () => clock.at,
+      fetchDelayMs: 0,
+      sleep: async () => {},
+      reparseStoredRaw: undefined,
+      sliceRetries,
+      reconciliation,
+      // The turn has planned its slice and still waits for the governor.
+      listingAdmission: {
+        holding: () => false,
+        holdStartedAt: () => null,
+        expiryHolds: async () => await Promise.resolve({ holdStartedAt: null }),
+        admit: async () => {
+          asked.resolve(undefined);
+          return await verdict.promise;
+        },
       },
-    },
-    waitForTurnTimer: async (delay, signal) => {
-      await new Promise<void>((resolve) => {
-        const wake = () => {
-          timers.delete(wake);
-          signal.removeEventListener("abort", wake);
-          resolve();
-        };
-        timers.set(wake, clock.at.getTime() + delay);
-        signal.addEventListener("abort", wake, { once: true });
-      });
-    },
-  });
-  await asked.promise;
-  clock.at = new Date(clock.at.getTime() + 5 * 60_000);
-  for (const [wake, due] of [...timers]) {
-    if (due <= clock.at.getTime()) {
-      wake();
+      waitForTurnTimer: async (delay, signal) => {
+        await new Promise<void>((resolve) => {
+          const wake = () => {
+            timers.delete(wake);
+            signal.removeEventListener("abort", wake);
+            resolve();
+          };
+          timers.set(wake, clock.at.getTime() + delay);
+          signal.addEventListener("abort", wake, { once: true });
+        });
+      },
+    });
+    await asked.promise;
+    clock.at = new Date(clock.at.getTime() + 5 * 60_000);
+    for (const [wake, due] of [...timers]) {
+      if (due <= clock.at.getTime()) {
+        wake();
+      }
     }
+    verdict.resolve("hold");
+    return await turn;
+  };
+  for (const _attempt of [1, 2, 3]) {
+    // The same date each time: no date rests, so the source has to.
+    expect(await stoppedTurn()).toMatchObject({
+      type: "aborted",
+      cause: {
+        type: "phase-wedge",
+        unit: "slice",
+        slice: toUtcDateString(NOW),
+      },
+      retrySource: true,
+    });
+    expect([...sliceRetries]).toEqual([]);
+    expect(await recorded()).toEqual(datesFromNewest(1));
   }
-  verdict.resolve("hold");
-  expect(await turn).toMatchObject({
-    type: "aborted",
-    cause: { type: "phase-wedge", slice: toUtcDateString(NOW) },
-  });
-  expect(await recorded()).toEqual(datesFromNewest(1));
-  // Nothing was listed, so the planned date does not rest either.
-  expect([...sliceRetries]).toEqual([]);
   await expectAllOwedNextDay();
 });
 
