@@ -303,14 +303,14 @@ export const nullAsAbsent = <TSchema extends ToolObjectInputSchema>(
   const plan =
     nullAsAbsentPlan(advertisedSchema) ??
     panic("A tool input schema must declare object properties");
-  return Object.assign(
-    v.pipe(
+  return {
+    ...v.pipe(
       v.unknown(),
       v.transform((value: unknown) => applyNullAsAbsent(value, plan)),
       advertisedSchema,
     ),
-    { advertisedSchema },
-  );
+    advertisedSchema,
+  };
 };
 
 /** Wire cap on an opaque pagination cursor, shared with the tool schemas. */

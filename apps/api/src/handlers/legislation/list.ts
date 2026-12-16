@@ -575,11 +575,11 @@ export const listStatutesHandler = async (
     return { items: [], limit, nextCursor: null };
   }
 
-  const normalizedQuery = { ...query };
-  delete normalizedQuery.query;
-  if (trimmedQuery !== null) {
-    normalizedQuery.query = trimmedQuery;
-  }
+  const { query: _query, ...queryFilters } = query;
+  const normalizedQuery =
+    trimmedQuery === null
+      ? queryFilters
+      : { ...queryFilters, query: trimmedQuery };
 
   const rows = await legislationDb(
     async (tx) =>

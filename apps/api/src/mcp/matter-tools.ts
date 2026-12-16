@@ -618,11 +618,10 @@ const handleListContactsTool: TypedMcpToolHandler<
   }
   const page = projectionPayload(LIST_CONTACTS_PROJECTION, {
     ...listed.value,
-    items: listed.value.items.map(({ createdAt, ...contact }) =>
-      Object.assign(contact, {
-        createdAt: createdAt.toISOString(),
-      }),
-    ),
+    items: listed.value.items.map(({ createdAt, ...contact }) => ({
+      ...contact,
+      createdAt: createdAt.toISOString(),
+    })),
   });
 
   return toolDataResult(page);

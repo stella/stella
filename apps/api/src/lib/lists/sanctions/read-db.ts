@@ -61,8 +61,7 @@ export const createSanctionsPublicReadDb = <
     });
     return await validation;
   };
-  return Object.assign(read, {
-    [PUBLIC_SANCTIONS_READ_DB]: true as const,
-    validateRole,
-  });
+  read[PUBLIC_SANCTIONS_READ_DB] = true as const;
+  read.validateRole = validateRole;
+  return read;
 };

@@ -3690,10 +3690,11 @@ export const createAuth = (
   const instrumentedAuth = isLocalDevOpen()
     ? instrumentQueryOrigins(auth)
     : auth;
-  return Object.assign(instrumentedAuth, {
+  return {
+    ...instrumentedAuth,
     organizationCreateEndpoint: organizationPlugin.endpoints.createOrganization,
     organizationUpdateEndpoint: organizationPlugin.endpoints.updateOrganization,
-  });
+  };
 };
 
 let _auth: ReturnType<typeof createAuth> | undefined;

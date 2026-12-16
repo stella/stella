@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] graph admission may take earlier-ranked locks before the gate and enters a runner's fence after it; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] the admitted mode is kept in a WeakMap keyed by the transaction; extracted citations are unchanged.
 import { panic } from "better-result";
 import type { SQL } from "drizzle-orm";
 
@@ -44,7 +44,7 @@ type CitationGraphExecutor = {
   execute: (query: SQL) => Promise<unknown>;
 };
 
-const CITATION_GRAPH_HELD = Symbol("citation-graph-held");
+declare const CITATION_GRAPH_HELD: unique symbol;
 
 type CitationGraphGateMode = "shared" | "exclusive";
 let graphGateMode: CitationGraphGateMode = "exclusive";
@@ -113,10 +113,19 @@ export const runCitationGraphTransaction = async <
   );
 };
 
-const heldModeOf = (tx: object): CitationGraphGateMode | undefined => {
-  const held: unknown = Reflect.get(tx, CITATION_GRAPH_HELD);
-  return held === "shared" || held === "exclusive" ? held : undefined;
-};
+/** The mode each admitted transaction holds, keyed by the handle itself. */
+const heldModes = new WeakMap<object, CitationGraphGateMode>();
+
+const heldModeOf = (tx: object): CitationGraphGateMode | undefined =>
+  heldModes.get(tx);
+
+const isHeldIn = <
+  TTx extends CitationGraphExecutor,
+  Mode extends CitationGraphGateMode,
+>(
+  tx: TTx,
+  mode: Mode,
+): tx is CitationGraphTransaction<TTx, Mode> => heldModeOf(tx) === mode;
 
 const brand = <
   TTx extends CitationGraphExecutor,
@@ -124,8 +133,13 @@ const brand = <
 >(
   tx: TTx,
   mode: Mode,
-): CitationGraphTransaction<TTx, Mode> =>
-  Object.assign(tx, { [CITATION_GRAPH_HELD]: mode });
+): CitationGraphTransaction<TTx, Mode> => {
+  heldModes.set(tx, mode);
+  if (!isHeldIn(tx, mode)) {
+    return panic("The citation graph admission was not recorded");
+  }
+  return tx;
+};
 
 /**
  * A transaction admitted shared cannot then be admitted exclusive: two of them

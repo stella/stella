@@ -446,12 +446,10 @@ const workspaceAuditChanges = (
     body.billingNarrativeLanguage !== undefined &&
     body.billingNarrativeLanguage !== workspace.billingNarrativeLanguage
   ) {
-    Object.assign(changes, {
-      billingNarrativeLanguage: {
-        old: workspace.billingNarrativeLanguage,
-        new: body.billingNarrativeLanguage,
-      },
-    });
+    changes["billingNarrativeLanguage"] = {
+      old: workspace.billingNarrativeLanguage,
+      new: body.billingNarrativeLanguage,
+    };
   }
   if (
     body.billingReference !== undefined &&

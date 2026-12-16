@@ -488,14 +488,6 @@ type AttenuatableDatabase<TDatabase> = {
   ) => TDatabase;
 };
 
-const withWorkspaceScopeAttenuator = <TDatabase extends object>(
-  database: TDatabase,
-  attenuate: (workspaceIds: readonly SafeId<"workspace">[]) => TDatabase,
-): TDatabase =>
-  Object.assign(database, {
-    [WORKSPACE_SCOPE_ATTENUATOR]: attenuate,
-  });
-
 const hasWorkspaceScopeAttenuator = <TDatabase>(
   database: TDatabase,
 ): database is TDatabase & AttenuatableDatabase<TDatabase> =>
@@ -559,7 +551,9 @@ export const createExplicitScopedDb = <
   }: ExplicitScopedDbOptions,
 ): ScopedDbRunner<TTransaction> => {
   const frozenWorkspaceIds = snapshotExplicitWorkspaceIds(workspaceIds);
-  const scopedDb: ScopedDbRunner<TTransaction> = async (fn) =>
+  const scopedDb = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+  ): Promise<T> =>
     await runScopedTransaction({
       database,
       workspaceScope: {
@@ -572,7 +566,9 @@ export const createExplicitScopedDb = <
       deadline,
       fn,
     });
-  return withWorkspaceScopeAttenuator(scopedDb, (narrowedWorkspaceIds) =>
+  scopedDb[WORKSPACE_SCOPE_ATTENUATOR] = (
+    narrowedWorkspaceIds: readonly SafeId<"workspace">[],
+  ) =>
     createExplicitScopedDb(database, {
       workspaceIds: intersectExplicitWorkspaceIds(
         frozenWorkspaceIds,
@@ -582,8 +578,8 @@ export const createExplicitScopedDb = <
       userId,
       featureAccessSnapshot,
       deadline,
-    }),
-  );
+    });
+  return scopedDb;
 };
 
 /**
@@ -635,7 +631,9 @@ export const createMembershipScopedDb = <
     deadline,
   }: MembershipScopedDbOptions,
 ): ScopedDbRunner<TTransaction> => {
-  const scopedDb: ScopedDbRunner<TTransaction> = async (fn) =>
+  const scopedDb = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+  ): Promise<T> =>
     await runScopedTransaction({
       database,
       workspaceScope: {
@@ -648,15 +646,17 @@ export const createMembershipScopedDb = <
       deadline,
       fn,
     });
-  return withWorkspaceScopeAttenuator(scopedDb, (narrowedWorkspaceIds) =>
+  scopedDb[WORKSPACE_SCOPE_ATTENUATOR] = (
+    narrowedWorkspaceIds: readonly SafeId<"workspace">[],
+  ) =>
     createExplicitScopedDb(database, {
       workspaceIds: [...narrowedWorkspaceIds],
       organizationId,
       userId,
       featureAccessSnapshot,
       deadline,
-    }),
-  );
+    });
+  return scopedDb;
 };
 
 export type CreateIngestionDbOptions = {
@@ -800,7 +800,10 @@ export const createExplicitSafeDb = <
   }: ExplicitScopedDbOptions,
 ): SafeDbRunner<TTransaction> => {
   const frozenWorkspaceIds = snapshotExplicitWorkspaceIds(workspaceIds);
-  const safeDb: SafeDbRunner<TTransaction> = async (fn, retry) =>
+  const safeDb = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+    retry?: SafeDbRetryConfig<SafeDbError>,
+  ): Promise<Result<T, SafeDbError>> =>
     await Result.tryPromise(
       {
         try: async () =>
@@ -820,7 +823,9 @@ export const createExplicitSafeDb = <
       },
       retry,
     );
-  return withWorkspaceScopeAttenuator(safeDb, (narrowedWorkspaceIds) =>
+  safeDb[WORKSPACE_SCOPE_ATTENUATOR] = (
+    narrowedWorkspaceIds: readonly SafeId<"workspace">[],
+  ) =>
     createExplicitSafeDb(database, {
       workspaceIds: intersectExplicitWorkspaceIds(
         frozenWorkspaceIds,
@@ -830,8 +835,8 @@ export const createExplicitSafeDb = <
       userId,
       featureAccessSnapshot,
       deadline,
-    }),
-  );
+    });
+  return safeDb;
 };
 
 /** Result-wrapped form of createScopedDb for an explicit workspace scope. */
@@ -855,7 +860,10 @@ export const createMembershipSafeDb = <
     deadline,
   }: MembershipScopedDbOptions,
 ): SafeDbRunner<TTransaction> => {
-  const safeDb: SafeDbRunner<TTransaction> = async (fn, retry) =>
+  const safeDb = async <T>(
+    fn: (tx: TTransaction) => Promise<T>,
+    retry?: SafeDbRetryConfig<SafeDbError>,
+  ): Promise<Result<T, SafeDbError>> =>
     await Result.tryPromise(
       {
         try: async () =>
@@ -875,13 +883,15 @@ export const createMembershipSafeDb = <
       },
       retry,
     );
-  return withWorkspaceScopeAttenuator(safeDb, (narrowedWorkspaceIds) =>
+  safeDb[WORKSPACE_SCOPE_ATTENUATOR] = (
+    narrowedWorkspaceIds: readonly SafeId<"workspace">[],
+  ) =>
     createExplicitSafeDb(database, {
       workspaceIds: [...narrowedWorkspaceIds],
       organizationId,
       userId,
       featureAccessSnapshot,
       deadline,
-    }),
-  );
+    });
+  return safeDb;
 };

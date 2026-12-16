@@ -270,8 +270,9 @@ export const listTasksPage = async ({
   });
   return Result.ok({
     ...page,
-    items: page.items.map((item) =>
-      Object.assign(item, { itemType: item.itemType ?? "task" }),
-    ),
+    items: page.items.map((item) => ({
+      ...item,
+      itemType: item.itemType ?? "task",
+    })),
   });
 };

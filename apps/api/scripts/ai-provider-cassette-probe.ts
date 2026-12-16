@@ -43,9 +43,13 @@ const run = async () => {
           cassette: await Bun.file(cassettePath).json(),
         });
 
-  globalThis.fetch = Object.assign(transport.fetch, {
-    preconnect: () => panic("Preconnect is unavailable in cassette probes."),
-  });
+  globalThis.fetch = Object.assign(
+    async (...args: Parameters<typeof transport.fetch>) =>
+      await transport.fetch(...args),
+    {
+      preconnect: () => panic("Preconnect is unavailable in cassette probes."),
+    },
+  );
   const { generateTanStackTextForTask } =
     await import("@/api/lib/tanstack-ai-generate");
   // The cassette hashes this recorded model request; defaults may change independently.

@@ -93,9 +93,7 @@ const loadSkillTools = async ({
     includeBuiltIns: servesBuiltInSkillTools(context),
   });
   if (!anySkillRequiresTools(skills)) {
-    return exposed.map((skill) =>
-      Object.assign(skill, { availability: AVAILABLE }),
-    );
+    return exposed.map((skill) => ({ ...skill, availability: AVAILABLE }));
   }
 
   const offeredToolNames = usableStaticMcpToolNames(
@@ -107,14 +105,13 @@ const loadSkillTools = async ({
     }),
     scopes,
   );
-  return exposed.map((skill) =>
-    Object.assign(skill, {
-      availability: resolveSkillToolAvailability({
-        metadata: skill.metadata,
-        offeredToolNames,
-      }),
+  return exposed.map((skill) => ({
+    ...skill,
+    availability: resolveSkillToolAvailability({
+      metadata: skill.metadata,
+      offeredToolNames,
     }),
-  );
+  }));
 };
 
 /**

@@ -450,5 +450,6 @@ export const createAuthRequestBudget = ({
     }
     return outcome.value;
   };
-  return Object.assign(check, { complete });
+  check.complete = complete;
+  return check;
 };

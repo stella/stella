@@ -290,9 +290,10 @@ const readClauseDetail = async ({
     createdAt: rawClause.createdAt.toISOString(),
     updatedAt: rawClause.updatedAt.toISOString(),
     variants,
-    versions: rawClause.versions.map(({ createdAt, ...version }) =>
-      Object.assign(version, { createdAt: createdAt.toISOString() }),
-    ),
+    versions: rawClause.versions.map(({ createdAt, ...version }) => ({
+      ...version,
+      createdAt: createdAt.toISOString(),
+    })),
   } satisfies ListedClause["detail"];
   const textFields = runTextFieldSpecs(
     clauseCoreTextFieldSpecs(organizationId),
@@ -413,10 +414,11 @@ const handleListClausesTool: TypedMcpToolHandler<
   }
   let clauses: ListedClause[] = listed.value.items.map((item) => {
     const { createdAt, updatedAt, ...clause } = withoutLibraryEditor(item);
-    return Object.assign(clause, {
+    return {
+      ...clause,
       createdAt: createdAt.toISOString(),
       updatedAt: updatedAt.toISOString(),
-    });
+    };
   });
   if (full !== undefined && selection.full !== undefined) {
     // A full read answers the one clause it names, or says it is not there.
@@ -447,11 +449,11 @@ const handleListClausesTool: TypedMcpToolHandler<
   const categories =
     categoriesResult !== undefined && !Result.isError(categoriesResult)
       ? categoriesResult.value.categories.map(
-          ({ createdAt, updatedAt, ...category }) =>
-            Object.assign(category, {
-              createdAt: createdAt.toISOString(),
-              updatedAt: updatedAt.toISOString(),
-            }),
+          ({ createdAt, updatedAt, ...category }) => ({
+            ...category,
+            createdAt: createdAt.toISOString(),
+            updatedAt: updatedAt.toISOString(),
+          }),
         )
       : undefined;
 

@@ -91,7 +91,7 @@ import {
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
-const RESOLUTION_WRITE = Symbol("decision-resolution-write");
+declare const RESOLUTION_WRITE: unique symbol;
 
 /** A transaction inside `writeDecisionResolution`'s write. */
 export type DecisionResolutionWriteTransaction<
@@ -915,7 +915,7 @@ export const writeDecisionResolution = async <
     reportUndeclaredJurisdiction = reportUndeclaredToLogger,
   }: WriteDecisionResolutionOptions<TTx> = {},
 ): Promise<DecisionResolutionWritten<T>> => {
-  if (Reflect.get(tx, RESOLUTION_WRITE) === true) {
+  if (isResolutionWriteOpen(tx)) {
     return panic(
       "A decision resolution write is already open on this transaction; declare every decision in it",
     );
@@ -953,15 +953,26 @@ export const writeDecisionResolution = async <
   return { value: outcome.value, reopened };
 };
 
+/** The transactions with a resolution write open on them now. */
+const openResolutionWrites = new WeakSet<object>();
+
+const isResolutionWriteOpen = <TTx extends CitationGraphTransaction>(
+  tx: TTx,
+): tx is DecisionResolutionWriteTransaction<TTx> =>
+  openResolutionWrites.has(tx);
+
 const openWrite = async <TTx extends CitationGraphTransaction, T>(
   tx: TTx,
   write: (
     tx: DecisionResolutionWriteTransaction<TTx>,
   ) => Promise<{ value: T; written: WrittenDecisions }>,
 ) => {
-  const scoped = Object.assign(tx, { [RESOLUTION_WRITE]: true as const });
-  return await write(scoped).finally(() => {
-    Reflect.deleteProperty(tx, RESOLUTION_WRITE);
+  openResolutionWrites.add(tx);
+  if (!isResolutionWriteOpen(tx)) {
+    return panic("The decision resolution write was not recorded as open");
+  }
+  return await write(tx).finally(() => {
+    openResolutionWrites.delete(tx);
   });
 };
 

@@ -108,7 +108,8 @@ export const createTtlResultCache = <TQuery, TValue, TError>({
   const clear = (): void => {
     entries.clear();
   };
-  return Object.assign(read, { clear });
+  read.clear = clear;
+  return read;
 };
 
 type BrowseFacetsCacheOptions<TQuery extends LegalBrowseFacetsQuery> = {

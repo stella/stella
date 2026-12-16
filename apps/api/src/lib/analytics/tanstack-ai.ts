@@ -469,9 +469,11 @@ const withRunErrorDetail = (error: unknown, detail: unknown): unknown => {
   ) {
     return error;
   }
-  const restored = new Error(error.message, { cause: detail });
+  const restored: Error & { code?: unknown } = new Error(error.message, {
+    cause: detail,
+  });
   if ("code" in error) {
-    Object.assign(restored, { code: error.code });
+    restored.code = error.code;
   }
   return restored;
 };

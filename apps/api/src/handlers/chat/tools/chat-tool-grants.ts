@@ -205,6 +205,12 @@ const withoutApprovalGate = (toolDefinition: ChatTool): ChatTool => {
   return clone;
 };
 
+const clearApprovalGate = (toolDefinition: {
+  needsApproval?: boolean | undefined;
+}): void => {
+  toolDefinition.needsApproval = undefined;
+};
+
 /**
  * The approval decision for this request: an approval-gated tool runs without
  * a prompt only when a stored grant covers it and its grant policy allows a
@@ -272,7 +278,7 @@ const withGrantDecision = ({
   // The execution audit reads this to record the call as granted.
   markChatToolExecutionGranted(toolDefinition, grant.id);
   if (subject.type === "mcp-connector") {
-    delete toolDefinition.needsApproval;
+    clearApprovalGate(toolDefinition);
     return toolDefinition;
   }
   return withoutApprovalGate(toolDefinition);

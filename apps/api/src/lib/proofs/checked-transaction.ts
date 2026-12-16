@@ -188,6 +188,24 @@ const copyOperationProperties = ({
   }
 };
 
+/** An empty object or array with the prototype of `source`. */
+const createCopyTarget = (source: object): unknown => {
+  const prototype = Reflect.getPrototypeOf(source);
+  if (!Array.isArray(source)) {
+    return Object.create(prototype);
+  }
+  if (prototype === Array.prototype) {
+    return [];
+  }
+  // An array of another class, such as a driver's result rows: the new array
+  // takes its prototype from the constructor it is made for.
+  const ArrayOfSameClass = function () {
+    panic("Only the prototype of this constructor is used");
+  };
+  ArrayOfSameClass.prototype = prototype;
+  return Reflect.construct(Array, [], ArrayOfSameClass);
+};
+
 const copyOperationData = (
   value: unknown,
   context: OperationCopyContext,
@@ -212,11 +230,19 @@ const copyOperationData = (
   if (existing) {
     return existing;
   }
-  const copy = Array.isArray(value) ? [] : {};
-  Object.setPrototypeOf(copy, Reflect.getPrototypeOf(value));
+  const copy = createCopyTarget(value);
+  if (!isPlainOperationData(copy)) {
+    return panic("The operation copy target is not plain data");
+  }
   copyOperationProperties({ source: value, target: copy, ...context });
   return copy;
 };
+
+const isRecordedCopy = <Source extends object>(
+  copy: unknown,
+  source: Source,
+  copies: WeakMap<object, object>,
+): copy is Source => copies.get(source) === copy;
 
 const copyOperationInput = <Input>(
   input: Input,
@@ -225,14 +251,11 @@ const copyOperationInput = <Input>(
   if (!isPlainOperationData(input)) {
     return input;
   }
-  const copy = Object.assign(Array.isArray(input) ? [] : {}, { ...input });
-  Object.setPrototypeOf(copy, Reflect.getPrototypeOf(input));
-  copyOperationProperties({
-    source: input,
-    target: copy,
-    copies: new WeakMap(),
-    mode,
-  });
+  const copies = new WeakMap<object, object>();
+  const copy = copyOperationData(input, { copies, mode });
+  if (!isRecordedCopy(copy, input, copies)) {
+    return panic("The operation input copy was not recorded");
+  }
   return copy;
 };
 

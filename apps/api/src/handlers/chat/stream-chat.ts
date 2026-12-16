@@ -3222,13 +3222,13 @@ const errorFromRunErrorChunk = (
   chunk: RunErrorChunk,
   cause?: unknown,
 ): Error => {
-  const error =
+  const error: Error & { code?: string } =
     cause === undefined
       ? new Error(runErrorMessage(chunk))
       : new Error(runErrorMessage(chunk), { cause });
   const code = chunk.code;
   if (code !== undefined) {
-    Object.assign(error, { code });
+    error.code = code;
   }
   return error;
 };

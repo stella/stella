@@ -445,7 +445,9 @@ export const createPublicSanctionsScreening = ({
 
   // Freshness reads in flight on the path that bypasses the busy matcher.
   const bypassReads = { count: 0 };
-  const screenPublic: typeof screenSanctionsSubject = async (props) => {
+  const screenPublic = async (
+    props: Parameters<typeof screenSanctionsSubject>[0],
+  ): ReturnType<typeof screenSanctionsSubject> => {
     // The warmup holds the only matcher while it indexes one edition: every
     // list answers "warming" (ask again shortly) rather than queueing behind
     // the build, including lists already loaded. Freshness still comes from
@@ -564,14 +566,13 @@ export const createPublicSanctionsScreening = ({
       }),
     );
   };
-  return Object.assign(screenPublic, {
-    warmupSettled: warmer.settled,
-    warmupDurations: warmer.durations,
-    warmupStartupState: warmer.startupState,
-    warmupTerminalize: warmer.terminalize,
-    /** Test seam: ask for an edition the way a request does, synchronously. */
-    warmupWant: warmer.want,
-  });
+  screenPublic.warmupSettled = warmer.settled;
+  screenPublic.warmupDurations = warmer.durations;
+  screenPublic.warmupStartupState = warmer.startupState;
+  screenPublic.warmupTerminalize = warmer.terminalize;
+  /** Test seam: ask for an edition the way a request does, synchronously. */
+  screenPublic.warmupWant = warmer.want;
+  return screenPublic;
 };
 
 export const screenPublicSanctionsSubject = createPublicSanctionsScreening();

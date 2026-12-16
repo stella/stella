@@ -11,9 +11,8 @@ export const settingsSelectFixture = (
   return (fields: SelectedFields) => ({
     from: (table: PgTable) => {
       const query = database.select(fields).from(table);
-      return Object.assign(query, {
-        execute: async () => await Promise.resolve(read(query.getSQL())),
-      });
+      query.execute = async () => await Promise.resolve(read(query.getSQL()));
+      return query;
     },
   });
 };

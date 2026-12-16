@@ -38,4 +38,9 @@ export const definePublicLawSharedQuery = <TArgs extends unknown[], TResult>(
   query: PublicLawSharedQuery,
   callback: (...args: TArgs) => Promise<TResult>,
 ): PublicLawSharedQueryCallback<TArgs, TResult> =>
-  Object.assign(callback, { publicLawSharedQuery: query });
+  Object.assign(
+    async (...args: TArgs): Promise<TResult> => await callback(...args),
+    {
+      publicLawSharedQuery: query,
+    },
+  );

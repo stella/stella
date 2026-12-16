@@ -1566,7 +1566,7 @@ const anonymizeUnknownStrings = ({
         queueTextReplacement(replacements, preparedKey, (next) => {
           Reflect.deleteProperty(output, preparedKey);
           preparedKey = next;
-          Object.assign(output, { [preparedKey]: preparedValue });
+          Reflect.set(output, preparedKey, preparedValue);
           apply?.(output);
         });
       }
@@ -1574,7 +1574,7 @@ const anonymizeUnknownStrings = ({
         anonymizeStructuredKeys,
         apply: (next) => {
           preparedValue = next;
-          Object.assign(output, { [preparedKey]: next });
+          Reflect.set(output, preparedKey, next);
           apply?.(output);
         },
         boundary,
@@ -1584,7 +1584,7 @@ const anonymizeUnknownStrings = ({
         value: nestedValue,
       });
       preparedValue = nestedPrepared;
-      Object.assign(output, { [preparedKey]: nestedPrepared });
+      Reflect.set(output, preparedKey, nestedPrepared);
     }
 
     return Result.ok(output);

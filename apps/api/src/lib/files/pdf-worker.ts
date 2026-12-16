@@ -46,17 +46,15 @@ const stderrConsole = new Console({
   stderr: process.stderr,
   stdout: process.stderr,
 });
-Object.assign(globalThis.console, {
-  debug: (...values: unknown[]) => {
-    stderrConsole.debug(...values);
-  },
-  info: (...values: unknown[]) => {
-    stderrConsole.info(...values);
-  },
-  log: (...values: unknown[]) => {
-    stderrConsole.log(...values);
-  },
-});
+globalThis.console.debug = (...values: unknown[]) => {
+  stderrConsole.debug(...values);
+};
+globalThis.console.info = (...values: unknown[]) => {
+  stderrConsole.info(...values);
+};
+globalThis.console.log = (...values: unknown[]) => {
+  stderrConsole.log(...values);
+};
 
 const operation = v.safeParse(pdfWorkerOperationSchema, process.argv.at(2));
 if (!operation.success) {

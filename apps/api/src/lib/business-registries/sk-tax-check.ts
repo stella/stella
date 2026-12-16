@@ -95,8 +95,8 @@ const IDENTITY_TIMEOUT_MS = 15_000;
 
 type ReadSnapshot = Result<SkTaxSnapshot, EntityCheckUnavailableReason>;
 type SnapshotCache = {
-  ready?: { value: SkTaxSnapshot; expires: number };
-  inflight?: Promise<ReadSnapshot>;
+  ready?: { value: SkTaxSnapshot; expires: number } | undefined;
+  inflight?: Promise<ReadSnapshot> | undefined;
   retryAfter?: number;
 };
 
@@ -232,7 +232,7 @@ export const createSkTaxSnapshotCache = (
       await refreshing;
     }
 
-    delete cache.ready;
+    cache.ready = undefined;
     cache.retryAfter = now() + RETRY_INTERVAL_MS;
     const inflight = Result.tryPromise({
       try: async () => await load(source, permit, observeRequest),
@@ -244,7 +244,7 @@ export const createSkTaxSnapshotCache = (
     cache.inflight = resultPromise;
     refreshing = resultPromise;
     const result = await resultPromise;
-    delete cache.inflight;
+    cache.inflight = undefined;
     refreshing = undefined;
     if (result.isOk()) {
       cache.ready = {
@@ -260,7 +260,7 @@ export const createSkTaxSnapshotCache = (
   const expire = (source: SkTaxExport, snapshot: SkTaxSnapshot): void => {
     const cache = snapshotCaches.get(source);
     if (cache?.ready?.value === snapshot) {
-      delete cache.ready;
+      cache.ready = undefined;
     }
   };
 
