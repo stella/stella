@@ -270,6 +270,7 @@ export const DECISION_TEXT_PROCESSING_MODULES = [
   "lib/case-law/corpus-ast-census.ts",
   "lib/case-law/public-subject.ts",
   "lib/legal-search/deferred-document-state.ts",
+  "lib/legal-search/refused-copy-reopen.ts",
   "lib/legal-search/sk-document-backfill.ts",
   "lib/legal-search/sk-emptied-document-repair.ts",
   "lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts",

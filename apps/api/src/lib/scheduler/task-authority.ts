@@ -157,6 +157,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-sitemap-shard-files.ts",
     "Renders public legal corpus sitemap files under the load governor.",
   ),
+  "caseLaw.reopenRefusedCopies": platform(
+    "case-law-refused-copy-reopen.ts",
+    "Hands public legal corpus decisions without a readable copy back to the document queue under the load governor.",
+  ),
   "caseLaw.mirrorSourceRedistribution": platform(
     "case-law-source-redistribution-mirror.ts",
     "Mirrors public legal corpus source policy onto decisions under the load governor.",

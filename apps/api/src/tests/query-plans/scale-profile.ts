@@ -109,6 +109,11 @@ export const SYNTHETIC_SCALE_PROFILE = {
     },
     // 400 days of retention at a few thousand changed runs a day.
     system_audit_runs: { reltuples: 2_000_000, allVisibleFraction: 0.5 },
+    // Three members for each of a few hundred thousand removed copies.
+    case_law_corpus_tombstones: {
+      reltuples: 1_000_000,
+      allVisibleFraction: 0.5,
+    },
   },
   attributes: [
     {

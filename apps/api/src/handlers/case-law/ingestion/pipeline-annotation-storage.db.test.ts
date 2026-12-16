@@ -664,6 +664,88 @@ test("a metadata-only refresh preserves the stored AST and its scope envelope", 
   expect(checked.value).toEqual(opinion);
 });
 
+/** A row as a finished withdrawal leaves it; these fixtures store inline. */
+const EMPTIED_DOCUMENT = {
+  fulltext: null,
+  sections: null,
+  documentAst: null,
+  contentHash: null,
+} as const;
+
+test.each([
+  ["still stores its document keeps its scopes", "stored"],
+  ["is emptied drops the scopes of its document", "emptied"],
+] as const)(
+  "a metadata-only refresh of a withdrawn decision that %s",
+  async (_outcome, row) => {
+    const documentId = createSafeId<"caseLawDecision">();
+    const first = input(documentId);
+    const { citationScopes: _scopes, ...withoutScopes } = first;
+    const observations = [
+      first,
+      {
+        ...withoutScopes,
+        rawHash: `${first.rawHash}-refresh`,
+        fulltext: undefined,
+        documentAst: {},
+        metadata: { refreshed: true },
+      },
+    ];
+    const ofDecision = eq(caseLawDecisions.sourceDocumentId, documentId);
+    const withdrawnAt = new Date("2026-09-27T12:00:00.500Z");
+    const stored = async () =>
+      (
+        await db
+          .select({
+            metadata: caseLawDecisions.metadata,
+            documentAst: caseLawDecisions.documentAst,
+            textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+          })
+          .from(caseLawDecisions)
+          .where(ofDecision)
+      ).at(0) ?? expect.unreachable();
+    const observe = async (index: 0 | 1) =>
+      (
+        await processDecision({
+          input: observations[index] ?? expect.unreachable(),
+          observationOrder: BigInt(index + 1),
+          sourceId,
+          scopedDb,
+          observedAt: new Date(`2026-09-27T12:00:0${index}.000Z`),
+          refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+          corpus: inlineCorpus,
+        })
+      ).unwrap();
+
+    await observe(0);
+    await db
+      .update(caseLawDecisions)
+      .set({
+        textWithdrawnAt: withdrawnAt,
+        ...(row === "emptied" ? EMPTIED_DOCUMENT : {}),
+      })
+      .where(ofDecision);
+    const before = await stored();
+    const scopes = (before.metadata ?? expect.unreachable())[
+      CITATION_SCOPE_METADATA_KEY
+    ];
+    expect(scopes).toBeDefined();
+
+    expect((await observe(1)).status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+
+    const after = await stored();
+    expect(after.textWithdrawnAt).toEqual(withdrawnAt);
+    // An emptied row takes the refresh's own AST, which has no blocks.
+    expect(after.documentAst).toEqual(
+      row === "emptied" ? {} : before.documentAst,
+    );
+    expect(after.metadata).toMatchObject({ refreshed: true });
+    expect(after.metadata?.[CITATION_SCOPE_METADATA_KEY]).toEqual(
+      row === "emptied" ? undefined : scopes,
+    );
+  },
+);
+
 test("a metadata-only refresh rejects a stored scope whose AST hash is stale", async () => {
   const documentId = createSafeId<"caseLawDecision">();
   const first = input(documentId);

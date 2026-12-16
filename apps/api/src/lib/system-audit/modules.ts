@@ -73,6 +73,10 @@ export const SYSTEM_AUDIT_MODULES = {
     "system:case-law-parsed-input-state-backfill",
   "apps/api/src/lib/scheduler/tasks/case-law-listing-only-backfill.ts":
     "system:case-law-listing-only-backfill",
+  "apps/api/src/lib/scheduler/tasks/case-law-refused-copy-reopen.ts":
+    "system:case-law-refused-copy-reopen",
+  "apps/api/src/lib/legal-search/refused-copy-reopen.ts":
+    "system:case-law-refused-copy-reopen",
   "apps/api/src/lib/scheduler/tasks/legislation-expression-id-backfill.ts":
     "system:legislation-expression-id-backfill",
   "apps/api/src/db/search-history-country-repair.ts":

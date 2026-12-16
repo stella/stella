@@ -102,6 +102,7 @@ import {
   corpusIndexNamedCopyCountsQuery,
   corpusIndexNamedRoutesQuery,
 } from "@/api/lib/legal-search/corpus-index-named-routes";
+import { CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { corpusProjectionErasureClaimQuery } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import {
   corpusProjectionUnservedCountQuery,
@@ -116,6 +117,10 @@ import {
 } from "@/api/lib/legal-search/corpus-index-retired-history-store";
 import { legislationFacetRefreshQuery } from "@/api/lib/legal-search/legislation-facet-refresh";
 import { legalDayAt } from "@/api/lib/legal-search/legislation-validity-window";
+import {
+  corpusServedDecisionsQuery,
+  refusedCopyPageQuery,
+} from "@/api/lib/legal-search/refused-copy-reopen";
 import {
   pendingDocumentPresenceQuery,
   remainingDocumentCandidateQuery,
@@ -311,6 +316,27 @@ export const QUERY_PLAN_REGISTRY = [
     seed: "case-law",
     planMode: "covering-index",
     contract: planContracts["case-law.outstanding-document-probe"],
+  },
+  {
+    id: "case-law.refused-copy-page",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      refusedCopyPageQuery(tx, {
+        after: QUERY_PLAN_SAMPLE.caseLaw.decisionId,
+        limit: CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
+      }),
+    seed: "case-law",
+    contract: planContracts["case-law.refused-copy-page"],
+  },
+  {
+    id: "case-law.refused-copy-decisions",
+    class: "point",
+    role: "root",
+    build: (tx) =>
+      corpusServedDecisionsQuery(tx, QUERY_PLAN_SAMPLE.caseLaw.candidateIds),
+    seed: "case-law",
+    contract: planContracts["case-law.refused-copy-decisions"],
   },
   {
     // The legacy raw sweep's refusal probe: one source's live pointers that

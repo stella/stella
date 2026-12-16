@@ -66,6 +66,7 @@ import {
 } from "@/api/lib/scheduler/tasks/case-law-raw-storage";
 import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
+import { REOPEN_CASE_LAW_REFUSED_COPIES_TASK } from "@/api/lib/scheduler/tasks/case-law-refused-copy-reopen";
 import { RENDER_CASE_LAW_SITEMAP_SHARD_FILES_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-files";
 import { REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-shard-refresh";
 import { FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK } from "@/api/lib/scheduler/tasks/case-law-sitemap-touch-fold";
@@ -497,6 +498,16 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Hand decisions whose stored copy readers refuse back to the document queue",
+    id: SCHEDULER_BACKFILL_IDS.refusedCopies,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 5 * 60 * 1000 },
+    task: REOPEN_CASE_LAW_REFUSED_COPIES_TASK,
     reads: "load-governed",
   },
   {
