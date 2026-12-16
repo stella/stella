@@ -547,8 +547,8 @@ describe("local matter day review", () => {
       }));
     const shared = signalled("b").map((candidate) => ({
       ...candidate,
-      name: candidate.id === "a" ? "Acme lease" : "Beta sale",
-      clientName: "Acme Corp",
+      name: candidate.id === "a" ? "Halden lease" : "Beta sale",
+      clientName: "Halden Logistics",
     }));
     const matched = (title: string) =>
       matchDay({
@@ -561,10 +561,10 @@ describe("local matter day review", () => {
         manualAssignments: [],
         draftedEntries: [],
       }).segments.at(0)?.matter?.id;
-    // "Acme" is also the shared client's word: with "Corp" it names the
+    // "Halden" is also the shared client's word: with "Logistics" it names the
     // client, not one of its matters.
-    expect(matched("Acme Corp board pack")).toBeUndefined();
-    expect(matched("Acme lease draft")).toBe("a");
+    expect(matched("Halden Logistics board pack")).toBeUndefined();
+    expect(matched("Halden lease draft")).toBe("a");
     // One matter's name holding another's client: the words name both, so
     // neither, whichever carries a signal and whatever the order.
     for (const id of ["a", "b"]) {
