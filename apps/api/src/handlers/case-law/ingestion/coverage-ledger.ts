@@ -104,7 +104,9 @@ export const recordSliceCoverage = async (
     const write = replayWrite(caseLawCoverageSlices, {
       reported: coverage.reported,
       collected: coverage.collected,
-      proofObservedAt,
+      // An earlier listing's time never stands beside this one's counts; an
+      // undefined value would leave it there.
+      proofObservedAt: proofObservedAt ?? null,
       checkedAt: proofObservedAt ?? checkedAt,
       // A slice that lists again is no longer failed, whatever it was.
       walkError: null,

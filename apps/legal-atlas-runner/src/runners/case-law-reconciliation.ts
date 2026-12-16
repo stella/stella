@@ -78,8 +78,66 @@ export type ReconciliationTurnResult = {
   counts?: ReconciliationCounts | undefined;
   /** A renewal failed to confirm ownership and should back off this source. */
   leaseRenewalUnconfirmed?: boolean;
-  /** A stopped non-slice turn uses the existing per-source retry ladder. */
+  /** A stopped turn no slice rests for uses the per-source retry ladder. */
   retrySource?: boolean;
+};
+
+/** Engine outcome shape mapped by `reconciliationTurnResult`. */
+type ReconciliationEngineOutcome =
+  | { type: "worked"; summary: ReconciliationCounts }
+  | { type: "yielded"; summary: ReconciliationCounts }
+  | { type: "idle" }
+  | { type: "crawl-held" }
+  | { type: "leased" }
+  | {
+      type: "aborted";
+      cause?:
+        | { type: "lease-lost"; reason: string }
+        | {
+            type:
+              | "turn-deadline"
+              | "phase-wedge"
+              | "cannot-fit"
+              | "needs-wider-budget"
+              | "wide-listing-failed";
+          };
+      retrySource?: boolean;
+    }
+  | { type: "misconfigured" };
+
+/** The loop's answer for what the engine made of a turn. */
+export const reconciliationTurnResult = (
+  outcome: ReconciliationEngineOutcome,
+): ReconciliationTurnResult => {
+  switch (outcome.type) {
+    case "worked":
+    case "yielded":
+      return { turn: RECONCILIATION_TURN.WORKED, counts: outcome.summary };
+    case "leased":
+      return { turn: RECONCILIATION_TURN.LEASED };
+    case "crawl-held":
+      return { turn: RECONCILIATION_TURN.CRAWL_HELD };
+    case "idle":
+      return { turn: RECONCILIATION_TURN.IDLE };
+    case "misconfigured":
+      return { turn: RECONCILIATION_TURN.MISCONFIGURED };
+    case "aborted":
+      return outcome.cause?.type === "lease-lost"
+        ? {
+            turn: RECONCILIATION_TURN.LEASE_LOST,
+            leaseRenewalUnconfirmed: outcome.cause.reason === "unconfirmed",
+          }
+        : {
+            turn: RECONCILIATION_TURN.ABORTED,
+            retrySource: outcome.retrySource === true,
+          };
+    default: {
+      outcome satisfies never;
+      return panic(
+        `Unhandled reconciliation outcome: ${JSON.stringify(outcome)}`,
+      );
+    }
+  }
 };
 
 /** One source the loop takes turns over. */

@@ -116,8 +116,8 @@ import {
 import { LEGAL_ATLAS_RUNNER_ENV } from "../env";
 import {
   RECONCILIATION_LOOP_TIMING,
-  RECONCILIATION_TURN,
   type ReconciliationSource,
+  reconciliationTurnResult,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
 import { selectCaseLawRunnerSources } from "./case-law-runner-sources";
@@ -1686,42 +1686,7 @@ export const runCaseLawIngest = async (
             },
             onAbandonedTurn: reconciliationHealth.record,
           });
-          switch (outcome.type) {
-            case "worked":
-            case "yielded":
-              return {
-                turn: RECONCILIATION_TURN.WORKED,
-                counts: outcome.summary,
-              };
-            case "leased":
-              return { turn: RECONCILIATION_TURN.LEASED };
-            case "crawl-held":
-              return { turn: RECONCILIATION_TURN.CRAWL_HELD };
-            case "idle":
-              return { turn: RECONCILIATION_TURN.IDLE };
-            case "misconfigured":
-              return { turn: RECONCILIATION_TURN.MISCONFIGURED };
-            case "aborted":
-              return outcome.cause?.type === "lease-lost"
-                ? {
-                    turn: RECONCILIATION_TURN.LEASE_LOST,
-                    leaseRenewalUnconfirmed:
-                      outcome.cause.reason === "unconfirmed",
-                  }
-                : {
-                    turn: RECONCILIATION_TURN.ABORTED,
-                    retrySource:
-                      (outcome.cause?.type === "phase-wedge" ||
-                        outcome.cause?.type === "turn-deadline") &&
-                      outcome.cause.unit !== "slice",
-                  };
-            default: {
-              outcome satisfies never;
-              return panic(
-                `Unhandled reconciliation outcome: ${JSON.stringify(outcome)}`,
-              );
-            }
-          }
+          return reconciliationTurnResult(outcome);
         },
       });
     }

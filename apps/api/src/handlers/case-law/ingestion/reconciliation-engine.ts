@@ -418,6 +418,11 @@ export type ReconciliationUnitOutcome =
             adapterKey: string;
             slice: string;
           };
+      /**
+       * Set on a turn stopped by its deadline or a wedge that left no slice
+       * failure to rest on: the runner backs off the whole source instead.
+       */
+      retrySource?: boolean;
     }
   /**
    * The source states something no unit can act on: a sweep floor that is no
@@ -5598,17 +5603,27 @@ export const runReconciliationWorkUnit = async (
     },
   });
   if (
-    outcome.type === "aborted" &&
-    (outcome.cause?.type === "turn-deadline" ||
-      outcome.cause?.type === "phase-wedge") &&
-    outcome.cause.slice !== null
+    outcome.type !== "aborted" ||
+    (outcome.cause?.type !== "turn-deadline" &&
+      outcome.cause?.type !== "phase-wedge")
   ) {
+    return outcome;
+  }
+  const { slice, unit } = outcome.cause;
+  // Stopped before its owed slices had rows, the turn listed nothing. What
+  // held it up is the source's, and the next turn would meet it on any other
+  // slice too, so the source rests rather than the slice.
+  const stoppedBeforeRecording = unit === "slice" && !owedSlices.recorded;
+  if (slice !== null && !stoppedBeforeRecording) {
     options.sliceRetries.set(
-      outcome.cause.slice,
+      slice,
       options.now().getTime() + RECONCILIATION_SLICE_RETRY_MS,
     );
   }
-  return outcome;
+  return {
+    ...outcome,
+    retrySource: unit !== "slice" || stoppedBeforeRecording,
+  };
 };
 
 const STOPPED_RECONCILIATION_SETTLEMENT_FAILURE = failureSink({

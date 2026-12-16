@@ -20,6 +20,7 @@ import {
   type ReconciliationLoopTiming,
   type ReconciliationSweepSummary,
   type ReconciliationTurnResult,
+  reconciliationTurnResult,
   runCaseLawReconciliationLoop,
 } from "./case-law-reconciliation";
 
@@ -524,6 +525,47 @@ describe("case law reconciliation loop", () => {
       "cz-ns",
     ]);
     expect(run.summaries.at(0)).toMatchObject({ leaseLost: 2, errored: 0 });
+  });
+
+  const stoppedSliceTurn = (retrySource: boolean): ReconciliationTurnResult =>
+    reconciliationTurnResult({
+      type: "aborted",
+      cause: { type: "phase-wedge" },
+      retrySource,
+    });
+
+  test("repeated stops no slice rests for back off the source further each time", async () => {
+    const run = await runLoop({
+      responders: [["cz-regional", () => stoppedSliceTurn(true)]],
+      turns: 6,
+    });
+
+    expect(gapsBetweenTurns(run)).toEqual([
+      TIMING.unitDelayMs * 2,
+      TIMING.unitDelayMs * 4,
+      TIMING.failureBackoffMaxMs,
+      TIMING.failureBackoffMaxMs,
+      TIMING.failureBackoffMaxMs,
+    ]);
+  });
+
+  test("a stop its own slice rests for costs the source no turn", async () => {
+    const run = await runLoop({
+      responders: [
+        ["cz-regional", () => stoppedSliceTurn(false)],
+        ["cz-ns", () => WORKED],
+      ],
+      turns: 6,
+    });
+
+    expect(turnOrder(run)).toEqual([
+      "cz-regional",
+      "cz-ns",
+      "cz-regional",
+      "cz-ns",
+      "cz-regional",
+      "cz-ns",
+    ]);
   });
 
   test("a failure is reported with the error that caused it", async () => {
