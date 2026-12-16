@@ -41,6 +41,13 @@ export const FLOW_RUN_INPUT_ENTITIES_MAX = 50;
  */
 export const CLAUSE_NUMBERING_LEVEL_LIMITS = { min: 0, max: 8 } as const;
 
+/** Font sizes use OOXML half-points. Margins, indents and spacing share a point range. */
+export const STYLE_SET_EDITOR_LIMITS = {
+  fontFamilyMaxLength: 128,
+  fontSizePt: { min: 1, max: 400, step: 0.5 },
+  layoutPt: { min: 0, max: 1440 },
+} as const;
+
 /**
  * Enabled skills an agent surface exposes: chat `load-skill`, template field
  * generators, and the MCP skill tools. The composer's slash menu must not

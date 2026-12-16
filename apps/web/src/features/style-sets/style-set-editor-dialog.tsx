@@ -4,6 +4,7 @@ import type { SubmitEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
+import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
@@ -278,7 +279,7 @@ const LoadedStyleSetEditor = ({
               <Input
                 autoFocus
                 id="style-set-editor-name"
-                maxLength={256}
+                maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
                 onChange={(event) => setName(event.currentTarget.value)}
                 required
                 value={name}

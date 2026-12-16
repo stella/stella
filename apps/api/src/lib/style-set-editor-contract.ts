@@ -1,19 +1,26 @@
 import * as v from "valibot";
 
+import { STYLE_SET_EDITOR_LIMITS } from "@stll/api-contract/limits";
+
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 import { expectedUpdatedAtSchema } from "@/api/lib/optimistic-concurrency";
 
-const fontFamilySchema = v.pipe(v.string(), v.minLength(1), v.maxLength(128));
+const { fontFamilyMaxLength, fontSizePt, layoutPt } = STYLE_SET_EDITOR_LIMITS;
+const fontFamilySchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(fontFamilyMaxLength),
+);
 const fontSizeSchema = v.pipe(
   v.number(),
-  v.minValue(1),
-  v.maxValue(400),
-  v.multipleOf(0.5),
+  v.minValue(fontSizePt.min),
+  v.maxValue(fontSizePt.max),
+  v.multipleOf(fontSizePt.step),
 );
-const paragraphSpacingSchema = v.pipe(
+const layoutPointSchema = v.pipe(
   v.number(),
-  v.minValue(0),
-  v.maxValue(1440),
+  v.minValue(layoutPt.min),
+  v.maxValue(layoutPt.max),
 );
 const alignmentSchema = v.picklist([
   "preserve",
@@ -28,8 +35,8 @@ const paragraphStyleSchema = v.object({
   fontSizePt: fontSizeSchema,
   bold: v.boolean(),
   alignment: alignmentSchema,
-  spaceBeforePt: paragraphSpacingSchema,
-  spaceAfterPt: paragraphSpacingSchema,
+  spaceBeforePt: layoutPointSchema,
+  spaceAfterPt: layoutPointSchema,
 });
 
 const numberedParagraphStyleSchema = v.intersect([
@@ -44,8 +51,8 @@ const numberedParagraphStyleSchema = v.intersect([
       "upperLetterParenthetical",
       "upperRoman",
     ]),
-    indentLeftPt: v.pipe(v.number(), v.minValue(0), v.maxValue(1440)),
-    hangingPt: v.pipe(v.number(), v.minValue(0), v.maxValue(1440)),
+    indentLeftPt: layoutPointSchema,
+    hangingPt: layoutPointSchema,
   }),
 ]);
 
@@ -61,7 +68,7 @@ export const styleSetEditorSettingsSchema = v.object({
       "onePoint5",
       "double",
     ]),
-    spaceAfterPt: paragraphSpacingSchema,
+    spaceAfterPt: layoutPointSchema,
   }),
   title: paragraphStyleSchema,
   level1: numberedParagraphStyleSchema,
@@ -71,10 +78,10 @@ export const styleSetEditorSettingsSchema = v.object({
   page: v.object({
     paperSize: v.picklist(["preserve", "a4", "letter", "legal"]),
     orientation: v.picklist(["portrait", "landscape"]),
-    marginTopPt: v.pipe(v.number(), v.minValue(0), v.maxValue(1440)),
-    marginBottomPt: v.pipe(v.number(), v.minValue(0), v.maxValue(1440)),
-    marginLeftPt: v.pipe(v.number(), v.minValue(0), v.maxValue(1440)),
-    marginRightPt: v.pipe(v.number(), v.minValue(0), v.maxValue(1440)),
+    marginTopPt: layoutPointSchema,
+    marginBottomPt: layoutPointSchema,
+    marginLeftPt: layoutPointSchema,
+    marginRightPt: layoutPointSchema,
   }),
 });
 
