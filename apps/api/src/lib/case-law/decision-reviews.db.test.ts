@@ -39,7 +39,7 @@ import {
 } from "@/api/lib/case-law/notice-modified-at";
 import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -336,10 +336,10 @@ const shuffled = <T>(items: readonly T[], seed: number): T[] => {
   const copy = [...items];
   for (let index = copy.length - 1; index > 0; index -= 1) {
     const other = Math.floor(random() * (index + 1));
-    [copy[index], copy[other]] = [
-      copy[other] ?? panic("Shuffle index out of range"),
-      copy[index] ?? panic("Shuffle index out of range"),
-    ];
+    const current = copy[index] ?? panic("Shuffle index out of range");
+    const swap = copy[other] ?? panic("Shuffle index out of range");
+    copy[index] = swap;
+    copy[other] = current;
   }
   return copy;
 };
@@ -720,12 +720,14 @@ test("every language version of a work stores and shows the one answer its notic
         metadata,
       });
       await runCitationGraphTransaction(
-        async (run) => await db.transaction(run),
+        transactionScopedDb(db),
         async (tx) =>
-          await writeDecisionReviews(
-            asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
-            { decisionId: id, country: "EU", previousIdentity: null, reviews },
-          ),
+          await writeDecisionReviews(tx, {
+            decisionId: id,
+            country: "EU",
+            previousIdentity: null,
+            reviews,
+          }),
       );
     }
     const read = await withPublicLawReaderRole(
@@ -1223,12 +1225,14 @@ const appealCorpus = async (db: ReturnType<typeof drizzle>) => {
       metadata,
     });
     await runCitationGraphTransaction(
-      async (run) => await db.transaction(run),
+      transactionScopedDb(db),
       async (tx) =>
-        await writeDecisionReviews(
-          asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
-          { decisionId: id, country: "EU", previousIdentity: null, reviews },
-        ),
+        await writeDecisionReviews(tx, {
+          decisionId: id,
+          country: "EU",
+          previousIdentity: null,
+          reviews,
+        }),
     );
     return reviews;
   };
