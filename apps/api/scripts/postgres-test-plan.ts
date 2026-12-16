@@ -2,8 +2,6 @@ import { panic } from "better-result";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { compareCodeUnit } from "@stll/collation";
-
 /**
  * These suites change committed tables in the common PostgreSQL test database.
  * They run after every ordinary suite, each in its own test process, so no CRUD
@@ -171,32 +169,19 @@ export const sharedTableDdlTargets = (
   return [...targets].toSorted();
 };
 
-type SharedTableDdlViolation = {
-  testPath: string;
-  tables: string[];
+/** The PostgreSQL gate includes database and integration suites too. */
+export const exclusivePostgresTests = (
+  sources: ReadonlyMap<string, string>,
+  sharedTables: ReadonlySet<string>,
+) => {
+  const paths = new Set(EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS);
+  for (const [file, source] of sources) {
+    if (sharedTableDdlTargets(source, sharedTables).length > 0) {
+      paths.add(file);
+    }
+  }
+  return paths;
 };
-
-type FindSharedTableDdlViolationsOptions = {
-  sources: ReadonlyMap<string, string>;
-  sharedTables: ReadonlySet<string>;
-  isolatedPaths?: ReadonlySet<string>;
-};
-
-/** Enumerate every PostgreSQL suite whose shared-table DDL lacks isolation. */
-export const findSharedTableDdlViolations = ({
-  sources,
-  sharedTables,
-  isolatedPaths = EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS,
-}: FindSharedTableDdlViolationsOptions): SharedTableDdlViolation[] =>
-  [...sources]
-    .filter(([testPath]) => /\.postgres\.test\.tsx?$/u.test(testPath))
-    .flatMap(([testPath, source]) => {
-      const tables = sharedTableDdlTargets(source, sharedTables);
-      return tables.length > 0 && !isolatedPaths.has(testPath)
-        ? [{ testPath, tables }]
-        : [];
-    })
-    .toSorted((left, right) => compareCodeUnit(left.testPath, right.testPath));
 
 const isMigrationRunnerModule = (testPath: string, specifier: string) => {
   if (specifier === "@/api/db/migration-runner") {
@@ -266,7 +251,7 @@ export const clusterExclusivePostgresTests = (
 export const classifyPostgresTestIsolation = async (
   apiRoot: string,
   testPaths: readonly string[],
-): Promise<Set<string>> => {
+) => {
   const sources = new Map(
     await Promise.all(
       testPaths.map(
@@ -278,18 +263,13 @@ export const classifyPostgresTestIsolation = async (
       ),
     ),
   );
-  const violations = findSharedTableDdlViolations({
-    sources,
-    sharedTables: readSharedTableNames(apiRoot),
-  });
-  if (violations.length === 0) {
-    return clusterExclusivePostgresTests(sources);
-  }
-  return panic(
-    `PostgreSQL tests that run DDL on shared tables require an exclusive test process:\n${violations
-      .map(({ testPath, tables }) => `  ${testPath}: ${tables.join(", ")}`)
-      .join("\n")}\nAdd each path to EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS.`,
-  );
+  return {
+    exclusivePaths: exclusivePostgresTests(
+      sources,
+      readSharedTableNames(apiRoot),
+    ),
+    clusterExclusivePaths: clusterExclusivePostgresTests(sources),
+  };
 };
 
 // Importing one of these boots the shared PGlite test database. Without a

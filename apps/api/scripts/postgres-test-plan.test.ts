@@ -6,11 +6,12 @@ import {
   anyBootsPgliteTestDatabase,
   assertTemplateDatabaseTestsAreExclusive,
   bootsPgliteTestDatabase,
+  classifyPostgresTestIsolation,
   clusterExclusivePostgresTests,
-  EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS,
-  findSharedTableDdlViolations,
+  exclusivePostgresTests,
   isolateSharedTableDdlTests,
   needsTemplateDatabase,
+  sharedTableDdlTargets,
   TEMPLATE_DATABASE_TEST_PATHS,
 } from "./postgres-test-plan";
 import { discoverGatedTestFiles } from "./run-gated-tests";
@@ -63,25 +64,38 @@ describe("PostgreSQL cluster-wide migration isolation", () => {
 });
 
 describe("PostgreSQL shared-table DDL isolation", () => {
-  test("rejects a non-isolated PostgreSQL DDL test and names every target", () => {
-    const testPath = "src/example.postgres.test.ts";
-    const violations = findSharedTableDdlViolations({
-      sources: new Map([
-        [
-          testPath,
-          `
-            await db.execute(sql\`DROP TRIGGER fixture ON public.contacts\`);
-            await db.execute(sql\`ALTER TABLE "public"."organization_settings" DROP COLUMN fixture\`);
-          `,
-        ],
-      ]),
-      sharedTables: SHARED_TABLES,
-      isolatedPaths: new Set(),
-    });
-
-    expect(violations).toEqual([
-      { testPath, tables: ["contacts", "organization_settings"] },
+  test("isolates DDL across all gated file names alongside explicit suites", () => {
+    const ordinary = "src/read.db.test.ts";
+    const alters = [
+      "src/write.db.test.ts",
+      "src/write.integration.test.ts",
+      "src/write.postgres.test.ts",
+    ];
+    const explicit =
+      "src/lib/lists/sanctions/monitoring-migrations.postgres.test.ts";
+    const sources = new Map([
+      [ordinary, "SELECT * FROM contacts"],
+      [explicit, "SELECT 1"],
     ]);
+    for (const file of alters) {
+      sources.set(file, 'ALTER TABLE "contacts" DISABLE TRIGGER fixture');
+    }
+    const paths = exclusivePostgresTests(sources, SHARED_TABLES);
+    expect(isolateSharedTableDdlTests([...sources.keys()], paths)).toEqual([
+      [ordinary],
+      [explicit],
+      ...alters.map((file) => [file]),
+    ]);
+    expect(paths.has(ordinary)).toBe(false);
+  });
+
+  test("identifies each shared target in a multi-statement suite", () => {
+    expect(
+      sharedTableDdlTargets(
+        'DROP TRIGGER fixture ON public.contacts; ALTER TABLE "public"."organization_settings" DROP COLUMN fixture',
+        SHARED_TABLES,
+      ),
+    ).toEqual(["contacts", "organization_settings"]);
   });
 
   test("detects every target of TRUNCATE and DROP TABLE lists, with or without TABLE", () => {
@@ -95,15 +109,9 @@ describe("PostgreSQL shared-table DDL isolation", () => {
       'db.execute("DROP TABLE fixture")\ndb.execute("LOCK contacts")',
     ]) {
       expect(
-        findSharedTableDdlViolations({
-          sources: new Map([["src/example.postgres.test.ts", statement]]),
-          sharedTables: SHARED_TABLES,
-          isolatedPaths: new Set(),
-        }),
+        sharedTableDdlTargets(statement, SHARED_TABLES),
         statement,
-      ).toEqual([
-        { testPath: "src/example.postgres.test.ts", tables: ["contacts"] },
-      ]);
+      ).toEqual(["contacts"]);
     }
   });
 
@@ -121,30 +129,10 @@ describe("PostgreSQL shared-table DDL isolation", () => {
       "LOCK contacts",
     ]) {
       expect(
-        findSharedTableDdlViolations({
-          sources: new Map([["src/example.postgres.test.ts", statement]]),
-          sharedTables: SHARED_TABLES,
-          isolatedPaths: new Set(),
-        }),
+        sharedTableDdlTargets(statement, SHARED_TABLES),
         statement,
-      ).toEqual([
-        { testPath: "src/example.postgres.test.ts", tables: ["contacts"] },
-      ]);
+      ).toEqual(["contacts"]);
     }
-  });
-
-  test("accepts shared-table DDL only when its file is isolated", () => {
-    const testPath =
-      "src/lib/lists/sanctions/monitoring-migrations.postgres.test.ts";
-    expect(
-      findSharedTableDdlViolations({
-        sources: new Map([
-          [testPath, "DROP TRIGGER fixture ON public.contacts"],
-        ]),
-        sharedTables: SHARED_TABLES,
-        isolatedPaths: EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS,
-      }),
-    ).toEqual([]);
   });
 
   test("runs each shared-table DDL file after the ordinary batch", () => {
@@ -217,14 +205,16 @@ describe("PostgreSQL shared batch", () => {
   test("contains no module mocks", async () => {
     const apiRoot = path.resolve(import.meta.dir, "..");
     const runner = packageJson.ciGateTestRunners["test:postgres"];
-    const sharedFiles = (
-      await discoverGatedTestFiles({
-        apiRoot,
-        gate: runner.gate,
-        testFileGlob: runner.testFileGlob,
-      })
-    ).filter(
-      (testPath) => !EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS.has(testPath),
+    const files = await discoverGatedTestFiles({
+      apiRoot,
+      gate: runner.gate,
+      testFileGlob: runner.testFileGlob,
+    });
+    const { exclusivePaths, clusterExclusivePaths } =
+      await classifyPostgresTestIsolation(apiRoot, files);
+    const sharedFiles = files.filter(
+      (testPath) =>
+        !exclusivePaths.has(testPath) && !clusterExclusivePaths.has(testPath),
     );
     expect(sharedFiles.length).toBeGreaterThan(0);
     const mocking: string[] = [];
@@ -236,7 +226,7 @@ describe("PostgreSQL shared batch", () => {
     }
     expect(
       mocking,
-      `These PostgreSQL suites call mock.module in the shared test process; move the mocked cases to a .db.test.ts file, which runs in its own process:\n${mocking.join("\n")}`,
+      `These PostgreSQL suites call mock.module in the shared test process; isolate the suite in its own process:\n${mocking.join("\n")}`,
     ).toEqual([]);
   });
 });
