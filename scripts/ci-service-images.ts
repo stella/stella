@@ -1272,7 +1272,11 @@ if (import.meta.main) {
         [...new Set(images)].map(
           async (image): Promise<[string, string | null]> => [
             image,
-            await pullImage(image, sourceForMirror(image), { allowLocalTags }),
+            await pullImage(
+              enabled && !allowLocalTags ? await resolve(image) : image,
+              sourceForMirror(image),
+              { allowLocalTags },
+            ),
           ],
         ),
       ),

@@ -89,9 +89,7 @@ jobs:
         env:
           CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
           POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
-        run: |
-          POSTGRES_IMAGE="$(bun .workflow-tooling/scripts/ci-service-images.ts --image "$POSTGRES_IMAGE")"
-          bash .workflow-tooling/scripts/ci/start-service-containers.sh
+        run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
 
       - name: Log out of the test service registry
         if: always()

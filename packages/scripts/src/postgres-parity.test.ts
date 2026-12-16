@@ -58,12 +58,7 @@ const missingWorkflowParity = (
     const setupIndex = steps.findIndex((step: unknown) => {
       const run = record(step)["run"];
       return (
-        typeof run === "string" &&
-        run
-          .split("\n")
-          .some((line) =>
-            line.trimEnd().endsWith("/start-service-containers.sh"),
-          )
+        typeof run === "string" && run.endsWith("/start-service-containers.sh")
       );
     });
     const setup = steps.at(setupIndex);
