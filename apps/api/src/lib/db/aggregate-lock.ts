@@ -3730,7 +3730,8 @@ export const lockFreeCaseLawDecisionRows = async ({
  * waiting (`lockFreeCaseLawDecisionRows`), and answer the page up to the first
  * of those rows another transaction holds. The walk moves its cursor over the
  * answer alone, so its next page begins at the held row and none is passed
- * over. An empty answer to a page with rows is a walk that has to look again.
+ * over. A page whose first row is held is `held`: the walk made no progress,
+ * and its caller bounds how long it looks again.
  */
 export const lockCaseLawDecisionWalkPage = async <
   TRow extends { id: SafeId<"caseLawDecision"> },
@@ -3744,13 +3745,18 @@ export const lockCaseLawDecisionWalkPage = async <
   page: readonly TRow[];
   /** Whether the walk writes this row, or only reads past it. */
   writes: (row: TRow) => boolean;
-}): Promise<TRow[]> => {
+}): Promise<{ type: "held" } | { type: "walked"; rows: TRow[] }> => {
   const free = await lockFreeCaseLawDecisionRows({
     tx,
     decisionIds: page.filter(writes).map(({ id }) => id),
   });
   const held = page.findIndex((row) => writes(row) && !free.has(row.id));
-  return page.slice(0, held === -1 ? page.length : held);
+  return held === 0
+    ? { type: "held" }
+    : {
+        type: "walked",
+        rows: page.slice(0, held === -1 ? page.length : held),
+      };
 };
 
 /**
@@ -4045,7 +4051,11 @@ export const lockCaseLawCorpusUploadReservationsOf = async ({
           sectionsKey: intents.normalizedS3Key,
           astKey: intents.astS3Key,
           reservedBy: intents.reservedBy,
-          leaseExpiresAt: intents.leaseExpiresAt,
+          // By the clock every writer shares, not this process's own.
+          leaseRemainingMs:
+            sql<number>`ceil(extract(epoch FROM (${intents.leaseExpiresAt} - clock_timestamp())) * 1000)`.mapWith(
+              Number,
+            ),
         })
         .from(intents)
         .where(

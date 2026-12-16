@@ -226,10 +226,11 @@ export type ReserveCaseLawCorpusUploadIntentResult =
       leaseExpiresAt: Date;
     }
   /**
-   * Another writer holds the decision's reservation, until its lease ends at
-   * the latest; null where that writer settled while this one asked.
+   * Another writer holds the decision's reservation, for what is left of its
+   * lease by the database's clock at most; null where that writer settled
+   * while this one asked.
    */
-  | { type: "busy"; leaseExpiresAt: Date | null }
+  | { type: "busy"; leaseRemainingMs: number | null }
   /** An address it would write is being removed (`corpus-address-holds.ts`). */
   | { type: "held" }
   /** The row has left the pack this write would keep it in; read it again. */
@@ -524,7 +525,6 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           decisionIds: contended,
         });
 
-        const now = Temporal.Now.instant().epochMilliseconds;
         const renewed: SafeId<"caseLawCorpusUploadIntent">[] = [];
         const superseded: SafeId<"caseLawCorpusUploadIntent">[] = [];
         const replacements: SafeId<"caseLawDecision">[] = [];
@@ -532,10 +532,10 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           const reservation =
             byDecision.get(row.decisionId) ?? panic("Reservation lost");
           const own = reservedBy !== undefined && row.reservedBy === reservedBy;
-          if (!own && row.leaseExpiresAt.getTime() > now) {
+          if (!own && row.leaseRemainingMs > 0) {
             outcomes.set(row.decisionId, {
               type: "busy",
-              leaseExpiresAt: row.leaseExpiresAt,
+              leaseRemainingMs: row.leaseRemainingMs,
             });
             continue;
           }
@@ -560,7 +560,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           if (!outcomes.has(decisionId)) {
             // The row carries no active reservation any more: another writer
             // settled between the insert and the lock.
-            outcomes.set(decisionId, { type: "busy", leaseExpiresAt: null });
+            outcomes.set(decisionId, { type: "busy", leaseRemainingMs: null });
           }
         }
 

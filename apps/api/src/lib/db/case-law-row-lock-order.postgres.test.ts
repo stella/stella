@@ -11,6 +11,10 @@ import { describe, expect, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 
 import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
+import {
+  BackfillLockWaitError,
+  runBackfillPass,
+} from "@stll/db-load-gate/backfill-pass";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -554,19 +558,31 @@ if (!databaseUrl || !enabled) {
       await withHeldRow(DECISIONS_ONLY, async ({ hold, rows, scopedDb }) => {
         await hold();
         const page = rows.decisionIds.map((id) => ({ id }));
-        const walked = async (writes: (n: number) => boolean) =>
+        const walk = async (from: number, writes: (n: number) => boolean) =>
           await scopedDb(
             async (tx) =>
               await lockCaseLawDecisionWalkPage({
                 tx,
-                page,
+                page: page.slice(from),
                 writes: ({ id }) => writes(rows.decisionIds.indexOf(id)),
               }),
           );
-        // Each answers while the row is held, so neither waited for it.
-        expect(await walked(() => true)).toEqual(page.slice(0, HELD));
-        expect(await walked((n) => n !== HELD)).toEqual(page);
-        expect(await walked((n) => n === HELD)).toEqual(page.slice(0, HELD));
+        const upToHeld = {
+          type: "walked" as const,
+          rows: page.slice(0, HELD),
+        };
+        // Each answers while the row is held, so none waited for it.
+        expect(await walk(0, () => true)).toEqual(upToHeld);
+        expect(await walk(0, (n) => n === HELD)).toEqual(upToHeld);
+        expect(await walk(0, (n) => n !== HELD)).toEqual({
+          type: "walked",
+          rows: page,
+        });
+        expect(await walk(HELD, () => true)).toEqual({ type: "held" });
+        expect(await walk(ROWS, () => true)).toEqual({
+          type: "walked",
+          rows: [],
+        });
       });
     }, 120_000); // timeout: clones and drops the case-law tables
 
@@ -590,11 +606,24 @@ if (!databaseUrl || !enabled) {
             cursor: before,
             done: false,
           });
-          expect(await link(before)).toEqual({
-            linked: 0,
-            cursor: before,
-            done: false,
+          // A pass that meets only the held row gives up at its bound.
+          let now = 0;
+          const pass = await runBackfillPass({
+            step: async () => {
+              const page = await link(before);
+              return { done: page.done, sleepMs: 0, value: page };
+            },
+            clock: () => now,
+            sleep: async (milliseconds) => {
+              now += milliseconds;
+              return await Promise.resolve();
+            },
+            maxLockWaitMs: 5000,
+            log: () => undefined,
           });
+          expect(pass.isErr() && pass.error).toBeInstanceOf(
+            BackfillLockWaitError,
+          );
           await release();
           expect(await link(before)).toEqual({
             linked: ROWS - HELD,

@@ -229,14 +229,13 @@ const walkBatch = async (
       id: brandPersistedCaseLawDecisionId(id),
       differs,
     }));
-  const walked = await lockCaseLawDecisionWalkPage({
+  const locked = await lockCaseLawDecisionWalkPage({
     tx,
     page,
     writes: ({ differs }) => differs,
   });
-  const last = walked.at(-1);
   // Another writer holds the first row to rewrite: the next run looks again.
-  if (last === undefined && page.length > 0) {
+  if (locked.type === "held") {
     return {
       walk,
       phase: "waiting",
@@ -247,6 +246,8 @@ const walkBatch = async (
       queuedHosts: 0,
     };
   }
+  const walked = locked.rows;
+  const last = walked.at(-1);
   const differing = walked.filter(({ differs }) => differs).map(({ id }) => id);
   const rewritten =
     differing.length === 0

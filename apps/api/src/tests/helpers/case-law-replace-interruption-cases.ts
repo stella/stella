@@ -457,12 +457,12 @@ export const registerReplaceInterruptionCases = ({
           ...left.map(({ leaseExpiresAt }) => leaseExpiresAt.getTime()),
         );
         const started = Temporal.Now.instant().epochMilliseconds;
-        const waits: number[] = [];
+        const wakes: number[] = [];
         // The leases end once the load has asked to wait for them.
         const { load } = replaceLoader({
           ...scope,
           whileWaiting: async (milliseconds) => {
-            waits.push(milliseconds);
+            wakes.push(Temporal.Now.instant().epochMilliseconds + milliseconds);
             await scope.scopedDb(
               async (tx) =>
                 await tx
@@ -485,10 +485,12 @@ export const registerReplaceInterruptionCases = ({
           excepted: 0,
         });
 
-        const longest = Math.max(...waits);
-        expect(longest).toBeLessThanOrEqual(leasesEnd - started);
-        // Far past what the retries alone would have waited.
-        expect(longest).toBeGreaterThan(CORPUS_UPLOAD_INTENT_LEASE_MS / 2);
+        // Past the end of the last lease by more than a timer's early firing,
+        // and far past what the retries alone would have waited.
+        expect(Math.max(...wakes)).toBeGreaterThan(leasesEnd + 500);
+        expect(leasesEnd - started).toBeGreaterThan(
+          CORPUS_UPLOAD_INTENT_LEASE_MS / 2,
+        );
       });
     },
     timeoutMs,

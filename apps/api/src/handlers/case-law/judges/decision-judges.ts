@@ -8,6 +8,7 @@ import type {
   PrintedDecisionJudge,
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
+import { BackfillLockWaitError } from "@stll/db-load-gate/backfill-pass";
 
 import {
   caseLawDecisionJudges,
@@ -485,8 +486,10 @@ export type RelinkUnmatchedDecisionJudgesPage = {
  * The page holds its decision rows before it writes their judges, as every
  * writer of a stored decision's judges does. It never waits for one: the page
  * ends before the first decision another writer holds, where the next one
- * begins. The update reads the decision's court again: a decision that moved
- * to another court since the page was read is linked by whoever moved it.
+ * begins. A page that begins at a held one throws `BackfillLockWaitError`, so
+ * the pass counts it against its lock wait bound. The update reads the
+ * decision's court again: a decision that moved to another court since the
+ * page was read is linked by whoever moved it.
  */
 export const relinkUnmatchedDecisionJudgesPage = async (
   tx: Pick<Transaction, "execute" | "update">,
@@ -511,9 +514,19 @@ export const relinkUnmatchedDecisionJudgesPage = async (
       ? { id: brandPersistedCaseLawDecisionId(row["id"]) }
       : panic("Decision judge relink page returned an invalid row"),
   );
-  const walked = (
-    await lockCaseLawDecisionWalkPage({ tx, page, writes: () => true })
-  ).map(({ id }) => id);
+  const locked = await lockCaseLawDecisionWalkPage({
+    tx,
+    page,
+    writes: () => true,
+  });
+  if (locked.type === "held") {
+    throw new BackfillLockWaitError({
+      message: "Another writer holds the next decision to relink",
+      relation: "case_law_decisions",
+      cause: null,
+    });
+  }
+  const walked = locked.rows.map(({ id }) => id);
   const done = page.length < size && walked.length === page.length;
   const last = walked.at(-1);
   if (last === undefined) {

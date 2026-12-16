@@ -176,7 +176,7 @@ describe("case-law corpus upload intents", () => {
     // pack can never be released while a row still reaches into it.
     expect(packRefs).toBeGreaterThan(apply);
     expect(intentRemoved).toBeGreaterThan(packRefs);
-    expect(source).toContain("row.leaseExpiresAt.getTime() > now");
+    expect(source).toContain("if (!own && row.leaseRemainingMs > 0) {");
   });
 
   test("asks whether a pack is live in one statement, so one snapshot", () => {

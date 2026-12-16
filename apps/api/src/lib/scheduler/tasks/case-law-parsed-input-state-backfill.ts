@@ -54,14 +54,15 @@ export const createCaseLawParsedInputStateBackfill = ({
         // An abort during the page read must not derive one more batch.
         signal.throwIfAborted();
         const underived = ({ state }: (typeof page)[number]) => state === null;
-        const walked = await lockCaseLawDecisionWalkPage({
+        const locked = await lockCaseLawDecisionWalkPage({
           tx,
           page,
           writes: underived,
         });
+        const walked = locked.type === "held" ? [] : locked.rows;
         const last = walked.at(-1);
-        // Another writer holds the first row to derive: the next batch asks
-        // for the same page again.
+        // Another writer holds the first row to derive: the next run asks for
+        // the same page again.
         if (last === undefined) {
           return { cursor, done: false, value: 0 };
         }

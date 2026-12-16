@@ -308,12 +308,17 @@ describe.skipIf(!enabled)("case-law source redistribution mirror", () => {
         const started = await step(db, null, 4);
         const held = Promise.withResolvers<undefined>();
         const released = Promise.withResolvers<undefined>();
-        // The third in id order, taken after the walk began.
+        // The third in id order, taken after the walk began. Found before it is
+        // locked: a locking query also locks the rows its OFFSET passes over.
         const writing = writer.transaction(async (tx) => {
           await tx.execute(sql`
             SELECT id FROM case_law_decisions
-            WHERE source_id = ${source}::uuid
-            ORDER BY id OFFSET 2 LIMIT 1 FOR NO KEY UPDATE
+            WHERE id = (
+              SELECT id FROM case_law_decisions
+              WHERE source_id = ${source}::uuid
+              ORDER BY id OFFSET 2 LIMIT 1
+            )
+            FOR NO KEY UPDATE
           `);
           held.resolve(undefined);
           await released.promise;

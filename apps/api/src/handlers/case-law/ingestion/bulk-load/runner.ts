@@ -2,7 +2,6 @@ import { panic, Result } from "better-result";
 
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 import type { VerdictKind } from "@stll/db-load-gate/health";
-import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { CaseLawBulkLoadWrites } from "@/api/db/schema";
@@ -238,15 +237,15 @@ export type BulkLoadRunOptions = {
 const RETRY_DELAY_MS = 1000;
 const RETRY_DELAY_CAP_MS = 30_000;
 
+/** A timer may fire early, and a lease is over only past its end. */
+const LEASE_WAKE_MARGIN_MS = 1000;
+
 /**
- * How long another writer's upload reservation may still stand: the wait a
- * lease bounds, so the next try takes a stopped writer's reservation over.
+ * The wait after which another writer's upload reservation is over, so the
+ * next try takes a stopped writer's reservation over.
  */
-const leaseRemainingMs = (until: Date): number =>
-  Math.min(
-    CORPUS_UPLOAD_INTENT_LEASE_MS,
-    Math.max(0, until.getTime() - Temporal.Now.instant().epochMilliseconds),
-  );
+const leaseWaitMs = (remainingMs: number): number =>
+  Math.min(CORPUS_UPLOAD_INTENT_LEASE_MS, remainingMs) + LEASE_WAKE_MARGIN_MS;
 
 const causes = (error: unknown): unknown[] => {
   const chain: unknown[] = [];
@@ -399,7 +398,7 @@ type ChunkAttempt =
   | { type: "readmit"; sleepMs: number }
   | { type: "resize"; size: number }
   | { type: "retry"; reason: Exclude<ChunkRetry, "upload-held"> }
-  | { type: "retry"; reason: "upload-held"; until: Date }
+  | { type: "retry"; reason: "upload-held"; forMs: number }
   | { type: "overran" }
   | { type: "stopped"; stop: BulkLoadRunStop };
 
@@ -736,7 +735,7 @@ const attemptChunk = async (
     case "ledger-moved":
       return { type: "retry", reason: refusal.type };
     case "upload-held":
-      return { type: "retry", reason: refusal.type, until: refusal.until };
+      return { type: "retry", reason: refusal.type, forMs: refusal.forMs };
     // A try again would meet the same refusal: stop with its reason.
     case "part-unloadable":
     case "source-mismatch":
@@ -973,7 +972,7 @@ const loadNextChunk = async (
       governor.sleep,
       Math.max(
         Math.min(RETRY_DELAY_CAP_MS, RETRY_DELAY_MS * 2 ** (attempt - 1)),
-        tried.reason === "upload-held" ? leaseRemainingMs(tried.until) : 0,
+        tried.reason === "upload-held" ? leaseWaitMs(tried.forMs) : 0,
       ),
       context.signal,
     );
