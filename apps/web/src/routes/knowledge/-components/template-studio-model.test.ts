@@ -5,6 +5,10 @@ import {
   studioFieldToManifestField,
 } from "./template-studio-model";
 import {
+  defaultStudioField,
+  useTemplateStudioStore,
+} from "./template-studio-store";
+import {
   type TemplateEditableField,
   templateValueSourcePatch,
   templateValueSourceTransition,
@@ -215,4 +219,29 @@ describe("template value-source state", () => {
       conditionAst: undefined,
     });
   });
+});
+
+test("undo and redo follow the mirrored field without overriding an explicit AI choice", () => {
+  const studio = useTemplateStudioStore.getState();
+  const path = "signer";
+  const templateId = "engagement";
+  const original = { type: "field", path, from: 1 } as const;
+  const mirror = { type: "field", path, from: 30 } as const;
+  const adapts = () => useTemplateStudioStore.getState().fields.at(0)?.aiAdapt;
+  studio.init({ templateId, fields: [defaultStudioField(path)] });
+  try {
+    studio.setOutline([original, mirror]);
+    studio.adaptMirroredField(path);
+    expect(adapts()).toBe(true);
+    studio.setOutline([original]);
+    expect(adapts()).toBe(false);
+    studio.setOutline([original, mirror]);
+    expect(adapts()).toBe(true);
+    studio.upsertField(path, { aiAdapt: true });
+    studio.setOutline([original]);
+    expect(adapts()).toBe(true);
+  } finally {
+    studio.reset(templateId);
+    studio.setOutline([]);
+  }
 });

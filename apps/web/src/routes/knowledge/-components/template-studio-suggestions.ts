@@ -4,12 +4,8 @@ import type { Node as PMNode } from "@tiptap/pm/model";
  *
  * Turns (literal -> replacement) specs — derived from
  * `suggest_changes` tool operations — into one AISuggestion per
- * occurrence of each literal. Occurrences and their context windows come
- * from the same positional-text model the staleness resolver searches
- * (`buildPositionalText`, blocks joined with "\n") — contexts built any
- * other way fail to re-anchor after the first edit and the suggestions
- * all go stale. One suggestion per span: first spec wins per occupied
- * range.
+ * occurrence of each literal. Context is for display. Only unchanged
+ * spans in the document projection may be accepted.
  */
 import { panic } from "better-result";
 
@@ -26,8 +22,7 @@ import { findSearchMatchKeyRanges } from "@stll/text-normalize/search-match-key"
 
 import { createUuid } from "@/lib/uuid";
 
-/** Chars of surrounding text recorded so suggestions survive document edits
- *  (the host re-anchors stale ranges via contextBefore/After). */
+/** Surrounding text shown alongside the proposed change. */
 const CONTEXT_CHARS = 24;
 
 export type ReplacementSpec = {
@@ -50,8 +45,39 @@ export type ReplacementSpec = {
   scopeText?: string;
 };
 
+export type StudioSuggestion = AISuggestion & { sourceDoc: PMNode };
+
+// Canonical edits can replace a whole paragraph. Keep only the unchanged
+// prefix and suffix. If the two overlap (deleting one of two identical
+// phrases), either occurrence could have changed, so trust neither.
+export const studioSuggestionRange = (
+  doc: PMNode,
+  { sourceDoc, range, originalText }: StudioSuggestion,
+) => {
+  const start = sourceDoc.content.findDiffStart(doc.content);
+  if (start === null) {
+    return range;
+  }
+  const end = sourceDoc.content.findDiffEnd(doc.content);
+  if (!end) {
+    return null;
+  }
+  const shift = end.b - end.a;
+  if (range.to <= Math.min(start, end.a, end.b)) {
+    return range;
+  }
+  if (range.from < Math.max(end.a, start, start - shift)) {
+    return null;
+  }
+  const from = range.from + shift;
+  const to = range.to + shift;
+  return doc.textBetween(from, to, "\n", "\n") === originalText
+    ? { from, to }
+    : null;
+};
+
 export type BuildReplacementSuggestionsResult = {
-  suggestions: AISuggestion[];
+  suggestions: StudioSuggestion[];
   /** Ids of specs that produced at least one in-document suggestion. */
   placedSpecIds: Set<string>;
 };
@@ -73,7 +99,7 @@ export const buildReplacementSuggestions = (
 ): BuildReplacementSuggestionsResult => {
   const positional = buildPositionalText(doc);
   const haystack = positional.text;
-  const suggestions: AISuggestion[] = [];
+  const suggestions: StudioSuggestion[] = [];
   const placedSpecIds = new Set<string>();
   const occupied: { from: number; to: number }[] = options?.occupiedRanges
     ? [...options.occupiedRanges]
@@ -109,7 +135,8 @@ export const buildReplacementSuggestions = (
         const id = createUuid();
         spec.registerMeta?.(id);
         placedSpecIds.add(spec.id);
-        const suggestion: AISuggestion = {
+        const suggestion: StudioSuggestion = {
+          sourceDoc: doc,
           id,
           topic: spec.topic,
           severity: "substantive",

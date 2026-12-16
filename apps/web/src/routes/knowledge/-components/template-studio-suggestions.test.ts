@@ -15,6 +15,7 @@ import {
   extractCompletedStreamingOperations,
   extractFieldMarkerPath,
   operationFingerprint,
+  studioSuggestionRange,
 } from "./template-studio-suggestions";
 import type {
   BuildReplaceSpecArgs,
@@ -192,6 +193,17 @@ const previousSuggestionProjection = ({
 };
 
 describe("buildReplacementSuggestions", () => {
+  test("a deletion that could remove either identical phrase retires both anchors", () => {
+    const { suggestions } = buildReplacementSuggestions(
+      makeDoc(["Ada and Ada"]),
+      [spec({ literalText: "Ada", suggestedText: "{{signer}}" })],
+    );
+    const remaining = makeDoc(["Ada"]);
+    expect(
+      suggestions.map((item) => studioSuggestionRange(remaining, item)),
+    ).toEqual([null, null]);
+  });
+
   test("matches the previous scoped, ordered literal-scan outputs for generated inputs", () => {
     const generatedParagraphs = fc
       .array(

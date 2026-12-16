@@ -44,12 +44,10 @@ import type {
   FolioDocumentOperationResult,
 } from "@stll/folio-core";
 import {
-  resolveSuggestionAnchor,
   setAISuggestionsMeta,
   setFocusedSuggestionMeta,
 } from "@stll/folio-react";
 import type {
-  AISuggestion,
   AISuggestionPreset,
   DocxEditorRef,
   FolioAIEditSnapshot,
@@ -139,12 +137,14 @@ import {
   extractFieldMarkerPath,
   filledByForFieldMeta,
   operationFingerprint,
+  studioSuggestionRange,
   toTemplateEditOperation,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
 import type {
   BuildReplaceSpecArgs,
   DocxEditOperation,
   ReplacementSpec,
+  StudioSuggestion,
   SuggestedFieldMeta,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
 
@@ -170,6 +170,9 @@ type TemplateStudioChatProps = {
   editorRef: RefObject<DocxEditorRef | null>;
   /** Reactive live PM view (Folio creates it lazily and re-reports). */
   editorView: EditorView | null;
+  documentChangeRef: RefObject<
+    ((doc: EditorView["state"]["doc"]) => void) | null
+  >;
   /** Read the page's live view ref — fresher than the reactive prop. */
   getView: () => EditorView | null;
   /** Force Folio's lazily created PM view (it defers until interaction). */
@@ -309,6 +312,7 @@ const TemplateStudioChatInner = ({
   fileName,
   editorRef,
   editorView,
+  documentChangeRef,
   getView,
   ensureView,
   awaitView,
@@ -388,7 +392,32 @@ const TemplateStudioChatInner = ({
 
   // ---- in-document suggestions ----------------------------------------------
 
-  const [suggestions, setSuggestions] = useState<AISuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<StudioSuggestion[]>([]);
+  useMountEffect(() => {
+    documentChangeRef.current = (doc) => {
+      setSuggestions((previous) => {
+        if (
+          !previous.some(
+            (item) => item.status === "pending" && item.sourceDoc !== doc,
+          )
+        ) {
+          return previous;
+        }
+        return previous.map((item) => {
+          if (item.status !== "pending") {
+            return item;
+          }
+          const range = studioSuggestionRange(doc, item);
+          return range
+            ? { ...item, sourceDoc: doc, range }
+            : { ...item, status: "stale" };
+        });
+      });
+    };
+    return () => {
+      documentChangeRef.current = null;
+    };
+  });
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   // Field metadata per suggestion id, consumed on accept (AISuggestion
@@ -520,7 +549,7 @@ const TemplateStudioChatInner = ({
     );
   };
 
-  const applyTargets = (targets: AISuggestion[]) => {
+  const applyTargets = (targets: StudioSuggestion[]) => {
     const view = getView();
     if (!view || targets.length === 0) {
       return;
@@ -587,7 +616,7 @@ const TemplateStudioChatInner = ({
     if (!view || !target) {
       return;
     }
-    const anchor = resolveSuggestionAnchor(view.state.doc, target);
+    const anchor = studioSuggestionRange(view.state.doc, target);
     if (anchor) {
       scrollEditorToPos(view, anchor.from);
     }

@@ -1,5 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { EditorView } from "@tiptap/pm/view";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import type { DocxEditorRef } from "@stll/folio-react";
@@ -205,4 +206,44 @@ test("accepted suggestions are written to the document", async () => {
   expect(blockTexts()).toEqual(["Signed by Ada for Lindqvist."]);
   await accept([company]);
   expect(blockTexts()).toEqual(["Signed by Ada for {{company}}."]);
+});
+
+test("an edited occurrence cannot redirect acceptance to another match", async () => {
+  const { editor, view } = await openEditor("Signed by Ada and Ada.");
+  const { suggestions } = buildReplacementSuggestions(view.state.doc, [
+    {
+      id: "signer",
+      literalText: "Ada",
+      suggestedText: "{{signer}}",
+      topic: "",
+      rationale: "",
+    },
+  ]);
+  const [first, second] = suggestions;
+  if (!first || !second) {
+    panic("Missing signer suggestions");
+  }
+  await act(async () => {
+    expect(
+      applyStudioChange({
+        editor,
+        view,
+        edits: [{ type: "text", range: first.range, text: "Morgan" }],
+      }),
+    ).toBe(true);
+  });
+  expect(suggestionChange(view.state.doc, [first])).toEqual({
+    applied: [],
+    edits: [],
+    stale: [first.id],
+  });
+  const result = suggestionChange(view.state.doc, [first, second]);
+  expect(result.stale).toEqual([first.id]);
+  expect(result.applied).toEqual([second.id]);
+  await act(async () => {
+    expect(applyStudioChange({ editor, view, edits: result.edits })).toBe(true);
+  });
+  expect(
+    editor.createAIEditSnapshot()?.blocks.map((block) => block.text),
+  ).toEqual(["Signed by Morgan and {{signer}}."]);
 });
