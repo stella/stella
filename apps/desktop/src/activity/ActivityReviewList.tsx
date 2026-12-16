@@ -741,7 +741,8 @@ const useRowCombining = (session: ActivityDaySession) => {
       ? []
       : selectable
           .filter(({ id }) => openIds.includes(id))
-          .toSorted((left, right) => left.startMs - right.startMs);
+          // `filter` gives a fresh array: older WebViews lack `toSorted`.
+          .sort((left, right) => left.startMs - right.startMs);
   const open =
     parts.length >= 2 ? { entry: combinedSuggestion(parts), parts } : null;
   const { accept } = session.acceptance(() => {

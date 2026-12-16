@@ -585,7 +585,8 @@ export const toSuggestion = (group: DayReviewGroup): ActivitySuggestion => {
 /** The id of the one entry several rows combine into: the same rows, in
  * any order, are the same entry. */
 export const combinedSuggestionId = (ids: readonly string[]) =>
-  `combined:${ids.toSorted().join("+")}`;
+  // A copy sorted in place: older WebViews lack `toSorted`.
+  `combined:${[...ids].sort().join("+")}`;
 
 /**
  * Several rows as the one entry they combine into: all their recorded time
@@ -596,9 +597,11 @@ export const combinedSuggestionId = (ids: readonly string[]) =>
 export const combinedSuggestion = (
   parts: readonly ActivitySuggestion[],
 ): ActivitySuggestion => {
+  // `flatMap` gives a fresh array to sort in place: older WebViews lack
+  // `toSorted`.
   const segments = parts
     .flatMap((part) => part.segments)
-    .toSorted((left, right) => left.startMs - right.startMs);
+    .sort((left, right) => left.startMs - right.startMs);
   const runs = contiguousRuns(segments);
   const matter = parts.at(0)?.matter ?? null;
   const shared =
@@ -613,7 +616,7 @@ export const combinedSuggestion = (
     matter: shared ? matter : null,
     ranges: parts
       .flatMap((part) => part.ranges)
-      .toSorted(
+      .sort(
         (left, right) =>
           Temporal.Instant.from(left.start).epochMilliseconds -
           Temporal.Instant.from(right.start).epochMilliseconds,
