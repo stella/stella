@@ -522,7 +522,8 @@ function AuditLogsTableBody({ state }: { state: AuditTableRows }) {
       return (
         <TableRow>
           <TableCell
-            className="text-destructive h-24 text-center font-medium"
+            align="center"
+            className="text-destructive h-24 font-medium"
             colSpan={AUDIT_LOG_COLUMN_COUNT}
           >
             <QueryViewFeedback view={state} />
@@ -534,7 +535,9 @@ function AuditLogsTableBody({ state }: { state: AuditTableRows }) {
         return (
           <TableRow>
             <TableCell
-              className="text-muted-foreground h-24 text-center"
+              align="center"
+              className="h-24"
+              tone="muted"
               colSpan={AUDIT_LOG_COLUMN_COUNT}
             >
               {t("settings.organization.auditLogsEmpty")}

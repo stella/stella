@@ -51,6 +51,10 @@ rather than raw colour values.
 
 ## Core Beliefs
 
+**Every new feature should make stella feel more coherent, even as it
+becomes more capable. Complexity belongs in the implementation.
+Simplicity belongs in the experience.**
+
 Users notice the little things. Every interaction should feel smooth, good UX
 is invisible, and minimum clutter keeps users in the flow.
 
@@ -62,6 +66,26 @@ with the count and available actions while the rows stay put.
 Before someone shares work, changes data or spends credits, show who
 or what is affected and any cost. Use existing chat controls to show which
 sources are in scope and where the request will run.
+
+## Make the consistent choice easy
+
+The matter view picker shows the effect of a choice,
+`FloatingSelectionBar` reveals actions in context, and `DockedComposer`
+keeps chat beside its sources. Start with a working example and reuse
+its owner. Shared controls own type, icon size, internal spacing and
+states. Screens arrange them.
+
+- Use `numeric` on table headings and cells for figures, and `align` for
+  other alignment. Keep exceptions shrinking through the design lint
+  baseline. [test: packages/ui/src/components/table.test.tsx,
+  scripts/design-lint-baseline.test.ts]
+- Measure field heights and column alignment at the shared component
+  in both reading directions. [test: apps/web/e2e/ui-playground/control-sizes.geometry.spec.ts,
+  apps/web/e2e/ui-playground/sortable-head.geometry.spec.ts]
+- Check movement on selection, overlay clearance and contrast on the
+  surfaces a control can actually cover.
+  [test: apps/web/e2e/ui-playground/workspace-table.geometry.spec.ts,
+  apps/web/e2e/ui-playground/pdf-fit-width.geometry.spec.ts]
 
 ## Micro-interactions
 
@@ -408,7 +432,9 @@ ornament.
   should feel like native tools, not a tech demo. Reserve badges for
   states that change a decision, such as an overdue deadline. Keep
   matter numbers and dates as plain text. Avoid repeating a status with a dot, icon and label.
-  Keep essential labels and accessible names. [review]
+  Keep essential labels and accessible names. Ask an independent reviewer
+  to look at screenshots, including long translations. Can a first-time user
+  predict the next action? What can disappear without losing meaning? [review]
 - **No centred hero sections** in application views. Heroes
   belong on marketing pages; app screens use content-first
   layouts. [review]

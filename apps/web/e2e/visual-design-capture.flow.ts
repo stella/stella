@@ -118,11 +118,10 @@ const captureVisualDesign = async ({
     );
     return (width * height) / (bounds.width * bounds.height);
   };
-  const alignGuestSection = async (sectionSelector: string) => {
-    const offset = await guest
-      .locator(sectionSelector)
-      .evaluate((element) => element.getBoundingClientRect().top);
-    const positioned = await outer.evaluate((element, sectionOffset) => {
+  // The caption and the embedded sections share the transcript scroller.
+  // Leave the surrounding page and its nested frames in place.
+  const alignInTranscript = async (target: Locator, offset: number) => {
+    const positioned = await target.evaluate((element, sectionOffset) => {
       const viewport = element.closest('[data-slot="scroll-area-viewport"]');
       if (viewport === null) {
         return false;
@@ -135,6 +134,12 @@ const captureVisualDesign = async ({
       return true;
     }, offset);
     expect(positioned, "generated view has a host scroll viewport").toBe(true);
+  };
+  const alignGuestSection = async (sectionSelector: string) => {
+    const offset = await guest
+      .locator(sectionSelector)
+      .evaluate((element) => element.getBoundingClientRect().top);
+    await alignInTranscript(outer, offset);
   };
   const prepareCapture = async () => {
     await expect
@@ -186,9 +191,7 @@ const captureVisualDesign = async ({
         }, tokens),
       )
       .toEqual(hostTokens);
-    await caption.evaluate((element) =>
-      element.scrollIntoView({ block: "start", behavior: "instant" }),
-    );
+    await alignInTranscript(caption, 0);
     await expect(caption).toBeInViewport({ ratio: 1 });
   };
   await expect(

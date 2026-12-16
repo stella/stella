@@ -983,7 +983,7 @@ const TimeEntriesTable = ({
                 </span>
               )}
             </TableCell>
-            <TableCell className="text-end">
+            <TableCell numeric>
               <BilledHoursInput
                 disabled={locked || excluded}
                 key={`${entry.id}:${choice.billedMinutes}`}
@@ -993,18 +993,15 @@ const TimeEntriesTable = ({
                 onCommit={(billedMinutes) => onChoice(entry, { billedMinutes })}
               />
             </TableCell>
-            <TableCell className="text-end whitespace-nowrap">
-              <RowText
-                className="text-muted-foreground tabular-nums"
-                excluded={excluded}
-              >
+            <TableCell numeric tone="muted">
+              <RowText excluded={excluded}>
                 {formatCurrencyAmount(entry.rateAtEntry, currency)}
               </RowText>
             </TableCell>
-            <TableCell className="text-end whitespace-nowrap">
+            <TableCell numeric>
               <RowText
                 className={cn(
-                  "font-medium tabular-nums",
+                  "font-medium",
                   choice.noCharge && "text-muted-foreground line-through",
                 )}
                 excluded={excluded}
@@ -1086,11 +1083,8 @@ const ExpensesTable = ({
                   </TruncatedText>
                 </RowText>
               </TableCell>
-              <TableCell className="text-end whitespace-nowrap">
-                <RowText
-                  className="font-medium tabular-nums"
-                  excluded={!included}
-                >
+              <TableCell numeric>
+                <RowText className="font-medium" excluded={!included}>
                   {formatCurrencyAmount(expenseAmount(expense), currency)}
                 </RowText>
               </TableCell>

@@ -760,11 +760,11 @@ const SourceRows = ({
               </div>
             )}
           </TableHead>
-          <TableCell align="end" numeric>
+          <TableCell numeric>
             {format.number(source.publishedDecisions)}
           </TableCell>
 
-          <TableCell className={"text-end"}>
+          <TableCell numeric>
             <Delta value={source.addedLastWeek} />
           </TableCell>
           <TableCell className={"whitespace-normal"}>
@@ -784,9 +784,7 @@ const SourceRows = ({
                 {row.court ?? t("caseLaw.corpusStatus.otherCourts")}
               </span>
             </TableHead>
-            <TableCell align="end" numeric>
-              {format.number(row.decisions)}
-            </TableCell>
+            <TableCell numeric>{format.number(row.decisions)}</TableCell>
             <TableCell colSpan={SOURCE_COLUMN_COUNT - 2} />
           </TableRow>
         ))}

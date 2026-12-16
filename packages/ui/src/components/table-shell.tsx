@@ -267,7 +267,7 @@ const SORT_ICON_SLOT_CLASS = "inline-flex w-3 shrink-0 justify-center";
  */
 const sortableHeadButtonClassName = (endAligned: boolean): string =>
   cn(
-    "max-w-[calc(100%+--spacing(2.5))] min-w-0 gap-1 px-2.5",
+    "max-w-[calc(100%+--spacing(2.5))] min-w-0 gap-1 border-x-0 px-2.5",
     endAligned ? "-me-2.5 flex-row-reverse" : "-ms-2.5",
   );
 

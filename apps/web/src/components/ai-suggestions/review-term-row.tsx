@@ -118,7 +118,7 @@ const TermSide = ({
  *  full name in a tooltip when it is cut off, so a long reference name stays
  *  readable. */
 export const ColumnHeader = ({ label }: { label: string }) => (
-  <TableHead className="text-end" scope="col">
+  <TableHead align="end" scope="col">
     <span className={cn(REVIEW_SECTION_LABEL_CLASS, "block font-medium")}>
       <TruncatedText>
         <BidiText as="span">{label}</BidiText>
