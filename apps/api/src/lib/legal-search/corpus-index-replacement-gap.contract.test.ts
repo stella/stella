@@ -163,8 +163,19 @@ const settled = async (
       leases: [leaseFor(revision, task)],
     })
   ).at(0);
-  if (verdict === undefined || verdict.result.isErr()) {
-    return panic("Expected one settlement verdict", verdict?.result);
+  if (verdict === undefined) {
+    return panic("Expected one settlement verdict");
+  }
+  if (verdict.result.isErr()) {
+    const { error } = verdict.result;
+    if (error.reach !== "listing_changed") {
+      return panic(`Settlement read failed: ${error.message}`, error);
+    }
+    // The engine replaces the samples' splits one after another, and a split
+    // list that changes under the read proves nothing yet: ask again. The
+    // turn counts towards the gap, so the bound still holds it to account.
+    console.info(`settlement not read: ${error.message}`);
+    return false;
   }
   return verdict.result.value.status === "verified";
 };
