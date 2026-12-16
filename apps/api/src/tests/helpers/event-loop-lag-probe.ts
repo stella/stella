@@ -34,43 +34,47 @@ export type EventLoopLagProbe = {
 const KEPT_SPANS = 5;
 const SAMPLE_DELAY_MS = 1;
 
-type Interval = { from: number; to: number };
+type CpuInterval = { fromUs: number; toUs: number };
 
 /** Time spent standing in for out-of-process I/O; never counted as blocking. */
-const outOfProcess: Interval[] = [];
+const outOfProcess: CpuInterval[] = [];
 let activeProbes = 0;
 
-// CPU-coordinate intervals are unioned: nested/overlapping queries must not
-// subtract the same CPU twice. Wall time must never erase later synchronous CPU.
-const outOfProcessWithin = (from: number, to: number): number => {
-  let cursor = from;
-  let excluded = 0;
-  for (const interval of outOfProcess) {
-    const end = Math.min(to, interval.to);
-    excluded += Math.max(0, end - Math.max(cursor, interval.from));
+// Intervals arrive in start order. Union them before converting to milliseconds
+// so overlapping queries count once and fractional timestamps cannot cancel.
+export const blockedCpuMs = (
+  { fromUs, toUs }: CpuInterval,
+  exclusions: readonly CpuInterval[],
+): number => {
+  let cursor = fromUs;
+  let excludedUs = 0;
+  for (const interval of exclusions) {
+    const end = Math.min(toUs, interval.toUs);
+    excludedUs += Math.max(0, end - Math.max(cursor, interval.fromUs));
     cursor = Math.max(cursor, end);
   }
-  return excluded;
+  return (toUs - fromUs - excludedUs) / 1000;
 };
 
-/** CPU time the event-loop thread has used, user and system, in ms. */
-const cpuMs = (): number => {
+const cpuUs = (): number => {
   const { user, system } = process.threadCpuUsage();
-  return (user + system) / 1000;
+  return user + system;
 };
 
 export const startEventLoopLagProbe = (): EventLoopLagProbe => {
   activeProbes += 1;
   const startedAt = performance.now();
   let previous = startedAt;
-  let previousCpuMs = cpuMs();
+  let previousCpuUs = cpuUs();
   const spans: BlockedSpan[] = [];
   const record = () => {
     const now = performance.now();
-    const cpuNowMs = cpuMs();
-    const blockedMs =
-      cpuNowMs - previousCpuMs - outOfProcessWithin(previousCpuMs, cpuNowMs);
-    previousCpuMs = cpuNowMs;
+    const cpuNowUs = cpuUs();
+    const blockedMs = blockedCpuMs(
+      { fromUs: previousCpuUs, toUs: cpuNowUs },
+      outOfProcess,
+    );
+    previousCpuUs = cpuNowUs;
     if (blockedMs > 0) {
       spans.push({ startedAtMs: previous - startedAt, blockedMs });
       spans.sort((left, right) => right.blockedMs - left.blockedMs);
@@ -105,18 +109,18 @@ export const startEventLoopLagProbe = (): EventLoopLagProbe => {
 };
 
 /** Starts counting time as out-of-process; null while no probe runs. */
-const openOutOfProcess = (): Interval | null => {
+const openOutOfProcess = (): CpuInterval | null => {
   if (activeProbes === 0) {
     return null;
   }
-  const interval = { from: cpuMs(), to: Number.POSITIVE_INFINITY };
+  const interval = { fromUs: cpuUs(), toUs: Number.POSITIVE_INFINITY };
   outOfProcess.push(interval);
   return interval;
 };
 
-const closeOutOfProcess = (interval: Interval | null) => {
-  if (interval !== null && interval.to === Number.POSITIVE_INFINITY) {
-    interval.to = cpuMs();
+const closeOutOfProcess = (interval: CpuInterval | null) => {
+  if (interval !== null && interval.toUs === Number.POSITIVE_INFINITY) {
+    interval.toUs = cpuUs();
   }
 };
 
@@ -177,7 +181,7 @@ export const pgliteAsOutOfProcess = (client: PGlite): PGlite =>
         // callback itself is measured.
         await nextMacrotask();
         const begin = openOutOfProcess();
-        let finish: Interval | null = null;
+        let finish: CpuInterval | null = null;
         try {
           return await client.transaction(async (tx) => {
             closeOutOfProcess(begin);
