@@ -306,6 +306,8 @@
     "retry": "Proovi uuesti",
     "review": {
       "addManually": "Lisa aeg käsitsi",
+      "allSkippedBody": "Too tagasi kõik, mida soovid veel ajakandeks muuta.",
+      "allSkippedTitle": "Alles on ainult vahele jäetud töö",
       "call": "Kõne rakenduses {app}",
       "caughtUpBody": "Ajakanneteks muuta pole enam midagi.",
       "caughtUpTitle": "Kõik on tehtud",
@@ -341,6 +343,8 @@
       "todayDate": "Täna, {date}",
       "totals": "Salvestatud {recorded} · üle vaadata {toReview}",
       "totalsReviewed": "Salvestatud {recorded} · kõik ajakannetes",
+      "totalsSkipped": "Salvestatud {recorded} · vahele jäetud {skipped}",
+      "totalsWithSkipped": "Salvestatud {recorded} · üle vaadata {toReview} · vahele jäetud {skipped}",
       "viewCalendar": "Kalender",
       "viewLabel": "Vaade",
       "viewReview": "Ülevaatus"
@@ -369,6 +373,7 @@
     "searchingMatters": "Toimikute otsimine…",
     "selectRange": "Vali ajavahemik",
     "settings": "Seaded",
+    "skipFailed": "Muudatust ei õnnestunud salvestada. Proovi uuesti.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Samas vahemikus ka: {apps}, ilma toimikuta",
     "stopReason": {

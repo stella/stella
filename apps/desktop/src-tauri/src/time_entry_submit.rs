@@ -153,10 +153,19 @@ pub struct DayEntry {
 }
 
 /// The member's own client entries on one work date, from any device or the
-/// web; the review tells its own apart by the entry ids it drafted.
+/// web; the review tells its own apart by the entry ids it drafted. Every
+/// entry this computer creates is a client entry on a matter, so the day
+/// holds each one that still stands.
 #[derive(Deserialize, Serialize)]
 pub struct DayEntriesResponse {
   entries: Vec<DayEntry>,
+}
+
+impl DayEntriesResponse {
+  /// The ids of the entries the day holds now.
+  pub fn entry_ids(&self) -> std::collections::BTreeSet<String> {
+    self.entries.iter().map(|entry| entry.id.clone()).collect()
+  }
 }
 
 /// The API contract's `DESKTOP_DAY_ENTRIES_LIMIT`.

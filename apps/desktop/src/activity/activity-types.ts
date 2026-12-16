@@ -174,6 +174,8 @@ export type ActivityDaySnapshot = ActivityRecordingState & {
     ranges: { start: string; end: string }[][];
   } | null;
   manualAssignments: ActivityManualAssignment[];
+  /** The review rows the member skipped, by their suggestion ids. */
+  skipped: string[];
   draftedEntries: { start: string; end: string; entryId: string }[];
   earliestDate: string;
   latestDate: string;
@@ -333,11 +335,14 @@ const isDraftedEntry = (value: unknown) => {
 const isReviewState = ({
   pendingBatch,
   manualAssignments,
+  skipped,
   draftedEntries,
 }: Record<string, unknown>) =>
   isPendingBatch(pendingBatch) &&
   Array.isArray(manualAssignments) &&
   manualAssignments.every(isAssignment) &&
+  Array.isArray(skipped) &&
+  skipped.every((id) => typeof id === "string") &&
   Array.isArray(draftedEntries) &&
   draftedEntries.every(isDraftedEntry);
 

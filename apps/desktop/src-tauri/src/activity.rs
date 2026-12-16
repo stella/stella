@@ -588,6 +588,49 @@ pub enum ActivityOtherHistoryRecovery {
 
 const MAX_BATCH_ENTRIES: usize = 100;
 const MAX_BATCH_RANGES: usize = 10000;
+/// The names the review may give the piece of work `segment` belongs to
+/// (`workSession` in day-review-logic.ts): any of them, since only one is
+/// chosen there.
+fn work_session_keys(segment: &ActivitySegment) -> [Option<String>; 5] {
+  let app = &segment.app_identifier;
+  [
+    Some(format!("call:{app}")),
+    segment
+      .document
+      .as_ref()
+      .map(|path| format!("document:{path}")),
+    segment
+      .window_title
+      .as_ref()
+      .map(|title| format!("window:{app}:{title}")),
+    segment
+      .browser_host
+      .as_ref()
+      .map(|host| format!("site:{host}")),
+    Some(format!("app:{app}")),
+  ]
+}
+
+/// Whether a skipped row still names work the day records: a row of work no
+/// matter claimed (`unmatched:<key>@<start>`) only while one of `segments`
+/// is that work. A matter's row names no recorded detail and stays.
+fn skipped_row_still_recorded(id: &str, segments: &[ActivitySegment]) -> bool {
+  let Some(row) = id.strip_prefix("unmatched:") else {
+    return true;
+  };
+  let key = row.rsplit_once('@').map_or(row, |(key, _)| key);
+  segments.iter().any(|segment| {
+    work_session_keys(segment)
+      .iter()
+      .flatten()
+      .any(|candidate| candidate == key)
+  })
+}
+
+/// A day's skipped review rows, each a matter id or a piece of work's name
+/// and start.
+const MAX_SKIPPED_ROWS: usize = 1000;
+const MAX_SKIPPED_ID_BYTES: usize = 2048;
 const MAX_BATCH_KEY_BYTES: usize = 128;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -652,6 +695,8 @@ pub struct ActivityDaySnapshot {
   unreadable: bool,
   drafted_entries: Vec<ActivityDraftedEntry>,
   manual_assignments: Vec<ActivityManualAssignment>,
+  /// The review rows the member skipped.
+  skipped: Vec<String>,
   pending_batch: Option<ActivityPendingBatch>,
   /// Stretches of the day with no input between recorded activity.
   gaps: Vec<ActivityGap>,
@@ -901,6 +946,7 @@ pub struct ActivityManager {
   dirty_gaps: BTreeSet<NaiveDate>,
   drafted_entries: BTreeMap<NaiveDate, Vec<ActivityDraftedEntry>>,
   manual_assignments: BTreeMap<NaiveDate, Vec<ActivityManualAssignment>>,
+  skipped: BTreeMap<NaiveDate, Vec<String>>,
   pending_batches: BTreeMap<NaiveDate, ActivityPendingBatch>,
   cached_pending_dates: Result<BTreeSet<NaiveDate>, String>,
   last_flush: Option<Duration>,
@@ -1276,6 +1322,7 @@ impl ActivityManager {
       dirty_gaps: BTreeSet::new(),
       drafted_entries: BTreeMap::new(),
       manual_assignments: BTreeMap::new(),
+      skipped: BTreeMap::new(),
       pending_batches: BTreeMap::new(),
       cached_pending_dates: Ok(BTreeSet::new()),
       last_flush: None,
@@ -1400,6 +1447,7 @@ impl ActivityManager {
     self.dirty_gaps.clear();
     self.drafted_entries.clear();
     self.manual_assignments.clear();
+    self.skipped.clear();
     self.pending_batches.clear();
     self.dirty.clear();
     self.last_flush = None;
@@ -1954,7 +2002,44 @@ impl ActivityManager {
         self.dirty.insert(*date);
       }
     }
-    self.flush(Utc::now())
+    self.flush(Utc::now())?;
+    // A skipped row of work no matter claimed is named by the document
+    // path or window title it was recorded under: once that app's time is
+    // gone, so is the name. Every day is checked, not only the days changed
+    // now, so a deletion retried after a partial failure still forgets them.
+    let mut dates: Vec<NaiveDate> = self.days.keys().copied().collect();
+    dates.extend(self.skipped.keys().copied());
+    dates.sort_unstable();
+    dates.dedup();
+    let open = self
+      .open
+      .as_ref()
+      .map(|open| (open.partition.date, open.segment.clone()));
+    for date in dates {
+      let ids = self.skipped_for_day(date)?;
+      let mut segments = self.days.get(&date).cloned().unwrap_or_default();
+      // The stretch being recorded is not in its day yet.
+      segments.extend(
+        open
+          .iter()
+          .filter(|(open_date, _)| *open_date == date)
+          .map(|(_, segment)| segment.clone()),
+      );
+      let kept: Vec<String> = ids
+        .iter()
+        .filter(|id| skipped_row_still_recorded(id, &segments))
+        .cloned()
+        .collect();
+      if kept.len() == ids.len() {
+        continue;
+      }
+      if let ActivityPersistence::Encrypted(store) = &self.persistence {
+        store.save_skipped(date, &kept)?;
+      } else {
+        self.skipped.insert(date, kept);
+      }
+    }
+    Ok(())
   }
 
   pub fn remove_exclusion(&mut self, identifier: &str) -> Result<(), String> {
@@ -2659,6 +2744,9 @@ impl ActivityManager {
       .manual_assignments
       .retain(|date, _| *date >= earliest || pending_dates.contains(date));
     self
+      .skipped
+      .retain(|date, _| *date >= earliest || pending_dates.contains(date));
+    self
       .pending_batches
       .retain(|date, _| *date >= earliest || pending_dates.contains(date));
     Ok(deleted > 0 || self.days.len() != before)
@@ -2720,6 +2808,7 @@ impl ActivityManager {
     self.dirty_gaps.remove(&date);
     self.drafted_entries.remove(&date);
     self.manual_assignments.remove(&date);
+    self.skipped.remove(&date);
     self.dirty.remove(&date);
     Ok(())
   }
@@ -2907,6 +2996,7 @@ impl ActivityManager {
     self.dirty_gaps.clear();
     self.drafted_entries.clear();
     self.manual_assignments.clear();
+    self.skipped.clear();
     self.dirty.clear();
     Ok(())
   }
@@ -3140,6 +3230,97 @@ impl ActivityManager {
       self.manual_assignments.insert(date, assignments);
     }
     Ok(())
+  }
+
+  /// The review rows the member skipped on `date`, kept with the day so a
+  /// review opened again still has them.
+  fn skipped_for_day(&self, date: NaiveDate) -> Result<Vec<String>, String> {
+    if let ActivityPersistence::Encrypted(store) = &self.persistence {
+      return store.load_skipped(date);
+    }
+    Ok(self.skipped.get(&date).cloned().unwrap_or_default())
+  }
+
+  /// Skips the review row `id` on `date`, or puts it back.
+  pub(crate) fn set_skipped(
+    &mut self,
+    date: NaiveDate,
+    id: String,
+    skipped: bool,
+  ) -> Result<(), String> {
+    self.require_writable()?;
+    if id.is_empty()
+      || id.len() > MAX_SKIPPED_ID_BYTES
+      || id.chars().any(char::is_control)
+    {
+      return Err("invalid activity skipped row".to_string());
+    }
+    let mut ids = self.skipped_for_day(date)?;
+    let held = ids.binary_search(&id);
+    match (held, skipped) {
+      (Ok(_), true) | (Err(_), false) => return Ok(()),
+      (Err(index), true) => {
+        if ids.len() >= MAX_SKIPPED_ROWS {
+          return Err("too many activity skipped rows".to_string());
+        }
+        ids.insert(index, id);
+      }
+      (Ok(index), false) => {
+        ids.remove(index);
+      }
+    }
+    if let ActivityPersistence::Encrypted(store) = &self.persistence {
+      store.save_skipped(date, &ids)?;
+    } else {
+      self.skipped.insert(date, ids);
+    }
+    Ok(())
+  }
+
+  /// The ids of the entries this computer's receipts on `date` name.
+  pub(crate) fn drafted_entry_ids(
+    &self,
+    date: NaiveDate,
+  ) -> Result<BTreeSet<String>, String> {
+    Ok(
+      self
+        .drafted_for_day(date)?
+        .into_iter()
+        .map(|entry| entry.entry_id)
+        .collect(),
+    )
+  }
+
+  /// Forgets the receipts of entries the server no longer has on `date`:
+  /// deleted, or moved to another day, so their recorded time is reviewed
+  /// again. Only receipts held before the server was read (`known`) are
+  /// weighed, so an entry created meanwhile is never forgotten. Returns the
+  /// forgotten entry ids.
+  pub(crate) fn forget_missing_entries(
+    &mut self,
+    date: NaiveDate,
+    known: &BTreeSet<String>,
+    live: &BTreeSet<String>,
+  ) -> Result<Vec<String>, String> {
+    if known.is_subset(live) {
+      return Ok(Vec::new());
+    }
+    let (kept, forgotten): (Vec<_>, Vec<_>) =
+      self.drafted_for_day(date)?.into_iter().partition(|entry| {
+        !known.contains(&entry.entry_id) || live.contains(&entry.entry_id)
+      });
+    if forgotten.is_empty() {
+      return Ok(Vec::new());
+    }
+    self.require_writable()?;
+    if let ActivityPersistence::Encrypted(store) = &self.persistence {
+      store.save_drafted(date, &kept)?;
+    } else {
+      self.drafted_entries.insert(date, kept);
+    }
+    let ids: BTreeSet<String> =
+      forgotten.into_iter().map(|entry| entry.entry_id).collect();
+    Ok(ids.into_iter().collect())
   }
 
   fn drafted_intervals(
@@ -3463,6 +3644,10 @@ impl ActivityManager {
         Ok(entries) => (entries, false),
         Err(_) => (Vec::new(), true),
       };
+    let (skipped, skipped_unreadable) = match self.skipped_for_day(date) {
+      Ok(skipped) => (skipped, false),
+      Err(_) => (Vec::new(), true),
+    };
     let (gaps, gaps_unreadable) = match self.day_gaps(date) {
       Ok(gaps) => (gaps, false),
       Err(_) => (Vec::new(), true),
@@ -3495,10 +3680,12 @@ impl ActivityManager {
       unreadable: unreadable
         || draft_unreadable
         || assignments_unreadable
+        || skipped_unreadable
         || pending_unreadable
         || gaps_unreadable,
       gaps,
       manual_assignments,
+      skipped,
       pending_batch,
       drafted_entries,
       outages,
@@ -5524,6 +5711,72 @@ mod tests {
       Err(BatchReservationError::OverlappingRanges)
     );
     assert!(manager.pending_for_day(date).unwrap().is_none());
+  }
+
+  #[test]
+  fn receipts_of_entries_the_day_no_longer_holds_are_forgotten() {
+    let mut manager = recording_manager();
+    let date = local_date(at(0));
+    let receipt = |id: &str, minute: i64| ActivityDraftedEntry {
+      start: at(minute).to_rfc3339(),
+      end: at(minute + 10).to_rfc3339(),
+      entry_id: id.into(),
+    };
+    manager
+      .drafted_entries
+      .insert(date, vec![receipt("kept", 0), receipt("deleted", 20)]);
+    let known = manager.drafted_entry_ids(date).unwrap();
+    // Created while the server was read: not weighed yet.
+    manager
+      .drafted_entries
+      .get_mut(&date)
+      .unwrap()
+      .push(receipt("new", 40));
+    let live = BTreeSet::from(["kept".to_string()]);
+    assert_eq!(
+      manager.forget_missing_entries(date, &known, &live).unwrap(),
+      vec!["deleted".to_string()]
+    );
+    assert_eq!(
+      manager.drafted_for_day(date).unwrap(),
+      vec![receipt("kept", 0), receipt("new", 40)]
+    );
+    assert!(
+      manager
+        .forget_missing_entries(date, &known, &live)
+        .unwrap()
+        .is_empty()
+    );
+  }
+
+  #[test]
+  fn skipped_rows_are_kept_sorted_once_and_bounded() {
+    let mut manager = recording_manager();
+    let date = local_date(at(0));
+    for id in ["b", "a", "b"] {
+      manager.set_skipped(date, id.into(), true).unwrap();
+    }
+    assert_eq!(
+      manager.skipped_for_day(date).unwrap(),
+      vec!["a".to_string(), "b".to_string()]
+    );
+    manager.set_skipped(date, "b".into(), false).unwrap();
+    manager.set_skipped(date, "c".into(), false).unwrap();
+    assert_eq!(
+      manager.skipped_for_day(date).unwrap(),
+      vec!["a".to_string()]
+    );
+    assert!(manager.set_skipped(date, String::new(), true).is_err());
+    for index in 1..MAX_SKIPPED_ROWS {
+      manager
+        .set_skipped(date, format!("row-{index}"), true)
+        .unwrap();
+    }
+    assert!(manager.set_skipped(date, "one more".into(), true).is_err());
+    assert_eq!(
+      manager.skipped_for_day(date).unwrap().len(),
+      MAX_SKIPPED_ROWS
+    );
   }
 
   #[test]
@@ -8610,6 +8863,56 @@ mod tests {
       .exclude_app("word", "Word", ActivityHistoryDisposition::Delete)
       .unwrap();
     assert_eq!(store.load_day(day).unwrap(), [segment("mail", 5, 10)]);
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn deleting_an_apps_history_forgets_the_skipped_rows_named_after_it() {
+    let root = std::env::temp_dir()
+      .join(format!("stella-skipped-history-{}", uuid::Uuid::new_v4()));
+    let store = ActivityStore::new([3; 32], root.clone());
+    let day = local_date(at(0));
+    let segment = |app: &str, start, end| ActivitySegment {
+      app_identifier: app.into(),
+      app_name: app.into(),
+      window_title: Some(format!("{app} title")),
+      document: Some(format!("/private/{app}.docx")),
+      browser_host: None,
+      matter_id: None,
+      call: false,
+      start: at(start),
+      end: at(end),
+    };
+    store
+      .save_day(day, &[segment("word", 0, 5), segment("mail", 5, 10)])
+      .unwrap();
+    let skipped = [
+      // Named by the deleted app's document and window: forgotten.
+      "unmatched:document:/private/word.docx@0",
+      "unmatched:window:word:word title@60000",
+      // Still recorded, or naming no recorded detail: kept.
+      "unmatched:window:mail:mail title@300000",
+      "matter:lease",
+      // Named by the stretch still being recorded, not yet in the day.
+      "unmatched:app:notes@600000",
+    ];
+    let mut manager = recording_manager();
+    manager.persistence = ActivityPersistence::Encrypted(store.clone());
+    for id in skipped {
+      manager.set_skipped(day, id.into(), true).unwrap();
+    }
+    manager.observe(at(10), active("notes"));
+    manager
+      .exclude_app("word", "Word", ActivityHistoryDisposition::Delete)
+      .unwrap();
+    assert_eq!(
+      store.load_skipped(day).unwrap(),
+      [
+        "matter:lease",
+        "unmatched:app:notes@600000",
+        "unmatched:window:mail:mail title@300000"
+      ]
+    );
     ActivityStore::remove(&root).unwrap();
   }
 

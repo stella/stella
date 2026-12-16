@@ -37,6 +37,7 @@ const SNAPSHOT = {
   date: "2026-10-07",
   draftedEntries: [],
   manualAssignments: [],
+  skipped: [],
   pendingBatch: null,
   deletionStatus: "available",
   earliestDate: "2026-10-01",
@@ -101,6 +102,8 @@ type InstallNativeBoundaryOptions = {
   language?: "en" | "ar";
   batchValidation?: "accept" | "reject-first" | "hold-first";
   batchReceipt?: "save" | "fail-first" | "keep-pending";
+  /** Whether the day file keeps a skip or put-back. */
+  skippedWrite?: "save" | "fail";
   historyDeletion?:
     "available" | "keyMissing" | "unreadable" | "mixed" | "incompatible";
   /** How long the first paint may take; the default suits small fixtures. */
@@ -227,6 +230,7 @@ const installNativeBoundary = async ({
   language = "en",
   batchValidation = "accept",
   batchReceipt = "save",
+  skippedWrite = "save",
   historyDeletion = "available",
   firstRenderTimeoutMs,
   view = "activity",
@@ -256,6 +260,7 @@ const installNativeBoundary = async ({
       language,
       batchValidation,
       batchReceipt,
+      skippedWrite,
       historyDeletion,
       drafting,
       generatedNarrative: GENERATED_NARRATIVE,
@@ -284,6 +289,7 @@ const installNativeBoundary = async ({
         language: desktopLanguage,
         batchValidation: validation,
         batchReceipt: receipt,
+        skippedWrite: skippedWriteFixture,
         historyDeletion: historyState,
         drafting: draftingFixture,
         generatedNarrative,
@@ -678,6 +684,12 @@ const installNativeBoundary = async ({
           }
           return undefined;
         },
+        activity_set_skipped: () => {
+          if (skippedWriteFixture === "fail") {
+            throw new Error("Activity day file could not be written");
+          }
+          return undefined;
+        },
         time_entry_search_matters: () =>
           [
             {
@@ -768,8 +780,13 @@ const installNativeBoundary = async ({
         },
         // Nothing on these matters from another computer or the web, unless
         // a test says so.
-        time_entry_day_entries: () =>
-          ({ entries: dayEntriesFixture }) satisfies DesktopDayEntriesResponse,
+        // No receipt is forgotten: the day holds every entry made here.
+        time_entry_day_entries: () => ({
+          ...({
+            entries: dayEntriesFixture,
+          } satisfies DesktopDayEntriesResponse),
+          forgotten: [],
+        }),
         time_entry_submit_batch_confirmed: async (args) => {
           batchAttempts += 1;
           if (validation === "hold-first" && batchAttempts === 1) {
@@ -4366,6 +4383,90 @@ test("a matter's billing default sets Billable, and a skipped row can be put bac
     page.getByRole("listitem").filter({ hasText: "Client correspondence" }),
   ).toHaveCount(1);
   expect(batchRequests(await tauriInvocations(page))).toEqual([]);
+});
+
+test("a skip the day file cannot keep is taken back and said", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    skippedWrite: "fail",
+  });
+  const mail = page
+    .getByRole("listitem")
+    .filter({ hasText: "Client correspondence" });
+  await mail.getByRole("button", { name: review.makeEntry }).click();
+  await page
+    .locator("[data-activity-entry-editor]")
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await expect(page.getByRole("alert")).toHaveText(
+    enMessages.activity.skipFailed,
+  );
+  // The row is back to review, never shown as skipped when it is not.
+  await expect(mail).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "1 skipped" })).toHaveCount(0);
+});
+
+test("with every row skipped, the review is not caught up and its totals count what was skipped", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const editor = page.locator("[data-activity-entry-editor]");
+  for (const title of ["Lease review.docx", "Client correspondence"]) {
+    const row = page.getByRole("listitem").filter({ hasText: title });
+    await row.getByRole("button", { name: review.makeEntry }).click();
+    await editor
+      .getByRole("button", { name: enMessages.onboarding.skip })
+      .click();
+    await expect(row).toHaveCount(0);
+  }
+  await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
+  await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
+  await expect(page.locator("header")).toContainText("45 min skipped");
+  await expect(
+    page.locator("header").getByText(/to review|all in time entries/u),
+  ).toHaveCount(0);
+});
+
+test("a matter's seconds that claim no whole minute leave nothing to review in the header either", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...REVIEW_SNAPSHOT,
+      segments: [
+        ...REVIEW_SNAPSHOT.segments.slice(0, 1),
+        {
+          appIdentifier: "com.example.editor",
+          appName: "Example Editor",
+          document: "/Matters/Annex.docx",
+          matterId: "matter-2",
+          start: "2026-10-07T09:31:00Z",
+          end: "2026-10-07T09:31:10Z",
+        },
+      ],
+    },
+    windowView: "review",
+  });
+  const lease = page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" });
+  await lease.getByRole("button", { name: review.makeEntry }).click();
+  await page
+    .locator("[data-activity-entry-editor]")
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
+  await expect(page.locator("header")).toContainText("30 min skipped");
+  await expect(page.locator("header").getByText(/to review/u)).toHaveCount(0);
 });
 
 test("with only short activities left, nothing hidden opens and no search message shows", async ({

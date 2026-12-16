@@ -27,6 +27,7 @@
     "allow-time-entry-open-day-time",
     "allow-time-entry-submit-batch-confirmed",
     "allow-activity-assign-ranges",
+    "allow-activity-set-skipped",
     "allow-billing-draft-get-settings",
     "allow-billing-draft-grant-consent",
     "allow-billing-draft-withdraw-consent",

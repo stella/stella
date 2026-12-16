@@ -112,6 +112,22 @@ pub fn activity_assign_ranges(
   })
 }
 
+/// Skips a review row of the day, or puts it back, as the day file keeps it.
+#[tauri::command]
+pub fn activity_set_skipped(
+  caller: ActivityCaller,
+  app: AppHandle,
+  state: State<'_, ActivityAppState>,
+  date: String,
+  id: String,
+  skipped: bool,
+) -> Result<(), String> {
+  let date = activity::parse_date(&date)?;
+  update(&app, &state, &caller, |manager| {
+    manager.set_skipped(date, id, skipped)
+  })
+}
+
 /// Opens the Settings window on its Activity tab, where the activity
 /// settings live.
 #[tauri::command]

@@ -306,6 +306,8 @@
     "retry": "المحاولة مجددًا",
     "review": {
       "addManually": "إضافة وقت يدويًا",
+      "allSkippedBody": "استعد كل ما تريد تحويله بعد إلى قيد وقت.",
+      "allSkippedTitle": "لم يتبق سوى العمل المتخطى",
       "call": "مكالمة في {app}",
       "caughtUpBody": "لم يتبق شيء لتحويله إلى قيود وقت.",
       "caughtUpTitle": "أنجزت كل شيء",
@@ -341,6 +343,8 @@
       "todayDate": "اليوم، {date}",
       "totals": "المسجل {recorded} · للمراجعة {toReview}",
       "totalsReviewed": "المسجل {recorded} · الكل في قيود الوقت",
+      "totalsSkipped": "المسجل {recorded} · المتخطى {skipped}",
+      "totalsWithSkipped": "المسجل {recorded} · للمراجعة {toReview} · المتخطى {skipped}",
       "viewCalendar": "التقويم",
       "viewLabel": "العرض",
       "viewReview": "المراجعة"
@@ -369,6 +373,7 @@
     "searchingMatters": "جارٍ البحث عن ملفات…",
     "selectRange": "تحديد فترة",
     "settings": "الإعدادات",
+    "skipFailed": "تعذّر حفظ هذا التغيير. حاول مرة أخرى.",
     "sliverApp": "{duration} في {app}",
     "sliversNote": "أيضًا في هذه الفترة: {apps}، دون ملف قانوني",
     "stopReason": {

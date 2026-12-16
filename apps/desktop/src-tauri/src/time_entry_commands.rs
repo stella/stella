@@ -150,22 +150,55 @@ pub async fn time_entry_candidates(
   Ok(candidates)
 }
 
+/// The day's entries as the server holds them, and the entries this
+/// computer created that it no longer holds there.
+#[derive(Serialize)]
+pub struct DayEntriesRead {
+  #[serde(flatten)]
+  response: DayEntriesResponse,
+  /// Deleted, or moved to another day: their recorded time is reviewed again.
+  forgotten: Vec<String>,
+}
+
 /// The member's own entries on a reviewed day, so a suggestion can say what
-/// another device or the web already recorded on its matter.
+/// another device or the web already recorded on its matter. The receipts of
+/// entries this computer created that the day no longer holds are forgotten
+/// (`forget_missing_entries`), so their time is reviewed again.
 #[tauri::command]
 pub async fn time_entry_day_entries(
   caller: ActivityCaller,
+  app: AppHandle,
   gates: State<'_, FeatureGates>,
   accounts: State<'_, AccountState>,
+  state: State<'_, ActivityAppState>,
   date: String,
-) -> Result<DayEntriesResponse, String> {
+) -> Result<DayEntriesRead, String> {
   let day = activity::parse_date(&date)?;
   let account = linked_account(&caller, &gates, &accounts).await?;
-  let entries =
+  // A day whose receipts cannot be read now still shows what the server
+  // holds; its receipts are weighed on a later read.
+  let known = {
+    let manager = state.lock().map_err(crate::activity_commands::lock_error)?;
+    manager.require_caller(&caller)?;
+    manager.drafted_entry_ids(day).unwrap_or_default()
+  };
+  let response =
     time_entry_submit::day_entries(&account, &activity::format_date(day)).await?;
   require_account(&caller, &gates, &account)?;
+  caller.require_current(&app)?;
+  let forgotten = {
+    let mut manager = state.lock().map_err(crate::activity_commands::lock_error)?;
+    manager.require_caller(&caller)?;
+    manager.forget_missing_entries(day, &known, &response.entry_ids())?
+  };
   drop(account);
-  Ok(entries)
+  if !forgotten.is_empty() {
+    activity::emit_changed(&app);
+  }
+  Ok(DayEntriesRead {
+    response,
+    forgotten,
+  })
 }
 
 /// The member's own week in stella web, opened on the reviewed day, where

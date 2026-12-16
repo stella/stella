@@ -306,6 +306,8 @@
     "retry": "Mēģināt vēlreiz",
     "review": {
       "addManually": "Pievienot laiku manuāli",
+      "allSkippedBody": "Atjaunojiet visu, ko vēl vēlaties pārvērst laika ierakstā.",
+      "allSkippedTitle": "Palicis tikai izlaistais darbs",
       "call": "Zvans lietotnē {app}",
       "caughtUpBody": "Vairs nav nekā, ko pārvērst laika ierakstos.",
       "caughtUpTitle": "Viss paveikts",
@@ -341,6 +343,8 @@
       "todayDate": "Šodien, {date}",
       "totals": "Ierakstīts {recorded} · jāpārskata {toReview}",
       "totalsReviewed": "Ierakstīts {recorded} · viss laika ierakstos",
+      "totalsSkipped": "Ierakstīts {recorded} · izlaists {skipped}",
+      "totalsWithSkipped": "Ierakstīts {recorded} · jāpārskata {toReview} · izlaists {skipped}",
       "viewCalendar": "Kalendārs",
       "viewLabel": "Skats",
       "viewReview": "Pārskatīšana"
@@ -369,6 +373,7 @@
     "searchingMatters": "Lietu meklēšana…",
     "selectRange": "Atlasīt posmu",
     "settings": "Iestatījumi",
+    "skipFailed": "Izmaiņas neizdevās saglabāt. Mēģiniet vēlreiz.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Šajā posmā arī: {apps}, bez lietas",
     "stopReason": {

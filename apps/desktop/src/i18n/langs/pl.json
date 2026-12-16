@@ -306,6 +306,8 @@
     "retry": "Spróbuj ponownie",
     "review": {
       "addManually": "Dodaj czas ręcznie",
+      "allSkippedBody": "Przywróć to, co nadal chcesz zamienić na wpis czasu.",
+      "allSkippedTitle": "Została tylko pominięta praca",
       "call": "Rozmowa w {app}",
       "caughtUpBody": "Nie zostało nic do zamiany na wpisy czasu.",
       "caughtUpTitle": "Wszystko gotowe",
@@ -341,6 +343,8 @@
       "todayDate": "Dzisiaj, {date}",
       "totals": "Zapisano {recorded} · do sprawdzenia {toReview}",
       "totalsReviewed": "Zapisano {recorded} · wszystko we wpisach czasu",
+      "totalsSkipped": "Zapisano {recorded} · pominięto {skipped}",
+      "totalsWithSkipped": "Zapisano {recorded} · do sprawdzenia {toReview} · pominięto {skipped}",
       "viewCalendar": "Kalendarz",
       "viewLabel": "Widok",
       "viewReview": "Przegląd"
@@ -369,6 +373,7 @@
     "searchingMatters": "Wyszukiwanie spraw…",
     "selectRange": "Wybierz przedział",
     "settings": "Ustawienia",
+    "skipFailed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "W tym przedziale także: {apps}, bez sprawy",
     "stopReason": {
