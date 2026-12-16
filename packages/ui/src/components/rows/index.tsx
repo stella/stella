@@ -129,8 +129,10 @@ const RowsSection = ({
           )}
         </div>
       )}
+      {/* A section with no rows yet (only its action) draws no empty
+          surface. */}
       <ul
-        className="bg-card ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1"
+        className="bg-card ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1 empty:hidden"
         data-slot="rows-surface"
       >
         {children}
