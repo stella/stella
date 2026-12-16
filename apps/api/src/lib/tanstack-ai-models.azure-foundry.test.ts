@@ -684,6 +684,7 @@ describe("Azure AI Foundry adapter", () => {
             content: expect.arrayContaining([
               expect.objectContaining({
                 type: "input_file",
+                filename: "document.pdf",
                 file_data: `data:application/pdf;base64,${pdf}`,
               }),
             ]),
