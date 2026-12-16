@@ -1,4 +1,4 @@
-import { configureFixtureLoadGate } from "../src/tests/fixture-load-gate";
+import { configureFixtureLoadGate } from "../src/tests/test-database-environment";
 
 configureFixtureLoadGate(process.env);
 
