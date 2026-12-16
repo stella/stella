@@ -11,7 +11,6 @@ import {
   TableRow,
   TableSkeletonRows,
 } from "@stll/ui/table-shell";
-import { cn } from "@stll/ui/utils";
 
 import { PendingText } from "@/components/pending-text";
 
@@ -55,12 +54,15 @@ export const TableColumns = ({
 
 export const COUNTRY_NAVIGATION_HEIGHT = "--coverage-country-navigation-height";
 
+const isNumericSourceColumn = (key: (typeof SOURCE_COLUMNS)[number]["key"]) =>
+  key === "decisions" || key === "newLastWeek";
+
 const SOURCE_SKELETON_COLUMNS = SOURCE_COLUMNS.map(
   ({ key }) =>
     ({
       id: key,
       bar: "w-3/4",
-      align: key === "decisions" || key === "newLastWeek" ? "end" : "start",
+      align: isNumericSourceColumn(key) ? "end" : "start",
     }) satisfies ComponentProps<typeof TableSkeletonRows>["columns"][number],
 );
 
@@ -112,10 +114,8 @@ export const SourcesTableHeadFace = ({
     <TableRow>
       {SOURCE_COLUMNS.map(({ key }) => (
         <TableHead
-          className={cn(
-            HEAD_CLASS,
-            (key === "decisions" || key === "newLastWeek") && "text-end",
-          )}
+          className={HEAD_CLASS}
+          numeric={isNumericSourceColumn(key)}
           key={key}
           scope="col"
         >

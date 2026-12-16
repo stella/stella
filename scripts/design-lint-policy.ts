@@ -285,11 +285,18 @@ export const SHADCN_LINT_RULES = {
           pattern: "^DirectionalIcon$",
           allow: ["layout", "color", "motion"],
         },
-        // Cells carry their content's tone and alignment; a label its
-        // weight. The table and label components own only the structure.
+        // A column sets its reading edge through align or numeric. Keep
+        // responsive layout changes on the content inside the cell.
         {
           pattern: "^(?:TableCell|TableHead)$",
           allow: ["layout", "typography", "color"],
+          deny: [
+            "text-left",
+            "text-right",
+            "text-start",
+            "text-center",
+            "text-end",
+          ],
         },
         { pattern: "^Label$", allow: ["layout", "typography"] },
         // Layout containers: how their children stack is the caller's

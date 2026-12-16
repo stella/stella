@@ -33,7 +33,11 @@ export const ControlSizesPlayground = () => {
       </div>
       <div className="grid gap-3">
         {CONTROL_SIZES.map((size) => (
-          <div className="grid gap-2 rounded-md border p-3" key={size}>
+          <div
+            className="grid gap-2 rounded-md border p-3"
+            data-control-size={size}
+            key={size}
+          >
             <code className="text-muted-foreground text-xs">{size}</code>
             <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
               <Input placeholder={`Input ${size}`} size={size} />

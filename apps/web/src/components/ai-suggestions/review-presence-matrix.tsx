@@ -74,7 +74,7 @@ export const ReviewPresenceMatrix = ({
       <TableBody>
         {rows.map((row) => (
           <TableRow key={row.key}>
-            <TableHead className="min-w-0 text-start" scope="row">
+            <TableHead className="min-w-0" scope="row">
               {/* The row header stays regular weight; only the marks of a
                   row missing from the target carry the emphasis. */}
               <span className={cn(!row.inTarget && "text-foreground")}>
@@ -160,7 +160,7 @@ const PresenceCell = ({
 }) => {
   const t = useTranslations();
   return (
-    <TableCell className="text-center whitespace-nowrap">
+    <TableCell align="center">
       <span
         className={cn(
           CELL_CLASS,

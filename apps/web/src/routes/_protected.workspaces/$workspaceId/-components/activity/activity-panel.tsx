@@ -1406,10 +1406,11 @@ const ActivityList = ({
                   </div>
                 </TableCell>
                 <TableCell
-                  className="min-w-0 text-end whitespace-normal md:table-cell md:text-start"
+                  align="end"
+                  className="min-w-0 whitespace-normal md:table-cell"
                   flush
                 >
-                  <div className="px-4 pt-3 md:py-2.5">
+                  <div className="px-4 pt-3 md:py-2.5 md:text-start">
                     <Performer item={item} />
                   </div>
                 </TableCell>

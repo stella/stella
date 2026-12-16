@@ -208,10 +208,7 @@ const resolveLoadingRowCount = (rowCount: number) =>
 
 const StatusRow = ({ colSpan, label }: { colSpan: number; label: string }) => (
   <TableRow>
-    <TableCell
-      className="text-muted-foreground h-24 text-center"
-      colSpan={colSpan}
-    >
+    <TableCell align="center" className="h-24" tone="muted" colSpan={colSpan}>
       {label}
     </TableCell>
   </TableRow>
