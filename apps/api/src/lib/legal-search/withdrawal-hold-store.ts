@@ -203,9 +203,9 @@ export type WithdrawalHoldOwnerRef = Pick<
 
 /**
  * As SQL over the row being written: this owner holds the row at the instant
- * it is withdrawn at. An owner's end clears a withdrawal only under it.
+ * it is withdrawn at.
  */
-export const withdrawalHeldBySql = (
+const withdrawalHeldBySql = (
   decisions: typeof caseLawDecisions,
   owner: WithdrawalHoldOwnerRef,
 ): SQL => sql`EXISTS (
@@ -466,6 +466,19 @@ const withheldByTakedownSql = (
         FROM (${absorptionOwnersSql(decisions)}) judgment
        WHERE NOT ${decisionTakenDownSql(sql`judgment.id`)}
     ))`;
+
+/**
+ * As SQL over the row being written: this owner's end may clear its
+ * withdrawal. The owner holds the row at the instant it is withdrawn at, and
+ * no takedown withholds it. Asked in the write's own statement, under the row
+ * lock and the citation graph every redaction holds, so an end read before a
+ * redaction of the judgment, or of a decision it went into, clears nothing.
+ */
+export const withdrawalEndableBySql = (
+  decisions: typeof caseLawDecisions,
+  owner: WithdrawalHoldOwnerRef,
+): SQL =>
+  sql`(${withdrawalHeldBySql(decisions, owner)} AND NOT ${withheldByTakedownSql(decisions)})`;
 
 /** A supplement's own row: by its id, or by the publisher's id for it. */
 type SupplementRowRef =
