@@ -965,10 +965,6 @@ export const recordOrganizationStorageTeardown = async ({
   if (hold.isErr()) {
     abortTransaction(hold.error);
   }
-  await releaseObjectCleanupIntentsForLifecycle(tx, {
-    organizationId,
-    type: "organization",
-  });
   const { record, requestIds } = createTeardownRecorder({
     createBoundError: () =>
       new OrganizationStorageTeardownBoundError({
@@ -1011,6 +1007,11 @@ export const recordOrganizationStorageTeardown = async ({
       WORKSPACE_STATUS.archived,
       WORKSPACE_STATUS.deleting,
     ],
+  });
+  // A publication locks its matter, then its intents; so does this teardown.
+  await releaseObjectCleanupIntentsForLifecycle(tx, {
+    organizationId,
+    type: "organization",
   });
   await cancelRecoverableUploads(tx, workspaceIds);
 
