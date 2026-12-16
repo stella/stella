@@ -13,7 +13,6 @@ import fc from "fast-check";
 import * as v from "valibot";
 
 import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
-import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
@@ -31,6 +30,8 @@ import { authRelationsPart } from "@/api/db/auth-schema";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
+  caseLawDecisionAliases,
+  caseLawDecisionAliasMovedIdentities,
   caseLawDecisions,
   caseLawDecisionSourceIdentities,
   caseLawHeldDecisionAttachments,
@@ -78,7 +79,6 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { DECISION_DATE_OBSERVATION_METADATA_KEY } from "@/api/lib/case-law/decision-date-observation-metadata";
 import {
   absentDecisionTextFields,
@@ -89,7 +89,6 @@ import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identi
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
-import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -280,35 +279,36 @@ const identityOwner = async (
       )
   ).map(({ decisionId }) => decisionId);
 
-/** Point the retired decision's publisher identities at the canonical one. */
+/**
+ * Point the retired decision's publisher identities at the canonical one, as
+ * a link made earlier left them. Written directly: the link script refuses a
+ * pair that no longer matches, and these cases are about such pairs too.
+ */
 const linkRepublished = async (
   retiredId: SafeId<"caseLawDecision">,
   canonicalId: SafeId<"caseLawDecision">,
 ) => {
-  const outcomes = await runExclusiveCitationGraphTransaction(
-    db.transaction.bind(db),
-    async (tx) =>
-      await applyRepublishedDecisionBatch(
-        tx,
-        [
-          {
-            canonical: {
-              adapterKey: ADAPTER_KEYS.CZ_NS,
-              createdAt: new Date("2026-01-01"),
-              id: canonicalId,
-            },
-            duplicate: {
-              adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
-              createdAt: new Date("2026-01-02"),
-              id: retiredId,
-            },
-            disposition: "link",
-          },
-        ],
-        async () => undefined,
-      ),
-  );
-  expect(outcomes).toEqual([{ type: "linked", retiredId }]);
+  await db.transaction(async (tx) => {
+    const moved = await tx
+      .update(caseLawDecisionSourceIdentities)
+      .set({ decisionId: canonicalId })
+      .where(eq(caseLawDecisionSourceIdentities.decisionId, retiredId))
+      .returning({
+        sourceId: caseLawDecisionSourceIdentities.sourceId,
+        sourceDocumentId: caseLawDecisionSourceIdentities.sourceDocumentId,
+      });
+    expect(moved.length).toBeGreaterThan(0);
+    await tx.insert(caseLawDecisionAliases).values({
+      retiredDecisionId: retiredId,
+      canonicalDecisionId: canonicalId,
+    });
+    await tx.insert(caseLawDecisionAliasMovedIdentities).values(
+      moved.map((identity) => ({
+        ...identity,
+        retiredDecisionId: retiredId,
+      })),
+    );
+  });
 };
 
 const PUBLICATION_ID = "republished-1";

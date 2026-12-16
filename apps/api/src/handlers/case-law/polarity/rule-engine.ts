@@ -11,8 +11,10 @@
  */
 
 // parser-output-unchanged: [case-law-citations] precompile global regex without changing matching behavior
+// parser-output-unchanged: [case-law-citations] the standing-verdict condition is read by the classifier's write only; loading and matching rules are unchanged
 
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -27,6 +29,7 @@ import type { ValidRuleKindPolarity } from "@/api/handlers/case-law/polarity/rul
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   CLASSIFIABLE_POLARITIES,
+  POLARITY,
   POLARITY_PRECEDENCE,
   REPORTED_PARTY_SUBMISSION_GROUP,
   RULE_SOURCE,
@@ -135,6 +138,30 @@ export const ACTIVE_RULE_SOURCES = [
   RULE_SOURCE.MANUAL,
   RULE_SOURCE.LLM_PROMOTED,
 ];
+
+/**
+ * True while the rule a verdict names is one the loader would compile and
+ * still reads as the verdict says. A `mixed` verdict names the rule of its
+ * departure (`selectCitationPolarity`), so that rule must still be negative.
+ *
+ * A writer takes `lockCaseLawPolarityWrite` first, or a retirement could
+ * commit between this check and the write.
+ */
+export const standingRuleVerdictSql = ({
+  ruleId,
+  polarity,
+}: {
+  ruleId: SafeId<"caseLawPolarityRule">;
+  polarity: Polarity;
+}): SQL => sql`EXISTS (
+  SELECT 1 FROM case_law_polarity_rules r
+   WHERE r.id = ${ruleId}::uuid
+     AND r.source IN (${sql.join(
+       ACTIVE_RULE_SOURCES.map((source) => sql`${source}`),
+       sql.raw(","),
+     )})
+     AND r.polarity = ${polarity === POLARITY.MIXED ? POLARITY.NEGATIVE : polarity}
+)`;
 
 /**
  * Active rules for one language, numbered within their own polarity.

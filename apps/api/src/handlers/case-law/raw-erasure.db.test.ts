@@ -333,6 +333,10 @@ const seedLinkedPair = async () => {
     court: "Trybunał Konstytucyjny",
     language: "pl",
     caseNumber: "K 1/26",
+    // The pair's own ruling identity: linking accepts only an exclusive match.
+    docketFamilyKey: `k:${canonicalId}`,
+    decisionDate: "2026-01-01",
+    decisionType: "wyrok",
   };
   await db.insert(caseLawDecisions).values([
     {

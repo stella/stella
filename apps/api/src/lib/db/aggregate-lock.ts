@@ -3761,6 +3761,40 @@ export const holdsDecisionNeighbourRows = (
   decisionId: SafeId<"caseLawDecision">,
 ): boolean => decisionsHeldWithNeighbours.get(tx)?.has(decisionId) === true;
 
+/**
+ * Lock the citation a pass is about to label, then the polarity rule its label
+ * names.
+ *
+ * The share lock on a rule makes its retirement wait for this transaction's
+ * commit, so the sweep that follows the retirement sees the label. The write
+ * must still check the rule, in a statement after this one: a retirement that
+ * committed first is only visible there.
+ *
+ * The citation comes first because ingestion removes a decision's citations
+ * before it updates the rules of the new ones; the other order could
+ * deadlock with it.
+ */
+export const lockCaseLawPolarityWrite = async ({
+  tx,
+  citationId,
+  ruleId,
+}: {
+  tx: ExecuteTransaction;
+  citationId: SafeId<"caseLawCitation">;
+  ruleId: SafeId<"caseLawPolarityRule">;
+}): Promise<void> => {
+  await tx.execute(sql`
+    SELECT id FROM case_law_citations
+    WHERE id = ${citationId}::uuid
+    FOR NO KEY UPDATE
+  `);
+  await tx.execute(sql`
+    SELECT id FROM case_law_polarity_rules
+    WHERE id = ${ruleId}::uuid
+    FOR SHARE
+  `);
+};
+
 /** Hold a decision against redaction while its raw sweep checks ownership. */
 export const shareCaseLawDecisionRawPointers = async ({
   tx,

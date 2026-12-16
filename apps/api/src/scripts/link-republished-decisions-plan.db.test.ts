@@ -763,6 +763,141 @@ test("apply rechecks retirement after candidate selection", async () => {
     );
 });
 
+/** Each change leaves the selected pair no longer an exclusive match. */
+const PAIR_CHANGES = [
+  {
+    change: "its date moved",
+    set: { decisionDate: "2026-06-05" },
+  },
+  {
+    change: "its type was reread",
+    set: { decisionType: "postanowienie" },
+  },
+  {
+    change: "its court was corrected",
+    set: { court: "Another court" },
+  },
+  {
+    change: "its docket key was rebuilt",
+    set: { docketFamilyKey: "changed:docket" },
+  },
+  { change: "its date was withdrawn", set: { decisionDate: null } },
+  { change: "a third publication arrived", set: null },
+] as const;
+
+test.each(PAIR_CHANGES)(
+  "apply skips a selected pair when $change",
+  async ({ set }) => {
+    const selectedRetiredId = createSafeId<"caseLawDecision">();
+    const selectedCanonicalId = createSafeId<"caseLawDecision">();
+    const thirdId = createSafeId<"caseLawDecision">();
+    const thirdSource = createSafeId<"caseLawSource">();
+    const common = {
+      country: "POL",
+      court: "Changed pair fixture court",
+      language: "pl",
+      caseNumber: "CP 1/26",
+      docketFamilyKey: "cp:1:26",
+      decisionDate: "2026-06-04",
+      decisionType: "wyrok",
+    };
+    await db.insert(caseLawSources).values({
+      id: thirdSource,
+      adapterKey: ADAPTER_KEYS.PL_SN,
+      name: "Third publisher",
+    });
+    await db.insert(caseLawDecisions).values([
+      {
+        ...common,
+        id: selectedRetiredId,
+        sourceId: republisherSource,
+        sourceDocumentId: "changed-retired",
+        createdAt: new Date("2026-06-05"),
+      },
+      {
+        ...common,
+        id: selectedCanonicalId,
+        sourceId: courtSource,
+        sourceDocumentId: "changed-canonical",
+        createdAt: new Date("2026-06-05"),
+      },
+    ]);
+    await db.insert(caseLawDecisionSourceIdentities).values({
+      sourceId: republisherSource,
+      sourceDocumentId: "changed-retired",
+      decisionId: selectedRetiredId,
+    });
+    const until = new Date("2026-06-06");
+    const select = async () =>
+      (await selectRepublishedDecisionCandidates(db, 100, until)).find(
+        ({ duplicate }) => duplicate.id === selectedRetiredId,
+      );
+    const candidate = await select();
+    if (!candidate) {
+      panic("Changed pair fixture must be selected first");
+    }
+
+    if (set === null) {
+      // Stored after the run's bound, and still a second match for the pair.
+      await db.insert(caseLawDecisions).values({
+        ...common,
+        id: thirdId,
+        sourceId: thirdSource,
+        sourceDocumentId: "changed-third",
+        createdAt: new Date("2026-06-07"),
+      });
+    } else {
+      await db
+        .update(caseLawDecisions)
+        .set(set)
+        .where(eq(caseLawDecisions.id, selectedRetiredId));
+    }
+
+    expect(
+      await inGraph(
+        db,
+        async (tx) =>
+          await applyRepublishedDecisionBatch(tx, [candidate], async () =>
+            panic("A changed pair must not be reconciled"),
+          ),
+      ),
+    ).toEqual([{ type: "skipped_changed", retiredId: selectedRetiredId }]);
+    // Selection refuses it too, so it cannot hold a place on the next page.
+    expect(await select()).toBeUndefined();
+    expect(
+      await db
+        .select()
+        .from(caseLawDecisionAliases)
+        .where(eq(caseLawDecisionAliases.retiredDecisionId, selectedRetiredId)),
+    ).toEqual([]);
+    expect(
+      await db
+        .select({ decisionId: caseLawDecisionSourceIdentities.decisionId })
+        .from(caseLawDecisionSourceIdentities)
+        .where(
+          eq(
+            caseLawDecisionSourceIdentities.sourceDocumentId,
+            "changed-retired",
+          ),
+        ),
+    ).toEqual([{ decisionId: selectedRetiredId }]);
+
+    await db
+      .delete(caseLawDecisionSourceIdentities)
+      .where(eq(caseLawDecisionSourceIdentities.decisionId, selectedRetiredId));
+    await db
+      .delete(caseLawDecisions)
+      .where(
+        inArray(caseLawDecisions.id, [
+          selectedRetiredId,
+          selectedCanonicalId,
+          thirdId,
+        ]),
+      );
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, thirdSource));
+  },
+);
+
 test("report counts missing dates and ambiguous matches from the corpus", async () => {
   const ambiguityIds = [
     createSafeId<"caseLawDecision">(),
