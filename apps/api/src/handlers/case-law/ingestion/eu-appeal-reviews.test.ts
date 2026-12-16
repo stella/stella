@@ -16,6 +16,7 @@ import { assertProperty } from "@stll/property-testing";
 import { logger } from "@/api/lib/observability/logger";
 
 import { bareCitationKey } from "./citation-extractor";
+import { planEuReviews } from "./eu-appeal-reviews";
 import { celexToCaseNumber } from "./eu-case-number";
 import {
   planDecisionReviews,
@@ -81,6 +82,11 @@ const outcomes = (notice: Notice) =>
     outcome,
     evidenceStatus,
   }));
+
+const docketOf = (celex: string) => {
+  const read = celexToCaseNumber(celex);
+  return read.type === "docket" ? read.docket : panic(`No docket: ${celex}`);
+};
 
 const APPEAL = "62021CJ0042";
 const RULING = "62017TJ0814";
@@ -334,9 +340,14 @@ test("without a relation only a review by its form links, and only the single ru
       outcome: "unknown",
     }),
   ]);
+  // The docket's form decides no link, and beside a code no role is known for
+  // neither does the title.
   expect(
     reviewNotice({ title: title(named), caseIdentifier: ["C-108/26 RX"] }),
-  ).toEqual([expect.objectContaining({ reviewedCaseNumber: "T-134/25" })]);
+  ).toEqual([]);
+  expect(
+    reviewNotice({ codes: ["REEX", "TAXE"], title: title(named) }),
+  ).toEqual([]);
   // No docket, several dockets, or several ECLIs: nothing to link.
   for (const text of [
     "Review of the judgment of the General Court",
@@ -654,7 +665,7 @@ test("generated: the notice alone decides, no text moves an outcome, and every v
             const related = read.relations.filter(
               ([, key]) =>
                 generalCourt(key) &&
-                celexToCaseNumber(key) === review.reviewedCaseNumber,
+                docketOf(key) === review.reviewedCaseNumber,
             );
             const kinds = new Set(related.map(([kind]) => kind));
             const keys = new Set(related.map(([, key]) => key));
@@ -692,8 +703,7 @@ test("generated: the notice alone decides, no text moves an outcome, and every v
             ({ reviewedCaseNumber }) =>
               notice.relations.some(
                 ([, key]) =>
-                  generalCourt(key) &&
-                  celexToCaseNumber(key) === reviewedCaseNumber,
+                  generalCourt(key) && docketOf(key) === reviewedCaseNumber,
               ),
           );
         if (ancillary(notice) === ancillary(retitled)) {
@@ -823,24 +833,6 @@ test("a revision's result decides what the link says of the ruling", () => {
 test("a remedy whose code names no kind is kept and logged with its codes, never its text", () => {
   const warn = spyOn(logger, "warn").mockImplementation(() => {});
   try {
-    // A docket marked third-party proceedings, with a code no role is
-    // known for.
-    expect(
-      plan({
-        celex: "62020CO0100(02)",
-        codes: ["PVOI", "TIER=RI"],
-        caseIdentifier: ["C-100/20 P TO"],
-        title: [
-          "Order of the Court.#Some party v Commission.#Case C-100/20 P TO.",
-        ],
-      }),
-    ).toEqual([
-      expect.objectContaining({
-        reviewedCaseNumber: "C-100/20",
-        reviewedCourt: "Court of Justice",
-        outcome: "unknown",
-      }),
-    ]);
     // An application to supplement a ruling, a known remedy without a kind.
     expect(plan({ celex: "62020CO0100(03)", codes: ["OMST=RF"] })).toEqual([
       expect.objectContaining({ reviewedCaseNumber: "C-100/20" }),
@@ -848,22 +840,42 @@ test("a remedy whose code names no kind is kept and logged with its codes, never
     expect(warn.mock.calls).toEqual([
       [
         "case_law.eu_review.unclassified_remedy",
-        { celex: "62020CO0100(02)", codes: "PVOI,TIER" },
-      ],
-      [
-        "case_law.eu_review.unclassified_remedy",
         { celex: "62020CO0100(03)", codes: "OMST" },
       ],
     ]);
-    warn.mockClear();
-    // An unknown code without a remedy docket links nothing, and is logged.
-    expect(plan({ celex: APPEAL, codes: ["PVOI", "TIER=RI"] })).toEqual([]);
-    expect(warn.mock.calls).toEqual([
-      [
-        "case_law.eu_review.unknown_procedure_code",
-        { celex: APPEAL, codes: "TIER" },
-      ],
-    ]);
+    // An unknown code links nothing, whatever form the docket is printed
+    // with, and is logged.
+    for (const caseIdentifier of [[], ["C-42/21 P TO"], ["C-42/21 P-REC"]]) {
+      warn.mockClear();
+      expect(
+        plan({ celex: APPEAL, codes: ["PVOI", "TIER=RI"], caseIdentifier }),
+      ).toEqual([]);
+      expect(warn.mock.calls).toEqual([
+        [
+          "case_law.eu_review.unknown_procedure_code",
+          { celex: APPEAL, codes: "TIER" },
+        ],
+      ]);
+    }
+    // Beside a code that names the remedy, the link stands and the unknown
+    // code is logged all the same; so it is beside the Court's own relation.
+    for (const notice of [
+      { celex: "62020CO0100(02)", codes: ["RECT", "TIER"] },
+      {
+        celex: APPEAL,
+        codes: ["PVOI=RF", "TIER"],
+        relations: [["confirms", RULING]],
+      },
+    ] satisfies Notice[]) {
+      warn.mockClear();
+      expect(plan(notice)).toHaveLength(1);
+      expect(warn.mock.calls).toEqual([
+        [
+          "case_law.eu_review.unknown_procedure_code",
+          { celex: notice.celex, codes: "TIER" },
+        ],
+      ]);
+    }
     warn.mockClear();
     // A remedy label with only known codes links and logs nothing.
     expect(
@@ -903,6 +915,14 @@ test("third-party proceedings by their own number are a remedy whatever their co
         }),
       ]);
       expect(warn.mock.calls).toEqual([
+        ...(act.codes?.includes("TIER=RI") === true
+          ? [
+              [
+                "case_law.eu_review.unknown_procedure_code",
+                { celex: act.celex, codes: "TIER" },
+              ],
+            ]
+          : []),
         [
           "case_law.eu_review.unclassified_remedy",
           {
@@ -920,6 +940,40 @@ test("third-party proceedings by their own number are a remedy whatever their co
       expect(plan({ celex, codes: ["TIER=RI"] })).toEqual([]);
     }
     expect(warn).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("an act whose CELEX number names no case is refused with the reason, never read as reviewing nothing", () => {
+  const warn = spyOn(logger, "warn").mockImplementation(() => {});
+  try {
+    for (const [celex, reason] of [
+      ["60000CT0000", "impossible"],
+      ["60000CJ0001", "impossible"],
+      ["62019C0012", "malformed"],
+      ["32024R0001", "malformed"],
+    ] as const) {
+      const metadata = metadataOf({ celex, codes: ["RECT"] });
+      expect(planEuReviews({ metadata })).toEqual({ type: "refused", reason });
+      warn.mockClear();
+      // Stored links are kept: the writer is handed no evidence.
+      expect(plan({ celex, codes: ["RECT"] })).toBeNull();
+      expect(warn.mock.calls).toEqual([
+        ["case_law.eu_review.celex_refused", { celex, reason }],
+      ]);
+    }
+    // A relation to a number no case has links nothing, and is logged.
+    warn.mockClear();
+    expect(
+      plan({ celex: APPEAL, relations: [["confirms", "60000TJ0001"]] }),
+    ).toEqual([]);
+    expect(warn.mock.calls).toEqual([
+      [
+        "case_law.eu_review.relation_refused",
+        { celex: "60000TJ0001", reason: "impossible" },
+      ],
+    ]);
   } finally {
     warn.mockRestore();
   }
@@ -953,18 +1007,11 @@ const REMEDY_LABELS = [
 /**
  * The remedy rule as the lead stated it, written apart from the planner: a
  * rectification or revision code links the own docket; a kindless remedy
- * code, or a remedy-marked docket with a code no role is known for, links
- * it too, outcome unknown; anything else links no Court of Justice ruling.
+ * code links it too, outcome unknown; anything else, a docket's form
+ * included, links no Court of Justice ruling.
  */
-const expectedRemedy = (
-  codes: readonly string[],
-  labels: readonly string[],
-) => {
+const expectedRemedy = (codes: readonly string[]) => {
   const families = codes.map((code) => code.split("=")[0]);
-  const known = ["RECT", "REVI", "OMST", "PVOI", "PREJ", "ANNU"];
-  const remedyMarked = labels.some((label) =>
-    /^C-362\/19 (?:P-REC|P-REV|P-INT|REC|P TO)$/u.test(label),
-  );
   if (families.includes("RECT")) {
     return "unknown";
   }
@@ -982,20 +1029,14 @@ const expectedRemedy = (
     }
     return "upheld";
   }
-  if (
-    families.includes("OMST") ||
-    (remedyMarked && families.some((family) => !known.includes(family ?? "")))
-  ) {
-    return "unknown";
-  }
-  return null;
+  return families.includes("OMST") ? "unknown" : null;
 };
 
-test("generated: a Court of Justice act links its own docket exactly when its codes or marked docket make it a remedy", () => {
+test("generated: a Court of Justice act links its own docket exactly when its codes make it a remedy", () => {
   const warn = spyOn(logger, "warn").mockImplementation(() => {});
   try {
     assertProperty(
-      "generated: a Court of Justice act links its own docket exactly when its codes or marked docket make it a remedy",
+      "generated: a Court of Justice act links its own docket exactly when its codes make it a remedy",
       fc.property(
         fc.uniqueArray(fc.constantFrom(...REMEDY_CODES), { maxLength: 4 }),
         fc.array(fc.constantFrom(...REMEDY_LABELS), { maxLength: 2 }),
@@ -1012,7 +1053,7 @@ test("generated: a Court of Justice act links its own docket exactly when its co
           const remedies = rows.filter(
             ({ reviewedCourt }) => reviewedCourt === "Court of Justice",
           );
-          const expected = expectedRemedy(codes, caseIdentifier);
+          const expected = expectedRemedy(codes);
           expect({ codes, caseIdentifier, remedies }).toEqual({
             codes,
             caseIdentifier,
@@ -1026,13 +1067,17 @@ test("generated: a Court of Justice act links its own docket exactly when its co
                     }),
                   ],
           });
+          // An unknown code never passes in silence, whatever is beside it.
+          expect(
+            warn.mock.calls.filter(
+              ([event]) =>
+                event === "case_law.eu_review.unknown_procedure_code",
+            ),
+          ).toHaveLength(codes.includes("TIER") ? 1 : 0);
           // A remedy reviews no General Court ruling beside it.
           if (expected !== null) {
             expect(rows).toHaveLength(1);
-            return;
           }
-          // An unknown code that links nothing never passes in silence.
-          expect(warn).toHaveBeenCalledTimes(codes.includes("TIER") ? 1 : 0);
         },
       ),
       { numRuns: 2000 },

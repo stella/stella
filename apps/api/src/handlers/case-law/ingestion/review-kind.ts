@@ -6,7 +6,12 @@ import type { DecisionReviewKind } from "@stll/api-contract/case-law-reviews";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import { decisionCitationKeyOf } from "./citation-extractor";
-import { celexToCaseNumber, unpaddedDocket } from "./eu-case-number";
+import {
+  celexToCaseNumber,
+  DASH,
+  DASHES,
+  readEuDocket,
+} from "./eu-case-number";
 
 /**
  * The one owner of what a review link is. A link's kind is never stored:
@@ -15,42 +20,56 @@ import { celexToCaseNumber, unpaddedDocket } from "./eu-case-number";
  */
 
 /**
- * The dashes a docket is printed with (hyphen-minus, non-breaking hyphen,
- * en dash, minus sign, hyphen), as the members of a character class. Every
- * docket pattern takes them from this one place.
- */
-const DASHES = String.raw`\-‑–−‐`;
-export const DASH = `[${DASHES}]`;
-
-/**
  * An EU docket's key, from the one owner every `citation_key` writer uses,
- * or null for a text that names no docket. A label that pads the case number
+ * or null for a text that names no docket. However a label spells it, it
  * keys as the docket the CELEX number gives.
  */
-const docketKeyOf = (docket: string) =>
-  decisionCitationKeyOf({
-    caseNumber: unpaddedDocket(docket),
-    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
-    country: "EU",
-  });
+const docketKeyOf = (text: string) => {
+  const read = readEuDocket(text);
+  return read.type === "refused"
+    ? null
+    : decisionCitationKeyOf({
+        caseNumber: read.docket,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        country: "EU",
+      });
+};
 
 /** The key a review row stores for a docket read from the Court's data. */
 export const storedDocketKeyOf = (docket: string) =>
   docketKeyOf(docket) ?? panic("An EU docket read from a notice has no key");
 
-/** Whether a label marks the act's own docket with the given form. */
+/**
+ * Whether a label marks the act's own docket with the given form. A docket
+ * without its court's letter is read too, never the number of another court's
+ * docket: `T-214/85` is not `214/85`.
+ */
 export const marksOwnDocket = (text: string, own: string, form: RegExp) =>
   [
     ...text.matchAll(
       new RegExp(
-        String.raw`\bC\s*${DASH}\s*\d+\/\d{2}(?=${form.source})`,
-        "gu",
+        String.raw`(?:\bC\s*${DASH}\s*|(?<![\p{L}\d\/.]|${DASH}\s*))\d+\/\d{2}(?=${form.source})`,
+        "giu",
       ),
     ),
   ].some((match) => {
     const key = docketKeyOf(match[0]);
     return key !== null && key === docketKeyOf(own);
   });
+
+/**
+ * An act beside the ruling on its docket, by the form its own docket is
+ * printed with: costs (`-DEP`), rectification (`-REC`), interpretation
+ * (`-INT`), revision (`-REV`), third-party proceedings (` TO`), interim
+ * relief (`(R)`), intervention (`(I)`). It reviews no ruling of another court
+ * and decides no case. The form only ever excludes; it links nothing.
+ */
+const ANCILLARY_FORM = new RegExp(
+  String.raw`\s*(?:P|RX(?:${DASH}II)?)?\s*(?:(?:${DASH}\s*|\s)(?:DEP|REC|INT|REV|TO)\b|\(\s*[RI]\s*\))`,
+  "u",
+);
+export const isAncillaryByForm = (labels: readonly string[], own: string) =>
+  labels.some((text) => marksOwnDocket(text, own, ANCILLARY_FORM));
 
 /** The own docket marked as a review: `C-108/26 RX`, `C-579/12 RX-II`. */
 const REVIEW_FORM = new RegExp(
@@ -137,6 +156,16 @@ export const procedureRoles = (codes: readonly string[]) => {
   return { roles, unknown: [...unknown].toSorted() };
 };
 
+/**
+ * The procedure results the Court records on a code (`PVOI=…`): obtained,
+ * dismissed as unfounded, dismissed as inadmissible, no need to adjudicate.
+ * Any other result is unknown and settles nothing.
+ */
+const PROCEDURE_RESULTS = ["OB", "RF", "RI", "NL"] as const;
+export type ProcedureResult = (typeof PROCEDURE_RESULTS)[number];
+export const isProcedureResult = (value: string): value is ProcedureResult =>
+  PROCEDURE_RESULTS.some((result) => result === value);
+
 /** The reviewing act's own record, as every language version stores it. */
 export const euReviewerFacts = v.object({
   celex: v.string(),
@@ -149,18 +178,28 @@ export type EuReviewerFacts = v.InferOutput<typeof euReviewerFacts>;
 
 /**
  * Whether a Court of Justice act reviews a General Court ruling by its
- * procedure (`REEX`) or its own docket's form (`RX`).
+ * procedure (`REEX`) or its own docket's form (`RX`). It names the kind of a
+ * link the Court's data already made, and makes none.
  */
-export const isReviewByForm = ({
+const isReviewByForm = ({
   celex,
   procedureType,
   noticeTitle,
   caseIdentifier,
-}: EuReviewerFacts) =>
-  procedureRoles(procedureType.map(({ code }) => code)).roles.has("review") ||
-  [...caseIdentifier, ...noticeTitle].some((text) =>
-    marksOwnDocket(text, celexToCaseNumber(celex), REVIEW_FORM),
+}: EuReviewerFacts) => {
+  if (
+    procedureRoles(procedureType.map(({ code }) => code)).roles.has("review")
+  ) {
+    return true;
+  }
+  const own = celexToCaseNumber(celex);
+  return (
+    own.type === "docket" &&
+    [...caseIdentifier, ...noticeTitle].some((text) =>
+      marksOwnDocket(text, own.docket, REVIEW_FORM),
+    )
   );
+};
 
 const COURT_OF_JUSTICE = EU_ECLI_COURT_REGISTRY.C.name;
 

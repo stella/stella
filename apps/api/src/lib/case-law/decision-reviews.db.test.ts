@@ -1711,13 +1711,43 @@ const recordedNoticeMetadata = async (celex: string) => {
   };
 };
 
-test("a rectified or revised ruling says so by kind, stays final, and a docket with two principal rulings settles on neither", async () => {
-  await using client = await createTestPglite();
-  const db = drizzle({ client });
+/** A whole notice of an act, with the procedure codes the Court records. */
+const actMetadata = (celex: string, codes: readonly string[]) => ({
+  celex,
+  reviewRelations: {
+    work: [celex],
+    confirms: [],
+    declaresVoid: [],
+    amends: [],
+  },
+  procedureType: codes.map((code) => ({ code })),
+  [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "undated" },
+});
+
+/** Court of Justice acts, each written and settled as ingestion does it. */
+const remedyCorpus = async (db: ReturnType<typeof drizzle>) => {
   const sourceId = createSafeId<"caseLawSource">();
   await db
     .insert(caseLawSources)
     .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-remedies" }));
+  const settle = async (
+    id: SafeId<"caseLawDecision">,
+    metadata: Record<string, unknown>,
+  ) => {
+    const reviews = planDecisionReviews({
+      country: "EU",
+      sections: [],
+      metadata,
+    });
+    await runCitationGraphTransaction(
+      async (run) => await db.transaction(run),
+      async (tx) =>
+        await writeDecisionReviews(
+          asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
+          { decisionId: id, country: "EU", previousIdentity: null, reviews },
+        ),
+    );
+  };
   const insertAct = async ({
     celex,
     caseNumber,
@@ -1753,33 +1783,227 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
       })),
     );
     for (const id of ids) {
-      const reviews = planDecisionReviews({
-        country: "EU",
-        sections: [],
-        metadata,
-      });
-      await runCitationGraphTransaction(
-        async (run) => await db.transaction(run),
-        async (tx) =>
-          await writeDecisionReviews(
-            asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
-            {
-              decisionId: id,
-              country: "EU",
-              previousIdentity: null,
-              reviews,
-            },
-          ),
-      );
+      await settle(id, metadata);
     }
     return ids;
   };
+  /** A later observation of a stored act: its metadata, then its reviews. */
+  const observeAgain = async (
+    id: SafeId<"caseLawDecision">,
+    metadata: Record<string, unknown>,
+  ) => {
+    await db
+      .update(caseLawDecisions)
+      .set({ metadata })
+      .where(eq(caseLawDecisions.id, id));
+    await settle(id, metadata);
+  };
+  /** The ruling each remedy is linked to, by the remedy's id. */
+  const targetOf = async (reviewer: SafeId<"caseLawDecision">) => {
+    const rows = await db
+      .select({ target: caseLawDecisionReviews.reviewedDecisionId })
+      .from(caseLawDecisionReviews)
+      .where(eq(caseLawDecisionReviews.reviewingDecisionId, reviewer));
+    expect(rows).toHaveLength(1);
+    return rows[0]?.target ?? null;
+  };
+  return { insertAct, observeAgain, settle, targetOf };
+};
+
+const firstVersion = (ids: readonly SafeId<"caseLawDecision">[]) =>
+  ids[0] ?? panic("A seeded act has no version");
+
+test.each([
+  // The first order on each docket is itself a remedy, numbered like a ruling.
+  { order: "62016CO0180", judgment: "62016CJ0180", docket: "C-180/16" },
+  { order: "62016CO0422", judgment: "62016CJ0422", docket: "C-422/16" },
+])(
+  "a remedy on $docket waits for the ruling that decided the case, never settling on the order beside it",
+  async ({ order, judgment, docket }) => {
+    await using client = await createTestPglite();
+    const db = drizzle({ client });
+    const { insertAct, observeAgain, settle, targetOf } =
+      await remedyCorpus(db);
+    const warn = spyOn(logger, "warn").mockImplementation(() => {});
+    const reasons = () =>
+      warn.mock.calls.flatMap(([event, fields]) =>
+        event === "case_law.eu_review.remedy_unlinked" ? [fields] : [],
+      );
+    try {
+      const rectifying = firstVersion(
+        await insertAct({
+          celex: order,
+          caseNumber: docket,
+          metadata: await recordedNoticeMetadata(order),
+        }),
+      );
+      const revisionCelex = `${order}(01)`;
+      const revision = actMetadata(revisionCelex, ["REVI=RI"]);
+      const revising = firstVersion(
+        await insertAct({
+          celex: revisionCelex,
+          caseNumber: docket,
+          metadata: revision,
+        }),
+      );
+      const thirdPartyCelex = order.replace("CO", "CT");
+      const opposing = firstVersion(
+        await insertAct({
+          celex: thirdPartyCelex,
+          caseNumber: docket,
+          metadata: actMetadata(thirdPartyCelex, []),
+        }),
+      );
+      const remedies = [rectifying, revising, opposing];
+      const targets = async () => await Promise.all(remedies.map(targetOf));
+      expect(await targets()).toEqual([null, null, null]);
+      expect(reasons()).toEqual(
+        [order, revisionCelex, thirdPartyCelex].map((celex) => ({
+          celex,
+          reason: "deciding_ruling_absent",
+        })),
+      );
+
+      // Listed only: the ruling is known to exist, and not published.
+      const decided = await recordedNoticeMetadata("62016CJ0180");
+      const ruling = firstVersion(
+        await insertAct({
+          celex: judgment,
+          caseNumber: docket,
+          metadata: {
+            celex: judgment,
+            _stellaPartialObservation: { isListingOnly: true },
+          },
+        }),
+      );
+      expect(await targets()).toEqual([null, null, null]);
+      warn.mockClear();
+      await settle(revising, revision);
+      expect(reasons()).toEqual([
+        { celex: revisionCelex, reason: "deciding_ruling_withheld" },
+      ]);
+
+      // Its own notice names it the ruling, and every remedy settles on it.
+      await observeAgain(ruling, {
+        ...actMetadata(judgment, []),
+        procedureType: decided.procedureType,
+      });
+      expect(await targets()).toEqual([ruling, ruling, ruling]);
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
+
+test("a remedy finds a ruling stored as dockets were printed before 1989, in either order of arrival", async () => {
+  const ruling = {
+    celex: "61978CJ0120",
+    caseNumber: "120/78",
+    metadata: actMetadata("61978CJ0120", ["PREJ"]),
+  };
+  const remedy = {
+    celex: "61978CO0120(01)",
+    caseNumber: "120/78",
+    metadata: actMetadata("61978CO0120(01)", ["RECT"]),
+  };
+  for (const isRulingFirst of [true, false]) {
+    await using client = await createTestPglite();
+    const { insertAct, targetOf } = await remedyCorpus(drizzle({ client }));
+    const earlier = firstVersion(
+      await insertAct(isRulingFirst ? ruling : remedy),
+    );
+    const later = firstVersion(
+      await insertAct(isRulingFirst ? remedy : ruling),
+    );
+    expect(await targetOf(isRulingFirst ? later : earlier)).toBe(
+      isRulingFirst ? earlier : later,
+    );
+  }
+});
+
+test("a final ruling whose remedies are read in part says so, and never an appeal status", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { insertAct } = await remedyCorpus(db);
+  const ruling = firstVersion(
+    await insertAct({
+      celex: "62019CJ0012",
+      caseNumber: "C-12/19",
+      metadata: actMetadata("62019CJ0012", ["PREJ"]),
+    }),
+  );
+  const read = async () =>
+    requireDecisionReviews(
+      await withPublicLawReaderRole(
+        db,
+        async (tx) =>
+          await readDecisionReviewsWithin({
+            decisionIds: [ruling],
+            countries: ["EU"],
+            tx,
+          }),
+      ),
+      ruling,
+    );
+  await insertAct({
+    celex: "62019CO0012",
+    caseNumber: "C-12/19",
+    metadata: actMetadata("62019CO0012", ["RECT"]),
+  });
+  expect(await read()).toMatchObject({
+    status: "not_applicable",
+    reason: "last_instance_court",
+    reviewedBy: [{ kind: "rectification" }],
+  });
+  // A revision not replayed yet is held back.
+  const held = "62019CO0012(01)";
+  await insertAct({
+    celex: held,
+    caseNumber: "C-12/19",
+    metadata: {
+      ...actMetadata(held, ["REVI=OB"]),
+      [NOTICE_MODIFIED_AT_METADATA_KEY]: undefined,
+    },
+  });
+  const partial = await read();
+  expect(partial).toMatchObject({
+    status: "not_applicable",
+    reason: "last_instance_court_remedies_partial",
+    reviewedByTruncated: false,
+    reviewedBy: [{ kind: "rectification" }],
+  });
+  expect(v.is(decisionReviewsSchema, partial)).toBe(true);
+  // More remedies than one answer lists.
+  const numbered = Array.from(
+    { length: DECISION_REVIEW_LINK_LIMIT },
+    (_, index) => `62019CO0012(${String(index + 2).padStart(2, "0")})`,
+  );
+  for (const celex of numbered) {
+    await insertAct({
+      celex,
+      caseNumber: "C-12/19",
+      metadata: actMetadata(celex, ["RECT"]),
+    });
+  }
+  expect(await read()).toMatchObject({
+    status: "not_applicable",
+    reason: "last_instance_court_remedies_partial",
+    reviewedByTruncated: true,
+  });
+});
+
+test("a rectified or revised ruling says so by kind, stays final, and a docket with two deciding rulings settles on neither", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { insertAct } = await remedyCorpus(db);
   // C-180/16 P: the judgment, the Advocate General's opinion beside it, and
   // the order rectifying the judgment, in two languages.
-  const firstVersion = (ids: readonly SafeId<"caseLawDecision">[]) =>
-    ids[0] ?? panic("A seeded act has no version");
   const judgment = firstVersion(
-    await insertAct({ celex: "62016CJ0180", caseNumber: "C-180/16 P" }),
+    await insertAct({
+      celex: "62016CJ0180",
+      caseNumber: "C-180/16 P",
+      metadata: actMetadata("62016CJ0180", ["ANNU", "SANC", "PVOI=RF"]),
+    }),
   );
   await insertAct({ celex: "62016CC0180", caseNumber: "C-180/16 P" });
   const rectifying = await insertAct({
@@ -1791,7 +2015,11 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
   // C-577/18 P: the order disposing of the appeal, another order numbered
   // beside it, and the inadmissible revision.
   const order = firstVersion(
-    await insertAct({ celex: "62018CO0577", caseNumber: "C-577/18 P" }),
+    await insertAct({
+      celex: "62018CO0577",
+      caseNumber: "C-577/18 P",
+      metadata: actMetadata("62018CO0577", ["RESP", "FONC", "PVOI=RI"]),
+    }),
   );
   await insertAct({ celex: "62018CO0577(02)", caseNumber: "C-577/18 P" });
   const revising = firstVersion(
@@ -1801,27 +2029,25 @@ test("a rectified or revised ruling says so by kind, stays final, and a docket w
       metadata: await recordedNoticeMetadata("62018CO0577(01)"),
     }),
   );
-  // C-9/20 P: a judgment and an order both principal on one docket, and an
+  // C-9/20 P: a judgment and an order that both decide on one docket, and an
   // application to supplement that names neither.
   const first = firstVersion(
-    await insertAct({ celex: "62020CJ0009", caseNumber: "C-9/20 P" }),
+    await insertAct({
+      celex: "62020CJ0009",
+      caseNumber: "C-9/20 P",
+      metadata: actMetadata("62020CJ0009", ["PVOI=OB"]),
+    }),
   );
-  await insertAct({ celex: "62020CO0009", caseNumber: "C-9/20 P" });
+  await insertAct({
+    celex: "62020CO0009",
+    caseNumber: "C-9/20 P",
+    metadata: actMetadata("62020CO0009", ["PVOI=RF"]),
+  });
   const supplementing = firstVersion(
     await insertAct({
       celex: "62020CO0009(01)",
       caseNumber: "C-9/20 P",
-      metadata: {
-        celex: "62020CO0009(01)",
-        reviewRelations: {
-          work: ["62020CO0009(01)"],
-          confirms: [],
-          declaresVoid: [],
-          amends: [],
-        },
-        procedureType: [{ code: "PVOI" }, { code: "OMST=RF" }],
-        [NOTICE_MODIFIED_AT_METADATA_KEY]: { type: "undated" },
-      },
+      metadata: actMetadata("62020CO0009(01)", ["PVOI", "OMST=RF"]),
     }),
   );
   const warn = spyOn(logger, "warn").mockImplementation(() => {});
@@ -1891,7 +2117,7 @@ const assertRemedyReads = ({
     status: "not_applicable",
     reviewedBy: [{ link: "revision:C-577/18 P-REV:upheld", resolved: true }],
   });
-  // Two principal rulings on one docket: the link is kept, unresolved.
+  // Two deciding rulings on one docket: the link is kept, unresolved.
   expect(incoming(first)).toEqual({ status: "not_applicable", reviewedBy: [] });
   for (const id of rectifying) {
     expect(

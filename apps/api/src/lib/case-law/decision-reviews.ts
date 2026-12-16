@@ -572,13 +572,6 @@ export const readDecisionReviewsWithin = async (
   }
   for (const [id, evidence] of bySubject) {
     const reviewedByTruncated = incoming.overflowed.has(id);
-    // The reviews shown do not settle the ruling while another is held back.
-    const isPartial =
-      reviewedByTruncated ||
-      (evidence.pendingReplay && evidence.reviewedBy.length > 0);
-    const status = isPartial
-      ? "unknown"
-      : decisionReviewStatus(evidence.reviewedBy);
     const fields = {
       basis: "available_corpus",
       reviewedBy: evidence.reviewedBy,
@@ -586,6 +579,26 @@ export const readDecisionReviewsWithin = async (
       reviewedByTruncated,
       reviewsTruncated: outgoing.overflowed.has(id),
     } as const;
+    // No appeal lies against a final ruling, so it has no appeal status to
+    // be unknown: an incomplete reading says only that remedies may be missing.
+    if (evidence.empty === "not_applicable") {
+      result.set(id, {
+        status: "not_applicable",
+        reason:
+          reviewedByTruncated || evidence.pendingReplay
+            ? "last_instance_court_remedies_partial"
+            : "last_instance_court",
+        ...fields,
+      });
+      continue;
+    }
+    // The reviews shown do not settle the ruling while another is held back.
+    const isPartial =
+      reviewedByTruncated ||
+      (evidence.pendingReplay && evidence.reviewedBy.length > 0);
+    const status = isPartial
+      ? "unknown"
+      : decisionReviewStatus(evidence.reviewedBy);
     if (status !== "none_found") {
       result.set(id, { status, ...fields });
       continue;
@@ -611,13 +624,6 @@ export const readDecisionReviewsWithin = async (
         result.set(id, {
           status: "none_recorded",
           reason: "none_in_court_data_held",
-          ...fields,
-        });
-        break;
-      case "not_applicable":
-        result.set(id, {
-          status: "not_applicable",
-          reason: "last_instance_court",
           ...fields,
         });
         break;

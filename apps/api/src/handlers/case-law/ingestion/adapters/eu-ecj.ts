@@ -774,6 +774,12 @@ const STATED_DOCKET =
 const withoutLeadingZeros = (digits: string): string =>
   digits.replace(/^0+(?=\d)/u, "");
 
+/** The docket a CELEX number names; one that names none stands for itself. */
+const celexCaseNumberOf = (celex: string): string => {
+  const read = celexToCaseNumber(celex);
+  return read.type === "docket" ? read.docket : celex;
+};
+
 /**
  * The decision's case number, as the publisher states it.
  *
@@ -788,7 +794,7 @@ export const ecjCaseNumber = (
   celex: string,
   statements: readonly string[],
 ): string => {
-  const derived = celexToCaseNumber(celex);
+  const derived = celexCaseNumberOf(celex);
   const parts = /^[A-Z]-(?<ordinal>\d+)\/(?<year>\d{2})$/u.exec(
     derived,
   )?.groups;
@@ -2082,7 +2088,7 @@ const ecjDecisionFromParts = ({
     return undefined;
   }
 
-  const celexCaseNumber = celexToCaseNumber(celex);
+  const celexCaseNumber = celexCaseNumberOf(celex);
   // A manifestation read without its Formex or its notice states nothing
   // through the part it lacks.
   const caseNumber = ecjCaseNumber(celex, [

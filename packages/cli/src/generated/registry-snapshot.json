@@ -1512,7 +1512,8 @@
                 "no_link_in_corpus",
                 "none_in_court_data_held",
                 "reviews_not_extracted_check_court_register",
-                "last_instance_court"
+                "last_instance_court",
+                "last_instance_court_remedies_partial"
               ],
               "type": "string"
             },
@@ -4528,7 +4529,8 @@
                     "no_link_in_corpus",
                     "none_in_court_data_held",
                     "reviews_not_extracted_check_court_register",
-                    "last_instance_court"
+                    "last_instance_court",
+                    "last_instance_court_remedies_partial"
                   ],
                   "type": "string"
                 },
@@ -5009,7 +5011,8 @@
                     "no_link_in_corpus",
                     "none_in_court_data_held",
                     "reviews_not_extracted_check_court_register",
-                    "last_instance_court"
+                    "last_instance_court",
+                    "last_instance_court_remedies_partial"
                   ],
                   "type": "string"
                 },

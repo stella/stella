@@ -75,21 +75,32 @@ test("every status the contract knows passes through the chat projection unchang
   expect(Object.keys(DECISION_REVIEW_BRANCHES).toSorted()).toEqual(
     [...statuses].toSorted(),
   );
-  for (const [status, branch] of Object.entries(DECISION_REVIEW_BRANCHES)) {
-    const value = v.parse(decisionReviewsSchema, {
-      status,
-      ...("reason" in branch.entries
-        ? { reason: branch.entries.reason.literal }
-        : {}),
-      basis: "available_corpus",
-      reviewedBy: [link],
-      reviews: [link],
-      reviewedByTruncated: false,
-      reviewsTruncated: false,
-    });
-    expect(projectionPayload(DECISION_REVIEWS_PROJECTION, value)).toEqual(
-      value,
+  const reasonsOf = (
+    branch: (typeof DECISION_REVIEW_BRANCHES)[keyof typeof DECISION_REVIEW_BRANCHES],
+  ) => {
+    if (!("reason" in branch.entries)) {
+      return [{}];
+    }
+    const { reason } = branch.entries;
+    return ("options" in reason ? reason.options : [reason.literal]).map(
+      (stated) => ({ reason: stated }),
     );
+  };
+  for (const [status, branch] of Object.entries(DECISION_REVIEW_BRANCHES)) {
+    for (const reason of reasonsOf(branch)) {
+      const value = v.parse(decisionReviewsSchema, {
+        status,
+        ...reason,
+        basis: "available_corpus",
+        reviewedBy: [link],
+        reviews: [link],
+        reviewedByTruncated: false,
+        reviewsTruncated: false,
+      });
+      expect(projectionPayload(DECISION_REVIEWS_PROJECTION, value)).toEqual(
+        value,
+      );
+    }
   }
 });
 

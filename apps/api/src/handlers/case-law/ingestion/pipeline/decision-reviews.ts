@@ -1,9 +1,14 @@
-import { sql } from "drizzle-orm";
+import { type SQL, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { EU_ECLI_COURT_REGISTRY } from "@stll/api-contract/case-law-courts";
 
 import { caseLawDecisionReviews, caseLawDecisions } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import {
+  decidingRulingOf,
+  docketActSchema,
+} from "@/api/handlers/case-law/ingestion/eu-deciding-ruling";
 import {
   type planDecisionReviews,
   reviewExtractionVersionOf,
@@ -15,6 +20,7 @@ import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
 import { readsDecisionReviews } from "@/api/lib/case-law/review-coverage";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { logger } from "@/api/lib/observability/logger";
 import type { SystemAuditCounts } from "@/api/lib/system-audit/actors";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -30,11 +36,184 @@ type WriteDecisionReviewsOptions = {
   reviews: ReturnType<typeof planDecisionReviews>;
 };
 
+const COURT_OF_JUSTICE = EU_ECLI_COURT_REGISTRY.C.name;
+
+const remedyRowSchema = v.object({
+  reviewing_decision_id: v.string(),
+  reviewer_celex: v.nullable(v.string()),
+  reviewed_case_number: v.string(),
+  reviewed_decision_id: v.nullable(v.string()),
+  acts: v.array(docketActSchema),
+});
+
+/**
+ * Every remedy against a Court of Justice ruling whose link this write
+ * changes, with its new target: among those the decision brings, those linked
+ * to it, and those on its docket, present or previous. Each settles on the
+ * ruling that decided the case, or stays unlinked for a typed reason
+ * (`eu-deciding-ruling.ts`).
+ *
+ * A ruling from before 1989 is stored as its publisher printed it, `120/78`
+ * or `C-120/78`, and a remedy always keys its docket with the letter, so a
+ * docket is matched under both spellings. The acts of one docket are the
+ * first-numbered ones, each in at most every EU language.
+ */
+const resettledRemedies = async (
+  tx: CitationGraphTransaction<Transaction>,
+  {
+    decisionId,
+    previousIdentity,
+  }: Pick<WriteDecisionReviewsOptions, "decisionId" | "previousIdentity">,
+) => {
+  const onDocket = (docketFamilyKey: SQL) => sql`
+      SELECT review.reviewing_decision_id, review.reviewed_court, review.reviewed_case_number,
+        review.reviewed_docket_family_key, review.reviewed_decision_id
+      FROM ${caseLawDecisionReviews} review
+      WHERE review.reviewed_court = ${COURT_OF_JUSTICE}
+        AND ${docketFamilyKey}`;
+  const rows = executedRows(
+    await tx.execute(sql`
+    WITH affected AS (
+      ${onDocket(sql`review.reviewing_decision_id = ${decisionId}::uuid`)}
+      UNION
+      ${onDocket(sql`review.reviewed_decision_id = ${decisionId}::uuid`)}
+      UNION
+      ${onDocket(sql`review.reviewed_docket_family_key IN (
+        SELECT spelling FROM ${caseLawDecisions} arrived
+        CROSS JOIN LATERAL (VALUES (arrived.docket_family_key), ('c-' || arrived.docket_family_key)) AS spellings(spelling)
+        WHERE arrived.id = ${decisionId}::uuid AND arrived.court = ${COURT_OF_JUSTICE})`)}
+      UNION
+      ${onDocket(sql`${previousIdentity?.court ?? null}::text = ${COURT_OF_JUSTICE}
+        AND review.reviewed_docket_family_key IN (
+          ${previousIdentity?.docketFamilyKey ?? null}::text,
+          'c-' || ${previousIdentity?.docketFamilyKey ?? null}::text)`)}
+    )
+    SELECT review.reviewing_decision_id, reviewer.metadata->>'celex' AS reviewer_celex,
+      review.reviewed_case_number, review.reviewed_decision_id,
+      (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+          'id', act.id,
+          'celex', act.metadata->>'celex',
+          'withheld', act.redacted_at IS NOT NULL
+            OR jsonb_extract_path_text(act.metadata, '_stellaPartialObservation', 'isListingOnly') IS NOT DISTINCT FROM 'true',
+          'procedureType', act.metadata->'procedureType',
+          'caseIdentifier', act.metadata->'caseIdentifier')), '[]'::jsonb)
+        FROM ${caseLawDecisions} act
+        WHERE act.country = 'EU'
+          AND act.court = review.reviewed_court
+          AND act.docket_family_key IN (
+            review.reviewed_docket_family_key,
+            regexp_replace(review.reviewed_docket_family_key, '^c-', ''))
+          AND act.metadata->>'celex' ~ '^6[0-9]{4}C[JO][0-9]{4}$'
+          AND act.metadata->>'celex' IS DISTINCT FROM reviewer.metadata->>'celex'
+          AND act.id <> review.reviewing_decision_id) AS acts
+    FROM affected review
+    INNER JOIN ${caseLawDecisions} reviewer ON reviewer.id = review.reviewing_decision_id`),
+  );
+  return v.parse(v.array(remedyRowSchema), rows).flatMap((remedy) => {
+    const ruling = decidingRulingOf(remedy.acts);
+    if (
+      ruling.type === "unlinked" &&
+      remedy.reviewing_decision_id === decisionId
+    ) {
+      logger.warn("case_law.eu_review.remedy_unlinked", {
+        celex: remedy.reviewer_celex ?? "unknown",
+        reason: ruling.reason,
+      });
+    }
+    const target = ruling.type === "linked" ? ruling.decisionId : null;
+    return target === remedy.reviewed_decision_id
+      ? []
+      : [
+          {
+            reviewingDecisionId: remedy.reviewing_decision_id,
+            reviewedCaseNumber: remedy.reviewed_case_number,
+            target,
+          },
+        ];
+  });
+};
+
+/**
+ * The reviews this write affects, and the one ruling each resolves to. A
+ * two-row candidate cap makes ambiguity explicit instead of picking a row.
+ */
+const resolvedTargetCtes = ({
+  decisionId,
+  country,
+  previousIdentity,
+}: Omit<WriteDecisionReviewsOptions, "reviews">) => [
+  {
+    name: "affected",
+    query: sql`
+      SELECT review.*
+      FROM ${caseLawDecisionReviews} review
+      WHERE review.reviewing_decision_id = ${decisionId}::uuid
+      UNION
+      SELECT review.*
+      FROM ${caseLawDecisionReviews} review
+      WHERE review.reviewed_decision_id = ${decisionId}::uuid
+      UNION
+      SELECT review.*
+      FROM ${caseLawDecisionReviews} review
+      INNER JOIN ${caseLawDecisions} arrived
+        ON review.reviewed_court = arrived.court
+        AND review.reviewed_docket_family_key = arrived.docket_family_key
+      WHERE arrived.id = ${decisionId}::uuid AND arrived.country = ${country} AND ${readsDecisionReviews(country)}
+      UNION
+      SELECT review.*
+      FROM ${caseLawDecisionReviews} review
+      WHERE ${readsDecisionReviews(previousIdentity?.country ?? "")}::boolean
+        AND review.reviewed_court = ${previousIdentity?.court ?? null}
+        AND review.reviewed_docket_family_key = ${previousIdentity?.docketFamilyKey ?? null}`,
+  },
+  {
+    name: "resolved",
+    // sql-perf-allow: index case_law_decisions_republished_ruling_idx, bounded by one country, court and docket family per review
+    query: sql`
+      SELECT review.reviewing_decision_id, review.reviewed_court,
+        review.reviewed_case_number, review.reviewed_decision_date,
+        CASE WHEN count(candidate.id) = 1 THEN min(candidate.id::text)::uuid END AS target
+      FROM affected review
+      LEFT JOIN LATERAL (
+        SELECT min(decision.id::text)::uuid AS id
+        FROM ${caseLawDecisions} decision
+        WHERE decision.country = (SELECT country FROM ${caseLawDecisions} reviewer
+          WHERE reviewer.id = review.reviewing_decision_id)
+          AND decision.court = review.reviewed_court
+          AND decision.docket_family_key = review.reviewed_docket_family_key
+          -- An unpinned docket names a judgment. It must not settle on an
+          -- order (interim relief, costs) while the judgment is absent.
+          AND (decision.country <> 'EU'
+            OR decision.metadata->>'celex' = review.reviewed_citation_key
+            OR decision.ecli = review.reviewed_citation_key
+            OR (${caseNumberKeysMatchSql(sql`decision.citation_key`, sql`review.reviewed_citation_key`)}
+              AND decision.metadata->>'celex' ~ '^6[0-9]{4}[CTF]J'))
+          AND decision.id <> review.reviewing_decision_id
+          AND decision.redacted_at IS NULL
+          AND jsonb_extract_path_text(decision.metadata, '_stellaPartialObservation', 'isListingOnly') IS DISTINCT FROM 'true'
+          AND (review.reviewed_decision_date IS NULL OR decision.decision_date = review.reviewed_decision_date)
+          AND (review.reviewed_sheet_number IS NULL
+            OR decision.sheet_number = review.reviewed_sheet_number
+            OR decision.case_number ~ ('[-‐‑‒–—−] *' || review.reviewed_sheet_number || '$')
+            OR split_part(decision.ecli, '.', array_length(string_to_array(decision.ecli, '.'), 1)) = review.reviewed_sheet_number)
+        -- Translations of the same EU act count once, keyed by the work's
+        -- CELEX, which every language version carries even where one lacks
+        -- the ECLI. Distinct acts on an unpinned docket stay ambiguous.
+        GROUP BY COALESCE(CASE WHEN decision.country = 'EU' THEN
+          COALESCE(decision.metadata->>'celex', decision.ecli) END, decision.id::text)
+        LIMIT 2
+      ) candidate ON true
+      -- A remedy against a Court of Justice ruling is settled apart
+      -- (resettledRemedies).
+      WHERE review.reviewed_court <> ${COURT_OF_JUSTICE}
+      GROUP BY review.reviewing_decision_id, review.reviewed_court, review.reviewed_case_number, review.reviewed_decision_date`,
+  },
+];
+
 /**
  * Replay replaces the source decision's extracted edges, then settles both
  * its targets and references affected by this arrival/identity change.
  * Existing graph serialization orders concurrent target arrivals and reviews.
- * A two-row candidate cap makes ambiguity explicit instead of picking a row.
  */
 export const writeDecisionReviews = async (
   tx: CitationGraphTransaction<Transaction>,
@@ -155,80 +334,7 @@ export const writeDecisionReviews = async (
       table: caseLawDecisionReviews,
       alias: "review",
       values: { reviewedDecisionId: sql`resolved.target` },
-      ctes: [
-        {
-          name: "affected",
-          query: sql`
-      SELECT review.*
-      FROM ${caseLawDecisionReviews} review
-      WHERE review.reviewing_decision_id = ${decisionId}::uuid
-      UNION
-      SELECT review.*
-      FROM ${caseLawDecisionReviews} review
-      WHERE review.reviewed_decision_id = ${decisionId}::uuid
-      UNION
-      SELECT review.*
-      FROM ${caseLawDecisionReviews} review
-      INNER JOIN ${caseLawDecisions} arrived
-        ON review.reviewed_court = arrived.court
-        AND review.reviewed_docket_family_key = arrived.docket_family_key
-      WHERE arrived.id = ${decisionId}::uuid AND arrived.country = ${country} AND ${readsDecisionReviews(country)}
-      UNION
-      SELECT review.*
-      FROM ${caseLawDecisionReviews} review
-      WHERE ${readsDecisionReviews(previousIdentity?.country ?? "")}::boolean
-        AND review.reviewed_court = ${previousIdentity?.court ?? null}
-        AND review.reviewed_docket_family_key = ${previousIdentity?.docketFamilyKey ?? null}`,
-        },
-        {
-          name: "resolved",
-          // sql-perf-allow: index case_law_decisions_republished_ruling_idx, bounded by one country, court and docket family per review
-          query: sql`
-      SELECT review.reviewing_decision_id, review.reviewed_court,
-        review.reviewed_case_number, review.reviewed_decision_date,
-        CASE WHEN count(candidate.id) = 1 THEN min(candidate.id::text)::uuid END AS target
-      FROM affected review
-      LEFT JOIN LATERAL (
-        SELECT min(decision.id::text)::uuid AS id
-        FROM ${caseLawDecisions} decision
-        WHERE decision.country = (SELECT country FROM ${caseLawDecisions} reviewer
-          WHERE reviewer.id = review.reviewing_decision_id)
-          AND decision.court = review.reviewed_court
-          AND decision.docket_family_key = review.reviewed_docket_family_key
-          -- An unpinned General Court docket names a judgment. It must not
-          -- settle on an order (interim relief, costs) while the judgment is
-          -- absent. A remedy's Court of Justice docket names the ruling the
-          -- remedy is against: a principal judgment or order on the docket
-          -- family matched above (its own docket carries its form, C-180/16
-          -- P), never an act numbered beside it (01), (R), nor the remedy's
-          -- own work.
-          AND (decision.country <> 'EU'
-            OR decision.metadata->>'celex' = review.reviewed_citation_key
-            OR decision.ecli = review.reviewed_citation_key
-            OR CASE WHEN review.reviewed_court = ${EU_ECLI_COURT_REGISTRY.C.name}
-              THEN decision.metadata->>'celex' ~ '^6[0-9]{4}C[JO][0-9]{4}$'
-                AND decision.metadata->>'celex' IS DISTINCT FROM (SELECT reviewer.metadata->>'celex'
-                  FROM ${caseLawDecisions} reviewer WHERE reviewer.id = review.reviewing_decision_id)
-              ELSE ${caseNumberKeysMatchSql(sql`decision.citation_key`, sql`review.reviewed_citation_key`)}
-                AND decision.metadata->>'celex' ~ '^6[0-9]{4}[CTF]J' END)
-          AND decision.id <> review.reviewing_decision_id
-          AND decision.redacted_at IS NULL
-          AND jsonb_extract_path_text(decision.metadata, '_stellaPartialObservation', 'isListingOnly') IS DISTINCT FROM 'true'
-          AND (review.reviewed_decision_date IS NULL OR decision.decision_date = review.reviewed_decision_date)
-          AND (review.reviewed_sheet_number IS NULL
-            OR decision.sheet_number = review.reviewed_sheet_number
-            OR decision.case_number ~ ('[-‐‑‒–—−] *' || review.reviewed_sheet_number || '$')
-            OR split_part(decision.ecli, '.', array_length(string_to_array(decision.ecli, '.'), 1)) = review.reviewed_sheet_number)
-        -- Translations of the same EU act count once, keyed by the work's
-        -- CELEX, which every language version carries even where one lacks
-        -- the ECLI. Distinct acts on an unpinned docket stay ambiguous.
-        GROUP BY COALESCE(CASE WHEN decision.country = 'EU' THEN
-          COALESCE(decision.metadata->>'celex', decision.ecli) END, decision.id::text)
-        LIMIT 2
-      ) candidate ON true
-      GROUP BY review.reviewing_decision_id, review.reviewed_court, review.reviewed_case_number, review.reviewed_decision_date`,
-        },
-      ],
+      ctes: resolvedTargetCtes({ decisionId, country, previousIdentity }),
       operation: { kind: "update", from: sql`resolved` },
       predicate: sql`review.reviewing_decision_id = resolved.reviewing_decision_id
         AND review.reviewed_court = resolved.reviewed_court
@@ -237,6 +343,30 @@ export const writeDecisionReviews = async (
       result: { kind: "rows", columns: sql`1` },
     }).execute({ kind: "drizzle", connection: tx }),
   ).length;
+  if (country === "EU" || previousIdentity?.country === "EU") {
+    const resettled = await resettledRemedies(tx, {
+      decisionId,
+      previousIdentity,
+    });
+    if (resettled.length > 0) {
+      counts.resolvedReviews += executedRows(
+        await replayRawWrite({
+          table: caseLawDecisionReviews,
+          alias: "review",
+          values: { reviewedDecisionId: sql`settled.target` },
+          operation: {
+            kind: "update",
+            from: sql`jsonb_to_recordset(${JSON.stringify(resettled)}::text::jsonb)
+              AS settled("reviewingDecisionId" uuid, "reviewedCaseNumber" text, target uuid)`,
+          },
+          predicate: sql`review.reviewing_decision_id = settled."reviewingDecisionId"
+            AND review.reviewed_court = ${COURT_OF_JUSTICE}
+            AND review.reviewed_case_number = settled."reviewedCaseNumber"`,
+          result: { kind: "rows", columns: sql`1` },
+        }).execute({ kind: "drizzle", connection: tx }),
+      ).length;
+    }
+  }
   await recordSystemAudit(tx, "system:case-law-review-reconcile", {
     subject: auditSubject,
     counts,

@@ -113,10 +113,15 @@ export const DECISION_REVIEW_BRANCHES = {
     ...reviewEvidence,
   }),
   // A court of last instance: nothing is said about appeals against it, and
-  // `reviews` still names the rulings it reviewed.
+  // `reviews` still names the rulings it reviewed. Where `reviewedBy` may lack
+  // a remedy against the ruling, the reason says so: no appeal status, not
+  // even an unknown one, is ever said of a final ruling.
   not_applicable: v.strictObject({
     status: v.literal("not_applicable"),
-    reason: v.literal("last_instance_court"),
+    reason: v.picklist([
+      "last_instance_court",
+      "last_instance_court_remedies_partial",
+    ]),
     ...reviewEvidence,
   }),
   upheld: reviewedStatus,

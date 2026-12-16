@@ -5,9 +5,10 @@ import { EU_ECLI_COURT_REGISTRY } from "@stll/api-contract/case-law-courts";
 import { DECISION_REVIEW_KINDS } from "@stll/api-contract/case-law-reviews";
 import { assertProperty } from "@stll/property-testing";
 
+import { DASH } from "./eu-case-number";
 import {
   appealReviewLinks,
-  DASH,
+  isAncillaryByForm,
   marksOwnDocket,
   procedureRoles,
   remedyKindOf,
@@ -124,6 +125,31 @@ test("a ruling with both appeal and remedy links is a broken owner rule", () => 
   expect(() =>
     appealReviewLinks([{ kind: "appeal" }, { kind: "revision" }]),
   ).toThrow("A ruling has both appeal and remedy links");
+});
+
+test("a label marks its own docket in any case and from before the letters, never another court's", () => {
+  for (const [label, own] of [
+    ["Case c-0042/21 p-dep", "C-42/21"],
+    ["Case 214/85 - REV", "C-214/85"],
+    ["Case 0214/85-DEP", "C-214/85"],
+  ] as const) {
+    expect({ label, read: isAncillaryByForm([label], own) }).toEqual({
+      label,
+      read: true,
+    });
+  }
+  for (const [label, own] of [
+    ["Case T-214/85 - REV", "C-214/85"],
+    ["Case T – 214/85 - REV", "C-214/85"],
+    ["Case 1214/85 - REV", "C-214/85"],
+    ["Case 42/21 P-DEP", "C-42/21"],
+    ["Case C-42/21 P", "C-42/21"],
+  ] as const) {
+    expect({ label, read: isAncillaryByForm([label], own) }).toEqual({
+      label,
+      read: false,
+    });
+  }
 });
 
 test("generated: a zero-padded docket keys and marks as its unpadded form, and never as another number", () => {
