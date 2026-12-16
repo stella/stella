@@ -231,7 +231,7 @@ struct ToolErrorEnvelope<'a> {
 
 /// One recorded stretch, with only the details the member's settings and
 /// the managed policy let leave this computer.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct CleanSegment {
   app_name: String,
   window_title: Option<String>,
@@ -482,7 +482,15 @@ fn day_sessions(
       reason,
     })
   };
-  let mut ordered = segments;
+  // An assignment or an entry may hold part of a stretch: each piece is
+  // classified on its own, so neither is read off the stretch's midpoint.
+  let boundaries: Vec<DateTime<Utc>> = assigned
+    .iter()
+    .map(|range| (range.start, range.end))
+    .chain(entries.iter().map(|range| (range.start, range.end)))
+    .flat_map(|(start, end)| [start, end])
+    .collect();
+  let mut ordered = split_at(segments, &boundaries);
   ordered.sort_by_key(|segment| segment.start);
   let mut sessions: Vec<OpenSession> = Vec::new();
   for segment in ordered {
@@ -553,6 +561,34 @@ fn day_sessions(
       }
     })
     .collect()
+}
+
+/// `segments` cut at every boundary inside them; a stretch no boundary
+/// crosses stays whole.
+fn split_at(
+  segments: Vec<CleanSegment>,
+  boundaries: &[DateTime<Utc>],
+) -> Vec<CleanSegment> {
+  let mut pieces = Vec::with_capacity(segments.len());
+  for segment in segments {
+    let mut cuts: Vec<DateTime<Utc>> = boundaries
+      .iter()
+      .copied()
+      .filter(|cut| segment.start < *cut && *cut < segment.end)
+      .collect();
+    cuts.sort_unstable();
+    cuts.dedup();
+    let mut start = segment.start;
+    for cut in cuts.into_iter().chain(std::iter::once(segment.end)) {
+      pieces.push(CleanSegment {
+        start,
+        end: cut,
+        ..segment.clone()
+      });
+      start = cut;
+    }
+  }
+  pieces
 }
 
 /// Reads one newline-terminated line with a hard pre-allocation byte bound so
@@ -732,6 +768,64 @@ fn tool_ok(payload: Value) -> Value {
   })
 }
 
+/// One record too large for one response, in parts: its JSON text from the
+/// `cursor` byte on, as much as fits, with the `nextCursor` that reads on.
+/// Joined in order, the parts are the record's whole JSON text. A record
+/// that fits, asked without a cursor, comes whole as usual.
+fn tool_ok_in_parts(args: &Value, payload: Value) -> Value {
+  let invalid = || {
+    tool_error(
+      "invalid_argument",
+      "cursor is not one this tool returned for these arguments.",
+      "Call again without cursor to read from the first part.",
+    )
+  };
+  let cursor = match args.get("cursor") {
+    None | Some(Value::Null) => None,
+    Some(value) => match value.as_str().and_then(|text| text.parse::<usize>().ok()) {
+      Some(offset) => Some(offset),
+      None => return invalid(),
+    },
+  };
+  let text = serde_json::to_string(&payload).unwrap_or_else(|_err| "{}".to_string());
+  if cursor.is_none() && text.len() <= MAX_RESPONSE_BYTES {
+    return tool_ok(payload);
+  }
+  let start = cursor.unwrap_or(0);
+  if start > text.len() || !text.is_char_boundary(start) {
+    return invalid();
+  }
+  // The part travels escaped inside the response's own JSON text, which
+  // can grow it: shrink it until the whole response fits.
+  let limit = MAX_RESPONSE_BYTES - 1024;
+  let mut end = (start + limit).min(text.len());
+  loop {
+    while !text.is_char_boundary(end) {
+      end -= 1;
+    }
+    let escaped =
+      serde_json::to_string(&text[start..end]).map_or(usize::MAX, |part| part.len());
+    if escaped <= limit || end == start {
+      break;
+    }
+    end = start + (end - start) * 3 / 4;
+  }
+  let next_cursor = (end < text.len()).then(|| end.to_string());
+  let part = json!({
+    "inParts": true,
+    "part": &text[start..end],
+    "nextCursor": next_cursor,
+    "hint": "This record is too large for one response. Call again with the same arguments and cursor set to nextCursor until it is null, then join the parts in order: together they are the record's JSON."
+  });
+  json!({
+    "content": [{
+      "type": "text",
+      "text": serde_json::to_string(&part).unwrap_or_else(|_err| "{}".to_string())
+    }],
+    "isError": false
+  })
+}
+
 fn tool_error(code: &str, message: &str, hint: &str) -> Value {
   let envelope = ToolErrorEnvelope {
     code,
@@ -805,6 +899,10 @@ fn tool_definitions() -> Value {
           "date": {
             "type": "string",
             "description": "Local calendar date in YYYY-MM-DD format."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor from a previous response to this tool that came in parts. Pass it with the same arguments to read the next part."
           }
         },
         "required": ["date"],
@@ -880,6 +978,10 @@ fn tool_definitions() -> Value {
           "id": {
             "type": "string",
             "description": "Transcript id returned by list_transcripts or search_transcripts."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "nextCursor from a previous response to this tool that came in parts. Pass it with the same arguments to read the next part."
           }
         },
         "required": ["id"],
@@ -1089,31 +1191,45 @@ fn handle_get_local_status(backend: &dyn LocalMcpBackend) -> Value {
     Err(err) => return err,
   };
 
+  // A store that cannot be read says so: `readFailed`, with no count, never
+  // a count of zero.
+  let mut activity_read_failed = false;
   let (activity_count, oldest_day, newest_day) = if ctx.effective.share_activity {
-    if let Ok(settings) = backend.load_activity_settings(&ctx.namespace) {
-      let earliest = earliest_retained_date(backend.today_local(), &settings);
-      let mut days = backend
-        .list_activity_days(&ctx.namespace)
-        .unwrap_or_default();
-      days.retain(|date| *date >= earliest);
-      days.sort();
-      let oldest = days.first().map(|date| date.format("%Y-%m-%d").to_string());
-      let newest = days.last().map(|date| date.format("%Y-%m-%d").to_string());
-      (days.len(), oldest, newest)
-    } else {
-      (0, None, None)
+    let days = backend
+      .load_activity_settings(&ctx.namespace)
+      .and_then(|settings| {
+        let earliest = earliest_retained_date(backend.today_local(), &settings);
+        let mut days = backend.list_activity_days(&ctx.namespace)?;
+        days.retain(|date| *date >= earliest);
+        days.sort();
+        Ok(days)
+      });
+    match days {
+      Ok(days) => {
+        let oldest = days.first().map(|date| date.format("%Y-%m-%d").to_string());
+        let newest = days.last().map(|date| date.format("%Y-%m-%d").to_string());
+        (Some(days.len()), oldest, newest)
+      }
+      Err(_) => {
+        activity_read_failed = true;
+        (None, None, None)
+      }
     }
   } else {
-    (0, None, None)
+    (Some(0), None, None)
   };
 
+  let mut transcribe_read_failed = false;
   let transcript_count = if ctx.effective.share_transcribe {
-    backend
-      .list_transcripts(&ctx.namespace, backend.now_ms())
-      .map(|items| items.len())
-      .unwrap_or(0)
+    match backend.list_transcripts(&ctx.namespace, backend.now_ms()) {
+      Ok(items) => Some(items.len()),
+      Err(_) => {
+        transcribe_read_failed = true;
+        None
+      }
+    }
   } else {
-    0
+    Some(0)
   };
 
   tool_ok(json!({
@@ -1125,12 +1241,14 @@ fn handle_get_local_status(backend: &dyn LocalMcpBackend) -> Value {
         "blockedByPolicy": ctx.policy.local_mcp_disabled || ctx.policy.activity_disabled,
         "dayCount": activity_count,
         "oldestDate": oldest_day,
-        "newestDate": newest_day
+        "newestDate": newest_day,
+        "readFailed": activity_read_failed
       },
       "transcribe": {
         "enabled": ctx.effective.share_transcribe,
         "blockedByPolicy": ctx.policy.local_mcp_disabled || ctx.policy.dictation == DictationPolicy::Off,
-        "transcriptCount": transcript_count
+        "transcriptCount": transcript_count,
+        "readFailed": transcribe_read_failed
       }
     }
   }))
@@ -1232,13 +1350,16 @@ fn handle_get_activity_day(args: &Value, backend: &dyn LocalMcpBackend) -> Value
     .map(|session| session.worked_minutes)
     .sum();
 
-  tool_ok(json!({
-    "untrustedDataNotice": UNTRUSTED_DATA_NOTICE,
-    "date": date.format("%Y-%m-%d").to_string(),
-    "workedMinutes": worked,
-    "enteredMinutes": entered,
-    "sessions": sessions
-  }))
+  tool_ok_in_parts(
+    args,
+    json!({
+      "untrustedDataNotice": UNTRUSTED_DATA_NOTICE,
+      "date": date.format("%Y-%m-%d").to_string(),
+      "workedMinutes": worked,
+      "enteredMinutes": entered,
+      "sessions": sessions
+    }),
+  )
 }
 
 fn activity_sessions(
@@ -1307,11 +1428,14 @@ fn handle_search_activity(args: &Value, backend: &dyn LocalMcpBackend) -> Value 
   days.sort_by(|a, b| b.cmp(a));
 
   let mut matches = Vec::new();
+  let mut unreadable_dates = Vec::new();
   for date in days {
     if matches.len() >= limit {
       break;
     }
     let Ok(day) = backend.load_activity_day(&ctx.namespace, date) else {
+      // Searched past, but said: the matches are partial.
+      unreadable_dates.push(date.format("%Y-%m-%d").to_string());
       continue;
     };
     let date_string = date.format("%Y-%m-%d").to_string();
@@ -1351,8 +1475,10 @@ fn handle_search_activity(args: &Value, backend: &dyn LocalMcpBackend) -> Value 
 
   tool_ok(json!({
     "untrustedDataNotice": UNTRUSTED_DATA_NOTICE,
+    "count": matches.len(),
     "matches": matches,
-    "count": matches.len()
+    "partial": !unreadable_dates.is_empty(),
+    "unreadableDates": unreadable_dates
   }))
 }
 
@@ -1403,10 +1529,13 @@ fn handle_get_transcript(args: &Value, backend: &dyn LocalMcpBackend) -> Value {
   };
 
   match backend.get_transcript(&ctx.namespace, id, backend.now_ms()) {
-    Ok(Some(transcript)) => tool_ok(json!({
-      "untrustedDataNotice": UNTRUSTED_DATA_NOTICE,
-      "transcript": transcript
-    })),
+    Ok(Some(transcript)) => tool_ok_in_parts(
+      args,
+      json!({
+        "untrustedDataNotice": UNTRUSTED_DATA_NOTICE,
+        "transcript": transcript
+      }),
+    ),
     Ok(None) => tool_error(
       "not_found",
       "No kept transcript matches that id.",
@@ -1471,6 +1600,8 @@ mod tests {
     today: NaiveDate,
     days: Vec<(NaiveDate, ActivityDayPayload)>,
     transcripts: Vec<ReadOnlyTranscript>,
+    /// Days whose file cannot be read; with `None`, the transcripts too.
+    unreadable_days: Option<Vec<NaiveDate>>,
   }
 
   impl FakeBackend {
@@ -1542,6 +1673,7 @@ mod tests {
             }],
           },
         )],
+        unreadable_days: Some(Vec::new()),
         transcripts: vec![ReadOnlyTranscript {
           id: "tr-1".to_string(),
           created_at: 1_797_180_000_000,
@@ -1597,6 +1729,9 @@ mod tests {
     }
 
     fn list_activity_days(&self, _namespace: &str) -> Result<Vec<NaiveDate>, String> {
+      if self.unreadable_days.is_none() {
+        return Err("store unreadable".to_string());
+      }
       Ok(self.days.iter().map(|(date, _)| *date).collect())
     }
 
@@ -1605,6 +1740,13 @@ mod tests {
       _namespace: &str,
       date: NaiveDate,
     ) -> Result<ActivityDayPayload, String> {
+      if self
+        .unreadable_days
+        .as_ref()
+        .is_none_or(|unreadable| unreadable.contains(&date))
+      {
+        return Err("day unreadable".to_string());
+      }
       Ok(
         self
           .days
@@ -1620,6 +1762,9 @@ mod tests {
       _namespace: &str,
       _now_ms: i64,
     ) -> Result<Vec<ListItem>, String> {
+      if self.unreadable_days.is_none() {
+        return Err("store unreadable".to_string());
+      }
       Ok(Vec::new())
     }
 
@@ -1934,5 +2079,108 @@ mod tests {
       full["structuredContent"]["transcript"]["fileName"],
       "client-call.m4a"
     );
+  }
+
+  #[test]
+  fn a_transcript_too_large_for_one_response_is_read_whole_in_parts() {
+    let mut backend = FakeBackend::sample();
+    // Quotes and line breaks grow once escaped into the response.
+    let text = "He said \"renewal\"\nand left. ".repeat(30_000);
+    backend.transcripts[0].cleaned_markdown = Some(text.clone());
+    let mut parts = String::new();
+    let mut cursor: Option<String> = None;
+    let mut calls = 0;
+    loop {
+      calls += 1;
+      assert!(calls < 20, "parts never ended");
+      let args = match &cursor {
+        Some(cursor) => json!({ "id": "tr-1", "cursor": cursor }),
+        None => json!({ "id": "tr-1" }),
+      };
+      let response = dispatch_tool("get_transcript", &args, &backend);
+      assert_eq!(response["isError"], false);
+      let body = response["content"][0]["text"].as_str().expect("text");
+      assert!(body.len() <= MAX_RESPONSE_BYTES);
+      let part: Value = serde_json::from_str(body).expect("part");
+      parts.push_str(part["part"].as_str().expect("part text"));
+      match part["nextCursor"].as_str() {
+        Some(next) => cursor = Some(next.to_string()),
+        None => break,
+      }
+    }
+    assert!(calls > 1);
+    let whole: Value = serde_json::from_str(&parts).expect("whole record");
+    assert_eq!(whole["transcript"]["cleanedMarkdown"], text);
+
+    let invalid = dispatch_tool(
+      "get_transcript",
+      &json!({ "id": "tr-1", "cursor": "x" }),
+      &backend,
+    );
+    assert_eq!(invalid["isError"], true);
+  }
+
+  #[test]
+  fn a_store_that_cannot_be_read_is_said_never_counted_as_empty() {
+    let mut backend = FakeBackend::sample();
+    backend.unreadable_days = None;
+    let status = dispatch_tool("get_local_status", &json!({}), &backend);
+    let sources = &status["structuredContent"]["sources"];
+    assert_eq!(sources["activity"]["readFailed"], true);
+    assert!(sources["activity"]["dayCount"].is_null());
+    assert_eq!(sources["transcribe"]["readFailed"], true);
+    assert!(sources["transcribe"]["transcriptCount"].is_null());
+
+    let mut backend = FakeBackend::sample();
+    let readable = dispatch_tool("get_local_status", &json!({}), &backend);
+    assert_eq!(
+      readable["structuredContent"]["sources"]["activity"]["readFailed"],
+      false
+    );
+    let date = backend.days[0].0;
+    backend.unreadable_days = Some(vec![date]);
+    let found = dispatch_tool("search_activity", &json!({ "query": "mail" }), &backend);
+    assert_eq!(found["isError"], false);
+    assert_eq!(found["structuredContent"]["partial"], true);
+    assert_eq!(
+      found["structuredContent"]["unreadableDates"],
+      json!([date.format("%Y-%m-%d").to_string()])
+    );
+  }
+
+  #[test]
+  fn a_partial_assignment_or_entry_holds_only_its_own_part_of_a_stretch() {
+    let mut backend = FakeBackend::sample();
+    let date = NaiveDate::from_ymd_opt(2026, 12, 13).expect("date");
+    let at = |minute: u32| Utc.with_ymd_and_hms(2026, 12, 13, 9, minute, 0).unwrap();
+    let mut day = ActivityDayPayload::default();
+    day
+      .segments
+      .push(segment("Mail", "Inbox", None, ((9, 0), (9, 30))));
+    day.manual_assignments.push(ActivityManualAssignment {
+      start: at(0).to_rfc3339(),
+      end: at(10).to_rfc3339(),
+      matter_id: "matter-1".to_string(),
+      matter: None,
+    });
+    backend.days = vec![(date, day)];
+    let res = dispatch_tool(
+      "get_activity_day",
+      &json!({ "date": "2026-12-13" }),
+      &backend,
+    );
+    let sessions = res["structuredContent"]["sessions"]
+      .as_array()
+      .expect("sessions");
+    let minutes: Vec<(i64, Option<&str>)> = sessions
+      .iter()
+      .map(|session| {
+        (
+          session["workedMinutes"].as_i64().unwrap_or_default(),
+          session["suggestedMatter"]["id"].as_str(),
+        )
+      })
+      .collect();
+    assert_eq!(minutes, [(10, Some("matter-1")), (20, None)]);
   }
 }

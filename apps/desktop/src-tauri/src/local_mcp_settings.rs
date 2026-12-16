@@ -125,6 +125,13 @@ fn save_consent(namespace: &str, consent: &LocalMcpConsent) -> Result<(), String
 }
 
 /// Removes an account's local MCP consent and token from Keychain on disconnect.
+/// Tells the settings window to read the Local MCP settings again.
+pub(crate) fn notify_changed(app: &AppHandle) {
+  if app.emit(LOCAL_MCP_SETTINGS_CHANGED_EVENT, ()).is_err() {
+    tracing::warn!("local mcp settings change event emit failed");
+  }
+}
+
 pub(crate) fn erase_account(namespace: &str) -> Result<(), String> {
   keychain::delete_local_mcp_consent(namespace)
 }

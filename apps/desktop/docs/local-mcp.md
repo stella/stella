@@ -69,9 +69,11 @@ The day comes back as work sessions:
 }
 ```
 
-- `title` is the scrubbed window title, or the document's file name, and only
-  where your Activity settings record details. A full file path is never
-  returned.
+- `title` is the scrubbed window title, else the document's file name, else
+  the site, and only where your Activity settings record details. A document
+  is returned by its file name, never its folder. A window title is returned
+  as the app shows it, so it can contain a path where the app puts one in
+  its title bar.
 - `suggestedMatter.reason` is `assigned_by_you` when you assigned the time to
   the matter in stella desktop. It is `document_from_matter` when the work was
   in a document opened from the matter in stella.
@@ -79,6 +81,13 @@ The day comes back as work sessions:
   server's `list_matters` names any other.
 - `entered` says whether an entry created in stella desktop's review already
   holds the time.
+- A day too large for one response comes in parts (`inParts`). The agent
+  calls again with the same date and `cursor` set to `nextCursor` until it is
+  null, then joins the parts. `get_transcript` does the same for a long
+  transcript.
+- When a store on this computer cannot be read, `get_local_status` says
+  `readFailed` instead of a count, and `search_activity` says `partial` and
+  lists the `unreadableDates` it could not search.
 
 ## 4. Create the entries
 

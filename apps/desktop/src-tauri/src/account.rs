@@ -266,12 +266,19 @@ pub(crate) fn linked_account_namespace_sync() -> Result<LinkedAccountNamespace, 
   Ok(LinkedAccountNamespace::Live(account.local_data_namespace()))
 }
 
-/// Best-effort read of the stored account namespace regardless of expiry,
-/// used only for cleanup on disconnect.
-fn stored_account_namespace_for_cleanup() -> Option<String> {
-  let value = crate::keychain::get_account_connection_sync().ok()??;
-  let account: LinkedAccount = serde_json::from_str(&value).ok()?;
-  Some(account.local_data_namespace())
+/// The stored account's namespace regardless of expiry, for cleanup on
+/// disconnect. A Keychain that cannot be read fails the disconnect, so its
+/// local data is never left behind unseen; a stored value that is not an
+/// account names none.
+fn stored_account_namespace_for_cleanup() -> Result<Option<String>, String> {
+  let Some(value) = crate::keychain::get_account_connection_sync()? else {
+    return Ok(None);
+  };
+  Ok(
+    serde_json::from_str::<LinkedAccount>(&value)
+      .ok()
+      .map(|account| account.local_data_namespace()),
+  )
 }
 
 impl LinkedAccount {
@@ -1483,7 +1490,7 @@ pub async fn account_disconnect(
 ) -> Result<(), String> {
   require_account_window(&window)?;
   let _lease = lock_requests().await;
-  let cleanup_namespace = stored_account_namespace_for_cleanup();
+  let cleanup_namespace = stored_account_namespace_for_cleanup()?;
   let account = load_account_to_disconnect(&state).await?;
   if let Some(namespace) = account
     .as_ref()
@@ -1508,6 +1515,8 @@ pub async fn account_disconnect(
     .lock()
     .map_err(with_cause_logged("Desktop connection is unavailable"))? = None;
   notify(&app);
+  // The Local MCP settings show the signed-in account's sources and token.
+  crate::local_mcp_settings::notify_changed(&app);
   Ok(())
 }
 

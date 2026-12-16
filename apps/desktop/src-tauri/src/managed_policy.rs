@@ -139,6 +139,10 @@ impl ManagedPolicy {
 /// cache (used by long-lived headless CLI modes such as `stella-desktop mcp`
 /// so policy changes take effect immediately).
 pub(crate) fn read_fresh() -> ManagedPolicy {
+  // The process keeps the preference domain it read first: drop it, so a
+  // profile installed or removed since counts now.
+  #[cfg(target_os = "macos")]
+  stella_desktop_macos::refresh_managed_preferences(config::APP_DATA_DIR_NAME);
   ManagedPolicy::from_source(&SystemPolicy)
 }
 

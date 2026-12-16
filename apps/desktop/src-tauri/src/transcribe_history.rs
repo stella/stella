@@ -1522,18 +1522,37 @@ fn read_only_get_from_vault(
   )))
 }
 
+/// Lowercases `text` one character at a time, as search compares it, with
+/// the index of the original character each lowered byte came from. Final
+/// sigma lowers like any sigma so the comparison never depends on context.
+fn lowered_with_origins(text: &str) -> (String, Vec<usize>) {
+  let mut lowered = String::with_capacity(text.len());
+  let mut origins = Vec::with_capacity(text.len());
+  for (index, character) in text.chars().enumerate() {
+    for lower in character.to_lowercase() {
+      let lower = if lower == 'ς' { 'σ' } else { lower };
+      let before = lowered.len();
+      lowered.push(lower);
+      origins.resize(origins.len() + (lowered.len() - before), index);
+    }
+  }
+  (lowered, origins)
+}
+
 fn find_snippet(haystack: &str, needle_lower: &str) -> Option<String> {
-  let lower = haystack.to_lowercase();
-  let match_byte = lower.find(needle_lower)?;
-  // Walk back/forward on char boundaries, clamping to `chars.len()` so
-  // Unicode case-expansion (e.g. `İ` -> `i\u{307}`) can never panic.
+  let (needle, _) = lowered_with_origins(needle_lower);
+  if needle.is_empty() {
+    return None;
+  }
+  let (lower, origins) = lowered_with_origins(haystack);
+  let match_byte = lower.find(&needle)?;
+  // Both ends in the original text's characters: a character whose
+  // lowercase is longer (`İ` -> `i\u{307}`) never shifts the excerpt.
   let chars: Vec<char> = haystack.chars().collect();
-  let char_idx = lower[..match_byte].chars().count().min(chars.len());
-  let start = char_idx.saturating_sub(60);
-  let end = char_idx
-    .saturating_add(needle_lower.chars().count())
-    .saturating_add(100)
-    .min(chars.len());
+  let first = origins[match_byte];
+  let last = origins[match_byte + needle.len() - 1];
+  let start = first.saturating_sub(60);
+  let end = last.saturating_add(1).saturating_add(100).min(chars.len());
   let mut excerpt: String = chars[start..end].iter().collect();
   if start > 0 {
     excerpt.insert_str(0, "...");
@@ -2563,5 +2582,18 @@ mod tests {
     assert!(parse_id("../x").is_err());
     assert!(is_namespace(&"a".repeat(64)));
     assert!(!is_namespace("../a"));
+  }
+  #[test]
+  fn a_snippet_shows_the_match_where_lowercase_grows_the_text() {
+    // `İ` lowercases to two characters: 200 of them would push a match found
+    // in the lowered text 200 characters past the original's.
+    let text = format!("{}lease renewal{}", "İ".repeat(200), "x".repeat(300));
+    let snippet = find_snippet(&text, "lease renewal").expect("match");
+    assert!(snippet.contains("lease renewal"), "{snippet}");
+    assert!(snippet.starts_with("..."));
+    // A word-final capital sigma still matches a query typed with `σ` or `ς`.
+    assert!(find_snippet("ΟΔΟΣ", "οδοσ").is_some());
+    assert!(find_snippet("οδος", "ΟΔΟΣ".to_lowercase().as_str()).is_some());
+    assert!(find_snippet("anything", "").is_none());
   }
 }
