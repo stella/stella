@@ -8,6 +8,7 @@ import { sleep } from "@stll/concurrency/sleep";
 
 import {
   asRoundTrip,
+  blockedCpuMs,
   expectEventLoopResponsive,
   startEventLoopLagProbe,
 } from "./event-loop-lag-probe";
@@ -23,6 +24,18 @@ const busyFor = (ms: number) => {
     // Synchronous work that holds the loop.
   }
 };
+
+test("the CPU budget is independent of the sub-millisecond sampling origin", () => {
+  for (let offset = 0; offset < 1000; offset += 1) {
+    const fromUs = 8_100_000 + offset;
+    const sample = { fromUs, toUs: fromUs + 160_000 };
+    const exclusions = [
+      { fromUs: fromUs - 1, toUs: fromUs + 6000 },
+      { fromUs: fromUs + 4000, toUs: fromUs + 10_000 },
+    ];
+    expect(blockedCpuMs(sample, exclusions)).toBe(150);
+  }
+});
 
 test("the probe reports a synchronous span that holds the loop", async () => {
   const probe = startEventLoopLagProbe();
