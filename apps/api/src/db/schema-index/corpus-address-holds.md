@@ -13,3 +13,13 @@ corpus_address_holds.address       varchar      pk,not null       corpus-address
 corpus_address_holds.attempted_at  timestamptz  not null          corpus-address-holds.ts:35  Set before the latest delete request is sent.
 corpus_address_holds.created_at    timestamptz  default,not null  corpus-address-holds.ts:36
 ```
+
+## corpus_address_hold_reports · `corpusAddressHoldReports` · corpus-address-holds.ts:55 · rls
+
+The last report that corpus address holds are overdue, in one row from the first report on.
+
+```text
+corpus_address_hold_reports.id           smallint     pk,not null  corpus-address-holds.ts:58
+corpus_address_hold_reports.reported_at  timestamptz  not null     corpus-address-holds.ts:59
+corpus_address_hold_reports.ended_at     timestamptz  null         corpus-address-holds.ts:61  When no hold was overdue any more; null until then.
+```

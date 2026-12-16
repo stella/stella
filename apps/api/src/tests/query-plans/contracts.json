@@ -1554,5 +1554,15 @@
         "index": "corpus_index_projection_revisions_pkey"
       }
     ]
+  },
+  "corpus-storage.oldest-address-holds": {
+    "scans": [
+      {
+        "position": "root/0",
+        "relation": "corpus_address_holds",
+        "nodeType": "Index Only Scan",
+        "index": "corpus_address_holds_created_idx"
+      }
+    ]
   }
 }

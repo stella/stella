@@ -5,7 +5,10 @@ import {
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
-import { settleCorpusAddressHolds } from "@/api/lib/legal-search/corpus-address-holds";
+import {
+  reportCorpusAddressHoldAges,
+  settleCorpusAddressHolds,
+} from "@/api/lib/legal-search/corpus-address-holds";
 import type { SchedulerTask } from "@/api/lib/scheduler/types";
 
 export const RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK =
@@ -22,7 +25,8 @@ const SETTLE_LIMIT = 2 * 3 * CLEANUP_LIMIT;
 /**
  * Remove what cancelled uploads left behind, and finish the corpus removals
  * whose delete requests can no longer land. Side by side: neither waits for
- * the other, and one that fails does not cost the other its turn.
+ * the other, and one that fails does not cost the other its turn. A removal
+ * that does not come to its end shows in the age of the oldest hold.
  */
 export const reconcileCaseLawCorpusUploadIntentsTask: SchedulerTask = async ({
   logger,
@@ -63,7 +67,11 @@ export const reconcileCaseLawCorpusUploadIntentsTask: SchedulerTask = async ({
       "corpusAddressHolds.failed": holds.failed,
     });
   }
-  const failures = [cleanup, settling].flatMap((step): unknown[] =>
+  // After the settling, which may just have ended the oldest hold.
+  const [report] = await Promise.allSettled([
+    reportCorpusAddressHoldAges(scopedDb),
+  ]);
+  const failures = [cleanup, settling, report].flatMap((step): unknown[] =>
     step.status === "rejected" ? [step.reason] : [],
   );
   if (failures.length > 0) {

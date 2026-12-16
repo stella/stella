@@ -23,6 +23,7 @@ import {
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawSources,
+  corpusAddressHoldReports,
   corpusAddressHolds,
   legislationDocuments,
   legislationSources,
@@ -30,6 +31,7 @@ import {
 import { envBase } from "@/api/env-base";
 import { eraseCorpusObjects } from "@/api/handlers/case-law/erasure";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import * as ingestionDatabase from "@/api/lib/case-law-ingestion-db";
 import { lockCaseLawSourceRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { fenceTransactions } from "@/api/lib/db/fenced-transaction";
@@ -43,6 +45,8 @@ import {
 import {
   areStillUnheldTx,
   askForUnheldCorpusAddresses,
+  CORPUS_ADDRESS_HOLD_OVERDUE_MS,
+  CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS,
   CORPUS_ADDRESS_HOLD_SETTLE_MS,
   CorpusObjectNotDeletedError,
   deleteHeldCorpusObject,
@@ -50,6 +54,7 @@ import {
   isHoldableCorpusAddress,
   lockCorpusAddressesTx,
   releaseCorpusAddressHold,
+  reportCorpusAddressHoldAges,
   sendHeldCorpusDelete,
   settleCorpusAddressHolds,
 } from "@/api/lib/legal-search/corpus-address-holds";
@@ -67,10 +72,16 @@ import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
+import { reconcileCaseLawCorpusUploadIntentsTask } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
+import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createIngestionRoleScopedDb,
+  createTestPglite,
+} from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
   "0198e331-e578-7000-8000-0000000004a0",
@@ -115,6 +126,7 @@ beforeEach(async () => {
   fake.objects.clear();
   fake.requests.length = 0;
   await db.delete(corpusAddressHolds).where(sql`true`);
+  await db.delete(corpusAddressHoldReports).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
   await db.delete(caseLawDecisions).where(sql`true`);
   await db.delete(caseLawSources).where(sql`true`);
@@ -1058,6 +1070,87 @@ test("a hold the store gives no answer for goes to the end of the queue", async 
   expect(await heldAddresses()).toEqual([textKey]);
 });
 
+test("a turn that fails is a warning, whatever the cause", async () => {
+  const { textKey, sectionsKey } = STANDALONE;
+  // Oldest first: no answer in time, a refusal, a pack that cannot be read.
+  fake.put(corpusBucket, ADDRESS, "not a pack");
+  for (const [index, address] of [textKey, sectionsKey, ADDRESS].entries()) {
+    // db-await-in-loop: one address lock per transaction
+    await hold(address);
+    await age(address, CORPUS_ADDRESS_HOLD_SETTLE_MS + (3 - index) * MINUTE_MS);
+  }
+  const limit = spyOn(AbortSignal, "timeout").mockImplementationOnce(() =>
+    AbortSignal.abort(new DOMException("No answer", "TimeoutError")),
+  );
+  fake.failNext({
+    method: "HEAD",
+    key: sectionsKey,
+    code: "AccessDenied",
+    status: 403,
+  });
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  const error = spyOn(logger, "error").mockImplementation(() => undefined);
+
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, failed: 3 });
+  const unfinished = {
+    event: "corpus_address_holds.settle_failed",
+    reason: "corpus_removal_unfinished",
+  };
+  expect(
+    warn.mock.calls.map(([event, attributes]) => ({
+      event,
+      reason: attributes?.["failure.reason"],
+    })),
+  ).toEqual([unfinished, unfinished, unfinished]);
+  expect(error).toHaveBeenCalledTimes(0);
+  limit.mockRestore();
+  warn.mockRestore();
+  error.mockRestore();
+});
+
+test("a failed hold that cannot be put off is an error", async () => {
+  const { textKey } = STANDALONE;
+  await hold(textKey);
+  await endSettleTime(textKey);
+  fake.failNext({
+    method: "HEAD",
+    key: textKey,
+    code: "AccessDenied",
+    status: 403,
+  });
+  // The holds that are due, then the state of this one; the third puts it off.
+  let transactions = 0;
+  const database: ScopedDb = async (work) => {
+    transactions += 1;
+    if (transactions === 3) {
+      throw new TypeError("Fixture database failure");
+    }
+    return await scopedDb(work);
+  };
+  const warn = spyOn(logger, "warn").mockImplementation(() => undefined);
+  const error = spyOn(logger, "error").mockImplementation(() => undefined);
+
+  expect(
+    await settleCorpusAddressHolds({
+      isInUse: isCorpusObjectInUseTx,
+      limit: 10,
+      scopedDb: database,
+      signal,
+    }),
+  ).toEqual({ ...NOTHING_SETTLED, failed: 1 });
+  expect(warn).toHaveBeenCalledTimes(1);
+  expect(
+    error.mock.calls.map(([event, attributes]) => ({
+      event,
+      step: attributes?.["step"],
+    })),
+  ).toEqual([
+    { event: "corpus_address_holds.settle_failed", step: "postpone" },
+  ]);
+  warn.mockRestore();
+  error.mockRestore();
+});
+
 test("a runner that locks its source first gives up an object and settles it", async () => {
   // As an ingestion lease does: its source lock ranks after the address lock.
   const fencedDb: ScopedDb = fenceTransactions({
@@ -1130,6 +1223,334 @@ test("an object whose delete fails stays held, and settling removes it", async (
   expect(storedKeys()).toEqual([]);
   await endSettleTime(sectionsKey);
   expect(await settle()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+});
+
+/** What the report logs, by level, with the age it gives. */
+const reportedHold = async () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
+  const error = spyOn(logger, "error").mockImplementation(() => undefined);
+  await reportCorpusAddressHoldAges(scopedDb);
+  const calls = { info: [...info.mock.calls], error: [...error.mock.calls] };
+  info.mockRestore();
+  error.mockRestore();
+  return calls;
+};
+
+const heldFor = async (address: string, ms: number): Promise<void> => {
+  await db
+    .update(corpusAddressHolds)
+    .set({
+      createdAt: sql`clock_timestamp() - make_interval(secs => ${ms / 1000})`,
+    })
+    .where(eq(corpusAddressHolds.address, address));
+};
+
+/** Let the last report of overdue holds be this long ago. */
+const reportedAgo = async (ms: number): Promise<void> => {
+  await db
+    .update(corpusAddressHoldReports)
+    .set({
+      reportedAt: sql`clock_timestamp() - make_interval(secs => ${ms / 1000})`,
+    })
+    .where(sql`true`);
+};
+
+/** The level of the next report, which every run makes while a hold stands. */
+const nextReportLevel = async (): Promise<string> => {
+  const { info, error } = await reportedHold();
+  expect(info.length + error.length).toBe(1);
+  return error.length === 1 ? "error" : "info";
+};
+
+test("the oldest hold is reported with its age, and as an error once overdue", async () => {
+  const overdueMinutes = CORPUS_ADDRESS_HOLD_OVERDUE_MS / MINUTE_MS;
+  expect(await reportedHold()).toEqual({ info: [], error: [] });
+
+  await hold(STANDALONE.textKey);
+  await hold(ADDRESS);
+  await heldFor(
+    STANDALONE.textKey,
+    CORPUS_ADDRESS_HOLD_OVERDUE_MS - MINUTE_MS / 2,
+  );
+  const attributes = {
+    "corpusAddressHolds.held": "2",
+    "corpusAddressHolds.oldestAddress": STANDALONE.textKey,
+  };
+  expect(await reportedHold()).toEqual({
+    info: [
+      [
+        "corpus_address_holds.oldest",
+        {
+          ...attributes,
+          "corpusAddressHolds.overdue": "0",
+          "corpusAddressHolds.oldestAgeMinutes": overdueMinutes - 1,
+        },
+      ],
+    ],
+    error: [],
+  });
+
+  await heldFor(
+    STANDALONE.textKey,
+    CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS / 2,
+  );
+  expect(await reportedHold()).toEqual({
+    info: [],
+    error: [
+      [
+        "corpus_address_holds.overdue",
+        {
+          ...attributes,
+          "corpusAddressHolds.overdue": "1",
+          "corpusAddressHolds.oldestAgeMinutes": overdueMinutes,
+        },
+      ],
+    ],
+  });
+});
+
+test("an overdue hold is an error once an hour and information in between", async () => {
+  await hold(ADDRESS);
+  await heldFor(ADDRESS, CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS);
+
+  expect(await nextReportLevel()).toBe("error");
+  expect(await nextReportLevel()).toBe("info");
+  await reportedAgo(CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS - MINUTE_MS / 2);
+  expect(await nextReportLevel()).toBe("info");
+  // A new attempt is the same hold: its report is not due any sooner.
+  await hold(ADDRESS);
+  expect(await nextReportLevel()).toBe("info");
+
+  await reportedAgo(CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS + MINUTE_MS / 2);
+  expect(await nextReportLevel()).toBe("error");
+  expect(await nextReportLevel()).toBe("info");
+});
+
+test("one report an hour covers every overdue hold, whichever stay", async () => {
+  await hold(ADDRESS);
+  await heldFor(ADDRESS, CORPUS_ADDRESS_HOLD_OVERDUE_MS + 2 * MINUTE_MS);
+  expect(await nextReportLevel()).toBe("error");
+
+  await hold(STANDALONE.textKey);
+  await heldFor(STANDALONE.textKey, CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS);
+  expect(await nextReportLevel()).toBe("info");
+  await reportedAgo(CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS + MINUTE_MS);
+  expect((await reportedHold()).error).toMatchObject([
+    [
+      "corpus_address_holds.overdue",
+      {
+        "corpusAddressHolds.overdue": "2",
+        "corpusAddressHolds.oldestAddress": ADDRESS,
+      },
+    ],
+  ]);
+
+  // The one that was reported first ends; the other's report is not due.
+  await endSettleTime(ADDRESS);
+  expect(await settle()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+  expect(await nextReportLevel()).toBe("info");
+});
+
+test("a backlog is counted up to a bound and is one error an hour", async () => {
+  await db.execute(sql`
+    INSERT INTO ${corpusAddressHolds} (address, attempted_at, created_at)
+    SELECT
+      'legal-corpus/packs/jurisdiction=CZE/' || lpad(to_hex(n), 64, '0') || '.stlpack',
+      now(),
+      now() - make_interval(secs => ${CORPUS_ADDRESS_HOLD_OVERDUE_MS / 1000} + n)
+    FROM generate_series(1, 5000) AS generated(n)
+  `);
+
+  expect((await reportedHold()).error).toMatchObject([
+    [
+      "corpus_address_holds.overdue",
+      {
+        "corpusAddressHolds.held": "1000+",
+        "corpusAddressHolds.overdue": "1000+",
+        "corpusAddressHolds.oldestAddress": `legal-corpus/packs/jurisdiction=CZE/${(5000).toString(16).padStart(64, "0")}.stlpack`,
+      },
+    ],
+  ]);
+  expect(await nextReportLevel()).toBe("info");
+});
+
+test("the end is logged once no hold is overdue, and the next error still waits its hour", async () => {
+  const { textKey } = STANDALONE;
+  const becomeOverdue = async () => {
+    await hold(textKey);
+    await heldFor(textKey, CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS);
+  };
+  const end = async () => {
+    await endSettleTime(textKey);
+    expect(await settle()).toEqual({ ...NOTHING_SETTLED, released: 1 });
+  };
+  const nextEvents = async () => {
+    const { info, error } = await reportedHold();
+    return [...info, ...error].map(([event]) => event);
+  };
+  const oldest = "corpus_address_holds.oldest";
+  const overdue = "corpus_address_holds.overdue";
+  const ended = "corpus_address_holds.overdue_ended";
+  // Stands all along and is never overdue.
+  await hold(ADDRESS);
+  expect(await nextEvents()).toEqual([oldest]);
+
+  await becomeOverdue();
+  expect(await nextEvents()).toEqual([overdue]);
+  await end();
+  expect(await nextEvents()).toEqual([ended, oldest]);
+  expect(await nextEvents()).toEqual([oldest]);
+
+  // Overdue and over again within the hour: no error, so no end either.
+  await becomeOverdue();
+  expect(await nextEvents()).toEqual([oldest]);
+  await end();
+  expect(await nextEvents()).toEqual([oldest]);
+
+  await becomeOverdue();
+  await reportedAgo(CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS + MINUTE_MS);
+  expect(await nextEvents()).toEqual([overdue]);
+  await end();
+  expect(await nextEvents()).toEqual([ended, oldest]);
+});
+
+test("a report dated after the present does not silence the next one", async () => {
+  await hold(ADDRESS);
+  await heldFor(ADDRESS, CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS);
+  expect(await nextReportLevel()).toBe("error");
+
+  // The clock was set back after that report.
+  await reportedAgo(-CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS);
+  expect(await nextReportLevel()).toBe("error");
+  expect(await nextReportLevel()).toBe("info");
+});
+
+test("a hold that becomes overdue while a report runs does not end the reports", async () => {
+  await hold(ADDRESS);
+  await heldFor(ADDRESS, CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS);
+  expect(await nextReportLevel()).toBe("error");
+  const left = 500;
+  await heldFor(ADDRESS, CORPUS_ADDRESS_HOLD_OVERDUE_MS - left);
+
+  // The report read the hold in time; before it writes, the time is over. A
+  // slow machine may find it over at the read, with the same result.
+  const passing: Promise<unknown>[] = [];
+  const database: ScopedDb = async (work) =>
+    await scopedDb(
+      async (tx) =>
+        await work(
+          new Proxy(tx, {
+            get: (target, key) => {
+              if (key === "update") {
+                passing.push(
+                  Promise.resolve(
+                    target.execute(sql`SELECT pg_sleep(${(2 * left) / 1000})`),
+                  ),
+                );
+              }
+              const member: unknown = Reflect.get(target, key);
+              return member;
+            },
+          }),
+        ),
+    );
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
+  await reportCorpusAddressHoldAges(database);
+  await Promise.all(passing);
+
+  expect(info.mock.calls.map(([event]) => event)).toEqual([
+    "corpus_address_holds.oldest",
+  ]);
+  info.mockRestore();
+  expect(
+    await db
+      .select({ endedAt: corpusAddressHoldReports.endedAt })
+      .from(corpusAddressHoldReports),
+  ).toEqual([{ endedAt: null }]);
+});
+
+/** Run the scheduled cleanup; how it ended and the overdue holds it logged. */
+const runCleanupTask = async (database: ScopedDb) => {
+  const handle = spyOn(
+    ingestionDatabase,
+    "getCaseLawIngestionDb",
+  ).mockReturnValue(database);
+  const error = spyOn(logger, "error").mockImplementation(() => undefined);
+  const run = await Result.tryPromise({
+    try: async () =>
+      await reconcileCaseLawCorpusUploadIntentsTask(
+        asTestRaw<SchedulerTaskContext>({ logger, signal }),
+      ),
+    catch: (cause) => cause,
+  });
+  const overdue = error.mock.calls.filter(
+    ([message]) => message === "corpus_address_holds.overdue",
+  ).length;
+  handle.mockRestore();
+  error.mockRestore();
+  return { ended: run.isOk() ? "finished" : "failed", overdue };
+};
+
+test("the scheduled cleanup reports a removal that keeps failing every hour until it ends", async () => {
+  const { textKey } = STANDALONE;
+  const database = createIngestionRoleScopedDb(db);
+  fake.put(corpusBucket, textKey, "payload");
+  await hold(textKey);
+  await heldFor(textKey, CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS);
+
+  for (const _attempt of ["first", "second"]) {
+    fake.failNext({
+      method: "DELETE",
+      key: textKey,
+      code: "AccessDenied",
+      status: 403,
+    });
+    // db-await-in-loop: each attempt starts once the one before it has settled
+    await endSettleTime(textKey);
+    expect(await runCleanupTask(database)).toEqual({
+      ended: "finished",
+      overdue: 1,
+    });
+    expect(await runCleanupTask(database)).toEqual({
+      ended: "finished",
+      overdue: 0,
+    });
+    expect(storedKeys()).toEqual([textKey]);
+    await reportedAgo(CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS + MINUTE_MS);
+  }
+
+  await endSettleTime(textKey);
+  expect(await runCleanupTask(database)).toEqual({
+    ended: "finished",
+    overdue: 1,
+  });
+  await reportedAgo(CORPUS_ADDRESS_HOLD_REPORT_AGAIN_MS + MINUTE_MS);
+  await endSettleTime(textKey);
+  expect(await runCleanupTask(database)).toEqual({
+    ended: "finished",
+    overdue: 0,
+  });
+  expect(await heldAddresses()).toEqual([]);
+});
+
+test("the scheduled cleanup reports an overdue hold though both its steps fail", async () => {
+  const { textKey } = STANDALONE;
+  await hold(textKey);
+  await heldFor(textKey, CORPUS_ADDRESS_HOLD_OVERDUE_MS + MINUTE_MS);
+  // Each step ends with its first read; the report comes after both.
+  let failing = 2;
+  const database: ScopedDb = async (work) => {
+    if (failing > 0) {
+      failing -= 1;
+      throw new TypeError("Fixture database failure");
+    }
+    return await scopedDb(work);
+  };
+
+  expect(await runCleanupTask(database)).toEqual({
+    ended: "failed",
+    overdue: 1,
+  });
 });
 
 test("an erasure is complete only when the store took every delete, and each object is held", async () => {

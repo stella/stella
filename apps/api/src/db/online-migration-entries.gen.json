@@ -1511,6 +1511,19 @@
     ]
   },
   {
+    "id": "indexes-corpus-address-holds-created-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_address_holds_created_idx",
+        "tableName": "corpus_address_holds",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_address_holds USING btree (created_at, address)"
+      }
+    ]
+  },
+  {
     "id": "indexes-corpus-index-projection-intents-proof-idx",
     "lifecycle": "pending",
     "type": "indexes",

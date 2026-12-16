@@ -23,6 +23,7 @@ import {
   caseLawSearchDocuments,
   caseLawSources,
   caseLawStatuteCitationMemberships,
+  corpusAddressHolds,
   corpusChangeLog,
   corpusIndexGenerations,
   corpusIndexProjectionDeleteTasks,
@@ -702,6 +703,15 @@ export const seedQueryPlanData = async (
       CASE WHEN n % 2 = 1 THEN 1 ELSE -1 END
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
     ORDER BY n
+  `);
+
+  // A backlog of removals, one begun every second.
+  await db.execute(sql`
+    INSERT INTO ${corpusAddressHolds} (address, attempted_at, created_at)
+    SELECT
+      'legal-corpus/packs/jurisdiction=CZE/' || md5('qpg-hold-' || n::text) || md5('qpg-hold-pack-' || n::text) || '.stlpack',
+      now(), now() - make_interval(secs => n)
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);
 
   // Changes from a run of transactions, three per transaction.

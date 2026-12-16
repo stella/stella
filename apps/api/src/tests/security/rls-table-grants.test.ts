@@ -450,6 +450,8 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Object-store addresses being removed: ingestion bookkeeping beside the
   // upload intents, never read through the request role.
   "corpus_address_holds",
+  // When their age was last reported, beside them.
+  "corpus_address_hold_reports",
   // Raw prefixes owed a sweep: keys of erased decisions, recorded by
   // ingestion and erasure and drained by the root scheduler.
   "case_law_raw_sweeps",

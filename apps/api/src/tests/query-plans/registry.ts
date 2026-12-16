@@ -92,6 +92,10 @@ import {
 import { boundedReadLimit } from "@/api/lib/db/read-bounded";
 import { isTimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { liveLegacyReferenceQuery } from "@/api/lib/legal-search/case-law-raw-sweeps";
+import {
+  CORPUS_ADDRESS_HOLDS_COUNTED,
+  oldestCorpusAddressHoldsQuery,
+} from "@/api/lib/legal-search/corpus-address-holds";
 import { corpusChangeLogPruneWindowQuery } from "@/api/lib/legal-search/corpus-change-log";
 import {
   corpusIndexFlipBehindCursorQuery,
@@ -1461,6 +1465,18 @@ export const QUERY_PLAN_REGISTRY = [
       }),
     seed: "case-law",
     contract: planContracts["corpus-index.retired-revision-log-window"],
+  },
+  {
+    id: "corpus-storage.oldest-address-holds",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      oldestCorpusAddressHoldsQuery(
+        tx,
+        boundedReadLimit(CORPUS_ADDRESS_HOLDS_COUNTED),
+      ),
+    seed: "case-law",
+    contract: planContracts["corpus-storage.oldest-address-holds"],
   },
 ] as const satisfies readonly QueryPlanEntry[];
 
