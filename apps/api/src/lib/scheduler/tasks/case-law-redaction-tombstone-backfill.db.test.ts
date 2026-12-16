@@ -422,9 +422,9 @@ if (!databaseUrl || !runPostgresTests) {
       }
     };
 
-    /** Run while another transaction holds the decision's row. */
+    /** Run while another transaction holds the decisions' rows. */
     const whileHeld = async (
-      decisionId: SafeId<"caseLawDecision">,
+      decisionIds: readonly SafeId<"caseLawDecision">[],
       run: () => Promise<void>,
     ) =>
       await whileLocked(
@@ -432,7 +432,8 @@ if (!databaseUrl || !runPostgresTests) {
           await tx
             .select({ id: caseLawDecisions.id })
             .from(caseLawDecisions)
-            .where(eq(caseLawDecisions.id, decisionId))
+            .where(inArray(caseLawDecisions.id, decisionIds))
+            .orderBy(caseLawDecisions.id)
             .for("update"),
         run,
       );
@@ -454,7 +455,7 @@ if (!databaseUrl || !runPostgresTests) {
     test("a page that times out is halved, and a decision that times out alone is parked and passed", async () => {
       const { start, first, between, held, last } = await enableOverThree();
       const payloads: unknown[] = [];
-      await whileHeld(held, async () => {
+      await whileHeld([held], async () => {
         // Shorter than the page's lock timeout, so the held row times out.
         const impatient = createRedactionTombstoneBackfill({
           statementTimeoutMs: 700,
@@ -505,7 +506,7 @@ if (!databaseUrl || !runPostgresTests) {
         },
       });
       const runs: unknown[] = [];
-      await whileHeld(held, async () => {
+      await whileHeld([held], async () => {
         while ((await readJob()).enabled && runs.length < 20) {
           // db-await-in-loop: each run starts from the checkpoint the last one left
           const run = await runTask({ task });
@@ -543,7 +544,7 @@ if (!databaseUrl || !runPostgresTests) {
         .set({ enabled: true })
         .where(eq(schedulerJobs.id, schedulerJobId));
       // Enabled again, it counts anew.
-      await whileHeld(held, async () => {
+      await whileHeld([held], async () => {
         expect(await runTask({ task })).toEqual({
           backoffMs: 2 * 60_000 + spentMs,
           failure: null,
@@ -563,61 +564,56 @@ if (!databaseUrl || !runPostgresTests) {
       ]);
     }, 60_000); // timeout: six runs each wait out a lock timeout
 
-    test("only a repaired page forgets the lock timeouts before it, not another failure in between", async () => {
+    test("lock timeouts count until the cursor advances: a halved page keeps them, a parked decision forgets them", async () => {
       const { start, first, held, last } = await enableOverThree();
-      // Shorter than the page's lock timeout, so the held row times out.
+      // Waits for the held row until its lock times out.
+      const patient = backfillCaseLawRedactionTombstones;
+      // Shorter than the page's lock timeout, so the statement times out.
       const impatient = createRedactionTombstoneBackfill({
         statementTimeoutMs: 700,
       });
-      const payloads: unknown[] = [];
-      await whileHeld(first, async () => {
-        for (const task of [
-          backfillCaseLawRedactionTombstones,
-          impatient,
-          backfillCaseLawRedactionTombstones,
-          impatient,
-        ]) {
+      const steps = [
+        { task: patient, cursor: start, carried: 3, lockTimeouts: 1 },
+        { task: patient, cursor: start, carried: 3, lockTimeouts: 2 },
+        { task: impatient, cursor: start, carried: 1, lockTimeouts: 2 },
+        { task: patient, cursor: start, carried: 1, lockTimeouts: 3 },
+        { task: impatient, cursor: first, carried: 0, lockTimeouts: 0 },
+        { task: patient, cursor: first, carried: 1, lockTimeouts: 1 },
+        { task: impatient, cursor: held, carried: 0, lockTimeouts: 0 },
+        // The fifth lock timeout in all, the first since the cursor advanced.
+        { task: patient, cursor: held, carried: 1, lockTimeouts: 1 },
+        { task: impatient, cursor: last, carried: 0, lockTimeouts: 0 },
+      ];
+      const runs: unknown[] = [];
+      await whileHeld([first, held, last], async () => {
+        for (const { task } of steps) {
           // db-await-in-loop: each run starts from the checkpoint the last one left
-          await runTask({ task });
-          payloads.push((await readJob()).payload);
+          const { failure } = await runTask({ task });
+          const { enabled, payload } = await readJob();
+          runs.push({ failure, enabled, payload });
         }
       });
-      await runTask();
-      payloads.push((await readJob()).payload);
 
-      const parked = [{ decisionId: first, reason: "statement-timeout" }];
-      expect(payloads).toEqual([
-        {
-          cursor: start,
-          pageSize: REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
-          carried: [first, held, last],
-          parked: [],
-          lockTimeouts: 1,
-        },
-        {
-          cursor: start,
-          pageSize: 1,
-          carried: [first],
-          parked: [],
-          lockTimeouts: 1,
-        },
-        {
-          cursor: start,
-          pageSize: 1,
-          carried: [first],
-          parked: [],
-          lockTimeouts: 2,
-        },
-        {
-          cursor: first,
-          pageSize: 1,
-          carried: [],
-          parked,
-          lockTimeouts: 2,
-        },
-        { cursor: held, pageSize: 2, carried: [], parked, lockTimeouts: 0 },
-      ]);
-    }, 60_000); // timeout: four runs each wait out a lock or statement timeout
+      expect(runs).toMatchObject(
+        steps.map(({ cursor, carried, lockTimeouts }) => ({
+          failure: null,
+          enabled: true,
+          payload: {
+            cursor,
+            carried: [first, held, last]
+              .filter((id) => compareCodeUnit(id, cursor) > 0)
+              .slice(0, carried),
+            lockTimeouts,
+          },
+        })),
+      );
+      expect((await readJob()).payload).toMatchObject({
+        parked: [first, held, last].map((decisionId) => ({
+          decisionId,
+          reason: "statement-timeout",
+        })),
+      });
+    }, 60_000); // timeout: nine runs each wait out a lock or statement timeout
 
     test("a graph that stays held leaves the page to the next run and says so", async () => {
       const { start, first, held, last } = await enableOverThree();

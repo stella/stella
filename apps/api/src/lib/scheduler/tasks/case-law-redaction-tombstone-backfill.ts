@@ -52,7 +52,7 @@ export const BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK =
 
 export const REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS = 30_000;
 
-/** Runs a held lock may turn away, with no page repaired between, before the job stops. */
+/** Runs a held lock may turn away at one cursor before the job stops. */
 const LOCK_TIMEOUTS_TO_STOP = 5;
 /** The wait after the first of them; each further one waits twice as long. */
 const LOCK_TIMEOUT_BACKOFF_MS = 2 * 60_000;
@@ -72,7 +72,7 @@ const lockTimeoutFailure = (cause: unknown) =>
   new SchedulerTaskFailure({
     message: "Redaction tombstone backfill stopped on lock timeouts",
     cause: new RedactionBackfillLockTimeout({
-      message: `${LOCK_TIMEOUTS_TO_STOP} runs met a held lock with no page repaired between; the job continues from its cursor once enabled again`,
+      message: `${LOCK_TIMEOUTS_TO_STOP} runs met a held lock at one cursor; the job continues from its cursor once enabled again`,
       cause,
     }),
   });
@@ -192,7 +192,8 @@ const saveJobTx = async (
  * After a page ran into the statement timeout and rolled back: the next run
  * takes the first half of its decisions, so one heavy decision cannot hold
  * the graph again and again. A decision that times out alone is parked and
- * passed over. Nothing was repaired, so the lock timeouts still count.
+ * passed over, which forgets the lock timeouts before it; a halved page has
+ * not moved the cursor, so they still count.
  */
 const shrinkPageTx = async (
   tx: Transaction,
@@ -215,11 +216,11 @@ const shrinkPageTx = async (
   const parked = { decisionId, reason: "statement-timeout" as const };
   await saveJobTx(tx, lease, {
     payload: {
-      ...progress,
       cursor: decisionId,
       pageSize: 1,
       carried: [],
       parked: [...progress.parked, parked],
+      lockTimeouts: 0,
     },
   });
   return { status: "parked" as const, ...parked };

@@ -175,6 +175,14 @@ export const runSchedulerOnce = async ({
   // growing lag. Only the reruns are capped; the deadline bounds the rest.
   const ranThisSweep = new Set<string>();
   let reruns = 0;
+  await logUnhandledDueJobs({
+    db,
+    now: eligibilityNow,
+    registry,
+    release,
+    runnerId,
+    signal,
+  });
   while (true) {
     if (signal?.aborted) {
       result.stoppedBecause = "aborted";
@@ -422,24 +430,12 @@ export const acquireNextDueJob = async ({
   });
 };
 
-// A row whose task this build has no handler for is not claimable work: running
-// it can only raise `ConfigurationError`, and the failure would still consume
-// the row's schedule slot by advancing `nextRunAt`, delaying the replica that
-// can run it. Registration retires such rows, but only at startup, so a build
-// that declares a new task leaves every older replica able to claim it until
-// they stop; the claim itself has to hold the line.
-//
 // Lease times are read and written on the database clock, so replicas whose
 // clocks disagree still agree on when a lease expires.
 //
 // A job parked on this release is not due; another release may run it again.
-const dueJobPredicate = (
-  runnableTasks: string[],
-  eligibilityTime: SQL,
-  release: string,
-) =>
+const dueRowPredicate = (eligibilityTime: SQL, release: string) =>
   and(
-    inArray(schedulerJobs.task, runnableTasks),
     eq(schedulerJobs.enabled, true),
     or(
       isNull(schedulerJobs.parkedReason),
@@ -455,6 +451,64 @@ const dueJobPredicate = (
       lte(schedulerJobs.lockedUntil, sql`now()`),
     ),
   );
+
+// A row whose task this build has no handler for is not claimable work: running
+// it can only raise `ConfigurationError`, and the failure would still consume
+// the row's schedule slot by advancing `nextRunAt`, delaying the replica that
+// can run it. Registration retires such rows, but only at startup, so a build
+// that declares a new task leaves every older replica able to claim it until
+// they stop; the claim itself has to hold the line.
+const dueJobPredicate = (
+  runnableTasks: string[],
+  eligibilityTime: SQL,
+  release: string,
+) =>
+  and(
+    inArray(schedulerJobs.task, runnableTasks),
+    dueRowPredicate(eligibilityTime, release),
+  );
+
+/**
+ * Name each due job this build has no handler for. The claim passes over such
+ * a row without a trace, so a job waiting for another build (after a rollback,
+ * say) would look like one with nothing to do.
+ */
+const logUnhandledDueJobs = async ({
+  db,
+  now,
+  registry,
+  release,
+  runnerId,
+  signal,
+}: Pick<AcquireNextDueJobOptions, "db" | "registry" | "runnerId"> & {
+  now: (() => number) | undefined;
+  release: string;
+  signal: AbortSignal | undefined;
+}): Promise<void> => {
+  if (signal?.aborted) {
+    return;
+  }
+  const eligibilityTime = now
+    ? sql`${new Date(now())}::timestamptz`
+    : sql`now()`;
+  const unhandled = await db
+    .select({ id: schedulerJobs.id, task: schedulerJobs.task })
+    .from(schedulerJobs)
+    .where(
+      and(
+        notInArray(schedulerJobs.task, [...registry.keys()]),
+        dueRowPredicate(eligibilityTime, release),
+      ),
+    );
+  for (const { id, task } of unhandled) {
+    logger.warn("scheduler.job_without_handler", {
+      "scheduler.job_id": id,
+      "scheduler.task": task,
+      "scheduler.release": release,
+      "scheduler.runner_id": runnerId,
+    });
+  }
+};
 
 const leaseExpiry = (leaseMs: number) =>
   sql`now() + ${leaseMs}::integer * interval '1 millisecond'`;
