@@ -17,13 +17,13 @@ for (const [field, limit] of Object.entries(
       id: "field",
       label: "Reference",
       value: "",
-      [field]: "A".repeat(limit),
+      [field]: "Ž".repeat(limit),
     };
     expect(v.is(contactCustomFieldSchema, input)).toBe(true);
     expect(
       v.is(contactCustomFieldSchema, {
         ...input,
-        [field]: "A".repeat(limit + 1),
+        [field]: "Ž".repeat(limit + 1),
       }),
     ).toBe(false);
   });
@@ -41,6 +41,8 @@ test("contact currency and payment terms retain their bounds when updated or cle
   expect(v.parse(updateContactBodySchema, limits)).toEqual(limits);
   for (const patch of [
     { currency: "CZ" },
+    { currency: "CZKK" },
+    { paymentTermDays: -1 },
     { paymentTermDays: limits.paymentTermDays + 1 },
   ]) {
     expect(v.is(contactCreateFieldsSchema, { ...create, ...patch })).toBe(

@@ -21,7 +21,11 @@ describe("contact editor bounds", () => {
     if (policy.valueKind !== "text" || policy.maxLength === null) {
       continue;
     }
-    const atLimit = "A".repeat(policy.maxLength);
+    // HTML maxlength counts UTF-16 units. The final letter occupies two.
+    const atLimit =
+      field === "currency"
+        ? "A".repeat(policy.maxLength)
+        : `${"č".repeat(policy.maxLength - 2)}𐐀`;
     test(`${field} reaches the same limit on create and update`, () => {
       for (const value of [atLimit, `${atLimit}A`]) {
         const accepted = value === atLimit;
