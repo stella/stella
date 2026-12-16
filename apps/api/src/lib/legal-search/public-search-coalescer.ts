@@ -264,7 +264,15 @@ export const createPublicSearchCoalescer = <T>({
     run,
   }: CoalescedSearchOptions<T>): Promise<T> => {
     const exitSignal = combinedPublicReadSignal(signal, getPublicReadSignal());
-    exitSignal?.throwIfAborted();
+    // Checked in the same turn as each answer, so no answer, kept or shared,
+    // reaches a caller that has already left or run out of time.
+    const stillWaiting = (): boolean => {
+      exitSignal?.throwIfAborted();
+      return remainingRequestBudgetMs() !== 0;
+    };
+    if (!stillWaiting()) {
+      return await Promise.reject(deadlineExpiry());
+    }
     const stored = lookup(key);
     if (stored !== undefined) {
       return structuredClone(stored);
@@ -274,6 +282,9 @@ export const createPublicSearchCoalescer = <T>({
       signal: exitSignal,
       leftMs: remainingRequestBudgetMs(),
     });
+    if (!stillWaiting()) {
+      return await Promise.reject(deadlineExpiry());
+    }
     // A kept answer stays private to the cache: no caller may mutate what
     // the next one is served. Anything else is one answer to one flight.
     return shareable ? structuredClone(answer) : answer;

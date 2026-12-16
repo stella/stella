@@ -388,6 +388,88 @@ describe("a shared search runs as its own", () => {
   });
 });
 
+describe("a caller out of time is never answered", () => {
+  /** A clock the test sets, and deadline timers that never fire on their own. */
+  const frozenDeadlines = () => {
+    const clock = { nowMs: 0 };
+    const performanceNow = spyOn(performance, "now").mockImplementation(
+      () => clock.nowMs,
+    );
+    const coalescer = createPublicSearchCoalescer<Answer>({
+      limits: { maxEntries: 16, maxBytes: 1024 * 1024, ttlMs: 1000 },
+      now: () => 0,
+      schedule: () => () => undefined,
+    });
+    return {
+      clock,
+      coalescer,
+      [Symbol.dispose]: () => performanceNow.mockRestore(),
+    };
+  };
+
+  const isDeadline = (outcome: Result<Answer, unknown> | undefined) =>
+    outcome !== undefined &&
+    Result.isError(outcome) &&
+    findRequestBudgetExpiry(outcome.error) !== undefined;
+
+  test("by a kept answer", async () => {
+    using frozen = frozenDeadlines();
+    const search = async () =>
+      await frozen.coalescer.search({
+        key: "k",
+        cacheable,
+        run: async () => await Promise.resolve({ value: 1, complete: true }),
+      });
+    expect(await search()).toEqual({ value: 1, complete: true });
+    const late = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 500, startedAtMs: -500 },
+      () => searchAsCaller(search, new AbortController().signal),
+    );
+    await late.answered;
+    expect(isDeadline(late.outcome)).toBe(true);
+  });
+
+  test("by a shared search it joins", async () => {
+    using frozen = frozenDeadlines();
+    const gate = deferred<Answer>();
+    const search = async () =>
+      await frozen.coalescer.search({
+        key: "k",
+        cacheable,
+        run: async () => await gate.promise,
+      });
+    const first = searchAsCaller(search, new AbortController().signal);
+    const late = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 500, startedAtMs: -500 },
+      () => searchAsCaller(search, new AbortController().signal),
+    );
+    gate.resolve({ value: 2, complete: false });
+    await Promise.all([first.answered, late.answered]);
+    expect(first.outcome).toEqual(Result.ok({ value: 2, complete: false }));
+    expect(isDeadline(late.outcome)).toBe(true);
+  });
+
+  test("by a shared search that answers after its deadline, before its timer", async () => {
+    using frozen = frozenDeadlines();
+    const gate = deferred<Answer>();
+    const search = async () =>
+      await frozen.coalescer.search({
+        key: "k",
+        cacheable,
+        run: async () => await gate.promise,
+      });
+    const caller = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 500 },
+      () => searchAsCaller(search, new AbortController().signal),
+    );
+    await turn();
+    frozen.clock.nowMs = 500;
+    gate.resolve({ value: 3, complete: false });
+    await caller.answered;
+    expect(isDeadline(caller.outcome)).toBe(true);
+  });
+});
+
 const WAITERS = 4;
 const TICK_MS = 10;
 
