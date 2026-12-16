@@ -2583,6 +2583,7 @@ const config = defineConfig({
     "./.oxlint-plugins/primitive-size-needs-leading.ts",
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
+    "./.oxlint-plugins/ui-accessibility.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
     "./.oxlint-plugins/no-literal-aria-label.ts",
     "./.oxlint-plugins/no-ad-hoc-chat-link.ts",
@@ -5564,6 +5565,17 @@ const config = defineConfig({
       ],
       rules: {
         "require-dir-on-rendered-name/require-dir-on-rendered-name": "error",
+      },
+    },
+    {
+      files: [
+        ...productUiComponentFiles,
+        ".oxlint-plugins/__fixtures__/ui-accessibility.fixture.tsx",
+      ],
+      rules: {
+        "ui-accessibility/reveal-on-focus": "error",
+        "ui-accessibility/visible-focus": "error",
+        "ui-accessibility/aria-label-needs-role": "error",
       },
     },
     {

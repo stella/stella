@@ -492,13 +492,11 @@ const ClipboardCardFooterMetadata = ({
     <Tooltip>
       <TooltipTrigger
         render={
-          <span
-            aria-label={count.label}
-            className="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs tabular-nums"
-          />
+          <span className="text-muted-foreground flex shrink-0 items-center gap-0.5 text-xs tabular-nums" />
         }
       >
         <span aria-hidden="true">{count.value}</span>
+        <span className="sr-only">{count.label}</span>
       </TooltipTrigger>
       <TooltipPopup>{count.label}</TooltipPopup>
     </Tooltip>

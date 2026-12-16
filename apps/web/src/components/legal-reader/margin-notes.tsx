@@ -959,6 +959,7 @@ const CommentNote = ({
               <span
                 aria-label={t(SHARED_LABEL_KEY[item.targetType])}
                 className="text-muted-foreground"
+                role="img"
               />
             }
           >

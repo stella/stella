@@ -286,6 +286,7 @@ const ReviewResultsSkeleton = ({ cardCount }: { cardCount: number }) => {
       aria-busy="true"
       aria-label={t("common.loading")}
       className="bg-background flex h-full flex-col"
+      role="group"
     >
       <header className="space-y-2 border-b px-3 py-2.5">
         <div className="min-w-0 space-y-1.5">
@@ -2713,6 +2714,7 @@ const ReviewLauncherSkeleton = () => {
       aria-busy="true"
       aria-label={t("common.loading")}
       className="bg-background flex h-full flex-col gap-3 p-4"
+      role="group"
     >
       <Skeleton className="h-4 w-1/3" />
       <Skeleton className="h-20 w-full rounded-lg" />
