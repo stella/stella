@@ -231,13 +231,14 @@ export const save = () => {
   });
 
   test("same-named callbacks in different functions are separate owners", async () => {
+    // The unreached budget is reported on the first statement, line 2.
     expect(
       await lint({
         ...AT_BUDGET,
         "first.try": { "insert:rows": 1, "insert:audits": 1 },
         "second.try": {},
       }),
-    ).toEqual([1, 20]);
+    ).toEqual([2, 20]);
   });
 
   test("an owner the ledger does not name has no budget", async () => {
