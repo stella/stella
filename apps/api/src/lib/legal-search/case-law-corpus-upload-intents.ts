@@ -303,6 +303,62 @@ export type CaseLawCorpusUploadReservations = Map<
   ReserveCaseLawCorpusUploadIntentResult
 >;
 
+type UnreservableDecisionsOptions = {
+  byDecision: ReadonlyMap<
+    SafeId<"caseLawDecision">,
+    CaseLawCorpusUploadReservationInput
+  >;
+  /** The batch's decisions, in the order their rows are locked in. */
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+};
+
+/**
+ * Lock the batch's decisions and say which of them may not be reserved:
+ * redacted or missing ones, ones whose row left the pack the write would keep,
+ * and ones whose addresses are being removed.
+ */
+const readUnreservableDecisionsTx = async (
+  tx: Transaction,
+  { byDecision, decisionIds }: UnreservableDecisionsOptions,
+): Promise<CaseLawCorpusUploadReservations> => {
+  const outcomes: CaseLawCorpusUploadReservations = new Map();
+  const decisions = await tx
+    .select({
+      id: caseLawDecisions.id,
+      redactedAt: caseLawDecisions.redactedAt,
+      text: caseLawDecisions.textS3Key,
+      sections: caseLawDecisions.normalizedS3Key,
+      ast: caseLawDecisions.astS3Key,
+    })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.id, decisionIds))
+    .for("share");
+  const live = new Set(
+    decisions
+      .filter(({ redactedAt }) => redactedAt === null)
+      .map(({ id }) => id),
+  );
+  for (const decisionId of decisionIds) {
+    if (!live.has(decisionId)) {
+      outcomes.set(decisionId, { type: "redacted" });
+    }
+  }
+
+  const held = await readHeldReservationsTx(tx, [...byDecision.values()]);
+  for (const row of decisions) {
+    if (!live.has(row.id)) {
+      continue;
+    }
+    const reservation = byDecision.get(row.id) ?? panic("Reservation lost");
+    if (leftItsPack(reservation, row)) {
+      outcomes.set(row.id, { type: "moved" });
+    } else if (held.has(row.id)) {
+      outcomes.set(row.id, { type: "held" });
+    }
+  }
+  return outcomes;
+};
+
 /**
  * Reserve the exact addresses of a whole batch before its transfer.
  *
@@ -324,9 +380,8 @@ export const reserveCaseLawCorpusUploadIntents = async ({
 }: ReserveCaseLawCorpusUploadIntentsOptions): Promise<
   Result<CaseLawCorpusUploadReservations, unknown>
 > => {
-  const outcomes: CaseLawCorpusUploadReservations = new Map();
   if (reservations.length === 0) {
-    return Result.ok(outcomes);
+    return Result.ok(new Map());
   }
   const byDecision = new Map(
     reservations.map((reservation) => [reservation.decisionId, reservation]),
@@ -343,42 +398,10 @@ export const reserveCaseLawCorpusUploadIntents = async ({
   return await Result.tryPromise({
     try: async () =>
       await runTransactionAfter(scopedDb, lockAddresses, async (tx) => {
-        const decisions = await tx
-          .select({
-            id: caseLawDecisions.id,
-            redactedAt: caseLawDecisions.redactedAt,
-            text: caseLawDecisions.textS3Key,
-            sections: caseLawDecisions.normalizedS3Key,
-            ast: caseLawDecisions.astS3Key,
-          })
-          .from(caseLawDecisions)
-          .where(inArray(caseLawDecisions.id, decisionIds))
-          .for("share");
-        const live = new Set(
-          decisions
-            .filter(({ redactedAt }) => redactedAt === null)
-            .map(({ id }) => id),
-        );
-        for (const decisionId of decisionIds) {
-          if (!live.has(decisionId)) {
-            outcomes.set(decisionId, { type: "redacted" });
-          }
-        }
-
-        const held = await readHeldReservationsTx(tx, reservations);
-        for (const row of decisions) {
-          if (!live.has(row.id)) {
-            continue;
-          }
-          const reservation =
-            byDecision.get(row.id) ?? panic("Reservation lost");
-          if (leftItsPack(reservation, row)) {
-            outcomes.set(row.id, { type: "moved" });
-          } else if (held.has(row.id)) {
-            outcomes.set(row.id, { type: "held" });
-          }
-        }
-
+        const outcomes = await readUnreservableDecisionsTx(tx, {
+          byDecision,
+          decisionIds,
+        });
         const leaseExpiresAt = leaseExpiry();
         const pending = decisionIds.filter(
           (decisionId) => !outcomes.has(decisionId),
