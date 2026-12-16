@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -60,6 +61,12 @@ const NO_EDITOR_COMMENTS: readonly MarkdownEditorComment[] = [];
 type SkillBodyWorkspaceProps = {
   title?: string | undefined;
   /**
+   * The skill's description. It is stored in the frontmatter the editor
+   * hides, but readers meet it as the opening of the instructions, so the
+   * live view shows it above the body.
+   */
+  description?: ReactNode;
+  /**
    * Length of the frontmatter block the editor never shows. Comment offsets
    * are stored against the full stored body (what the server validates), so
    * every editor offset is shifted by this on the way out and back.
@@ -86,6 +93,7 @@ type SkillBodyWorkspaceProps = {
  */
 export const SkillBodyWorkspace = ({
   title,
+  description,
   skillId,
   frontmatterLength,
   liveMarkdown,
@@ -351,7 +359,10 @@ export const SkillBodyWorkspace = ({
           userId={user.id}
         />
       ) : (
-        liveBody
+        <>
+          {description}
+          {liveBody}
+        </>
       )}
     </>
   );

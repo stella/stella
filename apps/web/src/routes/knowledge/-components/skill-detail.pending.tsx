@@ -17,9 +17,6 @@ export const SkillDetailPending = () => (
           <p className="text-foreground-placeholder text-xl font-semibold tracking-tight">
             <PendingText barClassName="w-28" id="common.name" />
           </p>
-          <p className="text-foreground-placeholder text-sm leading-relaxed">
-            <PendingText barClassName="w-48" id="common.description" />
-          </p>
         </div>
       </div>
     </div>
@@ -30,6 +27,9 @@ export const SkillDetailPending = () => (
             <div className="flex items-center border-b px-3 py-2">
               <FaceLabelPending className="w-20" />
             </div>
+            <p className="text-foreground-placeholder border-b px-6 py-3 text-sm leading-relaxed">
+              <PendingText barClassName="w-48" id="common.description" />
+            </p>
             <div className="p-4">
               <SkillFilesPending />
             </div>

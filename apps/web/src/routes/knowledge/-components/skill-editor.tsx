@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
@@ -721,7 +722,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
   return (
     <div className="flex min-h-0 w-full flex-1 flex-col">
-      {/* Ultra-clean header: title + description on the left, just view switcher + Preview on the right. */}
+      {/* Ultra-clean header: title on the left, just view switcher + Preview on the right. */}
       <div className="border-b px-6 py-4" data-slot="skill-editor-identity">
         <div className="mx-auto flex w-full max-w-4xl items-start gap-4">
           <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -735,20 +736,6 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
                 placeholder={t("common.name")}
                 readOnly={!canEditContent}
                 value={name}
-                inline
-              />
-            </div>
-            <div className="text-muted-foreground flex text-sm leading-relaxed">
-              <Textarea
-                aria-label={t("common.description")}
-                className="-ms-1.5 max-w-2xl"
-                dir={contentDir(description)}
-                onBlur={commitDescription}
-                onChange={(event) => setDescription(event.currentTarget.value)}
-                placeholder={t("common.description")}
-                readOnly={!canEditContent}
-                rows={1}
-                value={description}
                 inline
               />
             </div>
@@ -845,6 +832,24 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
           <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-6 py-5">
             <SkillInstructionsCard
               bodyContent={bodyContent}
+              description={
+                <div className="text-muted-foreground flex border-b px-6 py-3 text-sm leading-relaxed">
+                  <Textarea
+                    aria-label={t("common.description")}
+                    className="-ms-1.5"
+                    dir={contentDir(description)}
+                    onBlur={commitDescription}
+                    onChange={(event) =>
+                      setDescription(event.currentTarget.value)
+                    }
+                    placeholder={t("common.description")}
+                    readOnly={!canEditContent}
+                    rows={1}
+                    value={description}
+                    inline
+                  />
+                </div>
+              }
               error={detail.error}
               hasData={detail.data !== undefined}
               isLoading={detail.isLoading}
@@ -957,6 +962,7 @@ export function SkillEditor({ skillId }: SkillEditorProps) {
 
 type SkillInstructionsCardProps = {
   bodyContent: string;
+  description: ReactNode;
   error: Error | null;
   hasData: boolean;
   isLoading: boolean;
@@ -968,6 +974,7 @@ type SkillInstructionsCardProps = {
 
 function SkillInstructionsCard({
   bodyContent,
+  description,
   error,
   hasData,
   isLoading,
@@ -988,6 +995,7 @@ function SkillInstructionsCard({
       {hasData && (
         <div className="overflow-hidden rounded-xl border">
           <SkillBodyWorkspace
+            description={description}
             frontmatterLength={splitFrontmatter(bodyContent).frontmatter.length}
             key={skillId}
             liveMarkdown={toEditorMarkdown(bodyContent)}
