@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -49,6 +49,7 @@ import {
   type LegalSearchProjection,
 } from "@/api/lib/legal-search/search-projection";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
 import {
   installRecordingLogger,
   type RecordingLogger,
@@ -320,40 +321,36 @@ const installEngine = (
     return panic("The fake engine was asked a query it plants no order for");
   };
   const engine = getCorpusIndexClient(MANIFEST.cluster);
-  const spies = [
-    spyOn(engine, "scoredSearch").mockImplementation(
-      async ({ query, from, size }) => {
-        const order = orderOf(query);
-        return await Promise.resolve(
-          Result.ok({
-            numHits: order.length,
-            hits: order.slice(from, from + size).map((fields, rank) => ({
-              fields,
-              score: order.length - from - rank,
-            })),
-          }),
-        );
-      },
-    ),
+  return installFakeCorpusEngine(engine, {
+    scoredSearch: async ({ query, from, size }) => {
+      const order = orderOf(query);
+      return await Promise.resolve(
+        Result.ok({
+          numHits: order.length,
+          hits: order.slice(from, from + size).map((fields, rank) => ({
+            fields,
+            score: order.length - from - rank,
+          })),
+        }),
+      );
+    },
     // A scan round reads the order; a highlight round (snippet fields) is
     // answered empty, alike under either admission.
-    spyOn(engine, "search").mockImplementation(
-      async ({ query, startOffset = 0, maxHits, snippetFields }) => {
-        const order = orderOf(query);
-        return await Promise.resolve(
-          Result.ok(
-            snippetFields !== undefined && snippetFields.length > 0
-              ? { numHits: 0, hits: [], snippets: [] }
-              : {
-                  numHits: order.length,
-                  hits: order.slice(startOffset, startOffset + maxHits),
-                  snippets: [],
-                },
-          ),
-        );
-      },
-    ),
-    spyOn(engine, "aggregate").mockImplementation(async ({ aggs, query }) => {
+    search: async ({ query, startOffset = 0, maxHits, snippetFields }) => {
+      const order = orderOf(query);
+      return await Promise.resolve(
+        Result.ok(
+          snippetFields !== undefined && snippetFields.length > 0
+            ? { numHits: 0, hits: [], snippets: [] }
+            : {
+                numHits: order.length,
+                hits: order.slice(startOffset, startOffset + maxHits),
+                snippets: [],
+              },
+        ),
+      );
+    },
+    aggregate: async ({ aggs, query }) => {
       onWordRead(JSON.stringify(query));
       return await Promise.resolve(
         Result.ok(
@@ -372,13 +369,8 @@ const installEngine = (
           ),
         ),
       );
-    }),
-  ];
-  return () => {
-    for (const spy of spies) {
-      spy.mockRestore();
-    }
-  };
+    },
+  }).restore;
 };
 
 /** One search of a call, under the given admission and call scope. */

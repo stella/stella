@@ -388,7 +388,7 @@ export const planRankedSearch = (
 };
 
 type ReadRankedPageWordsOptions = {
-  aggregate: CorpusIndexClient["aggregate"];
+  aggregateBatch: CorpusIndexClient["aggregateBatch"];
   observer: RegistryRequestObservation;
   signal?: AbortSignal | undefined;
   indexId: string;

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import { spyOn } from "bun:test";
 
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
+import type { CorpusEngineReadMethod } from "@/api/lib/legal-search/corpus-engine-reads";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 
 import {
@@ -88,8 +89,9 @@ export const installRequestWorkEngine = ({
     onCall();
     return await Promise.resolve(value);
   };
-  const spies = [
-    spyOn(engine, "scoredSearch").mockImplementation(
+  // Every read method is faked: one left out would reach a real endpoint.
+  const spies = {
+    scoredSearch: spyOn(engine, "scoredSearch").mockImplementation(
       async ({ from, size }) =>
         await answer(
           Result.ok({
@@ -101,7 +103,7 @@ export const installRequestWorkEngine = ({
           }),
         ),
     ),
-    spyOn(engine, "search").mockImplementation(
+    search: spyOn(engine, "search").mockImplementation(
       async ({ maxHits, startOffset, snippetFields }) => {
         const hits = page(startOffset ?? 0, maxHits);
         return await answer(
@@ -116,13 +118,22 @@ export const installRequestWorkEngine = ({
         );
       },
     ),
-    spyOn(engine, "aggregate").mockImplementation(
+    aggregate: spyOn(engine, "aggregate").mockImplementation(
       async ({ aggs }) =>
         await answer(Result.ok(requestWorkAggregations(Object.keys(aggs)))),
     ),
-  ];
+    aggregateBatch: spyOn(engine, "aggregateBatch").mockImplementation(
+      async ({ aggregations }) =>
+        await answer(
+          aggregations.map((asked) => ({
+            aggregation: asked,
+            answer: Result.ok(requestWorkAggregations(Object.keys(asked.aggs))),
+          })),
+        ),
+    ),
+  } satisfies Record<CorpusEngineReadMethod, unknown>;
   return () => {
-    for (const spy of spies) {
+    for (const spy of Object.values(spies)) {
       spy.mockRestore();
     }
   };

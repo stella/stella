@@ -54,7 +54,9 @@ const taggedReads = (file: string): TaggedRead[] => {
           .map((earlier) => FUNCTION_START.exec(earlier)?.[1])
           .find((name) => name !== undefined),
       kind: /CORPUS_ENGINE_REQUEST_KIND\.(\w+)/u.exec(call)?.[1],
-      method: /\)\.(search|scoredSearch|aggregate)\b/u.exec(call)?.[1],
+      method: /\)\.(search|scoredSearch|aggregateBatch|aggregate)\b/u.exec(
+        call,
+      )?.[1],
     });
   }
   return reads;
@@ -81,9 +83,21 @@ describe("the kind of each engine read a search makes", () => {
         kind: "counts",
         method: "aggregate",
       },
-      { site: "readWordsAtCopies", kind: "pageWords", method: "aggregate" },
-      { site: "readRankedPageWords", kind: "pageWords", method: "aggregate" },
-      { site: "readWordsAtCopies", kind: "coverage", method: "aggregate" },
+      {
+        site: "readWordsAtCopies",
+        kind: "pageWords",
+        method: "aggregateBatch",
+      },
+      {
+        site: "readRankedPageWords",
+        kind: "pageWords",
+        method: "aggregateBatch",
+      },
+      {
+        site: "readWordsAtCopies",
+        kind: "coverage",
+        method: "aggregateBatch",
+      },
       { site: "readTermDecisionCounts", kind: "counts", method: "aggregate" },
     ]);
   });

@@ -9,6 +9,7 @@ import {
   type CorpusEngineRequestKind,
   corpusEngineRequestKindInContext,
 } from "@/api/lib/legal-search/corpus-engine-answer";
+import type { CorpusEngineReadMethod } from "@/api/lib/legal-search/corpus-engine-reads";
 import {
   type CorpusSearchAdmissionGate,
   reportCorpusAdmissionWait,
@@ -101,9 +102,26 @@ const hitFieldsOf = (hit: RequestWorkHit | RequestWorkBroadHit) =>
 const textOf = (query: string | { query: unknown }): string =>
   typeof query === "string" ? query : JSON.stringify(query.query);
 
+/**
+ * What each client method reads: hits (a search round) or aggregations. A
+ * multi-search of aggregations is one request carrying several.
+ */
+const SEARCH_SCORE_METHOD_READS = {
+  search: "hits",
+  scoredSearch: "hits",
+  aggregate: "aggregations",
+  aggregateBatch: "aggregations",
+} as const satisfies Record<CorpusEngineReadMethod, "hits" | "aggregations">;
+
+type SearchScoreEngineMethod = keyof typeof SEARCH_SCORE_METHOD_READS;
+
+/** Whether a call of `method` is a search round rather than aggregations. */
+export const isSearchScoreSearchRound = (method: SearchScoreEngineMethod) =>
+  SEARCH_SCORE_METHOD_READS[method] === "hits";
+
 /** What one engine call asked for, the units the scorecard counts. */
 export type SearchScoreEngineCall = {
-  method: "search" | "scoredSearch" | "aggregate";
+  method: SearchScoreEngineMethod;
   /** What the request reads for (the scan, the excerpts, the words...). */
   kind: CorpusEngineRequestKind;
   /** The phrasing of the call it belongs to (a country, for `search`). */
@@ -211,6 +229,7 @@ export const installSearchScoreEngine = ({
   const served = async <T>(
     method: SearchScoreEngineCall["method"],
     answer: () => T,
+    searches = 1,
   ): Promise<T> => {
     if (admission === undefined && delayMs === 0) {
       return await Promise.resolve(answer());
@@ -222,6 +241,7 @@ export const installSearchScoreEngine = ({
             waitLimit: AbortSignal.timeout(TIMING_ADMISSION_WAIT_MS),
             maxWaitMs: TIMING_ADMISSION_WAIT_MS,
             signal: undefined,
+            searches,
           });
     if (admitted !== null) {
       reportCorpusAdmissionWait(admitted.waitedMs);
@@ -245,10 +265,18 @@ export const installSearchScoreEngine = ({
   };
   const decisionsIn = (text: string) =>
     countByTopic ? { value: holdersOfEvery(text) } : undefined;
+  const aggregationsFor = (query: string, aggs: Record<string, unknown>) => {
+    const aggregations = requestWorkAggregations(Object.keys(aggs));
+    const decisions = decisionsIn(query);
+    return decisions !== undefined && "decisions" in aggregations
+      ? { ...aggregations, decisions }
+      : aggregations;
+  };
   const calls: SearchScoreEngineCall[] = [];
   const chains = createEngineChains();
-  const spies = [
-    spyOn(engine, "scoredSearch").mockImplementation(
+  // Every read method is faked: one left out would reach a real endpoint.
+  const spies = {
+    scoredSearch: spyOn(engine, "scoredSearch").mockImplementation(
       async ({ indexId, query, from, size }) => {
         const text = textOf(query);
         const answers = answersTo(text);
@@ -277,7 +305,7 @@ export const installSearchScoreEngine = ({
         return answer;
       },
     ),
-    spyOn(engine, "search").mockImplementation(
+    search: spyOn(engine, "search").mockImplementation(
       async ({ indexId, query, maxHits, startOffset, snippetFields }) => {
         const answers = answersTo(query);
         const from = startOffset ?? 0;
@@ -308,7 +336,7 @@ export const installSearchScoreEngine = ({
         return answer;
       },
     ),
-    spyOn(engine, "aggregate").mockImplementation(
+    aggregate: spyOn(engine, "aggregate").mockImplementation(
       async ({ indexId, query, aggs }) => {
         const chain = chains.start();
         calls.push({
@@ -322,20 +350,50 @@ export const installSearchScoreEngine = ({
           aggregations: Object.keys(aggs).length,
           depth: chain.depth,
         });
-        const answer = await served("aggregate", () => {
-          const aggregations = requestWorkAggregations(Object.keys(aggs));
-          const decisions = decisionsIn(query);
-          return Result.ok(
-            decisions !== undefined && "decisions" in aggregations
-              ? { ...aggregations, decisions }
-              : aggregations,
-          );
-        });
+        const answer = await served("aggregate", () =>
+          Result.ok(aggregationsFor(query, aggs)),
+        );
         chain.settle();
         return answer;
       },
     ),
-  ];
+    // One request carrying every aggregation, as the client sends it.
+    aggregateBatch: spyOn(engine, "aggregateBatch").mockImplementation(
+      async ({ indexId, aggregations }) => {
+        const chain = chains.start();
+        calls.push({
+          method: "aggregateBatch",
+          kind: corpusEngineRequestKindInContext(),
+          phrasing: caseLawSearchPhrasingInContext(),
+          indexId,
+          requestedHits: 0,
+          startOffset: 0,
+          orLeaves: aggregations.reduce(
+            (total, { query }) => total + orLeavesOf(query),
+            0,
+          ),
+          aggregations: aggregations.reduce(
+            (total, { aggs }) => total + Object.keys(aggs).length,
+            0,
+          ),
+          depth: chain.depth,
+        });
+        const answers = await served(
+          "aggregateBatch",
+          () =>
+            aggregations.map((aggregation) => ({
+              aggregation,
+              answer: Result.ok(
+                aggregationsFor(aggregation.query, aggregation.aggs),
+              ),
+            })),
+          aggregations.length,
+        );
+        chain.settle();
+        return answers;
+      },
+    ),
+  } satisfies Record<CorpusEngineReadMethod, unknown>;
   return {
     /** The calls made since the last take, which it clears. */
     take: (): SearchScoreEngineCall[] => {
@@ -343,7 +401,7 @@ export const installSearchScoreEngine = ({
       return calls.splice(0);
     },
     restore: () => {
-      for (const spy of spies) {
+      for (const spy of Object.values(spies)) {
         spy.mockRestore();
       }
     },
@@ -380,8 +438,9 @@ export const searchScoreEngineWork = (
   calls: readonly SearchScoreEngineCall[],
 ): SearchScoreEngineWork => ({
   engineRequests: calls.length,
-  engineSearchRounds: calls.filter(({ method }) => method !== "aggregate")
-    .length,
+  engineSearchRounds: calls.filter(({ method }) =>
+    isSearchScoreSearchRound(method),
+  ).length,
   engineAggregations: calls.reduce(
     (total, { aggregations }) => total + aggregations,
     0,

@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
@@ -59,6 +59,7 @@ import { CASE_LAW_PROVISION_SEARCH_INDEX } from "@/api/lib/case-law/provision-se
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import {
+  type CorpusIndexClient,
   CorpusIndexError,
   getCorpusIndexClient,
 } from "@/api/lib/legal-search/corpus-index-client";
@@ -93,6 +94,7 @@ import {
   installCorpusRevisionScan,
 } from "@/api/tests/helpers/corpus-disposition-scan";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
 import {
   APPLIED_FINGERPRINT,
   heldProjection,
@@ -538,8 +540,8 @@ test.each([
     }
     const engine = getCorpusIndexClient(manifest.cluster);
     const requestedAggregations: string[] = [];
-    const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(
-      async () =>
+    const fakeEngine = installFakeCorpusEngine(engine, {
+      scoredSearch: async () =>
         Result.ok({
           numHits: 1,
           hits: [
@@ -553,22 +555,19 @@ test.each([
             },
           ],
         }),
-    );
-    const searchSpy = spyOn(engine, "search").mockImplementation(async () =>
-      Result.ok({
-        numHits: 1,
-        hits: [
-          {
-            document_id: czechId,
-            projection_revision: projection.intent.id,
-            anchor_id: "facet-selection-passage",
-          },
-        ],
-        snippets: [{ text: ["<b>Facet</b> selection"] }],
-      }),
-    );
-    const aggregateSpy = spyOn(engine, "aggregate").mockImplementation(
-      async ({ aggs }) => {
+      search: async () =>
+        Result.ok({
+          numHits: 1,
+          hits: [
+            {
+              document_id: czechId,
+              projection_revision: projection.intent.id,
+              anchor_id: "facet-selection-passage",
+            },
+          ],
+          snippets: [{ text: ["<b>Facet</b> selection"] }],
+        }),
+      aggregate: async ({ aggs }) => {
         requestedAggregations.push(...Object.keys(aggs));
         const answered: Record<string, unknown> = {};
         for (const name of Object.keys(aggs)) {
@@ -610,7 +609,7 @@ test.each([
         }
         return Result.ok(answered);
       },
-    );
+    });
     resetPublicCaseLawConfigForTesting(caseLawDb);
     try {
       const result = await searchCorpusIndexDecisions({
@@ -681,9 +680,7 @@ test.each([
         selection === "court only" ? 1 : 0,
       );
     } finally {
-      aggregateSpy.mockRestore();
-      scoredSpy.mockRestore();
-      searchSpy.mockRestore();
+      fakeEngine.restore();
       resetPublicCaseLawConfigForTesting();
       await db
         .delete(corpusIndexProjectionStates)
@@ -844,10 +841,7 @@ test.each(["unchanged", "refreshed"] as const)(
     const snippet = "<b>Promlčení</b> podle původní úpravy.";
     const headline = "<mark>Promlčení</mark> podle původní úpravy.";
     let highlighted = 0;
-    const searchSpy = spyOn(
-      getCorpusIndexClient(manifest.cluster),
-      "search",
-    ).mockImplementation(async (options) => {
+    const answerSearch: CorpusIndexClient["search"] = async (options) => {
       if (options.snippetFields?.includes("text")) {
         highlighted += 1;
         expect(options.query).toContain(originalRevision);
@@ -889,25 +883,33 @@ test.each(["unchanged", "refreshed"] as const)(
           ? [{ text: [snippet] }]
           : [],
       });
-    });
+    };
     // The words of a decision shown from its refreshed copy are read again
     // off that copy; here the refreshed copy no longer holds the word.
     const wordReads: string[] = [];
-    const aggregateSpy = spyOn(
+    const fakeEngine = installFakeCorpusEngine(
       getCorpusIndexClient(manifest.cluster),
-      "aggregate",
-    ).mockImplementation(async ({ query }) => {
-      wordReads.push(query);
-      return await Promise.resolve(
-        Result.ok({
-          term_coverage: {
-            buckets: [],
-            sum_other_doc_count: 0,
-            doc_count_error_upper_bound: 0,
-          },
-        }),
-      );
-    });
+      {
+        search: answerSearch,
+        // This page is ordered by date, so nothing is read by score.
+        scoredSearch: async () =>
+          await Promise.resolve(
+            Result.err(new CorpusIndexError({ message: "not read by score" })),
+          ),
+        aggregate: async ({ query }) => {
+          wordReads.push(query);
+          return await Promise.resolve(
+            Result.ok({
+              term_coverage: {
+                buckets: [],
+                sum_other_doc_count: 0,
+                doc_count_error_upper_bound: 0,
+              },
+            }),
+          );
+        },
+      },
+    );
     resetPublicCaseLawConfigForTesting(caseLawDb);
     try {
       const result = await searchCorpusIndexDecisions({
@@ -963,8 +965,7 @@ test.each(["unchanged", "refreshed"] as const)(
         revisionState === "refreshed" ? refreshedRevision : originalRevision,
       );
     } finally {
-      searchSpy.mockRestore();
-      aggregateSpy.mockRestore();
+      fakeEngine.restore();
       resetPublicCaseLawConfigForTesting();
       await db
         .delete(corpusIndexProjectionStates)
@@ -1042,8 +1043,8 @@ test("a short strict page is topped up with new partial matches only, after the 
   let scans = 0;
   let coverageRefuses = false;
   const engine = getCorpusIndexClient(manifest.cluster);
-  const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(
-    async () => {
+  const fakeEngine = installFakeCorpusEngine(engine, {
+    scoredSearch: async () => {
       scans += 1;
       const ids = scans === 1 ? [czechId] : [czechId, slovakId, projectedId];
       return await Promise.resolve(
@@ -1056,9 +1057,7 @@ test("a short strict page is topped up with new partial matches only, after the 
         }),
       );
     },
-  );
-  const searchSpy = spyOn(engine, "search").mockImplementation(
-    async (options) => {
+    search: async (options) => {
       const named = [czechId, slovakId, projectedId].filter((id) =>
         options.query.includes(id),
       );
@@ -1071,9 +1070,7 @@ test("a short strict page is topped up with new partial matches only, after the 
         }),
       );
     },
-  );
-  const aggregateSpy = spyOn(engine, "aggregate").mockImplementation(
-    async ({ aggs, query }) => {
+    aggregate: async ({ aggs, query }) => {
       if ("term_coverage" in aggs) {
         if (coverageRefuses) {
           return Result.err(new CorpusIndexError({ message: "over budget" }));
@@ -1111,7 +1108,7 @@ test("a short strict page is topped up with new partial matches only, after the 
       }
       return await Promise.resolve(Result.ok(answered));
     },
-  );
+  });
   resetPublicCaseLawConfigForTesting(caseLawDb);
   const search = async (strict: boolean) => {
     scans = 0;
@@ -1220,9 +1217,7 @@ test("a short strict page is topped up with new partial matches only, after the 
       "no_hits",
     );
   } finally {
-    scoredSpy.mockRestore();
-    searchSpy.mockRestore();
-    aggregateSpy.mockRestore();
+    fakeEngine.restore();
     resetPublicCaseLawConfigForTesting();
     await db.delete(corpusIndexProjectionStates).where(
       and(
@@ -1316,8 +1311,12 @@ test.each([
     }
     let scans = 0;
     const engine = getCorpusIndexClient(manifest.cluster);
-    const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(
-      async () => {
+    const snippets = new Map([
+      [czechId, strictHitCount === 0 ? "promlčení" : query],
+      [projectedId, "promlčení nároku náhrada škody"],
+    ]);
+    const fakeEngine = installFakeCorpusEngine(engine, {
+      scoredSearch: async () => {
         scans += 1;
         const strictIds = strictHitCount === 0 ? [] : [czechId];
         const ids = scans === 1 ? strictIds : [czechId, projectedId];
@@ -1331,13 +1330,7 @@ test.each([
           }),
         );
       },
-    );
-    const snippets = new Map([
-      [czechId, strictHitCount === 0 ? "promlčení" : query],
-      [projectedId, "promlčení nároku náhrada škody"],
-    ]);
-    const searchSpy = spyOn(engine, "search").mockImplementation(
-      async (options) => {
+      search: async (options) => {
         const ids = [czechId, projectedId].filter((id) =>
           options.query.includes(id),
         );
@@ -1359,9 +1352,7 @@ test.each([
           }),
         );
       },
-    );
-    const aggregateSpy = spyOn(engine, "aggregate").mockImplementation(
-      async ({ aggs, query: aggregateQuery }) => {
+      aggregate: async ({ aggs, query: aggregateQuery }) => {
         if ("term_coverage" in aggs) {
           // Whole-document coverage is independent of the optional excerpt:
           // the lower-scored decision matches four terms, the other only one.
@@ -1392,7 +1383,7 @@ test.each([
         }
         return await Promise.resolve(Result.ok(answered));
       },
-    );
+    });
     resetPublicCaseLawConfigForTesting(caseLawDb);
     try {
       const result = await searchCorpusIndexDecisions({
@@ -1444,9 +1435,7 @@ test.each([
           : [{ decisionId: String(czechId), match: "all_terms" }],
       );
     } finally {
-      scoredSpy.mockRestore();
-      searchSpy.mockRestore();
-      aggregateSpy.mockRestore();
+      fakeEngine.restore();
       resetPublicCaseLawConfigForTesting();
       await db.delete(corpusIndexProjectionStates).where(
         and(

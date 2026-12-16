@@ -1,6 +1,6 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -49,6 +49,7 @@ import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client
 import { corpusIndexReadTarget } from "@/api/lib/legal-search/corpus-index-group-contract";
 import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
 import { executeRowsDatabase } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import {
   createTestPglite,
@@ -697,30 +698,30 @@ const searchCollection = async ({
   }
   const engine = getCorpusIndexClient(manifest.cluster);
   // These transports would offer a lexical lookalike if identity fell through.
-  const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(async () =>
-    Result.ok({
-      numHits: 1,
-      hits: [
-        {
-          fields: {
-            document_id: tokenOnlyId,
-            projection_revision: tokenRevision,
+  const fakeEngine = installFakeCorpusEngine(engine, {
+    scoredSearch: async () =>
+      Result.ok({
+        numHits: 1,
+        hits: [
+          {
+            fields: {
+              document_id: tokenOnlyId,
+              projection_revision: tokenRevision,
+            },
+            score: 1,
           },
-          score: 1,
-        },
-      ],
-    }),
-  );
-  const searchSpy = spyOn(engine, "search").mockImplementation(async () =>
-    Result.ok({
-      numHits: 1,
-      hits: [{ document_id: tokenOnlyId, projection_revision: tokenRevision }],
-      snippets: [{ text: [collectionTokenText] }],
-    }),
-  );
-  const aggregateSpy = spyOn(engine, "aggregate").mockImplementation(async () =>
-    Result.ok({}),
-  );
+        ],
+      }),
+    search: async () =>
+      Result.ok({
+        numHits: 1,
+        hits: [
+          { document_id: tokenOnlyId, projection_revision: tokenRevision },
+        ],
+        snippets: [{ text: [collectionTokenText] }],
+      }),
+    aggregate: async () => Result.ok({}),
+  });
   try {
     const page = await searchCorpusIndexDecisions({
       body,
@@ -743,14 +744,12 @@ const searchCollection = async ({
           }),
       },
     });
-    expect(scoredSpy).not.toHaveBeenCalled();
-    expect(searchSpy).not.toHaveBeenCalled();
-    expect(aggregateSpy).not.toHaveBeenCalled();
+    for (const spy of Object.values(fakeEngine.spies)) {
+      expect(spy).not.toHaveBeenCalled();
+    }
     return page;
   } finally {
-    scoredSpy.mockRestore();
-    searchSpy.mockRestore();
-    aggregateSpy.mockRestore();
+    fakeEngine.restore();
   }
 };
 

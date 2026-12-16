@@ -50,7 +50,9 @@ import {
 } from "./request-work-seed";
 import {
   installSearchScoreEngine,
+  isSearchScoreSearchRound,
   SEARCH_SCORE_TOPICS,
+  type SearchScoreEngineCall,
 } from "./search-score-engine";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
 
@@ -95,7 +97,8 @@ const PHRASING_FIELDS = [
   "pageWordsMs",
   "postScanMs",
   "countsMs",
-  "admissionWaitMs",
+  "admissionQueuedMs",
+  "admissionWaitSumMs",
   "unattributedMs",
 ] as const;
 
@@ -122,7 +125,8 @@ const phrasingTimes = (record: LogRecord): TimedCall["phrasings"][number] => ({
   pageWordsMs: numberAt(record, "pageWordsMs"),
   postScanMs: numberAt(record, "postScanMs"),
   countsMs: numberAt(record, "countsMs"),
-  admissionWaitMs: numberAt(record, "admissionWaitMs"),
+  admissionQueuedMs: numberAt(record, "admissionQueuedMs"),
+  admissionWaitSumMs: numberAt(record, "admissionWaitSumMs"),
   unattributedMs: numberAt(record, "unattributedMs"),
 });
 
@@ -262,7 +266,7 @@ const concurrentCall = new AsyncLocalStorage<number>();
 
 type ConcurrentAdmission = {
   call: number;
-  method: string;
+  method: SearchScoreEngineCall["method"];
   waitedMs: number;
   refused: boolean;
 };
@@ -343,8 +347,8 @@ describe.skipIf(!enabled || CONCURRENT_CALLERS.length === 0)(
                   ({ message }) => message === "case_law.search_call.completed",
                 )
                 .map((record) => numberAt(record, "totalMs"));
-              const scans = admissions.filter(
-                ({ method }) => method !== "aggregate",
+              const scans = admissions.filter(({ method }) =>
+                isSearchScoreSearchRound(method),
               );
               // A caller whose phrasing another caller is already searching
               // joins that search and enters no queue: it is counted as

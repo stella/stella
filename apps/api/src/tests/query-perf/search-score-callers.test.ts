@@ -210,7 +210,7 @@ const CALLER_SHAPE_ORDER = [
 const NOTHING_FOUND = { scan: 1 };
 const COMPAT_SEARCH_REQUESTS_BY_COUNTRY = {
   reading: {
-    CZE: { scan: 1, highlight: 1, pageWords: 3 },
+    CZE: { scan: 1, highlight: 1, pageWords: 1 },
     EU: NOTHING_FOUND,
     HUN: NOTHING_FOUND,
     POL: NOTHING_FOUND,
@@ -298,25 +298,26 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
             // everything adds the description and the count of decisions
             // holding every word; an agent reads that count, and one
             // aggregation more when it names facets. A page's words are one
-            // aggregation per word and one for the cut mark: three for two
-            // words. A caller that shows no words reads none on a ranked
-            // page, and one that shows no excerpt sends no highlight.
-            const page = { scan: 1, highlight: 1, pageWords: 3 };
+            // aggregation per word and one for the cut mark, three for two
+            // words, sent together as one multi-search request. A caller that
+            // shows no words reads none on a ranked page, and one that shows
+            // no excerpt sends no highlight.
+            const page = { scan: 1, highlight: 1, pageWords: 1 };
             expect(requests).toEqual({
               http: {
-                engineRequests: 5,
+                engineRequests: 3,
                 engineSearchRounds: 2,
                 engineAggregations: 3,
                 byKind: page,
               },
               httpEverything: {
-                engineRequests: 7,
+                engineRequests: 5,
                 engineSearchRounds: 2,
                 engineAggregations: 10,
                 byKind: { ...page, facets: 1, counts: 1 },
               },
               webPage: {
-                engineRequests: 5,
+                engineRequests: 3,
                 engineSearchRounds: 2,
                 engineAggregations: 3,
                 byKind: page,
@@ -328,13 +329,13 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
                 byKind: { facets: 1 },
               },
               mcp: {
-                engineRequests: 6,
+                engineRequests: 4,
                 engineSearchRounds: 2,
                 engineAggregations: 4,
                 byKind: { ...page, counts: 1 },
               },
               mcpFacets: {
-                engineRequests: 7,
+                engineRequests: 5,
                 engineSearchRounds: 2,
                 engineAggregations: 6,
                 byKind: { ...page, facets: 1, counts: 1 },

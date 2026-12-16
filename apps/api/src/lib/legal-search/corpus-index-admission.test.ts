@@ -1,6 +1,8 @@
 import { panic } from "better-result";
 import { afterEach, expect, spyOn, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   createCorpusSearchAdmission,
   noPatientCorpusReads,
@@ -239,6 +241,160 @@ test("a search queued under a public-read scope leaves the queue when the scope 
     release();
   }
   await Promise.all(holders);
+});
+
+test("a request takes a slot per search it carries, at most all of them", async () => {
+  const admission = createCorpusSearchAdmission({ slots: 3 });
+  const pair = await admission.acquire({
+    waitLimit: unbounded(),
+    searches: 2,
+  });
+  expect(admission.stats().inFlight).toBe(2);
+  if (pair.type === "admitted") {
+    pair.release();
+  }
+  // A batch larger than the pool takes the whole pool and still runs.
+  const large = await admission.acquire({
+    waitLimit: unbounded(),
+    searches: 7,
+  });
+  expect(large.type).toBe("admitted");
+  expect(admission.stats().inFlight).toBe(3);
+  if (large.type === "admitted") {
+    large.release();
+  }
+  expect(admission.stats().inFlight).toBe(0);
+});
+
+test.each([0, -1, 1.5, Number.NaN])(
+  "a request carrying %p searches is a bug",
+  async (searches) => {
+    const admission = createCorpusSearchAdmission({ slots: 3 });
+    expect(
+      await rejectionOf(
+        admission.acquire({ waitLimit: unbounded(), searches }),
+      ),
+    ).toMatchObject({
+      message: expect.stringContaining("at least one search"),
+    });
+    expect(admission.stats().inFlight).toBe(0);
+  },
+);
+
+test("a batch costs its caller a turn per search, so another caller's reads go ahead of the caller's next read", async () => {
+  const admission = createCorpusSearchAdmission({ slots: 3 });
+  const held = await admission.acquire({ waitLimit: unbounded(), searches: 3 });
+  const order: string[] = [];
+  const read = async (
+    caller: string,
+    name: string,
+    searches: number,
+  ): Promise<void> =>
+    await runAsCorpusSearchCaller(caller, async () => {
+      const result = await admission.acquire({
+        waitLimit: unbounded(),
+        searches,
+      });
+      order.push(name);
+      if (result.type === "admitted") {
+        queueMicrotask(result.release);
+      }
+    });
+  const reads = [
+    read("batching", "batch", 3),
+    read("batching", "after-batch", 1),
+    read("lone", "lone-1", 1),
+    read("lone", "lone-2", 1),
+  ];
+  await Promise.resolve();
+  if (held.type === "admitted") {
+    held.release();
+  }
+  await Promise.all(reads);
+  // Counted as one read, the batch would put "after-batch" level with
+  // "lone-2"; weighed by its searches, it has used three turns.
+  expect(order).toEqual(["batch", "lone-1", "lone-2", "after-batch"]);
+});
+
+test("the wait estimate counts a queued batch by the slots it waits for", async () => {
+  let clock = 0;
+  const admission = createCorpusSearchAdmission({
+    slots: 3,
+    now: () => clock,
+  });
+  for (let index = 0; index < 8; index++) {
+    const release = await admitted(admission);
+    clock += 900;
+    release();
+  }
+  const held = await admission.acquire({ waitLimit: unbounded(), searches: 3 });
+  const queued = admission.acquire({ waitLimit: unbounded(), searches: 3 });
+  await Promise.resolve();
+  // A whole pool's batch ahead: a full service time and a third, where one
+  // queued read would mean two thirds of one.
+  expect(admission.estimatedWaitMs()).toBeCloseTo(1200);
+  if (held.type === "admitted") {
+    held.release();
+  }
+  const batch = await queued;
+  if (batch.type === "admitted") {
+    batch.release();
+  }
+});
+
+test("a lone search waits for a running batch's slots instead of running beside it", async () => {
+  const searches = LIMITS.corpusIndexSearchConcurrency * 2;
+  const started: string[] = [];
+  const batchHeld = Promise.withResolvers<undefined>();
+  const batchRunning = Promise.withResolvers<undefined>();
+  const item = {
+    status: 200,
+    timed_out: false,
+    _shards: { total: 1, successful: 1, skipped: 0, failed: 0 },
+    aggregations: { coverage: { buckets: [] } },
+  };
+  testFetchState.set(
+    Object.assign(
+      async (input: Parameters<typeof fetch>[0]) => {
+        const path = new URL(
+          typeof input === "string" || input instanceof URL ? input : input.url,
+        ).pathname;
+        started.push(path);
+        if (path.endsWith("/_msearch")) {
+          batchRunning.resolve(undefined);
+          await batchHeld.promise;
+          return Response.json({
+            responses: Array.from({ length: searches }, () => item),
+          });
+        }
+        return Response.json({ num_hits: 0, hits: [], snippets: [] });
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const batch = getCorpusIndexClient("q09").aggregateBatch({
+    observer: "unobserved",
+    indexId: "legal_corpus_v1_cze",
+    aggregations: Array.from({ length: searches }, (_, term) => ({
+      query: `word${String(term)}`,
+      aggs: { coverage: { terms: { field: "document_id" } } },
+    })),
+  });
+  await batchRunning.promise;
+  const lone = searchOnce();
+  // A whole event-loop turn: an unheld search would have reached the engine.
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+  expect(started).toEqual(["/api/v1/_elastic/_msearch"]);
+  batchHeld.resolve(undefined);
+  const [answers, loneResult] = await Promise.all([batch, lone]);
+  expect(answers.filter(({ answer }) => answer.isOk())).toHaveLength(searches);
+  expect(loneResult.isOk()).toBe(true);
+  expect(started).toEqual([
+    "/api/v1/_elastic/_msearch",
+    "/api/v1/legal_corpus_v1_cze/search",
+  ]);
 });
 
 test("a read admitted without queueing reports no wait, however late it resumes", async () => {

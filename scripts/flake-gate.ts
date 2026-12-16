@@ -38,6 +38,12 @@ import {
 export const REPEATS = 5;
 export const MAX_CHANGED_TEST_FILES = 10;
 export const BUDGET_MS = 5 * 60 * 1000;
+/**
+ * A repeat that the budget ends is a hang, and fails, once it has run this many
+ * times its file's first run. Ended sooner it says nothing about the test: it
+ * is inconclusive.
+ */
+const HANG_FACTOR = 3;
 /** Digits only: an epoch-millisecond instant handed over by the CI job. */
 const EPOCH_MS = /^\d{1,16}$/u;
 /**
@@ -334,6 +340,9 @@ export type Measurement = {
   unnamedFailureStatus?: number;
   durationMs: number;
   planned: number;
+  // The repeat the budget ended before it could be judged, and how long it
+  // ran. It counts neither as a run nor as a failure.
+  inconclusive?: { iteration: number; ranMs: number };
 };
 export type Report = {
   cleanup: FlakeCleanup;
@@ -351,14 +360,28 @@ const markdown = (value: string) =>
     .replaceAll("`", "\\`");
 const coverage = ({
   runs,
+  planned,
   failedIterations,
-}: Pick<Measurement, "runs" | "failedIterations">) => {
-  const reduced = runs < REPEATS ? "reduced repeats (cost cap)" : "";
-  if (failedIterations.length === 0) {
-    return reduced || "full";
+  durationMs,
+  inconclusive,
+}: Measurement) => {
+  const notes: string[] = [];
+  if (failedIterations.length > 0) {
+    notes.push(`failed iterations ${failedIterations.join(", ")}`);
   }
-  const failures = `failed iterations ${failedIterations.join(", ")}`;
-  return reduced ? `${failures}; ${reduced}` : failures;
+  if (inconclusive !== undefined) {
+    // Rounded down, so it never reads as the factor that would have failed.
+    const times = Math.floor((10 * inconclusive.ranMs) / durationMs) / 10;
+    notes.push(
+      `iteration ${inconclusive.iteration} inconclusive (cut by the budget at ${times.toFixed(1)} times the first run)`,
+    );
+  } else if (runs < planned) {
+    notes.push("stopped before the plan (cost cap)");
+  }
+  if (planned < REPEATS) {
+    notes.push("reduced repeats (cost cap)");
+  }
+  return notes.length === 0 ? "full" : notes.join("; ");
 };
 export const renderReport = (report: Report) =>
   [
@@ -366,17 +389,18 @@ export const renderReport = (report: Report) =>
     "",
     `Target: ${REPEATS} runs (Bun: seeded shuffle; Rust: serial order). Budget: ${((report.budgetMs ?? BUDGET_MS) / 60_000).toFixed(2)} test-minutes, including probes. Used: ${(report.elapsedMs / 60_000).toFixed(2)} minutes.`,
     "Failures include persistent failures and runner errors; they require investigation before being called flakes.",
+    `A repeat the budget ends fails as a hang from ${HANG_FACTOR} times its file's first run; ended sooner it is inconclusive.`,
     report.cleanup.note,
     "",
-    "| Test | Runs | Failures | Coverage |",
-    "| --- | ---: | ---: | --- |",
+    "| Test | Planned | Runs | Failures | Coverage |",
+    "| --- | ---: | ---: | ---: | --- |",
     ...report.results.map(
-      ({ file, runs, failures, failedIterations }) =>
-        `| ${markdown(file)} | ${runs} | ${failures} | ${coverage({ runs, failedIterations })} |`,
+      (result) =>
+        `| ${markdown(result.file)} | ${result.planned} | ${result.runs} | ${result.failures} | ${coverage(result)} |`,
     ),
     ...report.skipped.map(
       ({ file, reason }) =>
-        `| ${markdown(file)} | 0 | 0 | ${markdown(reason)} |`,
+        `| ${markdown(file)} | 0 | 0 | 0 | ${markdown(reason)} |`,
     ),
     ...report.results.flatMap(
       ({ file, failures, failureDetails = {}, unnamedFailureStatus }) => {
@@ -426,6 +450,8 @@ type RunOptions = {
   seed: number;
   timeoutMs: number;
   onFailureOutput?: ((output: string) => void) | undefined;
+  /** The trial was ended at its deadline; it did not exit by itself. */
+  onDeadline?: (() => void) | undefined;
 };
 export type RunOutcome =
   | {
@@ -450,15 +476,16 @@ export const trialCommand = (target: BunTarget, seed: number) => [
 type ExecutionOutcomeOptions = {
   runner: Target["runner"];
   outcome: FlakeProcessOutcome;
-  onFailureOutput?: ((output: string) => void) | undefined;
-};
+} & Pick<RunOptions, "onDeadline" | "onFailureOutput">;
 
 const executionOutcome = ({
   runner,
   outcome,
   onFailureOutput,
+  onDeadline,
 }: ExecutionOutcomeOptions): Extract<RunOutcome, { type: "executed" }> => {
   if (outcome.type === "timeout") {
+    onDeadline?.();
     onFailureOutput?.(
       "Trial deadline expired; no completed output is available.",
     );
@@ -557,6 +584,7 @@ export const runOnce = async ({
   seed,
   timeoutMs,
   onFailureOutput,
+  onDeadline,
 }: RunOptions): Promise<RunOutcome> => {
   const deadline = performance.now() + timeoutMs;
   switch (target.runner) {
@@ -582,6 +610,7 @@ export const runOnce = async ({
         runner: target.runner,
         outcome,
         onFailureOutput,
+        onDeadline,
       });
     }
     case "rust": {
@@ -598,6 +627,7 @@ export const runOnce = async ({
           runner: "rust",
           outcome: discovery,
           onFailureOutput,
+          onDeadline,
         });
       }
       const batches = listing.batches();
@@ -629,6 +659,7 @@ export const runOnce = async ({
           runner: "rust",
           outcome: completed,
           onFailureOutput,
+          onDeadline,
         });
         // Once listing selected names, zero execution without ignored evidence is a failure.
         if (!execution.passed) {
@@ -686,31 +717,42 @@ export const executeGate = async ({
   const reportedFailures = new Set<string>();
   const failureOutputLimit = 16_384;
   const remaining = () => Math.max(0, budgetMs - (now() - start));
-  const attempt = async (options: RunOptions): Promise<RunOutcome> => {
+  // The caller prints a failed trial's output, once it has judged the trial: a
+  // repeat the budget ended early did not fail.
+  const attempt = async (
+    options: RunOptions,
+  ): Promise<{ outcome: RunOutcome; printFailure: () => void }> => {
+    const failed: { output: string | null } = { output: null };
+    const printFailure = () => {
+      if (failed.output === null || reportedFailures.has(options.target.file)) {
+        return;
+      }
+      reportedFailures.add(options.target.file);
+      reportFailureOutput(
+        `Flake trial failed: ${options.target.file}, seed ${options.seed}\n${failed.output.slice(-failureOutputLimit)}\n`,
+      );
+    };
     const outcome = await Result.tryPromise(async () =>
       run({
         ...options,
         onFailureOutput: (output) => {
-          if (reportedFailures.has(options.target.file)) {
-            return;
-          }
-          reportedFailures.add(options.target.file);
-          reportFailureOutput(
-            `Flake trial failed: ${options.target.file}, seed ${options.seed}\n${output.slice(-failureOutputLimit)}\n`,
-          );
+          failed.output ??= output;
         },
       }),
     );
     if (outcome.isOk()) {
-      return outcome.value;
+      return { outcome: outcome.value, printFailure };
     }
     report.errors.push(`${options.target.file}: ${outcome.error.message}`);
     return {
-      type: "executed",
-      passed: false,
-      status: 1,
-      ranTests: false,
-      failedTests: [],
+      outcome: {
+        type: "executed",
+        passed: false,
+        status: 1,
+        ranTests: false,
+        failedTests: [],
+      },
+      printFailure,
     };
   };
   for (const target of targets) {
@@ -722,8 +764,13 @@ export const executeGate = async ({
       continue;
     }
     const before = now();
-    const outcome = await attempt({ target, seed: 1, timeoutMs: remaining() });
+    const { outcome, printFailure } = await attempt({
+      target,
+      seed: 1,
+      timeoutMs: remaining(),
+    });
     const durationMs = Math.max(1, now() - before);
+    printFailure();
     if (outcome.type === "no-tests") {
       report.skipped.push({
         file: target.file,
@@ -766,11 +813,21 @@ export const executeGate = async ({
       index < result.planned && remaining() >= result.durationMs;
       index += 1
     ) {
-      const outcome = await attempt({
+      const timeoutMs = remaining();
+      const ended = { atDeadline: false };
+      const { outcome, printFailure } = await attempt({
         target,
         seed: index + 1,
-        timeoutMs: remaining(),
+        timeoutMs,
+        onDeadline: () => {
+          ended.atDeadline = true;
+        },
       });
+      if (ended.atDeadline && timeoutMs < HANG_FACTOR * result.durationMs) {
+        result.inconclusive = { iteration: index + 1, ranMs: timeoutMs };
+        break;
+      }
+      printFailure();
       result.runs += 1;
       if (outcome.type === "no-tests" || !outcome.passed) {
         result.failures += 1;

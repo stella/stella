@@ -4966,10 +4966,10 @@ export const searchCorpusIndexDecisions = async (
         }),
       );
       const reread = await readWordsAtCopies({
-        aggregate: corpusEngineReads(
+        aggregateBatch: corpusEngineReads(
           serving.cluster,
           CORPUS_ENGINE_REQUEST_KIND.pageWords,
-        ).aggregate,
+        ).aggregateBatch,
         observer,
         signal: wordsSignal,
         indexId,
@@ -4994,10 +4994,10 @@ export const searchCorpusIndexDecisions = async (
       });
     }
     const read = await readRankedPageWords({
-      aggregate: corpusEngineReads(
+      aggregateBatch: corpusEngineReads(
         serving.cluster,
         CORPUS_ENGINE_REQUEST_KIND.pageWords,
-      ).aggregate,
+      ).aggregateBatch,
       observer,
       signal: wordsSignal,
       indexId,
@@ -5115,10 +5115,10 @@ export const searchCorpusIndexDecisions = async (
       copies: readonly { id: string; revision: CorpusProjectionRevision }[],
     ) =>
       await readWordsAtCopies({
-        aggregate: corpusEngineReads(
+        aggregateBatch: corpusEngineReads(
           serving.cluster,
           CORPUS_ENGINE_REQUEST_KIND.coverage,
-        ).aggregate,
+        ).aggregateBatch,
         observer,
         signal: stepSignal,
         indexId,

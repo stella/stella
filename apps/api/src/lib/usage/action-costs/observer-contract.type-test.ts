@@ -30,6 +30,7 @@ const corpusContracts = {
   search: true,
   scoredSearch: true,
   aggregate: true,
+  aggregateBatch: true,
   deleteByQuery: true,
   readDeleteSettlements: true,
 } as const satisfies {

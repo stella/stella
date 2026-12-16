@@ -278,8 +278,9 @@ const settle = async <TAnswer>(
  * critical path, so a record can say where the time went and how much went
  * nowhere it names (`unattributedMs`). Stages never overlap one another; the
  * arms of a concurrent stage (`facetMs`, `alternatesMs`, `pageWordsMs`,
- * `countsMs`, `topUpMs`) and the engine queue (`admissionWaitMs`) are
- * reported beside them, never added.
+ * `countsMs`, `topUpMs`) and the engine queue (`admissionQueuedMs`, and
+ * `admissionWaitSumMs` over every read) are reported beside them, never
+ * added.
  */
 export const CASE_LAW_SEARCH_STAGE = {
   /** The filters' country-scope probe, before the search starts. */
@@ -468,19 +469,56 @@ export const awaitBesideInOrder = async <TFirst, TSecond>(
 type CaseLawSearchTimeAccount = {
   stages: CaseLawSearchStageTiming;
   arms: CaseLawSearchArms;
-  admissionWaitMs: number;
+  /**
+   * Wall-clock time at least one of the search's engine reads was queued for
+   * a slot: reads waiting together count once.
+   */
+  admissionQueuedMs: number;
+  /**
+   * Every read's own wait for a slot, added up: reads waiting together each
+   * count, so this exceeds the time the search spent queued whenever they
+   * overlap. A measure of queue pressure, not of waiting.
+   */
+  admissionWaitSumMs: number;
   unattributedMs: number;
+};
+
+/** One engine read's wait for a slot: when it ended and how long it lasted. */
+type AdmissionWait = { endedAtMs: number; waitedMs: number };
+
+/**
+ * How long at least one of `waits` was under way: the length of their union,
+ * so waits that overlap count once and waits one after another add up.
+ */
+export const admissionQueuedMs = (waits: readonly AdmissionWait[]): number => {
+  const spans = waits
+    .filter(({ waitedMs }) => waitedMs > 0)
+    .map(({ endedAtMs, waitedMs }) => ({
+      start: endedAtMs - waitedMs,
+      end: endedAtMs,
+    }))
+    .toSorted((left, right) => left.start - right.start);
+  let queued = 0;
+  let coveredUntil = Number.NEGATIVE_INFINITY;
+  for (const { start, end } of spans) {
+    const from = Math.max(start, coveredUntil);
+    if (end > from) {
+      queued += end - from;
+    }
+    coveredUntil = Math.max(coveredUntil, end);
+  }
+  return queued;
 };
 
 const timeAccount = ({
   stages,
   arms,
-  admissionWaitMs,
+  admissionWaits,
   totalMs,
 }: {
   stages: CaseLawSearchStageTiming;
   arms: CaseLawSearchArms;
-  admissionWaitMs: number;
+  admissionWaits: readonly AdmissionWait[];
   totalMs: number;
 }): CaseLawSearchTimeAccount => {
   const rounded = emptyStageTiming();
@@ -499,7 +537,10 @@ const timeAccount = ({
       countsMs: Math.round(arms.countsMs),
       topUpMs: Math.round(arms.topUpMs),
     },
-    admissionWaitMs: Math.round(admissionWaitMs),
+    admissionQueuedMs: Math.round(admissionQueuedMs(admissionWaits)),
+    admissionWaitSumMs: Math.round(
+      admissionWaits.reduce((sum, { waitedMs }) => sum + waitedMs, 0),
+    ),
     unattributedMs: Math.round(totalMs) - attributed,
   };
 };
@@ -549,7 +590,8 @@ const timeAttributes = (
   return {
     ...Object.fromEntries(msByAttribute),
     ...account.arms,
-    admissionWaitMs: account.admissionWaitMs,
+    admissionQueuedMs: account.admissionQueuedMs,
+    admissionWaitSumMs: account.admissionWaitSumMs,
     unattributedMs: account.unattributedMs,
   };
 };
@@ -557,7 +599,8 @@ const timeAttributes = (
 const emptyTimeAccount = (): CaseLawSearchTimeAccount => ({
   stages: emptyStageTiming(),
   arms: emptyArms(),
-  admissionWaitMs: 0,
+  admissionQueuedMs: 0,
+  admissionWaitSumMs: 0,
   unattributedMs: 0,
 });
 
@@ -703,6 +746,11 @@ type CaseLawSearchCall = {
   /** From the call's start to the first phrasing that answered a page. */
   firstResultMs: number | null;
   slowestPhrasingMs: number | null;
+  /**
+   * Every engine read's wait for a slot across the call's phrasings, so the
+   * call's queued time counts phrasings that waited together once.
+   */
+  readonly admissionWaits: AdmissionWait[];
   readonly work: CaseLawSearchPhrasingWork;
 };
 
@@ -836,7 +884,10 @@ const addPhrasingWorkToCall = (
   for (const arm of CASE_LAW_SEARCH_ARMS) {
     sum.time.arms[arm] += work.time.arms[arm];
   }
-  sum.time.admissionWaitMs += work.time.admissionWaitMs;
+  sum.time.admissionQueuedMs = Math.round(
+    admissionQueuedMs(call.admissionWaits),
+  );
+  sum.time.admissionWaitSumMs += work.time.admissionWaitSumMs;
   sum.time.unattributedMs += work.time.unattributedMs;
 };
 
@@ -918,8 +969,8 @@ export type CaseLawSearchTrace = {
   queryClass: DecisionQueryClass | null;
   /** Calls the corpus index was sent, counted when each one is issued. */
   engineRequests: number;
-  /** Time the corpus reads waited for an engine slot, summed. */
-  admissionWaitMs: number;
+  /** Each corpus read's wait for an engine slot, as it ended. */
+  readonly admissionWaits: AdmissionWait[];
   /** What the engine reported about each request it answered, per kind. */
   readonly engine: CorpusEngineTally;
   /** Zero until the facet read settles. */
@@ -943,7 +994,7 @@ export const caseLawSearchTimeAccount = (
   timeAccount({
     stages: trace.stages.timing(),
     arms: trace.arms,
-    admissionWaitMs: trace.admissionWaitMs,
+    admissionWaits: trace.admissionWaits,
     totalMs,
   });
 
@@ -1087,7 +1138,7 @@ export const createCaseLawSearchTrace = (
   phase: "serving_target",
   queryClass: null,
   engineRequests: 0,
-  admissionWaitMs: 0,
+  admissionWaits: [],
   engine: emptyCorpusEngineTally(),
   facetMs: 0,
   arms: emptyArms(),
@@ -1126,8 +1177,11 @@ export const runTracedCaseLawSearch = async <TAnswer>({
   let settled = false;
   try {
     const answer = await runWithCorpusAdmissionWaitSink(
+      // Reported as each wait ends, so its end is now.
       (waitedMs) => {
-        trace.admissionWaitMs += waitedMs;
+        const wait = { endedAtMs: performance.now(), waitedMs };
+        trace.admissionWaits.push(wait);
+        searchCallStore.getStore()?.admissionWaits.push(wait);
       },
       async () =>
         await runWithCorpusEngineTally(
@@ -1615,6 +1669,7 @@ export const recordCaseLawSearchCall = async <TAnswer>({
     lastPhrasingSettledAt: null,
     firstResultMs: null,
     slowestPhrasingMs: null,
+    admissionWaits: [],
     work: emptyPhrasingWork(),
   };
   const running = searchCallStore.run(call, run);
