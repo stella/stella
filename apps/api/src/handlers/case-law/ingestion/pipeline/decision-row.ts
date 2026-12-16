@@ -744,8 +744,12 @@ const writeDecisionRow = async (
         where,
         endsWithdrawalAt,
         withdrawnCopy,
+        keptCopyRefused,
       } = await describeRowUpdateTx(tx, write, existing);
-      if (!staleDatePolicyBasis && staleCitationScopePayload) {
+      if (
+        !staleDatePolicyBasis &&
+        (staleCitationScopePayload || keptCopyRefused)
+      ) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
       }
       // The row and its identifiers change under the resolution write, which

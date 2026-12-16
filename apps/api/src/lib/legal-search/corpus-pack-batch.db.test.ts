@@ -23,10 +23,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { zstdDecompressToString } from "@/api/lib/compression";
 import {
   cancelCaseLawCorpusUploadIntents,
+  claimStagedCaseLawCorpusUploadsTx,
   completeCaseLawCorpusUploadIntentCleanups,
   CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
+  giveUpWithdrawnCorpusCopyTx,
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
+  recordCorpusPackRefsTx,
   settleReservedCaseLawCorpusUpload,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
@@ -1038,23 +1041,28 @@ const memberAddresses = ({
   astKey,
 }: WriteCorpusResult): string[] => [textKey, sectionsKey, astKey];
 
+const tombstoneRows = (
+  decisionId: SafeId<"caseLawDecision">,
+  addresses: readonly string[],
+) =>
+  addresses.map((location) => {
+    const parsed = parseCorpusLocation(location);
+    return {
+      location,
+      packKey: parsed.type === "packed" ? parsed.packKey : expect.unreachable(),
+      decisionId,
+      reason: CORPUS_TOMBSTONE_REASON.REDACTION,
+    };
+  });
+
 /** Readers refuse these members from now on, as after a removal. */
 const denyMembers = async (
   decisionId: SafeId<"caseLawDecision">,
   written: WriteCorpusResult,
 ) => {
-  await db.insert(caseLawCorpusTombstones).values(
-    memberAddresses(written).map((location) => {
-      const parsed = parseCorpusLocation(location);
-      return {
-        location,
-        packKey:
-          parsed.type === "packed" ? parsed.packKey : expect.unreachable(),
-        decisionId,
-        reason: CORPUS_TOMBSTONE_REASON.REDACTION,
-      };
-    }),
-  );
+  await db
+    .insert(caseLawCorpusTombstones)
+    .values(tombstoneRows(decisionId, memberAddresses(written)));
 };
 
 const refusedAddresses = async (
@@ -1156,11 +1164,13 @@ test("a row still naming refused members is stored again, not kept as unchanged"
   ).toEqual([]);
 });
 
-test("a copy refused while it is transferred never reaches its row, and the next write does", async () => {
-  const settle: CorpusPackBatchEntry["settle"] = async ({
-    intentId,
-    written,
-  }) => {
+/** A settlement that points the decision's row at the stored copy. */
+const repointRow =
+  (
+    decisionId: SafeId<"caseLawDecision">,
+    settlements: string[] = [],
+  ): CorpusPackBatchEntry["settle"] =>
+  async ({ intentId, written }) => {
     const { type } = await settleReservedCaseLawCorpusUpload({
       apply: async ({ tx, written: applied }) => {
         await tx
@@ -1170,17 +1180,247 @@ test("a copy refused while it is transferred never reaches its row, and the next
             normalizedS3Key: applied?.sectionsKey ?? null,
             astS3Key: applied?.astKey ?? null,
           })
-          .where(eq(caseLawDecisions.id, FIRST_DECISION_ID));
+          .where(eq(caseLawDecisions.id, decisionId));
         return { type: "applied" };
       },
-      decisionId: FIRST_DECISION_ID,
+      decisionId,
       intentId,
       preflight: async () => await Promise.resolve(true),
       scopedDb,
       written,
     });
+    settlements.push(type);
     return type === "applied" ? { type: "settled" } : { type: "retry" };
   };
+
+const textKeyOf = async (
+  decisionId: SafeId<"caseLawDecision">,
+): Promise<string | null> => {
+  const [row] = await db
+    .select({ textKey: caseLawDecisions.textS3Key })
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.id, decisionId));
+  return row === undefined ? expect.unreachable() : row.textKey;
+};
+
+const referencedBy = async (): Promise<
+  ReadonlySet<SafeId<"caseLawDecision">>
+> =>
+  new Set(
+    (
+      await db
+        .select({ decisionId: caseLawCorpusPackRefs.decisionId })
+        .from(caseLawCorpusPackRefs)
+    ).map(({ decisionId }) => decisionId),
+  );
+
+test("of two decisions with one text in one pack, refusing one's copy leaves the other's served", async () => {
+  const settlements: string[] = [];
+  const { transferred, objectsFor, transfer } = recordingBothLayouts();
+  const reserved = new Map<SafeId<"caseLawDecision">, WriteCorpusResult>();
+  const store = async (during: () => Promise<void>) => {
+    const batch = openCorpusPackBatch({
+      scopedDb,
+      transfer: {
+        ...transfer,
+        putPacks: async (transferring) => {
+          await during();
+          return await transfer.putPacks(transferring);
+        },
+      },
+    });
+    for (const decisionId of [FIRST_DECISION_ID, SECOND_DECISION_ID]) {
+      const settle = repointRow(decisionId, settlements);
+      batch
+        .enqueue(
+          entryFor(decisionId, "Stejný text.", [], async (settling) => {
+            if (settling.written !== null && !reserved.has(decisionId)) {
+              reserved.set(decisionId, settling.written);
+            }
+            return await settle(settling);
+          }),
+        )
+        .unwrap();
+    }
+    return unwrapOutcomes(await batch.flush());
+  };
+
+  // The reservation stays active: only the question under the row lock can
+  // tell the settlement that readers refuse what it is about to record.
+  const raced = await store(async () => {
+    const [intent] = await db
+      .select({
+        textKey: caseLawCorpusUploadIntents.textS3Key,
+        sectionsKey: caseLawCorpusUploadIntents.normalizedS3Key,
+        astKey: caseLawCorpusUploadIntents.astS3Key,
+      })
+      .from(caseLawCorpusUploadIntents)
+      .where(eq(caseLawCorpusUploadIntents.decisionId, FIRST_DECISION_ID));
+    await denyMembers(FIRST_DECISION_ID, {
+      ...(intent ?? expect.unreachable()),
+      contentHash: "",
+    });
+  });
+
+  expect(raced.get(FIRST_DECISION_ID)).toEqual({ type: "retry" });
+  expect(raced.get(SECOND_DECISION_ID)).toEqual({ type: "settled" });
+  expect(settlements.toSorted()).toEqual(["applied", "refused"]);
+
+  // One pack holds both, and no address is shared: the pack's key and layout
+  // cover whose member each one is, not only its bytes.
+  const pack = transferred.at(0) ?? expect.unreachable();
+  expect(transferred).toHaveLength(1);
+  const first = memberAddresses(
+    reserved.get(FIRST_DECISION_ID) ?? expect.unreachable(),
+  );
+  const second = memberAddresses(
+    reserved.get(SECOND_DECISION_ID) ?? expect.unreachable(),
+  );
+  expect(
+    [...first, ...second].map((address) => {
+      const location = parseCorpusLocation(address);
+      return location.type === "packed" ? location.packKey : null;
+    }),
+  ).toEqual([...first, ...second].map(() => pack.packKey));
+  expect(first.filter((address) => second.includes(address))).toEqual([]);
+  expect([...(await tombstonesFrom(db)(second))]).toEqual([]);
+
+  expect(await textKeyOf(FIRST_DECISION_ID)).toBeNull();
+  expect(await textKeyOf(SECOND_DECISION_ID)).toBe(second.at(0) ?? "");
+  expect(await referencedBy()).toEqual(new Set([SECOND_DECISION_ID]));
+  // The refused reservation is cleanup's, so nothing it stored is forgotten.
+  expect(
+    await db
+      .select({
+        decisionId: caseLawCorpusUploadIntents.decisionId,
+        status: caseLawCorpusUploadIntents.status,
+      })
+      .from(caseLawCorpusUploadIntents),
+  ).toEqual([
+    {
+      decisionId: FIRST_DECISION_ID,
+      status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+    },
+  ]);
+
+  const next = await store(async () => await Promise.resolve());
+  expect(next.get(FIRST_DECISION_ID)).toEqual({ type: "settled" });
+  expect(objectsFor).toEqual([FIRST_DECISION_ID]);
+  const textKey = await textKeyOf(FIRST_DECISION_ID);
+  expect(parseCorpusLocation(textKey ?? expect.unreachable()).type).toBe(
+    "object",
+  );
+});
+
+test("giving up a withdrawn copy cancels the one being stored and refuses its members", async () => {
+  const settlements: string[] = [];
+  const { transfer } = recordingBothLayouts();
+  const batch = openCorpusPackBatch({
+    scopedDb,
+    transfer: {
+      ...transfer,
+      putPacks: async (transferring) => {
+        await scopedDb(async (tx) => {
+          await giveUpWithdrawnCorpusCopyTx(tx, {
+            decisionId: FIRST_DECISION_ID,
+            addresses: [null, null, null],
+          });
+        });
+        return await transfer.putPacks(transferring);
+      },
+    },
+  });
+  for (const decisionId of [FIRST_DECISION_ID, SECOND_DECISION_ID]) {
+    batch
+      .enqueue(
+        entryFor(
+          decisionId,
+          "Rozsudek.",
+          [],
+          repointRow(decisionId, settlements),
+        ),
+      )
+      .unwrap();
+  }
+  const outcomes = unwrapOutcomes(await batch.flush());
+
+  expect(outcomes.get(FIRST_DECISION_ID)).toEqual({ type: "retry" });
+  expect(outcomes.get(SECOND_DECISION_ID)).toEqual({ type: "settled" });
+  expect(settlements.toSorted()).toEqual(["applied", "intent-reclaimed"]);
+  expect(await textKeyOf(FIRST_DECISION_ID)).toBeNull();
+  const [cancelled, ...others] = await db
+    .select({
+      decisionId: caseLawCorpusUploadIntents.decisionId,
+      status: caseLawCorpusUploadIntents.status,
+      textKey: caseLawCorpusUploadIntents.textS3Key,
+      sectionsKey: caseLawCorpusUploadIntents.normalizedS3Key,
+      astKey: caseLawCorpusUploadIntents.astS3Key,
+    })
+    .from(caseLawCorpusUploadIntents);
+  expect(others).toEqual([]);
+  const { decisionId, status, ...members } = cancelled ?? expect.unreachable();
+  expect({ decisionId, status }).toEqual({
+    decisionId: FIRST_DECISION_ID,
+    status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+  });
+  const addresses = Object.values(members);
+  expect(await tombstonesFrom(db)(addresses)).toEqual(new Set(addresses));
+});
+
+test("recording pack references names the refused members and keeps the rest", async () => {
+  const stored = await storeBatch({ texts: PAGE });
+  const refusedCopy = stored.writtenFor(FIRST_DECISION_ID);
+  for (const decisionId of DECISION_IDS) {
+    const { textKey, sectionsKey, astKey } = stored.writtenFor(decisionId);
+    // db-await-in-loop: three fixture rows
+    await db
+      .update(caseLawDecisions)
+      .set({
+        textS3Key: textKey,
+        normalizedS3Key: sectionsKey,
+        astS3Key: astKey,
+      })
+      .where(eq(caseLawDecisions.id, decisionId));
+  }
+  await db
+    .insert(caseLawCorpusTombstones)
+    .values(
+      tombstoneRows(FIRST_DECISION_ID, [
+        refusedCopy.textKey,
+        refusedCopy.astKey,
+      ]),
+    );
+
+  const recorded = await scopedDb(
+    async (tx) => await recordCorpusPackRefsTx(tx, DECISION_IDS),
+  );
+
+  expect(recorded).toEqual({
+    type: "refused",
+    refused: [
+      { decisionId: FIRST_DECISION_ID, kind: "text" },
+      { decisionId: FIRST_DECISION_ID, kind: "ast" },
+    ],
+  });
+  const references = await db
+    .select({ location: caseLawCorpusPackRefs.location })
+    .from(caseLawCorpusPackRefs);
+  expect(new Set(references.map(({ location }) => location))).toEqual(
+    new Set([
+      refusedCopy.sectionsKey,
+      ...memberAddresses(stored.writtenFor(SECOND_DECISION_ID)),
+      ...memberAddresses(stored.writtenFor(THIRD_DECISION_ID)),
+    ]),
+  );
+  expect(
+    await scopedDb(
+      async (tx) => await recordCorpusPackRefsTx(tx, [SECOND_DECISION_ID]),
+    ),
+  ).toEqual({ type: "recorded" });
+});
+
+test("a copy refused while it is transferred never reaches its row, and the next write does", async () => {
+  const settle = repointRow(FIRST_DECISION_ID);
   const { objectsFor, transfer } = recordingBothLayouts();
   const store = async (during: () => Promise<void>) => {
     const batch = openCorpusPackBatch({
@@ -1197,11 +1437,7 @@ test("a copy refused while it is transferred never reaches its row, and the next
       .enqueue(entryFor(FIRST_DECISION_ID, "Rozsudek.", [], settle))
       .unwrap();
     const outcome = unwrapOutcomes(await batch.flush()).get(FIRST_DECISION_ID);
-    const [row] = await db
-      .select({ textKey: caseLawDecisions.textS3Key })
-      .from(caseLawDecisions)
-      .where(eq(caseLawDecisions.id, FIRST_DECISION_ID));
-    return { outcome, textKey: row?.textKey };
+    return { outcome, textKey: await textKeyOf(FIRST_DECISION_ID) };
   };
 
   const raced = await store(async () => {
@@ -1262,6 +1498,48 @@ test("a new decision is not staged at addresses readers refuse", async () => {
 
   expect((await stage()).size).toBe(0);
   expect(transferred).toHaveLength(1);
+});
+
+test("a staged copy refused before its row is inserted is not claimed, its pack-mate is", async () => {
+  const [refusedId, servedId] = [
+    toSafeId<"caseLawDecision">("0198e331-e578-7000-8000-0000000003c2"),
+    toSafeId<"caseLawDecision">("0198e331-e578-7000-8000-0000000003c3"),
+  ];
+  const text = "Nový rozsudek.";
+  const staged = await stageNewCorpusPayloads({
+    scopedDb,
+    putPacks: recordingTransfer().transfer.putPacks,
+    entries: [refusedId, servedId].map((decisionId) => ({
+      decisionId,
+      jurisdiction: "CZE",
+      payload: {
+        text,
+        sections: [{ index: 0, type: "ruling", title: null, text }],
+        ast: null,
+      },
+    })),
+  });
+  const refused = staged.get(refusedId) ?? expect.unreachable();
+  const served = staged.get(servedId) ?? expect.unreachable();
+  await denyMembers(refusedId, refused.written);
+
+  const claimed = await scopedDb(
+    async (tx) =>
+      await claimStagedCaseLawCorpusUploadsTx(tx, [
+        {
+          decisionId: refusedId,
+          intentId: refused.intentId,
+          written: refused.written,
+        },
+        {
+          decisionId: servedId,
+          intentId: served.intentId,
+          written: served.written,
+        },
+      ]),
+  );
+
+  expect(claimed).toEqual(new Set([served.intentId]));
 });
 
 test("in the object layout one failed write costs only its own decision", async () => {

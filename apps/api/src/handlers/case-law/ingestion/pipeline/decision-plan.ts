@@ -10,6 +10,7 @@ import {
   validatedCitationScopes,
 } from "@stll/case-law-parsers/citation-scopes";
 import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
+import type { ReplacedBlockAnchor } from "@stll/legal-ast/anchor-redirects";
 import { CitationDocument } from "@stll/legal-ast/document-ast";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -41,6 +42,7 @@ import {
   storedDocumentQuality,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { readStoredCorpusCopy } from "@/api/handlers/case-law/ingestion/pipeline/stored-corpus-copy";
 import {
   RECONCILE_CONTENTION,
   withdrawalEndFor,
@@ -55,6 +57,7 @@ import {
 } from "@/api/lib/case-law/payload-read-admission";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   corpusMirrorColumns,
@@ -105,6 +108,11 @@ type StoredScopeStateOptions = {
   corpus: CaseLawCorpusDependencies;
 };
 
+/**
+ * A row with the document it stores. Readers refusing the stored copy is an
+ * answer, not a failure: reading it again would give the same one, so a write
+ * that failed on it could never reach the row.
+ */
 const storedScopeState = async ({
   decisionId,
   scopedDb,
@@ -114,9 +122,19 @@ const storedScopeState = async ({
 }: StoredScopeStateOptions) => {
   const row = await storedScopeRow(decisionId, scopedDb);
   if (row === undefined) {
-    return { row, ast: undefined };
+    return { type: "read" as const, row, ast: undefined };
   }
   const { astS3Key } = row;
+  const packed = packedAddresses(astS3Key ? [astS3Key] : []);
+  const refused =
+    packed.length === 0
+      ? new Set<string>()
+      : await scopedDb(
+          async (tx) => await corpusTombstoneReaderForTx(tx)(packed),
+        );
+  if (refused.size > 0) {
+    return { type: "refused" as const, row };
+  }
   const ast = await readAdmittedCaseLawPayload(
     caseLawPayloadOwnerFromSelection({
       decisionId,
@@ -129,14 +147,12 @@ const storedScopeState = async ({
             ...corpus.readBytes,
             ...(signal === undefined ? {} : { signal }),
             ...(s3Policy === undefined ? {} : { s3Policy }),
-            readTombstones: async (locations) =>
-              await scopedDb(
-                async (tx) => await corpusTombstoneReaderForTx(tx)(locations),
-              ),
+            // Asked just above, so this read does not ask a second time.
+            readTombstones: async () => await Promise.resolve(refused),
           })
         : row.documentAst,
   );
-  return { row, ast };
+  return { type: "read" as const, row, ast };
 };
 
 type ReadReplacedBlockAnchorsOptions = Pick<
@@ -146,6 +162,7 @@ type ReadReplacedBlockAnchorsOptions = Pick<
   signal: AbortSignal | undefined;
   s3Policy: S3CredentialRefreshOptions | undefined;
   existing: ExistingDecision | undefined;
+  corpusPayload: CorpusWritePayload;
   incomingCarriesDocument: boolean;
   storedPayloadUnchanged: boolean;
 };
@@ -154,17 +171,20 @@ type ReadReplacedBlockAnchorsOptions = Pick<
  * The anchors and words of the document this write replaces, read before the
  * transaction (a canonical row's document is in object storage), so the write
  * can record where each anchor the new document drops went. Null when the
- * write replaces no stored document.
+ * write replaces no stored document. Empty when it drops no anchor anybody can
+ * name: the same document is stored again, or readers refuse the stored one,
+ * which must not keep its replacement from being stored.
  */
 const readReplacedBlockAnchors = async ({
   existing,
+  corpusPayload,
   incomingCarriesDocument,
   storedPayloadUnchanged,
   scopedDb,
   corpus,
   signal,
   s3Policy,
-}: ReadReplacedBlockAnchorsOptions) => {
+}: ReadReplacedBlockAnchorsOptions): Promise<ReplacedBlockAnchor[] | null> => {
   if (
     existing === undefined ||
     !incomingCarriesDocument ||
@@ -172,15 +192,21 @@ const readReplacedBlockAnchors = async ({
   ) {
     return null;
   }
-  const { ast } = await storedScopeState({
+  if (existing.contentHash === corpusContentHash(corpusPayload)) {
+    return [];
+  }
+  const stored = await storedScopeState({
     ...(signal === undefined ? {} : { signal }),
     ...(s3Policy === undefined ? {} : { s3Policy }),
     decisionId: existing.id,
     scopedDb,
     corpus,
   });
-  return ast !== undefined && hasPreparedUsableAst(ast)
-    ? replacedBlockAnchorsOf(new CitationDocument(ast))
+  if (stored.type === "refused") {
+    return [];
+  }
+  return stored.ast !== undefined && hasPreparedUsableAst(stored.ast)
+    ? replacedBlockAnchorsOf(new CitationDocument(stored.ast))
     : null;
 };
 
@@ -224,7 +250,13 @@ const verifyStoredCitationScopes = async ({
   ) {
     return Result.ok(true);
   }
-  const ast = pendingMirrorPayload?.ast ?? snapshot.ast;
+  if (pendingMirrorPayload === null && snapshot.type === "refused") {
+    // The envelope and the document it describes both stay as stored, and
+    // nobody is served that document, so there is nothing to check it against.
+    return Result.ok(false);
+  }
+  const storedAst = snapshot.type === "refused" ? undefined : snapshot.ast;
+  const ast = pendingMirrorPayload?.ast ?? storedAst;
   const verified = validatedCitationScopes(snapshot.row?.metadata ?? {}, ast);
   if (Result.isError(verified)) {
     const latest = await storedScopeRow(existing.id, scopedDb);
@@ -340,44 +372,46 @@ type PlanCorpusPayloadOptions = {
   corpus: CaseLawCorpusDependencies;
   preserveStoredDocument: boolean;
   pendingMirrorPayload: PendingMirrorPayload | null;
-  /** The write whose objects are known to be stored (`confirmedCorpusWrite`). */
+  /** The write whose objects the row says are stored, unless they are refused. */
   confirmedWrite: WriteCorpusResult | null;
 };
 
 /**
- * The corpus write whose objects the row proves are stored and served, or null
- * for none. A write that ends the row's withdrawal has less proof: a
- * withdrawal holds a row's objects when it empties the row, but rows were also
- * withdrawn when it deleted or denied the copies first and could stop in
- * between. So this write keeps packed members that are not denied, which no
- * withdrawal deletes, and stores anything else again. Any other write of the
- * same document leaves a withdrawn row's pointers as they are: they say what
- * the withdrawal has left to remove. A write that moves them gives up what
- * they named in the same commit (`giveUpWithdrawnCorpusCopyTx`).
+ * The payload plan of a write, and the stored copy it may keep. Only a plan
+ * that would keep the copy asks whether readers serve it: most writes store a
+ * new document, and their plan is the same whatever the answer.
  */
-const confirmedCorpusWrite = async ({
-  existing,
-  endsWithdrawal,
+const planConfirmedPayload = async ({
   scopedDb,
-}: Pick<
-  PlanDecisionWriteOptions,
-  "existing" | "endsWithdrawal" | "scopedDb"
->): Promise<WriteCorpusResult | null> => {
-  const stored = existing === undefined ? null : storedCorpusWrite(existing);
-  if (
-    stored === null ||
-    withdrawalEndFor(endsWithdrawal, existing?.id).type === "none"
-  ) {
-    return stored;
+  endsWithdrawal,
+  ...options
+}: Omit<Parameters<typeof planDecisionPayload>[0], "confirmedWrite"> &
+  Pick<PlanDecisionWriteOptions, "endsWithdrawal" | "scopedDb">) => {
+  const { existing } = options;
+  const storedWrite =
+    existing === undefined ? null : storedCorpusWrite(existing);
+  const planned = planDecisionPayload({
+    ...options,
+    confirmedWrite: storedWrite,
+  });
+  if (planned.isErr()) {
+    return planned;
   }
-  const addresses = [stored.textKey, stored.sectionsKey, stored.astKey];
-  if (packedAddresses(addresses).length < addresses.length) {
-    return null;
+  if (existing === undefined || !planned.value.storedPayloadUnchanged) {
+    return Result.ok({ ...planned.value, confirmedWrite: null });
   }
-  const denied = await scopedDb(
-    async (tx) => await corpusTombstoneReaderForTx(tx)(addresses),
-  );
-  return denied.size === 0 ? stored : null;
+  const copy = await readStoredCorpusCopy({
+    existing,
+    withdrawalEnd: withdrawalEndFor(endsWithdrawal, existing.id),
+    scopedDb,
+  });
+  if (copy.type === "confirmed") {
+    return Result.ok({ ...planned.value, confirmedWrite: copy.written });
+  }
+  const storedAgain = planDecisionPayload({ ...options, confirmedWrite: null });
+  return storedAgain.isErr()
+    ? storedAgain
+    : Result.ok({ ...storedAgain.value, confirmedWrite: null });
 };
 
 /**
@@ -661,25 +695,22 @@ export const planDecisionWrite = async ({
     sections,
   } = projected.value;
 
-  const confirmedWrite = await confirmedCorpusWrite({
-    existing,
-    endsWithdrawal,
-    scopedDb,
-  });
-  const payloadPlan = planDecisionPayload({
+  const payloadPlan = await planConfirmedPayload({
     result: preparedResult,
     existing,
+    endsWithdrawal,
     decisionId,
     corpus,
     preserveStoredDocument,
     pendingMirrorPayload,
-    confirmedWrite,
+    scopedDb,
     sourceId,
   });
   if (payloadPlan.isErr()) {
     return payloadPlan;
   }
   const {
+    confirmedWrite,
     corpusPayload,
     corpusPlan,
     mirrorCarriesDocument,
@@ -724,6 +755,7 @@ export const planDecisionWrite = async ({
     pendingMirrorPayload,
     replacedBlockAnchors: await readReplacedBlockAnchors({
       existing,
+      corpusPayload,
       incomingCarriesDocument,
       storedPayloadUnchanged,
       scopedDb,

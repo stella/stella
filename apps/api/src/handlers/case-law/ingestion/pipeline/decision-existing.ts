@@ -26,6 +26,7 @@ import {
   PROCESS_DECISION_STATUS,
 } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { storedObservationPrecedes } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import { keptCorpusCopyRefusedTx } from "@/api/handlers/case-law/ingestion/pipeline/stored-corpus-copy";
 import {
   DECISION_REFRESH,
   FOREIGN_OWNER,
@@ -37,6 +38,7 @@ import type {
   DecisionRefresh,
   OwnWithdrawalEnd,
   ProcessDecisionAttemptOptions,
+  WithdrawalEnd,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
@@ -325,16 +327,24 @@ const advancePartialObservationWatermarkTx = async (
   return advanced;
 };
 
+/** The observation changes nothing, but the copy its row names is refused. */
+const STORED_COPY_REFUSED = "stored-copy-refused";
+
 /**
  * Advance only the observation watermark of a row an unchanged observation
  * reached, while the row still holds the source hash and metadata the
  * refresh check compared. The row's read-outcome marker follows this
  * observation.
+ *
+ * A row whose stored copy readers refuse is left alone when the observation
+ * carries the document: the row write then stores it again.
  */
 const advanceUnchangedObservationWatermark = async ({
   scopedDb,
   sourceId,
   existing,
+  withdrawalEnd,
+  incomingCarriesDocument,
   result,
   observedAt,
   observationOrder,
@@ -344,8 +354,20 @@ const advanceUnchangedObservationWatermark = async ({
 }: WatermarkOptions &
   Pick<DecisionRowWrite, "datePolicyBasis"> & {
     sourceFingerprintVersion: number;
+    withdrawalEnd: WithdrawalEnd;
+    incomingCarriesDocument: boolean;
   }) =>
   await scopedDb(async (tx) => {
+    if (
+      incomingCarriesDocument &&
+      (await keptCorpusCopyRefusedTx(tx, {
+        existing,
+        withdrawn: existing.textWithdrawnToken !== null,
+        withdrawalEnd,
+      }))
+    ) {
+      return STORED_COPY_REFUSED;
+    }
     const fence =
       result.sourceDocumentId !== undefined && result.isListingOnly !== true
         ? {
@@ -675,6 +697,8 @@ export const resolveExistingDecisionPolicy = async ({
       scopedDb,
       sourceId,
       existing,
+      withdrawalEnd: withdrawalEndFor(endsWithdrawal, existing.id),
+      incomingCarriesDocument: shape.incomingCarriesDocument,
       result,
       observedAt,
       observationOrder,
@@ -682,6 +706,9 @@ export const resolveExistingDecisionPolicy = async ({
       retainedEvidenceClaim,
       ...(datePolicyBasis === undefined ? {} : { datePolicyBasis }),
     });
+    if (watermarkAdvanced === STORED_COPY_REFUSED) {
+      return null;
+    }
     if (watermarkAdvanced === undefined) {
       return await watermarkMissOutcome({
         scopedDb,

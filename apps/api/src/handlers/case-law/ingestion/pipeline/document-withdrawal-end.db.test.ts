@@ -34,7 +34,12 @@ import {
   formatCorpusLocation,
   parseCorpusLocation,
 } from "@/api/lib/legal-search/corpus-location";
-import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
+import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
+import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
+import {
+  corpusKeys,
+  planCorpusDocumentWrite,
+} from "@/api/lib/legal-search/corpus-storage";
 import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import {
   WITHDRAWAL_HOLD_OWNER,
@@ -295,14 +300,28 @@ test("an unchanged publisher document keeps the withdrawal", async () => {
   expect(decisionTextShown(row)).toBe(false);
 });
 
+type ConfirmedInCorpusOptions = {
+  mode?: CaseLawCorpusDependencies["mode"];
+  /** Only a decision refused at its pack members is stored as objects. */
+  writeObjects?: typeof refuseObjectWrites;
+  refresh?: (typeof DECISION_REFRESH)[keyof typeof DECISION_REFRESH];
+};
+
 /** A row whose document the corpus confirmed, and the writes that meet it. */
-const confirmedInCorpus = async (documentId: string) => {
+const confirmedInCorpus = async (
+  documentId: string,
+  {
+    mode = "canonical",
+    writeObjects = refuseObjectWrites,
+    refresh = DECISION_REFRESH.ALWAYS,
+  }: ConfirmedInCorpusOptions = {},
+) => {
   let transfers = 0;
-  const canonical = {
-    mode: "canonical",
+  const stores = {
+    mode,
     transfer: {
       layout: "packs",
-      writeObjects: refuseObjectWrites,
+      writeObjects,
       putPacks: async () => {
         transfers += 1;
         return await Promise.resolve(Result.ok(undefined));
@@ -321,8 +340,8 @@ const confirmedInCorpus = async (documentId: string) => {
         scopedDb: through,
         observedAt: observedAtOf(order),
         observationOrder: order,
-        refresh: DECISION_REFRESH.ALWAYS,
-        corpus: canonical,
+        refresh,
+        corpus: stores,
         endsWithdrawal,
       })
     ).unwrap();
@@ -339,6 +358,7 @@ const confirmedInCorpus = async (documentId: string) => {
           contentHash: caseLawDecisions.contentHash,
           status: caseLawDecisions.corpusMirrorStatus,
           textWithdrawnAt: caseLawDecisions.textWithdrawnAt,
+          fulltext: caseLawDecisions.fulltext,
         })
         .from(caseLawDecisions)
         .where(eq(caseLawDecisions.sourceDocumentId, documentId))
@@ -454,6 +474,257 @@ test("an owner's end stores an unchanged document again when its objects may be 
   // The row let go of the old objects, so the cleanup has to know of them.
   expect(await queuedCleanups(stored.id)).toEqual(addressesOf(standalone));
 });
+
+/** Stores the objects of a decision refused at its pack members. */
+const recordingObjects = () => {
+  const texts: (string | null)[] = [];
+  const writeObjects: typeof refuseObjectWrites = async (payload) => {
+    texts.push(payload.text);
+    const planned = planCorpusDocumentWrite(payload);
+    return await Promise.resolve(
+      Result.ok(
+        planned.type === "put"
+          ? { type: "written" as const, written: planned.written }
+          : planned,
+      ),
+    );
+  };
+  return { texts, writeObjects };
+};
+
+const refuse = async (
+  decisionId: SafeId<"caseLawDecision">,
+  addresses: readonly (string | null)[],
+) => {
+  await scopedDb(async (tx) => {
+    await writeCaseLawWithdrawalTombstonesTx(tx, { decisionId, addresses });
+  });
+};
+
+test.each(
+  (["canonical", "dual-write"] as const).flatMap((mode) =>
+    Object.values(DECISION_REFRESH).flatMap((refresh) =>
+      (["text", "sections", "ast"] as const).map((member) => ({
+        mode,
+        refresh,
+        member,
+      })),
+    ),
+  ),
+)(
+  "an unchanged document whose $member readers refuse is stored again ($mode, $refresh)",
+  async ({ mode, refresh, member }) => {
+    const { texts, writeObjects } = recordingObjects();
+    const stored = await confirmedInCorpus(
+      `refused-copy-${mode}-${refresh}-${member}`,
+      { mode, refresh, writeObjects },
+    );
+    expect(texts).toEqual([]);
+    const { textS3Key, normalizedS3Key, astS3Key } = stored.settled;
+    await refuse(stored.id, [
+      { text: textS3Key, sections: normalizedS3Key, ast: astS3Key }[member],
+    ]);
+
+    await stored.observeAgain(2n);
+
+    // The text reached new addresses before the row stopped carrying it.
+    expect(texts).toEqual([FIRST_TEXT]);
+    const row = await stored.pointers();
+    expect(row).toMatchObject({
+      contentHash: stored.settled.contentHash,
+      status: stored.settled.status,
+      fulltext: stored.settled.fulltext,
+      textWithdrawnAt: null,
+    });
+    expect(
+      addressesOf(row).map((address) => parseCorpusLocation(address).type),
+    ).toEqual(["object", "object", "object"]);
+
+    // Once stored, the same document is unchanged again.
+    await stored.observeAgain(3n);
+    expect(texts).toHaveLength(1);
+    expect(await stored.pointers()).toEqual(row);
+  },
+);
+
+test("a withdrawn row keeps refused pointers until its owner's end", async () => {
+  const { texts, writeObjects } = recordingObjects();
+  const stored = await confirmedInCorpus("refused-copy-withdrawn", {
+    writeObjects,
+  });
+  await refuse(stored.id, [stored.settled.astS3Key]);
+  await stored.markWithdrawn();
+
+  await stored.observeAgain(2n);
+  expect(texts).toEqual([]);
+  expect(await stored.pointers()).toEqual({
+    ...stored.settled,
+    textWithdrawnAt: WITHDRAWN_AT,
+  });
+
+  await stored.observeAgain(3n, await ownerEndOf(stored.id));
+  expect(texts).toEqual([FIRST_TEXT]);
+  const row = await stored.pointers();
+  expect(row.textWithdrawnAt).toBeNull();
+  const refused = await deniedAddresses(stored.id);
+  expect(refused).toEqual(addressesOf(stored.settled));
+  expect(
+    addressesOf(row).filter((address) => refused.includes(address)),
+  ).toEqual([]);
+});
+
+test("a refused copy in a pack two decisions share is stored again for its own decision only", async () => {
+  const { texts, writeObjects } = recordingObjects();
+  const documents = ["refused-copy-shared-a", "refused-copy-shared-b"];
+  const packs: EncodedPack[] = [];
+  const transfer = {
+    layout: "packs",
+    writeObjects,
+    putPacks: async ({ packs: sent }) => {
+      packs.push(...sent);
+      return await Promise.resolve(Result.ok(undefined));
+    },
+  } satisfies CaseLawCorpusDependencies["transfer"];
+  const observeBoth = async (order: bigint) => {
+    const corpusBatch = openCorpusPackBatch({ scopedDb, transfer });
+    for (const documentId of documents) {
+      // db-await-in-loop: two fixture decisions, one page
+      (
+        await processDecision({
+          input: input(documentId, FIRST_TEXT),
+          sourceId,
+          scopedDb,
+          observedAt: observedAtOf(order),
+          observationOrder: order,
+          refresh: DECISION_REFRESH.ALWAYS,
+          corpus: { mode: "canonical", transfer },
+          corpusBatch,
+        })
+      ).unwrap();
+    }
+    (await corpusBatch.flush()).unwrap();
+  };
+  const pointersOf = async (documentId: string | undefined) =>
+    (
+      await db
+        .select({
+          id: caseLawDecisions.id,
+          textS3Key: caseLawDecisions.textS3Key,
+          normalizedS3Key: caseLawDecisions.normalizedS3Key,
+          astS3Key: caseLawDecisions.astS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.sourceDocumentId, documentId ?? ""))
+    ).at(0) ?? panicMissing("shared pack row");
+  const packsOf = (row: Awaited<ReturnType<typeof pointersOf>>) =>
+    new Set(
+      addressesOf(row).map((address) => {
+        const location = parseCorpusLocation(address);
+        return location.type === "packed" ? location.packKey : address;
+      }),
+    );
+
+  await observeBoth(1n);
+  const [refusedRow, servedRow] = [
+    await pointersOf(documents.at(0)),
+    await pointersOf(documents.at(1)),
+  ];
+  expect(packs).toHaveLength(1);
+  const packKey = packs.at(0)?.packKey ?? "";
+  expect(packsOf(refusedRow)).toEqual(new Set([packKey]));
+  expect(packsOf(servedRow)).toEqual(new Set([packKey]));
+  await refuse(refusedRow.id, addressesOf(refusedRow));
+
+  await observeBoth(2n);
+
+  expect(await pointersOf(documents.at(1))).toEqual(servedRow);
+  expect(await deniedAddresses(servedRow.id)).toEqual([]);
+  // Alone in its pack the same document has new addresses, which nobody
+  // refuses, so it needs no objects.
+  const [, second, ...others] = packs;
+  expect(others).toEqual([]);
+  expect(
+    new Set(second?.entries.map(({ member }) => member.documentId)),
+  ).toEqual(new Set([refusedRow.id]));
+  expect(packsOf(await pointersOf(documents.at(0)))).toEqual(
+    new Set([second?.packKey ?? ""]),
+  );
+  expect(texts).toEqual([]);
+});
+
+type RefusalOutcome = "before-commit" | "after-commit" | "not-reached";
+
+/**
+ * A write of an unchanged document, with its stored copy refused just before
+ * the write's `nth` transaction. The row keeps naming its pack until the write
+ * commits, so a refusal that lands sooner must reach the write's decision.
+ */
+const writeWithRefusalBefore = async (
+  writer: "publisher" | "owner",
+  nth: number,
+): Promise<RefusalOutcome> => {
+  const { texts, writeObjects } = recordingObjects();
+  const stored = await confirmedInCorpus(
+    `refused-copy-${writer}-step-${String(nth)}`,
+    { writeObjects },
+  );
+  if (writer === "owner") {
+    await stored.markWithdrawn();
+  }
+  const orderOf = async () =>
+    (
+      await db
+        .select({ order: caseLawDecisions.sourceObservationOrder })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, stored.id))
+    ).at(0)?.order ?? panicMissing("observation order");
+  const outcomes: RefusalOutcome[] = [];
+  const between = async () => {
+    outcomes.push((await orderOf()) === 1n ? "before-commit" : "after-commit");
+    await refuse(stored.id, addressesOf(stored.settled));
+  };
+
+  await stored.observeAgain(
+    2n,
+    writer === "owner" ? await ownerEndOf(stored.id) : undefined,
+    interruptedScopedDb(scopedDb, { nth, between }),
+  );
+
+  const outcome = outcomes.at(0) ?? "not-reached";
+  if (outcome === "after-commit") {
+    // The next write of the same document finds it.
+    await stored.observeAgain(3n);
+  }
+  const row = await stored.pointers();
+  expect(row.textWithdrawnAt).toBeNull();
+  expect(row.status).toBe(stored.settled.status);
+  if (outcome === "not-reached") {
+    expect(row).toEqual(stored.settled);
+    expect(texts).toEqual([]);
+  } else {
+    const refused = await deniedAddresses(stored.id);
+    expect(refused).toEqual(addressesOf(stored.settled));
+    expect(
+      addressesOf(row).filter((address) => refused.includes(address)),
+    ).toEqual([]);
+    expect(texts).toEqual([FIRST_TEXT]);
+  }
+  return outcome;
+};
+
+test.each(["publisher", "owner"] as const)(
+  "a copy refused at any step of the %s's write of an unchanged document is not kept",
+  async (writer) => {
+    const outcomes: RefusalOutcome[] = [];
+    while (outcomes.at(-1) !== "not-reached") {
+      outcomes.push(await writeWithRefusalBefore(writer, outcomes.length + 1));
+    }
+    // Before the plan asks, and between its answer and the commit.
+    expect(
+      outcomes.filter((outcome) => outcome === "before-commit").length,
+    ).toBeGreaterThan(1);
+  },
+);
 
 type MoveOutcome = "moved" | "too-late" | "not-reached";
 

@@ -1327,6 +1327,7 @@ const storeBackfilledDocumentOwned = async ({
             return { type: "settled" };
           case "superseded":
           case "intent-reclaimed":
+          case "refused":
             return { type: "retry" };
           case "redacted-or-missing":
             return { type: "redacted-or-missing" };

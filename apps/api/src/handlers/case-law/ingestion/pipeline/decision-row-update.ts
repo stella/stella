@@ -45,6 +45,7 @@ import {
   observationStillOwns,
   storedObservationPrecedes,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import { keptCorpusCopyRefusedTx } from "@/api/handlers/case-law/ingestion/pipeline/stored-corpus-copy";
 import {
   DECISION_ROW_WRITE_STATUS,
   withdrawalEndFor,
@@ -709,6 +710,21 @@ export const describeRowUpdateTx = async (
   )`;
 
   const withdrawalEnd = withdrawalEndFor(write.endsWithdrawal, existing.id);
+  // A write that leaves the row's detail has not locked the row yet; one that
+  // keeps or moves the payload pointers needs it locked.
+  const lockedRow =
+    replacedState === null &&
+    (storedPayloadUnchanged || "textS3Key" in writtenPayload)
+      ? await replacedDecisionState(tx, existing.id)
+      : replacedState;
+  const keptCopyRefused =
+    storedPayloadUnchanged &&
+    lockedRow !== null &&
+    (await keptCorpusCopyRefusedTx(tx, {
+      existing,
+      withdrawn: lockedRow.textWithdrawnAt !== null,
+      withdrawalEnd,
+    }));
   const withdrawalCleared = withdrawalClear(
     withdrawalEnd,
     incomingCarriesDocument,
@@ -838,13 +854,9 @@ export const describeRowUpdateTx = async (
 
   return {
     replacedState,
-    withdrawnCopy: withdrawnCopyGivenUp(
-      // A write that leaves the row's detail has not read the row yet.
-      replacedState === null && "textS3Key" in writtenPayload
-        ? await replacedDecisionState(tx, existing.id)
-        : replacedState,
-      writtenPayload,
-    ),
+    withdrawnCopy: withdrawnCopyGivenUp(lockedRow, writtenPayload),
+    /** Readers came to refuse the copy this write planned to keep. */
+    keptCopyRefused,
     payloadNeedsGuard,
     set,
     staleDatePolicyBasis: datePolicyBasisMoved(

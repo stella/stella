@@ -60,10 +60,12 @@ import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import {
   corpusTombstoneReaderForTx,
+  readCorpusCopyServiceTx,
   selectCorpusTombstones,
   writeCaseLawWithdrawalTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
+import { logger } from "@/api/lib/observability/logger";
 
 const CLEANUP_RETRY_MAX_DELAY_MS = DAY_IN_MS;
 const CLEANUP_RETRY_UNIT_MS = 60 * 1000;
@@ -307,7 +309,10 @@ const readHeldReservationsTx = async (
  */
 const readDeniedReservationsTx = async (
   tx: Transaction,
-  reservations: readonly CaseLawCorpusUploadReservationInput[],
+  reservations: readonly Pick<
+    CaseLawCorpusUploadReservationInput,
+    "decisionId" | "written"
+  >[],
 ): Promise<ReadonlySet<SafeId<"caseLawDecision">>> => {
   const denied = await corpusTombstoneReaderForTx(tx)(
     reservations.flatMap(({ written }) =>
@@ -709,22 +714,28 @@ export type StagedCorpusUploadClaim = {
  * so the cleanup worker (which claims with `SKIP LOCKED`) cannot reclaim a
  * pack between this check and the commit that deletes the intent and records
  * the pack references. Left out of the answer: a reservation that lapsed to
- * cleanup, whose row the caller then writes the way it would have without
- * the stage, or not at all.
+ * cleanup, or one at an address readers have come to refuse, whose row the
+ * caller then writes the way it would have without the stage, or not at all.
  */
 export const claimStagedCaseLawCorpusUploadsTx = async (
   tx: Transaction,
   claims: readonly StagedCorpusUploadClaim[],
-): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> =>
-  await lockActiveCaseLawCorpusUploadIntents({
+): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> => {
+  // No row of these decisions exists yet, so nothing can be refused between
+  // this and the commit that inserts them: a refusal needs the row's lock.
+  const denied = await readDeniedReservationsTx(tx, claims);
+  return await lockActiveCaseLawCorpusUploadIntents({
     tx,
     intents: caseLawCorpusUploadIntents,
-    claims: claims.map(({ decisionId, intentId, written }) => ({
-      decisionId,
-      intentId,
-      keys: written,
-    })),
+    claims: claims
+      .filter(({ decisionId }) => !denied.has(decisionId))
+      .map(({ decisionId, intentId, written }) => ({
+        decisionId,
+        intentId,
+        keys: written,
+      })),
   });
+};
 
 /**
  * Finish claimed staged reservations in the transaction that inserted their
@@ -739,9 +750,11 @@ export const settleClaimedCaseLawCorpusUploadsTx = async (
   if (claims.length === 0) {
     return;
   }
-  await recordCorpusPackRefsTx(
-    tx,
-    claims.map(({ decisionId }) => decisionId),
+  confirmPayloadReferenced(
+    await recordCorpusPackRefsTx(
+      tx,
+      claims.map(({ decisionId }) => decisionId),
+    ),
   );
   // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
   const removed = await tx
@@ -831,6 +844,35 @@ export const movedPackDecisionIds = (
 ) =>
   rows.flatMap(({ id, packPointersMoved }) => (packPointersMoved ? [id] : []));
 
+type RefusedPackReference = {
+  decisionId: SafeId<"caseLawDecision">;
+  kind: PackMemberKind;
+};
+
+export type RecordCorpusPackRefsResult =
+  | { type: "recorded" }
+  /** These rows name members readers refuse, and got no reference for them. */
+  | { type: "refused"; refused: readonly RefusedPackReference[] };
+
+/**
+ * The rows just pointed at a stored copy all reach it. The copy was asked
+ * about under the same locks, so a refused payload member here is a write that
+ * skipped the question, and its transaction must not commit.
+ */
+const confirmPayloadReferenced = (result: RecordCorpusPackRefsResult): void => {
+  const refused =
+    result.type === "refused"
+      ? result.refused.filter(({ kind }) => kind !== "raw")
+      : [];
+  if (refused.length > 0) {
+    panic(
+      `A settled payload names refused pack members: ${refused
+        .map(({ decisionId, kind }) => `${decisionId} ${kind}`)
+        .join(", ")}`,
+    );
+  }
+};
+
 /**
  * Record which pack each of these decisions' rows now addresses, every
  * member kind, from the pointers the rows hold in this transaction. Call it
@@ -839,7 +881,8 @@ export const movedPackDecisionIds = (
  *
  * A redacted row and a tombstoned location make no reference: a denied
  * address never gets one back (`writeCorpusTombstonesTx`), and the delete
- * drops one that is still there.
+ * drops one that is still there. A row that names such a location is in the
+ * answer and in the log.
  *
  * Delete-then-insert rather than an upsert: a repoint may move a decision
  * from a pack to standalone objects, and the reference that stops being true
@@ -848,9 +891,9 @@ export const movedPackDecisionIds = (
 export const recordCorpusPackRefsTx = async (
   tx: Transaction,
   decisionIds: readonly SafeId<"caseLawDecision">[],
-): Promise<void> => {
+): Promise<RecordCorpusPackRefsResult> => {
   if (decisionIds.length === 0) {
-    return;
+    return { type: "recorded" };
   }
   const rows = await tx
     .select({ decisionId: caseLawDecisions.id, ...PACK_MEMBER_POINTER })
@@ -899,19 +942,28 @@ export const recordCorpusPackRefsTx = async (
           )})`,
     ),
   );
-  if (refs.length === 0) {
-    return;
+  if (refs.length > 0) {
+    await tx
+      .insert(caseLawCorpusPackRefs)
+      .values(refs)
+      .onConflictDoUpdate({
+        target: [caseLawCorpusPackRefs.decisionId, caseLawCorpusPackRefs.kind],
+        ...replayWrite(caseLawCorpusPackRefs, {
+          packKey: sql`excluded.pack_key`,
+          location: sql`excluded.location`,
+        }),
+      });
   }
-  await tx
-    .insert(caseLawCorpusPackRefs)
-    .values(refs)
-    .onConflictDoUpdate({
-      target: [caseLawCorpusPackRefs.decisionId, caseLawCorpusPackRefs.kind],
-      ...replayWrite(caseLawCorpusPackRefs, {
-        packKey: sql`excluded.pack_key`,
-        location: sql`excluded.location`,
-      }),
-    });
+  const refused = packed.flatMap(({ decisionId, kind, location }) =>
+    denied.has(location) ? [{ decisionId, kind }] : [],
+  );
+  if (refused.length === 0) {
+    return { type: "recorded" };
+  }
+  for (const { decisionId, kind } of refused) {
+    logger.warn("case_law.corpus.pack_reference_refused", { decisionId, kind });
+  }
+  return { type: "refused", refused };
 };
 
 export type CaseLawCorpusUploadApplyResult =
@@ -947,7 +999,31 @@ type SettleReservedCaseLawCorpusUploadOptions<
 export type SettleReservedCaseLawCorpusUploadResult =
   | CaseLawCorpusUploadApplyResult
   | { type: "redacted-or-missing" }
-  | { type: "intent-reclaimed" };
+  | { type: "intent-reclaimed" }
+  /**
+   * Readers came to refuse the stored copy while it was transferred. The row
+   * keeps its own payload, and its next write stores it at other addresses.
+   */
+  | { type: "refused" };
+
+/**
+ * Hand this reservation to cleanup, due at once: its transfer is over. The
+ * caller holds the reservation's lock and has found it active.
+ */
+const retireReservationTx = async (
+  tx: Transaction,
+  intentId: SafeId<"caseLawCorpusUploadIntent">,
+): Promise<void> => {
+  const write = replayWrite(caseLawCorpusUploadIntents, {
+    status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
+    nextCleanupAt: new Date(),
+  });
+  // audit: skip — background corpus storage bookkeeping; public case-law data, not user actions
+  await tx
+    .update(caseLawCorpusUploadIntents)
+    .set(write.set)
+    .where(and(write.setWhere, eq(caseLawCorpusUploadIntents.id, intentId)));
+};
 
 /**
  * Point a decision's row at payloads that are already durable.
@@ -1036,17 +1112,16 @@ export const settleReservedCaseLawCorpusUpload = async <
     }
 
     if (!(await preflight(tx))) {
-      const write = replayWrite(caseLawCorpusUploadIntents, {
-        status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-        nextCleanupAt: new Date(),
-      });
-      await tx
-        .update(caseLawCorpusUploadIntents)
-        .set(write.set)
-        .where(
-          and(write.setWhere, eq(caseLawCorpusUploadIntents.id, intentId)),
-        );
+      await retireReservationTx(tx, intentId);
       return { type: "superseded" };
+    }
+
+    if (
+      written !== null &&
+      (await readCorpusCopyServiceTx(tx, written)).type === "refused"
+    ) {
+      await retireReservationTx(tx, intentId);
+      return { type: "refused" };
     }
 
     const outcome = await apply({
@@ -1055,20 +1130,11 @@ export const settleReservedCaseLawCorpusUpload = async <
       written,
     });
     if (outcome.type === "superseded") {
-      const write = replayWrite(caseLawCorpusUploadIntents, {
-        status: CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.CLEANUP,
-        nextCleanupAt: new Date(),
-      });
-      await tx
-        .update(caseLawCorpusUploadIntents)
-        .set(write.set)
-        .where(
-          and(write.setWhere, eq(caseLawCorpusUploadIntents.id, intentId)),
-        );
+      await retireReservationTx(tx, intentId);
       return outcome;
     }
 
-    await recordCorpusPackRefsTx(tx, [decisionId]);
+    confirmPayloadReferenced(await recordCorpusPackRefsTx(tx, [decisionId]));
 
     const removed = (
       await tx
@@ -1245,7 +1311,9 @@ export const enqueueStoredCaseLawCorpusKeyCleanupsTx = async ({
  * Give up the stored copies a withdrawn decision stops naming in this
  * transaction, which holds its row lock: the cleanup takes over the whole
  * objects and packed members are denied. Once the row has let go of them,
- * nothing else says that they are still to be removed.
+ * nothing else says that they are still to be removed. A copy still being
+ * stored for the row goes with them, as when a withdrawal or an erasure
+ * empties it: its reservation is cancelled and its members are denied.
  */
 export const giveUpWithdrawnCorpusCopyTx = async (
   tx: Transaction,
@@ -1257,6 +1325,10 @@ export const giveUpWithdrawnCorpusCopyTx = async (
     addresses: readonly (string | null)[];
   },
 ): Promise<void> => {
+  const cancelled = await cancelCaseLawCorpusUploadIntents({
+    decisionIds: [decisionId],
+    tx,
+  });
   const [first, second, third] = addresses.filter(
     (address): address is string =>
       address !== null && parseCorpusLocation(address).type === "object",
@@ -1275,7 +1347,17 @@ export const giveUpWithdrawnCorpusCopyTx = async (
       ],
     });
   }
-  await writeCaseLawWithdrawalTombstonesTx(tx, { decisionId, addresses });
+  await writeCaseLawWithdrawalTombstonesTx(tx, {
+    decisionId,
+    addresses: [
+      ...addresses,
+      ...cancelled.flatMap(({ textKey, sectionsKey, astKey }) => [
+        textKey,
+        sectionsKey,
+        astKey,
+      ]),
+    ],
+  });
 };
 
 /** `corpusKeys` puts the document's id before the hash and the file name. */

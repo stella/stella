@@ -249,6 +249,7 @@ export const enqueueCorpusMirror = async ({
             return { type: "redacted-or-missing" };
           }
           if (
+            upload.type === "refused" ||
             upload.type === "intent-reclaimed" ||
             upload.type === "superseded"
           ) {
