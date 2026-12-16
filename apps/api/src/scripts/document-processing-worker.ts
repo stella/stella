@@ -17,7 +17,9 @@ import {
   hasUnfinishedDocumentProcessingReconciliation,
   initDocumentProcessingWorker,
   isDocumentProcessingReconciliationInFlight,
+  processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
+import { nextAssignedReading } from "@/api/lib/document-understanding/assigned-reading";
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
@@ -76,6 +78,24 @@ const idleExitFields = (reason: IdleExitReason): LoggerAttributes => {
 };
 
 await assertDatabaseLoginPosture(rootDb);
+// A separate dispatcher invocation consumes one reading without starting
+// queue consumers or the reconciliation loop.
+if (process.argv.includes("--publish-assigned")) {
+  if (envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE !== "direct") {
+    panic("Publication requires a separate dispatcher");
+  }
+  const next = await nextAssignedReading(rootDb);
+  if (next) {
+    await processDocumentProcessingRun(
+      rootDb,
+      next.runId,
+      new AbortController().signal,
+      { publishGeneration: next.generation },
+    );
+  }
+  await rootDb.$client.close();
+  process.exit(0);
+}
 // The host owns the root connection and hands it to its worker.
 const documentProcessingWorkers = createBullMqWorkerHost(
   "document-processing-worker",

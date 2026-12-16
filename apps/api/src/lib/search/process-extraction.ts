@@ -551,34 +551,26 @@ const readAndExtract =
     };
   };
 
-export const executeNativeExtraction = async ({
-  database,
-  fileField,
-  lifecycleSignal,
-  readSource = readTenantStoredFile,
-  run,
-  dependencies = EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
-}: {
-  database: NativeExtractionDatabase;
+type NativeRead = {
   fileField: Extract<FieldContent, { type: "file" }>;
   lifecycleSignal: AbortSignal;
-  readSource?: typeof readTenantStoredFile;
   run: NativeExtractionRun;
-  dependencies?: ExecuteNativeExtractionDependencies | undefined;
-}): Promise<NativeExtractionProjectionOutcome> => {
-  const {
-    enqueueUploadedMail,
-    extractText,
-    extractMailboxText,
-    persistProjection,
-    readStructure,
-    recordLanguage,
-    recordSignature,
-    recordStructure,
-    requestAutomaticOcr,
-    restoreManualOcr,
-    readZipNameCodePage: readOrganizationZipNameCodePage,
-  } = dependencies;
+};
+
+export const readNativeExtraction = async ({
+  fileField,
+  lifecycleSignal,
+  run,
+  readSource = readTenantStoredFile,
+  extractText = extractFileTextResult,
+  extractMailboxText = readTenantMailboxText,
+  codePage,
+}: NativeRead & {
+  readSource?: typeof readTenantStoredFile;
+  extractText?: typeof extractFileTextResult;
+  extractMailboxText?: typeof readTenantMailboxText;
+  codePage: () => Promise<ZipNameCodePage>;
+}) => {
   const source = pickExtractionSource(fileField);
   const key = createFileKey({
     organizationId: run.organizationId,
@@ -626,16 +618,52 @@ export const executeNativeExtraction = async ({
             mimeType: source.extractionMimeType,
             readSource,
             scope,
-            // One indexed read of the organization's settings row, on the
-            // extraction's connection.
-            zipNameCodePage: await readOrganizationZipNameCodePage(
-              database,
-              run.organizationId,
-            ),
+            zipNameCodePage: await codePage(),
           }),
         );
   lifecycleSignal.throwIfAborted();
 
+  return { buffer, text, source, streamed: mailboxFormat !== undefined };
+};
+
+export const executeNativeExtraction = async ({
+  database,
+  fileField,
+  lifecycleSignal,
+  readSource = readTenantStoredFile,
+  run,
+  dependencies = EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
+}: {
+  database: NativeExtractionDatabase;
+  fileField: Extract<FieldContent, { type: "file" }>;
+  lifecycleSignal: AbortSignal;
+  readSource?: typeof readTenantStoredFile;
+  run: NativeExtractionRun;
+  dependencies?: ExecuteNativeExtractionDependencies | undefined;
+}): Promise<NativeExtractionProjectionOutcome> => {
+  const {
+    enqueueUploadedMail,
+    extractText,
+    extractMailboxText,
+    persistProjection,
+    readStructure,
+    recordLanguage,
+    recordSignature,
+    recordStructure,
+    requestAutomaticOcr,
+    restoreManualOcr,
+    readZipNameCodePage: readOrganizationZipNameCodePage,
+  } = dependencies;
+  const { buffer, text, source, streamed } = await readNativeExtraction({
+    fileField,
+    lifecycleSignal,
+    run,
+    readSource,
+    extractText,
+    extractMailboxText,
+    codePage: async () =>
+      await readOrganizationZipNameCodePage(database, run.organizationId),
+  });
   const persistedText = text ?? "";
   const encrypted = await encryptContent(run.organizationId, persistedText);
   lifecycleSignal.throwIfAborted();
@@ -666,7 +694,7 @@ export const executeNativeExtraction = async ({
     readStructure,
     recordStructure,
     run,
-    streamed: mailboxFormat !== undefined,
+    streamed,
     text,
   });
   if (Result.isError(structureRecorded)) {
