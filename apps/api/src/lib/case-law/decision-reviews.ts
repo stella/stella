@@ -94,16 +94,17 @@ const noticeRead = sql`COALESCE(${noticeDateType} IN (${"dated" satisfies Notice
 /**
  * Whether a version takes part in its proceeding's answer. The newest notice
  * does, and so does one that states no date, which nothing places in time.
- * A version whose last notice was not read holds reviews of an unknown age:
- * it answers only where no version's notice was read.
+ * So does a version whose last notice was not read and that holds a review:
+ * the review may come from a newer notice than any that was read, so one that
+ * differs leaves the answer open.
  *
- * A version without a review of the proceeding's target counts too: its
- * notice, where one was read, states that there is none.
+ * A version without a review of the proceeding's target counts where its
+ * notice was read: that notice states that there is none.
  */
 const isCurrentVersion = (ofProceeding: SQL) =>
   sql<boolean>`(CASE WHEN ${noticeRead}
   THEN ${noticeInstant} IS NULL OR ${noticeInstant} = max(${noticeInstant}) ${ofProceeding}
-  ELSE ${versionReview.reviewingDecisionId} IS NOT NULL AND NOT bool_or(${noticeRead}) ${ofProceeding} END)`;
+  ELSE ${versionReview.reviewingDecisionId} IS NOT NULL END)`;
 
 /** A version not yet replayed may hold the newest notice of its work. */
 const isAwaitingReplay = sql<boolean>`(${workVersion.country} = 'EU' AND ${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text IS NULL)`;
@@ -200,6 +201,10 @@ const reviewVersionsOf = (
       reviewedCourt: caseLawDecisionReviews.reviewedCourt,
       reviewedCaseNumber: caseLawDecisionReviews.reviewedCaseNumber,
       reviewedDecisionDate: caseLawDecisionReviews.reviewedDecisionDate,
+      targetIds:
+        sql`array_agg(${caseLawDecisionReviews.reviewedDecisionId})`.as(
+          "target_ids",
+        ),
     })
     .from(caseLawDecisionReviews)
     .innerJoin(
@@ -236,6 +241,13 @@ const reviewVersionsOf = (
         "version_reviewer_work",
       ),
       reviewedDecisionId: versionReview.reviewedDecisionId,
+      reviewedCitationKey: versionReview.reviewedCitationKey,
+      // A docket may hold several acts. The subject is reviewed only by a
+      // version whose review names the subject's own act.
+      concernsSubject: (direction === "incoming"
+        ? sql<boolean>`COALESCE(${versionReview.reviewedDecisionId} = ANY(${proceedings.targetIds}), false)`
+        : sql<boolean>`${versionReview.reviewingDecisionId} IS NOT NULL`
+      ).as("concerns_subject"),
       outcome: versionReview.outcome,
       source: versionReview.source,
       evidence: versionReview.evidenceClassification,
@@ -279,16 +291,27 @@ const readReviewRows = async (
 ) => {
   const versions = reviewVersionsOf({ tx, countries }, direction);
   const isCurrent = sql`FILTER (WHERE ${versions.current})`;
+  const concernsSubject = sql`FILTER (WHERE ${versions.current} AND ${versions.concernsSubject})`;
+  const withReview = sql`FILTER (WHERE ${versions.current} AND ${versions.outcome} IS NOT NULL)`;
   const pendingReplay = sql<boolean>`bool_or(${versions.awaitingReplay})`;
+  /**
+   * The deciding reviews name different acts on the docket: their keys
+   * differ, and so do the rulings they are linked to. One key is one act,
+   * and two keys of one act are linked to one ruling.
+   */
+  const namesSeveralActs = sql`(min(${versions.reviewedCitationKey}) ${withReview} <> max(${versions.reviewedCitationKey}) ${withReview}
+    AND (min(${versions.reviewedDecisionId}::text) ${withReview} <> max(${versions.reviewedDecisionId}::text) ${withReview}
+      OR bool_or(${versions.reviewedDecisionId} IS NULL) ${withReview}))`;
   /**
    * Every language version of an EU work stores the answer its one notice
    * gives, so versions that disagree were read at different times. The newest
-   * notice answers; versions that still disagree on it, or on whether it
-   * states the relation at all, are unknown.
+   * notice answers; versions that still disagree on it, on the act it names,
+   * or on whether it states the relation at all, are unknown.
    */
   const conflicting = sql`(bool_or(${versions.evidence} = 'conflict') ${isCurrent}
     OR min(${versions.outcome}) ${isCurrent} <> max(${versions.outcome}) ${isCurrent}
-    OR bool_or(${versions.outcome} IS NULL) ${isCurrent})`;
+    OR bool_or(${versions.outcome} IS NULL) ${isCurrent}
+    OR ${namesSeveralActs})`;
   const versionProceeding = [
     versions.proceedingWork,
     versions.reviewedCourt,
@@ -296,13 +319,23 @@ const readReviewRows = async (
     versions.reviewedDecisionDate,
   ] as const;
   // A capped page always keeps an overturning or pending review.
+  const pageOrder = sql.join(
+    [
+      sql`min(CASE ${versions.outcome} WHEN 'overturned' THEN 0 WHEN 'set_aside_in_whole_or_part' THEN 0 WHEN 'pending' THEN 1 WHEN 'partly' THEN 2 ELSE 3 END) ${isCurrent}`,
+      ...versionProceeding.map((key) => asc(key)),
+    ],
+    sql`, `,
+  );
+  const reviewedDecisionId = sql`min(${versions.reviewedDecisionId}::text) ${concernsSubject}`;
   const edgeScan = tx
     .select({
       reviewingDecisionId: versions.representativeId,
-      reviewedDecisionId:
-        sql<SafeId<"caseLawDecision"> | null>`min(${versions.reviewedDecisionId}::text)::uuid`.as(
-          "reviewed_decision_id",
-        ),
+      // What a ruling reviews is no one act where its versions name several.
+      reviewedDecisionId: sql<SafeId<"caseLawDecision"> | null>`(${
+        direction === "incoming"
+          ? reviewedDecisionId
+          : sql`CASE WHEN ${namesSeveralActs} THEN NULL ELSE ${reviewedDecisionId} END`
+      })::uuid`.as("reviewed_decision_id"),
       reviewedCaseNumber: versions.reviewedCaseNumber,
       reviewedCourt: versions.reviewedCourt,
       reviewedDecisionDate: versions.reviewedDecisionDate,
@@ -319,18 +352,19 @@ const readReviewRows = async (
         WHEN ${conflicting} THEN 'conflict'
         ELSE min(${versions.evidence}) ${isCurrent} END`.as("evidence_status"),
       pendingReplay: sql<boolean>`${pendingReplay}`.as("pending_replay"),
+      position: sql<number>`row_number() OVER (ORDER BY ${pageOrder})`.as(
+        "page_position",
+      ),
     })
     .from(versions)
     .groupBy(...versionProceeding, versions.representativeId)
-    // A relation the deciding notices no longer state is no review. While a
-    // version waits for its replay that is open, and the hold must be seen.
+    // A relation the deciding notices no longer state, or state of another
+    // act, is no review. While a version waits for its replay that is open,
+    // and the hold must be seen.
     .having(
-      sql`${pendingReplay} OR bool_or(${versions.outcome} IS NOT NULL) ${isCurrent}`,
+      sql`${pendingReplay} OR bool_or(${versions.concernsSubject}) ${isCurrent}`,
     )
-    .orderBy(
-      sql`min(CASE ${versions.outcome} WHEN 'overturned' THEN 0 WHEN 'set_aside_in_whole_or_part' THEN 0 WHEN 'pending' THEN 1 WHEN 'partly' THEN 2 ELSE 3 END) ${isCurrent}`,
-      ...versionProceeding.map((key) => asc(key)),
-    );
+    .orderBy(pageOrder);
   return await readCappedByGroup(edgeScan, {
     cap: DECISION_REVIEW_LINK_LIMIT,
     readRows: async (limited) => {
@@ -402,6 +436,9 @@ const readReviewRows = async (
             inArray(publishedCaseLawDecisions.country, [...countries]),
           ),
         )
+        // The cap keeps each subject's first rows as they are read here; the
+        // joins above promise no order of their own.
+        .orderBy(asc(publishedCaseLawDecisions.id), asc(edges.position))
         .limit(decisionIds.length * (DECISION_REVIEW_LINK_LIMIT + 1));
     },
     groupKeyOf: ({ subjectId }) => subjectId,

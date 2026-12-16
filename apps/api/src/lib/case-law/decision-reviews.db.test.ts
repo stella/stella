@@ -1009,19 +1009,17 @@ test.each(VERSION_MATRICES)(
         expect({ sequence, view }).toEqual({ sequence, view: [] });
         continue;
       }
-      // A version whose notice was not read answers only among its own kind.
-      const readable = sequence.filter((version) => version[2] !== "unread");
       // The newest date decides, with the versions no date places in time.
       const newest = NOTICE_INSTANTS.findLast((instant) =>
-        readable.some((version) => version[2] === instant),
+        sequence.some((version) => version[2] === instant),
       );
-      // A notice that was not read cannot say that there is no review.
-      const deciding =
-        readable.length === 0
-          ? sequence.filter(([outcome]) => outcome !== "none")
-          : readable.filter(
-              (version) => version[2] === "undated" || version[2] === newest,
-            );
+      // A version whose notice was not read cannot say that there is no
+      // review, but the one it holds may come from the newest notice.
+      const deciding = sequence.filter(([outcome, , record]) =>
+        record === "unread"
+          ? outcome !== "none"
+          : record === "undated" || record === newest,
+      );
       // They agree only when they store the same outcome; an unknown
       // version beside a known one is a disagreement too, and so is one
       // whose notice states no relation.
@@ -1194,6 +1192,113 @@ const appealCorpus = async (db: ReturnType<typeof drizzle>) => {
   return { older, newer, readNotice, shown, unreplay };
 };
 
+/**
+ * A judgment and an order on one docket, and the two language versions of an
+ * appeal. `store` gives a version a dismissed appeal against one of the acts,
+ * read of a notice with the given date; `views` is what each page shows.
+ */
+const twoActsCorpus = async (db: ReturnType<typeof drizzle>) => {
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: "eu-acts" }));
+  const judgment = createSafeId<"caseLawDecision">();
+  const order = createSafeId<"caseLawDecision">();
+  const older = createSafeId<"caseLawDecision">();
+  const newer = createSafeId<"caseLawDecision">();
+  const celexOf = new Map([
+    [judgment, "62025TJ0701"],
+    [order, "62025TO0701"],
+  ]);
+  const row = (
+    id: SafeId<"caseLawDecision">,
+    caseNumber: string,
+    celex: string,
+    language: string,
+  ) => ({
+    id,
+    country: "EU",
+    sourceId,
+    court: caseNumber.startsWith("C") ? "Court of Justice" : "General Court",
+    caseNumber,
+    language,
+    docketFamilyKey: docketFamilyKeyOf(caseNumber, "EU"),
+    languageGroupKey: `${sourceId}:${celex}`,
+    metadata: { celex },
+  });
+  await db
+    .insert(caseLawDecisions)
+    .values([
+      row(judgment, "T-701/25", "62025TJ0701", "en"),
+      row(order, "T-701/25", "62025TO0701", "en"),
+      row(older, "C-701/26 P", "62026CJ0701", "en"),
+      row(newer, "C-701/26 P", "62026CJ0701", "fr"),
+    ]);
+  const store = async (
+    version: SafeId<"caseLawDecision">,
+    act: SafeId<"caseLawDecision">,
+    day: string | null,
+  ) => {
+    const noticeDate: NoticeDate =
+      day === null
+        ? { type: "undated" }
+        : { type: "dated", at: `${day}T00:00:00Z` };
+    await db
+      .update(caseLawDecisions)
+      .set({
+        metadata: {
+          celex: "62026CJ0701",
+          [NOTICE_MODIFIED_AT_METADATA_KEY]: noticeDate,
+        },
+      })
+      .where(eq(caseLawDecisions.id, version));
+    await db
+      .delete(caseLawDecisionReviews)
+      .where(eq(caseLawDecisionReviews.reviewingDecisionId, version));
+    await db.insert(caseLawDecisionReviews).values({
+      reviewingDecisionId: version,
+      reviewedDecisionId: act,
+      reviewedCaseNumber: "T-701/25",
+      reviewedCourt: "General Court",
+      reviewedCitationKey: celexOf.get(act) ?? panic("Not an act"),
+      reviewedDocketFamilyKey:
+        docketFamilyKeyOf("T-701/25", "EU") ?? panic("No docket family"),
+      source: "metadata",
+      evidenceClassification: "metadata_only",
+      outcome: "upheld",
+      openingEvidence: [],
+      parserVersion: 1,
+    });
+  };
+  const reviewer = "outgoing" as const;
+  const views = async () => {
+    const read = await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readDecisionReviewsWithin({
+          decisionIds: [judgment, order, older, newer],
+          countries: ["EU"],
+          tx,
+        }),
+    );
+    const incomingOf = (id: SafeId<"caseLawDecision">) => ({
+      reviewedBy: requireDecisionReviews(read, id).reviewedBy.map((link) =>
+        shownLink(link, link.reviewingCaseNumber),
+      ),
+    });
+    return {
+      judgment: incomingOf(judgment),
+      order: incomingOf(order),
+      [reviewer]: [older, newer].flatMap((id) =>
+        requireDecisionReviews(read, id).reviews.map(
+          ({ reviewedDecisionId }) => reviewedDecisionId,
+        ),
+      ),
+    };
+  };
+  return { judgment, order, reviewer, older, newer, store, views };
+};
+
 test("a work shows no review until each of its versions is replayed, then the newest notice decides in any order", async () => {
   await using client = await createTestPglite();
   const db = drizzle({ client });
@@ -1226,7 +1331,7 @@ test("a work shows no review until each of its versions is replayed, then the ne
   }
 });
 
-test("a newer notice without the relation ends an older version's review, whatever that version reads later", async () => {
+test("a newer notice without the relation ends an older version's review while that version's notice is read", async () => {
   await using client = await createTestPglite();
   const db = drizzle({ client });
   const { older, newer, readNotice, shown, unreplay } = await appealCorpus(db);
@@ -1253,15 +1358,18 @@ test("a newer notice without the relation ends an older version's review, whatev
     }
     expect(await shown()).toEqual(ended);
   }
-  // Its next notice is not read, so the version keeps the stored review.
-  expect(await readNotice(older, null, "PVOI=RF")).toBeNull();
-  expect(await shown()).toEqual(ended);
-
-  // Nothing places an undated notice in time, so a disagreement stays open.
   const conflict = {
     status: "unknown" as const,
     links: ["C-700/26 P:unknown:conflict"],
   };
+  // Its next notice is not read, so the version keeps the stored review, and
+  // nothing says any more that the review is the older one.
+  expect(await readNotice(older, null, "PVOI=RF")).toBeNull();
+  expect(await shown()).toEqual(conflict);
+  await dated();
+  expect(await shown()).toEqual(ended);
+
+  // Nothing places an undated notice in time, so a disagreement stays open.
   await readNotice(
     older,
     appealNotice(APPEAL_CELEX, null, CONFIRMS),
@@ -1338,11 +1446,69 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
     appealNotice(APPEAL_CELEX, "2026-03-02", DECLARES_VOID),
     "PVOI=OB",
   );
+  // The stored review is of an unknown age now, so the two disagree.
+  const open = {
+    status: "unknown" as const,
+    links: ["C-700/26 P:unknown:conflict"],
+  };
   for (const xml of unreadNotices) {
     expect(await readNotice(older, xml, "PVOI=RF")).toBeNull();
-    expect(await shown()).toEqual({
-      status: "set_aside_in_whole_or_part",
-      links: [SET_ASIDE_LINK],
-    });
+    expect(await shown()).toEqual(open);
   }
+
+  // The newest notice decides while it is read, and once it is damaged the
+  // older one does not decide in its place.
+  const readOlder = async () =>
+    await readNotice(
+      older,
+      appealNotice(APPEAL_CELEX, "2026-03-01", CONFIRMS),
+      "PVOI=RF",
+    );
+  const readNewer = async () =>
+    await readNotice(
+      newer,
+      appealNotice(APPEAL_CELEX, "2026-03-02", DECLARES_VOID),
+      "PVOI=OB",
+    );
+  const setAside = {
+    status: "set_aside_in_whole_or_part" as const,
+    links: [SET_ASIDE_LINK],
+  };
+  await readOlder();
+  expect(await shown()).toEqual(setAside);
+  for (const xml of unreadNotices) {
+    expect(await readNotice(newer, xml, "PVOI=OB")).toBeNull();
+    expect(await shown()).toEqual(open);
+    await readNewer();
+    expect(await shown()).toEqual(setAside);
+  }
+});
+
+test("a review is shown on the act the deciding notice names, not on another act of its docket", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { judgment, order, reviewer, older, newer, store, views } =
+    await twoActsCorpus(db);
+  const incoming = (outcome: string) => ({
+    reviewedBy: [`C-701/26 P:${outcome}`],
+  });
+  const none = { reviewedBy: [] };
+  // Both versions were read of one notice date or another; the older named
+  // the order, the newer names the judgment.
+  await store(older, order, "2026-03-01");
+  await store(newer, judgment, "2026-03-02");
+  expect(await views()).toEqual({
+    judgment: incoming("upheld:metadata_only"),
+    order: none,
+    [reviewer]: [judgment, judgment],
+  });
+  // Nothing places either notice in time: each act may be the one reviewed,
+  // and the appeal links to neither.
+  await store(older, order, null);
+  await store(newer, judgment, null);
+  expect(await views()).toEqual({
+    judgment: incoming("unknown:conflict"),
+    order: incoming("unknown:conflict"),
+    [reviewer]: [null, null],
+  });
 });

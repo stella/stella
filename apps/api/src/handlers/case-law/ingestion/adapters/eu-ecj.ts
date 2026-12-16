@@ -4033,15 +4033,19 @@ const EU_ECJ_SOURCE_FIELDS = {
   },
   "notice.WORK/CASE-LAW_CONFIRMS_RESOURCE_LEGAL": {
     disposition: "stored",
-    target: { type: "metadata", key: "reviewRelations" },
+    target: { type: "metadata", key: "reviewRelations", path: ["confirms"] },
   },
   "notice.WORK/CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL": {
     disposition: "stored",
-    target: { type: "metadata", key: "reviewRelations" },
+    target: {
+      type: "metadata",
+      key: "reviewRelations",
+      path: ["declaresVoid"],
+    },
   },
   "notice.WORK/CASE-LAW_AMENDS_RESOURCE_LEGAL": {
     disposition: "stored",
-    target: { type: "metadata", key: "reviewRelations" },
+    target: { type: "metadata", key: "reviewRelations", path: ["amends"] },
   },
   "notice.WORK/CASE-LAW_INTERPRETES_RESOURCE_LEGAL": {
     disposition: "stored",

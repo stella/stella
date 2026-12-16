@@ -1504,11 +1504,14 @@ const readGzipText = async (url: URL): Promise<string> =>
  */
 export const euEcjFixture = ({
   workRelations = "",
+  noticeFieldValues = {},
   documentUrl = new URL(`${EU_ECJ_CELEX}.en.html.gz`, EU_ECJ_PARSER_FIXTURES),
   allowPendingPart = false,
   rewriteNotice = (notice) => notice,
 }: {
   workRelations?: string;
+  /** The exact values `workRelations` states, by inventory field. */
+  noticeFieldValues?: Readonly<Record<string, readonly string[]>>;
   documentUrl?: URL;
   allowPendingPart?: boolean;
   rewriteNotice?: (notice: string) => string;
@@ -1603,6 +1606,7 @@ export const euEcjFixture = ({
           }
         }
       }
+      Object.assign(rawFieldValues, noticeFieldValues);
       rawFieldValues["formex.body"] = formex;
       return built.decision;
     },

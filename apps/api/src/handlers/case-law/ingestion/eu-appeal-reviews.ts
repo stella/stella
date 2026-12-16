@@ -162,6 +162,15 @@ const GENERAL_COURT_DOCKET = new RegExp(
 );
 const GENERAL_COURT_ECLI =
   /\b(?:ECLI:)?EU:T:(?<year>\d{4}):(?<number>\d{1,6})\b/gu;
+/**
+ * A docket and the ECLI printed as its own, `T-134/25, EU:T:2026:35`, also
+ * with a note between them (`not published`). A bracket or the next part of
+ * the title ends the pair.
+ */
+const GENERAL_COURT_DOCKET_WITH_ECLI = new RegExp(
+  String.raw`${GENERAL_COURT_DOCKET.source}(?:,[^()#,]{0,40})?,\s*(?<ecli>(?:ECLI:)?EU:T:\d{4}:\d{1,6})\b`,
+  "u",
+);
 
 type Target = {
   key: string;
@@ -229,8 +238,25 @@ const ANCILLARY_FORM = new RegExp(
 );
 
 /**
- * The one ruling a review's notice title names, by its docket and the ECLI
- * printed with it, or undefined when the title names none or several.
+ * Where a notice prints the act's own designation: the case identifier, and
+ * the last `#` part of a title record. The parts before it name the parties
+ * and the subject, which may cite the same docket in another form.
+ */
+const ownDesignations = ({
+  caseIdentifier,
+  noticeTitle,
+}: Pick<Notice, "caseIdentifier" | "noticeTitle">) => [
+  ...caseIdentifier,
+  ...noticeTitle.flatMap(
+    (title) => title.split("#").findLast((part) => part.trim() !== "") ?? [],
+  ),
+];
+
+/**
+ * The one ruling a review's notice title names, or undefined when the title
+ * names none or several. It is identified by the ECLI printed with its
+ * docket, else by the docket: an ECLI elsewhere in the title may be another
+ * ruling's.
  */
 const titleTarget = (title: readonly string[]) => {
   const text = title.join("\n");
@@ -244,23 +270,22 @@ const titleTarget = (title: readonly string[]) => {
     }),
   );
   const eclis = new Set(
-    [...text.matchAll(GENERAL_COURT_ECLI)].flatMap(({ groups }) => {
-      const number = groups?.["number"];
-      const year = groups?.["year"];
-      return number === undefined || year === undefined
-        ? []
-        : [`ECLI:EU:T:${year}:${number}`];
-    }),
+    Array.from(text.matchAll(GENERAL_COURT_ECLI), ([ecli]) =>
+      ecli.replace(/^ECLI:/u, ""),
+    ),
   );
   const [docket] = dockets;
-  const [ecli] = eclis;
   if (dockets.size !== 1 || docket === undefined || eclis.size > 1) {
     return undefined;
   }
+  const paired = GENERAL_COURT_DOCKET_WITH_ECLI.exec(text)?.groups?.["ecli"];
   return {
     docket,
     target: {
-      key: ecli ?? storedDocketKeyOf(docket),
+      key:
+        paired === undefined
+          ? storedDocketKeyOf(docket)
+          : `ECLI:${paired.replace(/^ECLI:/u, "")}`,
       relations: new Set<Relation>(),
       ambiguous: false,
     },
@@ -296,7 +321,7 @@ export const planEuReviews = ({
     return [];
   }
   const own = celexToCaseNumber(celex);
-  const labels = [...caseIdentifier, ...noticeTitle];
+  const labels = ownDesignations({ caseIdentifier, noticeTitle });
   if (labels.some((text) => marksOwnDocket(text, own, ANCILLARY_FORM))) {
     return [];
   }
