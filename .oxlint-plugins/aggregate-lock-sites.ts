@@ -311,8 +311,9 @@ const openingOf = (text: string): number => {
 /**
  * The order a LATERAL subquery that locks one row a time takes them in: that
  * of the query it repeats for, which has to read a CTE with an order of its
- * own. It is the locked relation's when the subquery finds its row by the
- * CTE's key.
+ * own. The CTE has to be `MATERIALIZED`: PostgreSQL may fold any other into
+ * the outer query and read it in another order. The order is the locked
+ * relation's when the subquery finds its row by the CTE's key.
  */
 const lateralRowLockOrdering = (
   outer: string,
@@ -326,10 +327,9 @@ const lateralRowLockOrdering = (
   const declared =
     source === undefined
       ? null
-      : new RegExp(
-          String.raw`\b${source}\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(`,
-          "iu",
-        ).exec(outer);
+      : new RegExp(String.raw`\b${source}\s+AS\s+MATERIALIZED\s*\(`, "iu").exec(
+          outer,
+        );
   if (source === undefined || declared === null) {
     return { order: "unordered" };
   }

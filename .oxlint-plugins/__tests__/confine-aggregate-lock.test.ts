@@ -227,7 +227,12 @@ test("the owner locks decisions and upload reservations in id order, by whatever
       `await tx.execute(sql\`SELECT id FROM ${table} ORDER BY id DESC FOR UPDATE\`);`,
       `await tx.execute(sql\`SELECT parent_id AS id FROM ${table} ORDER BY id FOR UPDATE\`);`,
       `await tx.execute(sql\`SELECT d.id FROM ${table} d JOIN tags t ON true ORDER BY t.id FOR UPDATE OF d\`);`,
-      `await tx.execute(sql\`WITH page AS (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.parent_id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
+      `await tx.execute(sql\`WITH page AS MATERIALIZED (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.parent_id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
+      // PostgreSQL may fold a CTE that is not materialized, order and all.
+      ...["", "NOT MATERIALIZED "].map(
+        (folded) =>
+          `await tx.execute(sql\`WITH page AS ${folded}(SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
+      ),
     ];
     expect(unorderedLines(elsewhere.join("\n"))).toEqual(
       elsewhere.map((_, index) => String(index + 1)),
@@ -244,7 +249,7 @@ test("the owner locks decisions and upload reservations in id order, by whatever
           `await tx.execute(sql\`SELECT id FROM public.${table} ORDER BY id ASC FOR UPDATE\`);`,
           `await tx.execute(sql\`SELECT d.id::text AS id FROM ${table} d ORDER BY d.id FOR UPDATE\`);`,
           `await tx.execute(sql\`SELECT id FROM ${table} ORDER BY created_at FOR UPDATE SKIP LOCKED\`);`,
-          `await tx.execute(sql\`WITH page AS (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
+          `await tx.execute(sql\`WITH page AS MATERIALIZED (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
         ].join("\n"),
       ),
     ).toEqual([]);
