@@ -548,7 +548,7 @@ const EntryEditor = ({
             ) : null}
           </div>
           {edit.matter !== null && edit.matter.id === suggestion.matter?.id ? (
-            <div className="col-start-2">
+            <div className="col-start-2 empty:hidden">
               <MatchReasonNote suggestion={suggestion} />
             </div>
           ) : null}

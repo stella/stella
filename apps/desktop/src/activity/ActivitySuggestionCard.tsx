@@ -67,7 +67,11 @@ import type {
   DraftSends,
 } from "./billing-draft-logic";
 import type { DraftConsentStatus } from "./billing-draft-transport";
-import { matchBasis, recordedElsewhere } from "./day-review-logic";
+import {
+  matchBasisFor,
+  reasonKey,
+  recordedElsewhere,
+} from "./day-review-logic";
 import type { DayEntriesRead, MatchedSegment } from "./day-review-logic";
 import { DraftConsent } from "./DraftConsent";
 import { useMatchReasonLabel } from "./matter-rule-label";
@@ -762,23 +766,28 @@ const RangeMatterNote = ({
   );
 };
 
-/** Why the review suggests the card's matter, while the card keeps it. */
 /**
  * Why the suggestion is on its matter: one line when all its time came to
  * the matter one way, else each way with the time it holds, most first, so
- * an hour matched by a word reads as that, not as its surest minute.
+ * an hour matched by a word reads as that, not as its surest minute. A
+ * range the member chose says why through its own note instead.
  */
 export const MatchReasonNote = ({
   suggestion,
 }: {
-  suggestion: Pick<ActivitySuggestion, "segments">;
+  suggestion: Pick<ActivitySuggestion, "matter" | "segments" | "type">;
 }) => {
   const t = useTranslations("activity");
   const reasonLabel = useMatchReasonLabel();
   const minutesLabel = useMinutesLabel();
-  const lines = matchBasis(suggestion.segments).flatMap((basis) => {
+  const lines = matchBasisFor(
+    suggestion.type === "matched" ? (suggestion.matter?.id ?? null) : null,
+    suggestion.segments,
+  ).flatMap((basis) => {
     const label = reasonLabel(basis.reason);
-    return label === null ? [] : [{ ...basis, label }];
+    return label === null
+      ? []
+      : [{ ...basis, key: reasonKey(basis.reason), label }];
   });
   if (lines.length === 0) {
     return null;
@@ -799,8 +808,8 @@ export const MatchReasonNote = ({
       className="text-muted-foreground flex flex-col gap-0.5 text-xs"
       data-activity-match-reason=""
     >
-      {lines.map(({ durationMs, label }) => (
-        <li className="flex gap-2" key={label}>
+      {lines.map(({ durationMs, key, label }) => (
+        <li className="flex gap-2" key={key}>
           <bdi className="min-w-0 flex-1 text-pretty">{label}</bdi>
           <span className="shrink-0 tabular-nums">
             {minutesLabel(Math.round(durationMs / 60_000))}

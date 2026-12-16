@@ -6,6 +6,7 @@ import {
   type DesktopTimeEntryMatterCandidate,
   isDesktopMatterId,
 } from "@stll/api-contract/desktop-time-entries";
+import { normalizeUnicode } from "@stll/text-normalize";
 import { Temporal } from "@stll/time";
 
 import {
@@ -140,7 +141,7 @@ export type DayReviewGroup = {
    * matter's group, which gathers the matter's time over the day. */
   session: WorkSession | null;
   confidence: MatchConfidence;
-  /** The reason of the group's strongest match that holds the most time. */
+  /** The reason holding most of the group's time (see `matchBasis`). */
   reason: MatchReason;
   evidence: AppEvidence[];
   apps: AppTotal[];
@@ -284,34 +285,52 @@ const likelyMatter = ({
       }
     }
   }
-  const hit = candidates.filter(({ id }) => hits.has(id));
-  const matter = (hit.length === 1 ? hit.at(0) : tieBreak(hit)) ?? null;
-  if (matter === null) {
-    return null;
-  }
+  const ownWords = (id: string) =>
+    distinctiveTokens.own.get(id) ?? new Set<string>();
   // A client's name is a proper name and names the matter alone. A word of
   // the matter's own name may be an ordinary one ("purchase", "lease"), so
-  // it needs a second word of the matter or its client beside it.
-  const own = distinctiveTokens.own.get(matter.id) ?? new Set<string>();
-  const tokens = [...seen].filter((token) => own.has(token));
-  const corroborated =
-    (hits.get(matter.id)?.client ?? false) || tokens.length >= 2;
-  return corroborated
-    ? {
+  // it needs a second word of the matter or its client beside it, and the
+  // words together must not name another matter just as well (a client
+  // two matters share). Only a matter the evidence names this way competes,
+  // so a lone ordinary word never blocks or displaces one it does.
+  const named = candidates.flatMap((matter) => {
+    const hit = hits.get(matter.id);
+    if (hit === undefined) {
+      return [];
+    }
+    const own = ownWords(matter.id);
+    const tokens = [...seen].filter((token) => own.has(token));
+    const alsoNamesAnother = candidates.some(
+      ({ id }) =>
+        id !== matter.id && tokens.every((token) => ownWords(id).has(token)),
+    );
+    return hit.client || (tokens.length >= 2 && !alsoNamesAnother)
+      ? [{ matter, tokens }]
+      : [];
+  });
+  const matter =
+    (named.length === 1
+      ? named.at(0)?.matter
+      : tieBreak(named.map((option) => option.matter))) ?? null;
+  const tokens = named.find((option) => option.matter === matter)?.tokens;
+  return matter === null || tokens === undefined
+    ? null
+    : {
         matter,
         reason: { type: "name", tokens: tokens.map(spelledAs(matter)) },
-      }
-    : null;
+      };
 };
 
 /** A matched word as the matter's name or client spells it, which the
- * member recognizes, rather than as matching compares it. */
+ * member recognizes, rather than as matching compares it. Composed first,
+ * as matching is, so a decomposed accent stays inside its word. */
 const spelledAs =
   ({ clientName, name }: DesktopTimeEntryMatterCandidate) =>
   (token: string) =>
-    `${name} ${clientName ?? ""}`
+    normalizeUnicode(`${name} ${clientName ?? ""}`, "NFKC")
       .match(/[\p{L}\p{N}]+/gu)
-      ?.find((word) => matchTokens(word).at(0) === token) ?? token;
+      ?.find((word) => matchTokens(word).some((part) => part === token)) ??
+    token;
 
 type MatchSegmentOptions = {
   segment: TimedSegment;
@@ -449,7 +468,7 @@ const matchSegment = ({
 };
 /** A reason's identity: segments with equal keys came to their matter the
  * same way. */
-const reasonKey = (reason: MatchReason) => {
+export const reasonKey = (reason: MatchReason) => {
   switch (reason.type) {
     case "assigned":
     case "none":
@@ -460,7 +479,8 @@ const reasonKey = (reason: MatchReason) => {
     case "reference":
       return `reference:${reason.reference}`;
     case "name":
-      return `name:${reason.tokens.join(" ")}`;
+      // The same words in another order came the same way.
+      return `name:${[...reason.tokens].sort().join(" ")}`;
     case "learned":
       return `learned:${reason.token}`;
     default:
@@ -478,13 +498,14 @@ export type MatchBasis = {
 
 /**
  * How a group's time came to its matter, each way once with the time it
- * holds: most time first, the stronger way first among equals. A group is
- * as sure as most of its time, not as its surest minute.
+ * holds: most time first, the stronger way first among equals, then the
+ * way seen first. A group is as sure as most of its time, not as its
+ * surest minute.
  */
 export const matchBasis = (
   segments: readonly MatchedSegment[],
 ): MatchBasis[] => {
-  const byReason = new Map<string, MatchBasis>();
+  const byReason = new Map<string, MatchBasis & { firstMs: number }>();
   for (const segment of segments) {
     const key = reasonKey(segment.reason);
     const durationMs = segment.endMs - segment.startMs;
@@ -492,17 +513,44 @@ export const matchBasis = (
     byReason.set(
       key,
       known === undefined
-        ? { confidence: segment.confidence, reason: segment.reason, durationMs }
-        : { ...known, durationMs: known.durationMs + durationMs },
+        ? {
+            confidence: segment.confidence,
+            reason: segment.reason,
+            durationMs,
+            firstMs: segment.startMs,
+          }
+        : {
+            ...known,
+            durationMs: known.durationMs + durationMs,
+            firstMs: Math.min(known.firstMs, segment.startMs),
+          },
     );
   }
-  return [...byReason.values()].sort(
-    (left, right) =>
-      right.durationMs - left.durationMs ||
-      MATCH_CONFIDENCES.indexOf(left.confidence) -
-        MATCH_CONFIDENCES.indexOf(right.confidence),
-  );
+  return [...byReason.values()]
+    .sort(
+      (left, right) =>
+        right.durationMs - left.durationMs ||
+        MATCH_CONFIDENCES.indexOf(left.confidence) -
+          MATCH_CONFIDENCES.indexOf(right.confidence) ||
+        left.firstMs - right.firstMs,
+    )
+    .map(({ confidence, reason, durationMs }) => ({
+      confidence,
+      reason,
+      durationMs,
+    }));
 };
+
+/** How the time recorded on `matterId` came to it (see `matchBasis`);
+ * none without a matter. A range or a combined entry can hold time other
+ * matters claimed, and their reasons are not this matter's. */
+export const matchBasisFor = (
+  matterId: string | null,
+  segments: readonly MatchedSegment[],
+): MatchBasis[] =>
+  matterId === null
+    ? []
+    : matchBasis(segments.filter(({ matter }) => matter?.id === matterId));
 
 /** The confidence and reason holding most of the group's time. */
 const groupMatch = (
@@ -854,12 +902,13 @@ export const matchDay = ({
       toGroup(id, session, work),
     ),
   ].filter((group) => group !== null);
-  // A member's own assignment is never a brief touch, however short.
+  // A member's own assignment is never a brief touch, however short, even
+  // when most of the group's time came to the matter another way.
   const briefTouches = groups.filter(
     (group) =>
       group.matter !== null &&
       group.durationMs < BRIEF_MS &&
-      group.confidence !== "manual",
+      !group.segments.some(({ confidence }) => confidence === "manual"),
   );
   const suggested = groups.filter(
     (group) => group.matter !== null && !briefTouches.includes(group),

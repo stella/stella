@@ -7,12 +7,14 @@ import type {
   DesktopTimeEntryMatterCandidate,
 } from "@stll/api-contract/desktop-time-entries";
 import { assertProperty } from "@stll/property-testing";
+import { normalizeUnicode } from "@stll/text-normalize";
 
 import { timedSegments, totalDurationMs } from "../src/activity/activity-logic";
 import {
   cleanSharedContext,
   dayLine,
   matchBasis,
+  matchBasisFor,
   matchDay,
   recordedElsewhere,
   recordedMatterIds,
@@ -449,7 +451,9 @@ describe("local matter day review", () => {
       { title: "Ｒｉｖｅｒｓｉｄｅ draft", expected: undefined },
       { title: "Lease tenants Re", expected: undefined },
       { title: "Riverside Meadow draft", expected: undefined },
-      { title: "Riverside Southbank correspondence", expected: undefined },
+      // A lone word of one matter's name never blocks the client's name of
+      // another, which names it alone.
+      { title: "Riverside Southbank correspondence", expected: "b" },
       { title: "RiversideX Northbanker", expected: undefined },
       { title: "101 unrelated", expected: undefined },
     ];
@@ -528,6 +532,100 @@ describe("local matter day review", () => {
       ["name", 3_600_000],
       ["session", 60_000],
     ]);
+  });
+
+  test("a client two matters share names neither, and a name's words in another order are one way", () => {
+    const shared = candidates.map((candidate) => ({
+      ...candidate,
+      name: candidate.id === "a" ? "Acme lease" : "Beta sale",
+      clientName: "Acme Corp",
+    }));
+    const matched = (title: string) =>
+      matchDay({
+        segments: timedSegments([segment(0, 30, title)]),
+        candidates: shared,
+        resolved: [],
+        learning: EMPTY_MATTER_LEARNING,
+        nowMs: NOW_MS,
+        captureDetails: true,
+        manualAssignments: [],
+        draftedEntries: [],
+      }).segments.at(0)?.matter?.id;
+    // "Acme" is also the shared client's word: with "Corp" it names the
+    // client, not one of its matters.
+    expect(matched("Acme Corp board pack")).toBeUndefined();
+    expect(matched("Acme lease draft")).toBe("a");
+
+    const matters = candidates.map((candidate) => ({
+      ...candidate,
+      // Decomposed accents, as a macOS file name keeps them.
+      name:
+        candidate.id === "a"
+          ? "Dvor\u030ca\u0301k share purchase"
+          : "Office lease",
+      clientName: candidate.id === "a" ? "Northbank" : "Southbank",
+    }));
+    const day = matchDay({
+      segments: timedSegments([
+        segment(0, 600, "Northbank share purchase.docx"),
+        segment(600, 1200, "Share purchase - Northbank.pdf"),
+        segment(1200, 1800, "Dvořák purchase notes"),
+      ]),
+      candidates: matters,
+      resolved: [],
+      learning: EMPTY_MATTER_LEARNING,
+      nowMs: NOW_MS,
+      captureDetails: true,
+      manualAssignments: [],
+      draftedEntries: [],
+    });
+    expect(day.segments.at(2)?.reason).toEqual({
+      type: "name",
+      tokens: [normalizeUnicode("Dvořák", "NFC"), "purchase"],
+    });
+    const bases = matchBasis(day.segments).map(({ reason, durationMs }) => [
+      reason.type === "name" ? reason.tokens : reason.type,
+      durationMs,
+    ]);
+    expect(bases).toEqual([
+      // The same three words, seen in two orders: one way, twenty minutes.
+      [["Northbank", "share", "purchase"], 1_200_000],
+      [[normalizeUnicode("Dvořák", "NFC"), "purchase"], 600_000],
+    ]);
+    // Equal time and confidence: the way seen first leads, in any order.
+    const even = day.segments.slice(1);
+    expect(matchBasis(even).map(({ reason }) => reason)).toEqual(
+      matchBasis(even.toReversed()).map(({ reason }) => reason),
+    );
+    expect(matchBasis(even).at(0)?.reason).toEqual(day.segments.at(1)?.reason);
+  });
+
+  test("a member's own minute keeps a short group out of brief touches, and a matter's reasons are its own time's", () => {
+    const result = matchDay({
+      segments: timedSegments([
+        segment(0, 30, "Untitled"),
+        segment(30, 75, "A-101 notes", "a"),
+        segment(75, 145, "B-202 notes", "b"),
+      ]),
+      candidates,
+      resolved: [],
+      learning: EMPTY_MATTER_LEARNING,
+      nowMs: NOW_MS,
+      captureDetails: true,
+      manualAssignments: [{ start: at(0), end: at(30), matterId: "a" }],
+      draftedEntries: [],
+    });
+    const group =
+      result.groups.find(({ matter }) => matter?.id === "a") ??
+      panic("Expected the matter's group");
+    // Most of the group's 75 seconds came another way, yet the member put
+    // part of it on the matter: never a brief touch, unlike B's 70.
+    expect(group.confidence).not.toBe("manual");
+    expect(result.briefTouches.map(({ matter }) => matter?.id)).toEqual(["b"]);
+    expect(
+      matchBasisFor("a", result.segments).map(({ confidence }) => confidence),
+    ).toEqual([group.confidence, "manual"]);
+    expect(matchBasisFor(null, result.segments)).toEqual([]);
   });
 
   test("manual and receipt boundaries partition duration exactly, and drafts exclude only their ranges", () => {
