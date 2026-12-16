@@ -29,10 +29,7 @@ import type {
   McpErrorCode,
   McpValidationIssue,
 } from "@/api/mcp/error-codes";
-import type {
-  MCP_INTERNAL_TOOL_FAILURE,
-  MCP_TOOL_CALL_STILL_RUNNING,
-} from "@/api/mcp/tool-call-outcome";
+import type { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { TextWindowResult } from "@/api/mcp/tool-utils";
 import type {
   AuthorizedMcpRequestContext,
@@ -524,8 +521,6 @@ type McpStructuredWindow = {
 export type InternalToolSuccess<TData = unknown> = {
   status: "success";
   data: TData;
-  /** Set only by `markMcpToolCallStillRunning`: the work is not done yet. */
-  readonly [MCP_TOOL_CALL_STILL_RUNNING]?: true;
 };
 
 export type InternalToolStructuredError = {
@@ -589,11 +584,6 @@ export type McpEgressPlan<TPayload = unknown> =
         | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET;
       nextCursor: string | null | undefined;
       results: readonly McpCompatSearchResult[];
-      /**
-       * Set only by `markMcpToolCallStillRunning`: the page is still being
-       * read and its cursor asks for it again. Carried onto the result.
-       */
-      readonly [MCP_TOOL_CALL_STILL_RUNNING]?: true;
     }
   | {
       egress: "compatFetch";

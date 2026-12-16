@@ -34,7 +34,6 @@ import { getAppBaseUrl } from "@/api/lib/mcp-connectors/app-urls";
 import { toolSearchOutcome } from "@/api/lib/search/pagination-outcome-projection";
 import type { COMPAT_SEARCH_OUTPUT_SCHEMA } from "@/api/mcp/compat-contract";
 import {
-  createCompatCorpusContinuation,
   readCompatStatute,
   resolveCompatCorpusScope,
 } from "@/api/mcp/compat-corpus";
@@ -49,7 +48,6 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -233,9 +231,6 @@ const createContext = ({
     safeDb,
     scopedDb,
     testDependencies: {
-      compatCorpusContinuation: createCompatCorpusContinuation({
-        store: createFakeContinuationStore().store,
-      }),
       anonymizeTextFields: asTestRaw(anonymizeTextFieldsMock),
       getSearchReader: asTestRaw(searchProvider),
       loadAnonymizationAllowlistCanonicalsByWorkspace: asTestRaw(
@@ -737,8 +732,8 @@ describe("compat search reaching the public corpus", () => {
               "search",
             )({ args: { query: "contract" }, context: callContext }),
         });
-        // The reason the continuation store reads as load-shaped, no
-        // narrowing hint, and a cursor that runs the first page again.
+        // The reason a page stopped on a budget of the moment, and a cursor
+        // that runs the first page again.
         expect(payload).toMatchObject({
           paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
           nextCursor: expect.any(String),

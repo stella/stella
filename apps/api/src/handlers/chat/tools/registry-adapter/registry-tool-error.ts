@@ -34,8 +34,6 @@ const MCP_CODE_TO_CHAT_KIND = {
   upstream_unavailable: "transient",
   public_read_timeout: "transient",
   search_index_unavailable: "transient",
-  continuation_expired: "transient",
-  public_read_unfinished: "transient",
   unknown_tool: "unavailable",
   // Both refuse a local client's capability call; in-app chat never sends one.
   capability_catalog_stale: "unavailable",

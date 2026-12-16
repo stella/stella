@@ -86,7 +86,6 @@ import {
 import type { Block } from "@stll/legal-ast/document-ast";
 import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
-import { waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 import { slugify } from "@stll/text-normalize";
 
@@ -189,7 +188,6 @@ import {
 } from "@/api/mcp/case-law-citations-input";
 import { decisionTextVersion } from "@/api/mcp/case-law-decision-read";
 import { CASE_LAW_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/case-law-search-input";
-import { createCompatCorpusContinuation } from "@/api/mcp/compat-corpus";
 import { COMPAT_SEARCH_CURSOR_MAX_LENGTH } from "@/api/mcp/compat-shared";
 import { MCP_MODES } from "@/api/mcp/constants";
 import { resolveMcpToolOutputContract } from "@/api/mcp/gateway/list-tools";
@@ -198,19 +196,14 @@ import {
   MATTER_TOOL_SET,
 } from "@/api/mcp/matter-tools";
 import type { ReadCaseLawDecisionSuccess } from "@/api/mcp/public-law-handlers";
-import {
-  PUBLIC_READ_CONTINUATION_LIMITS,
-  PUBLIC_READ_RESPONSE_DEADLINE_MS,
-} from "@/api/mcp/public-read-continuation";
 import { getMcpResourceModeConfig } from "@/api/mcp/resource-policy-contract";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
 import { listStaticMcpToolDefinitions } from "@/api/mcp/static-tool-definitions";
 import {
-  createCaseLawContinuation,
   READ_DECISION_BATCH_MAX_TEXT_CHARS,
   READ_DECISION_FULL_MAX_TEXT_CHARS,
 } from "@/api/mcp/stella-tools";
-import { MCP_TOOL_LATENCY_BUDGET_OVERRIDES } from "@/api/mcp/tool-latency-budgets";
+import { mcpToolLatencyBudgetMs } from "@/api/mcp/tool-latency-budgets";
 import { MCP_CONTENT_MAX_CHARS } from "@/api/mcp/tool-utils";
 import {
   findUndeclaredArguments,
@@ -239,7 +232,6 @@ import {
   CASE_LAW_COVERAGE_FIXTURE,
 } from "@/api/tests/helpers/case-law-coverage-fixture";
 import { CORPUS_SCAN_ENDS } from "@/api/tests/helpers/corpus-scan-ends";
-import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
@@ -1422,11 +1414,6 @@ const createContext = ({
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: {
       ...testDependencies,
-      compatCorpusContinuation:
-        testDependencies.compatCorpusContinuation ??
-        createCompatCorpusContinuation({
-          store: createFakeContinuationStore().store,
-        }),
       anonymizeTextFields: anonymizeTextFieldsMock,
       getSearchReader: () => ({
         search: searchProviderSearchMock,
@@ -1663,12 +1650,6 @@ describe("OpenAI-compatible MCP tools", () => {
           },
           PAGE_SIZE_KIND,
         ),
-        continuation_token: {
-          type: "string",
-          description: 'From a status "running" answer; collects that work.',
-          minLength: 1,
-          maxLength: 32,
-        },
         cursor: {
           type: "string",
           description:
@@ -3924,19 +3905,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  /**
-   * The contract tests read every ERROR line, so the continuation runs on an
-   * in-memory store: a store the environment cannot reach in time would log
-   * its own error beside the one under test.
-   */
-  const contractContext = () =>
-    createContext({
-      testDependencies: {
-        caseLawSearchContinuation: createCaseLawContinuation({
-          store: createFakeContinuationStore().store,
-        }),
-      },
-    });
+  const contractContext = () => createContext();
 
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
@@ -4680,7 +4649,7 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
-  describe("the overload continuation", () => {
+  describe("a public search answers inside its call", () => {
     const answered = (query: string) => ({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
       facets: null,
@@ -4690,347 +4659,56 @@ describe("OpenAI-compatible MCP tools", () => {
       queryUsed: query,
       warnings: [],
     });
-    const limits = {
-      ...PUBLIC_READ_CONTINUATION_LIMITS,
-      leaseMs: 200,
-      followPollMs: 5,
-      minRetryAfterMs: 50,
-    };
-    const gatedSearch = () => {
-      const gate = Promise.withResolvers<undefined>();
+
+    test("identical searches each run and answer their page, never a token", async () => {
       searchDecisionsHandlerMock.mockImplementation(
-        async ({ body: { query } }: { body: { query: string } }) => {
-          await gate.promise;
-          return answered(query);
-        },
+        async ({ body: { query } }: { body: { query: string } }) =>
+          await Promise.resolve(answered(query)),
       );
-      return gate;
-    };
-    // No outcome here may depend on the runner's speed. A call expected to
-    // answer "running" has its work held behind a gate, so the short deadline
-    // passes first. A call expected to finish runs on a clock that stands
-    // still, so its deadline never passes and it answers when the work does.
-    const RESPONSE_DEADLINE = {
-      short: { ms: 15, continuation: {} },
-      never: {
-        ms: PUBLIC_READ_RESPONSE_DEADLINE_MS,
-        continuation: {
-          clock: {
-            now: () => 0,
-            sleep: async () => await Promise.withResolvers<never>().promise,
-          },
-        },
-      },
-    } as const;
-    type ResponseDeadline = keyof typeof RESPONSE_DEADLINE;
-    const contextFor = (
-      store: ReturnType<typeof createFakeContinuationStore>["store"],
-      ownerId: string,
-      deadline: ResponseDeadline = "short",
-    ) =>
-      createContext({
-        testDependencies: {
-          caseLawSearchContinuation: createCaseLawContinuation({
-            store,
-            ownerId,
-            limits,
-            ...RESPONSE_DEADLINE[deadline].continuation,
-          }),
-          publicReadResponseDeadlineMs: RESPONSE_DEADLINE[deadline].ms,
-        },
-      });
-    const search = async (
-      context: AuthorizedMcpRequestContext,
-      args: McpToolCallInput<"search_case_law">,
-    ) =>
-      await handleMcpToolCall({ args, context, toolName: "search_case_law" });
-    const statusOf = (result: Awaited<ReturnType<typeof search>>) => {
-      expect(result.isError).not.toBe(true);
-      const { status } = asTestRaw<{ status?: string }>(
-        parseToolPayload(result),
-      );
-      return status ?? "finished";
-    };
-    const tokenOf = (result: Awaited<ReturnType<typeof search>>) =>
-      asTestRaw<{ continuationToken: string }>(parseToolPayload(result))
-        .continuationToken;
-    /**
-     * The running answer once the work has stored its progress. The first
-     * call's deadline may pass before any phrasing finishes, so the token reads
-     * the progress after it is stored instead of racing the clock.
-     */
-    const progressOnceStored = async (
-      context: AuthorizedMcpRequestContext,
-      hasProgress: (workId: string) => boolean,
-      args: McpToolCallInput<"search_case_law">,
-    ) => {
-      const continuation_token = tokenOf(await search(context, args));
-      await waitFor(
-        () => (hasProgress(continuation_token) ? true : undefined),
-        {
-          description: "the finished phrasings' progress is stored",
-        },
-      );
-      return parseToolPayload(
-        await search(context, { ...args, continuation_token }),
-      );
-    };
-
-    test("N parallel identical searches end in a continuation with one read and no error", async () => {
-      const { store } = createFakeContinuationStore();
-      const gate = gatedSearch();
-      const context = contextFor(store, "task-a");
+      const context = createContext();
       const calls = await Promise.all(
         Array.from(
-          { length: 20 },
+          { length: 5 },
           async () =>
-            await search(context, { country: "CZE", queries: ["contract"] }),
-        ),
-      );
-      expect(calls.map(statusOf)).toEqual(
-        Array.from({ length: 20 }, () => "running"),
-      );
-      expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(1);
-      gate.resolve(undefined);
-    });
-
-    test("N parallel distinct searches past the per-caller limit all answer, none fail", async () => {
-      const { store } = createFakeContinuationStore();
-      const gate = gatedSearch();
-      const context = contextFor(store, "task-a");
-      const calls = await Promise.all(
-        Array.from(
-          { length: 40 },
-          async (_, index) =>
-            await search(context, {
-              country: "CZE",
-              queries: [`query-${String(index)}`],
+            await handleMcpToolCall({
+              args: { country: "CZE", queries: ["contract"] },
+              context,
+              toolName: "search_case_law",
             }),
         ),
       );
       for (const call of calls) {
-        expect(statusOf(call)).toBe("running");
-      }
-      // The caller's concurrency is held: the rest queue or are told to come back.
-      expect(searchDecisionsHandlerMock.mock.calls.length).toBeLessThanOrEqual(
-        PUBLIC_READ_CONTINUATION_LIMITS.perCallerConcurrency,
-      );
-      gate.resolve(undefined);
-    });
-
-    test("a token resolves the finished answer on another task", async () => {
-      const { store, hasFinished } = createFakeContinuationStore();
-      const gate = gatedSearch();
-      const args = { country: "CZE", queries: ["contract"] };
-      const first = await search(contextFor(store, "task-a"), args);
-      const continuation_token = tokenOf(first);
-      gate.resolve(undefined);
-      await waitFor(
-        () => (hasFinished(continuation_token) ? true : undefined),
-        {
-          description: "the owning task stores the answer",
-        },
-      );
-
-      const other = await search(contextFor(store, "task-b"), {
-        ...args,
-        continuation_token,
-      });
-      expect(statusOf(other)).toBe("finished");
-      expect(
-        asTestRaw<MergedSearchPage>(parseToolPayload(other)).results.map(
-          ({ decisionId }) => decisionId,
-        ),
-      ).toEqual(["dec-contract"]);
-      expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(1);
-    });
-
-    test("when the owning task dies the next call runs the search again", async () => {
-      const { store, advance } = createFakeContinuationStore();
-      // The dead task's heartbeat stops with it.
-      store.renewLease = async () => Result.ok(false);
-      searchDecisionsHandlerMock.mockImplementationOnce(
-        async () => await Promise.withResolvers<never>().promise,
-      );
-      const args = { country: "CZE", queries: ["contract"] };
-      const first = await search(contextFor(store, "dead-task"), args);
-      const continuation_token = tokenOf(first);
-      advance(limits.leaseMs + 50);
-
-      searchDecisionsHandlerMock.mockImplementation(
-        async ({ body: { query } }: { body: { query: string } }) =>
-          answered(query),
-      );
-      const recovered = await search(contextFor(store, "live-task", "never"), {
-        ...args,
-        continuation_token,
-      });
-      expect(statusOf(recovered)).toBe("finished");
-    });
-
-    test("a token from another organization is not honoured", async () => {
-      const { store } = createFakeContinuationStore();
-      const gate = gatedSearch();
-      const args = { country: "CZE", queries: ["contract"] };
-      const first = await search(contextFor(store, "task-a"), args);
-      const continuation_token = tokenOf(first);
-      gate.resolve(undefined);
-
-      const stranger = createContext({
-        testDependencies: {
-          caseLawSearchContinuation: createCaseLawContinuation({
-            store,
-            ownerId: "task-b",
-            limits,
-          }),
-          publicReadResponseDeadlineMs: 15,
-        },
-      });
-      expectErrorEnvelope(
-        await search(
-          { ...stranger, organizationId: toSafeId<"organization">("org_2") },
-          { country: "CZE", queries: ["something else"], continuation_token },
-        ),
-        {
-          code: "continuation_expired",
-          message: "This continuation_token is unknown or has expired",
-          hint: "Call search_case_law again with the original arguments and without continuation_token; the search runs again.",
-        },
-      );
-    });
-
-    test("names the phrasings that finished and never presents them as the answer", async () => {
-      const { store, hasProgress } = createFakeContinuationStore();
-      const gate = Promise.withResolvers<undefined>();
-      searchDecisionsHandlerMock.mockImplementation(
-        async ({ body: { query } }: { body: { query: string } }) => {
-          if (query === "slow") {
-            await gate.promise;
-          }
-          return answered(query);
-        },
-      );
-      const payload = asTestRaw<{
-        status: string;
-        results?: unknown;
-        partial: {
-          finishedQueries: string[];
-          pendingQueries: string[];
-          decisions: { decisionId: string }[];
-        };
-      }>(
-        await progressOnceStored(contextFor(store, "task-a"), hasProgress, {
-          country: "CZE",
-          queries: ["fast", "slow"],
-        }),
-      );
-      expect(payload.status).toBe("running");
-      expect(payload.results).toBeUndefined();
-      expect(payload.partial.finishedQueries).toEqual(["fast"]);
-      expect(payload.partial.pendingQueries).toEqual(["slow"]);
-      expect(
-        payload.partial.decisions.map(({ decisionId }) => decisionId),
-      ).toEqual(["dec-fast"]);
-      gate.resolve(undefined);
-    });
-
-    test("a visibility change expires both progress and the finished page", async () => {
-      const { store, hasProgress, hasFinished } = createFakeContinuationStore();
-      const gate = Promise.withResolvers<undefined>();
-      let revision = "1";
-      const versionedContext = (ownerId: string) => {
-        const context = contextFor(store, ownerId);
-        return {
-          ...context,
-          get caseLawVisibilityRevision() {
-            return revision;
-          },
-        };
-      };
-      searchDecisionsHandlerMock.mockImplementation(
-        async ({ body: { query } }: { body: { query: string } }) => {
-          if (query === "slow") {
-            await gate.promise;
-          }
-          return answered(query);
-        },
-      );
-      const args = { country: "CZE", queries: ["fast", "slow"] };
-      const owner = versionedContext("task-a");
-      const collector = versionedContext("task-b");
-      const continuation_token = tokenOf(await search(owner, args));
-      const poll = { ...args, continuation_token };
-      const expectExpired = async () =>
-        expectErrorEnvelope(await search(collector, poll), {
-          code: "continuation_expired",
-          message: "This continuation_token is unknown or has expired",
-          hint: "Call search_case_law again with the original arguments and without continuation_token; the search runs again.",
-        });
-      try {
-        await waitFor(
-          () => (hasProgress(continuation_token) ? true : undefined),
-          {
-            description: "the first phrasing's progress is stored",
-          },
+        expect(call.isError).not.toBe(true);
+        const payload = asTestRaw<Record<string, unknown>>(
+          parseToolPayload(call),
         );
-        expect(parseToolPayload(await search(collector, poll))).toMatchObject({
-          status: "running",
-          partial: { decisions: [{ decisionId: "dec-fast" }] },
-        });
-        revision = "2";
-        await expectExpired();
-      } finally {
-        gate.resolve(undefined);
+        expect(payload).not.toHaveProperty("status");
+        expect(payload).not.toHaveProperty("continuationToken");
+        expect(JSON.stringify(payload)).toContain("dec-contract");
       }
-      await waitFor(
-        () => (hasFinished(continuation_token) ? true : undefined),
-        {
-          description: "the old generation's finished page is stored",
-        },
-      );
-      await expectExpired();
-      expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(2);
+      expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(5);
     });
 
-    test("keeps a phrasing that ran out of time among the pending ones", async () => {
-      const { store, hasProgress } = createFakeContinuationStore();
-      const gate = Promise.withResolvers<undefined>();
-      searchDecisionsHandlerMock.mockImplementation(
-        async ({ body: { query } }: { body: { query: string } }) => {
-          if (query === "expired") {
-            return new HttpStatusResponse(503, {
-              code: PUBLIC_READ_TIMEOUT_CODE,
-              message: "Public read timed out. Please try again.",
-            });
-          }
-          if (query === "slow") {
-            await gate.promise;
-          }
-          return answered(query);
-        },
-      );
-      const payload = asTestRaw<{
-        status: string;
-        partial: { finishedQueries: string[]; pendingQueries: string[] };
-      }>(
-        await progressOnceStored(contextFor(store, "task-a"), hasProgress, {
+    test("a continuation_token is refused with what to send instead", async () => {
+      const result = await handleMcpToolCall({
+        args: {
           country: "CZE",
-          queries: ["fast", "expired", "slow"],
-        }),
-      );
-      expect(payload.status).toBe("running");
-      expect(payload.partial.finishedQueries).toEqual(["fast"]);
-      expect(payload.partial.pendingQueries).toEqual(["expired", "slow"]);
-      gate.resolve(undefined);
+          queries: ["contract"],
+          continuation_token: "0".repeat(32),
+        },
+        context: createContext(),
+        toolName: uncheckedMcpToolName(
+          "search_case_law",
+          "sends continuation_token, which the schema no longer declares",
+        ),
+      });
+      const error = validationEnvelope(result);
+      expect(error["code"]).toBe("validation_error");
+      expect(error["hint"]).toContain("Remove 'continuation_token'");
+      expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
     });
 
     describe("the OpenAI-compatible search", () => {
-      const compatContext = (deadlineMs = PUBLIC_READ_RESPONSE_DEADLINE_MS) =>
-        createContext({
-          testDependencies: {
-            publicReadResponseDeadlineMs: deadlineMs,
-          },
-        });
       type CompatPage = {
         results: { id: string }[];
         nextCursor: string | null;
@@ -5047,7 +4725,7 @@ describe("OpenAI-compatible MCP tools", () => {
           answered(current),
         );
         const searchIds = async () => {
-          const result = await compatSearch(compatContext(), {
+          const result = await compatSearch(createContext(), {
             query: "náhrada",
           });
           expect(result.isError).not.toBe(true);
@@ -5068,7 +4746,7 @@ describe("OpenAI-compatible MCP tools", () => {
         );
         const caseLawVisibilityRevision = "42";
         const result = await compatSearch(
-          { ...compatContext(), caseLawVisibilityRevision },
+          { ...createContext(), caseLawVisibilityRevision },
           { query: "náhrada" },
         );
         expect(result.isError).not.toBe(true);
@@ -5077,8 +4755,9 @@ describe("OpenAI-compatible MCP tools", () => {
         );
       });
 
-      test("reads matters under the caller's slot and gives it back before the corpus wait", async () => {
+      test("reads matters and the corpus under one caller slot", async () => {
         let slots = 0;
+        let leases = 0;
         let slotsDuringMatterRead = -1;
         let slotsAtCorpusRead = -1;
         searchDecisionsHandlerMock.mockImplementation(
@@ -5087,7 +4766,7 @@ describe("OpenAI-compatible MCP tools", () => {
             return await Promise.resolve(answered(query));
           },
         );
-        const context = compatContext();
+        const context = createContext();
         const result = await compatSearch(
           {
             ...context,
@@ -5107,6 +4786,7 @@ describe("OpenAI-compatible MCP tools", () => {
               }),
               admitPublicRead: async ({ run }) => {
                 slots += 1;
+                leases += 1;
                 const value = await run(new AbortController().signal);
                 slots -= 1;
                 return Result.ok({ status: "leased" as const, value });
@@ -5116,123 +4796,30 @@ describe("OpenAI-compatible MCP tools", () => {
           { query: "náhrada" },
         );
         expect(result.isError).not.toBe(true);
+        expect(leases).toBe(1);
         expect(slotsDuringMatterRead).toBe(1);
         expect(slotsAtCorpusRead).toBe(1);
       });
 
-      for (const caseLawVisibilityRevision of [undefined, "42"]) {
-        test(`collects a 26-second corpus search using its retry cursor (revision ${caseLawVisibilityRevision ?? "none"})`, async () => {
-          const { store, hasAnyFinished } = createFakeContinuationStore();
-          const deadlineStarted = Promise.withResolvers<number>();
-          const deadlinePassed = Promise.withResolvers<undefined>();
-          const searchStarted = Promise.withResolvers<undefined>();
-          const searchFinished = Promise.withResolvers<undefined>();
-          let now = 0;
-          const owner = createCompatCorpusContinuation({
-            store,
-            ownerId: "compat-owner",
-            clock: {
-              now: () => now,
-              sleep: async (ms) => {
-                deadlineStarted.resolve(ms);
-                await deadlinePassed.promise;
-              },
-            },
-          });
-          const collector = createCompatCorpusContinuation({
-            store,
-            ownerId: "compat-collector",
-            ...RESPONSE_DEADLINE.never.continuation,
-          });
-          const contextWith = (compatCorpusContinuation: typeof owner) => ({
-            ...createContext({
-              testDependencies: { compatCorpusContinuation },
-            }),
-            caseLawVisibilityRevision,
-          });
-          searchDecisionsHandlerMock.mockImplementation(async () => {
-            searchStarted.resolve(undefined);
-            await searchFinished.promise;
-            return answered("slow");
-          });
-          const first = compatSearch(contextWith(owner), { query: "náhrada" });
-          let cursor: string;
-          try {
-            await searchStarted.promise;
-            expect(await deadlineStarted.promise).toBe(25_000);
-            now = 25_000;
-            deadlinePassed.resolve(undefined);
-            const page = asTestRaw<CompatPage>(parseToolPayload(await first));
-            expect(page.results).toEqual([]);
-            expect(page.paginationOutcome).toEqual(
-              SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-            );
-            cursor = page.nextCursor ?? panic("Expected a next cursor");
-          } finally {
-            now = 26_000;
-            searchFinished.resolve(undefined);
-          }
-          await waitFor(() => (hasAnyFinished() ? true : undefined), {
-            description: "the detached search stores its completed page",
-          });
-          const initialCalls = searchDecisionsHandlerMock.mock.calls.length;
-          expect(initialCalls).toBeGreaterThan(0);
-          const retry = { query: "náhrada", cursor };
-          const second = await compatSearch(contextWith(collector), retry);
-          const page = asTestRaw<CompatPage>(parseToolPayload(second));
-          expect(page.results.map(({ id }) => id)).toContain(
-            "decision:dec-slow",
-          );
-          expect(page.nextCursor).toBeNull();
-          expect(searchDecisionsHandlerMock).toHaveBeenCalledTimes(
-            initialCalls,
-          );
-
-          searchDecisionsHandlerMock.mockResolvedValue(answered("current"));
-          const fresh = await compatSearch(contextWith(collector), {
-            query: retry.query,
-          });
-          expect(
-            asTestRaw<CompatPage>(parseToolPayload(fresh)).results,
-          ).toEqual(
-            expect.arrayContaining([
-              expect.objectContaining({ id: "decision:dec-current" }),
-            ]),
-          );
-          const otherCaller = await compatSearch(
-            {
-              ...contextWith(collector),
-              userId: toSafeId<"user">("other-user"),
-            },
-            retry,
-          );
-          const otherIds = asTestRaw<CompatPage>(
-            parseToolPayload(otherCaller),
-          ).results.map(({ id }) => id);
-          expect(otherIds).toContain("decision:dec-current");
-          expect(otherIds).not.toContain("decision:dec-slow");
-          if (caseLawVisibilityRevision !== undefined) {
-            const updated = await compatSearch(
-              { ...contextWith(collector), caseLawVisibilityRevision: "43" },
-              retry,
-            );
-            const updatedIds = asTestRaw<CompatPage>(
-              parseToolPayload(updated),
-            ).results.map(({ id }) => id);
-            expect(updatedIds).toContain("decision:dec-current");
-            expect(updatedIds).not.toContain("decision:dec-slow");
-          }
+      test("a cursor that asked for the same page again is refused with how to start over", async () => {
+        const cursor = encodePaginationCursor([
+          null,
+          {},
+          {},
+          "01900000-0000-7000-8000-000000000000",
+        ]);
+        const result = await compatSearch(createContext(), {
+          query: "náhrada",
+          cursor,
         });
-      }
-    });
-
-    test("the response deadline stays under the search budget", () => {
-      expect(PUBLIC_READ_RESPONSE_DEADLINE_MS).toBeLessThan(
-        MCP_TOOL_LATENCY_BUDGET_OVERRIDES.search_case_law.budgetMs,
-      );
-      expect(PUBLIC_READ_RESPONSE_DEADLINE_MS).toBeLessThan(
-        MCP_TOOL_LATENCY_BUDGET_OVERRIDES.search_legislation.budgetMs,
-      );
+        expect(result.isError).toBe(true);
+        const { error } = asTestRaw<{
+          error: { code: string; hint: string };
+        }>(parseToolPayload(result));
+        expect(error.code).toBe("validation_error");
+        expect(error.hint).toContain("without cursor");
+        expect(searchDecisionsHandlerMock).not.toHaveBeenCalled();
+      });
     });
   });
 
@@ -5541,24 +5128,18 @@ describe("OpenAI-compatible MCP tools", () => {
 
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["thrown", "answered"] },
-        context: createContext({
-          testDependencies: {
-            caseLawSearchContinuation: createCaseLawContinuation({
-              store: createFakeContinuationStore().store,
-            }),
-          },
-        }),
+        context: createContext(),
         toolName: "search_case_law",
       });
 
       expect(validationEnvelope(result)).toMatchObject({
         code: "public_read_timeout",
-        retryable: true,
+        retryable: false,
       });
       expect(JSON.stringify(result)).not.toContain("private read diagnostics");
     });
 
-    test("stops each phrasing a reserve before its run's deadline", async () => {
+    test("stops each phrasing a reserve before its call's deadline", async () => {
       const budgetsSeen: (number | undefined)[] = [];
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body: { query } }: { body: { query: string } }) => {
@@ -5567,17 +5148,23 @@ describe("OpenAI-compatible MCP tools", () => {
         },
       );
 
-      await handleMcpToolCall({
-        args: { country: "CZE", queries: ["one", "two"] },
-        context: createContext(),
-        toolName: "search_case_law",
-      });
+      // The MCP server opens the call's latency scope at its response
+      // deadline; the reserve is 1 s of it.
+      const deadlineMs = mcpToolLatencyBudgetMs("search_case_law");
+      await runWithinRequestLatencyBudget(
+        { label: "search_case_law", budgetMs: deadlineMs },
+        async () =>
+          await handleMcpToolCall({
+            args: { country: "CZE", queries: ["one", "two"] },
+            context: createContext(),
+            toolName: "search_case_law",
+          }),
+      );
 
-      // A run has 60 s (`PUBLIC_READ_RUN_BUDGET_MS`); the reserve is 1 s of it.
       expect(budgetsSeen).toHaveLength(2);
       for (const budget of budgetsSeen) {
-        expect(budget).toBeLessThanOrEqual(59_000);
-        expect(budget).toBeGreaterThan(50_000);
+        expect(budget).toBeLessThanOrEqual(deadlineMs - 1000);
+        expect(budget).toBeGreaterThan(deadlineMs - 5000);
       }
     });
 
@@ -5614,24 +5201,18 @@ describe("OpenAI-compatible MCP tools", () => {
       );
     });
 
-    test("answers a typed timeout, not a promise to keep running, when no phrasing finished", async () => {
+    test("answers the narrowing timeout when no phrasing finished", async () => {
       searchDecisionsHandlerMock.mockImplementation(async () => timedOut());
 
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["one", "two"] },
-        context: createContext({
-          testDependencies: {
-            caseLawSearchContinuation: createCaseLawContinuation({
-              store: createFakeContinuationStore().store,
-            }),
-          },
-        }),
+        context: createContext(),
         toolName: "search_case_law",
       });
 
       expect(validationEnvelope(result)).toMatchObject({
         code: "public_read_timeout",
-        retryable: true,
+        retryable: false,
       });
     });
 
@@ -6522,7 +6103,6 @@ describe("OpenAI-compatible MCP tools", () => {
       "as_of",
       "limit",
       "cursor",
-      "continuation_token",
     ]);
     // The admitted set is rendered from the contract, so a new jurisdiction
     // reaches the advertised schema without an edit here.

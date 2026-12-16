@@ -641,14 +641,7 @@ describe("the chat read script policy", () => {
 });
 
 describe("secret-shaped script read parameters", () => {
-  test("a search's continuation cursor passes and a credential-shaped input stops the build", () => {
-    expect(() =>
-      refuseSecretScriptParameter({
-        toolName: "search_case_law",
-        paramName: "continuation_token",
-        paramPath: ["continuation_token"],
-      }),
-    ).not.toThrow();
+  test("a credential-shaped input stops the build", () => {
     expect(() =>
       refuseSecretScriptParameter({
         toolName: "search_case_law",

@@ -968,7 +968,6 @@
       "notRecorded": "Šis žingsnis atliktas anksčiau, nei stella pradėjo įrašyti, ko ieško kiekvienas žingsnis.",
       "nothingFound": "Nieko nerasta.",
       "passagesMatched": "{count, plural, one {# atitinkanti ištrauka} few {# atitinkančios ištraukos} many {# atitinkančios ištraukos} other {# atitinkančių ištraukų}}",
-      "stillRunning": "Dar vyksta. Rezultatus pateiks vėlesnė užklausa.",
       "technicalDetails": "Techninė informacija",
       "usedInAnswer": "Panaudota atsakyme",
       "versionFrom": "Redakcija nuo {date}"

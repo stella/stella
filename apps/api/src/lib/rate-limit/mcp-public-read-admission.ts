@@ -153,10 +153,7 @@ export const runWithPublicReadSlotWaitSink = <T>(
   fn: () => T,
 ): T => slotWaitSink.run(sink, fn);
 
-/**
- * Report a wait the request itself was held for. Detached work does not: its
- * waits overlap each other and outlive the call.
- */
+/** Report a wait the request itself was held for. */
 export const reportPublicReadSlotWait = (waitedMs: number): void => {
   slotWaitSink.getStore()?.(waitedMs);
 };
@@ -166,15 +163,7 @@ export type PublicReadSlotWait =
   /** Answer the refusal at once. */
   | { type: "none" }
   /** A request waits on it: at most `maxMs`, and not at all behind a full line. */
-  | { type: "bounded"; maxMs: number }
-  /**
-   * Detached work: until its signal aborts. It always gets a place, since its
-   * own gate (`mcp/public-read-continuation.ts`) bounds how much there is: in
-   * each API process as many runs per caller as the caller has slots. At the
-   * default 4 slots a caller's line so holds at most 16 reads a request waits
-   * on, plus 4 runs per API process.
-   */
-  | { type: "until_aborted" };
+  | { type: "bounded"; maxMs: number };
 
 const slotWaitBounds = (wait: PublicReadSlotWait, limit: number) => {
   switch (wait.type) {
@@ -182,11 +171,6 @@ const slotWaitBounds = (wait: PublicReadSlotWait, limit: number) => {
       return { maxMs: 0, lineLength: 0 };
     case "bounded":
       return { maxMs: wait.maxMs, lineLength: limit * WAITING_READS_PER_SLOT };
-    case "until_aborted":
-      return {
-        maxMs: Number.POSITIVE_INFINITY,
-        lineLength: Number.MAX_SAFE_INTEGER,
-      };
     default:
       wait satisfies never;
       return panic("Unhandled public-read slot wait");

@@ -41,16 +41,16 @@ describe("MCP tool latency budgets", () => {
     ).toEqual([]);
   });
 
-  test("fails a search that waits out a ten-second dependency", () => {
+  test("fails a search that runs past its response deadline", () => {
     expect(
       judgeMcpToolLatency({
         toolName: "search_legislation",
-        elapsedMs: 10_500,
+        elapsedMs: 20_500,
       }),
     ).toEqual({
       toolName: "search_legislation",
-      elapsedMs: 10_500,
-      budgetMs: 8000,
+      elapsedMs: 20_500,
+      budgetMs: 20_000,
       overBudget: true,
     });
     expect(

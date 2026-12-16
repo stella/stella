@@ -114,6 +114,7 @@ import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { externalRefFromColumns } from "@/api/lib/imports/external-ref";
 import { storedCorpusValidationFailure } from "@/api/lib/legal-search/corpus-storage";
+import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import type {
   LegalSearchDefaultProjection,
   LegalSearchProjection,
@@ -205,7 +206,7 @@ import {
   isReadCaseLawDecisionSuccess,
   type ReadCaseLawDecisionSuccess,
 } from "@/api/mcp/public-law-handlers";
-import { runContinuablePublicRead } from "@/api/mcp/public-read-continuation";
+import { runPublicSearch } from "@/api/mcp/public-read-request";
 import { READ_CONTACT_COLUMNS } from "@/api/mcp/read-contact-columns";
 import { serializeAuthorizedCorpusMcpResourceName } from "@/api/mcp/resource-serialization";
 import {
@@ -259,12 +260,10 @@ import { boundCaseLawSearchHeadnotes } from "./case-law-search-headnotes";
 import { searchNotesForCall } from "./search-notes";
 import {
   answeredPhrasingWarnings,
-  caseLawContinuationFor,
   caseLawReaderFor,
   caseLawSearchRequestFilters,
   caseLawSearchResults,
   facetValuesForFilters,
-  type FinishedSearchCaseLawData,
   listSearchCaseLawProvision,
   mcpCorpusQueryVariant,
   mergeCaseLawSearchHits,
@@ -272,7 +271,6 @@ import {
   mergedCaseLawPageEnd,
   mismatchedSearchCursorResult,
   PARTIAL_MATCH_WARNING_CODES,
-  phrasingProgressReporter,
   phrasingResultSet,
   readSearchProvision,
   resolveCaseLawSearchCursors,
@@ -284,7 +282,6 @@ import {
   searchCaseLawCallOutcome,
   searchCaseLawCallProfile,
   type SearchCaseLawData,
-  type SearchCaseLawPartial,
   type SearchProvisionArgRead,
   settleCaseLawQueryPages,
   stoppedOnTimeBudget,
@@ -299,11 +296,6 @@ import {
   SEARCH_ACROSS_MATTERS_TEXT_FIELD_SPECS,
 } from "./stella-tools-text-fields";
 import { MCP_NOTE_AUDIENCE } from "./tool-note-audience";
-
-export {
-  createCaseLawContinuation,
-  type CaseLawContinuation,
-} from "./stella-tools-case-law-helpers";
 
 const defaultReadWorkspaceHandler: typeof readWorkspaceHandler = async (
   input,
@@ -1687,9 +1679,9 @@ const handleReadContentAcrossMattersTool: TypedMcpToolHandler<
 
 /** The onboarding step belongs to the caller's organization, so it is added per call. */
 const withOnboardingNextStep = async (
-  response: InternalToolResult<FinishedSearchCaseLawData>,
+  response: InternalToolResult<SearchCaseLawData>,
   context: AuthorizedMcpRequestContext,
-): Promise<InternalToolResult<FinishedSearchCaseLawData>> => {
+): Promise<InternalToolResult<SearchCaseLawData>> => {
   // A page empty only because a phrasing timed out, or because its scan has
   // not come to a hit yet, is not an empty search, and its optional read must
   // not replace the cursor with an error.
@@ -1716,42 +1708,25 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
   if (!parsed.success) {
     return validationErrorResult(parsed.issues);
   }
-  const { continuation_token: continuationToken, ...searchArgs } =
-    parsed.output;
-  // A call admitted before a visibility change commits may finish under its revision.
-  // Public-law dispatches acquire revision authority in V2, once granted.
-  const { caseLawVisibilityRevision } = context;
+  const searchArgs = parsed.output;
   const observer = actionRequestObserver(
     context.organizationId,
     ACTION_COST_CALL_KIND.corpusRequest,
   );
-  return await runContinuablePublicRead({
+  const response = await runPublicSearch({
     toolName: SEARCH_CASE_LAW_TOOL,
-    continuation: caseLawContinuationFor(context),
-    args: searchArgs,
-    continuationToken,
-    ...(caseLawVisibilityRevision === undefined
-      ? {}
-      : { visibilityRevision: caseLawVisibilityRevision }),
     context,
-    // One record per run of the work, which a continuation token reattaches
-    // to rather than repeats.
-    execute: async (workArgs, run) =>
+    execute: async () =>
       await recordCaseLawSearchCall({
         surface: SEARCH_CALL_SURFACE.mcp,
-        profile: searchCaseLawCallProfile(workArgs),
-        country: searchCallCountry(workArgs.country),
+        profile: searchCaseLawCallProfile(searchArgs),
+        country: searchCallCountry(searchArgs.country),
         outcomeOf: searchCaseLawCallOutcome,
         run: async () =>
-          await searchCaseLawWork({
-            args: workArgs,
-            context,
-            observer,
-            ...run,
-          }),
+          await searchCaseLawWork({ args: searchArgs, context, observer }),
       }),
-    finish: async (response) => await withOnboardingNextStep(response, context),
   });
+  return await withOnboardingNextStep(response, context);
 };
 
 type CaseLawPhrasingRequestsOptions = {
@@ -1817,8 +1792,6 @@ type SearchCaseLawWorkOptions = {
   args: SearchCaseLawArgs;
   context: AuthorizedMcpRequestContext;
   observer: ReturnType<typeof actionRequestObserver>;
-  signal: AbortSignal;
-  reportProgress: (progress: SearchCaseLawPartial) => void;
 };
 
 const caseLawSearchHandlerFor = (context: AuthorizedMcpRequestContext) => {
@@ -1835,19 +1808,12 @@ const caseLawSearchHandlerFor = (context: AuthorizedMcpRequestContext) => {
       ) => await search<Projection>({ ...options, caseLawVisibilityRevision });
 };
 
-/**
- * The search itself, free of anything tied to the request: it may run after
- * the call that started it has answered. Everything here reads the public
- * corpus, so its answer can be stored and handed to another call.
- */
 const searchCaseLawWork = async ({
   args: searchArgs,
   context,
   observer,
-  signal,
-  reportProgress,
 }: SearchCaseLawWorkOptions): Promise<
-  InternalToolResult<FinishedSearchCaseLawData>
+  InternalToolResult<SearchCaseLawData>
 > => {
   const {
     country,
@@ -1936,10 +1902,6 @@ const searchCaseLawWork = async ({
     searchArgs,
     subCursors: resolved.cursors,
   });
-  const reportFinishedPhrasing = phrasingProgressReporter(
-    queries,
-    reportProgress,
-  );
   const callScope = createCaseLawSearchCallScope();
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
@@ -1953,11 +1915,12 @@ const searchCaseLawWork = async ({
             body,
             caseLawDb: caseLawReaderFor(context),
             observer,
-            signal,
+            // The call's own signal: a caller that leaves stops waiting on a
+            // search it shares with others, which goes on for them.
+            signal: getPublicReadSignal(),
             callScope,
           }),
       );
-      reportFinishedPhrasing(lane, outcome);
       return outcome;
     },
   });
@@ -1967,7 +1930,7 @@ const searchCaseLawWork = async ({
     return read.result;
   }
   // The one place a search that finished nothing inside its budget answers an
-  // error; the continuation reads that error as overload and runs it again.
+  // error: the narrowing timeout, or busy when it spent its time queued.
   if (read.type === "none_finished") {
     return read.result;
   }

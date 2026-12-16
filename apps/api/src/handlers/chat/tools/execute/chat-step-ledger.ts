@@ -130,8 +130,6 @@ type StepReading =
    * answer. It names what it holds and states nothing about the rest.
    */
   | { type: "part"; items: readonly FoundItem[] }
-  /** Still running when the step went on: what had finished by then. */
-  | { type: "running"; items: readonly FoundItem[] }
   /**
    * An answer that answers nothing that was asked: a search declined for a
    * country whose law is not served here, or a batch none of whose entries
@@ -158,8 +156,8 @@ type DecisionIdentity = Omit<
 
 /**
  * A decision as an answer names it, from whatever the answer carries: a
- * search hit names its court and links, a read that left out the details
- * and a search still running name its id and case number alone.
+ * search hit names its court and links, and a read that left out the
+ * details names its id and case number alone.
  */
 const decisionIdentity = (decision: {
   decisionId: string;
@@ -315,8 +313,7 @@ const pageReading = (
   },
   items: readonly FoundItem[],
 ): StepReading => {
-  const firstPage =
-    isAbsent(args["cursor"]) && isAbsent(args["continuation_token"]);
+  const firstPage = isAbsent(args["cursor"]);
   const readToTheEnd =
     page.paginationOutcome === undefined ||
     page.paginationOutcome.type === SEARCH_PAGINATION_COMPLETE.type;
@@ -391,24 +388,9 @@ export const STEP_RECORD_READERS = {
           ),
         );
       }
-      switch (data.status) {
-        case "running":
-          // Nothing had finished yet: no partial answer to name from.
-          if (data.partial === null) {
-            return { type: "running", items: [] };
-          }
-          return {
-            type: "running",
-            items: data.partial.decisions.map((decision) =>
-              foundDecision(decisionIdentity(decision), null),
-            ),
-          };
-        case "unavailable":
-          return { type: "unanswered" };
-        default:
-          data satisfies never;
-          return panic("Unhandled case-law search answer");
-      }
+      // The one answer with a status: a country not served here.
+      data.status satisfies "unavailable";
+      return { type: "unanswered" };
     },
   ),
   read_case_law_decision: stepReader(
@@ -446,15 +428,9 @@ export const STEP_RECORD_READERS = {
       if (!("status" in data)) {
         return pageReading(args, data, data.results.map(foundStatute));
       }
-      switch (data.status) {
-        case "running":
-          return { type: "running", items: [] };
-        case "unavailable":
-          return { type: "unanswered" };
-        default:
-          data satisfies never;
-          return panic("Unhandled legislation search answer");
-      }
+      // The one answer with a status: a country not served here.
+      data.status satisfies "unavailable";
+      return { type: "unanswered" };
     },
   ),
   read_statute: stepReader(
@@ -718,8 +694,6 @@ const outcomeOf = (
       return "ok";
     case "complete":
       return reading.items.length === 0 ? "nothingFound" : "ok";
-    case "running":
-      return "running";
     default:
       reading satisfies never;
       return panic("Unhandled step reading");

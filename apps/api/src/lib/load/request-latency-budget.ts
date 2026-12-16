@@ -34,9 +34,10 @@ type RequestLatencyScope = {
   /** `performance.now()` at which the budget runs out. */
   readonly deadlineAtMs: number;
   /**
-   * `performance.now()` by which the caller wants an answer, when the work may
-   * outlive that call and its budget is longer. Nothing is cancelled at it by
-   * itself: optional work asks for it (`runBeforeAnswerDeadline`).
+   * `performance.now()` by which the work wants its answer in hand, before the
+   * budget ends, so the rest of the budget shapes and sends it. Nothing is
+   * cancelled at it by itself: optional work asks for it
+   * (`runBeforeAnswerDeadline`).
    */
   readonly answerAtMs?: number | undefined;
 };
@@ -44,11 +45,9 @@ type RequestLatencyScope = {
 const requestLatencyScope = new AsyncLocalStorage<RequestLatencyScope>();
 
 /**
- * The one way a scope is made. An answer due before the work began (a run
- * that starts after the call that asked for it has already answered) is due
- * at the start: the caller no longer waits. So the answer deadline is never
- * before the start, and a scope cut at it (`runBeforeAnswerDeadline`) never
- * has a negative budget.
+ * The one way a scope is made. An answer due before the work began is due at
+ * the start, so the answer deadline is never before the start, and a scope
+ * cut at it (`runBeforeAnswerDeadline`) never has a negative budget.
  */
 const latencyScope = ({
   label,
@@ -129,8 +128,8 @@ const answerDeadlineAtMs = (scope: RequestLatencyScope): number =>
 /**
  * What is left until the caller wants its answer; undefined outside a scope.
  * Work the answer can do without asks this before it starts, not
- * `remainingRequestBudgetMs`, which in work that may outlive its call is how
- * long the work may run and not how long anyone waits for it.
+ * `remainingRequestBudgetMs`, which also counts the time kept to shape the
+ * answer.
  */
 export const remainingAnswerTimeMs = (): number | undefined => {
   const scope = requestLatencyScope.getStore();
@@ -156,6 +155,27 @@ export const runBeforeAnswerDeadline = <T>(fn: () => T): T => {
       ...scope,
       budgetMs: scope.budgetMs - (scope.deadlineAtMs - deadlineAtMs),
       deadlineAtMs,
+    }),
+    fn,
+  );
+};
+
+/**
+ * Run `fn` wanting its answer in hand once `share` of what is left of the
+ * budget has passed: optional work stops there (`runBeforeAnswerDeadline`),
+ * and the rest of the budget shapes the answer. Outside a scope, `fn` runs as
+ * it is.
+ */
+export const runWithAnswerDeadline = <T>(share: number, fn: () => T): T => {
+  const scope = requestLatencyScope.getStore();
+  if (scope === undefined) {
+    return fn();
+  }
+  const now = performance.now();
+  return requestLatencyScope.run(
+    latencyScope({
+      ...scope,
+      answerAtMs: now + Math.max(0, scope.deadlineAtMs - now) * share,
     }),
     fn,
   );

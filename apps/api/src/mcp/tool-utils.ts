@@ -87,10 +87,7 @@ import {
 } from "@/api/mcp/error-codes";
 import { uuidInputSchema } from "@/api/mcp/input-schemas";
 import type { CheckedOutput } from "@/api/mcp/output-excess-keys";
-import {
-  MCP_INTERNAL_TOOL_FAILURE,
-  MCP_TOOL_CALL_STILL_RUNNING,
-} from "@/api/mcp/tool-call-outcome";
+import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import { TOOL_CONFIRMATION } from "@/api/mcp/tool-confirmation";
 import type { ToolConfirmation } from "@/api/mcp/tool-confirmation";
 import type {
@@ -329,9 +326,6 @@ export const serializeToolResult = (
     return {
       content: [{ type: "text", text }],
       ...(structuredContent === undefined ? {} : { structuredContent }),
-      ...(result[MCP_TOOL_CALL_STILL_RUNNING] === true
-        ? { [MCP_TOOL_CALL_STILL_RUNNING]: true }
-        : {}),
     };
   }
 
@@ -740,6 +734,31 @@ export const searchToolCallOutcome = <TData>(
   return answerOutcome(response.data);
 };
 
+/** The public searches, which answer inside their call. */
+export type PublicSearchToolName =
+  "search" | "search_case_law" | "search_legislation";
+
+/** How each search's caller narrows a read that ran out of time. */
+const NARROWING_BY_TOOL = {
+  search: "narrow the query",
+  search_case_law:
+    "use fewer queries or a narrower court, date range or provision filter",
+  search_legislation: "narrow the query or its filters",
+} as const satisfies Record<PublicSearchToolName, string>;
+
+/**
+ * A search that ran and did not finish in its call's time. Repeating it
+ * unchanged meets the same cost, so the hint narrows it; a search that could
+ * not start for capacity answers `busy` with `retryAfterMs` instead.
+ */
+export const publicSearchTimedOutResult = (toolName: PublicSearchToolName) =>
+  structuredErrorResult({
+    code: "public_read_timeout",
+    message: `This ${toolName} call ran out of time before it finished. Nothing was returned, so do not treat it as an empty result.`,
+    hint: `Do not repeat it unchanged: it would run out of time again. Instead, ${NARROWING_BY_TOOL[toolName]}.`,
+    retryable: false,
+  });
+
 export const caseLawSearchTimeoutResult = (
   error: unknown,
 ): InternalToolErrorResult | null => {
@@ -753,12 +772,7 @@ export const caseLawSearchTimeoutResult = (
     sink: CASE_LAW_SEARCH_TIMEOUT_SINK,
     ctx: { source: "mcp" },
   });
-  return structuredErrorResult({
-    code: "public_read_timeout",
-    message: "Case-law search exceeded its time budget.",
-    hint: "Repeat the identical search_case_law call once before changing it. If it times out again, use fewer queries or a narrower court, date range or provision filter.",
-    retryable: true,
-  });
+  return publicSearchTimedOutResult("search_case_law");
 };
 
 const SEARCH_INDEX_UNAVAILABLE_SINK = failureSink({

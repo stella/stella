@@ -14,6 +14,7 @@ import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated
 import type { McpDeprecatedSingleRead } from "@stll/api-contract/mcp-deprecated-aliases";
 
 import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
+import { runWithSearchCallerSlotWait } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { captureError } from "@/api/lib/analytics/capture";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { resourcesAreVisible } from "@/api/lib/entities/resource-access";
@@ -78,11 +79,7 @@ import {
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
 import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
-import {
-  CONTINUABLE_PUBLIC_READ_TOOLS,
-  requestSlotWait,
-  runAfterSlotWait,
-} from "@/api/mcp/public-read-continuation";
+import { requestSlotWait } from "@/api/mcp/public-read-request";
 import {
   getStaticMcpToolDefinition,
   getStaticMcpToolHandler,
@@ -1064,22 +1061,6 @@ const runAuthorizedMcpToolCall = async ({
   if (budgetMs === undefined) {
     return await run();
   }
-  // Continued reads lease for detached work. Compatibility search leases its
-  // matter and corpus reads separately.
-  if (toolName === "search" || CONTINUABLE_PUBLIC_READ_TOOLS.has(toolName)) {
-    const finished = await runWithPublicReadScope(
-      { budgetMs, signal: context.request?.signal },
-      run,
-    );
-    return Result.isOk(finished)
-      ? finished.value
-      : internalErrorResult({
-          mode,
-          context,
-          toolName,
-          error: finished.error,
-        });
-  }
   let waitedMs = 0;
   const admitted = await (
     dependencies?.admitPublicRead ??
@@ -1097,8 +1078,8 @@ const runAuthorizedMcpToolCall = async ({
       await runAsCorpusSearchCaller(
         mcpPublicReadCallerKey(context),
         async () =>
-          await runAfterSlotWait(
-            { label: toolName, waitedMs },
+          await runWithSearchCallerSlotWait(
+            waitedMs,
             async () => await runWithPublicReadScope({ budgetMs, signal }, run),
           ),
       ),
