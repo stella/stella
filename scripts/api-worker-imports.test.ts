@@ -714,6 +714,11 @@ review(
   "apps/api/scripts/migrate-shared-test-template.ts",
 );
 review(
+  "Role census generator sets the migration environment of its own cluster",
+  gated,
+  "apps/api/scripts/update-role-privilege-census.ts",
+);
+review(
   "Development stack checks the seeded database",
   database,
   "apps/api/scripts/seed-seal.ts",
