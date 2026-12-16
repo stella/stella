@@ -60,7 +60,16 @@ await runScriptWithErrorOutput(async () => {
               cursor === null ? null : brandPersistedCaseLawDecisionId(cursor),
             size,
           });
-          return { cursor: page.cursor, done: page.done, value: page };
+          // The pass counts a page held at its first decision against its
+          // lock wait bound; it reads that from the step's rejection.
+          if (page.isErr()) {
+            throw page.error;
+          }
+          return {
+            cursor: page.value.cursor,
+            done: page.value.done,
+            value: page.value,
+          };
         }),
       onBatch: ({ value }) => {
         linked += value.linked;

@@ -590,8 +590,10 @@ if (!databaseUrl || !enabled) {
       await withHeldRow(
         DECISIONS_ONLY,
         async ({ hold, release, rows, scopedDb }) => {
-          const link = async (after: SafeId<"caseLawDecision"> | null) =>
-            await scopedDb(
+          // A page held at its first decision rejects, as the pass's step
+          // does in the roster import.
+          const link = async (after: SafeId<"caseLawDecision"> | null) => {
+            const page = await scopedDb(
               async (tx) =>
                 await relinkUnmatchedDecisionJudgesPage(tx, {
                   ...COURT,
@@ -599,6 +601,11 @@ if (!databaseUrl || !enabled) {
                   size: ROWS,
                 }),
             );
+            if (page.isErr()) {
+              throw page.error;
+            }
+            return page.value;
+          };
           const before = rows.decisionIds.at(HELD - 1) ?? panic("No such row");
           await hold();
           expect(await link(null)).toEqual({

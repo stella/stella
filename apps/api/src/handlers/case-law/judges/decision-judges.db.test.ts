@@ -67,6 +67,14 @@ const inTx =
   async (input: TInput): Promise<TResult> =>
     await transactionScopedDb(db)(async (tx) => await write(tx, input));
 
+/** One relink page; no other writer runs here, so none is held. */
+const relinkPage = async (
+  options: Parameters<typeof relinkUnmatchedDecisionJudgesPage>[1],
+): Promise<RelinkUnmatchedDecisionJudgesPage> => {
+  const page = await inTx(relinkUnmatchedDecisionJudgesPage)(options);
+  return page.isOk() ? page.value : panic(page.error.message);
+};
+
 const insertJudge = async (
   fullName: string,
   court: string = COURT,
@@ -227,7 +235,7 @@ test(
     await insertJudge(LATE_ARRIVAL, OTHER_COURT);
 
     expect(
-      await inTx(relinkUnmatchedDecisionJudgesPage)({
+      await relinkPage({
         country: COUNTRY,
         court: COURT,
         after: null,
@@ -243,7 +251,7 @@ test(
     // Nothing is left to link, so a second walk covers nothing and keeps the
     // cursor it was given.
     expect(
-      await inTx(relinkUnmatchedDecisionJudgesPage)({
+      await relinkPage({
         country: COUNTRY,
         court: COURT,
         after: null,
@@ -290,7 +298,7 @@ test(
     const pages: RelinkUnmatchedDecisionJudgesPage[] = [];
     let after: SafeId<"caseLawDecision"> | null = null;
     while (true) {
-      const page = await inTx(relinkUnmatchedDecisionJudgesPage)({
+      const page = await relinkPage({
         country: COUNTRY,
         court: COURT,
         after,

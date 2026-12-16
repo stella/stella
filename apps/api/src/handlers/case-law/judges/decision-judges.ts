@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, inArray, isNull, sql } from "drizzle-orm";
 
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
@@ -486,15 +486,17 @@ export type RelinkUnmatchedDecisionJudgesPage = {
  * The page holds its decision rows before it writes their judges, as every
  * writer of a stored decision's judges does. It never waits for one: the page
  * ends before the first decision another writer holds, where the next one
- * begins. A page that begins at a held one throws `BackfillLockWaitError`, so
- * the pass counts it against its lock wait bound. The update reads the
+ * begins. A page that begins at a held one answers `BackfillLockWaitError`,
+ * which the pass counts against its lock wait bound. The update reads the
  * decision's court again: a decision that moved to another court since the
  * page was read is linked by whoever moved it.
  */
 export const relinkUnmatchedDecisionJudgesPage = async (
   tx: Pick<Transaction, "execute" | "update">,
   { country, court, after, size }: RelinkUnmatchedDecisionJudgesPageOptions,
-): Promise<RelinkUnmatchedDecisionJudgesPage> => {
+): Promise<
+  Result<RelinkUnmatchedDecisionJudgesPage, BackfillLockWaitError>
+> => {
   const page = executedRows(
     await tx.execute(sql`
       SELECT DISTINCT dj.decision_id AS id
@@ -520,17 +522,19 @@ export const relinkUnmatchedDecisionJudgesPage = async (
     writes: () => true,
   });
   if (locked.type === "held") {
-    throw new BackfillLockWaitError({
-      message: "Another writer holds the next decision to relink",
-      relation: "case_law_decisions",
-      cause: null,
-    });
+    return Result.err(
+      new BackfillLockWaitError({
+        message: "Another writer holds the next decision to relink",
+        relation: "case_law_decisions",
+        cause: null,
+      }),
+    );
   }
   const walked = locked.rows.map(({ id }) => id);
   const done = page.length < size && walked.length === page.length;
   const last = walked.at(-1);
   if (last === undefined) {
-    return { linked: 0, cursor: after, done };
+    return Result.ok({ linked: 0, cursor: after, done });
   }
   const relinked = replayWrite(caseLawDecisionJudges, {
     judgeId: sql`(
@@ -554,5 +558,5 @@ export const relinkUnmatchedDecisionJudgesPage = async (
     )
     .returning({ decisionId: caseLawDecisionJudges.decisionId });
 
-  return { linked: linked.length, cursor: last, done };
+  return Result.ok({ linked: linked.length, cursor: last, done });
 };
