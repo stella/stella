@@ -1,5 +1,10 @@
-import { isCaseLawJurisdiction } from "./case-law-jurisdictions";
+import {
+  CASE_LAW_JURISDICTIONS,
+  isCaseLawJurisdiction,
+} from "./case-law-jurisdictions";
 import type { CaseLawJurisdiction } from "./case-law-jurisdictions";
+import { citationTracking } from "./citation-tracking";
+import type { CitationTracking } from "./citation-tracking";
 
 export type ProvisionLinkCapability =
   | { type: "supported"; languages: readonly string[] }
@@ -41,6 +46,19 @@ export const provisionLinkCapability = (
   }
   return capability;
 };
+
+/** The countries whose decisions are read for the provisions they cite. */
+export const PROVISION_LINK_COUNTRIES = CASE_LAW_JURISDICTIONS.filter(
+  (country) => PROVISION_LINK_CAPABILITIES[country].type === "supported",
+);
+
+/** How far the decisions of these countries are read for provisions. */
+export const provisionLinkTracking = (
+  citingCountries: readonly string[],
+): CitationTracking =>
+  citationTracking(citingCountries, (country) =>
+    PROVISION_LINK_COUNTRIES.some((linked) => linked === country),
+  );
 
 export type ProvisionPendingCount =
   | {

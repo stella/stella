@@ -30,6 +30,13 @@ import {
   statuteVersionRouteParams,
 } from "@/routes/law/-statute-detail.logic";
 
+const AMENDMENTS_NOT_TRACKED = {
+  items: [],
+  observedAt: null,
+  coverage: { type: "not-tracked" },
+  truncated: false,
+} as const;
+
 const SLUG = "89-2012-sb-obcansky-zakonik";
 const COUNTRY_SEGMENT = "cze";
 const JUMP = "§ 2079";
@@ -90,7 +97,7 @@ const statute = (
   fulltext: null,
   id,
   language: "cs",
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   sections: null,
   slug: SLUG,
   sourceUrl: null,
@@ -116,7 +123,12 @@ const version = (
     ...rest
   } = statute(seed);
 
-  return { ...rest, amendedBy: null, changes: null, isDefault };
+  return {
+    ...rest,
+    amendedBy: AMENDMENTS_NOT_TRACKED,
+    changes: null,
+    isDefault,
+  };
 };
 
 /**

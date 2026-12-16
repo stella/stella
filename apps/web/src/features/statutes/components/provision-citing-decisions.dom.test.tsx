@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import { CITATION_TRACKINGS } from "@stll/api-contract/citation-tracking";
 import {
   PROVISION_CITING_FILTER_LIMITS,
   PROVISION_CITING_SNAPSHOT_LIMIT,
@@ -105,7 +106,14 @@ const page = (
   nextCursor: string | null = null,
   snapshot: CitingPage["snapshot"] = null,
   limit = 10,
-) => ({ items, limit, nextCursor, snapshot }) satisfies CitingPage;
+) =>
+  ({
+    items,
+    limit,
+    nextCursor,
+    snapshot,
+    tracking: "tracked",
+  }) satisfies CitingPage;
 
 const createClient = (leading: CitingDecisionRow[] = []) => {
   const client = new QueryClient({
@@ -213,6 +221,27 @@ const seed = (
     [null],
     filters,
   );
+
+for (const tracking of CITATION_TRACKINGS.filter(
+  (state) => state !== "tracked",
+)) {
+  test(`an empty list that is ${tracking} does not say that nothing cites the provision`, async () => {
+    const client = createClient();
+    seedPages(client, [{ ...page([]), tracking }], [null]);
+    const ui = await mount({ client });
+
+    expect(ui.queryByText(en.statutes.citingDecisionsNone)).toBeNull();
+  });
+}
+
+test("an empty first page with another behind it does not say that nothing cites the provision", async () => {
+  const client = createClient();
+  seed(client, [], "page-2");
+  const ui = await mount({ client });
+
+  expect(ui.queryByText(en.statutes.citingDecisionsNone)).toBeNull();
+  expect(ui.getByRole("button", { name: en.common.loadMore })).toBeTruthy();
+});
 
 for (const [locale, messages] of [
   ["en", en],

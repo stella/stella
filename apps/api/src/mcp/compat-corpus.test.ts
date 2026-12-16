@@ -1,5 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/server";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import fc from "fast-check";
 import type { InferOutput } from "valibot";
@@ -22,7 +22,9 @@ import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
+import type { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
 import { runTracedCaseLawSearch } from "@/api/handlers/case-law/decisions/search-telemetry";
+import type { searchLegislationHandler } from "@/api/handlers/legislation/search";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   corpusCountryQuotas,
@@ -53,6 +55,10 @@ import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuati
 import { heldDecisionReadState } from "@/api/tests/helpers/held-decision-read";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import type {
+  SearchHandlerFixture,
+  SearchHandlerPage,
+} from "@/api/tests/helpers/search-handler-fixture";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -74,8 +80,18 @@ const STATUTE_ELI = "/eli/cz/sb/2012/89";
 const APP_BASE_URL = getAppBaseUrl();
 
 const searchProviderSearchMock = mock();
-const searchDecisionsHandlerMock = mock();
-const searchLegislationHandlerMock = mock();
+const searchDecisionsHandlerMock =
+  mock<
+    SearchHandlerFixture<
+      typeof searchDecisionsHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+    >
+  >();
+const searchLegislationHandlerMock =
+  mock<
+    SearchHandlerFixture<
+      typeof searchLegislationHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+    >
+  >();
 const readGatedDecisionMock = mock();
 const resolveStatuteExpressionMock = mock();
 const readPublicLegislationHandlerMock = mock();
@@ -93,15 +109,32 @@ const emptyCatalogsByWorkspace = async ({
 const decisionHit = {
   decisionId: DECISION_ID,
   caseNumber: "29 Cdo 1234/2020",
-  caseNumberType: "case-number" as const,
+  caseNumberType: "case-number",
+  ecli: null,
+  identifiers: [{ type: "case-number", value: "29 Cdo 1234/2020" }],
+  identifiersOmitted: 0,
   court: "Nejvyšší soud",
+  courtAbbreviation: "NS",
+  courtTier: "supreme",
   country: "CZE",
   language: "cs",
   languageAlternates: [],
+  decisionDate: "2020-01-01",
+  decisionType: "judgment",
+  decisionTypeKind: "judgment",
   slug: "29-cdo-1234-2020",
-  headline: "<b>promlčení</b>",
   sourceUrl: "https://example.test/decision",
-};
+  headnote: { type: "absent", reason: "not_published" },
+  keywords: null,
+  textAvailability: "available",
+  textWithheldReason: null,
+  citationCount: 0,
+  citationAuthority: 0,
+  matchingPassages: 1,
+  createdAt: "2020-01-01T00:00:00.000Z",
+} as const satisfies SearchHandlerPage<
+  typeof searchDecisionsHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+>["hits"][number];
 
 const statuteHit = {
   documentId: "00000000-0000-4000-8000-0000000f0001",
@@ -113,10 +146,15 @@ const statuteHit = {
   effectiveDate: "2014-01-01",
   language: "cs",
   score: 1,
-  headline: "<b>promlčení</b>",
   sourceUrl: "https://example.test/sb/2012/89",
   status: "in_force",
-};
+  match: { type: "strict" },
+  wordingCheck: "dated_wording",
+  versionValidFrom: "2014-01-01",
+  versionValidTo: null,
+} as const satisfies SearchHandlerPage<
+  typeof searchLegislationHandler<typeof LEGAL_SEARCH_PROJECTION.citation>
+>["items"][number];
 
 /**
  * `practiceJurisdictions` is the only jurisdiction signal this pair has. The
@@ -345,6 +383,7 @@ beforeEach(() => {
     async ({ body }: { body: unknown }) =>
       await Promise.resolve({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         hits:
           asTestRaw<{ country: string }>(body).country === decisionHit.country
             ? [decisionHit]
@@ -358,6 +397,7 @@ beforeEach(() => {
     async (input: unknown) =>
       await Promise.resolve({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         items:
           asTestRaw<{ jurisdiction: string }>(input).jurisdiction ===
           statuteHit.country
@@ -375,7 +415,7 @@ beforeEach(() => {
     citationsNextCursor: null,
     documentAst: null,
     fulltext: "Rozsudek Nejvyššího soudu ze dne 1. 1. 2020.",
-    source: { allowsDerivedAi: true },
+    aiUse: { text: true, publisherFields: true },
     textIncompleteReason: null,
     textWithheldReason: null,
   });
@@ -624,6 +664,7 @@ describe("compat search reaching the public corpus", () => {
         hits: [],
         nextCursor: null,
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
       });
       const payload = await run({
         context: createContext(),
@@ -723,11 +764,13 @@ describe("compat search reaching the public corpus", () => {
           hits: [],
           nextCursor: null,
           paginationOutcome: SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
         });
         searchLegislationHandlerMock.mockResolvedValue({
           items: [],
           nextCursor: null,
           paginationOutcome: statuteEnd,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
         });
         const payload = await run({
           context: createContext(),
@@ -780,6 +823,7 @@ describe("compat search reaching the public corpus", () => {
             }
             return {
               paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+              pageReach: SEARCH_PAGE_REACH.REACHED,
               hits: country === decisionHit.country ? [decisionHit] : [],
               nextCursor: null,
             };
@@ -885,6 +929,7 @@ describe("compat search reaching the public corpus", () => {
       async ({ body }: { body: unknown }) =>
         await Promise.resolve({
           paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
           hits:
             asTestRaw<{ country: string }>(body).country === decisionHit.country
               ? [multilingualHit]
@@ -1117,11 +1162,13 @@ describe("compat search reaching the public corpus", () => {
       });
       searchDecisionsHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         hits: [],
         nextCursor: "decisions-2",
       });
       searchLegislationHandlerMock.mockResolvedValue({
         paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
         items: [],
         nextCursor: null,
       });
@@ -1160,6 +1207,80 @@ describe("compat search reaching the public corpus", () => {
       expect(searchLegislationHandlerMock).not.toHaveBeenCalled();
     });
   });
+
+  // A stop is either stated by the outcome or left to the page's reach
+  // alone; both stop the corpus on the page itself.
+  test.each(
+    (["decisions", "statutes"] as const).flatMap((stoppedCorpus) =>
+      [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET, SEARCH_PAGINATION_COMPLETE].map(
+        (stopOutcome) => ({ stoppedCorpus, stopOutcome }),
+      ),
+    ),
+  )(
+    "$stoppedCorpus a budget stopped ($stopOutcome.type) keep this and the next page truncated and are not asked again",
+    async ({ stoppedCorpus, stopOutcome }) => {
+      await withCorpus(async () => {
+        const answer = (corpus: typeof stoppedCorpus, cursor: unknown) =>
+          corpus === stoppedCorpus
+            ? {
+                nextCursor: null,
+                paginationOutcome: stopOutcome,
+                pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+              }
+            : {
+                // The other corpus ends on its second page.
+                nextCursor: cursor === undefined ? `${corpus}-2` : null,
+                paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+                pageReach: SEARCH_PAGE_REACH.REACHED,
+              };
+        searchDecisionsHandlerMock.mockImplementation(
+          async ({ body }: { body: { cursor?: string | undefined } }) => ({
+            hits: [],
+            ...answer("decisions", body.cursor),
+          }),
+        );
+        searchLegislationHandlerMock.mockImplementation(
+          async ({ cursor }: { cursor?: string | undefined }) => ({
+            items: [],
+            ...answer("statutes", cursor),
+          }),
+        );
+        const search = async (cursor?: string) =>
+          await run({
+            context: createContext(),
+            call: async (callContext) =>
+              await mcpToolHandler(
+                COMPAT_TOOL_SET,
+                "search",
+              )({
+                args: {
+                  query: "promlčení",
+                  ...(cursor === undefined ? {} : { cursor }),
+                },
+                context: callContext,
+              }),
+          });
+        const stopped = toolSearchOutcome(
+          SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+        );
+
+        const first = await search();
+        expect(first).toMatchObject({ paginationOutcome: stopped });
+
+        const stoppedMock =
+          stoppedCorpus === "decisions"
+            ? searchDecisionsHandlerMock
+            : searchLegislationHandlerMock;
+        stoppedMock.mockClear();
+        const second = await search(first.nextCursor ?? panic("No cursor"));
+        expect(stoppedMock).not.toHaveBeenCalled();
+        expect(second).toMatchObject({
+          paginationOutcome: stopped,
+          nextCursor: null,
+        });
+      });
+    },
+  );
 
   test("an undecodable cursor is a validation_error naming the field", async () => {
     await withCorpus(async () => {
@@ -1316,7 +1437,8 @@ describe("compat fetch reaching the public corpus", () => {
           documentUnavailable: false,
           documentUrl: "https://example.test/decision.pdf",
           fulltext: null,
-          source: { allowsDerivedAi, adapterKey },
+          source: { adapterKey },
+          aiUse: { text: allowsDerivedAi, publisherFields: allowsDerivedAi },
           textIncompleteReason: null,
           textWithheldReason: null,
         });
@@ -1357,15 +1479,14 @@ describe("compat fetch reaching the public corpus", () => {
     "a decision the completion check held back for %s answers that reason, not the body state",
     async (reason) => {
       await withCorpus(async () => {
-        const { allowsDerivedAi, ...held } = heldDecisionReadState(reason);
         readGatedDecisionMock.mockResolvedValue({
           ...decisionHit,
           id: DECISION_ID,
           citationsFrom: [],
           citationsTo: [],
           citationsNextCursor: null,
-          ...held,
-          source: { allowsDerivedAi, adapterKey: "cz-ns" },
+          ...heldDecisionReadState(reason),
+          source: { adapterKey: "cz-ns" },
         });
 
         const payload = await run({
@@ -1466,7 +1587,7 @@ describe("compat fetch reaching the public corpus", () => {
         citationsNextCursor: null,
         documentAst: null,
         fulltext: "Rozsudek",
-        source: { allowsDerivedAi: false },
+        aiUse: { text: false, publisherFields: false },
         textIncompleteReason: null,
         textWithheldReason: "source_licence",
       });
@@ -1582,7 +1703,7 @@ describe("the law audience reaches no matter data", () => {
         citationsTo: [],
         citationsNextCursor: null,
         fulltext: texts.join("\n\n"),
-        source: { allowsDerivedAi: true },
+        aiUse: { text: true, publisherFields: true },
         textIncompleteReason: null,
         textWithheldReason: null,
         documentAst: {

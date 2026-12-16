@@ -23,6 +23,8 @@ const validCitation = {
 } satisfies CitationPage["citations"][number];
 
 const validPage = {
+  tracking: "tracked",
+  unlinkedJurisdictions: [],
   doctrineAvailability: "unavailable",
   appealReviews: noDecisionReviewFound(),
   decisionId: "synthetic-subject",

@@ -68,6 +68,8 @@ const listDecisionCitations = createSafePublicSubjectFollowUpHandler({
     }
     return projectResponseText(
       {
+        tracking: read.page.tracking,
+        unlinkedJurisdictions: [...read.page.unlinkedJurisdictions],
         doctrineAvailability: read.page.doctrineAvailability,
         items: read.page.items.map(({ passage: _passage, ...item }) => item),
         limit: prepared.page.limit,

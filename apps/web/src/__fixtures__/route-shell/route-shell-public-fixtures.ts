@@ -15,6 +15,13 @@ import type { Route as CourtBrowseRoute } from "@/routes/law/$country/courts/$";
 import type { Route as JurisdictionHubRoute } from "@/routes/law/$country/index";
 import type { Route as StatuteRoute } from "@/routes/law/$country/statutes/$slug/index";
 
+const AMENDMENTS_NOT_TRACKED = {
+  items: [],
+  observedAt: null,
+  coverage: { type: "not-tracked" },
+  truncated: false,
+} as const;
+
 export const publicRouteExceptions: ReadonlyMap<string, string> = new Map([
   ["/", "RootRedirect immediately navigates according to the audience; it has no stable leaf body. Destination routes are covered separately."],
   ["/law/cases/research/", "Retired research link redirects to the case-law results, covered separately."],
@@ -83,10 +90,10 @@ const decision = {
   slug: "fixture",
   source: {
     adapterKey: "fixture",
-    allowsDerivedAi: true,
     id: toSafeId<"caseLawSource">("00000000-0000-4000-8000-000000000012"),
     name: "Fixture source",
   },
+  aiUse: { text: true, publisherFields: true },
   sourceAttributionUrl: null,
   bodySource: { textSource: "host" },
   sourceLanguages: null,
@@ -116,7 +123,7 @@ const decisionData = {
 } satisfies typeof DecisionRoute.types.loaderData;
 
 const statute = {
-  pendingChanges: null,
+  pendingChanges: AMENDMENTS_NOT_TRACKED,
   expressionKind: "consolidation",
   windowDisposition: "effective",
   windowDispositionBasis: null,
@@ -358,6 +365,7 @@ export const publicFixtureResponse = (
     case "/v1/case/provisions/citation-counts":
       return Response.json({
         status: "ready",
+        tracking: "tracked",
         provisions: [],
       } satisfies NonNullable<
         Awaited<
@@ -373,6 +381,8 @@ export const publicFixtureResponse = (
         incoming: emptyTreatments,
         outgoing: emptyTreatments,
         precision: { status: "exact" },
+        incomingTracking: "tracked",
+        outgoingTracking: "tracked",
         incomingByYear: [],
       } satisfies NonNullable<
         Awaited<
@@ -384,12 +394,14 @@ export const publicFixtureResponse = (
         items: [],
         limit: 25,
         nextCursor: null,
+        tracking: "tracked",
+        unlinkedJurisdictions: [],
         doctrineAvailability: "available",
       } satisfies NonNullable<
         Awaited<ReturnType<DecisionEndpoint["citations"]["get"]>>["data"]
       >);
     case `/v1/case/decisions/${decision.id}/citations/leading`:
-      return Response.json({ items: [] } satisfies NonNullable<
+      return Response.json({ items: [], tracking: "tracked" } satisfies NonNullable<
         Awaited<
           ReturnType<DecisionEndpoint["citations"]["leading"]["get"]>
         >["data"]

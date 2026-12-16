@@ -18,6 +18,7 @@ import {
   caseLawPublicReadDb,
   type CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
@@ -359,7 +360,10 @@ export const corpusIndexProviderHits = ({
         headline: row.textShown ? (snippetById.get(hit.id) ?? null) : null,
         anchorId: row.textShown ? (anchorIdById.get(hit.id) ?? null) : null,
         matchingPassages: passageCountById.get(hit.id) ?? 1,
-        citationCount: row.citationCount,
+        citationCount: servedCitationCount({
+          country: row.country,
+          count: row.citationCount,
+        }),
         citationAuthority: hit.citationAuthority,
         score: hit.score,
         createdAt: row.createdAt.toISOString(),

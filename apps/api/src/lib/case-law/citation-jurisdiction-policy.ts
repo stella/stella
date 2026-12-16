@@ -1,4 +1,5 @@
 // parser-output-unchanged: [case-law-citations] adds the reach of a key change several decisions share, read by the reopen drain only; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] adds read-side helpers naming jurisdictions whose cross-border citations remain unresolved; resolution policy is unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
  *
@@ -172,6 +173,42 @@ export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
   CaseLawJurisdiction,
   CitationResolutionJurisdictionPolicy
 >;
+
+/**
+ * Jurisdictions whose decisions cite the European Court of Human Rights while
+ * the policy above resolves none of those citations: the convention states'
+ * courts and the Court of Justice. What cites a decision of that court is
+ * therefore known only in part, and a citation to it names no held decision.
+ */
+const CITES_UNRESOLVED = {
+  AUT: ["COE"],
+  BRA: [],
+  COE: [],
+  CZE: ["COE"],
+  EU: ["COE"],
+  GBR: ["COE"],
+  HUN: ["COE"],
+  POL: ["COE"],
+  SVK: ["COE"],
+  USA: [],
+} as const satisfies Record<
+  CaseLawJurisdiction,
+  readonly CaseLawJurisdiction[]
+>;
+
+/** Jurisdictions `citing` cites while its citations do not resolve to them. */
+export const jurisdictionsCitedUnresolved = (
+  citing: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] => CITES_UNRESOLVED[citing];
+
+/** Jurisdictions that cite `cited` without their citations resolving to it. */
+export const jurisdictionsCitingUnresolved = (
+  cited: CaseLawJurisdiction,
+): readonly CaseLawJurisdiction[] =>
+  CASE_LAW_JURISDICTIONS.filter((citing) => {
+    const unresolved: readonly CaseLawJurisdiction[] = CITES_UNRESOLVED[citing];
+    return unresolved.includes(cited);
+  });
 
 /**
  * The jurisdictions a citation written in `jurisdiction` may resolve into,

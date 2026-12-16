@@ -64,13 +64,19 @@ type MockReadsOptions = {
   analysisAnswers: readonly unknown[];
   /** The `updatedAt` each public decision read answers, in turn. */
   decisionVersions: readonly string[];
+  /** Fields the decision read answers besides the ones every read here needs. */
+  decisionFields?: Record<string, unknown>;
 };
 
 /**
  * Stands in for the public decision read and the analysis read; every
  * request's path is recorded.
  */
-const mockReads = ({ analysisAnswers, decisionVersions }: MockReadsOptions) => {
+const mockReads = ({
+  analysisAnswers,
+  decisionFields = {},
+  decisionVersions,
+}: MockReadsOptions) => {
   const paths: string[] = [];
   const count = (suffix: string) =>
     paths.filter((path) => path.endsWith(suffix)).length;
@@ -87,6 +93,7 @@ const mockReads = ({ analysisAnswers, decisionVersions }: MockReadsOptions) => {
         id: DECISION_ID,
         caseNumber: "1 A 1/2026",
         updatedAt: inTurn(decisionVersions, count(DECISION_PATH)),
+        ...decisionFields,
       });
     },
     { preconnect: previousFetch.preconnect },
@@ -113,6 +120,41 @@ const refetchDecision = async (queryClient: QueryClient) => {
   await queryClient.invalidateQueries(publicDecisionReadFilter(DECISION_ID));
   await queryClient.refetchQueries(publicDecisionReadFilter(DECISION_ID));
 };
+
+describe("the AI permission of a served decision", () => {
+  const PERMITS_NOTHING = { text: false, publisherFields: false };
+  const readWith = async (decisionFields: Record<string, unknown>) => {
+    mockReads({
+      analysisAnswers: [],
+      decisionFields,
+      decisionVersions: [VERSION_1],
+    });
+    return await newQueryClient().query(decisionOptions(DECISION_ID));
+  };
+
+  for (const aiUse of [
+    { text: true, publisherFields: true },
+    { text: false, publisherFields: true },
+  ]) {
+    test(`text ${String(aiUse.text)} is read as served`, async () => {
+      expect((await readWith({ aiUse })).aiUse).toEqual(aiUse);
+    });
+  }
+
+  // The API and the web roll out together, not in order.
+  for (const [name, fields] of [
+    ["an absent permission", {}],
+    ["one stated on the source", { source: { allowsDerivedAi: true } }],
+    ["an incomplete one", { aiUse: { text: true } }],
+    ["a value that is none", { aiUse: true }],
+  ] as const) {
+    test(`${name} permits nothing and keeps the decision`, async () => {
+      const decision = await readWith(fields);
+      expect(decision.aiUse).toEqual(PERMITS_NOTHING);
+      expect(decision.caseNumber).toBe("1 A 1/2026");
+    });
+  }
+});
 
 describe("decision analysis query", () => {
   test("returns completed sections while generation continues", async () => {

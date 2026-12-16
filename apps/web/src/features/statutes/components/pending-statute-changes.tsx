@@ -9,7 +9,8 @@ import { formatValidityDate } from "@/lib/statutes/statute-format";
 import { resolveAmendmentHref } from "./pending-statute-changes.logic";
 
 type PendingStatuteChangesProps = {
-  changes: PublicStatute["pendingChanges"];
+  /** Null in an answer of an API release that did not state its coverage. */
+  changes: PublicStatute["pendingChanges"] | null;
 };
 
 export const PendingStatuteChanges = ({
@@ -18,7 +19,8 @@ export const PendingStatuteChanges = ({
   const t = useTranslations();
   const formatter = useFormatter();
 
-  if (changes === null) {
+  // Where no amendment was read there is nothing to list and nothing to say.
+  if (changes === null || changes.coverage.type === "not-tracked") {
     return null;
   }
   if (changes.items.length === 0 && changes.coverage.type === "complete") {

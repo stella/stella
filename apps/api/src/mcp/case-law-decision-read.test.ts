@@ -118,6 +118,8 @@ const digestOf = (
       status: "bounded",
       capped: { incoming: false, outgoing: false },
     },
+    incomingTracking: "tracked",
+    outgoingTracking: "tracked",
     incomingByYear: [],
   },
   topCiting: { precision: "exact", items: [] },
@@ -270,6 +272,8 @@ describe("citation summary", () => {
             status: "bounded",
             capped: { incoming: true, outgoing: false },
           },
+          incomingTracking: "tracked",
+          outgoingTracking: "tracked",
           incomingByYear: [],
         },
       }),
@@ -288,6 +292,65 @@ describe("citation summary", () => {
     });
   });
 
+  test("a zero is a count only in a direction whose citations are tracked", () => {
+    const { summary } = digestOf();
+    const output = citationSummaryOutput(
+      digestOf({
+        summary: {
+          ...summary,
+          incomingTracking: "not_tracked",
+          outgoingTracking: "partly_tracked",
+        },
+      }),
+      appUrlOf,
+    );
+    expect(output.citedBy.count).toBeNull();
+    expect(output.cites.count).toBeNull();
+
+    const tracked = citationSummaryOutput(digestOf(), appUrlOf);
+    expect(tracked.citedBy.count).toBe(0);
+    expect(tracked.cites.count).toBe(0);
+  });
+
+  describe("doctrine counts", () => {
+    const none = { distinguishes: 0, limits: 0, not_stated: 0, unread: 0 };
+    const doctrineOf = (
+      incoming: typeof none,
+      incomingTracking: "tracked" | "not_tracked" = "tracked",
+    ) =>
+      citationSummaryOutput(
+        digestOf({
+          doctrineSummary: {
+            status: "available",
+            counts: { incoming, outgoing: none },
+            capped: { incoming: false, outgoing: false },
+            candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
+          },
+          summary: { ...digestOf().summary, incomingTracking },
+        }),
+        appUrlOf,
+      ).citedBy.doctrineCounts;
+
+    test("no citation was read: the zeros are not stated as counts", () => {
+      expect(doctrineOf({ ...none, unread: 4 })).toEqual({
+        status: "not_read",
+        unread: 4,
+        capped: false,
+        candidateWindow: CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT,
+      });
+      expect(doctrineOf(none, "not_tracked").status).toBe("not_read");
+    });
+
+    test("one read citation, or none to read, states the counts", () => {
+      for (const counted of [{ ...none, limits: 1, unread: 4 }, none]) {
+        expect(doctrineOf(counted)).toMatchObject({
+          status: "available",
+          counts: counted,
+        });
+      }
+    });
+  });
+
   test("exact counts omit bounded count markers", () => {
     const summary = citationSummaryOutput(
       digestOf({
@@ -295,6 +358,8 @@ describe("citation summary", () => {
           incoming: counts({ positive: 51 }),
           outgoing: counts({ neutral: 3 }),
           precision: { status: "exact" },
+          incomingTracking: "tracked",
+          outgoingTracking: "tracked",
           incomingByYear: [],
         },
       }),

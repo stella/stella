@@ -64,6 +64,11 @@ export const openDecisionOutput = v.variant("status", [
     metadata: readerMetadataSchema,
     withheldReason: withheldReasonSchema,
   }),
+  /** The text is not stored yet; a later read can hold it. */
+  v.strictObject({
+    status: v.literal("pending"),
+    metadata: readerMetadataSchema,
+  }),
   v.strictObject({
     status: v.literal("unavailable"),
     metadata: readerMetadataSchema,
@@ -127,6 +132,7 @@ export const blocksDecisionOutput = v.strictObject({
       status: v.literal("withheld"),
       withheldReason: withheldReasonSchema,
     }),
+    v.strictObject({ status: v.literal("pending") }),
     v.strictObject({ status: v.literal("unavailable") }),
   ]),
 });

@@ -166,6 +166,14 @@ const bodylessDecision: typeof readDecisionReaderSource = async (options) => {
   return { ...withheld, textAccess: "unavailable" };
 };
 
+const pendingDecision: typeof readDecisionReaderSource = async (options) => {
+  const bodyless = await bodylessDecision(options);
+  if (bodyless?.status !== "read") {
+    return panic("Fixture decision is not readable");
+  }
+  return { ...bodyless, textAccess: "pending" };
+};
+
 /** A coverage snapshot that could not be read. */
 const noCoverage = async () => await Promise.resolve(null);
 
@@ -226,6 +234,7 @@ describe("decision legal resolution", () => {
         country: "CZE",
         identifier: "3 Afs 41/2008 - 98",
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([row(), row()]),
         },
       }),
@@ -294,6 +303,7 @@ describe("decision legal resolution", () => {
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([row()]),
         read: readableDecision,
       },
@@ -303,6 +313,7 @@ describe("decision legal resolution", () => {
       document: {
         kind: "decision",
         decisionId: expect.any(String),
+        identityMatch: "exact",
         appealReviews: noDecisionReviewFound(),
         text: { status: "readable", charCount: expect.any(Number) },
       },
@@ -346,6 +357,7 @@ describe("decision legal resolution", () => {
             country: "CZE",
             identifier: "3 Afs 41/2008 - 98",
             dependencies: {
+              readCoverage: noCoverage,
               lookup: lookupRows([row()]),
               read: readableDecisionWith(source),
             },
@@ -373,6 +385,7 @@ describe("decision legal resolution", () => {
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([row()]),
         read: bodylessDecision,
       },
@@ -390,6 +403,7 @@ describe("decision legal resolution", () => {
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([row()]),
         read: licensedDecision,
       },
@@ -411,13 +425,19 @@ describe("decision legal resolution", () => {
       country: "CZE",
       identifier: "3 Afs 41/2008",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([row()]),
         read: readableDecision,
       },
     });
     expect(result).toMatchObject({
       status: "resolved",
-      document: { kind: "decision", caseNumber: "3 Afs 41/2008 - 98" },
+      document: {
+        kind: "decision",
+        caseNumber: "3 Afs 41/2008 - 98",
+        // The number names the file; the file may hold more than is stored.
+        identityMatch: "only_held",
+      },
     });
   });
 
@@ -429,13 +449,18 @@ describe("decision legal resolution", () => {
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([unsheeted]),
         read: readableDecision,
       },
     });
     expect(result).toMatchObject({
       status: "resolved",
-      document: { kind: "decision", decisionId: unsheeted.id },
+      document: {
+        kind: "decision",
+        decisionId: unsheeted.id,
+        identityMatch: "sheet_unchecked",
+      },
     });
   });
 
@@ -459,6 +484,7 @@ describe("decision legal resolution", () => {
         country: "CZE",
         identifier: "22 Ad 11/2023",
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([brno, ostrava]),
         },
       }),
@@ -502,6 +528,7 @@ describe("decision legal resolution", () => {
         country: "EU",
         identifier: "C-144/04",
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([order, judgment]),
         },
       }),
@@ -555,7 +582,10 @@ describe("decision legal resolution", () => {
       admission,
       country: "CZE",
       identifier: docket,
-      dependencies: { lookup: lookupRows([referral, extended]) },
+      dependencies: {
+        readCoverage: noCoverage,
+        lookup: lookupRows([referral, extended]),
+      },
     });
     expect(answer).toMatchObject({
       status: "ambiguous",
@@ -574,6 +604,7 @@ describe("decision legal resolution", () => {
         country: "CZE",
         identifier: extended.publishedCaseNumber,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([referral, extended]),
           read: readableDecision,
         },
@@ -608,6 +639,7 @@ describe("decision legal resolution", () => {
             country: "CZE",
             identifier: `${docket}-${String(sibling.sheet)}`,
             dependencies: {
+              readCoverage: noCoverage,
               lookup: lookupRows(siblings),
               read: readableDecision,
             },
@@ -650,6 +682,7 @@ describe("decision legal resolution", () => {
         country: "EU",
         identifier: caseNumber,
         dependencies: {
+          readCoverage: noCoverage,
           lookup,
           read: readableDecision,
         },
@@ -808,6 +841,7 @@ describe("decision legal resolution", () => {
       country: "CZE",
       identifier: requested.caseNumber,
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([requested]),
         read: async (options) => {
           const content = await readableDecision(options);
@@ -850,6 +884,7 @@ describe("decision legal resolution", () => {
       country: "CZE",
       identifier: "3 Afs 41/2008 - 98",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([row()]),
         read: missingDecision,
         readReviews: async ({ decisionIds }) =>
@@ -859,6 +894,24 @@ describe("decision legal resolution", () => {
     expect(result).toMatchObject({
       status: "resolved",
       document: { kind: "decision", text: { status: "unavailable" } },
+    });
+  });
+
+  test("marks a text that is not stored yet as pending, not unavailable", async () => {
+    const result = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "3 Afs 41/2008 - 98",
+      dependencies: {
+        readCoverage: noCoverage,
+        lookup: lookupRows([row()]),
+        read: pendingDecision,
+      },
+    });
+    expect(result).toMatchObject({
+      status: "resolved",
+      document: { kind: "decision", text: { status: "pending" } },
     });
   });
 
@@ -884,6 +937,7 @@ describe("decision legal resolution", () => {
         country: "CZE",
         identifier: "3 Afs 41/2008 - 98",
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([row()]),
           read,
         },
@@ -934,6 +988,7 @@ describe("decision legal resolution", () => {
       country: "EU",
       identifier: "ECLI:EU:C:2019:801",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: async () => [judgment],
         read: readableDecision,
       },
@@ -988,12 +1043,15 @@ describe("a docket at other courts", () => {
       dependencies: {
         lookup: lookupRows(regionalHolders()),
         read: async () => panic("Wrong-court result must not fetch text"),
+        readCoverage: noCoverage,
       },
     });
     expect(v.safeParse(legalResolveResponseSchema, result).success).toBe(true);
     expect(result).toMatchObject({
       status: "not_found",
       reason: "not_at_this_court",
+      basis: { completeness: "complete" },
+      coverage: { status: "unavailable" },
       otherCourtCandidates: [
         {
           court: "Krajský soud v Českých Budějovicích",
@@ -1023,6 +1081,7 @@ describe("a docket at other courts", () => {
         country: "CZ",
         identifier,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows(regionalHolders()),
           read: readableDecision,
         },
@@ -1054,6 +1113,7 @@ describe("a docket at other courts", () => {
       country: "CZ",
       identifier: "KS České Budějovice 65 A 3/2025-226",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: async ({ locator }) =>
           locator.kind === "docket" && locator.selector.kind === "none"
             ? [selected, other]
@@ -1086,6 +1146,7 @@ describe("a docket at other courts", () => {
       country: "CZ",
       identifier: "KS Praha 65 A 3/2025",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([olomouc, undated, budejovice]),
         read: async () => panic("Wrong-court result must not fetch text"),
       },
@@ -1122,6 +1183,7 @@ describe("a docket at other courts", () => {
         country: "CZ",
         identifier,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([budejovice]),
           read: async () => panic("Another court must not fetch text"),
         },
@@ -1155,6 +1217,7 @@ describe("a docket at other courts", () => {
         country: "CZ",
         identifier,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([budejovice]),
           read: async () => panic("An unknown court must not fetch text"),
         },
@@ -1182,6 +1245,7 @@ describe("a docket at other courts", () => {
       country: "CZ",
       identifier: "rozsudek 65 A 3/2025",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([budejovice]),
         read: readableDecision,
       },
@@ -1208,6 +1272,7 @@ describe("a docket at other courts", () => {
         country: "CZ",
         identifier,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([budejovice]),
           read: readableDecision,
         },
@@ -1229,6 +1294,7 @@ describe("a docket at other courts", () => {
       country: "CZ",
       identifier: "soud v Neznámově 65 A 3/2025",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([budejovice]),
         read: async () => panic("An unknown court must not fetch text"),
       },
@@ -1244,7 +1310,10 @@ describe("a docket at other courts", () => {
       admission,
       country: "CZ",
       identifier: "65 A 3/2025",
-      dependencies: { lookup: lookupRows(regionalHolders()) },
+      dependencies: {
+        readCoverage: noCoverage,
+        lookup: lookupRows(regionalHolders()),
+      },
     });
     expect(result).toMatchObject({ status: "ambiguous" });
     expect(result).not.toHaveProperty("otherCourtCandidates");
@@ -1255,7 +1324,11 @@ describe("a docket at other courts", () => {
       admission,
       country: "CZ",
       identifier: "NSS 3 Afs 41/2008-98",
-      dependencies: { lookup: lookupRows([row()]), read: readableDecision },
+      dependencies: {
+        readCoverage: noCoverage,
+        lookup: lookupRows([row()]),
+        read: readableDecision,
+      },
     });
     expect(result).toMatchObject({
       status: "resolved",
@@ -1270,6 +1343,7 @@ describe("a docket at other courts", () => {
       country: "CZ",
       identifier: "KS České Budějovice 65 A 3/2025-226",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows(regionalHolders().slice(0, 1)),
         read: readableDecision,
       },
@@ -1287,6 +1361,7 @@ describe("a docket at other courts", () => {
       country: "SK",
       identifier: "Krajský súd v Bratislave 1S/1/2020",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: lookupRows([
           {
             ...regionalRow("Krajský súd v Košiciach", "133"),
@@ -1335,11 +1410,14 @@ describe("a docket at other courts", () => {
           },
         ]),
         read: async () => panic("Wrong-court result must not fetch text"),
+        readCoverage: noCoverage,
       },
     });
     expect(result).toMatchObject({
       status: "not_found",
       reason: "not_at_this_court",
+      basis: { completeness: "complete" },
+      coverage: { status: "unavailable" },
       otherCourtCandidates: [
         { court: "Krajský soud v Hradci Králové", subjectSummary: null },
       ],
@@ -1385,6 +1463,7 @@ describe("a district court named around the docket", () => {
         country: "CZE",
         identifier,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([holder]),
           read: async () => panic("Another court must not fetch text"),
         },
@@ -1429,6 +1508,7 @@ describe("a district court named around the docket", () => {
         country: "CZE",
         identifier,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: lookupRows([olomouc, prague]),
           read: readableDecision,
         },
@@ -1450,7 +1530,7 @@ describe("a district court named around the docket", () => {
       admission,
       country: "CZE",
       identifier: "OSXQ 8 C 123/2024",
-      dependencies: { lookup: lookupRows([holder]) },
+      dependencies: { readCoverage: noCoverage, lookup: lookupRows([holder]) },
     });
     expect(named).toMatchObject({
       status: "not_found",
@@ -1485,6 +1565,7 @@ describe("a Supreme Court collection citation", () => {
       country: "CZ",
       identifier: "č. 9/1971 Sb. rozh. obč.",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: async ({ locator }) => {
           locators.push(locator);
           return locator.kind === "reporter" && locator.value === "Rc 9/1971"
@@ -1507,6 +1588,7 @@ describe("a Supreme Court collection citation", () => {
       country: "CZ",
       identifier: "R 9/1971",
       dependencies: {
+        readCoverage: noCoverage,
         lookup: async ({ locator }) =>
           locator.kind === "reporter" && locator.value === "R 9/1971"
             ? [civil, criminal]
@@ -1585,6 +1667,7 @@ describe("the kind a citation names", () => {
     ).toMatchObject({
       status: "not_found",
       reason: "other_kind_held",
+      coverage: { status: "unavailable" },
       heldDecisions: [
         {
           decisionId: opinion.id,
@@ -1637,7 +1720,36 @@ describe("the kind a citation names", () => {
     expect(answer).toMatchObject({
       status: "not_found",
       reason: "no_exact_identity",
+      basis: { completeness: "partial" },
+      coverage: { status: "unavailable" },
       otherCourtCandidates: [{ decisionId: elsewhere.id }],
+    });
+  });
+
+  test("a miss at the court named is partial where the other holders were cut", async () => {
+    const elsewhere = regionalRow("Krajský soud v Českých Budějovicích", "226");
+    const answer = await resolveDecision({
+      readingLanguages: ["en"],
+      admission,
+      country: "CZE",
+      identifier: "Krajský soud v Ostravě 65 A 3/2025-226",
+      dependencies: {
+        lookup: async ({ locator }) =>
+          locator.kind === "docket" && locator.selector.kind === "none"
+            ? [{ ...elsewhere, exactIdentityRead: "truncated" as const }]
+            : [elsewhere],
+        read: async () => panic("Wrong-court result must not fetch text"),
+        readCoverage: async () => ({
+          generatedAt: "2026-11-17T19:00:00.000Z",
+          countries: [{ country: "CZE", sources: [] }],
+        }),
+      },
+    });
+    expect(answer).toMatchObject({
+      status: "not_found",
+      reason: "not_at_this_court",
+      basis: { completeness: "partial" },
+      coverage: { status: "read", sources: [] },
     });
   });
 
@@ -1705,6 +1817,7 @@ describe("court-prefixed unclaimed references", () => {
         country,
         identifier,
         dependencies: {
+          readCoverage: noCoverage,
           lookup: async ({ locator }) => {
             seen.push(locator);
             return locator.kind === "reference" && locator.value === caseNumber

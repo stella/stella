@@ -125,6 +125,16 @@ export const graphElements = (model: GraphModel) => {
   return { nodes: [...nodes.values()], edges: [...edges.values()] };
 };
 
+/**
+ * Whether an empty list means that there is no citation: every page was read
+ * to its end, from citations that are tracked.
+ */
+export const readsAsNoCitation = ({ pages }: GraphModel): boolean =>
+  pages.every(
+    ({ citations, nextCursor, tracking }) =>
+      citations.length === 0 && nextCursor === null && tracking === "tracked",
+  );
+
 export const POLARITY_DASH = {
   negative: "2 2",
   neutral: "none",

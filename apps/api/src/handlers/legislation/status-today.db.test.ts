@@ -318,6 +318,17 @@ describe("a version's status is read from its window on today's date", () => {
     expect(statuses.get(repealed.id)).toBe("repealed");
   });
 
+  test("an act its publisher calls repealed is not listed in force", async () => {
+    const page = await listStatutesHandler({ country: "CZE" }, legislationDb);
+    if (!("items" in page)) {
+      panic("statute list was refused");
+    }
+    expect(page.items.find(({ id }) => id === repealed.id)).toMatchObject({
+      status: "repealed",
+      validity: "ended",
+    });
+  });
+
   describe.each(["pg-fts", "corpus-index"] as const)(
     "search over %s",
     (provider) => {

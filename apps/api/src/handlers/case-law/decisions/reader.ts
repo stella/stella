@@ -1,7 +1,6 @@
 import { panic, TaggedError } from "better-result";
 import type * as v from "valibot";
 
-import { decisionBodyAllowsDerivedAi } from "@stll/api-contract/case-law-body-source";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import {
@@ -35,6 +34,11 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 import { listOutgoingDecisionCitationRoutes } from "./citations";
 import { readDecisionHandler } from "./get";
+import {
+  DECISION_DOCUMENT_STATE,
+  decisionDocumentState,
+  readsSharedPublicLawCorpus,
+} from "./get-deferred-document";
 
 /**
  * Who receives the text: `model` results enter model context; `app` results
@@ -53,6 +57,8 @@ export type ReaderSourceOptions = {
   surface: PublicCountrySurface;
   /** The per-source reader setting; a test seam over the source registry. */
   appReaderTextOf?: (adapterKey: string) => AppReaderText;
+  /** See `decisionDocumentState`; a test seam over the deployment. */
+  readsSharedCorpus?: () => boolean;
 };
 
 type ReaderTextAccessOptions = {
@@ -192,6 +198,7 @@ export const readDecisionReaderSource = defineWindowedRead(
     audience,
     surface,
     appReaderTextOf = appReaderTextForSource,
+    readsSharedCorpus = readsSharedPublicLawCorpus,
     caseLawDb = caseLawPublicReadDb,
     legislationDb = legislationPublicReadDb,
   }: ReaderSourceOptions) => {
@@ -246,7 +253,7 @@ export const readDecisionReaderSource = defineWindowedRead(
           };
         }
         const hostTextAccess = readerTextAccess({
-          allowsDerivedAi: decisionBodyAllowsDerivedAi(decision),
+          allowsDerivedAi: decision.aiUse.text,
           adapterKey: decision.source.adapterKey,
           audience,
           appReaderTextOf,
@@ -255,7 +262,7 @@ export const readDecisionReaderSource = defineWindowedRead(
           hostTextAccess === "readable" &&
           decision.bodySource.textSource === "collection"
             ? readerTextAccess({
-                allowsDerivedAi: decisionBodyAllowsDerivedAi(decision),
+                allowsDerivedAi: decision.aiUse.text,
                 adapterKey: decision.bodySource.source.adapterKey,
                 audience,
                 appReaderTextOf,
@@ -266,7 +273,11 @@ export const readDecisionReaderSource = defineWindowedRead(
           return {
             decision,
             ast: null,
-            textAccess: "unavailable" as const,
+            textAccess:
+              decisionDocumentState(decision, readsSharedCorpus()) ===
+              DECISION_DOCUMENT_STATE.pending
+                ? ("pending" as const)
+                : ("unavailable" as const),
             citations: null,
             provisions: null,
           };

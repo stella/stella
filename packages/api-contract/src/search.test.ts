@@ -22,6 +22,7 @@ import {
   searchPageOutcome,
   type SearchPaginationOutcome,
   type SearchPhaseCompletion,
+  toolPageEnd,
 } from "./search";
 
 describe("search total", () => {
@@ -220,4 +221,29 @@ test("only a stop of the moment is kept from the next caller", () => {
   ).toBe(false);
   // A complete answer carries no reason at all.
   expect(isMomentarySearchStop(undefined)).toBe(false);
+});
+
+test("a tool page ends as its outcome says, and a page that states its reach is no tool page", () => {
+  expect(toolPageEnd({ nextCursor: null, paginationOutcome: undefined })).toBe(
+    SEARCH_PAGE_END.COMPLETE,
+  );
+  expect(
+    toolPageEnd({
+      nextCursor: null,
+      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    }),
+  ).toBe(SEARCH_PAGE_END.STOPPED);
+  expect(
+    toolPageEnd({
+      nextCursor: "next",
+      paginationOutcome: SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+    }),
+  ).toBe(SEARCH_PAGE_END.MORE);
+  const reachedShort = {
+    nextCursor: null,
+    paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    pageReach: SEARCH_PAGE_REACH.SCAN_BUDGET,
+  };
+  // @ts-expect-error -- a page with its own reach ends by searchPageEnd, never as a tool page.
+  toolPageEnd(reachedShort);
 });

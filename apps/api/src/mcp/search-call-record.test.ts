@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   countedSearchTotal,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_TYPE,
 } from "@stll/api-contract/search";
@@ -111,6 +112,7 @@ const hitFor = (query: string) => ({
 
 const pageOf = (query: string, hits: ReturnType<typeof hitFor>[]) => ({
   paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+  pageReach: SEARCH_PAGE_REACH.REACHED,
   facets: null,
   hits,
   nextCursor: null,
@@ -423,10 +425,10 @@ describe("one search_case_law call writes one call record", () => {
       country: "CZE",
       outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
       run: async () => [
-        await runCaseLawPhrasing(null, 0, async () =>
+        await runCaseLawPhrasing({ type: "ended" }, 0, async () =>
           panic("An exhausted query searches nothing"),
         ),
-        await runCaseLawPhrasing(undefined, 1, async () => {
+        await runCaseLawPhrasing({ type: "first" }, 1, async () => {
           reportAnsweredPhrasing("second", 1);
           return await Promise.resolve(
             asTestRaw(pageOf("second", [hitFor("second")])),

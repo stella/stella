@@ -10,6 +10,7 @@ import type { DecisionTextWithheldReason } from "@stll/api-contract/case-law-tex
  * Kept apart from the handler so each rule is tested on its own, and so the
  * one projection MCP and chat share is built from the same functions.
  */
+import { trackedCitationCount } from "@stll/api-contract/citation-tracking";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import {
   documentTermMatcher,
@@ -269,6 +270,31 @@ export const rankCitingDecisions = (
     .slice(0, TOP_CITING_DECISIONS);
 };
 
+/**
+ * How a direction's citations treat the decision. A zero means "no citation
+ * does that", so the counts stand only where some citation was read for it, or
+ * where the direction is read in full and holds none.
+ */
+const doctrineCountsOutput = (
+  { doctrineSummary, summary }: DecisionCitationDigest,
+  direction: "incoming" | "outgoing",
+) => {
+  if (doctrineSummary.status === "unavailable") {
+    return { status: "unavailable" as const };
+  }
+  const { unread, ...read } = doctrineSummary.counts[direction];
+  const window = {
+    capped: doctrineSummary.capped[direction],
+    candidateWindow: doctrineSummary.candidateWindow,
+  };
+  const anyRead = Object.values(read).some((count) => count > 0);
+  const holdsNone =
+    unread === 0 && summary[`${direction}Tracking`] === "tracked";
+  return anyRead || holdsNone
+    ? { status: "available" as const, counts: { unread, ...read }, ...window }
+    : { status: "not_read" as const, unread, ...window };
+};
+
 export const citationSummaryOutput = (
   digest: DecisionCitationDigest,
   appUrlOf: AppUrlOf,
@@ -351,16 +377,11 @@ export const citationSummaryOutput = (
 
   return {
     citedBy: {
-      doctrineCounts:
-        digest.doctrineSummary.status === "unavailable"
-          ? { status: "unavailable" as const }
-          : {
-              status: "available" as const,
-              counts: digest.doctrineSummary.counts.incoming,
-              capped: digest.doctrineSummary.capped.incoming,
-              candidateWindow: digest.doctrineSummary.candidateWindow,
-            },
-      count: citedByCount,
+      doctrineCounts: doctrineCountsOutput(digest, "incoming"),
+      count: trackedCitationCount(
+        citedByCount,
+        digest.summary.incomingTracking,
+      ),
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.incoming
         ? { capped: true as const }
@@ -371,16 +392,11 @@ export const citationSummaryOutput = (
       top: topResult,
     },
     cites: {
-      doctrineCounts:
-        digest.doctrineSummary.status === "unavailable"
-          ? { status: "unavailable" as const }
-          : {
-              status: "available" as const,
-              counts: digest.doctrineSummary.counts.outgoing,
-              capped: digest.doctrineSummary.capped.outgoing,
-              candidateWindow: digest.doctrineSummary.candidateWindow,
-            },
-      count: totalOf(digest.summary.outgoing),
+      doctrineCounts: doctrineCountsOutput(digest, "outgoing"),
+      count: trackedCitationCount(
+        totalOf(digest.summary.outgoing),
+        digest.summary.outgoingTracking,
+      ),
       ...(digest.summary.precision.status === "bounded" &&
       digest.summary.precision.capped.outgoing
         ? { capped: true as const }

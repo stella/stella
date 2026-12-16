@@ -61,9 +61,11 @@ import {
   STATUTE_STATUS_LABEL_KEYS,
 } from "@/features/statutes/statute-status";
 import { useFormatter } from "@/i18n/formatting-context";
+import type { api } from "@/lib/api";
 import { optionalArray } from "@/lib/arrays";
 import { detached } from "@/lib/detached";
 import { AVAILABLE_EVERYWHERE } from "@/lib/platform/requirements.logic";
+import type { PublicLawData } from "@/lib/public-law-api";
 import { queryView } from "@/lib/query-view.logic";
 import {
   formatValidityDate,
@@ -73,6 +75,29 @@ import { createStatuteLinkTarget } from "@/lib/statutes/statute-route";
 import { useQueryViewError } from "@/lib/use-query-view";
 
 const SUMMARIZE_PRESET_ID = "provision-summarize-case-law";
+
+type StatuteCitationCounts = PublicLawData<
+  (typeof api.case.provisions)["citation-counts"]["get"]
+>;
+
+/**
+ * How many decisions cite the provision: null while the counts are not known,
+ * and "unread" where none is held and the decisions that could cite the act
+ * are not all read for it. Zero is a count only where they are.
+ */
+const provisionCitingCount = (
+  counts: StatuteCitationCounts | undefined,
+  anchorId: string,
+): number | "unread" | null => {
+  if (counts?.status !== "ready") {
+    return null;
+  }
+  const held = counts.provisions.find((row) => row.anchor === anchorId);
+  if (held !== undefined) {
+    return held.decisionCount;
+  }
+  return counts.tracking === "tracked" ? 0 : "unread";
+};
 
 /**
  * One provision of a statute, in the inspector: its wording first, landed on
@@ -97,12 +122,10 @@ export const ProvisionInspectorView = ({
       }),
     ),
   );
-  const citingCount =
-    countsView.type === "items" && countsView.items.status === "ready"
-      ? (countsView.items.provisions.find(
-          (row) => row.anchor === payload.anchorId,
-        )?.decisionCount ?? 0)
-      : null;
+  const citingCount = provisionCitingCount(
+    countsView.type === "items" ? countsView.items : undefined,
+    payload.anchorId,
+  );
   const textScale = useReaderTextScale();
   const updateView = useInspectorTabsStore((state) => state.updateView);
   const versionsQuery = useQuery(statuteVersionsOptions(payload.documentId));
@@ -117,14 +140,15 @@ export const ProvisionInspectorView = ({
     versions === undefined ? payload.versionCount : availableVersions.length;
   const today = Temporal.Now.plainDateISO(Temporal.Now.timeZoneId()).toString();
   const currentVersion = pickVersionAt(
-    availableVersions.filter(
-      (version) =>
-        resolveStatuteDisplayStatus({
-          status: version.status,
-          validFrom: version.versionValidFrom,
-          today,
-        }) === "current",
-    ),
+    availableVersions.filter((version) => {
+      const displayStatus = resolveStatuteDisplayStatus({
+        status: version.status,
+        validFrom: version.versionValidFrom,
+        today,
+      });
+      // The newest wording stays reachable where its status is not proved.
+      return displayStatus === "current" || displayStatus === "unknown";
+    }),
     today,
   );
   const selectedVersion = availableVersions.find(
@@ -313,54 +337,56 @@ export const ProvisionInspectorView = ({
                 highlightAnchorId={payload.highlightAnchorId}
               />
 
-              <ProvisionSection
-                count={citingCount}
-                title={t("caseLaw.viewer.citedBy")}
-              >
-                {(countsView.type === "error" ||
-                  (countsView.type === "items" &&
-                    countsView.refetchError !== undefined)) && (
-                  <div
-                    role="alert"
-                    className="text-muted-foreground flex items-center gap-2 text-xs"
-                  >
-                    {t("errors.actionFailed")}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() =>
-                        detached(
-                          countsView.retry(),
-                          "statutes.citation-counts-retry",
-                        )
-                      }
+              {citingCount !== "unread" && (
+                <ProvisionSection
+                  count={citingCount}
+                  title={t("caseLaw.viewer.citedBy")}
+                >
+                  {(countsView.type === "error" ||
+                    (countsView.type === "items" &&
+                      countsView.refetchError !== undefined)) && (
+                    <div
+                      role="alert"
+                      className="text-muted-foreground flex items-center gap-2 text-xs"
                     >
-                      {t("common.retry")}
-                    </Button>
-                  </div>
-                )}
-                <ProvisionCitingDecisions
-                  anchorId={payload.anchorId}
-                  currentVersionValidFrom={
-                    selectedVersion?.versionValidFrom ??
-                    payload.versionValidFrom
-                  }
-                  filters={citingFilters}
-                  onFiltersChange={(filters) => {
-                    detached(
-                      navigate({
-                        to: ".",
-                        search: (previous) =>
-                          updateProvisionCitingSearch(previous, filters),
-                        replace: true,
-                      }),
-                      "statutes.citing-decisions-filters",
-                    );
-                  }}
-                  eli={payload.eli}
-                  jurisdiction={payload.jurisdiction}
-                />
-              </ProvisionSection>
+                      {t("errors.actionFailed")}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          detached(
+                            countsView.retry(),
+                            "statutes.citation-counts-retry",
+                          )
+                        }
+                      >
+                        {t("common.retry")}
+                      </Button>
+                    </div>
+                  )}
+                  <ProvisionCitingDecisions
+                    anchorId={payload.anchorId}
+                    currentVersionValidFrom={
+                      selectedVersion?.versionValidFrom ??
+                      payload.versionValidFrom
+                    }
+                    filters={citingFilters}
+                    onFiltersChange={(filters) => {
+                      detached(
+                        navigate({
+                          to: ".",
+                          search: (previous) =>
+                            updateProvisionCitingSearch(previous, filters),
+                          replace: true,
+                        }),
+                        "statutes.citing-decisions-filters",
+                      );
+                    }}
+                    eli={payload.eli}
+                    jurisdiction={payload.jurisdiction}
+                  />
+                </ProvisionSection>
+              )}
 
               <LibraryProvisionBacklinksSection
                 anchor={payload.anchorId}

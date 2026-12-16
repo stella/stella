@@ -17,12 +17,14 @@ import { panic, Result, TaggedError } from "better-result";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { ExtractionWarnings } from "@stll/api-contract/case-law-extraction-warnings";
+import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import type {
   CitationEvidenceIncompleteReason,
   CitationTextIncompleteReason,
   DecisionTextWithheldReason,
 } from "@stll/api-contract/case-law-text-field";
 import { CITATION_EVIDENCE_INCOMPLETE_REASON } from "@stll/api-contract/case-law-text-field";
+import type { CitationTracking } from "@stll/api-contract/citation-tracking";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { declareFingerprintFields } from "@stll/errors";
@@ -51,6 +53,7 @@ import {
   decisionTextCompletionGate,
   decisionTextCompletionOf,
 } from "@/api/handlers/case-law/decisions/text-completion";
+import { servedCitedPart } from "@/api/handlers/case-law/polarity/cited-part";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
@@ -62,7 +65,7 @@ import type {
   CitationPolaritySource,
   CitationReadDirection,
   CitationTreatment,
-  CitedPart,
+  ServedCitedPart,
 } from "@/api/lib/case-law/citation-vocabulary";
 import { GRAPH_DIRECTION } from "@/api/lib/case-law/citation-vocabulary";
 import { readDecisionAnalysisAst } from "@/api/lib/case-law/decision-analysis";
@@ -125,7 +128,7 @@ type CitationEvidenceFields =
   | {
       evidenceIncompleteReason: null;
       polarityEvidence: CitationPolarityEvidence;
-      citedPart: CitedPart;
+      citedPart: ServedCitedPart;
     }
   | {
       evidenceIncompleteReason: CitationEvidenceIncompleteReason;
@@ -151,6 +154,10 @@ export type CitationWithPassage = Omit<
   };
 
 type DecisionCitationsPage = {
+  /** How far the citations in this direction are read; see its owner. */
+  tracking: CitationTracking;
+  /** Jurisdictions whose citations here stay text; see its owner. */
+  unlinkedJurisdictions: readonly CaseLawJurisdiction[];
   doctrineAvailability: "available" | "unavailable";
   items: CitationWithPassage[];
   nextCursor: string | null;
@@ -1113,6 +1120,9 @@ export const completeDecisionCitations = async ({
   const textByDecision = new Map(
     resolved.map(({ citingId, disposition }) => [citingId, disposition]),
   );
+  const languageByDecision = new Map(
+    gated.sources.map(({ id, language }) => [String(id), language]),
+  );
   const items = gated.page.items.map((item): CitationWithPassage => {
     const disposition = textByDecision.get(String(item.printedBy));
     const textWithheldReason =
@@ -1164,7 +1174,10 @@ export const completeDecisionCitations = async ({
           }
         : {
             evidenceIncompleteReason: null,
-            citedPart: evidence.citedPart,
+            citedPart: servedCitedPart(
+              evidence.citedPart,
+              languageByDecision.get(String(item.printedBy)),
+            ),
             polarityEvidence: {
               source: evidence.source,
               ruleId: evidence.ruleId,
@@ -1204,6 +1217,8 @@ export const completeDecisionCitations = async ({
           ? items
           : items.filter(({ passage }) => passage !== null),
       nextCursor: gated.page.nextCursor,
+      tracking: gated.page.tracking,
+      unlinkedJurisdictions: gated.page.unlinkedJurisdictions,
       doctrineAvailability: gated.page.doctrineAvailability,
       ...(passageFilter === undefined
         ? {}

@@ -139,6 +139,7 @@ const searchRequestBodies: unknown[] = [];
 const searchAggregationsRequestBodies: unknown[] = [];
 const caseLawSectionRequestBodies: unknown[] = [];
 let searchHits: readonly GlobalSearchHit[] = [hit];
+let searchNextCursor: string | null = null;
 let searchResponseGate: Promise<void> | null = null;
 let searchAggregationsGate: Promise<unknown> | null = null;
 let searchAggregationsTotalCount = 1;
@@ -168,6 +169,8 @@ const supplementalHit = {
   headline: null,
   updatedAt: "2026-10-22T00:00:00.000Z",
 } as const satisfies GlobalSearchHit;
+let caseLawSectionHits: readonly GlobalSearchHit[] = [supplementalHit];
+let caseLawSectionStoppedCountries: readonly string[] = [];
 globalThis.fetch = Object.assign(
   async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -184,7 +187,11 @@ globalThis.fetch = Object.assign(
     }
     if (url.pathname.endsWith("/search/case-law")) {
       caseLawSectionRequestBodies.push(await request.json());
-      return Response.json({ hits: [supplementalHit], nextCursor: null });
+      return Response.json({
+        hits: caseLawSectionHits,
+        nextCursor: null,
+        stoppedCountries: caseLawSectionStoppedCountries,
+      });
     }
     if (url.pathname.endsWith("/search/hits")) {
       const body: { types?: string[] } = await request.json();
@@ -192,7 +199,7 @@ globalThis.fetch = Object.assign(
       await searchResponseGate;
       return Response.json({
         hits: searchHits,
-        nextCursor: null,
+        nextCursor: searchNextCursor,
         chatCoverage: searchChatCoverage,
         previewLocatorCandidates: [],
       });
@@ -258,7 +265,10 @@ afterEach(() => {
   searchRequestBodies.length = 0;
   searchAggregationsRequestBodies.length = 0;
   caseLawSectionRequestBodies.length = 0;
+  caseLawSectionHits = [supplementalHit];
+  caseLawSectionStoppedCountries = [];
   searchHits = [hit];
+  searchNextCursor = null;
   searchResponseGate = null;
   searchAggregationsGate = null;
   searchAggregationsTotalCount = 1;
@@ -513,6 +523,29 @@ test.each([
   },
 );
 
+test("an empty page with another behind it does not say the search found nothing", async () => {
+  searchHits = [];
+  await mount();
+  await typeQuery(supplementalHit.title);
+  const nothingFound = messages.search.noResults.replace(
+    "{query}",
+    "engagement",
+  );
+  await testing.waitFor(() =>
+    expect(testing.screen.queryByText(nothingFound) === null).toBe(false),
+  );
+
+  testing.cleanup();
+  searchNextCursor = "page-2";
+  searchRequestBodies.length = 0;
+  await mount();
+  await typeQuery(supplementalHit.title);
+  await testing.waitFor(() =>
+    expect(searchRequestBodies.length).toBeGreaterThan(0),
+  );
+  expect(testing.screen.queryByText(nothingFound)).toBeNull();
+});
+
 test("Case law scope asks only the case-law search and drops matter recents and actions", async () => {
   await mount();
   await testing.act(async () => {
@@ -543,6 +576,50 @@ test("Case law scope asks only the case-law search and drops matter recents and 
     await testing.screen.findByRole("button", { name: supplementalHit.title }),
   ).toBeTruthy();
 });
+
+test.each([
+  { hits: [], stopped: ["CZE"], says: "stopped" },
+  { hits: [supplementalHit], stopped: ["CZE"], says: "stopped" },
+  { hits: [], stopped: [], says: "none" },
+  { hits: [supplementalHit], stopped: [], says: "nothing" },
+])(
+  "the case-law section with $hits.length hits and $stopped.length stopped searches says $says",
+  async ({ hits, stopped, says }) => {
+    caseLawSectionHits = hits;
+    caseLawSectionStoppedCountries = stopped;
+    await mount();
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", {
+          name: messages.search.scopeFilter,
+        }),
+      );
+    });
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        await testing.screen.findByRole("button", {
+          name: messages.common.caseLaw,
+        }),
+      );
+    });
+    await typeQuery(supplementalHit.title);
+    await testing.waitFor(() =>
+      expect({
+        hit:
+          testing.screen.queryByRole("button", {
+            name: supplementalHit.title,
+          }) !== null,
+        none: testing.screen.queryByText(messages.common.noResults) !== null,
+        stopped:
+          testing.screen.queryByText(messages.caseLaw.searchStopped) !== null,
+      }).toEqual({
+        hit: hits.length > 0,
+        none: says === "none",
+        stopped: says === "stopped",
+      }),
+    );
+  },
+);
 
 test.each([
   { focusResult: false, label: "input" },

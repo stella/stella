@@ -376,12 +376,19 @@ const workNeverInForce = sql`coalesce((
 /**
  * Whether the listed wording still applies on `asOf`; see
  * `LEGISLATION_LIST_VALIDITIES`. Without a day nothing is known to apply or to
- * have ended.
+ * have ended. A publisher's own statement about the version outranks an open
+ * window: a repealed act has ended, and one stated as a draft or left without
+ * a status is not proved in force.
  */
 export const listValidity = (asOf: SQLWrapper): SQL<LegislationListValidity> =>
   sql<LegislationListValidity>`(CASE
     WHEN ${asOf} IS NULL THEN 'unknown'
-    WHEN ${inForceOn(listedRef, asOf)} THEN 'in-force'
+    WHEN ${inForceOn(listedRef, asOf)} THEN CASE ${legislationDocuments.status}
+      WHEN 'repealed' THEN 'ended'
+      WHEN 'draft' THEN 'unknown'
+      WHEN 'unknown' THEN 'unknown'
+      ELSE 'in-force'
+    END
     WHEN ${eligibleExpression(listedRef)} THEN 'ended'
     WHEN ${workNeverInForce} THEN 'never-in-force'
     ELSE 'unknown'

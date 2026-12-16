@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { SEARCH_PAGE_END } from "./generated/mcp-contract.js";
 import { generatedToolAnnotations as TOOL_ANNOTATIONS } from "./generated/tool-annotations.js";
 import type { CallToolResult } from "./mcp-client.js";
 import { EXIT_CODES } from "./mcp-constants.js";
@@ -128,7 +129,7 @@ describe("a full read of one listed record", () => {
   });
 
   test("a record carrying detail is a full read however the call asked for it", () => {
-    expect(plan(fullPage, false).kind).toBe("single");
+    expect(plan(fullPage, false).kind).toBe("full-read");
   });
 
   test("a full read without a detail key renders the record whole", () => {
@@ -344,6 +345,7 @@ describe("renderResult (S4)", () => {
         items: [{ id: "m1", name: "Acme" }],
         payload: {},
         nextCursor: "c9",
+        end: SEARCH_PAGE_END.MORE,
         columns: undefined,
       },
       format: "table",
@@ -364,6 +366,7 @@ describe("renderResult (S4)", () => {
         items: [{ id: "m1" }],
         payload: { matters: [{ id: "m1" }], nextCursor: null },
         nextCursor: null,
+        end: SEARCH_PAGE_END.COMPLETE,
         columns: undefined,
       },
       format: "json",

@@ -49,5 +49,8 @@ export const heldDecisionReadState = (
   bodyUnavailableReason: HELD_READ[reason].bodyUnavailableReason,
   textIncompleteReason: reason,
   textWithheldReason: null,
-  allowsDerivedAi: HELD_READ[reason].allowsDerivedAi,
+  aiUse: {
+    text: HELD_READ[reason].allowsDerivedAi,
+    publisherFields: HELD_READ[reason].allowsDerivedAi,
+  },
 });

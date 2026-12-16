@@ -220,6 +220,7 @@
     "scripts/ci-windows-dry-run-result.test.ts": ["**"],
     "scripts/cla-workflow.test.ts": ["**"],
     "scripts/cli-contract-derived.test.ts": ["**"],
+    "scripts/cli-page-end.test.ts": ["**"],
     "scripts/cli-runtime-merge.test.ts": ["**"],
     "scripts/cli-runtime-pack.test.ts": ["**"],
     "scripts/cloud-env-secret-scanner-setup.test.ts": ["**"],
@@ -517,6 +518,14 @@
     "scripts/scan-dependency-malware.test.ts": ["**"],
     "scripts/schema-import-changes.test.ts": ["**"],
     "scripts/schema-introspection.test.ts": ["**"],
+    "scripts/search-page-end-readers.test.ts": [
+      "apps/**",
+      "packages/**",
+      "bun.lock",
+      "turbo.json",
+      "scripts/ci-root-check-inputs.json",
+      ".oxlint-plugins/no-computed-key-record-assignment.ts"
+    ],
     "scripts/search-score-ratchet.test.ts": ["**"],
     "scripts/seed-test-determinism-baselines.test.ts": ["**"],
     "scripts/selfhost-contract.test.ts": ["docker-compose.selfhost.yml"],

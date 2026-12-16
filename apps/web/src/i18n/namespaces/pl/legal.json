@@ -112,7 +112,7 @@
       "supreme": "Sądy najwyższe"
     },
     "coverage": {
-      "allCurrent": "Wszystkie źródła są aktualne",
+      "allCurrent": "Wszystkie źródła zostały niedawno sprawdzone",
       "censusComparison": "{stored} zapisanych / {publisher} opublikowanych · {withText} z tekstem",
       "censusComplete": "Kompletne",
       "censusIncomplete": "Niekompletne",
@@ -128,7 +128,7 @@
       "decisionsMissing": "{count, plural, one {Brakuje # orzeczenia} few {Brakuje # orzeczeń} many {Brakuje # orzeczeń} other {Brakuje # orzeczenia}}",
       "description": "Ile orzecznictwa zawiera korpus w podziale na kraje i sądy oraz jak aktualne jest każde źródło.",
       "generatedAt": "Dane na {date}",
-      "healthCurrent": "Aktualne",
+      "healthCurrent": "Niedawno sprawdzone",
       "healthDelayed": "Opóźnione",
       "healthDisabled": "Wyłączone",
       "healthFailing": "Aktualizacje kończą się błędem od {date}",
@@ -146,6 +146,7 @@
       "notVerified": "Niezweryfikowane",
       "reasonHeldCountStale": "Nasze liczenie z {date}",
       "reasonHeldExceedsPublished": "Zapisano więcej orzeczeń, niż podaje wydawca",
+      "reasonNotReconciled": "Orzeczeń nie porównano pojedynczo z wykazem wydawcy",
       "reasonOperatorStated": "Liczba całkowita odnotowana ręcznie",
       "reasonPublishedCountReadNotRecorded": "Nie odnotowano pomyślnego odczytu łącznej liczby podanej przez wydawcę",
       "reasonPublishedCountStale": "Liczba całkowita wydawcy z {date}",
@@ -157,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Źródło nie jest aktualne",
       "searchable": "Wyszukiwalne",
       "sourceExceptions": "{count, plural, one {# źródło wymaga uwagi} few {# źródła wymagają uwagi} many {# źródeł wymaga uwagi} other {# źródła wymaga uwagi}}",
-      "sourcesCurrent": "Aktualne źródła",
+      "sourcesCurrent": "Niedawno sprawdzone źródła",
       "syncedAt": "Zsynchronizowano {time}",
       "title": "Zakres orzecznictwa",
       "totalFrom": "Suma z {date}",
@@ -332,6 +333,7 @@
     "searchLabel": "Szukaj w orzecznictwie",
     "searchPlaceholder": "Sygnatura, ECLI lub słowa, np. II CSK 123/19",
     "searchStillSearching": "Usługa wyszukiwania jest przeciążona. Nadal szukamy…",
+    "searchStopped": "Wyszukiwanie zatrzymało się przed ukończeniem, więc mogą istnieć wyniki, do których nie dotarło. Spróbuj zawęzić wyszukiwanie.",
     "searchUnavailable": {
       "description": "Nie udało się połączyć z wyszukiwaniem orzecznictwa. Twoje zapytanie pozostaje w pasku adresu, spróbuj ponownie za chwilę.",
       "title": "Wyszukiwanie jest tymczasowo niedostępne"

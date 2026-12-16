@@ -8,6 +8,7 @@ import {
   type CourtTierLabel,
 } from "@stll/api-contract/case-law-court-tiers";
 import { parseLegalCitationHttpUrl } from "@stll/api-contract/legal-citation-links";
+import { toolPageEnd } from "@stll/api-contract/search";
 import { compareCodeUnit, getCollator } from "@stll/collation";
 
 import type {
@@ -123,6 +124,7 @@ export const searchView = (data: SearchResults) => {
             })),
           },
     nextCursor: data.nextCursor,
+    end: toolPageEnd(data),
     searches: data.searches.map(({ warnings }) => ({
       warnings: warnings.map(({ audience, message }) => ({
         audience,

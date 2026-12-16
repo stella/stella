@@ -207,12 +207,12 @@ export const createReaderController = (
     snapshot = {
       ...createReaderSnapshot(),
       document:
-        received.status === "unavailable"
-          ? null
-          : createReaderPager(received.metadata),
+        received.status === "available" || received.status === "withheld"
+          ? createReaderPager(received.metadata)
+          : null,
     };
     publish();
-    if (received.status !== "unavailable") {
+    if (received.status === "available" || received.status === "withheld") {
       bridge.detached(loadNext(), "decisionReader.loadBlocks");
     }
   });

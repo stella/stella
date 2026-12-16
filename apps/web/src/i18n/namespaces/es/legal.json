@@ -112,7 +112,7 @@
       "supreme": "Tribunales supremos"
     },
     "coverage": {
-      "allCurrent": "Todas las fuentes están al día",
+      "allCurrent": "Todas las fuentes se han consultado recientemente",
       "censusComparison": "{stored} almacenadas / {publisher} publicadas · {withText} con texto",
       "censusComplete": "Completo",
       "censusIncomplete": "Incompleto",
@@ -128,7 +128,7 @@
       "decisionsMissing": "{count, plural, one {Falta # resolución} many {Faltan # resoluciones} other {Faltan # resoluciones}}",
       "description": "Cuánta jurisprudencia contiene el corpus, por país y por tribunal, y cuán actualizada está cada fuente.",
       "generatedAt": "Datos a {date}",
-      "healthCurrent": "Al día",
+      "healthCurrent": "Consultada recientemente",
       "healthDelayed": "Con retraso",
       "healthDisabled": "Desactivado",
       "healthFailing": "Actualizaciones fallidas desde el {date}",
@@ -146,6 +146,7 @@
       "notVerified": "Sin verificar",
       "reasonHeldCountStale": "Nuestro recuento es del {date}",
       "reasonHeldExceedsPublished": "Hay más resoluciones almacenadas de las que lista el editor",
+      "reasonNotReconciled": "Las resoluciones no se han comparado una a una con el listado del editor",
       "reasonOperatorStated": "Total registrado manualmente",
       "reasonPublishedCountReadNotRecorded": "No se ha registrado ninguna lectura correcta del total del editor",
       "reasonPublishedCountStale": "El total del editor es del {date}",
@@ -157,7 +158,7 @@
       "reasonUpdatesNotCurrent": "La fuente no está actualizada",
       "searchable": "Consultables",
       "sourceExceptions": "{count, plural, one {# fuente requiere atención} other {# fuentes requieren atención} many {# fuentes requieren atención}}",
-      "sourcesCurrent": "Fuentes al día",
+      "sourcesCurrent": "Fuentes consultadas recientemente",
       "syncedAt": "Sincronizado {time}",
       "title": "Cobertura de jurisprudencia",
       "totalFrom": "Total a {date}",
@@ -332,6 +333,7 @@
     "searchLabel": "Buscar jurisprudencia",
     "searchPlaceholder": "Número de asunto, ECLI o palabras, p. ej. 22 Cdo 2653/2012",
     "searchStillSearching": "El servicio de búsqueda está ocupado. Seguimos buscando…",
+    "searchStopped": "La búsqueda se detuvo antes de terminar, por lo que puede haber resultados a los que no llegó. Pruebe con una búsqueda más acotada.",
     "searchUnavailable": {
       "description": "No se pudo acceder a la búsqueda de jurisprudencia. Tu consulta se conserva en la barra de direcciones; inténtalo de nuevo en un momento.",
       "title": "La búsqueda no está disponible temporalmente"

@@ -223,7 +223,7 @@ describe("the case-law freshness badge", () => {
 
     expect(trigger().textContent).toBe("Case law updated 6 hours ago");
     expect(trigger().getAttribute("aria-label")).toBe(
-      "Case law updated 6 hours ago. Up to date",
+      "Case law updated 6 hours ago. Checked recently",
     );
   });
 

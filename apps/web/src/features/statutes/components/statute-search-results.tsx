@@ -6,6 +6,7 @@ import { Button } from "@stll/ui/button";
 import { DocumentIdentityBadge } from "@stll/ui/document-identity-badge";
 import { SEARCH_HIT_MARK, TextMark } from "@stll/ui/text-mark";
 
+import { SearchStoppedNotice } from "@/components/search-stopped-notice";
 import {
   STATUTE_SEARCH_RESULT_ROW_CLASS,
   StatuteSearchResultHeading,
@@ -80,6 +81,8 @@ type StatuteSearchResultsProps = {
   isLoading: boolean;
   isFetchingNextPage: boolean;
   hasNextPage: boolean;
+  /** The last page read says the search stopped before it finished. */
+  stopped: boolean;
   onLoadMore: () => void;
   titleLink: (hit: StatuteSearchHit) => ReactNode;
 };
@@ -89,6 +92,7 @@ export const StatuteSearchResults = ({
   isLoading,
   isFetchingNextPage,
   hasNextPage,
+  stopped,
   onLoadMore,
   titleLink,
 }: StatuteSearchResultsProps) => {
@@ -96,7 +100,24 @@ export const StatuteSearchResults = ({
   if (isLoading) {
     return <StatuteSearchResultsPending label={t("common.loading")} />;
   }
+  const loadMore = hasNextPage && (
+    <Button
+      disabled={isFetchingNextPage}
+      disabledReason={t("common.loading")}
+      onClick={onLoadMore}
+      variant="ghost"
+    >
+      {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
+    </Button>
+  );
   if (hits.length === 0) {
+    // An empty page with another behind it has not answered the search yet.
+    if (hasNextPage) {
+      return loadMore;
+    }
+    if (stopped) {
+      return <SearchStoppedNotice />;
+    }
     return (
       <p role="status" className="text-muted-foreground p-4 text-sm">
         {t("common.noResults")}
@@ -120,18 +141,7 @@ export const StatuteSearchResults = ({
           )}
         </li>
       ))}
-      trailing={
-        hasNextPage && (
-          <Button
-            disabled={isFetchingNextPage}
-            disabledReason={t("common.loading")}
-            onClick={onLoadMore}
-            variant="ghost"
-          >
-            {isFetchingNextPage ? t("common.loading") : t("common.loadMore")}
-          </Button>
-        )
-      }
+      trailing={stopped ? <SearchStoppedNotice /> : loadMore}
     />
   );
 };

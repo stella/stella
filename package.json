@@ -126,6 +126,7 @@
     "check:playwright-config-scope": "bun scripts/check-playwright-config-scope.ts",
     "check:railway-template": "bun scripts/check-railway-template-shape.ts",
     "check:railway-template-source-runtime": "bun scripts/sync-railway-template-source.ts --check-rendered-credentials",
+    "check:search-page-end-readers": "bun scripts/search-page-end-readers.ts",
     "sync:railway-template-source": "bun scripts/sync-railway-template-source.ts",
     "generate:harness-releases": "bun scripts/generate-harness-releases.ts",
     "generate:snowball-stemmers": "bun scripts/generate-snowball-stemmers.ts",

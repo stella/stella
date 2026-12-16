@@ -8,6 +8,7 @@ import {
   CITED_PART_RULES,
   type CitedPartLanguage,
   classifyCitedPart,
+  servedCitedPart,
 } from "@/api/handlers/case-law/polarity/cited-part";
 
 const TARGET = "A 12/2020";
@@ -68,6 +69,18 @@ const opinions = languages.flatMap(([language, fixture]) =>
 
 const classify = (context: string, language: string) =>
   classifyCitedPart({ contexts: [context], citationText: TARGET, language });
+
+describe("the cited part as it is served", () => {
+  test("says not stated only for a language whose opinions are read", () => {
+    for (const language of Object.keys(CITED_PART_RULES)) {
+      expect(servedCitedPart("not-stated", language)).toBe("not-stated");
+    }
+    for (const language of ["de", "pl", "hu", undefined]) {
+      expect(servedCitedPart("not-stated", language)).toBe("not-checked");
+      expect(servedCitedPart("dissent", language)).toBe("dissent");
+    }
+  });
+});
 
 describe("the cited opinion belongs to the target reference", () => {
   test("the binding fixtures cover every supported language", () => {

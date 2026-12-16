@@ -1582,6 +1582,7 @@ const caseLawCompletenessReasonProjection = v.variant("type", [
         CASE_LAW_COMPLETENESS_REASON.HELD_EXCEEDS_PUBLISHED,
         CASE_LAW_COMPLETENESS_REASON.UNITS_DIFFER,
         CASE_LAW_COMPLETENESS_REASON.PUBLISHED_COUNT_READ_NOT_RECORDED,
+        CASE_LAW_COMPLETENESS_REASON.NOT_RECONCILED,
         CASE_LAW_COMPLETENESS_REASON.UPDATES_NOT_CURRENT,
       ]),
     }),
@@ -1877,6 +1878,16 @@ const doctrineCountsProjection = v.strictObject({
 } satisfies Record<DoctrineTreatment | "unread", v.GenericSchema>);
 const doctrineSummaryProjection = v.variant("status", [
   projectionBranch(v.strictObject({ status: v.literal("unavailable") })),
+  // No citation was read for how it treats the decision, so a zero per
+  // treatment would claim a reading that did not run.
+  projectionBranch(
+    v.strictObject({
+      status: v.literal("not_read"),
+      unread: v.number(),
+      capped: v.boolean(),
+      candidateWindow: v.literal(CASE_LAW_CITATION_SUMMARY_SCAN_LIMIT),
+    }),
+  ),
   projectionBranch(
     v.strictObject({
       status: v.literal("available"),
@@ -1890,8 +1901,9 @@ const doctrineSummaryProjection = v.variant("status", [
 const caseLawCitationSummaryProjection = v.strictObject({
   citedBy: v.strictObject({
     doctrineCounts: doctrineSummaryProjection,
-    // Citing references: a decision citing this one twice counts twice.
-    count: v.number(),
+    // Citing references: a decision citing this one twice counts twice. Null
+    // where the decisions that could cite it are not read.
+    count: v.nullable(v.number()),
     // A lower-bound count. Ranking precision is carried independently by top.
     capped: v.optional(v.literal(true)),
     polarity: v.optional(citationTreatmentCountsProjection),
@@ -1913,7 +1925,7 @@ const caseLawCitationSummaryProjection = v.strictObject({
   }),
   cites: v.strictObject({
     doctrineCounts: doctrineSummaryProjection,
-    count: v.number(),
+    count: v.nullable(v.number()),
     capped: v.optional(v.literal(true)),
     decisions: v.optional(
       v.array(
@@ -2302,46 +2314,45 @@ const amendmentCoverageAggregationFields = {
  * Newest validity window first, bounded by the versions page size: enough to
  * see which consolidations exist, not the whole amendment history.
  */
-const STATUTE_AMENDMENT_PAGE_PROJECTION = v.nullable(
-  v.strictObject({
-    items: v.array(
+const STATUTE_AMENDMENT_PAGE_PROJECTION = v.strictObject({
+  items: v.array(
+    v.strictObject({
+      publisherId: v.string(),
+      duplicatePublisherIds: v.array(v.string()),
+      amendingEli: v.string(),
+      amendingTitle: v.nullable(v.string()),
+      affectedAnchor: v.string(),
+      changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
+      effectiveDate: v.nullable(v.string()),
+      effectiveText: v.nullable(v.string()),
+      effective: amendmentResolvedEffectProjection,
+      observations: v.array(amendmentObservationProjection),
+    }),
+  ),
+  observedAt: v.nullable(v.string()),
+  coverage: v.variant("type", [
+    projectionBranch(v.strictObject({ type: v.literal("not-tracked") })),
+    projectionBranch(
       v.strictObject({
-        publisherId: v.string(),
-        duplicatePublisherIds: v.array(v.string()),
-        amendingEli: v.string(),
-        amendingTitle: v.nullable(v.string()),
-        affectedAnchor: v.string(),
-        changeKind: v.picklist(LEGISLATION_AMENDMENT_CHANGE_KINDS),
-        effectiveDate: v.nullable(v.string()),
-        effectiveText: v.nullable(v.string()),
-        effective: amendmentResolvedEffectProjection,
-        observations: v.array(amendmentObservationProjection),
+        ...amendmentCoverageFields.complete,
+        ...amendmentCoverageAggregationFields,
       }),
     ),
-    observedAt: v.string(),
-    coverage: v.variant("type", [
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.complete,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields.partial,
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-      projectionBranch(
-        v.strictObject({
-          ...amendmentCoverageFields["not-stated"],
-          ...amendmentCoverageAggregationFields,
-        }),
-      ),
-    ]),
-    truncated: v.boolean(),
-  }),
-);
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields.partial,
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+    projectionBranch(
+      v.strictObject({
+        ...amendmentCoverageFields["not-stated"],
+        ...amendmentCoverageAggregationFields,
+      }),
+    ),
+  ]),
+  truncated: v.boolean(),
+});
 
 const STATUTE_VERSION_PROJECTION = v.strictObject({
   amendedBy: STATUTE_AMENDMENT_PAGE_PROJECTION,

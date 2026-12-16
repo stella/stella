@@ -66,6 +66,7 @@ export type ReaderPager = ReaderPagerData &
           { status: "withheld" }
         >["withheldReason"];
       }
+    | { status: "pending" }
     | { status: "unavailable" }
   );
 export const createReaderPager = (
@@ -225,7 +226,7 @@ export const appendReaderPage = ({
     }
     return {
       status: "accepted",
-      state: { ...base, status: "unavailable" } satisfies ReaderPager,
+      state: { ...base, status: content.status } satisfies ReaderPager,
     } as const;
   }
   const contentIssue = validateReaderPageContent({ state, content, cursor });

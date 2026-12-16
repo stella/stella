@@ -4,7 +4,7 @@ import * as v from "valibot";
 import {
   COLLECTION_PUBLICATION_CONTRIBUTION,
   COLLECTION_PUBLICATION_PROJECTION_MAX,
-  decisionBodyAllowsDerivedAi,
+  decisionAiUse,
   decisionBodySourceSchema,
 } from "@stll/api-contract/case-law-body-source";
 
@@ -95,10 +95,10 @@ test("served records stay visible even when related records filled the projectio
     result.provenance.records.map(({ sourceDocumentId }) => sourceDocumentId),
   ).toContain("other-body");
   expect(
-    decisionBodyAllowsDerivedAi({
+    decisionAiUse({
       source: { allowsDerivedAi: true },
       bodySource: result,
-    }),
+    }).text,
   ).toBe(false);
 });
 
@@ -117,16 +117,16 @@ test("related source restrictions do not change the permissions of text they did
     totalCount: 2,
   });
   expect(
-    decisionBodyAllowsDerivedAi({
+    decisionAiUse({
       source: { allowsDerivedAi: true },
       bodySource: result,
-    }),
+    }).text,
   ).toBe(true);
   expect(
-    decisionBodyAllowsDerivedAi({
+    decisionAiUse({
       source: { allowsDerivedAi: false },
       bodySource: result,
-    }),
+    }).text,
   ).toBe(false);
   expect(result.provenance).toMatchObject({
     coverage: "all",
@@ -154,10 +154,10 @@ test("a duplicate related projection cannot demote serving evidence", () => {
     totalCount: 2,
   });
   expect(
-    decisionBodyAllowsDerivedAi({
+    decisionAiUse({
       source: { allowsDerivedAi: true },
       bodySource: result,
-    }),
+    }).text,
   ).toBe(false);
   expect(result.provenance.records).toHaveLength(2);
 });

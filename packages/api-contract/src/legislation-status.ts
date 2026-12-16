@@ -42,12 +42,13 @@ export const isLegislationDocumentStatus = (
  * listing shows per Work: the latest one that can apply and opened on or
  * before the listing date. `in-force`: that wording still applies on the
  * date. `ended`: its window closed on or before the date and no later wording
- * opened, so the Work was repealed or expired; the corpus does not say which.
+ * opened, or its publisher states the wording repealed.
  *
  * A Work none of whose versions can apply is listed by its latest version
  * instead. `never-in-force`: the publisher states that every consolidation of
  * it never took effect. `unknown`: anything short of that proof, such as
- * versions whose publisher windows are inconsistent.
+ * versions whose publisher windows are inconsistent or a wording recorded as
+ * a draft or without a status.
  */
 export const LEGISLATION_LIST_VALIDITIES = [
   "in-force",

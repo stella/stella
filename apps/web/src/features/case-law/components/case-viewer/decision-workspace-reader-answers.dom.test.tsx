@@ -225,8 +225,8 @@ const decision = {
     id: toSafeId<"caseLawSource">("00000000-0000-4000-8000-000000000003"),
     name: "Test publisher",
     adapterKey: "test",
-    allowsDerivedAi: false,
   },
+  aiUse: { text: false, publisherFields: false },
   textFields: {
     abstract: absent,
     headnote: absent,

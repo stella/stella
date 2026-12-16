@@ -720,10 +720,10 @@ const DECISION = {
   resolution: { type: "direct" },
   source: {
     adapterKey: "synthetic",
-    allowsDerivedAi: false,
     id: toSafeId<"caseLawSource">("00000000-0000-4000-8000-000000000002"),
     name: "Synthetic source",
   },
+  aiUse: { text: false, publisherFields: false },
   sourceAttributionUrl: null,
   sourceLanguages: null,
   sourceUrl: null,

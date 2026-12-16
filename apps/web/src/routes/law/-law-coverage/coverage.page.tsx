@@ -905,6 +905,7 @@ const MeasuredCompleteness = ({
   const counts = {
     reported: completeness.reported,
     stored: completeness.stored,
+    verdict: completeness.state,
     knownMissing:
       knownGaps.type === "reconciled" ? knownGaps.summary.missing : null,
   };
@@ -949,6 +950,7 @@ const COMPLETENESS_REASON_KEYS = {
   "units-differ": "caseLaw.coverage.reasonUnitsDiffer",
   "published-count-read-not-recorded":
     "caseLaw.coverage.reasonPublishedCountReadNotRecorded",
+  "not-reconciled": "caseLaw.coverage.reasonNotReconciled",
   "updates-not-current": "caseLaw.coverage.reasonUpdatesNotCurrent",
 } as const satisfies Record<
   Exclude<
@@ -974,6 +976,7 @@ const CompletenessReasonLabel = ({
     case "held-exceeds-published":
     case "units-differ":
     case "published-count-read-not-recorded":
+    case "not-reconciled":
     case "updates-not-current":
       return t(COMPLETENESS_REASON_KEYS[reason.type]);
     case "held-count-stale":

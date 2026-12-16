@@ -110,8 +110,8 @@ const storedDecision = () =>
       id: createSafeId<"caseLawSource">(),
       name: "Test source",
       adapterKey: "cz-ns",
-      allowsDerivedAi: true,
     },
+    aiUse: { text: true, publisherFields: true },
     judges: [],
     citationsFrom: [],
     citationsTo: [],
@@ -137,6 +137,7 @@ const RESOLVED_DECISION = {
     decisionDate: "2026-01-01",
     language: "cs",
     languageAlternates: [],
+    identityMatch: "only_held",
     readerUrl: decisionReaderUrl,
     text: { status: "readable", charCount: 41 },
     appealReviews: noDecisionReviewFound(),
@@ -234,7 +235,7 @@ const FIXTURES: readonly Fixture[] = [
   quoteFixture("an absent quote", "Odvolání bylo zamítnuto", "not_found"),
   quoteFixture("withheld text", "Soud návrh zamítl", "cannot_verify", {
     ...storedDecision(),
-    source: { ...storedDecision().source, allowsDerivedAi: false },
+    aiUse: { text: false, publisherFields: false },
   }),
   resolveFixture("a docket", "resolve_case_law_decision", RESOLVED_DECISION),
   resolveFixture("an ambiguous docket", "resolve_case_law_decision", {

@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] servedCitedPart is a read-side projection helper; classifyCitedPart and its rules are unchanged.
 import { ownEntry } from "@stll/api-contract/own-key";
 import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
 
@@ -5,7 +6,10 @@ import {
   CITED_PART,
   CITED_PARTS,
 } from "@/api/lib/case-law/citation-vocabulary";
-import type { CitedPart } from "@/api/lib/case-law/citation-vocabulary";
+import type {
+  CitedPart,
+  ServedCitedPart,
+} from "@/api/lib/case-law/citation-vocabulary";
 
 /** A name cannot cross punctuation, a reference number, or a clause connector. */
 const NAME_WORD =
@@ -113,3 +117,18 @@ export const classifyCitedPart = ({
     ? (parts.values().next().value ?? CITED_PART.NOT_STATED)
     : CITED_PART.NOT_STATED;
 };
+
+/**
+ * The stored part as a reader may be told it. Without rules for the citing
+ * text's language, or with that language unknown, no part was looked for, and
+ * "not stated" would claim a reading that did not run.
+ */
+export const servedCitedPart = (
+  stored: CitedPart,
+  citingLanguage: string | undefined,
+): ServedCitedPart =>
+  stored === CITED_PART.NOT_STATED &&
+  (citingLanguage === undefined ||
+    ownEntry(CITED_PART_RULES, citingLanguage) === undefined)
+    ? "not-checked"
+    : stored;

@@ -8,7 +8,6 @@ import {
   RESOURCE_TYPE,
   resourceRef,
 } from "@stll/api-contract";
-import { decisionBodyAllowsDerivedAi } from "@stll/api-contract/case-law-body-source";
 import { DECISION_READ_RESOLUTION } from "@stll/api-contract/case-law-decision-resolution";
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
@@ -24,8 +23,9 @@ import { legalFileFormat } from "@stll/api-contract/document-format";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { publicCountryUnavailable } from "@stll/api-contract/public-country-capability";
 import {
-  SEARCH_PAGINATION_COMPLETE,
+  partialMatchesUnread,
   SEARCH_TOTAL_NOT_COUNTED,
+  stoppedOnTimeBudget,
 } from "@stll/api-contract/search";
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
@@ -109,6 +109,7 @@ import { LEGAL_FILE_READERS } from "@/api/lib/files/read-legal-file";
 import { createFileKey } from "@/api/lib/files/utils";
 import { externalRefFromColumns } from "@/api/lib/imports/external-ref";
 import { storedCorpusValidationFailure } from "@/api/lib/legal-search/corpus-storage";
+import type { MergedSearchPart } from "@/api/lib/legal-search/merged-search-part";
 import type {
   LegalSearchDefaultProjection,
   LegalSearchProjection,
@@ -278,7 +279,7 @@ import {
   type SearchCaseLawPartial,
   type SearchProvisionArgRead,
   settleCaseLawQueryPages,
-  stoppedOnTimeBudget,
+  settledPhrasingNote,
   timedOutPhrasingNote,
   validateSearchQueryPage,
 } from "./stella-tools-case-law-helpers";
@@ -1736,7 +1737,7 @@ type CaseLawPhrasingRequestsOptions = {
   provisionBody: Extract<SearchProvisionArgRead, { type: "read" }>["body"];
   queries: readonly string[];
   searchArgs: SearchCaseLawArgs;
-  subCursors: readonly (string | null | undefined)[];
+  parts: readonly MergedSearchPart[];
 };
 
 /** Each phrasing's search body, its cursor, and how its query was read. */
@@ -1749,24 +1750,21 @@ const caseLawPhrasingRequests = ({
   provisionBody,
   queries,
   searchArgs,
-  subCursors,
+  parts,
 }: CaseLawPhrasingRequestsOptions) => {
   // Exhausted phrasings echo their required words from the request without
   // running the search again.
   const grammar = decisionDocketGrammarForCountry(country);
   const reporters = decisionReporterGrammarForJurisdiction(country);
   return queries.map((query, index) => {
-    // Three states, not two: a string continues this phrasing, `undefined` is
-    // its first page, and `null` means it ended on an earlier one. Only a
-    // string is a cursor the search can be given.
-    const subCursor = subCursors[index];
+    const part = parts.at(index) ?? panic("A phrasing has no cursor position");
     const body = {
       query,
       ...phrasingResultSet(index, searchArgs.facets),
       sentenceAlignedExcerpt: true,
       headnotePresentation: "expanded" as const,
       limit: perQueryLimit,
-      ...(typeof subCursor === "string" ? { cursor: subCursor } : {}),
+      ...(part.type === "continues" ? { cursor: part.cursor } : {}),
       ...(courtFilter === undefined ? {} : { court: courtFilter }),
       ...(courtListFilter === undefined ? {} : { courts: courtListFilter }),
       ...caseLawSearchRequestFilters(searchArgs),
@@ -1776,7 +1774,7 @@ const caseLawPhrasingRequests = ({
     return {
       body,
       query,
-      subCursor,
+      part,
       interpretation: interpretDecisionQuery({
         body,
         configuredVariant: mcpCorpusQueryVariant(context),
@@ -1907,7 +1905,7 @@ const searchCaseLawWork = async ({
     provisionBody: provisionRead.body,
     queries,
     searchArgs,
-    subCursors: resolved.cursors,
+    parts: resolved.parts,
   });
   const reportFinishedPhrasing = phrasingProgressReporter(
     queries,
@@ -1917,9 +1915,9 @@ const searchCaseLawWork = async ({
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
     limit: LIMITS.caseLawSearchQueriesMax,
-    operation: async ({ body, subCursor, lane }) => {
+    operation: async ({ body, part, lane }) => {
       const outcome = await runCaseLawPhrasing(
-        subCursor,
+        part,
         lane,
         async () =>
           await search({
@@ -1946,7 +1944,9 @@ const searchCaseLawWork = async ({
   }
   const { pages } = read;
 
-  const mergedOrder = mergedCaseLawHitOrder(pages);
+  const mergedOrder = mergedCaseLawHitOrder(
+    pages.flatMap((outcome) => (outcome.type === "page" ? [outcome.page] : [])),
+  );
   const merged = mergeCaseLawSearchHits(
     pages.map((outcome) => (outcome.type === "page" ? outcome.page.hits : [])),
     mergedOrder,
@@ -1959,65 +1959,62 @@ const searchCaseLawWork = async ({
     queries.length === 1 && first.type === "page" ? first.page : undefined;
   // One entry per query, in input order. Required words and warnings belong
   // to each phrasing independently of the first phrasing's facets.
-  const searches = requests.map(
-    ({ interpretation, query, subCursor }, index) => {
-      const warnings = index === 0 ? filterWarnings : [];
-      const outcome = pages.at(index);
-      if (outcome?.type === "timed_out") {
-        return timedOutPhrasingNote({
-          query,
-          queryUsed: interpretation.queryUsed,
-          warnings: [...warnings, ...provisionRead.warnings],
-        });
-      }
-      if (outcome === undefined || outcome.type === "exhausted") {
-        // Exhausted phrasings echo the prior interpretation without new warnings.
-        return {
-          query,
-          queryUsed: interpretation.queryUsed,
-          paginationOutcome: SEARCH_PAGINATION_COMPLETE,
-          warnings: warnings.concat(provisionRead.warnings),
-        };
-      }
-      const values = facetValuesForFilters({
-        facets: outcome.page.facets,
-        filters: {
-          court:
-            courtListFilter ??
-            (courtFilter === undefined ? undefined : [courtFilter]),
-          decisionType,
-          language,
-        },
-      });
-      return {
+  const searches = requests.map(({ interpretation, query }, index) => {
+    const warnings = index === 0 ? filterWarnings : [];
+    const outcome = pages.at(index) ?? panic("A phrasing has no outcome");
+    if (outcome.type === "timed_out") {
+      return timedOutPhrasingNote({
         query,
-        queryUsed: outcome.page.queryUsed,
-        paginationOutcome: toolSearchOutcome(outcome.page.paginationOutcome),
-        ...(outcome.page.termDecisionCounts === null
-          ? {}
-          : { termDecisionCounts: outcome.page.termDecisionCounts }),
-        warnings: [
-          ...warnings,
-          ...provisionRead.warnings,
-          // Recount partial matches after deduplication: another phrasing
-          // may have promoted a partial hit to a full match.
-          ...outcome.page.warnings
-            .filter(({ code }) => !PARTIAL_MATCH_WARNING_CODES.has(code))
-            .map((warning) => withFacetValues(warning, values)),
-          ...answeredPhrasingWarnings({
-            query,
-            subCursor,
-            page: outcome.page,
-            slots: perQueryLimit,
-            merged,
-            order: mergedOrder,
-            queryIndex: index,
-            countsStrictSet: single !== undefined,
-          }),
-        ],
-      };
-    },
-  );
+        queryUsed: interpretation.queryUsed,
+        warnings: [...warnings, ...provisionRead.warnings],
+      });
+    }
+    if (outcome.type === "settled") {
+      return settledPhrasingNote({
+        query,
+        queryUsed: interpretation.queryUsed,
+        part: outcome.part,
+        warnings: [...warnings, ...provisionRead.warnings],
+      });
+    }
+    const values = facetValuesForFilters({
+      facets: outcome.page.facets,
+      filters: {
+        court:
+          courtListFilter ??
+          (courtFilter === undefined ? undefined : [courtFilter]),
+        decisionType,
+        language,
+      },
+    });
+    return {
+      query,
+      queryUsed: outcome.page.queryUsed,
+      paginationOutcome: toolSearchOutcome(outcome.page.paginationOutcome),
+      ...(outcome.page.termDecisionCounts === null
+        ? {}
+        : { termDecisionCounts: outcome.page.termDecisionCounts }),
+      warnings: [
+        ...warnings,
+        ...provisionRead.warnings,
+        // Recount partial matches after deduplication: another phrasing
+        // may have promoted a partial hit to a full match.
+        ...outcome.page.warnings
+          .filter(({ code }) => !PARTIAL_MATCH_WARNING_CODES.has(code))
+          .map((warning) => withFacetValues(warning, values)),
+        ...answeredPhrasingWarnings({
+          query,
+          part: outcome.part,
+          page: outcome.page,
+          slots: perQueryLimit,
+          merged,
+          order: mergedOrder,
+          queryIndex: index,
+          countsStrictSet: single !== undefined,
+        }),
+      ],
+    };
+  });
 
   const payload = boundCaseLawSearchHeadnotes({
     headnotes: "included",
@@ -2388,17 +2385,17 @@ const decisionStaticFields = ({
           ...(read.ecli === null ? {} : { ecli: read.ecli }),
         }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     Object.keys(metadata).length > 0
       ? { metadata }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("metadata") &&
     read.publisherMetadataConflicts !== undefined
       ? { publisherMetadataConflicts: read.publisherMetadataConflicts }
       : {}),
-    ...(read.source.allowsDerivedAi &&
+    ...(read.aiUse.publisherFields &&
     includedFields.has("textFields") &&
     Object.keys(textFields).length > 0
       ? { textFields }
@@ -2510,7 +2507,7 @@ const decisionTextAbsence = (
     decisionDocumentState(read, readsSharedCorpus) !==
       DECISION_DOCUMENT_STATE.unavailable
   ) {
-    return decisionBodyAllowsDerivedAi(read)
+    return read.aiUse.text
       ? {}
       : {
           textWithheldReason:
@@ -2557,7 +2554,7 @@ const decisionItemResult = ({
   // allowsRedistribution gates whether the decision is publicly
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
-  const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
+  const aiTextAllowed = read.aiUse.text;
   // A text the licence withholds never arrives here, so such a decision is
   // not one to read again later.
   const pending =
@@ -2704,7 +2701,7 @@ const readableDecisionBody = (
     read === null ||
     !isReadCaseLawDecisionSuccess(read) ||
     isDecisionDocumentPending(read, readsSharedCorpus) ||
-    !decisionBodyAllowsDerivedAi(read)
+    !read.aiUse.text
   ) {
     return { blocks: null, text: null, editions: null };
   }
@@ -3184,6 +3181,8 @@ const handleReadCaseLawCitationsTool: TypedMcpToolHandler<
         }),
         read.decisionId,
       ),
+      tracking: read.page.tracking,
+      unlinkedJurisdictions: [...read.page.unlinkedJurisdictions],
       doctrineAvailability: read.page.doctrineAvailability,
       ...(doctrine === undefined ? {} : { doctrine }),
       ...(polarity === undefined ? {} : { polarity }),

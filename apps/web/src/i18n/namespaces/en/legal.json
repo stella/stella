@@ -112,7 +112,7 @@
       "supreme": "Supreme courts"
     },
     "coverage": {
-      "allCurrent": "All sources up to date",
+      "allCurrent": "All sources checked recently",
       "censusComparison": "{stored} held / {publisher} published · {withText} with text",
       "censusComplete": "Complete",
       "censusIncomplete": "Incomplete",
@@ -128,7 +128,7 @@
       "decisionsMissing": "{count, plural, one {# decision missing} other {# decisions missing}}",
       "description": "How much case law the corpus holds, per country and per court, and how fresh each source is.",
       "generatedAt": "Figures from {date}",
-      "healthCurrent": "Up to date",
+      "healthCurrent": "Checked recently",
       "healthDelayed": "Delayed",
       "healthDisabled": "Switched off",
       "healthFailing": "Updates failing since {date}",
@@ -146,6 +146,7 @@
       "notVerified": "Not verified",
       "reasonHeldCountStale": "Our count dates from {date}",
       "reasonHeldExceedsPublished": "More decisions held than the publisher lists",
+      "reasonNotReconciled": "Decisions not compared one by one with the publisher’s listing",
       "reasonOperatorStated": "Total recorded by hand",
       "reasonPublishedCountReadNotRecorded": "No successful read of the publisher’s total has been recorded",
       "reasonPublishedCountStale": "The publisher’s total dates from {date}",
@@ -157,7 +158,7 @@
       "reasonUpdatesNotCurrent": "The source is not up to date",
       "searchable": "Searchable",
       "sourceExceptions": "{count, plural, one {# source needs attention} other {# sources need attention}}",
-      "sourcesCurrent": "Sources up to date",
+      "sourcesCurrent": "Sources checked recently",
       "syncedAt": "Synced {time}",
       "title": "Case-law coverage",
       "totalFrom": "Total from {date}",
@@ -332,6 +333,7 @@
     "searchLabel": "Search case law",
     "searchPlaceholder": "Case number, ECLI or words, e.g. 22 Cdo 2653/2012",
     "searchStillSearching": "The search service is busy. Still searching…",
+    "searchStopped": "The search stopped before it finished, so there may be results it did not reach. Try a narrower search.",
     "searchUnavailable": {
       "description": "The case-law search could not be reached. Your query is kept in the address bar, so try again in a moment.",
       "title": "Search is temporarily unavailable"

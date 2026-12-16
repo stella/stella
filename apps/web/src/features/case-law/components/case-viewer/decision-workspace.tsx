@@ -926,7 +926,7 @@ const DecisionWorkspaceContent = (props: DecisionWorkspaceProps) => {
       decisionId,
       decisionUpdatedAt: decision.updatedAt,
       documentReady: ast !== null,
-      sourceAllowsDerivedAi: decision.source.allowsDerivedAi,
+      textAllowsDerivedAi: decision.aiUse.text,
       mode: props.aiMode,
     });
   const generate = async () => {

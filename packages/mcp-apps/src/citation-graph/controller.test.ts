@@ -23,6 +23,8 @@ const page = ({
   citations?: CitationPage["citations"];
 } = {}) =>
   ({
+    tracking: "tracked",
+    unlinkedJurisdictions: [],
     doctrineAvailability: "unavailable",
     appealReviews: noDecisionReviewFound(),
     decisionId,

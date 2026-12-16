@@ -112,7 +112,7 @@
       "supreme": "Oberste Gerichte"
     },
     "coverage": {
-      "allCurrent": "Alle Quellen sind aktuell",
+      "allCurrent": "Alle Quellen wurden kürzlich abgefragt",
       "censusComparison": "{stored} gespeichert / {publisher} veröffentlicht · {withText} mit Text",
       "censusComplete": "Vollständig",
       "censusIncomplete": "Unvollständig",
@@ -128,7 +128,7 @@
       "decisionsMissing": "{count, plural, one {# Entscheidung fehlt} other {# Entscheidungen fehlen}}",
       "description": "Wie viel Rechtsprechung der Bestand enthält, nach Land und Gericht, und wie aktuell jede Quelle ist.",
       "generatedAt": "Zahlen vom {date}",
-      "healthCurrent": "Aktuell",
+      "healthCurrent": "Kürzlich abgefragt",
       "healthDelayed": "Verzögert",
       "healthDisabled": "Deaktiviert",
       "healthFailing": "Aktualisierungen schlagen seit {date} fehl",
@@ -146,6 +146,7 @@
       "notVerified": "Nicht überprüft",
       "reasonHeldCountStale": "Unsere Zählung vom {date}",
       "reasonHeldExceedsPublished": "Mehr Entscheidungen gespeichert, als der Herausgeber verzeichnet",
+      "reasonNotReconciled": "Entscheidungen nicht einzeln mit dem Verzeichnis des Herausgebers abgeglichen",
       "reasonOperatorStated": "Gesamtzahl von Hand erfasst",
       "reasonPublishedCountReadNotRecorded": "Für die Gesamtzahl des Herausgebers ist kein erfolgreicher Abruf verzeichnet",
       "reasonPublishedCountStale": "Gesamtzahl des Herausgebers vom {date}",
@@ -157,7 +158,7 @@
       "reasonUpdatesNotCurrent": "Die Quelle ist nicht aktuell",
       "searchable": "Durchsuchbar",
       "sourceExceptions": "{count, plural, one {# Quelle erfordert Aufmerksamkeit} other {# Quellen erfordern Aufmerksamkeit}}",
-      "sourcesCurrent": "Aktuelle Quellen",
+      "sourcesCurrent": "Kürzlich abgefragte Quellen",
       "syncedAt": "Synchronisiert: {time}",
       "title": "Abdeckung der Rechtsprechung",
       "totalFrom": "Gesamtzahl vom {date}",
@@ -332,6 +333,7 @@
     "searchLabel": "Rechtsprechung durchsuchen",
     "searchPlaceholder": "Aktenzeichen, ECLI oder Stichwörter, z. B. 22 Cdo 2653/2012",
     "searchStillSearching": "Die Suche ist ausgelastet. Es wird weiter gesucht…",
+    "searchStopped": "Die Suche wurde beendet, bevor sie abgeschlossen war. Es kann daher Ergebnisse geben, die sie nicht erreicht hat. Versuchen Sie eine engere Suche.",
     "searchUnavailable": {
       "description": "Die Suche in der Rechtsprechung war nicht erreichbar. Ihre Suchanfrage bleibt in der Adresszeile, versuchen Sie es gleich noch einmal.",
       "title": "Die Suche ist vorübergehend nicht verfügbar"

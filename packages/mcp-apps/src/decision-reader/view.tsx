@@ -231,6 +231,7 @@ const McpReaderStatus = ({
   state,
   openingStatus,
   bridgeStatus,
+  pending,
   unavailable,
   loading,
 }: {
@@ -239,21 +240,24 @@ const McpReaderStatus = ({
   bridgeStatus: ReturnType<
     ReaderController["bridge"]["getSnapshot"]
   >["result"]["status"];
+  pending: string;
   unavailable: string;
   loading: string;
-}) => (
-  <>
-    {" "}
-    {state.document?.status === "withheld" && (
-      <p role="status">{unavailable}</p>
-    )}
-    {(state.document?.status === "unavailable" ||
-      openingStatus === "unavailable") && <p role="status">{unavailable}</p>}
-    {(state.requestStatus === "loading" ||
-      bridgeStatus === "idle" ||
-      bridgeStatus === "loading") && <p role="status">{loading}</p>}
-  </>
-);
+}) => {
+  const textStatus = state.document?.status ?? openingStatus;
+  return (
+    <>
+      {" "}
+      {textStatus === "pending" && <p role="status">{pending}</p>}
+      {(textStatus === "withheld" || textStatus === "unavailable") && (
+        <p role="status">{unavailable}</p>
+      )}
+      {(state.requestStatus === "loading" ||
+        bridgeStatus === "idle" ||
+        bridgeStatus === "loading") && <p role="status">{loading}</p>}
+    </>
+  );
+};
 
 export const ReaderView = ({
   host,
@@ -405,6 +409,7 @@ export const ReaderView = ({
             state={state}
             openingStatus={opened?.status}
             bridgeStatus={bridgeState.result.status}
+            pending={presentation["caseLaw.viewer.textPending"]}
             unavailable={presentation["caseLaw.viewer.textUnavailable"]}
             loading={messages.loading}
           />

@@ -7,6 +7,13 @@ import type { ProvisionHistoryWalk } from "@/features/statutes/queries/provision
 import type { PublicStatuteVersion } from "@/features/statutes/queries/statutes";
 import { toSafeId } from "@/lib/safe-id";
 
+const AMENDMENTS_NOT_TRACKED = {
+  items: [],
+  observedAt: null,
+  coverage: { type: "not-tracked" },
+  truncated: false,
+} as const;
+
 GlobalRegistrator.register({ url: "http://localhost:3000/law" });
 const { act, cleanup, fireEvent, render, within } =
   await import("@testing-library/react");
@@ -63,7 +70,7 @@ const version = ({
   sourceUrl: null,
   documentUrl: null,
   isDefault,
-  amendedBy: null,
+  amendedBy: AMENDMENTS_NOT_TRACKED,
   changes: null,
 });
 
@@ -363,3 +370,20 @@ test("the Czech menu counts the versions with the right plural and names the cha
   expect(rows.at(1)).toContain("Změněno");
   expect(rows.at(-1)).toContain("Není v těchto 2 zněních zákona");
 });
+
+test.each([
+  ["repealed", en.statutes.status.repealed],
+  ["unknown", en.statutes.status.unknown],
+])(
+  "the version that answers for today is labelled %s where the act records it",
+  (status, label) => {
+    const { view } = renderMenu({
+      versions: VERSIONS.map((item) =>
+        item.id === V_2026.id ? { ...item, status } : item,
+      ),
+    });
+    const row = rowTexts(openMenu(view)).find((text) => text.includes("2024"));
+    expect(row).toContain(label);
+    expect(row).not.toContain(en.statutes.status.current);
+  },
+);

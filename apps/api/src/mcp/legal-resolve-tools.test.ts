@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { noDecisionReviewFound } from "@stll/api-contract/case-law-reviews";
+import { DECISION_IDENTITY_MATCHES } from "@stll/api-contract/decision-query-intent";
 import { legalResolveResponseSchema } from "@stll/api-contract/legal-resolve";
 import type { LegalResolveResponse } from "@stll/api-contract/legal-resolve";
 
@@ -19,9 +20,11 @@ import {
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
+import { toMcpTools } from "./gateway/list-tools";
 import { hasGrantedScope } from "./gateway/static-tool-visibility";
 import { normalizeObjectInputAtBoundary } from "./input-normalization";
 import { LEGAL_RESOLVE_TOOL_SET } from "./legal-resolve-tools";
+import { DEFAULT_MCP_TOOL_DEFINITIONS } from "./static-tool-definitions";
 import type { InternalToolResult, TypedMcpToolResponse } from "./tool-types";
 import { isMcpEgressPlan } from "./tool-types";
 import { serializeToolResult } from "./tool-utils";
@@ -93,6 +96,7 @@ const identity = {
   decisionDate: "2026-01-01",
   language: "cs",
   languageAlternates: [],
+  identityMatch: "only_held",
   readerUrl:
     "https://app.stella.law/case-law/00000000-0000-4000-8000-0000000d0041",
 } satisfies DecisionIdentity;
@@ -590,6 +594,9 @@ describe("resolve_case_law_decision keeps its court promise", () => {
               dependencies: {
                 lookup: async () => [...rows],
                 read: async () => null,
+                // Every absence now states the corpus coverage; this test
+                // is about the court, so the coverage is not read.
+                readCoverage: async () => await Promise.resolve(null),
                 readReviews: async ({ decisionIds }) =>
                   new Map(
                     decisionIds.map((id) => [id, noDecisionReviewFound()]),
@@ -618,6 +625,8 @@ describe("resolve_case_law_decision keeps its court promise", () => {
             completeness: "complete",
           },
           reason: "not_at_this_court",
+          // No coverage is read here, so the absence says it is unavailable.
+          coverage: { status: "unavailable" },
           otherCourtCandidates: [
             expect.objectContaining({
               decisionId: kladno.id,
@@ -644,5 +653,28 @@ describe("resolve_case_law_decision keeps its court promise", () => {
         otherCourtCandidates: [{ decisionId: olomouc.id }],
       },
     });
+  });
+});
+
+describe("resolve_case_law_decision explains its answers", () => {
+  test("every identity match short of exact is explained to an agent", () => {
+    const tool =
+      toMcpTools(DEFAULT_MCP_TOOL_DEFINITIONS).find(
+        ({ name }) => name === "resolve_case_law_decision",
+      ) ?? panic("resolve_case_law_decision is not listed");
+    const explained = [
+      tool.description,
+      ...Array.from(
+        JSON.stringify(tool.outputSchema).matchAll(
+          /"description":"((?:[^"\\]|\\.)*)"/gu,
+        ),
+        ([, text]) => text,
+      ),
+    ].join("\n");
+    for (const match of DECISION_IDENTITY_MATCHES.filter(
+      (value) => value !== "exact",
+    )) {
+      expect(explained, match).toContain(`${match}:`);
+    }
   });
 });

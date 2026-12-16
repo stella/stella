@@ -41,9 +41,10 @@ type RowStatusLabelOptions = {
 };
 
 /**
- * The in-force row and statuses its position cannot imply; nothing else.
- * "In force" is the API's default marker, not the stored status: an older
- * consolidation can keep `current` with an overlapping open-ended window.
+ * The default row and statuses its position cannot imply; nothing else. The
+ * default is the API's marker, not the status: an older consolidation can keep
+ * `current` with an overlapping open-ended window. It is labelled by its own
+ * status, so an act whose status is not proved never reads as in force.
  */
 const rowStatusLabel = ({
   displayStatus,
@@ -51,11 +52,11 @@ const rowStatusLabel = ({
   label,
   status,
 }: RowStatusLabelOptions): string | null => {
-  if (inForce) {
-    return label("current");
-  }
   if (displayStatus === null) {
     return status;
+  }
+  if (inForce) {
+    return label(displayStatus);
   }
   return ROW_LABELLED_STATUSES.has(displayStatus) ? label(displayStatus) : null;
 };

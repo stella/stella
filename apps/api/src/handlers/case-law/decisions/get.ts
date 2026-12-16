@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { decisionAiUse } from "@stll/api-contract/case-law-body-source";
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import {
@@ -69,6 +70,7 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { readCachedDecisionAst } from "@/api/lib/case-law/decision-ast-cache";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import { publicDateObservationMetadata } from "@/api/lib/case-law/decision-date-observation-metadata";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import {
@@ -1167,7 +1169,10 @@ export const readDecisionHandler = definePublicLawSharedQuery(
         languageGroupKey: decision.languageGroupKey,
         decisionDate: decision.decisionDate,
         decisionType: decision.decisionType,
-        citationCount: decision.citationCount,
+        citationCount: servedCitationCount({
+          country: decision.country,
+          count: decision.citationCount,
+        }),
         appealReviews: reviews,
         // EmptyAst is an accepted storage placeholder, not a document envelope.
         documentAst: normalizesEmptyAst ? null : documentAst,
@@ -1214,10 +1219,11 @@ export const readDecisionHandler = definePublicLawSharedQuery(
           id: source.id,
           name: source.name,
           adapterKey: source.adapterKey,
-          // Derived licence bit (never the raw descriptor): AI consumers
-          // must not feed the full text to a model when this is false.
-          allowsDerivedAi: allowsDerivedAi(source.descriptor),
         },
+        aiUse: decisionAiUse({
+          source: { allowsDerivedAi: allowsDerivedAi(source.descriptor) },
+          bodySource,
+        }),
         judges,
         citationsFrom: citationsFromPage.items,
         citationsTo: citationsToPage.items,

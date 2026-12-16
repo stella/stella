@@ -30,10 +30,10 @@ import {
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
 import {
+  answeredSearchCallOutcome,
   recordCaseLawSearchCall,
   recordSearchCallStatute,
   SEARCH_CALL_KIND,
-  SEARCH_CALL_OUTCOME,
   SEARCH_CALL_SURFACE,
   type SearchCallOutcome,
   type SearchCallSettlement,
@@ -49,13 +49,21 @@ import { loadPracticeJurisdictions } from "@/api/lib/db/practice-jurisdictions";
 import {
   corpusCountryQuotas,
   type CorpusSubCursors,
+  corpusSubCursorsSchema,
+  hasMoreCountryPages,
   practisedCorpusCountries,
   rankCorpusCountries,
   searchCaseLawCountries,
-  subCursorArgument,
 } from "@/api/lib/legal-search/case-law-multi-country";
 import { derivedTextAnswer } from "@/api/lib/legal-search/derived-text-answer";
 import type { LegalMiss } from "@/api/lib/legal-search/legal-answer-basis";
+import {
+  answeredSearchPart,
+  mergedSearchPartFromWire,
+  type MergedSearchPartWire,
+  mergedSearchPartWire,
+  settledPartOutcome,
+} from "@/api/lib/legal-search/merged-search-part";
 import { getPublicReadSignal } from "@/api/lib/legal-search/public-read-timeout-context";
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
@@ -193,7 +201,7 @@ const caseLawDecisionHeading = ({
 
 type CorpusPage = {
   results: McpCompatSearchResult[];
-  cursors: Record<string, string | null>;
+  cursors: CorpusSubCursors;
   /** Case law may stop on unread partial matches; its cursor reruns them. */
   paginationOutcome: CaseLawSearchPaginationOutcome;
 };
@@ -378,13 +386,14 @@ const searchStatutes = async ({
       jurisdiction: PublicLegislationCountry;
       limit: number;
     }) => {
-      const position = subCursorArgument(cursors, jurisdiction);
-      if (position.exhausted) {
-        return { jurisdiction, result: null } as const;
+      const part = mergedSearchPartFromWire(cursors[jurisdiction]);
+      if (part.type === "ended" || part.type === "stopped") {
+        return { type: "settled", jurisdiction, part } as const;
       }
       const startedAt = performance.now();
       try {
         return {
+          type: "asked",
           jurisdiction,
           result: await search(
             {
@@ -393,9 +402,7 @@ const searchStatutes = async ({
               jurisdiction,
               // A result is an id, a title and the links: no excerpt.
               projection: LEGAL_SEARCH_PROJECTION.citation,
-              ...(position.cursor === undefined
-                ? {}
-                : { cursor: position.cursor }),
+              ...(part.type === "continues" ? { cursor: part.cursor } : {}),
             },
             legislationPublicReadDb,
             observer,
@@ -412,17 +419,26 @@ const searchStatutes = async ({
     },
   });
 
-  const cursorEntries = new Map<string, string | null>();
+  const cursorEntries = new Map<string, MergedSearchPartWire>();
   const page: CorpusPage = {
     results: [],
     cursors: {},
     paginationOutcome: SEARCH_PAGINATION_COMPLETE,
   };
-  for (const { jurisdiction, result } of outcomes) {
-    if (result === null) {
-      cursorEntries.set(jurisdiction, null);
+  for (const outcome of outcomes) {
+    const { jurisdiction } = outcome;
+    if (outcome.type === "settled") {
+      const { part } = outcome;
+      cursorEntries.set(jurisdiction, mergedSearchPartWire(part));
+      // A jurisdiction a budget stopped is not asked again, and every later
+      // page still says its results may go on.
+      page.paginationOutcome = mergedScanOutcome([
+        page.paginationOutcome,
+        settledPartOutcome(part),
+      ]);
       continue;
     }
+    const { result } = outcome;
     const refusal = searchRefusalResult(result);
     if (refusal !== null) {
       return { type: "failed", result: refusal };
@@ -433,10 +449,11 @@ const searchStatutes = async ({
         result: errorResult("Legislation search failed"),
       };
     }
-    cursorEntries.set(jurisdiction, result.nextCursor);
+    const answered = answeredSearchPart(result);
+    cursorEntries.set(jurisdiction, mergedSearchPartWire(answered.next));
     page.paginationOutcome = mergedScanOutcome([
       page.paginationOutcome,
-      result.paginationOutcome,
+      answered.outcome,
     ]);
     for (const hit of result.items) {
       // With the public-law surface off there is no address in the app; the
@@ -549,15 +566,14 @@ const COMPAT_CORPUS_WAIT_MS = 25_000;
 
 type CompatCorpusDeadline = { type: "deadline"; retryNonce: string };
 
-const compatSubCursors = v.record(v.string(), v.nullable(v.string()));
 const compatCorpusWorkArgs = v.strictObject({
   countries: v.strictObject({
     caseLaw: v.array(v.picklist(PUBLIC_CASE_LAW_COUNTRIES)),
     legislation: v.array(v.picklist(PUBLIC_LEGISLATION_COUNTRIES)),
   }),
   cursors: v.strictObject({
-    decisions: compatSubCursors,
-    statutes: compatSubCursors,
+    decisions: corpusSubCursorsSchema,
+    statutes: corpusSubCursorsSchema,
   }),
   query: v.string(),
   readingLanguages: v.array(v.string()),
@@ -601,14 +617,12 @@ const compatSearchCallProfile = ({
 const compatSearchCallOutcome = (
   settled: SearchCallSettlement<InternalToolResult<CompatCorpusPage>>,
 ): SearchCallOutcome =>
-  searchToolCallOutcome(settled, (page) => {
-    if (page.paginationOutcome.type === "truncated") {
-      return SEARCH_CALL_OUTCOME.partial;
-    }
-    return page.results.length === 0
-      ? SEARCH_CALL_OUTCOME.miss
-      : SEARCH_CALL_OUTCOME.hit;
-  });
+  searchToolCallOutcome(settled, (page) =>
+    answeredSearchCallOutcome({
+      outcome: page.paginationOutcome,
+      shown: page.results.length,
+    }),
+  );
 
 export const createCompatCorpusContinuation = (
   options: Pick<
@@ -708,10 +722,8 @@ export const readCompatCorpus = async ({
 
 /** Whether any corpus source can still answer a further page. */
 export const hasMoreCorpusPages = (cursors: CompatCorpusCursors): boolean =>
-  [
-    ...Object.values(cursors.decisions),
-    ...Object.values(cursors.statutes),
-  ].some((cursor) => cursor !== null);
+  hasMoreCountryPages(cursors.decisions) ||
+  hasMoreCountryPages(cursors.statutes);
 
 export type CompatCorpusRead =
   | {
@@ -790,7 +802,7 @@ export const readCompatDecision = async ({
       fulltext: decision.fulltext,
     });
   const answer = derivedTextAnswer(
-    decision.source.allowsDerivedAi,
+    decision.aiUse.text,
     decisionTextRead(
       decision,
       storedText,

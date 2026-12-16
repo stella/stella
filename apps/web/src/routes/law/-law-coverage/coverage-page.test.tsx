@@ -79,7 +79,7 @@ describe("the coverage page states what it counts", () => {
     expect(markup).toContain("decisions across 1 jurisdiction");
     expect(markup).toContain("+567");
     expect(markup).toContain("2 of 3");
-    expect(markup).toContain("Sources up to date");
+    expect(markup).toContain("Sources checked recently");
     // Stored completeness counts stay separate from the searchable total.
     expect(markup).not.toContain("4,500,000");
     expect(markup).not.toContain("8,700,000");
@@ -179,7 +179,7 @@ describe("the coverage page states what it counts", () => {
         }}
       />,
     );
-    expect(markup.match(/All sources up to date/gu)).toHaveLength(1);
+    expect(markup.match(/All sources checked recently/gu)).toHaveLength(1);
     expect(markup).not.toContain(
       `>${messages.caseLaw.coverage.healthCurrent}<`,
     );
@@ -363,7 +363,7 @@ describe("the coverage page states what it counts", () => {
         />,
       );
       expect(markup).toContain("2 sources need attention");
-      expect(markup).not.toContain("All sources up to date");
+      expect(markup).not.toContain("All sources checked recently");
       expect(markup.indexOf("Synced ")).toBeGreaterThan(-1);
       expect(markup.indexOf("Synced ")).toBeLessThan(
         markup.indexOf("2 sources need attention"),
@@ -397,7 +397,7 @@ describe("the coverage page states what it counts", () => {
         }}
       />,
     );
-    expect(markup.match(/All sources up to date/gu)).toHaveLength(1);
+    expect(markup.match(/All sources checked recently/gu)).toHaveLength(1);
     expect(markup).toContain(messages.caseLaw.coverage.healthDisabled);
   });
 
@@ -559,7 +559,7 @@ describe("the coverage page states what it counts", () => {
 
     expect(markup).toContain(messages.caseLaw.coverage.healthSnapshot);
     expect(markup).not.toContain("source needs attention");
-    expect(markup).not.toContain("All sources up to date");
+    expect(markup).not.toContain("All sources checked recently");
     expect(markup).toContain('dateTime="2025-03-06"');
     expect(markup).toContain("Mar 6, 2025");
     // A live source states no such day.

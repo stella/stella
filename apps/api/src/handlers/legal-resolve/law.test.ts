@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { describe, expect, expectTypeOf, test } from "bun:test";
 
+import type { LegislationDocumentStatus } from "@stll/api-contract/legislation-status";
 import {
   PUBLIC_COUNTRIES,
   PUBLIC_COUNTRY_CAPABILITIES,
@@ -21,6 +22,7 @@ import type { resolveStatuteExpression } from "@/api/handlers/legislation/by-eli
 import type { readPublicLegislationHandler } from "@/api/handlers/legislation/get";
 import type { readProvisionPreviewHandler } from "@/api/handlers/legislation/provision-preview";
 import {
+  AMENDMENTS_NOT_TRACKED,
   projectProvisionPreview,
   projectStatuteReader,
 } from "@/api/handlers/legislation/reader-response";
@@ -64,6 +66,7 @@ const documentFor = (
   versionValidFrom: string | null,
   versionValidTo: string | null,
   asOf: string | null,
+  recordedStatus: LegislationDocumentStatus = "current",
 ) =>
   projectStatuteReader(
     {
@@ -74,7 +77,7 @@ const documentFor = (
       country: "CZE",
       language: "cs",
       documentType: "act",
-      status: "in_force",
+      status: recordedStatus,
       effectiveDate: null,
       versionValidFrom,
       versionValidTo,
@@ -88,6 +91,7 @@ const documentFor = (
       documentWindow: WHOLE_DOCUMENT_WINDOW,
       citationCaseCount: 0,
       allowsDerivedAi: true,
+      pendingChanges: AMENDMENTS_NOT_TRACKED,
       createdAt: new Date(0),
       updatedAt: new Date(0),
       sections: null,
@@ -109,6 +113,7 @@ const dependencies = (
   anchor = "par_12a",
   versionValidFrom: string | null = null,
   versionValidTo: string | null = null,
+  recordedStatus?: LegislationDocumentStatus,
 ) => ({
   resolveExpression,
   readDocument: (async (_id, _db, _surface, options) =>
@@ -116,6 +121,7 @@ const dependencies = (
       versionValidFrom,
       versionValidTo,
       options?.asOf ?? null,
+      recordedStatus,
     )) satisfies typeof readPublicLegislationHandler,
   readPreview: (async (input) => {
     expect(input.anchor).toBe(anchor);
@@ -177,6 +183,27 @@ describe("law citation resolution", () => {
       document: { versionStatus: "outdated" },
     });
   });
+
+  test.each([
+    ["current", "current"],
+    ["historical", "current"],
+    ["repealed", "repealed"],
+    ["draft", "draft"],
+    ["unknown", "unknown"],
+  ] as const)(
+    "an open window of an act recorded as %s answers %s",
+    async (recordedStatus, versionStatus) => {
+      expect(
+        await resolveCzechLaw(
+          { collection: "sb", year: "2024", number: "1", section: "12 a" },
+          {
+            ...dependencies("par_12a", "2020-01-01", null, recordedStatus),
+            today: () => "2026-01-01",
+          },
+        ),
+      ).toMatchObject({ status: "resolved", document: { versionStatus } });
+    },
+  );
 
   test("labels a version that opens after today as not yet in force", async () => {
     const statusOn = async ({

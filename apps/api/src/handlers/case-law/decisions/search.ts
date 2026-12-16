@@ -31,7 +31,6 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
-  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
@@ -117,6 +116,7 @@ import {
 } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import { rowsAbsorbedIntoSql } from "@/api/lib/case-law/decision-absorption";
+import { servedCitationCount } from "@/api/lib/case-law/decision-citation-tracking";
 import {
   DECISION_DATE_DIRECTIONS,
   type DecisionDatePosition,
@@ -418,6 +418,7 @@ import {
   readWordsAtCopies,
   type RelaxedExclusions,
   relaxedFetchLimit,
+  relaxedPhaseOutcome,
   type RelaxedTopUpOutcome,
   relaxedTopUpOutcome,
   shouldRelaxCaseLawSearch,
@@ -1450,7 +1451,10 @@ const presentPostgresSearchPage = async ({
       // the hit to. Kept on both paths so the response shape does not depend
       // on which provider served it.
       anchorId: null,
-      citationCount: Number(row["citation_count"]) || 0,
+      citationCount: servedCitationCount({
+        country: String(row["country"]),
+        count: Number(row["citation_count"]) || 0,
+      }),
       citationAuthority: Number(row["citation_authority"]) || 0,
       // Whole-decision scoring has no passages to count, so the breadth
       // signal is the one match the decision itself is.
@@ -1740,7 +1744,7 @@ export const searchPostgresDecisions = async (
     interpretation,
     hitCount: hits.length,
     partialHitCount: relaxed ? hits.length : 0,
-    countsResultSet: isFirstPage,
+    countsResultSet: isFirstPage && nextCursor === null,
   });
   return projectCaseLawSearchResponse(
     {
@@ -1748,16 +1752,19 @@ export const searchPostgresDecisions = async (
       facets,
       total,
       nextCursor,
-      // The partial statement pages no further than its first page, so a
-      // partial page with rows past it stopped short of its results.
       phases: {
         scan: SEARCH_PAGINATION_COMPLETE,
         partialMatches: relaxed
           ? {
               state: "finished",
-              outcome: hasMore
-                ? SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-                : SEARCH_PAGINATION_COMPLETE,
+              outcome: relaxedPhaseOutcome(
+                {
+                  provider: "postgres",
+                  rows: hitsResult.length,
+                  slots: limit,
+                },
+                SEARCH_PAGINATION_COMPLETE,
+              ),
             }
           : SEARCH_PHASE_NOT_DUE,
       },
@@ -3421,7 +3428,10 @@ export const decisionHitsPage = ({
         // document-granular generation, on unanchored fallback passages, and
         // on a decision the entry named outright.
         anchorId: passageIsCurrent ? (anchorIdById.get(hit.id) ?? null) : null,
-        citationCount: row.citationCount,
+        citationCount: servedCitationCount({
+          country: row.country,
+          count: row.citationCount,
+        }),
         // The blend's own input, reported beside the result it ranked.
         citationAuthority: hit.citationAuthority,
         matchingPassages: passageCountById.get(hit.id) ?? 1,
@@ -5188,14 +5198,19 @@ export const searchCorpusIndexDecisions = async (
     return Result.ok({
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
-      // The relaxed scan's own stop: a page cut at its exclusion budget is
-      // not the end of the partial matches. Its cursor goes no further than
-      // here, so a scan that found nothing in what it read is a stopped one.
-      outcome: searchPageOutcome({
-        hitCount: relaxedHitsPage.hits.length,
-        nextCursor: null,
-        outcome: relaxedPage.paginationOutcome,
-      }),
+      outcome: relaxedPhaseOutcome(
+        {
+          provider: "index",
+          candidates: relaxedPage.pageRanked.length,
+          shown: ranked.length,
+          scanContinues: relaxedPage.nextCursor !== null,
+        },
+        searchPageOutcome({
+          hitCount: relaxedHitsPage.hits.length,
+          nextCursor: null,
+          outcome: relaxedPage.paginationOutcome,
+        }),
+      ),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page

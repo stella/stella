@@ -80,6 +80,30 @@ export type CaseLawKnownGaps =
     }
   | { type: "not_reconciled"; reason: string };
 
+/**
+ * How far a source's listing was compared with the corpus, decision by
+ * decision, and what that comparison found missing.
+ */
+export type SourceReconciliation =
+  | { type: "whole"; missing: number }
+  | { type: "partial"; missing: number }
+  | { type: "none" };
+
+/** A slice that failed, waits for its first walk or a recheck is not compared. */
+export const sourceReconciliationOf = (
+  knownGaps: CaseLawKnownGaps,
+): SourceReconciliation => {
+  if (knownGaps.type === "not_reconciled") {
+    return { type: "none" };
+  }
+  const { summary } = knownGaps;
+  const open =
+    summary.unlistedSlices +
+    (summary.notYetSurveyedSlices ?? 0) +
+    (summary.provedWithIncompleteRecheck ?? 0);
+  return { type: open === 0 ? "whole" : "partial", missing: summary.missing };
+};
+
 type CoverageSliceGrammar =
   | {
       readonly type: "year-prefix";

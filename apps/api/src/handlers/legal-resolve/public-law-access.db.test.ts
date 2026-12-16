@@ -100,6 +100,7 @@ const decision = {
     decisionDate: null,
     language: "en",
     languageAlternates: [],
+    identityMatch: "only_held",
     readerUrl: "/case/fixture",
     text: {
       status: "readable",

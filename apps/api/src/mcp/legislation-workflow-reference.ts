@@ -114,9 +114,9 @@ const WORKFLOW_STEPS: readonly ReferenceSection[] = [
       "reading. `pendingChanges` contains only publisher-stated effects with " +
       "dates after today in the source jurisdiction, plus effects whose " +
       "date is unstated. `effectiveText` preserves stated start conditions; " +
-      "an unknown date does not prove a future start. Null means no " +
-      "amendment snapshot has been ingested. Its `coverage` records source " +
-      "gaps, and `truncated: true` marks a capped preview. The preview " +
+      "an unknown date does not prove a future start. Its " +
+      "`coverage` records source gaps: `not-tracked` means no amendment " +
+      "data was read for this act, so the empty list says nothing; and `truncated: true` marks a capped preview. The preview " +
       "does not offer pagination; consult the publisher for further effects. " +
       "Each version's `amendedBy` filters explicit publisher relations by " +
       "that eligible wording's opening day; several amending acts can share " +

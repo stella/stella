@@ -24,6 +24,7 @@ import * as v from "valibot";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 import { namedDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
 import { caseLawReadingLanguages } from "@stll/api-contract/case-law-reading-languages";
+import type { LegalAnswerBasis } from "@stll/api-contract/legal-resolve";
 
 import { checkCitationDecision } from "@/api/handlers/case-law/citations/check-decision";
 import {
@@ -61,6 +62,11 @@ import {
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { CITATION_CHECK_FEATURE_ID } from "@/api/lib/feature-access/registry";
 import { allowsDerivedAi } from "@/api/lib/legal-search/corpus-source";
+import {
+  decisionBasis,
+  documentMiss,
+  requestBasis,
+} from "@/api/lib/legal-search/legal-answer-basis";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
 import { SYSTEM_ONE_SOURCE_BUDGET_CHARS } from "@/api/lib/workflow/decisions/answer-questions";
@@ -84,6 +90,8 @@ type CitationCheckUnavailableReason = "derived_ai_withheld" | "no_text";
 type CitationCheckResponse =
   | {
       status: "not_found";
+      /** What was read to say so. */
+      basis: LegalAnswerBasis;
       /**
        * What the number holds when it holds only decisions of another kind
        * than the one cited (an Advocate General's opinion under a bare
@@ -111,14 +119,18 @@ type CitationCheckResponse =
       decision: CitationCheckDecision;
     } & CitationReading);
 
-const notFound = (): Result<CitationCheckResponse, never> =>
-  Result.ok({ status: "not_found" });
+const notFound = (
+  basis: LegalAnswerBasis,
+): Result<CitationCheckResponse, never> =>
+  Result.ok({ status: "not_found", basis });
 
 const heldAsOtherKind = (
   rows: readonly DecisionIdentityRow[],
+  basis: LegalAnswerBasis,
 ): Result<CitationCheckResponse, never> =>
   Result.ok({
     status: "not_found",
+    basis,
     heldDecisions: rows
       .slice(0, LIMITS.caseLawLookupCandidatesMax)
       .map(citationCheckDecision),
@@ -303,8 +315,13 @@ export const createCheckCitation = ({
       });
       const [firstRead, ...otherReads] = reads;
       if (firstRead === undefined) {
-        return notFound();
+        return notFound(requestBasis("citation"));
       }
+      const lookupBasis = (truncated: boolean) =>
+        decisionBasis(
+          reads.map(({ country }) => country).join(", "),
+          truncated ? "partial" : "complete",
+        );
       const statedKind = (country: CitedDecisionRead["country"]) =>
         statedKindOfCitation(claim, citation, country);
       const cited = yield* Result.await(
@@ -339,9 +356,9 @@ export const createCheckCitation = ({
       });
       switch (cited.type) {
         case "none":
-          return notFound();
+          return notFound(lookupBasis(cited.truncated));
         case "other_kind":
-          return heldAsOtherKind(cited.held);
+          return heldAsOtherKind(cited.held, lookupBasis(cited.truncated));
         case "candidates":
           return ambiguous(cited.candidates, { truncated: cited.truncated });
         case "decision":
@@ -364,7 +381,7 @@ export const createCheckCitation = ({
       // gates, so a row it returned that this read cannot find is a decision
       // withdrawn between the two statements.
       if (row === null) {
-        return notFound();
+        return notFound(documentMiss(decision.id).basis);
       }
       // Sources carry different reuse terms. One whose terms withhold derived
       // AI use is resolved and named, but its text never reaches a model.

@@ -57,6 +57,7 @@ import {
   caseLawDeepestPage,
   caseLawPageNumber,
   caseLawPageRest,
+  caseLawSearchStopped,
 } from "@/features/case-law/case-law-pages.logic";
 import {
   CaseLawAutoRewrite,
@@ -504,6 +505,9 @@ export function PublicCaseLawIndex() {
     total: searchTotal,
   });
   const decisions = pageDecisions(pageData);
+  const searchStopped = caseLawSearchStopped({ page: pageData, rows });
+  const hasLaterRows =
+    decisions.length === 0 && !searchStopped && pager.nextPage !== null;
 
   // Next draws the moment it is pressed: the page after this one is fetched
   // as soon as this one is on screen.
@@ -770,7 +774,9 @@ export function PublicCaseLawIndex() {
     query: queryInput,
     resultCount: decisions.length,
     isFirstPage: pager.currentPage === 1,
-    rowsAnswerQuery: rows === "rows",
+    // An empty page with rows behind it has not answered the query yet, and a
+    // stopped search may have missed the rows that do.
+    rowsAnswerQuery: rows === "rows" && !hasLaterRows && !searchStopped,
     search: { ...search, ...rewriteState },
     searchNavigation,
     searchRefinedQuery,
@@ -814,7 +820,8 @@ export function PublicCaseLawIndex() {
       },
     },
     phase: rows,
-    resultCount: decisions.length,
+    answeredEmpty: decisions.length === 0 && !hasLaterRows,
+    searchStopped,
     unavailable: isSearchUnavailable,
     isTextSearch: intent.type === "text",
     noResults: {
@@ -894,6 +901,7 @@ export function PublicCaseLawIndex() {
               expectedRowCount={pageSize}
               findHighlight={find.highlight}
               firstRowNumber={(pager.currentPage - 1) * pageSize + 1}
+              hasLaterRows={hasLaterRows}
               isLoading={rows === "skeleton"}
               isRefreshing={isRefreshing}
               layout={layout}
@@ -904,6 +912,7 @@ export function PublicCaseLawIndex() {
               referenceKind={referenceKind}
               selectedIds={selectedIds}
             />
+            {feedback.belowResults}
             <PublicLawPager
               navigation={{ type: "numbered", model: pager }}
               onPageRequest={requestPage}
