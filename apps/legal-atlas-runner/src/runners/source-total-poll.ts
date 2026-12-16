@@ -112,7 +112,12 @@ export const probeSourceTotalUnderPublisherHold = async ({
     }
     return await beforeRemoteEffect(async () => {
       try {
-        return await probe();
+        const count = await probe();
+        // A refusal the adapter returned holds the source as a thrown one does.
+        if (count.type === "probe-failed" && count.refusal !== undefined) {
+          await extendHold(count.refusal);
+        }
+        return count;
       } catch (error) {
         if (
           ingestionStopKindOf(error) === INGESTION_STOP_KIND.PUBLISHER_REFUSAL

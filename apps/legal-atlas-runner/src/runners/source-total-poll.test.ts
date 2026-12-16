@@ -332,51 +332,57 @@ describe("runSourceTotalPoll", () => {
     expect(reports).toHaveLength(1);
   });
 
-  test("a typed count refusal extends the source hold before releasing the lease", async () => {
-    const refusal = await publisherSourceRefusalError({
-      adapterKey: ADAPTER_KEYS.COE_ECHR,
-      message: "Publisher request refused",
-      retryAfter: "864000",
-    });
-    const events: string[] = [];
-    const { reports, written } = await runHarness({
-      adapters: [
-        adapter(
-          ADAPTER_KEYS.COE_ECHR,
-          async () => {
-            events.push("ask");
-            throw refusal;
-          },
-          MINIMUM_HOLD_MS,
-        ),
-      ],
-      probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
-        await probeSourceTotalUnderPublisherHold({
-          probe,
-          withLease: async (work) => {
-            events.push("leased");
-            try {
-              return await work({
-                publisherHeldUntilMs: undefined,
-                beforeRemoteEffect: async (effect) => await effect(),
-                extendHold: async (error) => {
-                  expect(error).toBe(refusal);
-                  events.push("held");
-                },
-              });
-            } finally {
-              events.push("released");
-            }
-          },
-        }),
-      sweeps: 2,
-    });
+  test.each(["thrown", "returned"] as const)(
+    "a typed count refusal %s extends the source hold before releasing the lease",
+    async (shape) => {
+      const refusal = await publisherSourceRefusalError({
+        adapterKey: ADAPTER_KEYS.COE_ECHR,
+        message: "Publisher request refused",
+        retryAfter: "864000",
+      });
+      const events: string[] = [];
+      const { reports, written } = await runHarness({
+        adapters: [
+          adapter(
+            ADAPTER_KEYS.COE_ECHR,
+            async () => {
+              events.push("ask");
+              if (shape === "thrown") {
+                throw refusal;
+              }
+              return sourceTotalProbeFailed("http-status", refusal);
+            },
+            MINIMUM_HOLD_MS,
+          ),
+        ],
+        probeHeldTotal: async (_adapterKey, _minimumHoldMs, probe) =>
+          await probeSourceTotalUnderPublisherHold({
+            probe,
+            withLease: async (work) => {
+              events.push("leased");
+              try {
+                return await work({
+                  publisherHeldUntilMs: undefined,
+                  beforeRemoteEffect: async (effect) => await effect(),
+                  extendHold: async (error) => {
+                    expect(error).toBe(refusal);
+                    events.push("held");
+                  },
+                });
+              } finally {
+                events.push("released");
+              }
+            },
+          }),
+        sweeps: 2,
+      });
 
-    expect(events).toEqual(["leased", "ask", "held", "released"]);
-    expect(written).toEqual([]);
-    expect(reports).toHaveLength(1);
-    expect(reports.at(0)).toMatchObject({ polled: 1, failed: 1 });
-  });
+      expect(events).toEqual(["leased", "ask", "held", "released"]);
+      expect(written).toEqual([]);
+      expect(reports).toHaveLength(1);
+      expect(reports.at(0)).toMatchObject({ polled: 1, failed: 1 });
+    },
+  );
 
   test.each(["returned", "thrown"] as const)(
     "a refusal its adapter has %s holds the source across a restart",

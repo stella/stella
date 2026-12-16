@@ -74,8 +74,11 @@ type NextPublisherRefusalHoldOptions = {
   nowMs: number;
   /** What the refusal's Retry-After asks for; null when it carried none. */
   retryAfterMs: number | null;
-  /** A deadline the publisher's request gate already holds. */
-  gateUntilMs?: number | undefined;
+  /**
+   * How long the publisher's request gate still holds. A duration, so the
+   * gate's own clock never sets the deadline; it runs from `nowMs`.
+   */
+  gateRemainingMs?: number | undefined;
   /** A source's own fixed hold, in place of the doubling one. */
   minimumHoldMs: number | undefined;
   /** The gate's hold stopped the request before the publisher saw it. */
@@ -92,13 +95,15 @@ export const nextPublisherRefusalHold = ({
   config,
   nowMs,
   retryAfterMs,
-  gateUntilMs = 0,
+  gateRemainingMs,
   minimumHoldMs,
   unasked = false,
 }: NextPublisherRefusalHoldOptions): {
   untilMs: number;
   run: PublisherRefusalRun;
 } => {
+  const gateUntilMs =
+    gateRemainingMs === undefined ? 0 : nowMs + Math.max(0, gateRemainingMs);
   const prior = publisherRefusalRun(config);
   const openUntilMs = publisherRefusalHoldUntil(config, nowMs);
   const sinceMs = prior?.sinceMs ?? nowMs;

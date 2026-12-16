@@ -88,7 +88,7 @@ test("waiting out the gate's own hold keeps its deadline and counts no refusal",
     config: {},
     nowMs: NOW,
     retryAfterMs: null,
-    gateUntilMs,
+    gateRemainingMs: MINUTE,
     minimumHoldMs: undefined,
     unasked: true,
   });
@@ -120,11 +120,11 @@ test("a refusal never shortens an open hold, never counts twice in one, and alwa
         untilMs: fc.integer({ min: NOW - 1e9, max: NOW + 1e9 }),
         refusals: fc.integer({ min: 1, max: 5000 }),
         retryAfterMs: fc.option(fc.integer({ min: -1e6, max: 1e9 })),
-        gateUntilMs: fc.option(fc.integer({ min: 0, max: NOW + 1e9 }), {
+        gateRemainingMs: fc.option(fc.integer({ min: -1e9, max: 1e9 }), {
           nil: undefined,
         }),
       }),
-      ({ gateUntilMs, refusals, retryAfterMs, untilMs }) => {
+      ({ gateRemainingMs, refusals, retryAfterMs, untilMs }) => {
         const config = {
           [PUBLISHER_REFUSAL_UNTIL]: untilMs,
           [PUBLISHER_REFUSAL_RUN]: { refusals, sinceMs: NOW - 1 },
@@ -133,7 +133,7 @@ test("a refusal never shortens an open hold, never counts twice in one, and alwa
           config,
           nowMs: NOW,
           retryAfterMs,
-          gateUntilMs,
+          gateRemainingMs,
           minimumHoldMs: undefined,
         });
         const open = publisherRefusalHoldUntil(config, NOW);
@@ -147,7 +147,7 @@ test("a refusal never shortens an open hold, never counts twice in one, and alwa
           Math.max(
             NOW + PUBLISHER_REFUSAL_MAX_HOLD_MS,
             NOW + (retryAfterMs ?? 0),
-            gateUntilMs ?? 0,
+            NOW + (gateRemainingMs ?? 0),
             open ?? 0,
           ),
         );
@@ -155,6 +155,41 @@ test("a refusal never shortens an open hold, never counts twice in one, and alwa
         expect(endedPublisherRefusalHold(config, NOW) === undefined).toBe(
           open !== undefined,
         );
+      },
+    ),
+  );
+});
+
+test("only the database's clock sets a deadline: the hold moves with it", () => {
+  assertProperty(
+    "only the database's clock sets a deadline: the hold moves with it",
+    fc.property(
+      fc.record({
+        shiftMs: fc.integer({ min: -1e9, max: 1e9 }),
+        gateRemainingMs: fc.option(fc.integer({ min: -1e9, max: 1e9 }), {
+          nil: undefined,
+        }),
+        retryAfterMs: fc.option(fc.integer({ min: 0, max: 1e9 })),
+        unasked: fc.boolean(),
+      }),
+      ({ gateRemainingMs, retryAfterMs, shiftMs, unasked }) => {
+        const holdAt = (nowMs: number) =>
+          nextPublisherRefusalHold({
+            config: {},
+            nowMs,
+            retryAfterMs,
+            gateRemainingMs,
+            minimumHoldMs: undefined,
+            unasked,
+          });
+        const here = holdAt(NOW);
+        const there = holdAt(NOW + shiftMs);
+        // An unasked wait with no gate stores no deadline at all.
+        if (unasked && gateRemainingMs === undefined) {
+          expect([here.untilMs, there.untilMs]).toEqual([0, 0]);
+          return;
+        }
+        expect(there.untilMs - here.untilMs).toBe(shiftMs);
       },
     ),
   );

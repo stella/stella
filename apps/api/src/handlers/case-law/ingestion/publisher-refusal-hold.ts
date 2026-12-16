@@ -27,7 +27,7 @@ import {
   storedPublisherRefusalDeadline,
 } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
-import { DAY_IN_MS } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
@@ -65,7 +65,10 @@ const publisherRefusalOf = (error: unknown): AdapterFetchError | undefined => {
   return undefined;
 };
 
-/** The latest deadline that the publisher's own gate put on the failure. */
+/**
+ * The latest deadline that the publisher's own gate put on the failure, by
+ * the clock of the worker or the gate's store that set it.
+ */
 const gateDeadlineOf = (error: unknown): number | undefined => {
   const visited = new Set<Error>();
   let deadline: number | undefined;
@@ -204,6 +207,13 @@ export const extendPublisherRefusalHold = async ({
     refusal instanceof PublisherPageError &&
     refusal.cooldownUntil !== undefined &&
     refusal.cause === undefined;
+  // Read against the clock that set it, so only its length reaches the
+  // database, whose clock sets the stored deadline.
+  const gateDeadlineMs = gateDeadlineOf(error);
+  const gateRemainingMs =
+    gateDeadlineMs === undefined
+      ? undefined
+      : gateDeadlineMs - Temporal.Now.instant().epochMilliseconds;
   await target.lease?.beforeDatabaseMark();
   const held = await scopedDb(async (tx) => {
     const row = await lockTargetConfig(tx, target);
@@ -218,7 +228,7 @@ export const extendPublisherRefusalHold = async ({
         refusal?.retryAfter ?? null,
         nowMs,
       ),
-      gateUntilMs: gateDeadlineOf(error),
+      gateRemainingMs,
       minimumHoldMs,
       unasked,
     });
