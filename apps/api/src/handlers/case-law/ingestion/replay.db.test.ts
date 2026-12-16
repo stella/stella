@@ -60,6 +60,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { zstdCompress } from "@/api/lib/compression";
+import { pgTimestampCursorBoundary } from "@/api/lib/db-pagination";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { encodePack } from "@/api/lib/legal-search/corpus-pack";
 import {
@@ -330,14 +331,14 @@ describe("replay walk boundary", () => {
       .select({ createdAt: caseLawDecisions.createdAt })
       .from(caseLawDecisions)
       .where(eq(caseLawDecisions.id, boundaryId));
-    const truncatedBoundary = stored?.createdAt.toISOString();
-    expect(truncatedBoundary).toBeDefined();
+    const truncatedBoundary =
+      stored?.createdAt.toISOString() ?? panic("boundary row missing");
 
     const truncated = await db
       .select({ id: caseLawDecisions.id })
       .from(caseLawDecisions)
       .where(
-        sql`${caseLawDecisions.sourceId} = ${sourceId} and (${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) > (${truncatedBoundary}::timestamptz, ${boundaryId})`,
+        sql`${caseLawDecisions.sourceId} = ${sourceId} and (${caseLawDecisions.createdAt}, ${caseLawDecisions.id}) > (${pgTimestampCursorBoundary({ type: "pgTimestampCursor", value: truncatedBoundary, precision: "milliseconds" })}, ${boundaryId})`,
       );
     expect(truncated.map((row) => row.id)).toContain(boundaryId);
     expect(truncated).toHaveLength(3);

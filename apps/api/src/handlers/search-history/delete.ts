@@ -11,6 +11,10 @@ import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { searchHistoryAuditEvent } from "@/api/lib/audit-log";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
+import {
+  pgTimestampCursorBoundary,
+  pgTimestampCursorValue,
+} from "@/api/lib/db-pagination";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -133,7 +137,11 @@ const deleteSearchHistoryEntry = createSafeRootHandler(
             },
           });
         const retained = await tx
-          .select({ deletedAt: searchHistoryTombstones.deletedAt })
+          .select({
+            deletedAt: pgTimestampCursorValue(
+              searchHistoryTombstones.deletedAt,
+            ),
+          })
           .from(searchHistoryTombstones)
           .where(
             and(
@@ -153,11 +161,16 @@ const deleteSearchHistoryEntry = createSafeRootHandler(
           .limit(1);
         const oldestExcess = retained.at(0);
         if (oldestExcess !== undefined) {
+          const cutoff = {
+            type: "pgTimestampCursor",
+            value: oldestExcess.deletedAt,
+            precision: "microseconds",
+          } as const;
           // Retiring an identity must retain its ordering barrier for other devices.
           await tx
             .update(searchHistoryOwners)
             .set({
-              tombstoneCutoffAt: sql`GREATEST(${searchHistoryOwners.tombstoneCutoffAt}, ${oldestExcess.deletedAt}::timestamptz)`,
+              tombstoneCutoffAt: sql`GREATEST(${searchHistoryOwners.tombstoneCutoffAt}, ${pgTimestampCursorBoundary(cutoff)})`,
             })
             .where(
               and(
@@ -179,7 +192,7 @@ const deleteSearchHistoryEntry = createSafeRootHandler(
                 eq(searchHistoryTombstones.userId, user.id),
                 lte(
                   searchHistoryTombstones.deletedAt,
-                  sql`${oldestExcess.deletedAt}::timestamptz`,
+                  pgTimestampCursorBoundary(cutoff),
                 ),
               ),
             );

@@ -548,12 +548,6 @@ export type UpdateTaskHandlerProps = {
 type ApplyTaskUpdateOutcome =
   { type: "updated" } | { type: "gate"; decision: FlowReviewDecision };
 
-// Keeps both branches typed as the union, so the wrapper reads one `Result`
-// rather than one per branch.
-const applyTaskUpdateOutcome = (
-  outcome: ApplyTaskUpdateOutcome,
-): ApplyTaskUpdateOutcome => outcome;
-
 // One pass over the task: every field the body carries, or the discovery
 // that a closing status belongs to a workflow review gate, in which case
 // nothing is written and the caller takes the decision first.
@@ -910,9 +904,10 @@ const applyTaskUpdate = async function* ({
     return Result.err(txResult.error);
   }
   if (txResult.type === "gate") {
-    return Result.ok(
-      applyTaskUpdateOutcome({ type: "gate", decision: txResult.decision }),
-    );
+    return Result.ok<ApplyTaskUpdateOutcome>({
+      type: "gate",
+      decision: txResult.decision,
+    });
   }
 
   const updated = txResult.rows;
@@ -946,7 +941,7 @@ const applyTaskUpdate = async function* ({
   }
 
   flushTaskNameAfterCommit(body.taskId, txResult.searchNameChanged);
-  return Result.ok(applyTaskUpdateOutcome({ type: "updated" }));
+  return Result.ok<ApplyTaskUpdateOutcome>({ type: "updated" });
 };
 
 // Shared task-update logic reused by the HTTP handler and the

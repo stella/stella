@@ -8,6 +8,7 @@ import {
   LEGISLATION_IDENTITY_MODES,
 } from "@stll/api-contract/legislation-expression";
 import type { LegislationWindowDispositionBasis } from "@stll/api-contract/legislation-expression";
+import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   ADAPTER_TIMEOUT,
   MAX_CYCLE_MS,
@@ -228,8 +229,6 @@ type StoredSourceRaw = {
   sourceRawContentType: string | null;
 };
 
-const DEFAULT_SOURCE_RAW_CONTENT_TYPE = "text/plain";
-
 type StoreSourceRawOptions = {
   input: LegislationDocumentInput;
   existing: StoredSourceRaw | undefined;
@@ -260,8 +259,7 @@ const storeSourceRaw = async ({
   if (data === undefined) {
     return { status: "stored", value: stored };
   }
-  const contentType =
-    input.sourceRawContentType ?? DEFAULT_SOURCE_RAW_CONTENT_TYPE;
+  const contentType = input.sourceRawContentType ?? PLAIN_TEXT_MIME_TYPE;
   const written = await Result.tryPromise({
     try: async () =>
       await writeSourceRaw({

@@ -14,7 +14,7 @@ import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 
 // Planted wrong calls never run; their outcome is handed here so each call
 // stays a single expression the compiler must reject.
-const rejectedAtCompileTime = (outcome: unknown): unknown => outcome;
+const rejectedAtCompileTime = (_outcome: unknown) => undefined;
 
 // Compile-only: these functions are never invoked.
 export const signalProofMistakes = async <U, S, T, O, Other>(

@@ -19,8 +19,6 @@ const escapeXml = (text: string) =>
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;");
 
-const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
-
 const certificates = new Map<string, Promise<Uint8Array>>();
 
 /** A cached synthetic certificate whose subject common name is `name`. */
@@ -86,8 +84,8 @@ export const xadesSignatureXml = async ({
     : `<ds:KeyInfo><ds:X509Data>${
         decoy === undefined
           ? ""
-          : `<ds:X509Certificate>${base64(await fixtureCertificate(decoy))}</ds:X509Certificate>`
-      }<ds:X509Certificate>\n${base64(der).replace(/(.{64})/gu, "$1\n")}\n</ds:X509Certificate></ds:X509Data></ds:KeyInfo>`;
+          : `<ds:X509Certificate>${(await fixtureCertificate(decoy)).toBase64()}</ds:X509Certificate>`
+      }<ds:X509Certificate>\n${der.toBase64().replace(/(.{64})/gu, "$1\n")}\n</ds:X509Certificate></ds:X509Data></ds:KeyInfo>`;
   const profile =
     statedName === undefined
       ? ""
@@ -163,7 +161,7 @@ export const makeEAktaFixture = async ({
           .map((algorithm) => `<es:Transform Algorithm="${algorithm}"/>`)
           .join(
             "",
-          )}</es:BaseTransform></es:DocumentProfile><ds:Object Id="O${index}">${base64(stored)}</ds:Object>${signatures.join("")}</es:Document>`;
+          )}</es:BaseTransform></es:DocumentProfile><ds:Object Id="O${index}">${stored.toBase64()}</ds:Object>${signatures.join("")}</es:Document>`;
       },
     ),
   );
@@ -193,7 +191,7 @@ const mimeMessage = (parts: readonly MimePart[], boundary: string) => {
           ? [`Content-Disposition: attachment; filename="${fileName}"`]
           : []),
         "",
-        base64(bytes).replace(/(.{76})/gu, "$1\r\n"),
+        bytes.toBase64().replace(/(.{76})/gu, "$1\r\n"),
         "",
       ].join("\r\n"),
     )
@@ -281,7 +279,7 @@ export type XadesZepFixtureObject = {
 
 const dataObjectXml = ({ id, content }: XadesZepFixtureObject) =>
   content instanceof Uint8Array
-    ? `<ds:Object Encoding="http://www.w3.org/2000/09/xmldsig#base64" Id="${id}">${base64(content)}</ds:Object>`
+    ? `<ds:Object Encoding="http://www.w3.org/2000/09/xmldsig#base64" Id="${id}">${content.toBase64()}</ds:Object>`
     : `<ds:Object Id="${id}">${content.xml}</ds:Object>`;
 
 /**

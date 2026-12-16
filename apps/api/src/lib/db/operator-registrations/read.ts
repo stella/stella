@@ -1,10 +1,14 @@
-import { and, asc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, sql } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 
 import { Temporal } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { createSafeId } from "@/api/lib/branded-types";
+import {
+  pgTimestampCursorBoundary,
+  pgTimestampCursorValue,
+} from "@/api/lib/db-pagination";
 import { createCursorPage, encodePaginationCursor } from "@/api/lib/pagination";
 import { recordSystemAudit } from "@/api/lib/system-audit/record";
 
@@ -40,7 +44,7 @@ const readRegistrationPage = async (
       name: user.name,
       email: user.email,
       // Date truncates Postgres microseconds, which would repeat a keyset boundary.
-      created_at: sql<string>`to_char(${user.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+      created_at: pgTimestampCursorValue(user.createdAt),
     })
     .from(user)
     .where(
@@ -49,13 +53,11 @@ const readRegistrationPage = async (
         gte(user.createdAt, sql`${lowerBound}::timestamptz`),
         position === null
           ? undefined
-          : or(
-              gt(user.createdAt, sql`${position.createdAt}::timestamptz`),
-              and(
-                eq(user.createdAt, sql`${position.createdAt}::timestamptz`),
-                gt(user.id, position.id),
-              ),
-            ),
+          : sql`(${user.createdAt}, ${user.id}) > (${pgTimestampCursorBoundary({
+              type: "pgTimestampCursor",
+              value: position.createdAt,
+              precision: "microseconds",
+            })}, ${position.id})`,
       ),
     )
     .orderBy(asc(user.createdAt), asc(user.id))

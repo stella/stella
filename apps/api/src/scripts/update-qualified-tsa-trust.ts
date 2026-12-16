@@ -282,7 +282,7 @@ const describeCertificate = (
 };
 
 const pem = (der: Uint8Array) =>
-  `-----BEGIN CERTIFICATE-----\n${Buffer.from(der)
+  `-----BEGIN CERTIFICATE-----\n${der
     .toBase64()
     .replaceAll(/(.{64})/gu, "$1\n")
     .trimEnd()}\n-----END CERTIFICATE-----\n`;

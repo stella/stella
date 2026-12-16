@@ -1,3 +1,4 @@
+// parser-output-unchanged: the MIME type constants moved to their shared owner with the same values; parsed output is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pl-uokik adapter into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: The decision page passes its byte count to failure evidence; the parsed page is unchanged.
 // parser-output-unchanged: [pl-uokik] extracted metadata-url schema into @stll/case-law-adapters; parsed output is unchanged.
@@ -8,6 +9,7 @@
 import { panic, Result } from "better-result";
 
 import { isPlUokikDecisionNumber } from "@stll/api-contract/decision-docket-grammar";
+import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   AdapterFetchError,
   relayAdapterFetchError,
@@ -1016,8 +1018,6 @@ const PERMANENT_ABSENCE: Readonly<Record<number, "404" | "410">> = {
 
 const PDF_SIGNATURE = [0x25, 0x50, 0x44, 0x46];
 
-const PDF_CONTENT_TYPE = "application/pdf";
-
 const startsWith = (bytes: Uint8Array, signature: readonly number[]): boolean =>
   signature.every((byte, index) => bytes[index] === byte);
 
@@ -1365,7 +1365,7 @@ const keptFilesOf = (files: readonly PlUokikFetchedFile[]): KeptFile[] =>
   files.flatMap(({ bytes, contentType, status }) => {
     // A file read as a PDF is one by its signature.
     const type =
-      status === PL_UOKIK_FILE_STATUS.READ ? PDF_CONTENT_TYPE : contentType;
+      status === PL_UOKIK_FILE_STATUS.READ ? PDF_MIME_TYPE : contentType;
     return bytes === undefined || type === undefined
       ? []
       : [{ bytes, contentType: type }];
@@ -2252,7 +2252,7 @@ const reparsePlUokikStoredRaw = async (
         fetched: {
           name: file.name,
           status:
-            ref.contentType === PDF_CONTENT_TYPE
+            ref.contentType === PDF_MIME_TYPE
               ? PL_UOKIK_FILE_STATUS.READ
               : PL_UOKIK_FILE_STATUS.IMAGE,
           bytes,

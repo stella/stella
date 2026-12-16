@@ -2,7 +2,7 @@ import type { Transaction } from "@/api/db/types";
 import { CorpusProjectionPresenceProof } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { proveAcceptedCorpusProjectionAppendsTx } from "@/api/lib/legal-search/corpus-index-projection-store";
 
-const rejectedAtCompileTime = (outcome: unknown) => outcome;
+const rejectedAtCompileTime = (_outcome: unknown) => undefined;
 
 // Compile-only: this function is never invoked.
 export const presenceProofMistakes = async (

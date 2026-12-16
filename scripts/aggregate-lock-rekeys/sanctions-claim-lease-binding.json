@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/lists/sanctions/monitoring-diff.ts",
+    "from": "c6409f3955afaca622abee1cb5b18813be1549f3b8031bde437382d380578c06",
+    "to": "f09fee1bf34366cf1f6627cfb84c7b69a49d7c8dd9d68c5b23b48a4a7c6b755c",
+    "reason": "The claim's lease and marks are read through one binding; the marks, their order and the row lock are unchanged."
+  }
+]

@@ -249,8 +249,6 @@ export const rasterizeSvgLogo = async (
   return rendered.value;
 };
 
-const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
-
 type RasterLogoInput = {
   bytes: Uint8Array;
   mimeType: "image/png" | "image/jpeg";
@@ -280,7 +278,7 @@ export const rasterizeRasterLogo = async ({
   const zoom = zoomToFill({ x: 0, y: 0, width: widthPx, height: heightPx });
   const width = Math.max(1, Math.round(widthPx * zoom));
   const height = Math.max(1, Math.round(heightPx * zoom));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" preserveAspectRatio="none" href="data:${mimeType};base64,${base64(bytes)}"/></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><image width="${width}" height="${height}" preserveAspectRatio="none" href="data:${mimeType};base64,${bytes.toBase64()}"/></svg>`;
   const drawn = Result.try(() =>
     drawTrimmed(svg, undefined, { x: 0, y: 0, width, height }),
   );

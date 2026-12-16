@@ -143,23 +143,6 @@ export const isDateOnlyPaginationCursorPart = (
 export const isUuidPaginationCursorPart = (value: unknown): value is string =>
   typeof value === "string" && uuidCursorPartPattern.test(value);
 
-export const parseDateTimePaginationCursorPart = (
-  value: unknown,
-): Date | null => {
-  if (typeof value !== "string") {
-    return null;
-  }
-
-  const parsed = Result.try(() => Temporal.Instant.from(value)).unwrapOr(null);
-  if (
-    parsed === null ||
-    parsed.toString({ fractionalSecondDigits: 3 }) !== value
-  ) {
-    return null;
-  }
-  return new Date(parsed.epochMilliseconds);
-};
-
 /** Preserve PostgreSQL timestamp precision in a self-contained keyset boundary. */
 export const parsePreciseDateTimePaginationCursorPart = (
   value: unknown,
