@@ -2985,11 +2985,13 @@ const config = defineConfig({
     },
     {
       // Plugin fixtures include intentional lexical reads and class references
-      // before declaration to exercise rule diagnostics.
+      // before declaration to exercise rule diagnostics, and discard bare
+      // expressions and references with `void` so each rule sees them.
       files: [".oxlint-plugins/__fixtures__/**"],
       rules: {
         "no-raw-sha256/no-raw-sha256": "off",
         "eslint/no-use-before-define": "off",
+        "typescript/no-meaningless-void-operator": "off",
         // The base bans plus every retired-framework subpath, so a fixture
         // cannot keep testing a rule against TypeBox or Elysia shapes.
         "no-restricted-imports": [

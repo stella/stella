@@ -354,12 +354,9 @@ const MatterRow = ({ active, className, status }: MatterRowProps) => {
     }
     return conditionalClasses;
   };
+  type SlotStatus = { status: "open" | "closed" };
   // oxlint-disable-next-line typescript/consistent-return -- fixture: every union member is covered by the switch
-  const extractedStatusClass = ({
-    status: slotStatus,
-  }: {
-    status: "open" | "closed";
-  }) => {
+  const extractedStatusClass = ({ status: slotStatus }: SlotStatus) => {
     switch (slotStatus) {
       case "open":
         return "font-medium";

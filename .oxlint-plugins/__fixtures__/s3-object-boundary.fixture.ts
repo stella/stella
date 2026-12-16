@@ -61,7 +61,7 @@ const _viaAccessorClient = await accessorClient.file(key).json();
 const _aliased = await documentsBucket().file(key).text();
 
 // Namespace import of the accessor.
-// oxlint-disable-next-line s3-object-boundary/no-native-s3-object-read
+// oxlint-disable-next-line s3-object-boundary/no-native-s3-object-read, import/namespace -- fixture: a namespace read of the accessor the module keeps private
 const _namespace = await storage.getCorpusS3().file(key).bytes();
 
 // A client constructed from Bun's exported class.

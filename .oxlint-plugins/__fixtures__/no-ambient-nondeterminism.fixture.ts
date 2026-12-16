@@ -899,6 +899,7 @@ export const ambientPromiseExecutor = new Promise(Date.now);
 // oxlint-disable-next-line no-ambient-nondeterminism/no-ambient-nondeterminism -- fixture: native Promise callbacks execute ambient function references
 export const ambientPromiseCallback = Promise.resolve(0).then(Date.now);
 
+// oxlint-disable-next-line promise/prefer-catch -- fixture: both callback positions are the shape under test
 export const ambientPromiseCallbacks = Promise.resolve(0).then(
   // oxlint-disable-next-line no-ambient-nondeterminism/no-ambient-nondeterminism -- fixture: native Promise fulfillment callbacks execute ambient function references
   Date.now,
