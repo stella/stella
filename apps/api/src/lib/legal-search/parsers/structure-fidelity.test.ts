@@ -98,6 +98,19 @@ test("paragraphs the court numbered in sequence are not one cut sentence", () =>
   expect(statedCuts([{ text }, { text: next.replace("321", "331") }])).toEqual([
     "p-0",
   ]);
+  // So is a sentence that goes on in the next number, stated or printed.
+  expect(
+    statedCuts([
+      {
+        text: "wpływające na decyzje polityczne (mające prawo zmian projektów),",
+        number: 33,
+      },
+      { text: "słabe (pozbawione możliwości zmiany projektów).", number: 34 },
+    ]),
+  ).toEqual(["p-0"]);
+  expect(
+    statedCuts([{ text }, { text: "321 nevertheless the test differs." }]),
+  ).toEqual(["p-0"]);
   // So is a numbered paragraph whose rest stands in one of no number.
   expect(
     statedCuts([

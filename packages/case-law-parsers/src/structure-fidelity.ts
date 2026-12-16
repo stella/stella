@@ -25,6 +25,7 @@
  * parser can never read a signature or a reasons heading differently.
  */
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   type DecisionRoleGrammar,
   decisionRoleGrammarOf,
@@ -235,12 +236,21 @@ const paragraphNumber = (
   text: string,
 ): number | undefined => {
   const printed = PRINTED_NUMBER_RE.exec(text)?.groups?.["number"];
-  return number ?? (printed === undefined ? undefined : Number(printed));
+  if (number !== undefined || printed === undefined) {
+    return number;
+  }
+  return parseIntegerToken(printed).unwrapOr(undefined);
 };
 
 /**
+ * A paragraph that goes on in lower case, past a number it prints: the rest
+ * of the sentence before it, even where the court numbers both.
+ */
+const GOES_ON_IN_LOWER_CASE_RE = /^(?:\d{1,4}\s+)?\p{Ll}/u;
+
+/**
  * Whether a paragraph break is one the document's own structure states: a
- * paragraph the court numbered, after a finished quotation or after the
+ * sentence the court numbered, after a finished quotation or after the
  * paragraph numbered before it (which the court may print with no full
  * stop), or one line of the publisher's table of contents after another.
  */
@@ -250,7 +260,9 @@ const breaksAtStatedStructure = (
   text: string,
   nextText: string,
 ): boolean => {
-  const nextNumber = paragraphNumber(next, nextText);
+  const nextNumber = GOES_ON_IN_LOWER_CASE_RE.test(nextText)
+    ? undefined
+    : paragraphNumber(next, nextText);
   return (
     (nextNumber !== undefined &&
       (CLOSED_QUOTATION_RE.test(text) ||

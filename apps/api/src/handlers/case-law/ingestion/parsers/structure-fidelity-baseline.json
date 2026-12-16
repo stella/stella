@@ -1606,6 +1606,85 @@
           "excerpt": "ribunálu rozhodl, že žalobu projedná bez ústní části řízení, ⏎ vydává toto"
         }
       ],
+      "eu-ecj/62014TJ0691.en.html.gz (recorded document; census metadata)": [
+        {
+          "rule": "sentence-cut",
+          "anchorId": "xdcf13170d1",
+          "excerpt": "uvigny, M. Utges Manley, J. Jourdan and T. Reymond, lawyers, ⏎ applicants,"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x2003a8cf0f",
+          "excerpt": "y F. Carlin, Barrister, N. Niejahr and C. Paillard, lawyers, ⏎ intervener,"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x71126b1862",
+          "excerpt": "F. Castilla Contreras and J. Norris-Usher, acting as Agents, ⏎ defendant,"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "xd79954c301",
+          "excerpt": "he procedure and further to the hearing on 6 to 9 June 2017, ⏎ gives the following"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x39892d78a8",
+          "excerpt": "ffects of Servier’s patents declared or presumed to be valid ⏎ 355 According to the applicants and the intervener, a pat"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x20a7bfcdcc",
+          "excerpt": "e 2004 and 2014 Guidelines on technology transfer agreements ⏎ 369 It cannot be considered that the 2004 and 2014 Guidel"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x127b0b1897",
+          "excerpt": "etween the contested decision and other Commission decisions ⏎ 378 According to the applicants and the intervener, the C"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x6b6d426b7b",
+          "excerpt": " (one hundred and twenty thousand) such packs per month; and ⏎ 3.4.3. 80 000 (eighty thousand) packs of 30, 8 mg tablets"
+        }
+      ],
+      "eu-ecj/62014TJ0691.ro.html.gz (recorded document; census metadata)": [
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x89de839394",
+          "excerpt": "de M. Utges Manley, de J. Jourdan și de T. Reymond, avocați, ⏎ reclamante,"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x7086d28bb1",
+          "excerpt": "Carlin, barrister, de N. Niejahr și de C. Paillard, avocați, ⏎ intervenientă,"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "xe34d8f3d98",
+          "excerpt": "illa Contreras și de J. Norris‑Usher, în calitate de agenți, ⏎ pârâtă,"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x0ed98da793",
+          "excerpt": " scrisă a procedurii și în urma ședinței din 6-9 iunie 2017, ⏎ pronunță prezenta"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x1b99d24aaf",
+          "excerpt": "evetelor deținute de Servier, declarate sau prezumate valide ⏎ 355 Potrivit reclamantelor și intervenientei, un brevet p"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x96e8f90030",
+          "excerpt": "ărilor din 2014 privind acordurile de transfer de tehnologie ⏎ 369 Nu se poate considera că Orientările din 2004 și cele"
+        },
+        {
+          "rule": "sentence-cut",
+          "anchorId": "x5d9222c885",
+          "excerpt": "radicția dintre decizia atacată și alte decizii ale Comisiei ⏎ 378 Potrivit reclamantelor și intervenientei, poziția Com"
+        }
+      ],
       "eu-ecj/62017CJ0258.pl.html.gz (recorded document; census metadata)": [
         {
           "rule": "sentence-cut",
