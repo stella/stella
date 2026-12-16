@@ -4,14 +4,8 @@ set -euo pipefail
 base_ref="${BASE_SHA:?BASE_SHA is required}"
 types_path=apps/desktop/src-tauri/src/types.rs
 fixture_path=apps/desktop/fixtures/rpc/app-snapshot.json
-bridge_files=(
-  apps/desktop/src-tauri/src/bridge.rs
-  apps/desktop/src-tauri/src/commands.rs
-  apps/desktop/src-tauri/src/types.rs
-  apps/desktop/src/shared/rpc.gen.ts
-  apps/desktop/src/shared/rpc.ts
-  packages/api-contract/src/desktop-edit-file-types.ts
-)
+# shellcheck source=scripts/bridge-surface-files.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bridge-surface-files.sh"
 
 if git diff --quiet "$base_ref"...HEAD -- "${bridge_files[@]}"; then
   exit 0

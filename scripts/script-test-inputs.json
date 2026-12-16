@@ -296,7 +296,10 @@
     "scripts/failure-tags.test.ts": ["**"],
     "scripts/fast-required-predicates.test.ts": ["**"],
     "scripts/fetch-public-documents.test.ts": ["**"],
-    "scripts/fix-bridge-version.test.sh": ["scripts/fix-bridge-version.sh"],
+    "scripts/fix-bridge-version.test.sh": [
+      "scripts/bridge-surface-files.sh",
+      "scripts/fix-bridge-version.sh"
+    ],
     "scripts/fix-patched-dependencies.test.ts": ["**"],
     "scripts/fix-tauri-package-alignment.test.ts": ["**"],
     "scripts/fix-tests-on-base.test.ts": ["**"],

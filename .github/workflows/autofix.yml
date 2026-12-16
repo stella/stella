@@ -812,7 +812,7 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          if git diff --quiet "$BASE_SHA" HEAD -- scripts/fix-bridge-version.sh; then
+          if git diff --quiet "$BASE_SHA" HEAD -- scripts/fix-bridge-version.sh scripts/bridge-surface-files.sh; then
             bash scripts/fix-bridge-version.sh
             echo "allowed=apps/desktop/src-tauri/src/types.rs|apps/desktop/fixtures/rpc/app-snapshot.json" >> "$GITHUB_OUTPUT"
           else
