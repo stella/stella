@@ -906,7 +906,7 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 7 |
 | agent_autonomy_ceiling | 4 |
 | assistant_chat | 30 |
-| auth_plumbing | 66 |
+| auth_plumbing | 68 |
 | billing_ui | 1 |
 | chat_thread_ui | 43 |
 | compound_consent | 1 |
@@ -923,7 +923,7 @@ mechanics, and similar), not gaps in coverage.
 | public_indexing | 13 |
 | realtime_stream | 11 |
 | search_ui | 27 |
-| session_token_exchange | 25 |
+| session_token_exchange | 26 |
 | ui_navigation_state | 14 |
 | upload_mechanics | 39 |
 | url_preview | 2 |
