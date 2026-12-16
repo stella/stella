@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
@@ -112,6 +112,7 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
 import { heldProjection } from "@/api/tests/helpers/held-corpus-projection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
@@ -152,7 +153,7 @@ const ANCHOR = "par1";
 const MANIFEST = CORPUS_INDEX_MANIFESTS.case_law_v7;
 const INDEX_ID = corpusIndexId(MANIFEST.generation, "CZE");
 const heldRevisions = new Map<string, SafeId<"corpusIndexProjectionIntent">>();
-const engineSpies: { mockRestore: () => void }[] = [];
+let fakeEngine: ReturnType<typeof installFakeCorpusEngine> | undefined;
 /** The decision the engine answers for while a probe asks about it. */
 const engineAnswers: { decisionId: string | null } = { decisionId: null };
 /** A word the engine is asked for that the passage does not hold, so the excerpt is returned unmarked. */
@@ -904,33 +905,26 @@ beforeAll(async () => {
   });
   resetPublicCaseLawConfigForTesting(caseLawDb);
   const engine = getCorpusIndexClient(MANIFEST.cluster);
-  engineSpies.push(
-    spyOn(engine, "scoredSearch").mockImplementation(
-      async () =>
-        await Promise.resolve(
-          Result.ok({ numHits: 1, hits: [{ fields: engineHit(), score: 1 }] }),
-        ),
-    ),
-    spyOn(engine, "search").mockImplementation(
-      async () =>
-        await Promise.resolve(
-          Result.ok({
-            numHits: 1,
-            hits: [engineHit()],
-            snippets: [{ text: [PASSAGE] }],
-          }),
-        ),
-    ),
-    spyOn(engine, "aggregate").mockImplementation(
-      async () => await Promise.resolve(Result.ok({ total: { value: 1 } })),
-    ),
-  );
+  fakeEngine = installFakeCorpusEngine(engine, {
+    scoredSearch: async () =>
+      await Promise.resolve(
+        Result.ok({ numHits: 1, hits: [{ fields: engineHit(), score: 1 }] }),
+      ),
+    search: async () =>
+      await Promise.resolve(
+        Result.ok({
+          numHits: 1,
+          hits: [engineHit()],
+          snippets: [{ text: [PASSAGE] }],
+        }),
+      ),
+    aggregate: async () =>
+      await Promise.resolve(Result.ok({ total: { value: 1 } })),
+  });
 }, 120_000);
 
 afterAll(async () => {
-  for (const spy of engineSpies) {
-    spy.mockRestore();
-  }
+  fakeEngine?.restore();
   await client.close();
 });
 
