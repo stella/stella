@@ -16,7 +16,7 @@ type EmptyScreenProps = GuideAnchorProps & {
   description: string;
   icon: LucideIcon;
   onClick: NonNullable<ComponentProps<typeof Button>["onClick"]>;
-  disabledReason?: string;
+  disabledReason?: string | undefined;
 };
 
 /** The first-use instruction is itself the action. */
