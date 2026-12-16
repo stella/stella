@@ -13,9 +13,11 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
+  READER_ANNOTATION_BLOCK_ANCHOR_MAX_LENGTH,
   READER_ANNOTATION_BODY_MAX_LENGTH,
   READER_ANNOTATION_COLORS,
   READER_ANNOTATION_MAX_SPANS,
+  READER_ANNOTATION_MIN_SPANS,
   READER_ANNOTATION_QUOTE_MAX_LENGTH,
   READER_ANNOTATION_STYLES,
   READER_ANNOTATION_VISIBILITIES,
@@ -439,7 +441,7 @@ const passageSchema = v.strictObject({
     v.pipe(
       v.string(),
       v.minLength(LIMITS.mcpNonEmptyMin),
-      v.maxLength(64),
+      v.maxLength(READER_ANNOTATION_BLOCK_ANCHOR_MAX_LENGTH),
       v.description(
         "The block anchor the document text prints in square brackets, " +
           "without the brackets (e.g. p-12, par_9). Omit it to search the " +
@@ -470,7 +472,7 @@ const createArgsSchema = nullAsAbsent(
     ),
     passages: v.pipe(
       v.array(passageSchema),
-      v.minLength(LIMITS.mcpNonEmptyMin),
+      v.minLength(READER_ANNOTATION_MIN_SPANS),
       v.maxLength(READER_ANNOTATION_MAX_SPANS),
       v.description(
         "Where the mark sits: one passage per paragraph it covers, in " +

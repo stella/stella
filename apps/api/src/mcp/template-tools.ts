@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, getColumns, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { isActionAdmissionCode } from "@stll/api-contract/action-admission";
@@ -12,7 +12,11 @@ import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { inlineBytesIgnoredWarning } from "@stll/docx-engine/template-warnings";
 import { CLAUSE_RESOLUTIONS, type FieldMeta } from "@stll/docx-engine/types";
 
-import { entities, templates } from "@/api/db/schema";
+import {
+  entities,
+  templatePersistenceRequests,
+  templates,
+} from "@/api/db/schema";
 import type {
   TemplatePersistenceDiagnostics,
   TemplatePersistenceResult,
@@ -45,6 +49,7 @@ import {
   TEMPLATE_DESCRIBE_PROJECTION,
 } from "@/api/lib/chat/projections";
 import { clauseDirectiveWarningSchema } from "@/api/lib/clauses/clause-directives";
+import { columnWidth } from "@/api/lib/db/column-width";
 import {
   buildAiConditionDecider,
   buildAiFieldGenerator,
@@ -631,7 +636,11 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
     idempotency_key: v.pipe(
       v.string(),
       v.minLength(LIMITS.mcpNonEmptyMin),
-      v.maxLength(128),
+      v.maxLength(
+        columnWidth(
+          getColumns(templatePersistenceRequests).idempotencyKey.length,
+        ),
+      ),
       v.description(
         "Unique retry key for this save operation; reuse it only to recover the same timed-out request",
       ),

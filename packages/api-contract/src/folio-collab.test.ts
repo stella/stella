@@ -2,11 +2,16 @@ import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import {
+  FOLIO_COLLAB_FLUSH_RESPONSE_TYPE,
+  folioCollabFlushResponseSchema,
   folioCollabSnapshotLoadResponseSchema,
   parseFolioCollabRoomName,
   toFolioCollabRoomName,
 } from "./folio-collab";
-import type { FolioCollabSnapshotLoadResponse } from "./folio-collab";
+import type {
+  FolioCollabFlushResponse,
+  FolioCollabSnapshotLoadResponse,
+} from "./folio-collab";
 import { toSafeId } from "./safe-id";
 
 const ROOM_ID = toSafeId<"folioCollabRoom">(
@@ -60,4 +65,24 @@ test("snapshot reset responses require the generation actually reset and no upda
     }).success,
   ).toBeFalse();
   expect(resetGeneration).toBe(3);
+});
+
+test("flush receipts require a request UUID and a nonnegative integer revision", () => {
+  const receipt = {
+    requestId: "01993f60-b9d0-7000-8000-000000000002",
+    snapshotRevision: 0,
+    type: FOLIO_COLLAB_FLUSH_RESPONSE_TYPE,
+  } satisfies FolioCollabFlushResponse;
+  expect(v.parse(folioCollabFlushResponseSchema, receipt)).toEqual(receipt);
+  for (const invalid of [
+    { ...receipt, requestId: "" },
+    { ...receipt, snapshotRevision: -1 },
+    { ...receipt, snapshotRevision: 1.5 },
+    { ...receipt, type: "other" },
+    { ...receipt, extra: true },
+  ]) {
+    expect(
+      v.safeParse(folioCollabFlushResponseSchema, invalid).success,
+    ).toBeFalse();
+  }
 });

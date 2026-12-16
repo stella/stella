@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import { DOCUMENT_VERSION_UPLOAD_TRANSPORT } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
 import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-executors";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
@@ -1318,7 +1319,7 @@ const saveDocumentArgsSchema = nullAsAbsent(
             v.pipe(
               v.string(),
               v.minLength(LIMITS.mcpNonEmptyMin),
-              v.maxLength(128),
+              v.maxLength(DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength),
             ),
           ),
           v.description(
@@ -1332,7 +1333,9 @@ const saveDocumentArgsSchema = nullAsAbsent(
             v.pipe(
               v.string(),
               v.minLength(LIMITS.mcpNonEmptyMin),
-              v.maxLength(1024),
+              v.maxLength(
+                DOCUMENT_VERSION_ANNOTATION_LIMITS.descriptionMaxLength,
+              ),
             ),
           ),
           v.description(

@@ -2,6 +2,7 @@ import { Result, UnhandledException } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { folioCollabSnapshotCounterSchema } from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
@@ -68,8 +69,8 @@ export const hashFolioCollabCheckpoint = (
 const CHECKPOINT_CLEANUP_GRACE_MS = 60_000;
 
 const checkpointFolioCollabRoomBodySchema = v.object({
-  expectedGeneration: v.pipe(v.number(), v.integer(), v.minValue(0)),
-  expectedSnapshotRevision: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  expectedGeneration: folioCollabSnapshotCounterSchema,
+  expectedSnapshotRevision: folioCollabSnapshotCounterSchema,
   roomId: resourceIdSchema("folioCollabRoom"),
 });
 

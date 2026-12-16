@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
+
 import { updateVersionAnnotation } from "@/api/handlers/entities/version-annotation";
 import type { VersionAnnotationTarget } from "@/api/handlers/entities/version-annotation";
 import { entityVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -13,14 +15,20 @@ const paramsSchema = workspaceParams({
 });
 
 const bodySchema = v.object({
-  label: v.union([v.pipe(v.string(), v.maxLength(128)), v.null()]),
+  label: v.union([
+    v.pipe(
+      v.string(),
+      v.maxLength(DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength),
+    ),
+    v.null(),
+  ]),
 });
 
 const config = {
   effect: "write",
   contract: "patch",
   description:
-    "Set or clear the short label on one version of a document, up to 128 " +
+    `Set or clear the short label on one version of a document, up to ${DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength} ` +
     "characters, for marking a version as a draft, an execution copy, and so " +
     "on. An annotation only, like entities.versions.description.update, which " +
     "carries the longer note. A tombstoned version is refused.",

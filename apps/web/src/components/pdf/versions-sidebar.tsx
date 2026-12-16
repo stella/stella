@@ -4,6 +4,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   AlertDialog,
@@ -727,7 +728,7 @@ const MENU_OWNED_KEYS = ["Escape", "ArrowDown", "ArrowUp"] as const;
 const VersionLabelInput = ({ placeholder }: { placeholder: string }) => (
   <Input
     autoComplete="off"
-    maxLength={128}
+    maxLength={DOCUMENT_VERSION_ANNOTATION_LIMITS.labelMaxLength}
     name="customLabel"
     onKeyDown={(event) => {
       if (!MENU_OWNED_KEYS.some((key) => key === event.key)) {

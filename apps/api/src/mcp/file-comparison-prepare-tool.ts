@@ -10,6 +10,10 @@ import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
+import {
+  MAX_FILENAME_LENGTH,
+  UPLOAD_FILE_MIN_BYTES,
+} from "@stll/api-contract/limits";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { fileComparisonUploads } from "@/api/db/schema";
@@ -93,7 +97,7 @@ const comparisonFileSchema = (side: ComparisonSide) =>
         v.string(),
         v.trim(),
         v.minLength(LIMITS.mcpNonEmptyMin),
-        v.maxLength(255),
+        v.maxLength(MAX_FILENAME_LENGTH),
         v.description(
           "File name to show the user, including the .docx suffix.",
         ),
@@ -101,7 +105,7 @@ const comparisonFileSchema = (side: ComparisonSide) =>
       size: v.pipe(
         v.number(),
         v.integer(),
-        v.minValue(1),
+        v.minValue(UPLOAD_FILE_MIN_BYTES),
         v.maxValue(FILE_COMPARISON_MAX_BYTES),
         v.description(
           `Exact byte length of the file, at most ${FILE_COMPARISON_MAX_MEGABYTES} MB.`,

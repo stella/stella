@@ -8,6 +8,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { FILE_COMPARISON_TRANSPORT } from "@stll/api-contract";
+import { MAX_FILENAME_LENGTH } from "@stll/api-contract/limits";
 import { createSha256 } from "@stll/sha256/bun";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
@@ -67,7 +68,7 @@ const linkedFileSchema = (side: ComparisonSide) =>
           v.string(),
           v.trim(),
           v.minLength(LIMITS.mcpNonEmptyMin),
-          v.maxLength(255),
+          v.maxLength(MAX_FILENAME_LENGTH),
           v.description(
             "File name to show the user, including the .docx suffix; " +
               "defaults to the last path segment of the link.",

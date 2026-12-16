@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { MAX_FILENAME_LENGTH } from "@stll/api-contract/limits";
+
 /**
  * Branded type for filenames that have been sanitized.
  *
@@ -22,7 +24,6 @@ export type SanitizedFileName = v.InferOutput<typeof sanitizedFileNameSchema>;
  */
 const UNSAFE_CHARS_RE = /["/\\<>\r\n\0|*?:]/gu;
 const PATH_TRAVERSAL_RE = /\.\./gu;
-const MAX_FILENAME_LENGTH = 255;
 
 /**
  * Every format character (`Cf`) except ZWNJ and ZWJ: those two select letter
@@ -80,7 +81,7 @@ export const sanitizeFilename = (name: string): SanitizedFileName => {
 
 /**
  * Sanitize a filename while preserving its extension. The base name is
- * truncated, not the extension, when the total exceeds 255 characters.
+ * truncated, not the extension, when the total exceeds the filename limit.
  */
 export const sanitizeFilenamePreservingExtension = (
   name: string,

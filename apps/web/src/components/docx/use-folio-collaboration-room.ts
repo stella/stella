@@ -10,10 +10,11 @@ import type * as Yjs from "yjs";
 
 import {
   FOLIO_COLLAB_FLUSH_REQUEST_TYPE,
-  FOLIO_COLLAB_FLUSH_RESPONSE_TYPE,
   FOLIO_COLLAB_GENERATION_RETRY_CLOSE_CODE,
   FOLIO_COLLAB_REDIS_RETRY_CLOSE_CODE,
   FOLIO_COLLAB_SEED_PREPARING_CODE,
+  folioCollabFlushResponseSchema,
+  folioCollabSnapshotCounterSchema,
 } from "@stll/api-contract/folio-collab";
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { sleep } from "@stll/concurrency/sleep";
@@ -111,14 +112,10 @@ const LOCAL_AWARENESS_PLACEHOLDER_COLOR = "#000000";
 const flushResponseSchema = v.pipe(
   v.string(),
   v.parseJson(),
-  v.strictObject({
-    requestId: v.pipe(v.string(), v.uuid()),
-    snapshotRevision: v.pipe(v.number(), v.integer(), v.minValue(0)),
-    type: v.literal(FOLIO_COLLAB_FLUSH_RESPONSE_TYPE),
-  }),
+  folioCollabFlushResponseSchema,
 );
 const joinResponseSchema = v.object({
-  generation: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  generation: folioCollabSnapshotCounterSchema,
   roomId: v.string(),
   roomName: v.string(),
   seedDownloadUrl: v.string(),
@@ -131,7 +128,7 @@ type JoinedFolioCollaborationRoom = v.InferOutput<typeof joinResponseSchema>;
 
 const refreshResponseSchema = v.object({
   canEdit: v.boolean(),
-  generation: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  generation: folioCollabSnapshotCounterSchema,
   token: v.string(),
   tokenExpiresAt: v.string(),
 });

@@ -1,6 +1,8 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { folioCollabSnapshotCounterSchema } from "@stll/api-contract/folio-collab";
+
 import type { TokenHandlerConfig } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
@@ -40,8 +42,8 @@ const config = {
   },
   mcp: { type: "internal", reason: "session_token_exchange" },
   body: v.object({
-    expectedGeneration: v.pipe(v.number(), v.integer(), v.minValue(0)),
-    expectedSnapshotRevision: v.pipe(v.number(), v.integer(), v.minValue(0)),
+    expectedGeneration: folioCollabSnapshotCounterSchema,
+    expectedSnapshotRevision: folioCollabSnapshotCounterSchema,
     roomId: resourceIdSchema("folioCollabRoom"),
     snapshotBase64: v.pipe(
       v.string(),
