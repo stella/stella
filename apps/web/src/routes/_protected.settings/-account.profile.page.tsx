@@ -79,11 +79,17 @@ export function ProfilePage() {
   return <ProfilePageBody key={user?.id} />;
 }
 
-function ProfileField({ name }: { name: keyof typeof PROFILE_FIELDS }) {
+/** One profile field; the page reads the session once and hands each its value. */
+function ProfileField({
+  name,
+  savedValue,
+}: {
+  name: keyof typeof PROFILE_FIELDS;
+  savedValue: string;
+}) {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const user = useAuthenticatedUser();
-  const { data: session } = useSuspenseQuery(sessionOptions);
   const field = PROFILE_FIELDS[name];
   const update = useMutation({
     scope: { id: `profile-${user.id}` },
@@ -139,7 +145,7 @@ function ProfileField({ name }: { name: keyof typeof PROFILE_FIELDS }) {
       controlId={field.controlId}
       title={t(field.title)}
       description={t(field.description)}
-      value={session?.user[name] ?? ""}
+      value={savedValue}
       maxLength={name === "wordEditShortcut" ? 16 : 120}
       dir={name === "wordEditShortcut" ? "ltr" : "auto"}
       placeholder={placeholder}
@@ -356,7 +362,9 @@ function ProfilePageBody() {
           }}
         />
       }
-      displayName={<ProfileField name="name" />}
+      displayName={
+        <ProfileField name="name" savedValue={session?.user.name ?? ""} />
+      }
       localePreferences={<LocalePreferences />}
       timeZone={
         <TimeZonePicker
@@ -380,8 +388,14 @@ function ProfilePageBody() {
       }
       wordEditIdentity={
         <>
-          <ProfileField name="preferredName" />
-          <ProfileField name="wordEditShortcut" />
+          <ProfileField
+            name="preferredName"
+            savedValue={session?.user.preferredName ?? ""}
+          />
+          <ProfileField
+            name="wordEditShortcut"
+            savedValue={session?.user.wordEditShortcut ?? ""}
+          />
         </>
       }
     >
