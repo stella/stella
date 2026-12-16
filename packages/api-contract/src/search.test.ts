@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import {
   caseLawPageOutcome,
@@ -85,12 +88,16 @@ describe("a case-law page's outcome, over every phase's stop", () => {
           isComplete(partialMatches.outcome));
       // Complete exactly when every phase let it be.
       expect(isComplete(outcome)).toBe(isComplete(scan) && partialComplete);
-      // A stop is the first one the page met: the scan's, then the phase's.
-      if (!isComplete(scan)) {
+      if (partialMatches.state === "skipped") {
         expect(outcome).toEqual(
-          partialMatches.state === "skipped"
-            ? SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET
-            : scan,
+          SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+        );
+      }
+      // Kept for the next caller only when every phase's stop may be.
+      if (partialMatches.state === "finished") {
+        expect(isRepeatableSearchOutcome(outcome)).toBe(
+          isRepeatableSearchOutcome(scan) &&
+            isRepeatableSearchOutcome(partialMatches.outcome),
         );
       }
     },
@@ -130,31 +137,42 @@ true satisfies CaseLawSearchPaginationOutcome extends (typeof PAGE_STOPS)[number
   ? true
   : never;
 
-test("a merged answer keeps one of its own stops, by one total order", () => {
-  // Highest first: what the caller must do about the merged answer.
-  const order = [
-    SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-    SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
-    SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
-    SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
-    SEARCH_PAGINATION_COMPLETE,
-  ];
-  for (const first of PAGE_STOPS) {
-    for (const second of PAGE_STOPS) {
-      const merged = mergedScanOutcome([first, second]);
-      expect(isComplete(merged)).toBe(isComplete(first) && isComplete(second));
-      expect(merged).toEqual(mergedScanOutcome([second, first]));
-      // Never a reason neither part reported.
-      expect([first, second]).toContainEqual(merged);
-      expect(order.indexOf(merged)).toBe(
-        Math.min(order.indexOf(first), order.indexOf(second)),
-      );
-    }
-    expect(mergedScanOutcome([first, SEARCH_PAGINATION_COMPLETE])).toEqual(
-      first,
-    );
+test("a merged answer keeps one of its own stops, repeatable only when every part is", () => {
+  assertProperty(
+    "merged search outcome: own stop, momentary over repeatable",
+    fc.property(
+      fc.array(fc.constantFrom(...PAGE_STOPS), { maxLength: 6 }),
+      (parts) => {
+        const merged = mergedScanOutcome(parts);
+        expect(isComplete(merged)).toBe(parts.every(isComplete));
+        // Never a reason no part reported.
+        if (!isComplete(merged)) {
+          expect(parts).toContainEqual(merged);
+        }
+        expect(isRepeatableSearchOutcome(merged)).toBe(
+          parts.every(isRepeatableSearchOutcome),
+        );
+        // The same answer whatever order the parts came in, and merged again
+        // with any of its parts.
+        expect(mergedScanOutcome(parts.toReversed())).toEqual(merged);
+        for (const part of parts) {
+          expect(mergedScanOutcome([merged, part])).toEqual(merged);
+        }
+      },
+    ),
+  );
+});
+
+test.each([
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+])("a part's $reason is not lost beside another part's scan budget", (stop) => {
+  for (const parts of [
+    [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET, stop],
+    [stop, SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET],
+  ]) {
+    expect(mergedScanOutcome(parts)).toEqual(stop);
   }
-  expect(mergedScanOutcome([])).toEqual(SEARCH_PAGINATION_COMPLETE);
 });
 
 describe("a page's own outcome, over every stop, hit count and cursor", () => {

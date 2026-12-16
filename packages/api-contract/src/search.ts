@@ -379,7 +379,8 @@ export const isRepeatableSearchOutcome = (
   !isMomentarySearchStop(outcome.reason);
 
 /**
- * Which stop a merged answer reports when its parts stopped differently, the
+ * Which stop a merged answer reports when its parts stopped differently and
+ * alike in whether they repeat (`isMomentarySearchStop` decides first), the
  * one that asks the most of the caller first: partial matches another call
  * reads, then a stop only a narrower search passes, then the end of a cursor
  * chain, then a part the next page reads on. Total over every stop, so no
@@ -404,8 +405,25 @@ const mergedStopRank = (outcome: CaseLawSearchPaginationOutcome): number =>
     : MERGED_STOP_PRECEDENCE[outcome.reason];
 
 /**
+ * Whether `outcome` is the stop a merge reports over `merged`: a stop of the
+ * moment over one that repeats, so the merged answer is kept for the next
+ * caller only when every part may be; between two alike, the higher
+ * precedence.
+ */
+const outranksInMerge = (
+  outcome: CaseLawSearchPaginationOutcome,
+  merged: CaseLawSearchPaginationOutcome,
+): boolean => {
+  const momentary = !isRepeatableSearchOutcome(outcome);
+  return momentary === isRepeatableSearchOutcome(merged)
+    ? momentary
+    : mergedStopRank(outcome) > mergedStopRank(merged);
+};
+
+/**
  * The outcome of an answer merged from several parts: complete only if every
- * part is, else the stop with the highest precedence, its reason kept.
+ * part is, else one part's stop, its reason kept: a stop of the moment when
+ * any part has one, so the merged answer repeats only if every part does.
  */
 export const mergedScanOutcome = <
   TOutcome extends CaseLawSearchPaginationOutcome,
@@ -415,7 +433,7 @@ export const mergedScanOutcome = <
   let merged: TOutcome | typeof SEARCH_PAGINATION_COMPLETE =
     SEARCH_PAGINATION_COMPLETE;
   for (const outcome of outcomes) {
-    if (mergedStopRank(outcome) > mergedStopRank(merged)) {
+    if (outranksInMerge(outcome, merged)) {
       merged = outcome;
     }
   }
@@ -462,7 +480,7 @@ export type CaseLawPagePhases = {
  * The outcome a case-law page reports, from every phase. `complete` only
  * when the scan completed and the partial-match pass either was not due or
  * finished complete; any phase's truncation, or a phase skipped, is the
- * page's.
+ * page's. Two phases' stops merge as parts of one answer do.
  */
 export const caseLawPageOutcome = ({
   scan,
@@ -474,10 +492,7 @@ export const caseLawPageOutcome = ({
     case "not_due":
       return scan;
     case "finished":
-      // The scan's own stop leads: it is the first one the page met.
-      return scan.type === SEARCH_PAGINATION_COMPLETE.type
-        ? partialMatches.outcome
-        : scan;
+      return mergedScanOutcome([scan, partialMatches.outcome]);
     default:
       partialMatches satisfies never;
       return panic("Unhandled search phase state");
