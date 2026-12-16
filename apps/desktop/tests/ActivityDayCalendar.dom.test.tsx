@@ -1,4 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -660,4 +661,212 @@ test("when the day's matters could not be read, choosing a matter again reads th
   await testing.waitFor(() => {
     expect(hook.result.current.narratives.editFor(work).billable).toBe(false);
   });
+});
+
+test("time recorded on a matter after its entry was created starts from the template, not the saved entry's text", async () => {
+  mockIPC((command) => {
+    switch (command) {
+      case "time_entry_candidates":
+        return CANDIDATES;
+      case "time_entry_resolve_matters":
+        return [];
+      case "activity_get_matter_learning":
+        return { type: "unavailable" };
+      case "time_entry_day_entries":
+        return { entries: [], forgotten: [] };
+      case "time_entry_submit_batch_confirmed":
+        return {
+          entries: [{ id: "entry-1", matterId: MATTER.id }],
+          markerSaved: true,
+        };
+      default:
+        return null;
+    }
+  });
+  const morning = {
+    appIdentifier: "com.example.editor",
+    appName: "Example Editor",
+    matterId: MATTER.id,
+    start: "2026-10-07T09:00:00Z",
+    end: "2026-10-07T09:30:00Z",
+  };
+  const first: ActivityDaySnapshot = { ...SNAPSHOT, segments: [morning] };
+  const { result, rerender } = testing.renderHook(
+    ({ snapshot }: { snapshot: ActivityDaySnapshot }) =>
+      useActivityDaySession({
+        onOpenDayTime: noop,
+        onReviewStatusChange: noop,
+        snapshot,
+      }),
+    {
+      initialProps: { snapshot: first },
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <DesktopIntlProvider language="en" messages={defaultMessages}>
+          {children}
+        </DesktopIntlProvider>
+      ),
+    },
+  );
+  await testing.waitFor(() => {
+    expect(result.current.matching).toBe(false);
+    expect(result.current.review.reviewItems).toHaveLength(1);
+  });
+  const item =
+    result.current.review.reviewItems.at(0) ??
+    panic("The day has one review row");
+  expect(item.matter?.id).toBe(MATTER.id);
+  const template = result.current.narratives.editFor(item).narrative;
+  testing.act(() => {
+    result.current.narratives.update(item, {
+      narrative: "Lease renewal: drafted the tenant's reply",
+    });
+  });
+  testing.act(() => {
+    result.current.acceptance(noop).accept(item);
+  });
+  await testing.waitFor(() => {
+    expect(result.current.submission.type).toBe("saved");
+  });
+
+  // The afternoon goes on the same matter; the saved entry keeps the morning.
+  rerender({
+    snapshot: {
+      ...first,
+      draftedEntries: [
+        { start: morning.start, end: morning.end, entryId: "entry-1" },
+      ],
+      segments: [
+        morning,
+        {
+          ...morning,
+          start: "2026-10-07T14:00:00Z",
+          end: "2026-10-07T14:30:00Z",
+        },
+      ],
+    },
+  });
+  await testing.waitFor(() => {
+    expect(result.current.matching).toBe(false);
+    expect(result.current.review.reviewItems).toHaveLength(1);
+  });
+  const afternoon =
+    result.current.review.reviewItems.at(0) ??
+    panic("The afternoon is one review row");
+  expect(afternoon.id).toBe(item.id);
+  expect(result.current.narratives.editFor(afternoon).narrative).toBe(template);
+});
+
+test("an entry saved on a retry also lets later time start from the template", async () => {
+  let attempts = 0;
+  mockIPC((command) => {
+    switch (command) {
+      case "time_entry_candidates":
+        return CANDIDATES;
+      case "time_entry_resolve_matters":
+        return [];
+      case "activity_get_matter_learning":
+        return { type: "unavailable" };
+      case "time_entry_day_entries":
+        return { entries: [], forgotten: [] };
+      case "time_entry_submit_batch_confirmed":
+        attempts += 1;
+        if (attempts === 1) {
+          throw new Error("offline");
+        }
+        return {
+          entries: [{ id: "entry-1", matterId: MATTER.id }],
+          markerSaved: true,
+        };
+      default:
+        return null;
+    }
+  });
+  const morning = {
+    appIdentifier: "com.example.editor",
+    appName: "Example Editor",
+    matterId: MATTER.id,
+    start: "2026-10-07T09:00:00Z",
+    end: "2026-10-07T09:30:00Z",
+  };
+  const first: ActivityDaySnapshot = { ...SNAPSHOT, segments: [morning] };
+  const { result, rerender } = testing.renderHook(
+    ({ snapshot }: { snapshot: ActivityDaySnapshot }) =>
+      useActivityDaySession({
+        onOpenDayTime: noop,
+        onReviewStatusChange: noop,
+        snapshot,
+      }),
+    {
+      initialProps: { snapshot: first },
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <DesktopIntlProvider language="en" messages={defaultMessages}>
+          {children}
+        </DesktopIntlProvider>
+      ),
+    },
+  );
+  await testing.waitFor(() => {
+    expect(result.current.matching).toBe(false);
+    expect(result.current.review.reviewItems).toHaveLength(1);
+  });
+  const item =
+    result.current.review.reviewItems.at(0) ??
+    panic("The day has one review row");
+  expect(item.matter?.id).toBe(MATTER.id);
+  const template = result.current.narratives.editFor(item).narrative;
+  testing.act(() => {
+    result.current.narratives.update(item, {
+      narrative: "Lease renewal: drafted the tenant's reply",
+    });
+  });
+  let saved = 0;
+  testing.act(() => {
+    result.current
+      .acceptance(() => {
+        saved += 1;
+      })
+      .accept(item);
+  });
+  await testing.waitFor(() => {
+    expect(result.current.submission.type).toBe("retry");
+  });
+  expect(saved).toBe(0);
+  testing.act(() => {
+    const { submission } = result.current;
+    if (submission.type !== "retry") {
+      panic("The failed batch can be retried");
+    }
+    result.current.submitBatch(submission);
+  });
+  await testing.waitFor(() => {
+    expect(result.current.submission.type).toBe("saved");
+  });
+  expect(saved).toBe(1);
+
+  // The afternoon goes on the same matter; the saved entry keeps the morning.
+  rerender({
+    snapshot: {
+      ...first,
+      draftedEntries: [
+        { start: morning.start, end: morning.end, entryId: "entry-1" },
+      ],
+      segments: [
+        morning,
+        {
+          ...morning,
+          start: "2026-10-07T14:00:00Z",
+          end: "2026-10-07T14:30:00Z",
+        },
+      ],
+    },
+  });
+  await testing.waitFor(() => {
+    expect(result.current.matching).toBe(false);
+    expect(result.current.review.reviewItems).toHaveLength(1);
+  });
+  const afternoon =
+    result.current.review.reviewItems.at(0) ??
+    panic("The afternoon is one review row");
+  expect(afternoon.id).toBe(item.id);
+  expect(result.current.narratives.editFor(afternoon).narrative).toBe(template);
 });

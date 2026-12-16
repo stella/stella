@@ -302,7 +302,8 @@ export const desktopDayEntriesQuerySchema = v.strictObject({
 /**
  * The member's own client time entries on one work date: matter and minutes,
  * nothing about when in the day. The desktop tells the entries it created
- * from those made elsewhere by the entry ids it keeps for the day.
+ * from those made elsewhere by the entry ids it keeps for the day, and by
+ * `splitFrom`, the entry a split one replaced.
  */
 export const desktopDayEntriesResponseSchema = v.strictObject({
   entries: v.pipe(
@@ -311,6 +312,9 @@ export const desktopDayEntriesResponseSchema = v.strictObject({
         id: v.pipe(v.string(), v.maxLength(200)),
         matterId: v.pipe(v.string(), v.maxLength(200)),
         durationMinutes: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        /** The entry this one was split from, the first one when a part
+         * was split again; `null` for an entry never split. */
+        splitFrom: v.nullable(v.pipe(v.string(), v.maxLength(200))),
       }),
     ),
     v.maxLength(DESKTOP_DAY_ENTRIES_LIMIT),

@@ -760,7 +760,7 @@ const ReviewNotices = ({
         errorMessage={session.errorMessage}
         onRetry={() => {
           if (session.submission.type === "retry") {
-            session.submitBatch(session.submission, () => undefined);
+            session.submitBatch(session.submission);
           }
         }}
         submission={session.submission}

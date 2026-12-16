@@ -143,13 +143,14 @@ struct ResolveResponse {
 }
 
 /// One of the member's own entries on a work date: its matter and minutes,
-/// never a time of day.
+/// never a time of day, and the entry it was split from, if any.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DayEntry {
   id: String,
   matter_id: String,
   duration_minutes: u32,
+  split_from: Option<String>,
 }
 
 /// The member's own client entries on one work date, from any device or the
@@ -162,9 +163,15 @@ pub struct DayEntriesResponse {
 }
 
 impl DayEntriesResponse {
-  /// The ids of the entries the day holds now.
+  /// The ids of the entries whose time the day holds now: each entry's
+  /// own, and the entry a split one replaced, whose time its parts hold.
   pub fn entry_ids(&self) -> std::collections::BTreeSet<String> {
-    self.entries.iter().map(|entry| entry.id.clone()).collect()
+    self
+      .entries
+      .iter()
+      .flat_map(|entry| std::iter::once(&entry.id).chain(entry.split_from.as_ref()))
+      .cloned()
+      .collect()
   }
 }
 
@@ -601,7 +608,12 @@ mod tests {
           "/v1/desktop/day-entries" => {
             assert_eq!(uri.query(), Some("date=2026-10-07"));
             serde_json::json!({
-              "entries": [{"id": "entry", "matterId": "matter", "durationMinutes": 90}],
+              "entries": [{
+                "id": "entry",
+                "matterId": "matter",
+                "durationMinutes": 90,
+                "splitFrom": "earlier",
+              }],
             })
           }
           _ => panic!("Unexpected matter lookup route"),
@@ -628,6 +640,12 @@ mod tests {
     let day = day_entries(&account, "2026-10-07").await.unwrap();
     assert_eq!(day.entries.len(), 1);
     assert_eq!(day.entries[0].duration_minutes, 90);
+    assert_eq!(day.entries[0].split_from.as_deref(), Some("earlier"));
+    // The entry it was split from still has its time on the day.
+    assert_eq!(
+      day.entry_ids().into_iter().collect::<Vec<_>>(),
+      ["earlier", "entry"]
+    );
     drop(account);
     assert_eq!(requests.load(Ordering::SeqCst), 4);
     server.abort();

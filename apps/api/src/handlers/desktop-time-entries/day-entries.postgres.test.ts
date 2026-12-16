@@ -94,12 +94,18 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             });
             // Auckland is UTC+13 in January. Worked at 01:00 on the 15th
             // there, recorded on the 14th in UTC: it belongs to the 15th.
-            const earlyInZone = entryRow(fixture, {
-              dateWorked: DAY_ENTRIES_DATE,
-              timezoneId: "Pacific/Auckland",
-              createdAt: new Date("2020-01-14T12:00:00Z"),
-              durationMinutes: 45,
-            });
+            // A part of an entry split on the web, named by the entry it
+            // replaced.
+            const replaced = createSafeId<"timeEntry">();
+            const earlyInZone = {
+              ...entryRow(fixture, {
+                dateWorked: DAY_ENTRIES_DATE,
+                timezoneId: "Pacific/Auckland",
+                createdAt: new Date("2020-01-14T12:00:00Z"),
+                durationMinutes: 45,
+              }),
+              splitGroupId: replaced,
+            };
             // Worked at 02:00 on the 16th there, recorded on the 15th in UTC:
             // it belongs to the 16th.
             const nextDayInZone = entryRow(fixture, {
@@ -164,11 +170,13 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                   id: String(id),
                   matterId: String(fixture.workspaceId),
                   durationMinutes: 30,
+                  splitFrom: null,
                 })),
                 {
                   id: String(earlyInZone.id),
                   matterId: String(fixture.workspaceId),
                   durationMinutes: 45,
+                  splitFrom: String(replaced),
                 },
               ].toSorted((left, right) => compareCodeUnit(left.id, right.id)),
             );
@@ -178,6 +186,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
                 "durationMinutes",
                 "id",
                 "matterId",
+                "splitFrom",
               ]);
             }
           } finally {
