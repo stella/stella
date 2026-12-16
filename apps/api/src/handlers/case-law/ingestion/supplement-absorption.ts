@@ -47,17 +47,19 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
-  absorptionFits,
+  absorptionDestinations,
+  absorptionPlaceRefusal,
   absorptionTargetOf,
   lockAbsorptionRowsTx,
 } from "@/api/handlers/case-law/ingestion/absorption-row-locks";
+import type { AbsorptionPlaceRefusal } from "@/api/handlers/case-law/ingestion/absorption-row-locks";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import { replaceDecisionJudges } from "@/api/handlers/case-law/judges/decision-judges";
 import {
   DOCUMENT_REMOVAL,
   withdrawOwnedCaseLawDecisionDocument,
 } from "@/api/handlers/case-law/withdraw-document";
-import type { OwnsWithdrawnRow } from "@/api/handlers/case-law/withdraw-document";
+import type { MarkAdmission } from "@/api/handlers/case-law/withdraw-document";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   type ExclusiveCitationGraphTransaction,
@@ -374,10 +376,10 @@ export class DecisionAbsorptionChainError extends TaggedError(
 }> {}
 
 /**
- * The decision already holds as many absorbed rows as one takes
- * (`DECISION_ABSORBED_ROWS_MAX`). Found before the row's document is
- * withdrawn, it leaves the row as it was; refused by the database at the last
- * write, it leaves the hold pending.
+ * The decision has no place for the row and the rows that go along with it
+ * (`DECISION_ABSORBED_ROWS_MAX`). Decided in the mark's transaction, before
+ * anything of the row is withdrawn, and final: trying the same absorption
+ * again does not make a place.
  */
 export class DecisionAbsorptionFullError extends TaggedError(
   "DecisionAbsorptionFullError",
@@ -398,7 +400,7 @@ const absorptionFullError = (
   cause?: unknown,
 ): DecisionAbsorptionFullError =>
   new DecisionAbsorptionFullError({
-    message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: it holds ${DECISION_ABSORBED_ROWS_MAX} absorbed decisions already`,
+    message: `decision ${ids.decisionId} was not absorbed into ${ids.judgmentId}: one decision takes at most ${DECISION_ABSORBED_ROWS_MAX}, and there is no place left`,
     ...ids,
     cause,
   });
@@ -430,17 +432,30 @@ type AbsorptionWithdrawal =
       { type: "absent" | "superseded" | "withdraw-incomplete" }
     >;
 
+/** Why the mark of an absorption is refused. */
+type AbsorptionRefusal =
+  /** A later observation took the row over. */
+  "observed-later" | AbsorptionPlaceRefusal;
+
 /**
- * The absorption's claim to the row: its observation still owns it. Asked in
- * the mark's own transaction under the row lock (`OwnsWithdrawnRow`), so a
- * later observation cannot take the row over between this read and the mark.
+ * The absorption's claim to the row: its observation still owns it, and every
+ * decision it ends up in has a place for it. Asked in the mark's own
+ * transaction under the locks of the row and of those decisions
+ * (`MarkAdmission`): a later observation cannot take the row over between
+ * this read and the mark, and the hold recorded with the mark takes the place
+ * before another absorption can.
  */
-const absorptionOwnsRow =
-  (
-    rowId: SafeId<"caseLawDecision">,
-    observationOrder: bigint,
-  ): OwnsWithdrawnRow =>
-  async (tx) => {
+const absorptionClaim = ({
+  rowId,
+  judgmentId,
+  observationOrder,
+}: {
+  rowId: SafeId<"caseLawDecision">;
+  judgmentId: SafeId<"caseLawDecision">;
+  observationOrder: bigint;
+}): MarkAdmission<AbsorptionRefusal> => ({
+  alsoLock: async (tx) => await absorptionDestinations(tx, judgmentId),
+  refusal: async (tx, destinations) => {
     const owner = (
       await tx
         .select({
@@ -450,19 +465,23 @@ const absorptionOwnsRow =
         .where(eq(caseLawDecisions.id, rowId))
         .limit(1)
     ).at(0);
-    return owner !== undefined && observationStillOwns(owner, observationOrder);
-  };
+    return owner === undefined || !observationStillOwns(owner, observationOrder)
+      ? "observed-later"
+      : await absorptionPlaceRefusal(tx, { rowId, judgmentId, destinations });
+  },
+});
 
 /**
  * Withdraw the row's document from the absorption's mark, marking again when
  * the emptying finds the row changed after the mark, as the erasure does
- * (`supplement-erasure.ts`). Each mark asks the absorption's claim to the row
- * in its own transaction: a later observation that took the row over refuses
- * it and ends the attempts (`superseded`), with nothing that mark would have
- * written. The
- * attempt limit leaves the row standing (`withdraw-incomplete`), withdrawn
- * under the absorption's hold, which its retry works: only an absorption's
- * revert ends it.
+ * (`supplement-erasure.ts`), or when a decision the row ends up in went
+ * elsewhere before the mark locked it. Each mark asks the absorption's claim
+ * in its own transaction, and a refusal writes nothing of that mark: a later
+ * observation that took the row over, or a destination that is gone, ends
+ * the attempts (`superseded`), and a decision with no place for the row is
+ * the typed failure. The attempt limit leaves the row standing
+ * (`withdraw-incomplete`); once withdrawn, it is so under the absorption's
+ * hold, which its retry works: only an absorption's revert ends it.
  */
 const withdrawFromAbsorptionMark = async ({
   rowId,
@@ -478,8 +497,10 @@ const withdrawFromAbsorptionMark = async ({
   observationOrder: bigint;
   scopedDb: ScopedDb;
   withdraw: typeof withdrawOwnedCaseLawDecisionDocument;
-}): Promise<Result<AbsorptionWithdrawal, DatabaseError>> => {
-  const ownsRow = absorptionOwnsRow(rowId, observationOrder);
+}): Promise<
+  Result<AbsorptionWithdrawal, DatabaseError | DecisionAbsorptionFullError>
+> => {
+  const claim = absorptionClaim({ rowId, judgmentId, observationOrder });
   for (
     let attempt = 1;
     attempt <= ABSORPTION_WITHDRAWAL_ATTEMPTS;
@@ -491,7 +512,7 @@ const withdrawFromAbsorptionMark = async ({
       removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
       reason,
       scopedDb,
-      ownsRow,
+      claim,
       recordMark: async (tx, { since }) => {
         await recordWithdrawalHoldTx(tx, {
           key: {
@@ -512,8 +533,23 @@ const withdrawFromAbsorptionMark = async ({
     switch (withdrawn.value.type) {
       case "not-found":
         return Result.ok({ type: "absent" });
-      case "refused":
-        return Result.ok({ type: "superseded", decisionId: rowId });
+      case "refused": {
+        const { reason: refusal } = withdrawn.value;
+        switch (refusal) {
+          case "full":
+            return Result.err(
+              absorptionFullError({ decisionId: rowId, judgmentId }),
+            );
+          case "observed-later":
+          case "no-destination":
+            return Result.ok({ type: "superseded", decisionId: rowId });
+          case "moved":
+            continue;
+          default:
+            refusal satisfies never;
+            return panic(`Unhandled refusal: ${String(refusal)}`);
+        }
+      }
       case "corpus-objects-remain":
         return Result.ok({ type: "withdraw-incomplete", decisionId: rowId });
       case "superseded":
@@ -695,13 +731,6 @@ export const absorbStandaloneSupplementRow = async ({
     !observationStillOwns(row, observationOrder)
   ) {
     return Result.ok({ type: "superseded", decisionId: row.id });
-  }
-  const fits = await scopedDb(
-    async (tx) =>
-      await absorptionFits(tx, { rowId: row.id, targetId: target.decisionId }),
-  );
-  if (!fits) {
-    return Result.err(absorptionFullError({ decisionId: row.id, judgmentId }));
   }
 
   const withdrawn = await withdrawFromAbsorptionMark({

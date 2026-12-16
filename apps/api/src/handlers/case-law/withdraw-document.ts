@@ -125,23 +125,36 @@ type WithdrawInput = {
 };
 
 /**
- * The owner's claim to the row, asked in the mark's own transaction under the
- * row lock and before the mark: no write can move the row between this read
- * and the mark, so a claim that holds here still holds when the mark commits.
- * `false` refuses the mark, and nothing is marked or held.
+ * What decides whether a mark is written, asked in the mark's own transaction
+ * under its row locks and before the mark: no write can move a locked row
+ * between this read and the mark, so what admits a mark here still holds when
+ * the mark commits.
  */
-export type OwnsWithdrawnRow = (tx: WithdrawalTransaction) => Promise<boolean>;
+export type MarkAdmission<Refused> = {
+  /**
+   * The other decisions the answer depends on, read before the lock: they are
+   * locked with the row, in one statement.
+   */
+  alsoLock: (
+    tx: WithdrawalTransaction,
+  ) => Promise<readonly SafeId<"caseLawDecision">[]>;
+  /**
+   * `null` admits the mark; anything else refuses it, with nothing marked or
+   * held. `alsoLocked` is what `alsoLock` named, locked now.
+   */
+  refusal: (
+    tx: WithdrawalTransaction,
+    alsoLocked: readonly SafeId<"caseLawDecision">[],
+  ) => Promise<Refused | null>;
+};
 
-/** What a mark admission decides: `null` admits the mark. */
-type MarkAdmission<Refused> = (
-  tx: WithdrawalTransaction,
-) => Promise<Refused | null>;
+const ADMIT_EVERY_MARK: MarkAdmission<never> = {
+  alsoLock: async () => await Promise.resolve([]),
+  refusal: async () => await Promise.resolve(null),
+};
 
-const admitEveryMark: MarkAdmission<never> = async () =>
-  await Promise.resolve(null);
-
-/** The owner's claim to the row had ended at the mark; nothing was written. */
-type MarkRefused = { type: "refused" };
+/** The owner's claim was refused at the mark; nothing was written. */
+type MarkRefused<Reason> = { type: "refused"; reason: Reason };
 
 export type WithdrawCaseLawDecisionDocumentOutcome =
   | { type: "not-found" }
@@ -271,21 +284,25 @@ const firstWithdrawalInstant = sql<Date>`clock_timestamp()`;
  * withdrawn, so a withdrawal that stops at any later step is already in
  * force. Returns the mark's instant and the row's corpus pointers, `missing`
  * when there is no such decision, or `refused` when the admission, asked
- * under the row lock before the mark, refuses it: then nothing is written.
+ * under the row locks before the mark, refuses it: then nothing is written.
  */
 const markTextWithdrawn = async <Refused>(
   scopedDb: ScopedDb,
   decisionId: SafeId<"caseLawDecision">,
   recordMark: WithdrawInput["recordMark"],
-  admitMark: MarkAdmission<Refused>,
+  admission: MarkAdmission<Refused>,
 ): Promise<Result<StartRead<Refused>, DatabaseError>> => {
   const mark = replayWrite(caseLawDecisions, {
     textWithdrawnAt: firstWithdrawalInstant,
   });
   const marked = await scopedDb(async (tx): Promise<MarkStep<Refused>> => {
+    const alsoLocked = await admission.alsoLock(tx);
     // Held to commit: a joined withdrawal cannot end between this read and
     // the owner's record of it.
-    await lockCaseLawDecisionRows({ tx, decisionIds: [decisionId] });
+    await lockCaseLawDecisionRows({
+      tx,
+      decisionIds: [...new Set([decisionId, ...alsoLocked])],
+    });
     const row = (
       await tx
         .select({
@@ -298,7 +315,7 @@ const markTextWithdrawn = async <Refused>(
     if (row === undefined) {
       return { type: "missing" };
     }
-    const refusal = await admitMark(tx);
+    const refusal = await admission.refusal(tx, alsoLocked);
     if (refusal !== null) {
       return { type: "refused", refusal };
     }
@@ -426,10 +443,10 @@ const readStart = async <Refused>(
     recordMark,
     scopedDb,
   }: Pick<WithdrawInput, "decisionId" | "removal" | "recordMark" | "scopedDb">,
-  admitMark: MarkAdmission<Refused>,
+  admission: MarkAdmission<Refused>,
 ): Promise<Result<StartRead<Refused>, DatabaseError>> => {
   if (withdrawsFromPublication(removal)) {
-    return await markTextWithdrawn(scopedDb, decisionId, recordMark, admitMark);
+    return await markTextWithdrawn(scopedDb, decisionId, recordMark, admission);
   }
   const start = await readWithdrawalStart(scopedDb, decisionId);
   const read: StartRead<Refused> =
@@ -569,13 +586,16 @@ const withdrawDocument = async <Refused>(
     scopedDb,
     sendDeletes = sendRecordedCorpusDeletes,
   }: WithdrawInput,
-  admitMark: MarkAdmission<Refused>,
+  admission: MarkAdmission<Refused>,
 ): Promise<
-  Result<WithdrawCaseLawDecisionDocumentOutcome | Refused, DatabaseError>
+  Result<
+    WithdrawCaseLawDecisionDocumentOutcome | MarkRefused<Refused>,
+    DatabaseError
+  >
 > => {
   const read = await readStart(
     { decisionId, removal, recordMark, scopedDb },
-    admitMark,
+    admission,
   );
   if (Result.isError(read)) {
     return read;
@@ -584,7 +604,7 @@ const withdrawDocument = async <Refused>(
     return Result.ok({ type: "not-found" });
   }
   if (read.value.type === "refused") {
-    return Result.ok(read.value.refusal);
+    return Result.ok({ type: "refused", reason: read.value.refusal });
   }
   const { start } = read.value;
   const objects = standaloneKeys(start.pointers);
@@ -650,8 +670,15 @@ const withdrawDocument = async <Refused>(
 
 export const withdrawCaseLawDecisionDocument = async (
   input: WithdrawInput,
-): Promise<Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>> =>
-  await withdrawDocument(input, admitEveryMark);
+): Promise<Result<WithdrawCaseLawDecisionDocumentOutcome, DatabaseError>> => {
+  const outcome = await withdrawDocument(input, ADMIT_EVERY_MARK);
+  if (Result.isError(outcome)) {
+    return outcome;
+  }
+  return outcome.value.type === "refused"
+    ? panic("An admission that admits every mark refused one")
+    : Result.ok(outcome.value);
+};
 
 /** The removals that mark the row first, and so can be refused there. */
 type PublicationRemoval =
@@ -660,20 +687,20 @@ type PublicationRemoval =
 
 /**
  * A withdrawal from publication whose owner's claim to the row is part of
- * the mark: `ownsRow` is asked in the mark's transaction, under its row lock,
- * and a claim that has ended refuses the mark (`refused`), with nothing
- * marked or held. Only a withdrawal from publication marks, so only one takes
- * an owner's claim.
+ * the mark: `claim` is asked in the mark's transaction, under its row locks,
+ * and a claim that does not hold refuses the mark (`refused`, with the
+ * reason), with nothing marked or held. Only a withdrawal from publication
+ * marks, so only one takes an owner's claim.
  */
-export const withdrawOwnedCaseLawDecisionDocument = async ({
-  ownsRow,
+export const withdrawOwnedCaseLawDecisionDocument = async <Reason>({
+  claim,
   ...input
 }: Omit<WithdrawInput, "removal"> & {
   removal: PublicationRemoval;
-  ownsRow: OwnsWithdrawnRow;
+  claim: MarkAdmission<Reason>;
 }): Promise<
-  Result<WithdrawCaseLawDecisionDocumentOutcome | MarkRefused, DatabaseError>
-> =>
-  await withdrawDocument(input, async (tx): Promise<MarkRefused | null> =>
-    (await ownsRow(tx)) ? null : { type: "refused" },
-  );
+  Result<
+    WithdrawCaseLawDecisionDocumentOutcome | MarkRefused<Reason>,
+    DatabaseError
+  >
+> => await withdrawDocument(input, claim);

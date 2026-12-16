@@ -170,7 +170,8 @@ const settleRowWriteStatus = async ({
   switch (writeStatus) {
     case DECISION_ROW_WRITE_STATUS.APPLIED: {
       // The judgment itself is written; a row left standing is not a reason
-      // to observe it again. The reconciliation lists that supplement again.
+      // to observe it again. The reconciliation lists that supplement again,
+      // and records the failure of one its judgment has no place for.
       const absorbed = await absorbComposedSupplementRows({
         scopedDb,
         sourceId,
@@ -178,7 +179,7 @@ const settleRowWriteStatus = async ({
         supplements: composedSupplements,
         observationOrder,
       });
-      if (absorbed.type === "incomplete") {
+      if (absorbed.type !== "absorbed") {
         logger.warn(SUPPLEMENT_ABSORB_FAILED, {
           sourceId,
           judgmentId: decisionId,

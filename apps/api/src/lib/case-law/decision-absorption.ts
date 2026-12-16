@@ -104,31 +104,42 @@ export const ABSORBED_ROWS_MAX_CONSTRAINT =
   "case_law_decision_absorbed_rows_max";
 
 /**
- * The rows absorbed into the decision `decisionId` names, in id order, as a
- * subquery inside a statement: one seek of
+ * Whether a record is a valid one, as SQL over the record: the same answer
+ * `readDecisionAbsorption` gives for the value read out. Never NULL for a
+ * record that is there.
+ */
+export const isDecisionAbsorptionSql = (record: SQLWrapper): SQL<boolean> =>
+  sql<boolean>`(coalesce(jsonb_typeof(${record} -> 'decisionId') = 'string', false)
+    AND coalesce(${record} ->> 'kind' IN (${sql.join(
+      DECISION_SUPPLEMENT_KINDS.map((kind) => sql`${kind}`),
+      sql`, `,
+    )}) AND jsonb_typeof(${record} -> 'kind') = 'string', false)
+    AND coalesce(jsonb_typeof(${record} -> 'sourceDocumentId') = 'string', false)
+    AND coalesce(jsonb_typeof(${record} -> 'outerAnchorPrefix') = 'string', true))`;
+
+/**
+ * The ids of the rows absorbed into the decision `decisionId` names, in id
+ * order, as a subquery inside a statement: one seek of
  * `case_law_decisions_absorbed_into_idx` per evaluation. An absorbed row is
- * never published, which the subquery checks as the public gate does. A read
- * that takes the rows out of the database checks their records with
- * `absorbedRowIdsOf`.
+ * never published, which the subquery checks as the public gate does.
+ *
+ * A row whose record names the decision and is not a valid one fails the
+ * statement: its id is then text no uuid is read from, which PostgreSQL
+ * refuses with that text as the message. So no reader goes on without the
+ * row, and none has to check the records itself.
  */
 export const rowsAbsorbedIntoSql = (decisionId: SQLWrapper): SQL => sql`
-  SELECT absorbed.id, absorbed.metadata -> ${sql.raw(`'${ABSORBED_INTO_METADATA_KEY}'`)} AS absorption
+  SELECT CASE
+           WHEN ${isDecisionAbsorptionSql(sql`(absorbed.metadata -> ${sql.raw(`'${ABSORBED_INTO_METADATA_KEY}'`)})`)}
+           THEN absorbed.id
+           ELSE ('invalid absorption record of decision ' || absorbed.id::text)::uuid
+         END AS id
     FROM case_law_unredacted_decisions absorbed
    WHERE ${decisionAbsorbedIntoSql(sql`absorbed.metadata`)} = (${decisionId})::text
      AND NOT ${sql.raw(publishedCaseLawDecisionSqlFor("absorbed"))}
    ORDER BY absorbed.id
    LIMIT ${DECISION_ABSORBED_ROWS_MAX}
 `;
-
-/** The ids of such rows, without those whose record is not a valid one. */
-export const absorbedRowIdsOf = (
-  rows: readonly { id: string; absorption: unknown }[],
-): SafeId<"caseLawDecision">[] =>
-  rows.flatMap(({ id, absorption }) =>
-    readDecisionAbsorption(absorption) === null
-      ? []
-      : [brandPersistedCaseLawDecisionId(id)],
-  );
 
 /** The metadata with the record written, as a SQL value. */
 export const metadataWithDecisionAbsorption = (

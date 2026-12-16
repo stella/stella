@@ -1,19 +1,32 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { compareCodeUnit } from "@stll/collation";
+import { waitFor } from "@stll/test-kit";
 
+import {
+  caseLawDecisions,
+  caseLawSources,
+  caseLawWithdrawalHolds,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { lockAbsorptionRowsTx } from "@/api/handlers/case-law/ingestion/absorption-row-locks";
-import { toSafeId } from "@/api/lib/branded-types";
+import { absorbStandaloneSupplementRow } from "@/api/handlers/case-law/ingestion/supplement-absorption";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  ABSORBED_INTO_METADATA_KEY,
+  DECISION_ABSORBED_ROWS_MAX,
+  decisionAbsorbedIntoSql,
+} from "@/api/lib/case-law/decision-absorption";
 import {
   lockCaseLawDecisionRows,
   lockCaseLawDecisionRowsForRemoval,
 } from "@/api/lib/db/aggregate-lock";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -72,6 +85,190 @@ const removalOf = (
       sql`DELETE FROM case_law_decisions WHERE id = ${removed}::uuid`,
     );
   },
+});
+
+describe.skipIf(!enabled)("two absorptions for the last place", () => {
+  /** What a refused absorption must leave as it was. */
+  const rowsOf = async (db: GatedTestDb, ids: readonly DecisionId[]) =>
+    await db
+      .select({
+        id: caseLawDecisions.id,
+        fulltext: caseLawDecisions.fulltext,
+        withdrawnAt: caseLawDecisions.textWithdrawnAt,
+        sourceRawS3Key: caseLawDecisions.sourceRawS3Key,
+        metadata: caseLawDecisions.metadata,
+      })
+      .from(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, [...ids]));
+
+  test.each([
+    { order: "the decision between them", places: ["a", "target", "b"] },
+    { order: "the decision first", places: ["target", "a", "b"] },
+    { order: "the decision last", places: ["a", "b", "target"] },
+  ] as const)(
+    "one takes it and the other is refused untouched, in id order $order",
+    async ({ places }) => {
+      if (databaseUrl === undefined) {
+        panic("DATABASE_URL required");
+      }
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const observer = openClient().db;
+        const sourceId = createSafeId<"caseLawSource">();
+        const ordered = places
+          .map(() => createSafeId<"caseLawDecision">())
+          .toSorted(compareCodeUnit);
+        const idOf = (name: (typeof places)[number]) =>
+          ordered[places.indexOf(name)] ?? panic("every place has an id");
+        const target = idOf("target");
+        const decision = (id: DecisionId, sourceDocumentId: string) => ({
+          id,
+          sourceId,
+          sourceDocumentId,
+          caseNumber: `${sourceDocumentId}/20`,
+          court: "Test Court",
+          country: "POL",
+          language: "pl",
+        });
+        try {
+          await observer.insert(caseLawSources).values({
+            id: sourceId,
+            adapterKey: `absorption-race-${sourceId}`,
+            name: "Absorption race fixture",
+          });
+          await observer.insert(caseLawDecisions).values([
+            { ...decision(target, "target"), fulltext: "Wyrok." },
+            { ...decision(idOf("a"), "a"), fulltext: "Uzasadnienie A." },
+            { ...decision(idOf("b"), "b"), fulltext: "Uzasadnienie B." },
+          ]);
+          await observer.insert(caseLawDecisions).values(
+            Array.from({ length: DECISION_ABSORBED_ROWS_MAX - 1 }, (_, n) => ({
+              ...decision(createSafeId<"caseLawDecision">(), `filled-${n}`),
+              metadata: {
+                [ABSORBED_INTO_METADATA_KEY]: {
+                  decisionId: target,
+                  kind: "reasons",
+                  sourceDocumentId: `filled-${n}`,
+                },
+              },
+            })),
+          );
+          const before = await rowsOf(observer, [idOf("a"), idOf("b")]);
+
+          // Past its mark, an absorption waits until the other has ended, or
+          // is past its own mark too.
+          const marked: string[] = [];
+          const bothMarked = Promise.withResolvers<undefined>();
+          const ended = {
+            a: Promise.withResolvers<undefined>(),
+            b: Promise.withResolvers<undefined>(),
+          };
+          const run = (name: "a" | "b") => {
+            const { db, sql: session } = openClient();
+            return {
+              pid: async () => {
+                const [backend] = await session<
+                  { pid: number }[]
+                >`SELECT pg_backend_pid() AS pid`;
+                return backend?.pid ?? panic("a session has a backend");
+              },
+              absorb: async () => {
+                try {
+                  return await absorbStandaloneSupplementRow({
+                    scopedDb: async (callback) =>
+                      await db.transaction(callback),
+                    sourceId,
+                    kind: "reasons",
+                    sourceDocumentId: name,
+                    judgmentId: target,
+                    observationOrder: 1n,
+                    eraseRaw: async () => {
+                      marked.push(name);
+                      if (marked.length === 2) {
+                        bothMarked.resolve(undefined);
+                      }
+                      await Promise.race([
+                        ended[name === "a" ? "b" : "a"].promise,
+                        bothMarked.promise,
+                      ]);
+                      return Result.ok(undefined);
+                    },
+                  });
+                } finally {
+                  ended[name].resolve(undefined);
+                }
+              },
+            };
+          };
+          const a = run("a");
+          const b = run("b");
+          const pids = [await a.pid(), await b.pid()];
+          // Both wait for the decision's row before either can take the place.
+          const holder = openClient().db;
+          const racing = await holder.transaction(async (tx) => {
+            await lockCaseLawDecisionRows({ tx, decisionIds: [target] });
+            const started = Promise.all([a.absorb(), b.absorb()]);
+            await waitFor(
+              async () => {
+                const waiting = await observer
+                  .select({ pid: sql<number>`pid` })
+                  .from(sql`pg_stat_activity`)
+                  .where(
+                    and(inArray(sql`pid`, pids), sql`wait_event_type = 'Lock'`),
+                  );
+                return waiting.length === pids.length ? true : undefined;
+              },
+              { description: "both absorptions to wait for the decision" },
+            );
+            return { started };
+          });
+          const [ofA, ofB] = await racing.started;
+
+          expect(marked).toHaveLength(1);
+          const aWon = Result.isOk(ofA);
+          const [won, refused] = aWon ? [ofA, ofB] : [ofB, ofA];
+          const [winner, loser] = aWon
+            ? [idOf("a"), idOf("b")]
+            : [idOf("b"), idOf("a")];
+          expect(won).toEqual(
+            Result.ok({ type: "absorbed", decisionId: winner }),
+          );
+          if (!Result.isError(refused)) {
+            expect.unreachable("One place takes one row");
+          }
+          expect(refused.error).toMatchObject({
+            _tag: "DecisionAbsorptionFullError",
+            decisionId: loser,
+            judgmentId: target,
+          });
+          expect(await rowsOf(observer, [loser])).toEqual(
+            before.filter(({ id }) => id === loser),
+          );
+          expect(
+            await observer
+              .select({
+                decisionId: caseLawWithdrawalHolds.decisionId,
+                state: caseLawWithdrawalHolds.state,
+              })
+              .from(caseLawWithdrawalHolds)
+              .where(eq(caseLawWithdrawalHolds.sourceId, sourceId)),
+          ).toEqual([{ decisionId: winner, state: "absorbed" }]);
+          expect(
+            await observer.$count(
+              caseLawDecisions,
+              eq(decisionAbsorbedIntoSql(caseLawDecisions.metadata), target),
+            ),
+          ).toBe(DECISION_ABSORBED_ROWS_MAX);
+        } finally {
+          await observer
+            .delete(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, sourceId));
+          await observer
+            .delete(caseLawSources)
+            .where(eq(caseLawSources.id, sourceId));
+        }
+      });
+    },
+  );
 });
 
 type StoredRow = { id: string; into: string | null; redacted: boolean };

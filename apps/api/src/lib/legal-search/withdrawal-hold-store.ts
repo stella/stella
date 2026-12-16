@@ -9,8 +9,8 @@
  * at the cleared instant in the clear's own transaction), or when the owner's
  * work finds the decision no longer withdrawn at the instant it held.
  */
-import { and, eq, gt, inArray, isNotNull, lte, ne, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lte, ne, or, sql } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 
 import { DAY_IN_MS } from "@stll/time";
 
@@ -40,6 +40,7 @@ import type {
   WithdrawalHoldState,
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 import { WITHDRAWAL_HOLD_TRANSITIONS } from "@/api/lib/legal-search/withdrawal-hold-transitions";
+import type { FailureTag } from "@/api/lib/observability/failure-tags.gen";
 
 /** When a pending hold's owner tries again, by attempts made so far. */
 const HOLD_RETRY_DELAYS_MS = [
@@ -104,8 +105,9 @@ const holdOf = ({
  * Record, in the transaction that marked the decision, that this owner holds
  * it at `since`. A hold the owner already had at another instant held a
  * withdrawal the row no longer carries (the mark only joins the row's
- * current instant), so it is replaced by a new one in `state`; a hold already
- * at `since` is left as its owner's work left it.
+ * current instant), so it is replaced by a new one in `state`, and so is one
+ * that was refused: this mark was admitted. Any other hold already at `since`
+ * is left as its owner's work left it.
  */
 export const recordWithdrawalHoldTx = async (
   tx: Pick<Transaction, "delete" | "insert" | "select">,
@@ -117,7 +119,7 @@ export const recordWithdrawalHoldTx = async (
   }: {
     key: WithdrawalHoldKey;
     since: TimestampCasToken;
-    state: Exclude<WithdrawalHoldState, "cannot-rebuild">;
+    state: Exclude<WithdrawalHoldState, "cannot-rebuild" | "refused">;
     now: Date;
   },
 ): Promise<void> => {
@@ -138,7 +140,10 @@ export const recordWithdrawalHoldTx = async (
     .where(
       and(
         holdOf(key),
-        sql`${caseLawWithdrawalHolds.since} IS DISTINCT FROM ${since}::timestamptz`,
+        or(
+          sql`${caseLawWithdrawalHolds.since} IS DISTINCT FROM ${since}::timestamptz`,
+          eq(caseLawWithdrawalHolds.state, WITHDRAWAL_HOLD_STATE.REFUSED),
+        ),
       ),
     );
   // audit: skip — durable owner record of a withdrawal; the withdrawal's audit row is written with its emptying
@@ -313,6 +318,59 @@ export const markAbsorptionHoldAbsorbedTx = async (
 };
 
 /**
+ * A pending absorption the decision has no place for: it is refused with the
+ * error's tag, counted, and not retried. A hold that is not pending (gone, or
+ * settled) stays as it is.
+ */
+export const markAbsorptionHoldRefusedTx = async (
+  tx: HoldTransitionTransaction,
+  key: WithdrawalHoldKey,
+  tag: FailureTag,
+): Promise<void> => {
+  const id = await holdIdOf(tx, key);
+  if (id === undefined) {
+    return;
+  }
+  await transitionLifecycle({
+    tx,
+    spec: WITHDRAWAL_HOLD_TRANSITIONS,
+    id,
+    moves: {
+      state: {
+        from: [WITHDRAWAL_HOLD_STATE.PENDING],
+        to: WITHDRAWAL_HOLD_STATE.REFUSED,
+      },
+    },
+    set: { lastError: tag },
+    // The hold is the durable owner record of a withdrawal; the absorption's
+    // emptying audits the document's removal.
+    recordTransitionAuditEvent: skipHoldTransitionAudit,
+  });
+};
+
+/**
+ * A pending absorption hold on a row withdrawn at the instant the hold names:
+ * the row goes into the hold's judgment once its owner's work is done.
+ */
+const reservedAbsorptionSql = sql`
+      FROM ${caseLawWithdrawalHolds}
+      JOIN ${caseLawDecisions}
+        ON ${caseLawDecisions.id} = ${caseLawWithdrawalHolds.decisionId}
+       AND ${holdAtRowInstant(caseLawDecisions)}
+     WHERE ${caseLawWithdrawalHolds.ownerKind} = ${WITHDRAWAL_HOLD_OWNER.ABSORPTION}
+       AND ${caseLawWithdrawalHolds.state} = ${WITHDRAWAL_HOLD_STATE.PENDING}`;
+
+/** As SQL: the rows whose pending absorption names this judgment, as `id`. */
+export const rowsReservedInSql = (judgmentId: SQLWrapper): SQL => sql`
+    SELECT ${caseLawWithdrawalHolds.decisionId} AS id ${reservedAbsorptionSql}
+       AND ${caseLawWithdrawalHolds.ownerDecisionId} = ${judgmentId}`;
+
+/** As SQL: the judgments this row's pending absorptions name, as `id`. */
+export const judgmentsReservedForSql = (decisionId: SQLWrapper): SQL => sql`
+    SELECT ${caseLawWithdrawalHolds.ownerDecisionId} AS id ${reservedAbsorptionSql}
+       AND ${caseLawWithdrawalHolds.decisionId} = ${decisionId}`;
+
+/**
  * The row is absorbed into `key`'s judgment: absorption holds that name
  * another judgment, which the supplement left, hold it no longer.
  */
@@ -451,7 +509,8 @@ export const selectDueAbsorptionHolds = async ({
  * names at their instant (`unowned`), holds whose decision is not withdrawn
  * at the instant they name (`stale`), both expected to be zero, and the
  * holds still waiting on their owner (`pending`, with the earliest absorption
- * retry) or left because the judgment cannot be rebuilt (`cannotRebuild`).
+ * retry), left because the judgment cannot be rebuilt (`cannotRebuild`), or
+ * refused by a decision that takes no more rows (`refused`).
  */
 export const withdrawalHoldCensusQuery = (
   db: Transaction,
@@ -488,6 +547,10 @@ export const withdrawalHoldCensusQuery = (
         sql<number>`count(*) filter (where ${caseLawWithdrawalHolds.state} = ${WITHDRAWAL_HOLD_STATE.CANNOT_REBUILD})::int`.as(
           "cannot_rebuild_holds",
         ),
+      refusedHolds:
+        sql<number>`count(*) filter (where ${caseLawWithdrawalHolds.state} = ${WITHDRAWAL_HOLD_STATE.REFUSED})::int`.as(
+          "refused_holds",
+        ),
       // An erasure's holds are retried by its own item; an absorption's by
       // its hold.
       nextAbsorptionRetryAt:
@@ -506,6 +569,7 @@ export const withdrawalHoldCensusQuery = (
       staleHolds: holds.staleHolds,
       pendingHolds: holds.pendingHolds,
       cannotRebuildHolds: holds.cannotRebuildHolds,
+      refusedHolds: holds.refusedHolds,
       nextAbsorptionRetryAt: holds.nextAbsorptionRetryAt,
     })
     .from(caseLawSources)

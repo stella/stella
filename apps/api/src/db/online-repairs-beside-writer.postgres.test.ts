@@ -1913,6 +1913,12 @@ const SEEDS = {
       },
     },
   ),
+  case_law_withdrawal_holds_state_values: noRowSeed(
+    "case_law_withdrawal_holds",
+    "case_law_withdrawal_holds_state_values",
+    `INSERT INTO case_law_withdrawal_holds (id, decision_id, source_id, since, owner_kind, owner_decision_id, state, next_attempt_at, last_error) VALUES ('${ID_3}', '${ID_2}', '${ID}', now(), 'absorption', '${ID_2}', 'refused', now(), 'DecisionAbsorptionFullError')`,
+    { ingestion: true },
+  ),
   case_law_sources_stored_total_last_outcome_pair: noRowSeed(
     "case_law_sources",
     "case_law_sources_stored_total_last_outcome_pair",

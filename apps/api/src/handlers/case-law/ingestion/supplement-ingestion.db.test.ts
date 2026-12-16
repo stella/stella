@@ -40,6 +40,7 @@ import {
   caseLawDecisions,
   caseLawDecisionSupplements,
   caseLawIndexJobs,
+  caseLawIngestionFailures,
   caseLawRemovalReconciliationItems,
   caseLawSearchDocuments,
   caseLawSources,
@@ -176,6 +177,7 @@ const withdrawalCensusOf = async (sourceId: SafeId<"caseLawSource">) => {
     stale: census.staleHolds,
     pending: census.pendingHolds,
     cannotRebuild: census.cannotRebuildHolds,
+    refused: census.refusedHolds,
     nextErasureRetry: removals.nextErasureRetryAt,
   };
 };
@@ -388,6 +390,32 @@ const decisionBy = async (
   (await decisionRows(sourceId)).find(
     (row) => row.sourceDocumentId === sourceDocumentId,
   ) ?? panic(`no decision ${sourceDocumentId}`);
+
+/** `count` further rows absorbed into `into`, as earlier absorptions left them. */
+const fill = async (
+  { sourceId }: Pick<Fixture, "sourceId">,
+  into: SafeId<"caseLawDecision">,
+  count: number,
+) => {
+  const rows = Array.from({ length: count }, (_, index) => ({
+    id: createSafeId<"caseLawDecision">(),
+    sourceId,
+    sourceDocumentId: `synthetic-${Bun.randomUUIDv7()}`,
+    caseNumber: `I C ${100 + index}/20`,
+    court: "Sąd Testowy",
+    country: "POL",
+    language: "pl",
+    metadata: {
+      [ABSORBED_INTO_METADATA_KEY]: {
+        decisionId: into,
+        kind: "reasons",
+        sourceDocumentId: "synthetic",
+      },
+    },
+  }));
+  await db.insert(caseLawDecisions).values(rows);
+  return rows.map(({ id }) => id);
+};
 
 const observationOrderOf = async (id: SafeId<"caseLawDecision">) =>
   (
@@ -990,6 +1018,79 @@ describe("the standalone row of reasons already stored", () => {
       disposition: { type: "merged", judgmentId: ruling.id },
     });
     expect(await publishedIds(fixture.sourceId)).toEqual(["339002"]);
+  });
+
+  test("fails its placement under its own tag when the ruling takes no more rows, and the crawl moves on", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    await ingestSupplement(fixture, supplementOf(REASONS));
+    await ingestStandaloneReasons(fixture);
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    const standalone = await decisionBy(fixture.sourceId, "339001");
+    await fill(fixture, ruling.id, DECISION_ABSORBED_ROWS_MAX);
+    await advanceSourceCounter(fixture.sourceId);
+    await db
+      .update(caseLawSources)
+      .set({ adapterKey: sql`'retired-' || ${caseLawSources.id}` })
+      .where(eq(caseLawSources.adapterKey, ADAPTER_KEYS.PL_COURTS));
+    const source =
+      (
+        await db
+          .update(caseLawSources)
+          .set({ adapterKey: ADAPTER_KEYS.PL_COURTS })
+          .where(eq(caseLawSources.id, fixture.sourceId))
+          .returning()
+      ).at(0) ?? panic("the source row is gone");
+    const sourceLease =
+      (await acquireCaseLawSourceIngestionLease({
+        scopedDb,
+        sourceId: fixture.sourceId,
+      })) ?? panic("expected the source lease to be free");
+    const originalFetchPage = plCourtsAdapter.fetchPage;
+    plCourtsAdapter.fetchPage = async () =>
+      await Promise.resolve(
+        Result.ok({
+          decisions: [],
+          supplements: [supplementOf(REASONS)],
+          publisherRequest: PUBLISHER_REQUEST.ANSWERED,
+          nextCursor: null,
+        }),
+      );
+    try {
+      const run = await runIngestionPipeline({
+        checkPublisherProceedings: undefined,
+        source,
+        sourceLease,
+        scopedDb,
+        maxPages: 1,
+      });
+      expect(run.haltReason).toBeNull();
+    } finally {
+      plCourtsAdapter.fetchPage = originalFetchPage;
+      await sourceLease.release();
+      await db
+        .update(caseLawSources)
+        .set({ adapterKey: `${ADAPTER_KEYS.PL_COURTS}-${fixture.sourceId}` })
+        .where(eq(caseLawSources.id, fixture.sourceId));
+    }
+
+    expect(
+      await db
+        .select({
+          errorType: caseLawIngestionFailures.errorType,
+          errorMessage: caseLawIngestionFailures.errorMessage,
+        })
+        .from(caseLawIngestionFailures)
+        .where(eq(caseLawIngestionFailures.sourceId, fixture.sourceId)),
+    ).toEqual([
+      {
+        errorType: "DecisionAbsorptionFullError",
+        errorMessage: expect.stringContaining(ruling.id),
+      },
+    ]);
+    expect((await withdrawalMarkOf(standalone.id)).token).toBeNull();
+    expect(await holdsOn(standalone.id)).toEqual([]);
+    expect(await publishedIds(fixture.sourceId)).toContain("339001");
   });
 });
 
@@ -2102,6 +2203,7 @@ describe("the reasons' stored payload", () => {
       stale: 0,
       pending: 0,
       cannotRebuild: 1,
+      refused: 0,
       nextErasureRetry: null,
     });
   });
@@ -3049,32 +3151,6 @@ describe("a decision that absorbed a row is absorbed itself", () => {
     expect(await absorbedInto(a)).toMatchObject({ decisionId: c });
   });
 
-  /** `count` further rows absorbed into `into`, as earlier absorptions left them. */
-  const fill = async (
-    fixture: Fixture,
-    into: SafeId<"caseLawDecision">,
-    count: number,
-  ) => {
-    const rows = Array.from({ length: count }, (_, index) => ({
-      id: createSafeId<"caseLawDecision">(),
-      sourceId: fixture.sourceId,
-      sourceDocumentId: `synthetic-${Bun.randomUUIDv7()}`,
-      caseNumber: `I C ${100 + index}/20`,
-      court: "Sąd Testowy",
-      country: "POL",
-      language: "pl",
-      metadata: {
-        [ABSORBED_INTO_METADATA_KEY]: {
-          decisionId: into,
-          kind: "reasons",
-          sourceDocumentId: "synthetic",
-        },
-      },
-    }));
-    await db.insert(caseLawDecisions).values(rows);
-    return rows.map(({ id }) => id);
-  };
-
   const expectFull = (
     outcome: Awaited<ReturnType<typeof absorb>>,
     ids: Pick<DecisionAbsorptionFullError, "decisionId" | "judgmentId">,
@@ -3086,6 +3162,15 @@ describe("a decision that absorbed a row is absorbed itself", () => {
     expect(outcome.error).toMatchObject(ids);
   };
 
+  /** The row as a refused absorption must leave it, its withdrawal included. */
+  const rowOf = async (
+    { sourceId }: Fixture,
+    rowId: SafeId<"caseLawDecision">,
+  ) => ({
+    row: (await decisionRows(sourceId)).find(({ id }) => id === rowId),
+    withdrawn: (await withdrawalMarkOf(rowId)).token,
+  });
+
   test("a decision that holds its bound of rows takes no other, which stays as it was", async () => {
     const { fixture, a, b } = await standing();
     const [first = panic("expected filled rows")] = await fill(
@@ -3093,15 +3178,13 @@ describe("a decision that absorbed a row is absorbed itself", () => {
       b,
       DECISION_ABSORBED_ROWS_MAX,
     );
-    const rowOf = async () =>
-      (await decisionRows(fixture.sourceId)).find(({ id }) => id === a);
-    const before = await rowOf();
+    const before = await rowOf(fixture, a);
 
     expectFull(await absorb(fixture, "339001", b), {
       decisionId: a,
       judgmentId: b,
     });
-    expect(await rowOf()).toEqual(before);
+    expect(await rowOf(fixture, a)).toEqual(before);
     expect(await holdsOn(a)).toEqual([]);
 
     // With one place free, the same absorption completes.
@@ -3123,39 +3206,145 @@ describe("a decision that absorbed a row is absorbed itself", () => {
     expect(await holdsOn(b)).toEqual([]);
   });
 
-  test("the last place taken while a row is withdrawn is refused by the database", async () => {
-    const { fixture, a, b } = await standing();
-    const [first = panic("expected filled rows")] = await fill(
-      fixture,
-      b,
-      DECISION_ABSORBED_ROWS_MAX - 1,
-    );
-    const outcome = await absorbStandaloneSupplementRow({
+  /** The absorption of A into `judgmentId`, with `between` run after its mark. */
+  const absorbAWith = async (
+    fixture: Fixture,
+    judgmentId: SafeId<"caseLawDecision">,
+    between: () => Promise<unknown>,
+  ) =>
+    await absorbStandaloneSupplementRow({
       scopedDb,
       sourceId: fixture.sourceId,
       kind: "reasons",
       sourceDocumentId: "339001",
-      judgmentId: b,
+      judgmentId,
       observationOrder: await fixture.nextObservationOrder(),
       eraseRaw: async () => {
-        await fill(fixture, b, 1);
+        await between();
         return Result.ok(undefined);
       },
     });
-    expectFull(outcome, { decisionId: a, judgmentId: b });
-    expect(await absorbedInto(a)).toBeUndefined();
-    expect(await holdsOn(a)).toMatchObject([
-      { ownerDecisionId: b, state: "pending" },
-    ]);
 
-    // With a place free again, the same absorption completes.
-    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, first));
+  /** An absorption of A into `judgmentId` that stops after its mark. */
+  const reserveA = async (
+    fixture: Fixture,
+    judgmentId: SafeId<"caseLawDecision">,
+  ) => {
+    const stopped = await absorbAWith(
+      fixture,
+      judgmentId,
+      async () =>
+        await Promise.reject(new TypeError("synthetic raw delete failure")),
+    );
+    expect(Result.isOk(stopped) && stopped.value.type).toBe("raw-incomplete");
+  };
+
+  test("the last place is taken with the mark, so another row is refused before it is withdrawn", async () => {
+    const { fixture, a, b, c } = await standing();
+    await fill(fixture, b, DECISION_ABSORBED_ROWS_MAX - 1);
+    const before = await rowOf(fixture, c);
+
+    const outcome = await absorbAWith(fixture, b, async () => {
+      expectFull(await absorb(fixture, "339003", b), {
+        decisionId: c,
+        judgmentId: b,
+      });
+      expect(await rowOf(fixture, c)).toEqual(before);
+      expect(await holdsOn(c)).toEqual([]);
+    });
+
+    expect(outcome).toEqual(Result.ok({ type: "absorbed", decisionId: a }));
+    expect(await absorbedInto(a)).toMatchObject({ decisionId: b });
+  });
+
+  test("a row keeps its place while its absorption is stopped, and takes it once", async () => {
+    const { fixture, a, b, c } = await standing();
+    await fill(fixture, b, DECISION_ABSORBED_ROWS_MAX - 1);
+    await reserveA(fixture, b);
+    await reserveA(fixture, b);
+    expectFull(await absorb(fixture, "339003", b), {
+      decisionId: c,
+      judgmentId: b,
+    });
     expect(await absorb(fixture, "339001", b)).toEqual(
       Result.ok({ type: "absorbed", decisionId: a }),
     );
+  });
+
+  test("a place is given up with the withdrawal that took it", async () => {
+    const { fixture, a, b, c } = await standing();
+    await fill(fixture, b, DECISION_ABSORBED_ROWS_MAX - 1);
+    await reserveA(fixture, b);
+    // The row is no longer withdrawn at the instant its hold names.
+    await db
+      .update(caseLawDecisions)
+      .set({ textWithdrawnAt: null })
+      .where(eq(caseLawDecisions.id, a));
+    expect(await absorb(fixture, "339003", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: c }),
+    );
+    await db
+      .delete(caseLawWithdrawalHolds)
+      .where(eq(caseLawWithdrawalHolds.decisionId, a));
+  });
+
+  test("the rows a decision will bring along count towards the bound", async () => {
+    const { fixture, a, b, c } = await standing();
+    await fill(fixture, c, DECISION_ABSORBED_ROWS_MAX - 1);
+    await reserveA(fixture, b);
+    // B brings A, which its stopped absorption will put there.
+    const before = await rowOf(fixture, b);
+    expectFull(await absorb(fixture, "339002", c), {
+      decisionId: b,
+      judgmentId: c,
+    });
+    expect(await rowOf(fixture, b)).toEqual(before);
     expect(await holdsOn(a)).toMatchObject([
-      { ownerDecisionId: b, state: "absorbed" },
+      { ownerDecisionId: b, state: "pending" },
     ]);
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
+  });
+
+  test("a place is taken in the decision a stopped absorption puts its judgment in", async () => {
+    const { fixture, a, b, c } = await standing();
+    await fill(fixture, c, DECISION_ABSORBED_ROWS_MAX - 1);
+    const stopped = await absorbStandaloneSupplementRow({
+      scopedDb,
+      sourceId: fixture.sourceId,
+      kind: "reasons",
+      sourceDocumentId: "339002",
+      judgmentId: c,
+      observationOrder: await fixture.nextObservationOrder(),
+      eraseRaw: async () =>
+        await Promise.reject(new TypeError("synthetic raw delete failure")),
+    });
+    expect(Result.isOk(stopped) && stopped.value.type).toBe("raw-incomplete");
+    const before = await rowOf(fixture, a);
+    expectFull(await absorb(fixture, "339001", b), {
+      decisionId: a,
+      judgmentId: b,
+    });
+    expect(await rowOf(fixture, a)).toEqual(before);
+
+    expect(await absorb(fixture, "339002", c)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: b }),
+    );
+  });
+
+  test("two decisions are not withdrawn into each other", async () => {
+    const { fixture, a, b } = await standing();
+    await reserveA(fixture, b);
+    const before = await rowOf(fixture, b);
+    expect(await absorb(fixture, "339002", a)).toEqual(
+      Result.ok({ type: "superseded", decisionId: b }),
+    );
+    expect(await rowOf(fixture, b)).toEqual(before);
+    expect(await holdsOn(b)).toEqual([]);
+    expect(await absorb(fixture, "339001", b)).toEqual(
+      Result.ok({ type: "absorbed", decisionId: a }),
+    );
   });
 
   test("the database refuses a record that makes a chain, from either end", async () => {
@@ -3326,6 +3515,69 @@ describe("an absorption stopped part way", () => {
     await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
   });
 
+  test("into a decision with no place left is settled as refused, with the failure's tag", async () => {
+    const { fixture, ruling, standalone, absorb, retry } = await standing();
+    const [first = panic("expected filled rows")] = await fill(
+      fixture,
+      ruling.id,
+      DECISION_ABSORBED_ROWS_MAX - 1,
+    );
+    // Only a writer that records no hold can take a place that was given; the
+    // database holds it to the bound, and the row's last write is refused.
+    const outcome = await absorb({
+      eraseRaw: async () => {
+        await fill(fixture, ruling.id, 1);
+        return Result.ok(undefined);
+      },
+    });
+    expect(
+      Result.isError(outcome) && DecisionAbsorptionFullError.is(outcome.error),
+    ).toBe(true);
+    await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
+
+    expect(await retry()).toEqual({
+      type: "refused",
+      tag: "DecisionAbsorptionFullError",
+    });
+    expect(
+      await db
+        .select({
+          state: caseLawWithdrawalHolds.state,
+          attempts: caseLawWithdrawalHolds.attempts,
+          lastError: caseLawWithdrawalHolds.lastError,
+        })
+        .from(caseLawWithdrawalHolds)
+        .where(eq(caseLawWithdrawalHolds.decisionId, standalone.id)),
+    ).toEqual([
+      {
+        state: "refused",
+        attempts: 0,
+        lastError: "DecisionAbsorptionFullError",
+      },
+    ]);
+    // It is due no more, and the source's health counts it.
+    const due = await selectDueAbsorptionHolds({
+      scopedDb,
+      now: new Date("2099-12-01T00:00:00.000Z"),
+      after: null,
+      limit: 1000,
+    });
+    expect(due.map(({ decisionId }) => decisionId)).not.toContain(
+      standalone.id,
+    );
+    expect(await withdrawalCensusOf(fixture.sourceId)).toMatchObject({
+      unowned: 0,
+      stale: 0,
+      pending: 0,
+      refused: 1,
+    });
+
+    // With a place free, the supplement's next placement completes it.
+    await db.delete(caseLawDecisions).where(eq(caseLawDecisions.id, first));
+    expect((await absorb({})).unwrap().type).toBe("absorbed");
+    await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+  });
+
   test("the scheduled absorption hold task completes a due hold and records its cursor", async () => {
     const { fixture, ruling, standalone, absorb } = await standing();
     await absorb({
@@ -3452,7 +3704,7 @@ describe("an absorption stopped part way", () => {
   });
 
   test("refused inside the mark's transaction when its owner's claim has ended", async () => {
-    const { standalone } = await standing();
+    const { ruling, standalone } = await standing();
     const marks: unknown[] = [];
     const markedWhenAsked: (string | null)[] = [];
 
@@ -3461,23 +3713,29 @@ describe("an absorption stopped part way", () => {
       removal: DOCUMENT_REMOVAL.SUPPLEMENT_ABSORBED,
       reason: "Fixture owner's claim ended",
       scopedDb,
-      ownsRow: async (tx) => {
-        // Asked in the mark's transaction, before the mark is written.
-        const [row] = await tx
-          .select({
-            token: timestampCasToken(caseLawDecisions.textWithdrawnAt),
-          })
-          .from(caseLawDecisions)
-          .where(eq(caseLawDecisions.id, standalone.id));
-        markedWhenAsked.push(row?.token ?? null);
-        return false;
+      claim: {
+        alsoLock: async () => await Promise.resolve([ruling.id]),
+        refusal: async (tx, alsoLocked) => {
+          // Asked in the mark's transaction, before the mark is written.
+          const [row] = await tx
+            .select({
+              token: timestampCasToken(caseLawDecisions.textWithdrawnAt),
+            })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, standalone.id));
+          markedWhenAsked.push(row?.token ?? null);
+          return { ended: alsoLocked };
+        },
       },
       recordMark: (_tx, mark) => {
         marks.push(mark);
       },
     });
 
-    expect(outcome.unwrap()).toEqual({ type: "refused" });
+    expect(outcome.unwrap()).toEqual({
+      type: "refused",
+      reason: { ended: [ruling.id] },
+    });
     expect(markedWhenAsked).toEqual([null]);
     expect(marks).toEqual([]);
     expect((await withdrawalMarkOf(standalone.id)).token).toBeNull();

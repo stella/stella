@@ -32,6 +32,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/supplement-types";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { absorptionWithdrawalEnd } from "@/api/handlers/case-law/ingestion/supplement-absorption";
+import type { DecisionAbsorptionFullError } from "@/api/handlers/case-law/ingestion/supplement-absorption";
 import {
   lockSupplementTarget,
   selectRulingsUnder,
@@ -563,7 +564,10 @@ export const keepSupplementStandalone = async (
 /**
  * Take the supplement's standalone row, if any, out of the corpus behind
  * its judgment, then report `disposition`. A row left standing holds the
- * cursor: reporting the placement done would leave a second public copy.
+ * cursor: reporting the placement done would leave a second public copy. A
+ * judgment that takes no more rows fails the placement instead, since reading
+ * the page again would find it as full: the failure is recorded under its own
+ * tag and the cursor moves on.
  */
 export const absorbSupplementIntoJudgment = async (
   {
@@ -576,7 +580,7 @@ export const absorbSupplementIntoJudgment = async (
   }: SupplementPlacement,
   judgmentId: SafeId<"caseLawDecision">,
   disposition: SupplementDisposition,
-): Promise<ProcessSupplementResult> => {
+): Promise<Result<ProcessSupplementResult, DecisionAbsorptionFullError>> => {
   const outcome = await absorbComposedSupplementRows({
     scopedDb,
     sourceId,
@@ -587,12 +591,17 @@ export const absorbSupplementIntoJudgment = async (
   });
   switch (outcome.type) {
     case "absorbed":
-      return { status: PROCESS_DECISION_STATUS.COMPLETE, disposition };
+      return Result.ok({
+        status: PROCESS_DECISION_STATUS.COMPLETE,
+        disposition,
+      });
     case "incomplete":
-      return {
+      return Result.ok({
         status: PROCESS_DECISION_STATUS.RETRYABLE,
         reason: SUPPLEMENT_RETRY_REASON.ABSORB,
-      };
+      });
+    case "refused":
+      return Result.err(outcome.error);
     default: {
       outcome satisfies never;
       return panic(`Unhandled absorption: ${JSON.stringify(outcome)}`);

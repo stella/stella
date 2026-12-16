@@ -15,6 +15,7 @@ import {
 } from "@stll/api-contract/search";
 import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { compareCodeUnit } from "@stll/collation";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import {
@@ -41,7 +42,9 @@ import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
 import { readCitedDecisions } from "@/api/lib/case-law/cited-decision-reads";
 import {
   DECISION_ABSORBED_ROWS_MAX,
+  isDecisionAbsorptionSql,
   metadataWithDecisionAbsorption,
+  readDecisionAbsorption,
 } from "@/api/lib/case-law/decision-absorption";
 import { readPublicDecisionBadges } from "@/api/lib/case-law/decision-badges";
 import {
@@ -698,11 +701,10 @@ describe("counts", () => {
     expect((await searchHitOf(holderId)).citation_count).toBe(1);
   });
 
-  test("a work holds every row absorbed into its decision, and none without a valid record", async () => {
+  test("a work holds every row absorbed into its decision", async () => {
     const added = Array.from({ length: DECISION_ABSORBED_ROWS_MAX - 2 }, () =>
       createSafeId<"caseLawDecision">(),
     );
-    const [invalidId = panic("expected added rows")] = added;
     await testDb
       .insert(caseLawDecisions)
       .values(added.map((id, index) => decisionRow(id, `Further ${index}`)));
@@ -723,21 +725,121 @@ describe("counts", () => {
       const all = [absorbedId, secondAbsorbedId, ...added];
       expect(all).toHaveLength(DECISION_ABSORBED_ROWS_MAX);
       expect(await workOf()).toEqual(expected(all));
-
-      await testDb
-        .update(caseLawDecisions)
-        .set({
-          metadata: sql`jsonb_set(${caseLawDecisions.metadata}, '{_stellaAbsorbedInto,kind}', '"unknown"')`,
-        })
-        .where(eq(caseLawDecisions.id, invalidId));
-      expect(await workOf()).toEqual(
-        expected(all.filter((id) => id !== invalidId)),
-      );
     } finally {
       await testDb
         .delete(caseLawDecisions)
         .where(inArray(caseLawDecisions.id, added));
     }
+  });
+
+  test("a row whose record is not valid fails every read of the work, and none goes on without it", async () => {
+    // The citing decision's own work is whole; the row stands in the work of
+    // the decision its citation of the other absorbed row opens.
+    await cite(absorbedId);
+    await setStats("absent");
+    const ownWork = async () =>
+      await withSubject(
+        holderId,
+        async (subject) => await readDecisionWork(subject.tx, subject.id),
+      );
+    const reads = [
+      ownWork,
+      async () =>
+        await withSubject(
+          citingId,
+          async (subject) =>
+            await summarizeDecisionCitationsHandler({ subject }),
+        ),
+      async () =>
+        await withSubject(
+          citingId,
+          async (subject) =>
+            await listDecisionCitationsHandler({
+              subject,
+              query: { direction: "outgoing" },
+            }),
+        ),
+      async () =>
+        await withSubject(
+          citingId,
+          async ({ id, tx, countries }) =>
+            await listOutgoingDecisionCitations({
+              tx,
+              countries,
+              work: await readDecisionWork(tx, id),
+              cursor: undefined,
+            }),
+        ),
+    ];
+    const invalid = `invalid absorption record of decision ${secondAbsorbedId}`;
+    const failureOf = async (read: () => Promise<unknown>) => {
+      const error = await rejectionOf(read());
+      const messages: string[] = [];
+      for (
+        let cause: unknown = error;
+        cause instanceof Error;
+        cause = cause.cause
+      ) {
+        messages.push(cause.message);
+      }
+      return messages.join("\n");
+    };
+    try {
+      await testDb
+        .update(caseLawDecisions)
+        .set({
+          metadata: sql`jsonb_set(${caseLawDecisions.metadata}, '{_stellaAbsorbedInto,kind}', '"unknown"')`,
+        })
+        .where(eq(caseLawDecisions.id, secondAbsorbedId));
+      for (const read of reads) {
+        expect(await failureOf(read)).toContain(invalid);
+      }
+    } finally {
+      await absorb(secondAbsorbedId, holderId);
+    }
+    for (const read of reads) {
+      await read();
+    }
+    expect((await ownWork()).absorbedIds).toContain(secondAbsorbedId);
+  });
+
+  test("a record is valid in a statement exactly when it is valid read out", async () => {
+    const MISSING = Symbol("missing");
+    const values = {
+      decisionId: [holderId, MISSING, null, 5],
+      kind: [DECISION_SUPPLEMENT_KIND.REASONS, MISSING, null, "unknown", ["x"]],
+      sourceDocumentId: ["syn", MISSING, 1],
+      outerAnchorPrefix: [MISSING, "reasons-1-", null, 3],
+    };
+    const records: unknown[] = [null, "text", 7, [], {}];
+    for (const decisionId of values.decisionId) {
+      for (const kind of values.kind) {
+        for (const sourceDocumentId of values.sourceDocumentId) {
+          for (const outerAnchorPrefix of values.outerAnchorPrefix) {
+            records.push(
+              Object.fromEntries(
+                Object.entries({
+                  decisionId,
+                  kind,
+                  sourceDocumentId,
+                  outerAnchorPrefix,
+                }).filter(([, value]) => value !== MISSING),
+              ),
+            );
+          }
+        }
+      }
+    }
+    const answers = await testDb.execute<{ valid: boolean }>(sql`
+      SELECT ${isDecisionAbsorptionSql(sql`stored.record`)} AS valid
+        FROM jsonb_array_elements(${JSON.stringify(records)}::text::jsonb)
+             WITH ORDINALITY AS stored (record, position)
+       ORDER BY stored.position`);
+    const expected = records.map(
+      (record) => readDecisionAbsorption(record) !== null,
+    );
+    expect(answers.rows.map(({ valid }) => valid)).toEqual(expected);
+    expect(new Set(expected).size).toBe(2);
   });
 
   test("a search hit carries the stored count and ranking signal, whatever they count", async () => {

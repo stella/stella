@@ -312,26 +312,29 @@ export const processSupplement = async (
   }
 
   if (judgment.redacted) {
-    return Result.ok(
-      await absorbSupplementIntoJudgment(placement, judgment.id, {
-        type: "withheld",
-        judgmentId: judgment.id,
-      }),
-    );
+    return await absorbSupplementIntoJudgment(placement, judgment.id, {
+      type: "withheld",
+      judgmentId: judgment.id,
+    });
   }
 
-  const merged = async (): Promise<ProcessSupplementResult> =>
-    (await judgmentOwnsSupplementRaw(placement, judgment.id)) ??
-    (await absorbSupplementIntoJudgment(placement, judgment.id, {
-      type: "merged",
-      judgmentId: judgment.id,
-    }));
+  const merged = async (): Promise<
+    Result<ProcessSupplementResult, unknown>
+  > => {
+    const rawFailed = await judgmentOwnsSupplementRaw(placement, judgment.id);
+    return rawFailed === null
+      ? await absorbSupplementIntoJudgment(placement, judgment.id, {
+          type: "merged",
+          judgmentId: judgment.id,
+        })
+      : Result.ok(rawFailed);
+  };
 
   if (
     row.decisionId === judgment.id &&
     row.mergedSourceHash === row.sourceHash
   ) {
-    return Result.ok(await merged());
+    return await merged();
   }
 
   const rebuilt = await rebuildStoredJudgment({
@@ -413,7 +416,7 @@ export const processSupplement = async (
   ) {
     // The judgment's write absorbed the row already, or reported that it
     // could not; asking again settles which.
-    return Result.ok(await merged());
+    return await merged();
   }
   return await keepSupplementStandalone(
     placement,
