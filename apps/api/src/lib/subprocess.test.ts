@@ -74,9 +74,13 @@ describe("spawnWorker", () => {
   });
 
   test("adds only the declared variables it is given to that environment", async () => {
+    const options = {
+      [ZIP_NAME_CODE_PAGE_ENV]: "ibm852",
+      PARENT_ONLY_OPTION: "fixture",
+    } as const;
     const result = await spawnBinaryWorker({
       workerPath: ENVIRONMENT_WORKER,
-      env: { [ZIP_NAME_CODE_PAGE_ENV]: "ibm852" },
+      env: options,
       stdin: new Blob([""]),
       timeoutMs: 5000,
       maxOutputBytes: 1024,
