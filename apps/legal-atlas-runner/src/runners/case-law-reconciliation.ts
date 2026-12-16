@@ -1,8 +1,6 @@
 import { panic } from "better-result";
 
 import { backoffDelay } from "@stll/concurrency/backoff-delay";
-
-import type { ReconciliationUnitOutcome } from "@/api/handlers/case-law/ingestion/reconciliation-engine";
 /**
  * The standing walk that keeps every reconcilable source honest.
  *
@@ -84,9 +82,32 @@ export type ReconciliationTurnResult = {
   retrySource?: boolean;
 };
 
+/** Engine outcome shape mapped by `reconciliationTurnResult`. */
+type ReconciliationEngineOutcome =
+  | { type: "worked"; summary: ReconciliationCounts }
+  | { type: "yielded"; summary: ReconciliationCounts }
+  | { type: "idle" }
+  | { type: "crawl-held" }
+  | { type: "leased" }
+  | {
+      type: "aborted";
+      cause?:
+        | { type: "lease-lost"; reason: string }
+        | {
+            type:
+              | "turn-deadline"
+              | "phase-wedge"
+              | "cannot-fit"
+              | "needs-wider-budget"
+              | "wide-listing-failed";
+          };
+      retrySource?: boolean;
+    }
+  | { type: "misconfigured" };
+
 /** The loop's answer for what the engine made of a turn. */
 export const reconciliationTurnResult = (
-  outcome: ReconciliationUnitOutcome,
+  outcome: ReconciliationEngineOutcome,
 ): ReconciliationTurnResult => {
   switch (outcome.type) {
     case "worked":

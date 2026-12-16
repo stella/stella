@@ -13,8 +13,6 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { toSafeId } from "@/api/lib/branded-types";
-
 import {
   RECONCILIATION_CHECK_SLICE_MS,
   RECONCILIATION_TURN,
@@ -532,16 +530,7 @@ describe("case law reconciliation loop", () => {
   const stoppedSliceTurn = (retrySource: boolean): ReconciliationTurnResult =>
     reconciliationTurnResult({
       type: "aborted",
-      cause: {
-        type: "phase-wedge",
-        adapterKey: "cz-regional",
-        sourceId: toSafeId<"caseLawSource">(
-          "00000000-0000-4000-8000-000000000001",
-        ),
-        phase: "acquiring-lease",
-        unit: "slice",
-        slice: "2026-01-10",
-      },
+      cause: { type: "phase-wedge" },
       retrySource,
     });
 

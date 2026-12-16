@@ -6403,13 +6403,14 @@ test("every turn stopped before it recorded the owed dates rests its source and 
     return await turn;
   };
   for (const _attempt of [1, 2, 3]) {
-    // The same date each time: no date rests, so the source has to.
+    // Capture the tip date at attempt start so runs crossing UTC midnight stay valid.
+    const expectedSlice = toUtcDateString(clock.at);
     expect(await stoppedTurn()).toMatchObject({
       type: "aborted",
       cause: {
         type: "phase-wedge",
         unit: "slice",
-        slice: toUtcDateString(NOW),
+        slice: expectedSlice,
       },
       retrySource: true,
     });
