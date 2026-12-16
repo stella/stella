@@ -510,11 +510,13 @@ const reconciliationCoverageQuery = async (
       shortSlices: sql<number>`count(*) filter (where not (${failureMarker}) and ${caseLawCoverageSlices.collected} < ${caseLawCoverageSlices.reported})::int`,
       // A slice whose listing no walk has finished is owed, not failed.
       failedSlices: sql<number>`count(distinct ${range}) filter (where ${failureMarker} or (${caseLawCoverageSlices.walkError} is not null and ${caseLawCoverageSlices.walkError} <> ${SLICE_LISTING_UNFINISHED}))::int`,
-      unreadSlices: sql<number>`count(*) filter (where ${caseLawCoverageSlices.walkError} = ${SLICE_LISTING_UNFINISHED})::int`,
-      // The never-read stamp is a scheduling value, not a time anything was read.
+      // One listed before, whose later walk is unfinished, counts as surveyed.
+      unreadSlices: sql<number>`count(*) filter (where ${caseLawCoverageSlices.walkError} = ${SLICE_LISTING_UNFINISHED} and ${caseLawCoverageSlices.reported} is null)::int`,
+      // The never-read stamp is a scheduling value, not a time anything was
+      // read: a slice read before keeps that time beside the stamp.
       lastCheckedAt: max(sql`case when ${recheck}
         then coalesce(${caseLawCoverageSlices.proofObservedAt}, ${caseLawCoverageSlices.checkedAt})
-        when ${caseLawCoverageSlices.checkedAt} <= ${SLICE_NEVER_READ_AT.toISOString()}::timestamptz then null
+        when ${caseLawCoverageSlices.checkedAt} <= ${SLICE_NEVER_READ_AT.toISOString()}::timestamptz then ${caseLawCoverageSlices.proofObservedAt}
         else ${caseLawCoverageSlices.checkedAt} end`).mapWith(
         caseLawCoverageSlices.checkedAt,
       ),

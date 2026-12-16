@@ -2802,7 +2802,11 @@ export const caseLawCoverageSlices = p.pgTable(
     /** What the crawl produced for it; null with `reported`. */
     collected: p.integer(),
     checkedAt: timestamptz("checked_at").defaultNow().notNull(),
-    /** When the first page of a verified publication range was requested. */
+    /**
+     * When the first page of a verified publication range was requested. On a
+     * slice whose later walk is unfinished, when it was last read before that
+     * walk, since `checkedAt` then holds the never-read stamp.
+     */
     proofObservedAt: timestamptz("proof_observed_at"),
     /**
      * Why the last listing walk of this slice failed, null when it listed.

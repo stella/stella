@@ -632,7 +632,8 @@ test("a governor hold during a recheck page gives the untried rows their due tim
         (left, right) => (left.recheckedAt ?? 0) - (right.recheckedAt ?? 0),
       );
   const updatedAt = NOW.getTime() - 20 * DAY_IN_MS;
-  let at = NOW;
+  // Noon, so the turns after each hold never cross into an unseeded tip.
+  let at = new Date(`${day(0)}T12:00:00.000Z`);
   let verdicts = 0;
   let healthyVerdicts = 0;
   const governor = createReconciliationLoadGovernor({

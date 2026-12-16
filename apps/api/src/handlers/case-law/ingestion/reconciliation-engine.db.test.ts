@@ -1761,7 +1761,15 @@ test("a whole-source slice spends at most its declared document requests in a UT
     collected: 0,
     checkedAt: new Date(day(1)),
   });
-  const nextDay = () => new Date(day(1));
+  // Never before the parked item is due: in the day's last hour its first
+  // retry comes after midnight.
+  const nextDay = () =>
+    new Date(
+      Math.max(
+        new Date(day(1)).getTime(),
+        NOW.getTime() + reconciliationStore.RECONCILIATION_RETRY_DELAYS_MS[0],
+      ),
+    );
   expect(
     await runUnitWith({ sourceId, reconciliation, now: nextDay }),
   ).toMatchObject({
@@ -6243,6 +6251,157 @@ test("an owed slice that was never read is due at once, under the previous selec
   ).toEqual([]);
 });
 
+/** Dates between the ledger and the tips: one more than one write holds. */
+const LONG_GAP_DAYS = 401;
+
+/** A source whose last turn ran `LONG_GAP_DAYS` before its tip window. */
+const seedLongLedgerGap = async () => {
+  const sourceId = await seedSource();
+  const newest = day(-(TIP_WINDOW_DAYS + LONG_GAP_DAYS));
+  await seedSlice({
+    sourceId,
+    slice: newest,
+    reported: 0,
+    collected: 0,
+    checkedAt: NOW,
+  });
+  const clock = { at: NOW };
+  const reconciliation: SourceReconciliation = {
+    ...stubReconciliation,
+    firstSlice: newest,
+    nextSlice: (slice) => {
+      const next = stepDay(slice, 1);
+      return next > toUtcDateString(clock.at) ? null : next;
+    },
+    previousSlice: (slice) => {
+      const previous = stepDay(slice, -1);
+      return previous < newest ? null : previous;
+    },
+  };
+  const run = async () =>
+    await runUnitWith({ sourceId, now: () => clock.at, reconciliation });
+  /** The dates with a ledger row, oldest first. */
+  const recorded = async () =>
+    (
+      await db
+        .select({ slice: caseLawCoverageSlices.slice })
+        .from(caseLawCoverageSlices)
+        .where(eq(caseLawCoverageSlices.sourceId, sourceId))
+    )
+      .map(({ slice }) => slice)
+      .toSorted();
+  /** `count` dates from the ledger's newest row on. */
+  const datesFromNewest = (count: number) =>
+    Array.from({ length: count }, (_, index) => stepDay(newest, index));
+  /** The oldest tip leaves the window before the next turn runs. */
+  const expectAllOwedNextDay = async () => {
+    clock.at = addUtcDays(NOW, 1);
+    expect(await run()).toMatchObject({ type: "worked" });
+    expect(await recorded()).toEqual(
+      datesFromNewest(LONG_GAP_DAYS + TIP_WINDOW_DAYS + 2),
+    );
+  };
+  return {
+    sourceId,
+    clock,
+    reconciliation,
+    run,
+    recorded,
+    datesFromNewest,
+    expectAllOwedNextDay,
+  };
+};
+
+test("every date of a gap longer than one ledger write stays owed when the tip window moves before the next turn", async () => {
+  const { run, expectAllOwedNextDay } = await seedLongLedgerGap();
+  expect(await run()).toMatchObject({ type: "worked" });
+  await expectAllOwedNextDay();
+});
+
+test("a turn cut short between two ledger writes leaves no date unrecorded below a recorded one", async () => {
+  const { run, recorded, datesFromNewest, expectAllOwedNextDay } =
+    await seedLongLedgerGap();
+  // The second write fails: it carries the gap's last date and the tips.
+  await db.execute(
+    sql.raw(`
+      CREATE FUNCTION refuse_owed_slice() RETURNS trigger LANGUAGE plpgsql AS
+      $$ BEGIN RAISE EXCEPTION 'refused'; END $$`),
+  );
+  try {
+    await db.execute(
+      sql.raw(`
+        CREATE TRIGGER refuse_owed_slice BEFORE INSERT ON case_law_coverage_slices
+        FOR EACH ROW WHEN (NEW.slice = '${day(-TIP_WINDOW_DAYS)}')
+        EXECUTE FUNCTION refuse_owed_slice()`),
+    );
+    expect(await rejectionOf(run())).toBeInstanceOf(Error);
+  } finally {
+    await db.execute(sql.raw("DROP FUNCTION refuse_owed_slice CASCADE"));
+  }
+  expect(await recorded()).toEqual(datesFromNewest(LONG_GAP_DAYS));
+  await expectAllOwedNextDay();
+});
+
+test("a turn stopped before it recorded the owed dates records no failed tip above them", async () => {
+  const {
+    sourceId,
+    clock,
+    reconciliation,
+    recorded,
+    datesFromNewest,
+    expectAllOwedNextDay,
+  } = await seedLongLedgerGap();
+  const asked = Promise.withResolvers<undefined>();
+  const verdict = Promise.withResolvers<"hold">();
+  const timers = new Map<() => void, number>();
+  const turn = runReconciliationWorkUnit({
+    adapterKey: "engine-fixture",
+    sourceId,
+    scopedDb,
+    now: () => clock.at,
+    fetchDelayMs: 0,
+    sleep: async () => {},
+    reparseStoredRaw: undefined,
+    sliceRetries: new Map(),
+    reconciliation,
+    // The turn has planned its slice and still waits for the governor.
+    listingAdmission: {
+      holding: () => false,
+      holdStartedAt: () => null,
+      expiryHolds: async () => await Promise.resolve({ holdStartedAt: null }),
+      admit: async () => {
+        asked.resolve(undefined);
+        return await verdict.promise;
+      },
+    },
+    waitForTurnTimer: async (delay, signal) => {
+      await new Promise<void>((resolve) => {
+        const wake = () => {
+          timers.delete(wake);
+          signal.removeEventListener("abort", wake);
+          resolve();
+        };
+        timers.set(wake, clock.at.getTime() + delay);
+        signal.addEventListener("abort", wake, { once: true });
+      });
+    },
+  });
+  await asked.promise;
+  clock.at = new Date(clock.at.getTime() + 5 * 60_000);
+  for (const [wake, due] of [...timers]) {
+    if (due <= clock.at.getTime()) {
+      wake();
+    }
+  }
+  verdict.resolve("hold");
+  expect(await turn).toMatchObject({
+    type: "aborted",
+    cause: { type: "phase-wedge" },
+  });
+  expect(await recorded()).toEqual(datesFromNewest(1));
+  await expectAllOwedNextDay();
+});
+
 test("a unit that finds another candidate's walk staged after its plan asks the publisher for nothing", async () => {
   const sourceId = await seedSource();
   const walkId = createSafeId<"caseLawReconciliationWalk">();
@@ -6817,6 +6976,29 @@ test(
   },
   propertyTestTimeout(120_000),
 );
+
+test("a turn whose time runs out while it waits for the first batch's verdict writes nothing", async () => {
+  const sourceId = await seedSource();
+  await settleAllButNewestTip(sourceId);
+  let at = NOW;
+  expect(
+    await runUnitWith({
+      sourceId,
+      reconciliation: {
+        ...stubReconciliation,
+        listSlicePage: wideListing(day(0), 30, 3),
+      },
+      now: () => at,
+      owedBatchLimits: { rows: 10, bytes: 1024 },
+      admitOwedBatch: async () => {
+        at = new Date(NOW.getTime() + RECONCILIATION_INGEST_BUDGET_MS);
+        return await Promise.resolve({ type: "run", gapMs: 0 } as const);
+      },
+    }),
+  ).toMatchObject({ type: "yielded" });
+  expect(await itemStates(sourceId)).toEqual([]);
+  expect(await activeWalk(sourceId)).toBeDefined();
+});
 
 test("a governor hold ends the turn's owed writing and the next turn writes only the rest", async () => {
   const sourceId = await seedSource();
@@ -7410,6 +7592,42 @@ test("a staged walk held by the governor past its day does not expire into a new
   });
   expect(listed.length).toBe(listedBefore);
   expect(await itemStates(sourceId)).toHaveLength(30);
+});
+
+test("a hold that begins while a turn waits for its lease leaves the planned walk held and ends the turn", async () => {
+  const { sourceId, clock, governor, runWith, staged } =
+    await stageHeldTipWalk();
+  const listedBefore = listed.length;
+  // The database is well for the turn's own verdict and busy right after it.
+  clock.at = new Date(NOW.getTime() + defaultConfig.holdBackoffCapMs);
+  governor.state.healthyReads = governor.state.reads + 1;
+  const busyAfterAdmission = {
+    ...governor,
+    listingAdmission: {
+      ...governor.listingAdmission,
+      admit: async () => {
+        const word = await governor.listingAdmission.admit();
+        expect(word).toBe("run");
+        expect(await governor.listingAdmission.admit()).toBe("hold");
+        return word;
+      },
+    },
+  };
+  expect(await runWith(busyAfterAdmission)).toEqual({ type: "idle" });
+  const held = await activeWalk(sourceId);
+  expect(held?.id).toBe(staged.id);
+  expect(held?.resumedAt).toBeNull();
+  expect(held?.heldAt?.getTime()).toBe(NOW.getTime());
+  expect(held?.expiresAt.getTime()).toBe(staged.expiresAt.getTime());
+
+  governor.state.healthyReads = Number.POSITIVE_INFINITY;
+  clock.at = new Date(clock.at.getTime() + defaultConfig.holdBackoffCapMs);
+  await expectResumedWithoutListing({
+    sourceId,
+    runWith,
+    governor,
+    listedBefore,
+  });
 });
 
 test("a held walk outlives two other sources' 25-minute turns past its day, and resumes once the hold ends", async () => {

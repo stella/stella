@@ -569,8 +569,9 @@ type KeyedListingItem = ReconciliationListingItem & {
 const forEachChunk = async <T>(
   values: readonly T[],
   visit: (chunk: T[]) => Promise<void>,
+  size = HELD_LOOKUP_CHUNK,
 ): Promise<void> => {
-  for (const itemBatch of chunkItems(values, HELD_LOOKUP_CHUNK)) {
+  for (const itemBatch of chunkItems(values, size)) {
     await visit(itemBatch);
   }
 };
@@ -1631,8 +1632,8 @@ const selectLedgerBounds = async (
   };
 };
 
-/** Slices of a gap below the tip window recorded per turn, oldest first. */
-const LEDGER_GAP_SLICES_PER_TURN = 400;
+/** Owed slices recorded per transaction. */
+const OWED_SLICES_PER_WRITE = 400;
 
 /**
  * The source's configuration as of this unit.
@@ -2986,7 +2987,8 @@ const settleListedSlice = async ({
 
 /**
  * Ask the shared load governor before one batch of owed work, and wait its gap
- * between two batches. "ended" means the turn ran out during that gap.
+ * between two batches. "ended" means the turn ran out while it waited for the
+ * governor's word or during that gap.
  */
 const admitOwedWork = async ({
   admitOwedBatch,
@@ -3009,11 +3011,10 @@ const admitOwedWork = async ({
   if (admission.type === "hold") {
     return "hold";
   }
-  if (lastBatchMs === null || admission.gapMs <= 0) {
-    return "run";
+  if (lastBatchMs !== null && admission.gapMs > 0) {
+    // Cut short by an abort.
+    await abortableSleep(sleep, admission.gapMs, signal);
   }
-  // Cut short by an abort.
-  await abortableSleep(sleep, admission.gapMs, signal);
   return outOfTurn() ? "ended" : "run";
 };
 
@@ -4281,6 +4282,14 @@ const retryParkedItems = async (
 
 type HoldOnRefusal = (error: unknown) => Promise<true>;
 
+/**
+ * Whether every owed slice of the turn has its ledger row. Until then nothing
+ * writes another row of the source: the next turn looks for missing slices
+ * only above the newest row below the tip window, so a row written early
+ * would hide the ones below it once the window moves.
+ */
+type OwedSlicesState = { recorded: boolean };
+
 type ExecuteReconciliationUnitOptions = Pick<
   ReconciliationWorkUnitOptions,
   | "admitOwedBatch"
@@ -4306,8 +4315,12 @@ type ExecuteReconciliationUnitOptions = Pick<
   unit: ReconciliationWorkUnit;
   /** The owed work the unit serves; its attempt is recorded under the lease. */
   candidate?: string | undefined;
-  /** Owed slices the ledger has no row for yet: tips and gaps below them. */
+  /**
+   * Owed slices the ledger has no row for yet, oldest first: a gap below the
+   * tip window, then tips.
+   */
   unrecordedSlices: readonly string[];
+  owedSlices: OwedSlicesState;
   heldSlices: readonly string[];
   resumed: ReconciliationWalk | undefined;
   turn: ReconciliationTurn;
@@ -4679,10 +4692,10 @@ const executeLeasedReconciliationUnit = async ({
     return Result.ok({ type: "idle" });
   }
   const staged = await readReconciliationWalk(lease.fencedDb, sourceId);
+  const resumedAt = now();
+  const holdStartedAt = holdStartOf(options.listingAdmission, resumedAt);
   let resumed: ReconciliationWalk | undefined;
   if (staged !== undefined) {
-    const resumedAt = now();
-    const holdStartedAt = holdStartOf(options.listingAdmission, resumedAt);
     // A hold in force reaches the leased walk through its own turn: the row
     // records it under the lease, if the hold keeps the walk.
     const pendingWalk =
@@ -4709,7 +4722,7 @@ const executeLeasedReconciliationUnit = async ({
         walkId: pendingWalk.id,
         reason,
       });
-    } else if (pendingWalk.id === plannedWalk?.id) {
+    } else if (holdStartedAt === null && pendingWalk.id === plannedWalk?.id) {
       resumed = await resumeLeasedWalk({
         adapterKey,
         fencedDb: lease.fencedDb,
@@ -4724,7 +4737,12 @@ const executeLeasedReconciliationUnit = async ({
       return Result.ok({ type: "idle" });
     }
   }
-  if (plannedWalk !== undefined && resumed === undefined) {
+  // A hold that began while this turn waited for its lease ends the turn as
+  // one before it would have: the walk stays staged and says it was held.
+  if (
+    holdStartedAt !== null ||
+    (plannedWalk !== undefined && resumed === undefined)
+  ) {
     return Result.ok({ type: "idle" });
   }
   const minimumHoldMs = reconciliation.publisherRefusalHoldMs;
@@ -4755,11 +4773,22 @@ const executeLeasedReconciliationUnit = async ({
     // Units of one source never overlap under its lease, so the start of an
     // attempt orders candidates exactly as its end would, and it also counts
     // an attempt that a crash or a lost lease cuts short. The lease was just
-    // claimed, and each fenced write checks it, so nothing renews it here.
-    await recordSlicesOwed(lease.fencedDb, {
-      sourceId,
-      slices: options.unrecordedSlices,
-    });
+    // claimed, and each fenced write checks it, so nothing renews it before
+    // the first write; a gap of several writes renews it between two.
+    let written = false;
+    await forEachChunk(
+      options.unrecordedSlices,
+      async (slices) => {
+        if (written) {
+          await lease.beforeDatabaseMark();
+        }
+        await recordSlicesOwed(lease.fencedDb, { sourceId, slices });
+        written = true;
+        turn.progress();
+      },
+      OWED_SLICES_PER_WRITE,
+    );
+    options.owedSlices.recorded = true;
     await recordReconciliationAttempt(lease, {
       candidate: options.candidate,
       at: now(),
@@ -5186,8 +5215,9 @@ const planLegacyReconciliationUnit = async ({
     ledgerBounds.oldest === null || ledgerBounds.oldest > tipStart
       ? tipStart
       : ledgerBounds.oldest;
-  // Slices that passed through the tip window while no turn ran. The
-  // whole-source slice keeps its own first-listing marker instead.
+  // Every slice that passed through the tip window while no turn ran, however
+  // many: the leased unit records them all before any tip. The whole-source
+  // slice keeps its own first-listing marker instead.
   const gap: string[] = [];
   for (
     let slice =
@@ -5195,9 +5225,7 @@ const planLegacyReconciliationUnit = async ({
       ledgerBounds.newestBelowTips === null
         ? null
         : reconciliation.nextSlice(ledgerBounds.newestBelowTips);
-    slice !== null &&
-    slice < tipStart &&
-    gap.length < LEDGER_GAP_SLICES_PER_TURN;
+    slice !== null && slice < tipStart;
     slice = reconciliation.nextSlice(slice)
   ) {
     gap.push(slice);
@@ -5277,7 +5305,12 @@ const planLegacyReconciliationUnit = async ({
     // The whole-source slice keeps its own first-listing marker.
     unrecordedSlices:
       wholeSource === undefined
-        ? [...gap, ...tipSlices.filter((slice) => !recordedTips.has(slice))]
+        ? [
+            ...gap,
+            ...tipSlices
+              .filter((slice) => !recordedTips.has(slice))
+              .toReversed(),
+          ]
         : [],
   };
 };
@@ -5332,7 +5365,10 @@ const reconciliationPlanForTurn = async ({
 };
 
 const planAndRunReconciliationUnit = async (
-  options: ReconciliationWorkUnitOptions & { turn: ReconciliationTurn },
+  options: ReconciliationWorkUnitOptions & {
+    turn: ReconciliationTurn;
+    owedSlices: OwedSlicesState;
+  },
 ): Promise<ReconciliationUnitOutcome> => {
   const {
     adapterKey,
@@ -5450,6 +5486,7 @@ const planAndRunReconciliationUnit = async (
     return { type: "aborted" };
   }
   const { spentWholeSourceSlice, candidate } = plan;
+  options.owedSlices.recorded = plan.unrecordedSlices.length === 0;
   options.onPlan?.({ candidate, due: plan.due, blocked: plan.blocked });
   const unit =
     plan.unit.type === "idle" &&
@@ -5513,6 +5550,8 @@ export const runReconciliationWorkUnit = async (
   const startedAt = options.now();
   const databaseWindowMs =
     options.databaseWindowMs ?? SOURCE_LEASE_RENEWAL_TIMEOUT_MS;
+  // A turn stopped before it planned a slice records nothing either way.
+  const owedSlices: OwedSlicesState = { recorded: false };
   const outcome = await runBoundedReconciliationTurn({
     adapterKey: options.adapterKey,
     sourceId: options.sourceId,
@@ -5528,13 +5567,18 @@ export const runReconciliationWorkUnit = async (
       await settleStoppedReconciliationTurn({
         options,
         cause,
+        owedSlices,
         startedAt,
         signal,
       });
     },
     work: async (turn) => {
       if (options.admitTurn === undefined) {
-        return await planAndRunReconciliationUnit({ ...options, turn });
+        return await planAndRunReconciliationUnit({
+          ...options,
+          turn,
+          owedSlices,
+        });
       }
       turn.enter("admission", RECONCILIATION_INGEST_BUDGET_MS);
       return await options.admitTurn({
@@ -5547,6 +5591,7 @@ export const runReconciliationWorkUnit = async (
             ...options,
             ...admitted,
             turn,
+            owedSlices,
           });
         },
       });
@@ -5574,11 +5619,13 @@ const STOPPED_RECONCILIATION_SETTLEMENT_FAILURE = failureSink({
 const settleStoppedReconciliationTurn = async ({
   options,
   cause,
+  owedSlices,
   startedAt,
   signal,
 }: {
   options: ReconciliationWorkUnitOptions;
   cause: ReconciliationTurnStop;
+  owedSlices: OwedSlicesState;
   startedAt: Date;
   signal: AbortSignal;
 }): Promise<void> => {
@@ -5597,7 +5644,9 @@ const settleStoppedReconciliationTurn = async ({
         if (!(await lockUnleasedCaseLawSourceForReconciliation(tx, sourceId))) {
           return undefined;
         }
-        if (unit === "slice") {
+        // Stopped before its owed slices had rows, the turn listed nothing:
+        // the slice did not fail, and the next turn plans it again.
+        if (unit === "slice" && owedSlices.recorded) {
           await recordSliceWalkFailure(async (write) => await write(tx), {
             sourceId,
             slice,

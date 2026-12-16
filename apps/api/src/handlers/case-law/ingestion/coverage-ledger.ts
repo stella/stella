@@ -256,8 +256,8 @@ export const SLICE_LISTING_UNFINISHED = "listing unfinished";
  * slice owed after its staged walk expires and after it leaves the tip window,
  * where the retry arm owns it like a failed slice. The slice has not been read
  * to its end, so it takes {@link SLICE_NEVER_READ_AT} and is due at once;
- * counts stay as an earlier walk left them, and a walk that lists the slice
- * clears the marker.
+ * counts stay as an earlier walk left them, `proofObservedAt` keeps when that
+ * walk read the slice, and a walk that lists the slice clears the marker.
  */
 export const recordSliceUnfinished = async (
   scopedDb: ScopedDb,
@@ -266,6 +266,8 @@ export const recordSliceUnfinished = async (
   await scopedDb(async (tx) => {
     const write = replayWrite(caseLawCoverageSlices, {
       walkError: SLICE_LISTING_UNFINISHED,
+      // The read the stamp replaces; a row already stamped keeps its own.
+      proofObservedAt: sql`case when ${caseLawCoverageSlices.checkedAt} > ${SLICE_NEVER_READ_AT.toISOString()}::timestamptz then ${caseLawCoverageSlices.checkedAt} else ${caseLawCoverageSlices.proofObservedAt} end`,
       checkedAt: SLICE_NEVER_READ_AT,
     });
     await insertCoverageRows(tx, [
@@ -291,7 +293,9 @@ export const recordSliceUnfinished = async (
  * ran. One that is below the window before a walk finishes is then owed by the
  * retry arm rather than lost above the sweep's frontier. Nothing has read
  * these slices, so they take {@link SLICE_NEVER_READ_AT}. Slices that already
- * have a row keep it untouched.
+ * have a row keep it untouched. The caller passes them oldest first and
+ * writes no other row of the source before all of them, so a write cut short
+ * leaves no slice without a row below one that has it.
  */
 export const recordSlicesOwed = async (
   scopedDb: ScopedDb,

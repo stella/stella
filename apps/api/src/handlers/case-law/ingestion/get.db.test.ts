@@ -45,6 +45,10 @@ import {
 } from "@/api/handlers/case-law/decisions/coverage-health";
 import { readAdapterFailureRunsIn } from "@/api/handlers/case-law/ingestion/adapter-park";
 import {
+  recordSliceCoverage,
+  recordSliceUnfinished,
+} from "@/api/handlers/case-law/ingestion/coverage-ledger";
+import {
   getIngestionStatus,
   latestIngestionEventsQuery,
   reconciliationCountsQuery,
@@ -571,6 +575,52 @@ test("an unread slice and never-tried items read as owed, not failed and not as 
       owed: 2,
       parked: 0,
       lastCheckedAt: checkedAt.toISOString(),
+    });
+  } finally {
+    await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
+test("a surveyed slice whose later walk is unfinished stays surveyed and keeps its last read time", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const slice = "2026-12-13";
+  const readAt = minutesAgo(5);
+  await db.insert(caseLawSources).values({
+    id: sourceId,
+    adapterKey: "rewalk-status-fixture",
+    name: "rewalk status fixture",
+  });
+  const reconciliation = async () =>
+    (await readStatus()).sources.find(
+      ({ name }) => name === "rewalk status fixture",
+    )?.reconciliation;
+  const listedAt = async (checkedAt: Date) => {
+    await recordSliceCoverage(scopedDb, {
+      sourceId,
+      coverage: { slice, reported: 3, collected: 3 },
+      checkedAt,
+    });
+  };
+  try {
+    await listedAt(readAt);
+    // Twice: the second unfinished walk finds the first one's stamp.
+    for (const _walk of ["first", "second"]) {
+      // db-await-in-loop: one unfinished walk after another
+      await recordSliceUnfinished(scopedDb, { sourceId, slice });
+      // db-await-in-loop: the status after each of them
+      expect(await reconciliation()).toMatchObject({
+        slices: 1,
+        failedSlices: 0,
+        unreadSlices: 0,
+        lastCheckedAt: readAt.toISOString(),
+      });
+    }
+    const relistedAt = minutesAgo(1);
+    await listedAt(relistedAt);
+    expect(await reconciliation()).toMatchObject({
+      slices: 1,
+      unreadSlices: 0,
+      lastCheckedAt: relistedAt.toISOString(),
     });
   } finally {
     await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));

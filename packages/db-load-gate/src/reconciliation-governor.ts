@@ -86,36 +86,38 @@ export const createReconciliationLoadGovernor = ({
   };
   // Asked only while no hold is in force (`holding`), so a hold it starts
   // is a new one: one that lapsed without a run verdict never lends its
-  // start to the next.
+  // start to the next. A turn cut short can still await its verdict while
+  // the next turn asks, so nothing is read from memory before the verdict
+  // is here: a hold the other question started meanwhile stands, and a
+  // question answered later never ends or extends it.
   const decide = async (lastDurationMs: number | null) => {
+    const verdict = await readVerdict();
+    const now = clock();
+    if (holding(now)) {
+      return undefined;
+    }
     const decision = nextBatch({
       state,
-      verdict: await readVerdict(),
+      verdict,
       lastDurationMs,
       config,
       clock,
     });
     state = decision.state;
-    const now = clock();
-    hold =
-      decision.action === "run"
-        ? { type: "idle" }
-        : {
-            type: "holding",
-            since: now,
-            until:
-              decision.state.holdUntil ??
-              panic("A held batch always has a hold end"),
-          };
-    return decision;
-  };
-  const admitted = async (lastDurationMs: number | null) => {
-    if (holding(clock())) {
-      return undefined;
+    if (decision.action === "run") {
+      hold = { type: "idle" };
+      return decision;
     }
-    const decision = await decide(lastDurationMs);
-    return decision.action === "run" ? decision : undefined;
+    hold = {
+      type: "holding",
+      since: now,
+      until:
+        decision.state.holdUntil ?? panic("A held batch always has a hold end"),
+    };
+    return undefined;
   };
+  const admitted = async (lastDurationMs: number | null) =>
+    holding(clock()) ? undefined : await decide(lastDurationMs);
   return {
     admitOwedBatch: async ({ lastBatchMs }) => {
       const decision = await admitted(lastBatchMs);

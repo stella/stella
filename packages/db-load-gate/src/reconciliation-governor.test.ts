@@ -125,6 +125,46 @@ test("a hold's start belongs to that one hold: a hold that lapses without a run 
   expect(listingAdmission.holdStartedAt(nowMs)).toBe(nowMs);
 });
 
+test.each([
+  { later: "normal", title: "run" },
+  { later: "stop", title: "hold" },
+] as const)(
+  "a question answered $title after another one began a hold neither ends nor moves that hold",
+  async ({ later }) => {
+    let nowMs = 1_000_000;
+    const answers: ((verdict: Verdict) => void)[] = [];
+    const { listingAdmission, admitOwedBatch } =
+      createReconciliationLoadGovernor({
+        readVerdict: async () => {
+          const { promise, resolve } = Promise.withResolvers<Verdict>();
+          answers.push(resolve);
+          return await promise;
+        },
+        config: defaultConfig,
+        clock: () => nowMs,
+      });
+    // A turn cut short still awaits its verdict when the next turn asks.
+    const cutShort = admitOwedBatch({ lastBatchMs: 10 });
+    const next = listingAdmission.admit();
+    expect(answers).toHaveLength(2);
+    answers[1]?.(verdictOf("stop"));
+    expect(await next).toBe("hold");
+    const heldUntil = (from: number) => {
+      let at = from;
+      while (listingAdmission.holding(at)) {
+        at += 1000;
+      }
+      return at;
+    };
+    const until = heldUntil(nowMs);
+    nowMs += 1000;
+    answers[0]?.(verdictOf(later));
+    expect(await cutShort).toEqual({ type: "hold" });
+    expect(listingAdmission.holdStartedAt(nowMs)).toBe(1_000_000);
+    expect(heldUntil(1_000_000)).toBe(until);
+  },
+);
+
 test("a fresh governor reads the verdict before an expiry sweep and learns of a hold in force; a held one reads nothing more", async () => {
   let reads = 0;
   const { listingAdmission } = createReconciliationLoadGovernor({
