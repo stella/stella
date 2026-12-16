@@ -77,6 +77,8 @@ const benchDate = (index: number): string => {
 const benchDecisions = (): Decision[] =>
   Array.from({ length: 40 }, (_, index): Decision => {
     const senate = 21 + (index % 9);
+    const decisionType =
+      BENCH_TYPES[index % BENCH_TYPES.length] ?? BENCH_TYPES[0];
     const sequence = 1400 + index * 7;
     return {
       id: `bench-${index}`,
@@ -94,8 +96,8 @@ const benchDecisions = (): Decision[] =>
       languageAlternates: [],
       slug: null,
       decisionDate: benchDate(index),
-      decisionType: BENCH_TYPES[index % BENCH_TYPES.length] ?? "judgment",
-      decisionTypeKind: null,
+      decisionType,
+      decisionTypeKind: decisionType,
       headline: BENCH_HEADNOTES[index % BENCH_HEADNOTES.length] ?? null,
       headnote: {
         type: TEXT_FIELD_TYPE.PRESENT,
