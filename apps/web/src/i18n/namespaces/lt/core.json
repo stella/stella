@@ -537,6 +537,7 @@
       "aiDeadlineExceeded": "DI neatsakė laiku. Pabandykite po akimirkos dar kartą.",
       "aiOutputInvalid": "DI atsakymas buvo netikėto formato. Bandykite dar kartą.",
       "aiOutputModerated": "DI teikėjas moderavo išvestį. Performuluokite užklausą arba pasirinkite kitą modelį.",
+      "aiPromptBlocked": "DI teikėjas užblokavo šią užklausą. Performuluokite ją arba pasirinkite kitą modelį.",
       "aiProviderTaskUnsupported": "Sukonfigūruotas DI teikėjas negali atlikti šios užduoties. Pasirinkite teikėją, kuris gali.",
       "aiUnknown": "DI užklausa nepavyko. Bandykite dar kartą.",
       "alreadyOrganizationMember": "Šis asmuo jau yra šios organizacijos narys.",

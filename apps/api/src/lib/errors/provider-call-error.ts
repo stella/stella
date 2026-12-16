@@ -76,6 +76,7 @@ export const PROVIDER_CALL_FAILURE_REASON = {
   output_incomplete: "model_output_incomplete",
   output_invalid: "model_output_invalid",
   output_moderated: "model_output_moderated",
+  prompt_blocked: "provider_prompt_blocked",
   deadline_exceeded: "model_deadline_exceeded",
   loop_detected: "chat_loop_detected",
   empty_completion: "chat_empty_completion",

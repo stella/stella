@@ -130,6 +130,7 @@
       "aiDeadlineExceeded": "Az AI nem válaszolt időben. Próbálja újra egy pillanat múlva.",
       "aiOutputInvalid": "Az AI válasza váratlan formátumú volt. Próbálja újra.",
       "aiOutputModerated": "Az AI-szolgáltató moderálta a kimenetet. Fogalmazza át a kérést, vagy válasszon másik modellt.",
+      "aiPromptBlocked": "Az AI-szolgáltató letiltotta ezt a kérést. Fogalmazza át, vagy válasszon másik modellt.",
       "aiUnknown": "Az AI-kérés sikertelen volt. Próbálja újra.",
       "errorActionsUnchecked": "A számítógépén futó kódoló ügynök nem tudta ellenőrizni néhány műveletét, ezért azok nem futottak le. Válasszon másik lehetőséget az Engedélyek menüben, hogy rákérdezzen ezekre, majd küldje el újra.",
       "errorFailed": "A számítógépén futó ügynök indoklás nélkül befejezte ezt a választ. Próbálja újra.",

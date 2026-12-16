@@ -7,6 +7,9 @@ export const AI_ERROR_KINDS = [
   "provider_stream_incomplete",
   "output_incomplete",
   "output_moderated",
+  // The provider refused the request itself under its content policy, before
+  // the model answered (a Gemini prompt block).
+  "prompt_blocked",
   "output_invalid",
   "deadline_exceeded",
   "loop_detected",
@@ -82,6 +85,7 @@ export const AI_FAILURE_CODES = {
   provider_stream_incomplete: "ai_provider_stream_incomplete",
   output_incomplete: "ai_output_incomplete",
   output_moderated: "ai_output_moderated",
+  prompt_blocked: "ai_prompt_blocked",
   output_invalid: "ai_output_invalid",
   deadline_exceeded: "ai_deadline_exceeded",
   loop_detected: "ai_loop_detected",

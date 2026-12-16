@@ -130,6 +130,7 @@
       "aiDeadlineExceeded": "AI neatbildēja laikā. Mēģiniet vēlreiz pēc brīža.",
       "aiOutputInvalid": "AI atbilde bija neparedzētā formātā. Mēģiniet vēlreiz.",
       "aiOutputModerated": "AI pakalpojumu sniedzējs moderēja izvadi. Pārfrāzējiet pieprasījumu vai izvēlieties citu modeli.",
+      "aiPromptBlocked": "AI pakalpojumu sniedzējs bloķēja šo pieprasījumu. Pārfrāzējiet to vai izvēlieties citu modeli.",
       "aiUnknown": "AI pieprasījums neizdevās. Mēģiniet vēlreiz.",
       "errorActionsUnchecked": "Programmēšanas aģents jūsu datorā nevarēja pārbaudīt dažas savas darbības, tāpēc tās netika izpildītas. Izvēlieties citu iespēju izvēlnē Atļaujas, lai aģents jums par tām pajautātu, un nosūtiet vēlreiz.",
       "errorFailed": "Jūsu datora aģents pabeidza šo atbildi, nenorādot iemeslu. Mēģiniet vēlreiz.",

@@ -537,6 +537,7 @@
       "aiDeadlineExceeded": "L’IA n’a pas répondu à temps. Réessayez dans un instant.",
       "aiOutputInvalid": "La réponse de l’IA avait un format inattendu. Réessayez.",
       "aiOutputModerated": "Le fournisseur d’IA a modéré la réponse. Reformulez la demande ou choisissez un autre modèle.",
+      "aiPromptBlocked": "Le fournisseur d’IA a bloqué cette demande. Reformulez-la ou choisissez un autre modèle.",
       "aiProviderTaskUnsupported": "Le fournisseur d’IA configuré ne peut pas effectuer cette tâche. Choisissez-en un qui le peut.",
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
       "alreadyOrganizationMember": "Cette personne est déjà membre de cette organisation.",

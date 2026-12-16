@@ -537,6 +537,7 @@
       "aiDeadlineExceeded": "Az AI nem válaszolt időben. Próbálja újra egy pillanat múlva.",
       "aiOutputInvalid": "Az AI válasza váratlan formátumú volt. Próbálja újra.",
       "aiOutputModerated": "Az AI-szolgáltató moderálta a kimenetet. Fogalmazza át a kérést, vagy válasszon másik modellt.",
+      "aiPromptBlocked": "Az AI-szolgáltató letiltotta ezt a kérést. Fogalmazza át, vagy válasszon másik modellt.",
       "aiProviderTaskUnsupported": "A beállított AI-szolgáltató nem képes erre a feladatra. Válasszon olyat, amelyik képes rá.",
       "aiUnknown": "Az AI-kérés sikertelen volt. Próbálja újra.",
       "alreadyOrganizationMember": "Ez a személy már tagja ennek a szervezetnek.",

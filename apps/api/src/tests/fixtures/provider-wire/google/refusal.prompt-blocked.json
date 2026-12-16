@@ -98,9 +98,8 @@
     }
   ],
   "expect": {
-    "outcome": "finished",
-    "finishReason": "content_filter",
-    "text": "",
+    "outcome": "error",
+    "errorKind": "prompt_blocked",
     "usage": {
       "promptTokens": 24,
       "completionTokens": 0,

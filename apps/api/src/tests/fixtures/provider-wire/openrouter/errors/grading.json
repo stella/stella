@@ -142,6 +142,19 @@
       }
     },
     {
+      "name": "prompt_blocked",
+      "origin": "prompt-block",
+      "evidence": {
+        "code": "SAFETY",
+        "message": "Gemini blocked the prompt (blockReason=SAFETY)."
+      },
+      "expected": {
+        "kind": "prompt_blocked",
+        "status": null,
+        "grade": "anticipated"
+      }
+    },
+    {
       "name": "deadline_exceeded",
       "origin": "deadline",
       "expected": {

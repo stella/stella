@@ -537,6 +537,7 @@
       "aiDeadlineExceeded": "AI ei vastanud õigeaegselt. Proovi hetke pärast uuesti.",
       "aiOutputInvalid": "Tehisintellekti vastus oli ootamatus vormingus. Proovige uuesti.",
       "aiOutputModerated": "Tehisintellekti teenusepakkuja modereeris väljundit. Sõnastage taotlus ümber või valige teine mudel.",
+      "aiPromptBlocked": "Tehisintellekti teenusepakkuja blokeeris selle taotluse. Sõnastage see ümber või valige teine mudel.",
       "aiProviderTaskUnsupported": "Seadistatud tehisintellekti teenusepakkuja ei saa seda ülesannet täita. Valige teenusepakkuja, kes saab.",
       "aiUnknown": "Tehisintellekti taotlus nurjus. Proovige uuesti.",
       "alreadyOrganizationMember": "See inimene on juba selle organisatsiooni liige.",

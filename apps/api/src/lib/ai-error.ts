@@ -1,3 +1,4 @@
+import type { BlockedReason as GeminiBlockedReason } from "@google/genai";
 import { panic, Result } from "better-result";
 
 /**
@@ -87,6 +88,36 @@ const INCOMPLETE_STREAM_CODES: ReadonlySet<string> = new Set([
   "incomplete-stream",
   "truncated-stream",
 ]);
+
+/**
+ * The run error codes of a prompt the provider blocked before the model
+ * answered: the Gemini adapter ends such a stream with a run error whose code
+ * is the response's `promptFeedback.blockReason`. Keyed by the SDK's own
+ * enum, so a reason an SDK upgrade adds fails the typecheck until it is here.
+ */
+const GEMINI_PROMPT_BLOCK_REASONS = {
+  BLOCKED_REASON_UNSPECIFIED: true,
+  SAFETY: true,
+  OTHER: true,
+  BLOCKLIST: true,
+  PROHIBITED_CONTENT: true,
+  IMAGE_SAFETY: true,
+  MODEL_ARMOR: true,
+  JAILBREAK: true,
+} as const satisfies Record<GeminiBlockedReason, true>;
+
+// Own keys only, so a code named `toString` is no block reason.
+const PROMPT_BLOCK_CODES: ReadonlySet<string> = new Set(
+  Object.keys(GEMINI_PROMPT_BLOCK_REASONS),
+);
+
+/**
+ * The run error code TanStack's OpenAI adapters end a response with when the
+ * model answered with a refusal instead of an answer: the same outcome as
+ * Anthropic's `refusal` stop, which the stop reason table reads as a
+ * filtered finish.
+ */
+const MODEL_REFUSAL_CODE = "refusal";
 
 /**
  * The run error codes a chat turn ends with when its own runtime, not a
@@ -465,6 +496,12 @@ const classifyAIErrorInternal = (
     if (runtimeKind !== undefined) {
       return runtimeKind;
     }
+    if (PROMPT_BLOCK_CODES.has(error["code"])) {
+      return "prompt_blocked";
+    }
+    if (error["code"] === MODEL_REFUSAL_CODE) {
+      return "output_moderated";
+    }
   }
   if (ChatLoopDetectedError.is(error)) {
     return "loop_detected";
@@ -638,6 +675,8 @@ const AI_FAILURE_CAN_CLEAR_ON_RETRY = {
   provider_stream_incomplete: true,
   output_incomplete: true,
   output_moderated: true,
+  // The same request meets the same policy.
+  prompt_blocked: false,
   output_invalid: true,
   deadline_exceeded: true,
   loop_detected: true,
@@ -815,6 +854,14 @@ const aiKindHandlerError = (
         status: 502,
         message:
           "The AI provider stopped the answer under its content policy. Rephrase the request or choose another model.",
+        cause: error,
+      });
+    case "prompt_blocked":
+      return new HandlerError({
+        code,
+        status: 502,
+        message:
+          "The AI provider blocked this request under its content policy. Rephrase it or choose another model.",
         cause: error,
       });
     case "deadline_exceeded":

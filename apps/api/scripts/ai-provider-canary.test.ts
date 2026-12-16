@@ -706,6 +706,7 @@ describe("AI provider canary retry contract", () => {
       output_incomplete: true,
       output_invalid: false,
       output_moderated: false,
+      prompt_blocked: false,
       deadline_exceeded: true,
       loop_detected: false,
       empty_completion: false,
