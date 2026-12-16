@@ -1,6 +1,11 @@
 import * as v from "valibot";
 
 import { apiDateTimeSchema } from "./api-date";
+import { buildVersionedApiUrl } from "./api-version";
+
+/** The link for one grant token. */
+export const fileDeliveryLink = (baseUrl: string, token: string): string =>
+  buildVersionedApiUrl(baseUrl, `/file-content/delivery/${token}`);
 
 /**
  * How a route that serves stored bytes answers (`?delivery=`): `redirect`,

@@ -1177,7 +1177,7 @@ export function UiPlayground() {
                   </Button>
                   <Button
                     onClick={() => {
-                      notifyUserProblem("Unable to save", {
+                      notifyUserProblem("expected", "Unable to save", {
                         description: "The server rejected the update.",
                       });
                     }}

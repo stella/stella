@@ -232,6 +232,10 @@ test("migration coverage includes schema, runtime and check inputs and excludes 
     "apps/api/src/lib/db/client.ts",
     // The online index check reads which indexes a committed plan scans.
     "apps/api/src/tests/query-plans/contracts.json",
+    // It also counts the promoted releases that shipped an index unread, so
+    // the change that records a promotion runs it.
+    "apps/landing/src/data/changelog-release-dates.json",
+    "scripts/release-tag.ts",
     ".github/workflows/ci.yml",
     "scripts/detect-security-workflow-changes.sh",
     "scripts/rehearse-better-auth-constraint-retry.sh",

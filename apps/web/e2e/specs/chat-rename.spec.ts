@@ -1,3 +1,5 @@
+import { apiGet } from "../helpers/api";
+import type { ApiOk } from "../helpers/route-mock";
 import { apiJson, respond } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
@@ -107,4 +109,15 @@ test("breadcrumb rename with suggestion propagates to the chat history", async (
   await expect(currentThreadLink).toContainText(committedTitle, {
     timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
   });
+  await expect
+    .poll(async () => {
+      const saved = await apiGet<
+        ApiOk<"v1/chat/threads/:threadId/title", "get">
+      >(
+        page.request,
+        `/chat/threads/${threadPath.slice("/chat/".length)}/title`,
+      );
+      return saved.title;
+    })
+    .toBe(committedTitle);
 });

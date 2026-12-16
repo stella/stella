@@ -34,9 +34,12 @@ test("double-clicking New task creates one upcoming task", async ({
     await expect(add).toBeDisabled();
     release.resolve(undefined);
     await expect(page.getByText("Task created", { exact: true })).toBeVisible();
-    await expect(
-      upcoming.getByRole("button", { name: "Untitled task" }),
-    ).toHaveCount(1);
+    const task = upcoming.getByRole("button", { name: "Untitled task" });
+    await expect(task).toHaveCount(1);
+    await page.reload({ waitUntil: "commit" });
+    await expect(task).toHaveCount(1, {
+      timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+    });
     expect(creates).toBe(1);
   } finally {
     release.resolve(undefined);

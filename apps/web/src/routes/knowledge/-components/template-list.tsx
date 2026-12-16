@@ -59,7 +59,6 @@ import { detached } from "@/lib/detached";
 import { toAPIError } from "@/lib/errors/api";
 import { userErrorMessage } from "@/lib/errors/user-safe";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
-import { openIsolatedWindow } from "@/lib/open-isolated-window";
 import { toSafeId } from "@/lib/safe-id";
 import { CategoryMobileFilterBar } from "@/routes/knowledge/-components/category-sidebar";
 import {
@@ -123,7 +122,7 @@ export const TemplateList = ({
 
   const discover = async (file: File) => {
     if (!isDocxFile(file)) {
-      notifyUserProblem(t("templates.invalidFileType"));
+      notifyUserProblem("expected", t("templates.invalidFileType"));
       return;
     }
 
@@ -151,7 +150,7 @@ export const TemplateList = ({
 
     const { data } = response;
     if (data instanceof Response) {
-      notifyUserProblem(t("templates.discoveryFailed"));
+      notifyUserProblem("template-discovery", t("templates.discoveryFailed"));
       return;
     }
 
@@ -160,7 +159,7 @@ export const TemplateList = ({
 
   const dropFile = (file: File) => {
     if (!isDocxFile(file)) {
-      notifyUserProblem(t("templates.invalidFileType"));
+      notifyUserProblem("expected", t("templates.invalidFileType"));
       return;
     }
     // Errors are surfaced as toasts inside discover
@@ -331,16 +330,6 @@ const MemberTemplateRow = ({
     onDeleted();
   };
 
-  /** Opens the audited presigned URL of the source DOCX. */
-  const downloadSource = async () => {
-    const sourceUrl = await templateActions.readSourceUrl(template.id);
-    if (sourceUrl === null) {
-      notifyUserProblem(t("common.unexpectedError"));
-      return;
-    }
-    openIsolatedWindow(sourceUrl);
-  };
-
   const rowActions: ContextMenuAction[] = [
     {
       // Redundant with the whole-row click, but makes "you can edit this"
@@ -361,7 +350,13 @@ const MemberTemplateRow = ({
     label: t("common.download"),
     icon: <DownloadIcon />,
     onClick: () =>
-      detached(downloadSource(), "template-list.download-template-source"),
+      detached(
+        memberKnowledgeActions.downloadTemplateSource({
+          templateId: template.id,
+          fallback: t("common.unexpectedError"),
+        }),
+        "template-list.download-template-source",
+      ),
   });
   if (canUpdateTemplate) {
     const categorySubmenu: ContextMenuAction[] = [

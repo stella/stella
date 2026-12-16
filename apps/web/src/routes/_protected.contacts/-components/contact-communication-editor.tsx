@@ -43,7 +43,7 @@ export const ContactCommunicationEditor = ({
     }
 
     if (!v.safeParse(EMAIL_SCHEMA, address).success) {
-      notifyUserProblem(t("contacts.communication.invalidEmail"));
+      notifyUserProblem("expected", t("contacts.communication.invalidEmail"));
       return;
     }
 
@@ -52,7 +52,7 @@ export const ContactCommunicationEditor = ({
         (email) => email.address.toLowerCase() === address.toLowerCase(),
       )
     ) {
-      notifyUserProblem(t("contacts.communication.alreadyExists"));
+      notifyUserProblem("expected", t("contacts.communication.alreadyExists"));
       return;
     }
 
@@ -79,7 +79,7 @@ export const ContactCommunicationEditor = ({
     }
 
     if (phones.some((phone) => phone.number === number)) {
-      notifyUserProblem(t("contacts.communication.alreadyExists"));
+      notifyUserProblem("expected", t("contacts.communication.alreadyExists"));
       return;
     }
 
@@ -106,12 +106,12 @@ export const ContactCommunicationEditor = ({
     }
 
     if (!STORED_DATA_BOX_ID_PATTERN.test(id)) {
-      notifyUserProblem(t("contacts.communication.invalidDataBox"));
+      notifyUserProblem("expected", t("contacts.communication.invalidDataBox"));
       return;
     }
 
     if (dataBoxes.some((dataBox) => dataBox.id === id)) {
-      notifyUserProblem(t("contacts.communication.alreadyExists"));
+      notifyUserProblem("expected", t("contacts.communication.alreadyExists"));
       return;
     }
 

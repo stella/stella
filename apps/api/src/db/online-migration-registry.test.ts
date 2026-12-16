@@ -237,6 +237,7 @@ describe("online migration entry contract", () => {
     // Repo-relative literals, so the test input coverage check sees each read.
     for (const script of [
       "scripts/generate-online-migration-entries.ts",
+      "scripts/online-migration-entry-registry.ts",
       "scripts/online-migration-legacy-revisions.ts",
       "scripts/check-online-migration-legacy-revisions.ts",
       "scripts/ledger-membership.ts",
@@ -565,6 +566,115 @@ describe("online migration entry contract", () => {
       }
     },
   );
+
+  test("the registry states what an entry evaluates to, however it is written", () => {
+    const directory = mkdtempSync(path.join(tmpdir(), "online-entry-forms-"));
+    try {
+      const { write, writeSource, remove, generate, generateResult, check } =
+        createFixtureRepository(directory);
+      const db = path.join(directory, "apps/api/src/db");
+      const order = stamped("20261207000000");
+      const index = {
+        name: "a_idx",
+        tableName: "fixture",
+        isUnique: false,
+        definitionBody: "ON public.fixture USING btree (id)",
+      };
+      const writeShared = (definition: typeof index) =>
+        writeFileSync(
+          path.join(db, "shared.ts"),
+          [
+            `export const INDEX = ${JSON.stringify({ introducedBy: "fixture", ...definition })};`,
+            "export const INDEXES = [INDEX];",
+            "export const BY_NAME = { a: INDEX };",
+            'export const TYPE = "indexes";',
+            "export const build = (name: string) => ({ ...INDEX, name });",
+            "export default INDEX;",
+            "",
+          ].join("\n"),
+        );
+      writeShared(index);
+      const entry = (id: string, values: string, type = '"indexes"') =>
+        `{ id: "${id}", introducedBy: "${order.introducedBy}", lifecycle: "pending", type: ${type}, values: ${values} }`;
+      const forms: Record<string, (id: string) => string> = {
+        "form-literal": (id) =>
+          `export default ${entry(id, JSON.stringify([index]))};`,
+        "form-property-order": (id) =>
+          `export default { values: [{ definitionBody: 'ON public.fixture USING btree (id)', isUnique: !true, tableName: \`fixture\`, name: 'a_idx' }], type: 'indexes', lifecycle: 'pending', introducedBy: '${order.introducedBy}', id: '${id}' };`,
+        "form-helper-call": (id) =>
+          `import { build } from "../shared"; export default ${entry(id, '[build("a_idx" as const)]')};`,
+        "form-spread-import": (id) =>
+          `import { INDEXES } from "../shared"; export default ${entry(id, "[...INDEXES]")};`,
+        "form-called-function": (id) =>
+          `import { INDEX } from "../shared"; export default ${entry(id, "(() => [INDEX])()")};`,
+        "form-member-access": (id) =>
+          `import { BY_NAME } from "../shared"; let held = BY_NAME; export default ${entry(id, '[held.a, ...[]].map((built) => ({ ...built, name: "a_idx" }))')};`,
+        "form-namespace": (id) =>
+          `import * as shared from "../shared"; export default ${entry(id, "[shared.INDEX]", "shared.TYPE")};`,
+        "form-default-import": (id) =>
+          `import shared from "../shared"; export default Object.freeze(${entry(id, "[{ ...shared }]")});`,
+        "form-exported-name": (id) =>
+          `import { INDEX } from "../shared"; const entry = ${entry(id, "[INDEX]")}; export { entry as default };`,
+      };
+      // Creates the migration folder every form names.
+      write("form-literal", order);
+      for (const [id, source] of Object.entries(forms)) {
+        writeSource(id, `${source(id)}\n`);
+      }
+      generate();
+      check();
+      const registered = (): unknown[] => {
+        const registry: unknown = JSON.parse(
+          readFileSync(
+            path.join(db, "online-migration-entries.gen.json"),
+            "utf-8",
+          ),
+        );
+        return Array.isArray(registry)
+          ? registry.filter(
+              (candidate: { id: string }) => candidate.id in forms,
+            )
+          : [];
+      };
+      const expected = (ids: string[], definition: typeof index) =>
+        ids.toSorted().map((id) => ({
+          id,
+          lifecycle: "pending",
+          type: "indexes",
+          indexes: [definition],
+        }));
+      expect(registered()).toEqual(expected(Object.keys(forms), index));
+
+      // A definition changed in a shared module leaves the registry stale,
+      // although no entry module changed.
+      writeShared({ ...index, isUnique: true });
+      expect(check).toThrow("Online migration entry registry is stale");
+      generate();
+      check();
+      const written = new Set(["form-literal", "form-property-order"]);
+      expect(registered()).toEqual(
+        Object.keys(forms)
+          .toSorted()
+          .flatMap((id) =>
+            expected([id], { ...index, isUnique: !written.has(id) }),
+          ),
+      );
+
+      write("form-refused", order);
+      writeSource(
+        "form-refused",
+        `export default ${entry("form-refused", '[{ name: "a_idx" }]')};\n`,
+      );
+      const refused = generateResult();
+      expect(refused.status).toBe(1);
+      expect(refused.stderr).toContain(
+        "form-refused: the entry cannot be registered: values.0.",
+      );
+      remove("form-refused");
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("online entry lifecycles", () => {

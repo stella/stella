@@ -145,7 +145,7 @@ export const PasswordSignInForm = ({
         if (error) {
           // Refused credentials are answered in place; there is nothing to report.
           if (error.code === INVALID_SIGN_IN_CODE) {
-            notifyUserProblem(t("auth.invalidEmailOrPassword"));
+            notifyUserProblem("expected", t("auth.invalidEmailOrPassword"));
             return;
           }
           analytics.captureError(toAuthClientError(error), {

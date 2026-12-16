@@ -96,7 +96,7 @@ export const TemplateUpload = ({
   const mutateDiscover = discoverMutation.mutate;
   const discover = (file: File) => {
     if (!isDocxFile(file)) {
-      notifyUserProblem(t("templates.invalidFileType"));
+      notifyUserProblem("expected", t("templates.invalidFileType"));
       return;
     }
     mutateDiscover(file);
@@ -105,7 +105,7 @@ export const TemplateUpload = ({
   const mutatePrepare = prepareMutation.mutate;
   const prepare = (file: File) => {
     if (!isDocxFile(file)) {
-      notifyUserProblem(t("templates.invalidFileType"));
+      notifyUserProblem("expected", t("templates.invalidFileType"));
       return;
     }
     mutatePrepare(file);

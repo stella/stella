@@ -10,3 +10,5 @@ export const RECOVERABLE_ERROR_EVENT = "stella:recoverable-error";
 export const RECOVERABLE_ERROR_ECHO_TAG = "recoverable-error";
 
 export type RecoverableErrorEventDetail = { message: string };
+
+export const ACTION_FAILURE_EVENT = "stella:action-failure";

@@ -71,7 +71,7 @@ function SharepointOAuthCallbackNavigator() {
     if (status === "connected") {
       stellaToast.add({ title: t("sharepoint.connected"), type: "success" });
     } else {
-      notifyUserProblem(t("sharepoint.connectFailed"), {
+      notifyUserProblem("sharepoint-connect", t("sharepoint.connectFailed"), {
         description: t(OAUTH_REASON_KEYS[reason]),
       });
     }

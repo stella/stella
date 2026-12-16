@@ -96,6 +96,13 @@ type Allowance = {
 // entries: nothing needs them.
 const ALLOWED: readonly Allowance[] = [
   {
+    file: "evals/lib/playbook-authoring-score.test.ts",
+    rule: "unchecked-tool-name",
+    count: 1,
+    reason:
+      "Sends save_playbook an ask key on a graded position, which its schema refuses, to confirm the scorer rejects an unplanted validation refusal.",
+  },
+  {
     file: "src/handlers/chat/tools/execute/chat-legal-verification-reads.test.ts",
     rule: "static-handler-lookup",
     count: 1,

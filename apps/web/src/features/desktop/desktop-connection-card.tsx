@@ -114,7 +114,7 @@ export const DesktopConnectionGroup = () => {
       );
       return;
     }
-    notifyUserProblem(t("errors.actionFailed"));
+    notifyUserProblem("desktop-connect", t("errors.actionFailed"));
   };
   const startConnect = (approval: DesktopLinkApproval) => {
     detached(

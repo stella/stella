@@ -3,7 +3,12 @@ import type { RefObject } from "react";
 import { registerCreateDocumentDraftSaver } from "@/components/chat/create-document-draft-runtime";
 import type { DocxEditorRef } from "@/components/docx/app-docx-editor";
 
-type SnapshotCapableDocxEditor = Pick<DocxEditorRef, "save">;
+type SnapshotCapableDocxEditor = {
+  getEditor: () => Pick<
+    NonNullable<ReturnType<DocxEditorRef["getEditor"]>>,
+    "getDocx"
+  > | null;
+};
 
 type AttachCreateDocumentDraftEditorOptions<
   TEditor extends SnapshotCapableDocxEditor,
@@ -28,7 +33,8 @@ export const attachCreateDocumentDraftEditor = <
   editorRef.current = editor;
   const unregisterSaver = registerCreateDocumentDraftSaver(
     toolCallId,
-    async () => await editor.save({ selective: false }),
+    // A snapshot must not mark edits saved or replace the source baseline.
+    async () => (await editor.getEditor()?.getDocx({ mode: "full" })) ?? null,
   );
 
   return () => {

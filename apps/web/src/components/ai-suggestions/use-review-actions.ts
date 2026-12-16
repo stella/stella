@@ -437,11 +437,11 @@ export const useReviewActions = ({
   const surfaceBatchResolveToast = useLatestCallback(
     (results: readonly DocxWriteResult[]) => {
       if (results.includes("failed")) {
-        notifyUserProblem(t("docxReview.persistFailed"));
+        notifyUserProblem("reported", t("docxReview.persistFailed"));
         return;
       }
       if (results.includes("pending-limit")) {
-        notifyUserProblem(t("docxReview.pendingLimitReached"));
+        notifyUserProblem("expected", t("docxReview.pendingLimitReached"));
         return;
       }
       if (results.includes("stale")) {
@@ -660,7 +660,7 @@ export const useReviewActions = ({
       // The staging bridge re-stages any member already taken out of
       // suggested mode once it is pending again.
       releaseClaim(claimed, "rejected");
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("docx-review", t("errors.actionFailed"));
       return;
     }
     for (const { member, rejected } of unstaged) {
@@ -736,7 +736,7 @@ export const useReviewActions = ({
       status === "accepted" &&
       !undoAcceptedMembers(docxEditorRef.current, members)
     ) {
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("docx-review", t("errors.actionFailed"));
       return;
     }
     for (const member of members) {

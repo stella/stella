@@ -77,7 +77,7 @@ export const ContactCustomFieldsEditor = ({
     const value = patch.value.trim();
 
     if (!label) {
-      notifyUserProblem(t("contacts.customFields.labelRequired"));
+      notifyUserProblem("expected", t("contacts.customFields.labelRequired"));
       return false;
     }
 

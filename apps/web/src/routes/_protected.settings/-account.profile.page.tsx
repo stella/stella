@@ -374,7 +374,10 @@ function ProfilePageBody() {
             // identity surface renders. Stop the empty submit here rather
             // than letting the server silently keep the previous value.
             if (displayName.trim().length === 0) {
-              notifyUserProblem(t("settings.account.displayNameRequired"));
+              notifyUserProblem(
+                "expected",
+                t("settings.account.displayNameRequired"),
+              );
               return;
             }
             // Awaited, not detached: `ProfileSubmitButton` disables itself

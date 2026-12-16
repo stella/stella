@@ -171,7 +171,7 @@ export const useCollaborationVersionPublisher = ({
       });
       if (pendingPublication === null) {
         finishPublishing();
-        notifyUserProblem(t("folio.createVersionFailedTitle"), {
+        notifyUserProblem("reported", t("folio.createVersionFailedTitle"), {
           description: t("folio.createVersionFailedDescription"),
         });
         return false;

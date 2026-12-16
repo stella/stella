@@ -1287,13 +1287,13 @@ const RegistryAutofillControl = ({
     }
 
     if (data instanceof Response || data.type !== "lookup" || !data.hit) {
-      notifyUserProblem(t("templates.registryNotFound"));
+      notifyUserProblem("expected", t("templates.registryNotFound"));
       return;
     }
 
     const updates = buildAutofillUpdates(groupFields, data.hit);
     if (updates.length === 0) {
-      notifyUserProblem(t("templates.registryNotFound"));
+      notifyUserProblem("expected", t("templates.registryNotFound"));
       return;
     }
     onApply(updates);
@@ -1948,7 +1948,7 @@ export const TemplateForm = ({
             break;
           }
         }
-        notifyUserProblem(t("templates.validationErrors"));
+        notifyUserProblem("expected", t("templates.validationErrors"));
         return;
       }
 
@@ -2103,7 +2103,7 @@ export const TemplateForm = ({
       return;
     }
     if (!validateAll(values)) {
-      notifyUserProblem(t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"));
       return;
     }
 
@@ -2273,7 +2273,7 @@ export const TemplateForm = ({
    *  submittable form. */
   const handleChooseMatter = () => {
     if (!validateAll(values)) {
-      notifyUserProblem(t("templates.validationErrors"));
+      notifyUserProblem("expected", t("templates.validationErrors"));
       return;
     }
     if (!confirmEmptyFields("moveToMatter", values)) {

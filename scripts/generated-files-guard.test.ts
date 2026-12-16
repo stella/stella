@@ -37,6 +37,8 @@ const generator = (id: string) =>
   GENERATORS.find((entry) => entry.id === id) ??
   panic(`Missing generator ${id}`);
 
+const CHECKED_ALWAYS = new Set(["online-migration-entries"]);
+
 const checkedGenerator = (id: string) => {
   const entry = generator(id);
   if (entry.check === null) {
@@ -86,11 +88,25 @@ test("a change to the guard's own sources selects every family", () => {
   expect([...affected].toSorted()).toEqual(
     GENERATORS.map(({ id }) => id).toSorted(),
   );
-  // An unrelated file still selects none.
+  // An unrelated file still selects only the families checked on every change.
   expect(
-    affectedGeneratorIds(GENERATORS, ["docs/changelog/example.md"], sources)
-      .size,
-  ).toBe(0);
+    affectedGeneratorIds(GENERATORS, ["docs/changelog/example.md"], sources),
+  ).toEqual(CHECKED_ALWAYS);
+});
+
+test("the online migration registry is checked whatever module changed", () => {
+  // An entry may import any of these, and no declared input names the last two.
+  for (const file of [
+    "apps/api/src/db/online-migration-entries/example.ts",
+    "apps/api/src/lib/case-law/example.ts",
+    "packages/example/src/index.ts",
+    "packages/example/src/data.json",
+  ]) {
+    expect(
+      affectedGeneratorIds(GENERATORS, [file]).has("online-migration-entries"),
+      file,
+    ).toBe(true);
+  }
 });
 
 test("the census resolves a filtered workspace script and fails on an unknown command form", () => {
@@ -161,7 +177,7 @@ test("the census follows both a preload and the entry point of one Bun command",
   );
 });
 
-test("selects direct, output, and transitive changes while unrelated files select none", () => {
+test("selects direct, output, and transitive changes while unrelated files select none of them", () => {
   const direct = affectedGeneratorIds(GENERATORS, [
     "apps/web/src/components/example.tsx",
   ]);
@@ -175,8 +191,8 @@ test("selects direct, output, and transitive changes while unrelated files selec
   ]);
   expect(transitive.has("cli-registry")).toBe(true);
   expect(
-    affectedGeneratorIds(GENERATORS, ["docs/changelog/example.md"]).size,
-  ).toBe(0);
+    affectedGeneratorIds(GENERATORS, ["docs/changelog/example.md"]),
+  ).toEqual(CHECKED_ALWAYS);
   expect(affectedGeneratorIds(GENERATORS, null).size).toBe(GENERATORS.length);
 });
 

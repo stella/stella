@@ -139,6 +139,7 @@ test("a fresh reader shows connection guidance when its first chat request canno
       /Chat connection failed|ChatRequestError|StreamReadError|Failed to fetch|connection_failed/u,
     );
   }
+  browserErrors.expectCaptured(/\[action-failure\] chat-send\b/u);
   browserErrors.expectCaptured(/Failed to load resource:.*ERR_FAILED/u);
   await page.route("**/v1/chat/threads/*/messages*", async (route) => {
     await respond(

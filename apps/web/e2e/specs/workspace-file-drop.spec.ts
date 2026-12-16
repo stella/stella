@@ -1,7 +1,8 @@
 import type { APIRequestContext, Page, Request } from "@playwright/test";
 import path from "node:path";
 
-import { apiPut, apiStatus } from "../helpers/api";
+import { apiPost, apiPut, apiStatus } from "../helpers/api";
+import type { ApiOk } from "../helpers/route-mock";
 import { openSavedView } from "../helpers/saved-views";
 import { expect, test } from "../helpers/test";
 import {
@@ -94,6 +95,34 @@ const createFolder = async (
     kind: "folder",
   });
 
+const expectSavedUpload = async (
+  request: APIRequestContext,
+  { id, filePropertyId }: TestWorkspace,
+  expectedParentId: string | null,
+) => {
+  // A pending upload renders the same row as a saved file.
+  await expect
+    .poll(
+      async () => {
+        const tree = await apiPost<
+          ApiOk<"v1/entities/:workspaceId/filesystem-tree", "post">
+        >(request, `/entities/${id}/filesystem-tree`, {});
+        return tree.items
+          .filter(({ fields }) =>
+            fields.some(
+              ({ propertyId, content }) =>
+                propertyId === filePropertyId &&
+                content.type === "file" &&
+                content.fileName === path.basename(DOCX_PATH),
+            ),
+          )
+          .map(({ parentId }) => parentId);
+      },
+      { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS },
+    )
+    .toEqual([expectedParentId]);
+};
+
 const uploadParentId = (uploadRequest: Request): unknown => {
   const body: unknown = uploadRequest.postDataJSON();
   return typeof body === "object" && body !== null && "parentId" in body
@@ -162,8 +191,7 @@ test.describe("workspace file drop", () => {
       { dragOperationsMask: 1, files: [DOCX_PATH], items: [] },
     );
 
-    // The pending upload row and the saved row can briefly coexist; waiting for
-    // exactly one also fails if the drop created the file twice.
+    await expectSavedUpload(request, testWorkspace, null);
     await expect(
       shellContent.getByRole("button", { name: /^simple\.docx\b/u }),
     ).toHaveCount(1, { timeout: PLAYWRIGHT_EXPECT_TIMEOUT_60_SECONDS_MS });
@@ -205,6 +233,7 @@ test.describe("workspace file drop", () => {
       { dragOperationsMask: 1, files: [DOCX_PATH], items: [] },
     );
     expect(uploadParentId(await upload)).toBe(folder.entityId);
+    await expectSavedUpload(request, testWorkspace, folder.entityId);
 
     await folderLabel.dblclick();
     await expect(
@@ -258,5 +287,6 @@ test.describe("workspace file drop", () => {
     await page.keyboard.press("Enter");
     await (await chooser).setFiles(DOCX_PATH);
     expect(uploadParentId(await presign)).toBe(folder.entityId);
+    await expectSavedUpload(request, testWorkspace, folder.entityId);
   });
 });

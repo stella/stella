@@ -463,7 +463,7 @@ export const ClauseEditor = ({
 
     const rewritten = rewrittenResult.value;
     if (!hasAlignedClauseStructure(baseline, rewritten)) {
-      notifyUserProblem(t("ai.editWithAI"), {
+      notifyUserProblem("expected", t("ai.editWithAI"), {
         description: t("clauses.aiStructureChanged"),
       });
       setAiEdit({ status: "prompting", instruction: trimmed });

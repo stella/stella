@@ -90,7 +90,7 @@ export const openCellCitation = async ({
         getCurrentWorkspaceView(router.state.matches)?.viewId,
       );
       if (fields === null || viewId === null) {
-        notifyUserProblem(t("chat.cellCitationUnavailable"));
+        notifyUserProblem("expected", t("chat.cellCitationUnavailable"));
         return;
       }
       await navigate({
@@ -101,7 +101,7 @@ export const openCellCitation = async ({
         return;
       }
       if (cellCitationColumnHidden(views, viewId, propertyId)) {
-        notifyUserProblem(t("chat.cellCitationColumnHidden"));
+        notifyUserProblem("expected", t("chat.cellCitationColumnHidden"));
       }
       const { cell, file } = fields;
       if (file?.content.type !== "file") {
@@ -126,7 +126,7 @@ export const openCellCitation = async ({
   }
   const error = opened.error;
   if (APIError.is(error) && error.status === 404) {
-    notifyUserProblem(t("chat.cellCitationUnavailable"));
+    notifyUserProblem("expected", t("chat.cellCitationUnavailable"));
     return;
   }
   notifyUserError(error, t("errors.actionFailed"));

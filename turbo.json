@@ -2397,6 +2397,7 @@
         "$TURBO_ROOT$/scripts/generate-online-migration-entries.ts",
         "$TURBO_ROOT$/scripts/check-online-migration-legacy-revisions.ts",
         "$TURBO_ROOT$/scripts/ledger-membership.ts",
+        "$TURBO_ROOT$/scripts/online-migration-entry-registry.ts",
         "$TURBO_ROOT$/scripts/online-migration-legacy-revisions.json",
         "$TURBO_ROOT$/scripts/online-migration-legacy-revisions.ts",
         "$TURBO_ROOT$/.github/workflows/ai-provider-canary.yml",

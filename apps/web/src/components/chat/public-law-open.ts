@@ -47,6 +47,6 @@ export const openPublicLawLink = async <Resolved>({
   }
 
   if (!result.value) {
-    notifyUserProblem(t("errors.actionFailed"));
+    notifyUserProblem("public-law-open", t("errors.actionFailed"));
   }
 };
