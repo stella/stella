@@ -3,6 +3,7 @@ import { panic } from "better-result";
 import { afterAll, expect, mock, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { OVERLAY_LAYER_CLASS_NAMES } from "@stll/ui/overlay-layer";
 
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
@@ -102,5 +103,34 @@ test("a natively disabled folio Button stays inert", () => {
   expect(button.hasAttribute("aria-describedby")).toBe(false);
   fireEvent.click(button);
   expect(onClick).toHaveBeenCalledTimes(0);
+  view.unmount();
+});
+
+test("a folio popover covers the menu it opens from and lays out its options", () => {
+  const popover =
+    folioUIComponents.Popover ?? panic("folioUIComponents injects no Popover");
+  const options = "flex gap-0.5 p-1";
+  const [align, left, right] = ["Align", "Left", "Right"];
+  const view = render(
+    <popover.Root>
+      <popover.Trigger>{align}</popover.Trigger>
+      <popover.Popup className={options}>
+        <button type="button">{left}</button>
+        <button type="button">{right}</button>
+      </popover.Popup>
+    </popover.Root>,
+  );
+  fireEvent.click(view.getByRole("button", { name: align }));
+
+  // Folio opens its alignment popover from the toolbar's "More" menu, so it
+  // takes the menu's layer.
+  const positioner = document.querySelector('[data-slot="popover-positioner"]');
+  expect(positioner?.classList.contains(OVERLAY_LAYER_CLASS_NAMES.popup)).toBe(
+    true,
+  );
+  // Folio's class lays out the options, so it holds them directly.
+  expect(
+    view.getByRole("button", { name: left }).parentElement?.className,
+  ).toBe(options);
   view.unmount();
 });
