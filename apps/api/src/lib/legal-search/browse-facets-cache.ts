@@ -3,7 +3,11 @@ import { Result } from "better-result";
 import { Temporal } from "@stll/time";
 
 import type { LegalBrowseFacetsError } from "@/api/lib/legal-search/browse-facets";
-import { awaitSharedRead } from "@/api/lib/legal-search/public-read-timeout-context";
+import {
+  awaitSharedRead,
+  type SharedRead,
+  startSharedRead,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import type {
   LegalBrowseFacets,
   LegalBrowseFacetsQuery,
@@ -53,7 +57,7 @@ type CacheEntry<TValue, TError> = {
    * round-trip instead of stampeding it, each waiting within its own
    * deadline (`awaitSharedRead`).
    */
-  pending: Promise<Result<TValue, TError>>;
+  pending: SharedRead<Result<TValue, TError>>;
 };
 
 export const createTtlResultCache = <TQuery, TValue, TError>({
@@ -72,12 +76,18 @@ export const createTtlResultCache = <TQuery, TValue, TError>({
 
     const cached = entries.get(key);
     if (cached && cached.expiresAt > now) {
-      return await awaitSharedRead(cached.pending);
+      return await awaitSharedRead(
+        cached.pending,
+        async () => await load(query),
+      );
     }
 
     const entry: CacheEntry<TValue, TError> = {
       expiresAt: now + ttlMs,
-      pending: load(query),
+      pending: startSharedRead(
+        async () => await load(query),
+        (result) => (Result.isError(result) ? result.error : undefined),
+      ),
     };
     // Re-insert so Map iteration order tracks recency: refreshing a hot key
     // must not leave it first in line for eviction.
@@ -91,14 +101,17 @@ export const createTtlResultCache = <TQuery, TValue, TError>({
       }
     }
 
-    const result = await entry.pending;
+    const result = await entry.pending.own;
+    const startersOwn = await entry.pending.endedByStarter;
     // A failure must not pin an empty answer for the whole window: it is
     // dropped, or held for the shorter failure window where the caller asked
-    // for one. Either way only while this call still owns the entry, so a
-    // newer one survives. The hold starts when the load settles, not when it
-    // began: a load that fails slowly would otherwise use up its own hold.
+    // for one. A failure that was this call's own deadline or cancellation
+    // says nothing of the load, so it is never held. Either way only while
+    // this call still owns the entry, so a newer one survives. The hold
+    // starts when the load settles, not when it began: a load that fails
+    // slowly would otherwise use up its own hold.
     if (Result.isError(result) && entries.get(key) === entry) {
-      if (failureTtlMs === undefined) {
+      if (failureTtlMs === undefined || startersOwn) {
         entries.delete(key);
       } else {
         entry.expiresAt = nowMs() + failureTtlMs;

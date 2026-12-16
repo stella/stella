@@ -11,7 +11,11 @@ import {
 import type { SizedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
-import { awaitSharedRead } from "@/api/lib/legal-search/public-read-timeout-context";
+import {
+  awaitSharedRead,
+  type SharedRead,
+  startSharedRead,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import type { StoredAstReportContext } from "@/api/lib/legal-search/stored-ast-outcome";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 
@@ -81,7 +85,7 @@ export const createCorpusAstCache = <Context = never>({
   read,
 }: CorpusAstCacheOptions<Context>): CorpusAstCache<Context> => {
   const entries = new Map<string, { ast: CachedAst; heapBytes: number }>();
-  const inFlight = new Map<string, Promise<CachedAst>>();
+  const inFlight = new Map<string, SharedRead<CachedAst>>();
   let heldBytes = 0;
 
   const admit = (
@@ -118,22 +122,23 @@ export const createCorpusAstCache = <Context = never>({
       entries.set(cacheKey, hit);
       return hit.ast;
     }
-    const pending = inFlight.get(cacheKey);
-    if (pending !== undefined) {
-      recordReadWork("cacheHits");
-      return await awaitSharedRead(pending);
-    }
     // A failed read is not kept, so the next request retries it.
-    const loading = (async () => {
+    const load = async () => {
       const { ast, decodedLength } = await read(storedKey, options);
       const frozen = deepFreeze(ast);
       admit(cacheKey, { ast: frozen, decodedLength });
       return frozen;
-    })().finally(() => {
+    };
+    const pending = inFlight.get(cacheKey);
+    if (pending !== undefined) {
+      recordReadWork("cacheHits");
+      return await awaitSharedRead(pending, load);
+    }
+    const loading = startSharedRead(load);
+    inFlight.set(cacheKey, loading);
+    return await loading.own.finally(() => {
       inFlight.delete(cacheKey);
     });
-    inFlight.set(cacheKey, loading);
-    return await loading;
   };
 
   return {

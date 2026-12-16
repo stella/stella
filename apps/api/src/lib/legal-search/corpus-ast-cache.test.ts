@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
@@ -12,6 +13,7 @@ import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { SizedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
 import {
   findRequestBudgetExpiry,
+  requestBudgetExpiry,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
 import { currentReadWork } from "@/api/lib/observability/request-work";
@@ -62,6 +64,19 @@ const fakeStore = ({ lengths = {}, failing = new Set() }: FakeStoreOptions) => {
   };
   return { read, readsOf: (storedKey: string) => reads.get(storedKey) ?? 0 };
 };
+
+/** A failure that is the current request's own budget running out. */
+const ownBudgetExpiry = () =>
+  requestBudgetExpiry(new Error("the starter ran out of time"), {
+    clampedTimeout: true,
+  }) ?? panic("A budget expiry needs a request scope");
+
+/** One request's call, with a minute to spare. */
+const inScope = async <T>(fn: () => Promise<T>) =>
+  await runWithinRequestLatencyBudget(
+    { label: "read_case_law_decision", budgetMs: 60_000 },
+    fn,
+  );
 
 const OBJECT_KEY =
   "legal-corpus/documents/jurisdiction=CZE/doc/0000000000000000000000000000000000000000000000000000000000000001/ast.json.zst";
@@ -117,6 +132,56 @@ describe("a consolidation read through the AST cache", () => {
 
     expect(await starter).toEqual(astFor(OBJECT_KEY));
     expect(store.readsOf(OBJECT_KEY)).toBe(1);
+  });
+
+  test("is read again by a waiter with time left when the shared read ended on its starter's deadline", async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const store = fakeStore({});
+    let reads = 0;
+    const cache = createCorpusAstCache({
+      maxHeapBytes: 1024 * 1024,
+      read: async (storedKey: string) => {
+        reads += 1;
+        if (reads === 1) {
+          await gate.promise;
+          return await Promise.reject(ownBudgetExpiry());
+        }
+        return await store.read(storedKey);
+      },
+    });
+
+    const starter = inScope(async () => await cache.read(OBJECT_KEY));
+    const waiter = inScope(async () => await cache.read(OBJECT_KEY));
+    gate.resolve(undefined);
+
+    expect(findRequestBudgetExpiry(await rejectionOf(starter))).toBeDefined();
+    expect(await waiter).toEqual(astFor(OBJECT_KEY));
+    expect(reads).toBe(2);
+  });
+
+  test("hands every waiter a read that failed on its own", async () => {
+    const gate = Promise.withResolvers<undefined>();
+    let reads = 0;
+    const cache = createCorpusAstCache({
+      maxHeapBytes: 1024 * 1024,
+      read: async () => {
+        reads += 1;
+        await gate.promise;
+        return await Promise.reject(new Error("object store unavailable"));
+      },
+    });
+
+    const starter = inScope(async () => await cache.read(OBJECT_KEY));
+    const waiter = inScope(async () => await cache.read(OBJECT_KEY));
+    gate.resolve(undefined);
+
+    expect(await rejectionOf(starter)).toMatchObject({
+      message: "object store unavailable",
+    });
+    expect(await rejectionOf(waiter)).toMatchObject({
+      message: "object store unavailable",
+    });
+    expect(reads).toBe(1);
   });
 
   test("is frozen, so no request can change what the next one reads", async () => {

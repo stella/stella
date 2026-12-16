@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
@@ -15,6 +15,7 @@ import type {
 } from "@/api/lib/legal-search/types";
 import {
   findRequestBudgetExpiry,
+  requestBudgetExpiry,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
 
@@ -148,6 +149,75 @@ test("a waiter leaves the shared provider call at its own deadline, which goes o
   expect(findRequestBudgetExpiry(await rejectionOf(waiter))).toBeDefined();
   gate.resolve(undefined);
   expect(await starter).toEqual(Result.ok(facets("CZE")));
+  expect(calls).toBe(1);
+});
+
+/** A failure that is the current request's own budget running out. */
+const ownBudgetExpiry = () =>
+  requestBudgetExpiry(new Error("the starter ran out of time"), {
+    clampedTimeout: true,
+  }) ?? panic("A budget expiry needs a request scope");
+
+/** One request's call, with a minute to spare. */
+const inScope = async <T>(fn: () => Promise<T>) =>
+  await runWithinRequestLatencyBudget(
+    { label: "search_case_law", budgetMs: 60_000 },
+    fn,
+  );
+
+test("a waiter with time left reads again when the shared call ended on its starter's deadline, and that failure is not held", async () => {
+  const clock = createTestClock();
+  const gate = deferred<undefined>();
+  let calls = 0;
+  const read = createTtlResultCache({
+    load: async (query: string) => {
+      calls += 1;
+      if (calls === 1) {
+        await gate.promise;
+        return Result.err(
+          new LegalBrowseFacetsError({
+            message: `${query} out of time`,
+            cause: ownBudgetExpiry(),
+          }),
+        );
+      }
+      return Result.ok(facets("CZE"));
+    },
+    key: (query: string) => query,
+    ttlMs: 60_000,
+    failureTtlMs: 30_000,
+    maxEntries: 3,
+    now: clock.now,
+  });
+
+  const starter = inScope(async () => await read("CZE"));
+  const waiter = inScope(async () => await read("CZE"));
+  gate.resolve(undefined);
+
+  expect(Result.isError(await starter)).toBe(true);
+  expect(await waiter).toEqual(Result.ok(facets("CZE")));
+  expect(calls).toBe(2);
+  // Not held for the failure window: the next request reads again.
+  expect(await read("CZE")).toEqual(Result.ok(facets("CZE")));
+  expect(calls).toBe(3);
+});
+
+test("a shared call that failed on its own fails every waiter", async () => {
+  const gate = deferred<undefined>();
+  let calls = 0;
+  const browseFacets = cacheOf(async () => {
+    calls += 1;
+    await gate.promise;
+    return Result.err(new LegalBrowseFacetsError({ message: "engine down" }));
+  });
+  const query = { excludedSourceIds: [], limit: 20 };
+
+  const starter = inScope(async () => await browseFacets(query));
+  const waiter = inScope(async () => await browseFacets(query));
+  gate.resolve(undefined);
+
+  expect(Result.isError(await starter)).toBe(true);
+  expect(Result.isError(await waiter)).toBe(true);
   expect(calls).toBe(1);
 });
 

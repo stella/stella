@@ -1,7 +1,11 @@
 import { createWindowReadCache } from "@/api/lib/files/window-read-cache";
 import { parsePersistedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
-import { awaitSharedRead } from "@/api/lib/legal-search/public-read-timeout-context";
+import {
+  awaitSharedRead,
+  type SharedRead,
+  startSharedRead,
+} from "@/api/lib/legal-search/public-read-timeout-context";
 import { LIMITS } from "@/api/lib/limits";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 
@@ -29,7 +33,7 @@ export const createDecisionRowAstCache = ({
     maxBytes,
     sizeOf: (ast) => JSON.stringify(ast).length * 3,
   });
-  const inFlight = new Map<string, Promise<DecisionRowAstLoad>>();
+  const inFlight = new Map<string, SharedRead<DecisionRowAstLoad>>();
   return async ({
     documentId,
     key,
@@ -41,17 +45,7 @@ export const createDecisionRowAstCache = ({
       recordReadWork("cacheHits");
       return cached;
     }
-    const pending = inFlight.get(key);
-    if (pending !== undefined) {
-      recordReadWork("cacheHits");
-      const result = await awaitSharedRead(pending);
-      if (result === DECISION_ROW_AST_VERSION_CHANGED) {
-        onVersionChanged?.();
-        return null;
-      }
-      return result;
-    }
-    const loading = (async () => {
+    const load = async (): Promise<DecisionRowAstLoad> => {
       const value = await read();
       if (value === DECISION_ROW_AST_VERSION_CHANGED) {
         return value;
@@ -59,11 +53,22 @@ export const createDecisionRowAstCache = ({
       const ast = deepFreeze(parsePersistedCorpusAst(value, documentId));
       cache.set(key, ast);
       return ast;
-    })().finally(() => {
+    };
+    const pending = inFlight.get(key);
+    if (pending !== undefined) {
+      recordReadWork("cacheHits");
+      const result = await awaitSharedRead(pending, load);
+      if (result === DECISION_ROW_AST_VERSION_CHANGED) {
+        onVersionChanged?.();
+        return null;
+      }
+      return result;
+    }
+    const loading = startSharedRead(load);
+    inFlight.set(key, loading);
+    const result = await loading.own.finally(() => {
       inFlight.delete(key);
     });
-    inFlight.set(key, loading);
-    const result = await loading;
     if (result === DECISION_ROW_AST_VERSION_CHANGED) {
       onVersionChanged?.();
       return null;
