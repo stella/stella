@@ -1808,7 +1808,7 @@ export default eslintCompatPlugin({
               }
             }
             for (const report of tracker.stale()) {
-              context.report({ node, ...report });
+              context.report({ node: staleReportNode(node), ...report });
             }
           },
         };
