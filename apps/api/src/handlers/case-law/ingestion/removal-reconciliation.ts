@@ -31,6 +31,7 @@ import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import { probeCzIsirRemoval } from "@/api/handlers/case-law/ingestion/adapters/cz-isir-removal";
 import { probeUkFclRemoval } from "@/api/handlers/case-law/ingestion/adapters/uk-fcl-removal";
 import { removeHeldAttachmentAtPublisher } from "@/api/handlers/case-law/ingestion/pipeline/held-decision-attachment";
+import { publisherRefusalHoldUntil } from "@/api/handlers/case-law/ingestion/publisher-refusal-hold";
 import { removalReconciliationStatus } from "@/api/handlers/case-law/ingestion/source-controls";
 import { removePublisherDecision } from "@/api/handlers/case-law/publisher-removal";
 import { captureError } from "@/api/lib/analytics/capture";
@@ -158,6 +159,12 @@ const readerForSource = (
   readRemovalControl(source.config) === "disabled"
     ? undefined
     : (probe ?? ownEntry(REMOVAL_SOURCE_PROBES, source.adapterKey));
+
+/** When the source's publisher may be asked again after a refusal any loop saw. */
+const publisherHoldEnd = (source: RemovalSource, now: Date): Date | null => {
+  const untilMs = publisherRefusalHoldUntil(source.config, now.getTime());
+  return untilMs === undefined ? null : new Date(untilMs);
+};
 
 const expectedSource = (
   sourceId: SafeId<"caseLawSource">,
@@ -732,6 +739,10 @@ const discoverPublisherRemovals = async ({
     if (reader === undefined) {
       return { type: "disabled", checked };
     }
+    const heldUntil = publisherHoldEnd(source, now());
+    if (heldUntil !== null) {
+      return { type: "paused", checked, resumeAt: heldUntil };
+    }
     const parsed = v.safeParse(
       v.nullable(removalCheckpointSchema),
       source.removalCheckpoint,
@@ -955,7 +966,8 @@ const retryPublisherRemovals = async ({
     }
     const reader =
       mode === "claimed-erasures" ||
-      source.removalCheckpoint?.status === "paused"
+      source.removalCheckpoint?.status === "paused" ||
+      publisherHoldEnd(source, now()) !== null
         ? undefined
         : readerForSource(source, probe);
     const isErasure =
@@ -1031,6 +1043,10 @@ const prepareRemovalRun = async ({
   const source = await readSource(scopedDb, sourceId);
   if (source === undefined || readerForSource(source, probe) === undefined) {
     return { type: "disabled", checked: 0 };
+  }
+  const heldUntil = publisherHoldEnd(source, now());
+  if (heldUntil !== null) {
+    return { type: "paused", checked: 0, resumeAt: heldUntil };
   }
   const state = v.parse(
     v.nullable(removalCheckpointSchema),

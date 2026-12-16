@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import { CZ_ISIR_METADATA_KEY } from "@stll/legal-ast/cz-isir-decision";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
@@ -1220,6 +1221,79 @@ if (!databaseUrl || !runPostgresTests) {
       await db
         .delete(caseLawSources)
         .where(eq(caseLawSources.id, isolatedSourceId));
+    });
+
+    test("a source its publisher refused is not probed until the stored hold ends", async () => {
+      const id = createSafeId<"caseLawDecision">();
+      const heldSourceId = createSafeId<"caseLawSource">();
+      const resumeAt = new Date(cycleNow.getTime() + 60_000);
+      const removalCheckpoint = {
+        status: "running",
+        cursor: null,
+        ceiling: id,
+      } as const;
+      await db.insert(caseLawSources).values(
+        caseLawSourceRow({
+          id: heldSourceId,
+          adapterKey: `removal-held-${heldSourceId}`,
+          name: "Held removal source",
+          config: {
+            ...enabledRemovalConfig,
+            [PUBLISHER_REFUSAL_UNTIL]: resumeAt.getTime(),
+          },
+          removalCheckpoint,
+        }),
+      );
+      await db.insert(caseLawDecisions).values({
+        id,
+        sourceId: heldSourceId,
+        sourceDocumentId: "uksc/2024/900004",
+        caseNumber: "[2024] UKSC 900004",
+        country: "GBR",
+        court: "UKSC",
+        language: "en",
+        fulltext: "still present",
+      });
+      let probes = 0;
+      const sweep = async (at: Date) =>
+        (
+          await reconcilePublisherRemovals({
+            scopedDb,
+            sourceId: heldSourceId,
+            signal: AbortSignal.timeout(10_000),
+            now: () => at,
+            probe: publisherRemovalProbe(async () => {
+              probes += 1;
+              return { type: "present", value: null };
+            }),
+          })
+        ).unwrap();
+
+      expect(await sweep(cycleNow)).toEqual({
+        type: "paused",
+        checked: 0,
+        retried: 0,
+        resumeAt,
+        nextRetryAt: resumeAt,
+      });
+      expect(probes).toBe(0);
+      expect(
+        (
+          await db
+            .select({ removalCheckpoint: caseLawSources.removalCheckpoint })
+            .from(caseLawSources)
+            .where(eq(caseLawSources.id, heldSourceId))
+        ).at(0)?.removalCheckpoint,
+      ).toEqual(removalCheckpoint);
+
+      expect(await sweep(resumeAt)).toMatchObject({
+        type: "complete",
+        checked: 1,
+      });
+      expect(probes).toBe(1);
+      await db
+        .delete(caseLawSources)
+        .where(eq(caseLawSources.id, heldSourceId));
     });
 
     test("a missing removal configuration disables the probe", async () => {

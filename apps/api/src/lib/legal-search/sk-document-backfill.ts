@@ -4,6 +4,7 @@
 // parser-output-unchanged: fetch processing uses the atomic claim snapshot; parsing is unchanged.
 // parser-output-unchanged: fetch entry takes an ID and writes require the claimed snapshot; parsing is unchanged.
 // parser-output-unchanged: the PDF download is read under a byte ceiling; a download within it parses as before.
+// parser-output-unchanged: a source its publisher holds is not asked; a fetched document parses as before.
 /**
  * Fetch and parse the PDFs behind Slovak court decisions.
  *
@@ -54,6 +55,7 @@ import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { publisherRefusalHoldUntil } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type {
   ReadOutcome,
   ReadUnavailableCause,
@@ -74,6 +76,7 @@ import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
+  caseLawSources,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { corpusStorageMode } from "@/api/env-base";
@@ -1752,6 +1755,8 @@ export type DecisionDocumentOutcome =
   | { status: "filled"; document: BackfilledDocument }
   | { status: "unavailable" }
   | { status: "claimed" }
+  /** The publisher refused this source; nothing was asked and no attempt counted. */
+  | { status: "publisher-held"; untilMs: number }
   | DeferredDocumentOwnershipRefusal
   /** The source moved mid-fetch; the queue's next pass fetches the current version. */
   | { status: "superseded" }
@@ -1875,6 +1880,25 @@ const parseFetchedDocument = async ({
   }
 };
 
+/** The stored hold of the source's publisher, while it lasts. */
+const readPublisherHold = async (
+  fence: DeferredDocumentSourceFence,
+): Promise<number | undefined> => {
+  const source = await fence.scopedDb(async (tx) =>
+    (
+      await tx
+        .select({ config: caseLawSources.config })
+        .from(caseLawSources)
+        .where(eq(caseLawSources.id, fence.sourceId))
+        .limit(1)
+    ).at(0),
+  );
+  return publisherRefusalHoldUntil(
+    source?.config,
+    Temporal.Now.instant().epochMilliseconds,
+  );
+};
+
 const runDecisionDocumentFetch = async ({
   decisionId,
   fetchDocument,
@@ -1886,6 +1910,11 @@ const runDecisionDocumentFetch = async ({
 }: FetchDecisionDocumentOptions & {
   fence: DeferredDocumentSourceFence;
 }): Promise<DecisionDocumentOutcome> => {
+  // Before the claim: a claim counts an attempt, and none is made here.
+  const heldUntilMs = await readPublisherHold(fence);
+  if (heldUntilMs !== undefined) {
+    return { status: "publisher-held", untilMs: heldUntilMs };
+  }
   const claim = await claimDocumentFetchOwned({
     decisionId,
     fence,
@@ -2228,6 +2257,7 @@ export const fetchDecisionDocument = async (
         case "superseded":
         case "busy":
         case "lost":
+        case "publisher-held":
           return DOCUMENT_FETCH_OUTCOME.ok;
         case "deferred":
         case "parked": {

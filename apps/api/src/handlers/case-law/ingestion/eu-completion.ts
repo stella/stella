@@ -89,6 +89,7 @@ type EuCompletionDependencies = {
     ReturnType<typeof createEuCompletionStore>,
     | "loadControls"
     | "loadSourceGateState"
+    | "loadPublisherHold"
     | "getApproval"
     | "reserve"
     | "pickup"
@@ -227,6 +228,19 @@ const createCompletionChecks = (
           message: "Completion is held by the publisher cooldown",
           reason: "publisher-refused",
           publisherCooldownUntil: cooldown,
+        }),
+      );
+    }
+    const heldUntilMs = await dependencies.store.loadPublisherHold(
+      sourceId,
+      now(),
+    );
+    if (heldUntilMs !== undefined) {
+      return Result.err(
+        new EuCompletionStop({
+          message: "Completion is held by the source's publisher refusal",
+          reason: "publisher-refused",
+          publisherCooldownUntil: heldUntilMs,
         }),
       );
     }

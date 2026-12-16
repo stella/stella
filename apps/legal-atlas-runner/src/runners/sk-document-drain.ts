@@ -95,6 +95,7 @@ const emptySummary = (): DeferredDocumentDrainSummary => ({
   lastErrorDiagnostic: undefined,
   lastFailureDetail: undefined,
   parked: 0,
+  "publisher-held": 0,
   superseded: 0,
   unavailable: 0,
 });
@@ -172,6 +173,8 @@ export type DeferredDocumentDrainOptions = {
  * - an empty queue doubles its sleep towards the idle ceiling, so a
  *   drained backlog stops asking the database every half second. Any
  *   document found resets it.
+ * - a source its publisher refused sleeps until the stored hold ends, at
+ *   most one idle ceiling at a time, so a hold lifted early is noticed.
  * - a scan that spent its row budget keeps the fetch gap: more candidates
  *   remain, so a page of cooling documents cannot trigger idle backoff.
  * - a throw doubles its delay towards the failure ceiling. The unit
@@ -273,6 +276,12 @@ export const runDeferredDocumentDrain = async ({
           if (outcome.status === "deferred" || outcome.status === "parked") {
             summary.failures[outcome.failure] += 1;
             summary.lastFailureDetail = outcome.detail;
+          }
+          if (outcome.status === "publisher-held") {
+            delayMs = Math.min(
+              Math.max(outcome.untilMs - now(), timing.fetchDelayMs),
+              timing.idleSleepMaxMs,
+            );
           }
           break;
         }

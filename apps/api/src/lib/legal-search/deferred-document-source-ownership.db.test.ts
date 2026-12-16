@@ -2,7 +2,9 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
+import { PUBLISHER_REFUSAL_UNTIL } from "@stll/case-law-ingestion-core/publisher-refusal-hold";
 import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
+import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -175,6 +177,38 @@ if (!databaseUrl || !enabled) {
       }
       expect(await first).toEqual({ status: "unavailable" });
       expect((await readSource(sourceId))?.ingestionLeaseToken).toBeNull();
+    });
+
+    test("a source its publisher refused is neither asked nor charged an attempt until the hold ends", async () => {
+      const { sourceId, decisionId } = await fixture();
+      const untilMs = Temporal.Now.instant().epochMilliseconds + 3_600_000;
+      let asked = 0;
+      const fetchOnce = async () =>
+        await fetchDecisionDocument({
+          checkRetention: () => undefined,
+          rawStorage: memorySkDocumentRawStorage().storage,
+          decisionId,
+          scopedDb,
+          signal: new AbortController().signal,
+          fetchDocument: async () => {
+            asked += 1;
+            return readOfResponse(new Response(null, { status: 404 }));
+          },
+        });
+      const holdUntil = async (deadline: number) =>
+        await db
+          .update(caseLawSources)
+          .set({ config: { [PUBLISHER_REFUSAL_UNTIL]: deadline } })
+          .where(eq(caseLawSources.id, sourceId));
+
+      await holdUntil(untilMs);
+      expect(await fetchOnce()).toEqual({ status: "publisher-held", untilMs });
+      expect(asked).toBe(0);
+      expect((await readDecision(decisionId))?.documentFetchAttempts).toBe(0);
+
+      await holdUntil(Temporal.Now.instant().epochMilliseconds - 1);
+      expect(await fetchOnce()).toEqual({ status: "unavailable" });
+      expect(asked).toBe(1);
     });
 
     test("a deferred writer settles while an ingestion lease remains held", async () => {

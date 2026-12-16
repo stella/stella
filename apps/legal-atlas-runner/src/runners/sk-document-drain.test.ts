@@ -76,6 +76,7 @@ const OUTCOMES = {
   },
   unavailable: { status: "unavailable" },
   claimed: { status: "claimed" },
+  "publisher-held": { status: "publisher-held", untilMs: 0 },
   busy: { status: "busy" },
   lost: { status: "lost" },
   superseded: { status: "superseded" },
@@ -507,6 +508,41 @@ describe("sk document drain", () => {
         () => TIMING.fetchDelayMs,
       ),
     );
+  });
+
+  test("a source its publisher refused is left alone until the hold ends", async () => {
+    const untilMs = 3000;
+    const run = await runDrain({
+      queue: queueOf(["held", "after"]),
+      respond: ({ caseNumber }) =>
+        caseNumber === "held"
+          ? { status: "publisher-held", untilMs }
+          : OUTCOMES.filled,
+      polls: 2,
+    });
+
+    expect(fetchedAt(run, "after")).toBe(untilMs);
+    expect(run.summaries.at(0)).toMatchObject({
+      "publisher-held": 1,
+      filled: 1,
+      failed: 0,
+    });
+  });
+
+  test("a long hold is read again every idle ceiling, so one lifted early is noticed", async () => {
+    const run = await runDrain({
+      queue: queueOf(["doc-1", "doc-2", "doc-3"]),
+      respond: () => ({
+        status: "publisher-held",
+        untilMs: 10 * TIMING.idleSleepMaxMs,
+      }),
+      polls: 3,
+    });
+
+    expect(gapsBetween(run, "fetch")).toEqual([
+      TIMING.idleSleepMaxMs,
+      TIMING.idleSleepMaxMs,
+    ]);
   });
 
   test("a failing fetch neither wedges the walk nor speeds it up", async () => {
