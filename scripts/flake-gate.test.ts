@@ -850,7 +850,7 @@ test.each([
 /** Runs the gate over files whose every run takes exactly its given time. */
 const steadyGate = async (durations: readonly number[], budgetMs: number) => {
   let elapsed = 0;
-  const targets = durations.map((_, index) =>
+  const targets: readonly Target[] = durations.map((_, index) =>
     targetFor("/fixture", `${String(index)}.test.ts`),
   );
   return await executeGate({
