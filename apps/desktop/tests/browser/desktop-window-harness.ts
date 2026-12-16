@@ -356,6 +356,18 @@ const openWindow = async (
         }) satisfies ActivitySetupSnapshot,
       // The native defaults: awake while agents work, not on battery.
       keep_awake_get_settings: () => ({ enabled: true, onBattery: false }),
+      // Local MCP defaults: off until the member enables a source.
+      local_mcp_get_settings: () => ({
+        activityBlockedByPolicy: false,
+        blockedByPolicy: false,
+        configSnippet: null,
+        executablePath:
+          "/Applications/stella.app/Contents/MacOS/stella-desktop",
+        shareActivity: false,
+        shareTranscribe: false,
+        signedIn: true,
+        transcribeBlockedByPolicy: false,
+      }),
       // Consent given, so Settings lays out its stella AI drafting rows too.
       billing_draft_get_settings: () => ({
         policy: "account",

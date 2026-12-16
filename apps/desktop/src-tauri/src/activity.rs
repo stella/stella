@@ -80,7 +80,7 @@ macro_rules! define_activity_retention {
       #[cfg(test)]
       const ALL: &'static [Self] = &[$(Self::$variant),+];
 
-      fn days(self) -> u64 {
+      pub(crate) fn days(self) -> u64 {
         match self {
           $(Self::$variant => $days),+
         }
@@ -1012,14 +1012,30 @@ fn store_root() -> Option<PathBuf> {
 /// The store of `namespace` under its existing key, for what Activity keeps
 /// while it cannot record; `None` without a key, which is never created here.
 pub(crate) fn keyed_store(namespace: &str) -> Option<ActivityStore> {
+  keyed_store_checked(namespace).ok().flatten()
+}
+
+/// Like [`keyed_store`], but surfaces Keychain read failures and timeouts as
+/// `Err` instead of collapsing them with an uninitialized store.
+pub(crate) fn keyed_store_checked(
+  namespace: &str,
+) -> Result<Option<ActivityStore>, String> {
   if local_store::debug_build_is_memory_only(DEBUG_PERSISTENCE_ENV) {
-    return None;
+    return Ok(None);
   }
-  let root = store_root()?.join(namespace);
+  let Some(root) = store_root() else {
+    return Err("Activity storage directory is unavailable".to_string());
+  };
+  let root = root.join(namespace);
   match read_store_key(namespace) {
-    Ok(LocalDataKeyLookup::Found(key)) => Some(ActivityStore::new(key, root)),
-    Ok(LocalDataKeyLookup::Missing)
-    | Err(StoreKeyError::Unreadable(_) | StoreKeyError::NotAnswering) => None,
+    Ok(LocalDataKeyLookup::Found(key)) => Ok(Some(ActivityStore::new(key, root))),
+    Ok(LocalDataKeyLookup::Missing) => Ok(None),
+    Err(StoreKeyError::Unreadable(reason)) => {
+      Err(format!("Activity encryption key is unreadable: {reason}"))
+    }
+    Err(StoreKeyError::NotAnswering) => {
+      Err("Activity encryption key lookup timed out".to_string())
+    }
   }
 }
 

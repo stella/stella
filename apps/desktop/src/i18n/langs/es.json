@@ -1173,6 +1173,22 @@
     },
     "title": "Carpetas vinculadas"
   },
+  "localMcp": {
+    "activityDescription": "Permitir a los clientes MCP locales leer los días de Actividad registrados, títulos depurados y asignaciones de asuntos.",
+    "activityTitle": "Compartir cronología de Actividad",
+    "configCopied": "Configuración copiada",
+    "configDescription": "Añade este servidor en Claude Desktop, Claude Code, Codex o Cursor para consultar los datos locales habilitados por stdio.",
+    "configTitle": "Configuración del cliente",
+    "copyConfig": "Copiar configuración",
+    "description": "Exponer los datos locales seleccionados a clientes MCP locales configurados por stdio con un token de acceso local. Desactivado por defecto; los clientes de IA conectados pueden enviar estos datos a proveedores externos de IA.",
+    "errorSave": "No se pudo guardar la configuración del servidor MCP local. Inténtalo de nuevo.",
+    "managedOff": "Tu organización ha desactivado el acceso MCP local en este equipo.",
+    "rotateToken": "Rotar token",
+    "signInRequired": "Inicia sesión en stella para activar el uso compartido MCP local.",
+    "title": "Servidor MCP local",
+    "transcribeDescription": "Permitir a los clientes MCP locales listar, buscar y leer tu historial guardado de Transcripción.",
+    "transcribeTitle": "Compartir historial de Transcripción"
+  },
   "localSkills": {
     "add": "Añadir carpeta",
     "description": "Carpetas de habilidades en este ordenador. Las ejecuciones locales de este ordenador pueden usarlas y no se sube nada de ellas.",

@@ -1173,6 +1173,22 @@
     },
     "title": "Lingitud kaustad"
   },
+  "localMcp": {
+    "activityDescription": "Lubage kohalikel MCP-klientidel lugeda salvestatud Tegevuse päevi, puhastatud pealkirju ja toimikute seoseid.",
+    "activityTitle": "Jaga Tegevuse ajajoont",
+    "configCopied": "Seadistus kopeeritud",
+    "configDescription": "Lisage see server Claude Desktopi, Claude Code'i, Codexisse või Cursorisse, et pärida lubatud kohalikke andmeid stdio kaudu.",
+    "configTitle": "Kliendi seadistus",
+    "copyConfig": "Kopeeri seadistus",
+    "description": "Tehke valitud seadmesisesed andmed kättesaadavaks seadistatud kohalikele MCP-klientidele stdio kaudu kohaliku juurdepääsutõendiga. Vaikimisi väljas; ühendatud tehisintellekti kliendid võivad neid andmeid saata välistele pakkujatele.",
+    "errorSave": "Kohaliku MCP-serveri seadete salvestamine ebaõnnestus. Proovige uuesti.",
+    "managedOff": "Teie organisatsioon on kohaliku MCP-juurdepääsu selles arvutis välja lülitanud.",
+    "rotateToken": "Vaheta tõend",
+    "signInRequired": "Kohaliku MCP-jagamise lubamiseks logige rakendusse stella sisse.",
+    "title": "Kohalik MCP-server",
+    "transcribeDescription": "Lubage kohalikel MCP-klientidel sirvida, otsida ja lugeda salvestatud transkriptsioonide ajalugu.",
+    "transcribeTitle": "Jaga transkriptsioonide ajalugu"
+  },
   "localSkills": {
     "add": "Lisa kaust",
     "description": "Oskuste kaustad selles arvutis. Selle arvuti kohalikud käivitused saavad neid kasutada ja nende sisust ei laadita midagi üles.",

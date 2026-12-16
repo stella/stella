@@ -1173,6 +1173,22 @@
     },
     "title": "Csatolt mappák"
   },
+  "localMcp": {
+    "activityDescription": "Engedélyezi a helyi MCP-klienseknek a rögzített Tevékenység-napok, tisztított címek és ügy-hozzárendelések olvasását.",
+    "activityTitle": "Tevékenység idővonal megosztása",
+    "configCopied": "Konfiguráció másolva",
+    "configDescription": "Add hozzá ezt a szervert a Claude Desktop, Claude Code, Codex vagy Cursor alkalmazáshoz az engedélyezett helyi adatok stdio-n keresztüli lekérdezéséhez.",
+    "configTitle": "Kliens konfiguráció",
+    "copyConfig": "Konfiguráció másolása",
+    "description": "A kiválasztott helyi adatok megosztása a beállított helyi MCP-kliensekkel stdio-n keresztül, helyi hozzáférési tokennel. Alapértelmezés szerint kikapcsolva; a csatlakoztatott AI-kliensek külső AI-szolgáltatóknak továbbíthatják az adatokat.",
+    "errorSave": "Nem sikerült menteni a helyi MCP-beállításokat. Próbáld újra.",
+    "managedOff": "A szervezeted kikapcsolta a helyi MCP-hozzáférést ezen a számítógépen.",
+    "rotateToken": "Token cseréje",
+    "signInRequired": "Jelentkezz be a stella alkalmazásba a helyi MCP-megosztás bekapcsolásához.",
+    "title": "Helyi MCP-szerver",
+    "transcribeDescription": "Engedélyezi a helyi MCP-klienseknek a mentett Átirat-előzmények listázását, keresését és olvasását.",
+    "transcribeTitle": "Átirat-előzmények megosztása"
+  },
   "localSkills": {
     "add": "Mappa hozzáadása",
     "description": "Készségmappák ezen a számítógépen. A számítógép helyi futtatásai használhatják őket, a tartalmukból pedig semmi nem töltődik fel.",

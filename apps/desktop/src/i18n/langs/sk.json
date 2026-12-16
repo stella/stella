@@ -1173,6 +1173,22 @@
     },
     "title": "Prepojené priečinky"
   },
+  "localMcp": {
+    "activityDescription": "Povoliť lokálnym klientom MCP čítať zaznamenané dni v Aktivite, očistené názvy a priradenia ku spisom.",
+    "activityTitle": "Zdieľať časovú os Aktivity",
+    "configCopied": "Konfigurácia skopírovaná",
+    "configDescription": "Pridajte tento server do Claude Desktop, Claude Code, Codex alebo Cursor na dopytovanie povolených lokálnych údajov cez stdio.",
+    "configTitle": "Konfigurácia klienta",
+    "copyConfig": "Kopírovať konfiguráciu",
+    "description": "Sprístupniť vybrané údaje v tomto počítači nakonfigurovaným lokálnym klientom MCP cez stdio pomocou lokálneho prístupového tokenu. Predvolene vypnuté; pripojené AI aplikácie môžu tieto údaje odosielať externým poskytovateľom AI.",
+    "errorSave": "Nastavenia lokálneho servera MCP sa nepodarilo uložiť. Skúste to znova.",
+    "managedOff": "Vaša organizácia na tomto počítači vypla lokálny prístup MCP.",
+    "rotateToken": "Obnoviť token",
+    "signInRequired": "Na zapnutie lokálneho zdieľania MCP sa prihláste do aplikácie stella.",
+    "title": "Lokálny server MCP",
+    "transcribeDescription": "Povoliť lokálnym klientom MCP zobrazovať, vyhľadávať a čítať uloženú históriu Prepisu.",
+    "transcribeTitle": "Zdieľať históriu Prepisu"
+  },
   "localSkills": {
     "add": "Pridať priečinok",
     "description": "Priečinky so zručnosťami v tomto počítači. Miestne behy na tomto počítači ich môžu používať a nič z nich sa nenahráva.",

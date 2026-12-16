@@ -1173,6 +1173,22 @@
     },
     "title": "Propojené složky"
   },
+  "localMcp": {
+    "activityDescription": "Povolit místním klientům MCP číst zaznamenané dny v Aktivitě, očištěné názvy a přiřazení ke spisům.",
+    "activityTitle": "Sdílet časovou osu Aktivity",
+    "configCopied": "Konfigurace zkopírována",
+    "configDescription": "Přidejte tento server do Claude Desktop, Claude Code, Codex nebo Cursor pro dotazování povolených místních dat přes stdio.",
+    "configTitle": "Konfigurace klienta",
+    "copyConfig": "Kopírovat konfiguraci",
+    "description": "Zpřístupnit vybraná data v tomto počítači nakonfigurovaným místním klientům MCP přes stdio pomocí místního přístupového tokenu. Ve výchozím stavu vypnuto; připojené AI aplikace mohou tato data odesílat externím poskytovatelům AI.",
+    "errorSave": "Nastavení místního serveru MCP se nepodařilo uložit. Zkuste to znovu.",
+    "managedOff": "Vaše organizace v tomto počítači vypnula místní přístup MCP.",
+    "rotateToken": "Obnovit token",
+    "signInRequired": "Pro zapnutí místního sdílení MCP se přihlaste do aplikace stella.",
+    "title": "Místní server MCP",
+    "transcribeDescription": "Povolit místním klientům MCP zobrazovat, vyhledávat a číst uloženou historii Přepisu.",
+    "transcribeTitle": "Sdílet historii Přepisu"
+  },
   "localSkills": {
     "add": "Přidat složku",
     "description": "Složky s dovednostmi v tomto počítači. Místní běhy na tomto počítači je mohou používat a nic z nich se nenahrává.",

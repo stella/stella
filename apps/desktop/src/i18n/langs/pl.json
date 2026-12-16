@@ -1173,6 +1173,22 @@
     },
     "title": "Połączone foldery"
   },
+  "localMcp": {
+    "activityDescription": "Zezwól lokalnym klientom MCP na odczyt zapisanych dni Aktywności, oczyszczonych tytułów i przypisań do spraw.",
+    "activityTitle": "Udostępnij oś czasu Aktywności",
+    "configCopied": "Konfiguracja skopiowana",
+    "configDescription": "Dodaj ten serwer w Claude Desktop, Claude Code, Codex lub Cursor, aby odpytywać udostępnione dane lokalne przez stdio.",
+    "configTitle": "Konfiguracja klienta",
+    "copyConfig": "Kopiuj konfigurację",
+    "description": "Udostępnij wybrane dane z tego komputera skonfigurowanym lokalnym klientom MCP przez stdio z użyciem lokalnego tokenu dostępu. Domyślnie wyłączone; podłączone aplikacje AI mogą przesyłać te dane zewnętrznym dostawcom AI.",
+    "errorSave": "Nie udało się zapisać ustawień lokalnego serwera MCP. Spróbuj ponownie.",
+    "managedOff": "Twoja organizacja wyłączyła lokalny dostęp MCP na tym komputerze.",
+    "rotateToken": "Odnów token",
+    "signInRequired": "Zaloguj się w aplikacji stella, aby włączyć lokalne udostępnianie MCP.",
+    "title": "Lokalny serwer MCP",
+    "transcribeDescription": "Zezwól lokalnym klientom MCP na przeglądanie, wyszukiwanie i odczyt zapisanej historii Transkrypcji.",
+    "transcribeTitle": "Udostępnij historię Transkrypcji"
+  },
   "localSkills": {
     "add": "Dodaj folder",
     "description": "Foldery z umiejętnościami na tym komputerze. Lokalne uruchomienia na tym komputerze mogą z nich korzystać, a nic z ich zawartości nie jest przesyłane.",

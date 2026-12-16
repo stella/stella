@@ -10,5 +10,9 @@ fn main() {
   if let Some(code) = stella_desktop_lib::run_dictation_worker() {
     std::process::exit(code);
   }
+  // Local stdio MCP server for opt-in on-device data; starts no app.
+  if let Some(code) = stella_desktop_lib::run_local_mcp() {
+    std::process::exit(code);
+  }
   stella_desktop_lib::run()
 }
