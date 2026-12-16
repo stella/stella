@@ -8,7 +8,11 @@ import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy";
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
-import type { CreateIngestionDbOptions } from "@/api/db/scoped";
+import type {
+  CreateIngestionDbOptions,
+  RlsDatabase,
+  RlsDatabaseMarker,
+} from "@/api/db/scoped";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 /**
@@ -113,3 +117,21 @@ export const transactionScopedDb =
     await database.transaction(
       async (tx) => await callback(testTransaction(tx)),
     );
+
+/** A row-security database on a test driver: each of its transactions is one. */
+export type DriverRlsDatabase = RlsDatabaseMarker & {
+  transaction: <TResult>(
+    run: (tx: DriverTransaction) => Promise<TResult>,
+  ) => Promise<TResult>;
+};
+
+/**
+ * The test database typed as production's row-security database, for the
+ * handle factories that take one (`createRootRunActor`, `createScopedDb`).
+ * Every transaction they open switches to the application role. The database
+ * runs the same schema, roles and policies; only its driver's transaction type
+ * differs from production's.
+ */
+export const applicationRoleDatabase = (
+  database: DriverRlsDatabase,
+): RlsDatabase<Transaction> => asTestRaw<RlsDatabase<Transaction>>(database);

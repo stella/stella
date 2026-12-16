@@ -6,6 +6,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { toSafeId } from "@/api/lib/branded-types";
 import { clauseBodyToRichPatch } from "@/api/lib/clauses/clause-to-patch";
 import type { ClauseBody } from "@/api/lib/clauses/types";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { resolveClauseSlotBodies } from "./resolve-clause-slots";
 
@@ -69,11 +70,8 @@ const makeScopedDb = (rows: FakeRows): FakeDb => {
     }),
   };
 
-  // SAFETY: test stub; resolveClauseSlots only touches the batched relational
-  // findMany methods and the select chain modeled above.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-  const scopedDb = (async (fn: (tx: unknown) => Promise<unknown>) =>
-    fn(fakeTx)) as unknown as ScopedDb;
+  const scopedDb: ScopedDb = async (run) =>
+    await run(transactionDouble(fakeTx));
 
   return { scopedDb, readCount: () => reads };
 };

@@ -11,20 +11,20 @@ import { and, eq } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
 
-import type { rootDb, Transaction } from "@/api/db/root";
+import type { rootDb } from "@/api/db/root";
 import {
   documentProcessingRuns,
   extractedContent,
   signals,
   workspaceMembers,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import * as contentEncryption from "@/api/lib/content-encryption";
 import { DOCUMENT_OCR_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
 import { runDocumentDeadlineScout } from "@/api/lib/scouts/document-deadlines";
 import * as modelTransport from "@/api/lib/tanstack-ai-generate";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -133,7 +133,7 @@ test("matter removal before model dispatch cancels deadline extraction", async (
       async () =>
         await runDocumentDeadlineScout({
           db: asTestRaw<typeof rootDb>(testDb),
-          database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+          database: applicationRoleDatabase(testDb),
           sourceRunId: runId,
           admit: async ({ run }) =>
             await Result.tryPromise({

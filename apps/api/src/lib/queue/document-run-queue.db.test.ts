@@ -35,6 +35,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -53,7 +54,7 @@ const testState = createTestState({ file: import.meta.path, config: env });
 
 testState.beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
-  database = asTestRaw<RlsDatabase<Transaction>>(testDb);
+  database = applicationRoleDatabase(testDb);
   testState.setConfig("FEATURE_LEGAL_LISTS", true);
   testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
     "legal-lists": [{ type: "organization", organizationId: ids.orgA }],

@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 import * as v from "valibot";
 

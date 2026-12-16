@@ -1,3 +1,12 @@
+/**
+ * Requeueing Slovak court decisions whose document was settled as empty.
+ *
+ * The fixture pairs each qualifying decision with ones that differ from it in
+ * a single column (text present, still pending, no document address, an AST
+ * with blocks, an attempt before the window), so a selection that loosens
+ * or tightens any one condition fails here. A requeued decision must be one
+ * the walk hands out again, and a second run must find nothing left to do.
+ */
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { asc, eq, inArray, sql } from "drizzle-orm";
@@ -22,15 +31,6 @@ import {
 } from "@/api/lib/legal-search/sk-emptied-document-repair";
 import type { EmptiedDocumentRepairRow } from "@/api/lib/legal-search/sk-emptied-document-repair-command";
 import { runEmptiedDocumentRepair } from "@/api/lib/legal-search/sk-emptied-document-repair-command";
-/**
- * Requeueing Slovak court decisions whose document was settled as empty.
- *
- * The fixture pairs each qualifying decision with ones that differ from it in
- * a single column (text present, still pending, no document address, an AST
- * with blocks, an attempt before the window), so a selection that loosens
- * or tightens any one condition fails here. A requeued decision must be one
- * the walk hands out again, and a second run must find nothing left to do.
- */
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";

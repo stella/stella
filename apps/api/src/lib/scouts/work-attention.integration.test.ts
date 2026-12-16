@@ -13,7 +13,7 @@ import { WORK_OBLIGATION_STATUS } from "@stll/api-contract/workflow-status";
 import type { WorkObligationStatus } from "@stll/api-contract/workflow-status";
 import { DAY_IN_MS, parseTimeZoneId } from "@stll/time";
 
-import type { rootDb, Transaction } from "@/api/db/root";
+import type { rootDb } from "@/api/db/root";
 import {
   entities,
   organizationSettings,
@@ -23,7 +23,6 @@ import {
   workObligationEvents,
   workObligations,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
@@ -31,6 +30,7 @@ import { brandPersistedEntityId } from "@/api/lib/safe-id-boundaries";
 import { runWorkAttentionScout } from "@/api/lib/scouts/work-attention";
 import type { WorkAttentionScoutDependencies } from "@/api/lib/scouts/work-attention";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -187,7 +187,7 @@ const seedWork = async (work: SeedWork) => {
 const dependencies = (): WorkAttentionScoutDependencies => ({
   db: asTestRaw<typeof rootDb>(testDb),
   createScopedDb: (options) =>
-    createRootScopedDb(options, asTestRaw<RlsDatabase<Transaction>>(testDb)),
+    createRootScopedDb(options, applicationRoleDatabase(testDb)),
 });
 
 /**

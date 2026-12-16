@@ -15,7 +15,6 @@ import { eq, inArray } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   documentReviewFindings,
   documentReviewRuns,
@@ -23,7 +22,6 @@ import {
   workspaceMembers,
 } from "@/api/db/schema";
 import { markRlsDatabase } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { NEUTRAL_PERSPECTIVE } from "@/api/lib/document-review/contract";
 import * as preparation from "@/api/lib/document-review/prepare-review-files";
@@ -42,11 +40,11 @@ import {
 } from "@/api/lib/root-scoped-db";
 import { brandPersistedDocumentReviewRunId } from "@/api/lib/safe-id-boundaries";
 import * as modelTransport from "@/api/lib/tanstack-ai-generate";
-import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -343,7 +341,7 @@ describe("document review input readiness", () => {
         ...actor,
         inputDb: createRootMembershipScopedDb(
           scope,
-          asTestRaw<RlsDatabase<Transaction>>(failingDatabase),
+          applicationRoleDatabase(failingDatabase),
         ),
       },
       testModelAdmission(actor.organizationId),

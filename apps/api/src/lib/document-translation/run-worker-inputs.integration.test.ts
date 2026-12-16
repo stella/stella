@@ -22,13 +22,11 @@ import { eq } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   documentTranslationRuns,
   documentTranslationUnits,
   workspaceMembers,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import {
   DD_REPORT_KEY,
   getBuiltinReportTemplate,
@@ -46,7 +44,7 @@ import { createRootRunActor } from "@/api/lib/root-scoped-db";
 import { brandPersistedDocumentTranslationRunId } from "@/api/lib/safe-id-boundaries";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -58,7 +56,7 @@ const BUCKET = process.env["S3_BUCKET"] ?? "stella";
 
 await initBuiltinReportTemplates();
 const { testDb, ids } = await getRlsFixture();
-const database = asTestRaw<RlsDatabase<Transaction>>(testDb);
+const database = applicationRoleDatabase(testDb);
 const fakeS3 = startFakeS3();
 
 const originalOrganizationMember = (
