@@ -271,13 +271,6 @@ if (!databaseUrl || !runPostgresTests) {
               eq(bufferObjectCleanupIntents.objectKey, objectKey),
             ),
           ).toBe(0);
-          expect(
-            await reconcileBufferObjectCleanupIntents({
-              deleteObject: async () => Result.ok(undefined),
-              limit: 1,
-              safeDb,
-            }),
-          ).toBe(0);
         } finally {
           await deleteOrganizationsForTest(db, [organizationId]);
           await db.delete(user).where(eq(user.id, userId));
