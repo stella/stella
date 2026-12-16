@@ -265,7 +265,7 @@ const whyPackStays = async (
       await readCorpusS3Range({ key: address, ...range, signal }),
   });
   return footer
-    .unwrap(`The members of ${address} are not known`)
+    .unwrap("A pack is kept unless its list of members can be read")
     .members.some(({ kind }) => kind === "raw")
     ? "raw-members"
     : null;

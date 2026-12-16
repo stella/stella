@@ -149,6 +149,7 @@ export const eraseCancelledIntentObjects = async ({
   const erasures = await Promise.all(
     cancelledIntents.map(async (intent) => ({
       intentId: intent.id,
+      // db-await-in-loop: at most one active reservation per decision, three objects; each commits its own hold, so a failure undoes no other's
       erasure: await eraseCorpusObjects({
         keys: {
           textKey: intent.textKey,
