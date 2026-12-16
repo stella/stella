@@ -644,9 +644,7 @@ describe("auto mode unchecked tool approvals", () => {
   test("a can_use_tool request marked auto_mode_unchecked offers only one-off approval options", async () => {
     const session = new ClaudeCodeTurnSession({
       gracePeriodMs: 50,
-      detached: (promise) => {
-        void promise;
-      },
+      detached: () => undefined,
       stellaServer: "stella",
       sandboxNetworkHosts: new Set(),
       network: "open",
