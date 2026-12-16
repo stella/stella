@@ -899,15 +899,22 @@ const VERSION_MATRICES = [
   },
   {
     versions: "two versions, either no longer read",
-    sequences: sequencesOf(
-      2,
-      versionsOf(
-        [SET_ASIDE, UPHELD, NO_REVIEW],
-        [...UNREAD_AFTER, ...REPLAYED_RECORDS],
+    // Each beside one that says otherwise, under every record of that one.
+    sequences: [
+      { result: SET_ASIDE, others: [UPHELD, NO_REVIEW] },
+      { result: NO_REVIEW, others: [SET_ASIDE] },
+    ].flatMap(({ result, others }) =>
+      versionsOf([result], UNREAD_AFTER).flatMap((unread) =>
+        versionsOf(others, [...UNREAD_AFTER, ...REPLAYED_RECORDS]).flatMap(
+          (other) => [
+            [unread, other],
+            [other, unread],
+          ],
+        ),
       ),
     ),
-    works: 441,
-    multisets: 231,
+    works: 84 + 42,
+    multisets: 42 + 21 - 9,
   },
   {
     versions: "three versions, some no longer read",
@@ -927,7 +934,7 @@ const VERSION_MATRICES = [
   },
 ] as const;
 
-// timeout: one PGlite schema boot and under 450 works of up to three versions.
+// timeout: one PGlite schema boot and under 300 works of up to three versions.
 test.each(VERSION_MATRICES)(
   "the newest notice answers, and versions that still disagree read as unknown, in any order: $versions",
   async ({ sequences, works: workCount, multisets }) => {
