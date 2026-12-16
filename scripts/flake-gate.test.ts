@@ -1,8 +1,11 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
+import fc from "fast-check";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+
+import { assertProperty } from "@stll/property-testing";
 
 import apiManifest from "../apps/api/package.json" with { type: "json" };
 import { parseGatedTestSelection } from "../apps/api/scripts/gated-test-selection";
@@ -222,7 +225,8 @@ test("the real API manifest selects unit and Postgres files through their exact 
   const unit = "apps/api/scripts/api-test-command.test.ts";
   const postgres = "apps/api/src/db/prod-parity.postgres.test.ts";
   // The regression must reach the compound script and service wrapper from the repository.
-  expect(apiManifest.scripts.test).toContain(
+  expect(apiManifest.scripts.test).toContain("bun run generate:runtime &&");
+  expect(apiManifest.scripts["generate:runtime"]).toContain(
     "bun --cwd=../../packages/cli run codegen:runtime &&",
   );
   expect(apiManifest.scripts.test).toContain("&& bun scripts/run-tests.ts");
@@ -777,6 +781,122 @@ test("actual elapsed budget includes probes and stops repeat execution", async (
   expect(report.results.map(({ runs }) => runs)).toEqual([1, 1]);
 });
 
+test.each([
+  {
+    cut: "at 1.2 times its first run is inconclusive",
+    budgetMs: 220,
+    failures: 0,
+    row: "| a.test.ts | 2 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 1.2 times the first run); reduced repeats (cost cap) |",
+  },
+  {
+    cut: "just below 3 times its first run is inconclusive",
+    budgetMs: 399,
+    failures: 0,
+    row: "| a.test.ts | 3 | 1 | 0 | iteration 2 inconclusive (cut by the budget at 2.9 times the first run); reduced repeats (cost cap) |",
+  },
+  {
+    cut: "at 3 times its first run fails as a hang",
+    budgetMs: 400,
+    failures: 1,
+    row: "| a.test.ts | 4 | 2 | 1 | failed iterations 2; stopped before the plan (cost cap); reduced repeats (cost cap) |",
+  },
+  {
+    cut: "past 3 times its first run fails as a hang",
+    budgetMs: 1000,
+    failures: 1,
+    row: "| a.test.ts | 5 | 2 | 1 | failed iterations 2; stopped before the plan (cost cap) |",
+  },
+])("a repeat the budget ends $cut", async ({ budgetMs, failures, row }) => {
+  let elapsed = 0;
+  const printed: string[] = [];
+  const report = await executeGate({
+    targets: [targetFor("/fixture", "a.test.ts")],
+    skipped: [],
+    budgetMs,
+    now: () => elapsed,
+    reportFailureOutput: (output) => {
+      printed.push(output);
+    },
+    // The first run takes 100 ms; its repeat never ends by itself.
+    run: async ({ seed, timeoutMs, onDeadline, onFailureOutput }) => {
+      if (seed === 1) {
+        elapsed += 100;
+        return await Promise.resolve({
+          type: "executed",
+          passed: true,
+          status: 0,
+          ranTests: true,
+          failedTests: [],
+        });
+      }
+      elapsed += timeoutMs;
+      onDeadline?.();
+      onFailureOutput?.("deadline expired");
+      return await Promise.resolve({
+        type: "executed",
+        passed: false,
+        status: 124,
+        ranTests: false,
+        failedTests: [],
+      });
+    },
+  });
+  expect(renderReport(report)).toContain(row);
+  expect(reportExitCode(report, true)).toBe(failures);
+  // An inconclusive repeat is never announced as a failed trial.
+  expect(printed).toHaveLength(failures);
+});
+
+/** Runs the gate over files whose every run takes exactly its given time. */
+const steadyGate = async (durations: readonly number[], budgetMs: number) => {
+  let elapsed = 0;
+  const targets = durations.map((_, index) =>
+    targetFor("/fixture", `${String(index)}.test.ts`),
+  );
+  return await executeGate({
+    targets,
+    skipped: [],
+    budgetMs,
+    now: () => elapsed,
+    run: async ({ target }) => {
+      elapsed += durations.at(targets.indexOf(target)) ?? 0;
+      return await Promise.resolve({
+        type: "executed",
+        passed: true,
+        status: 0,
+        ranTests: true,
+        failedTests: [],
+      });
+    },
+  });
+};
+
+test("a 100 s file in a 300 s budget is repeated, and the report says why not more often", async () => {
+  const report = await steadyGate([100_000], 300_000);
+  expect(renderReport(report)).toContain(
+    "| 0.test.ts | 3 | 3 | 0 | reduced repeats (cost cap) |",
+  );
+  expect(reportExitCode(report, true)).toBe(0);
+});
+
+test("files that keep their measured time run every repeat planned for them, in any order", async () => {
+  await assertProperty(
+    "files that keep their measured time run every repeat planned for them, in any order",
+    fc.asyncProperty(
+      fc.array(fc.integer({ min: 1, max: 120_000 }), {
+        minLength: 1,
+        maxLength: MAX_CHANGED_TEST_FILES,
+      }),
+      async (durations) => {
+        const report = await steadyGate(durations, BUDGET_MS);
+        for (const { planned, runs } of report.results) {
+          expect(runs).toBe(planned);
+        }
+      },
+    ),
+  );
+});
+
 test("each test's failing trials are counted for the flaky-test history", async () => {
   const failing = [["math > adds"], [], ["math > adds", "math > divides"]];
   let trial = 0;
@@ -861,7 +981,9 @@ test("reports preserve reduced coverage and failures and only blocking mode fail
   };
   const markdown = renderReport(report);
   expect(markdown).toContain("a\\|b.test.ts");
-  expect(markdown).toContain("reduced repeats (cost cap)");
+  expect(markdown).toContain(
+    "| 3 | 3 | 1 | failed iterations 2; reduced repeats (cost cap) |",
+  );
   expect(markdown).toContain("not gated (needs DB)");
   expect(markdown).toContain("cleanup: best-effort");
   expect(reportExitCode(report, false)).toBe(0);
@@ -1074,8 +1196,17 @@ test("pending", async () => await new Promise(() => {}));
     if (!target) {
       throw new TypeError("Expected owning runner fixture");
     }
-    const result = await runOnce({ target, seed: 1, timeoutMs: 500 });
+    let deadlines = 0;
+    const result = await runOnce({
+      target,
+      seed: 1,
+      timeoutMs: 500,
+      onDeadline: () => {
+        deadlines += 1;
+      },
+    });
     expect(result).toMatchObject({ type: "executed", status: 124 });
+    expect(deadlines).toBe(1);
     const port = Number(
       await Bun.file(path.join(root, "packages/runner/port.txt")).text(),
     );
