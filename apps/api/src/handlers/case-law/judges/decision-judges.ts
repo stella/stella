@@ -20,7 +20,7 @@ import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import type { SafeId } from "@/api/lib/branded-types";
 import { judgeNameStorage } from "@/api/lib/case-law/judge-name-storage";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import { lockCaseLawDecisionWalkPage } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { jsonbParameter } from "@/api/lib/db/incoming-rows";
 import { logger } from "@/api/lib/observability/logger";
@@ -483,9 +483,10 @@ export type RelinkUnmatchedDecisionJudgesPage = {
  * otherwise be read again by every page.
  *
  * The page holds its decision rows before it writes their judges, as every
- * writer of a stored decision's judges does. The update reads the decision's
- * court again: a decision that moved to another court while the page waited
- * is linked by whoever moved it.
+ * writer of a stored decision's judges does. It never waits for one: the page
+ * ends before the first decision another writer holds, where the next one
+ * begins. The update reads the decision's court again: a decision that moved
+ * to another court since the page was read is linked by whoever moved it.
  */
 export const relinkUnmatchedDecisionJudgesPage = async (
   tx: Pick<Transaction, "execute" | "update">,
@@ -507,18 +508,17 @@ export const relinkUnmatchedDecisionJudgesPage = async (
     `),
   ).map((row) =>
     isRecord(row) && typeof row["id"] === "string"
-      ? brandPersistedCaseLawDecisionId(row["id"])
+      ? { id: brandPersistedCaseLawDecisionId(row["id"]) }
       : panic("Decision judge relink page returned an invalid row"),
   );
-  const last = page.at(-1);
+  const walked = (
+    await lockCaseLawDecisionWalkPage({ tx, page, writes: () => true })
+  ).map(({ id }) => id);
+  const done = page.length < size && walked.length === page.length;
+  const last = walked.at(-1);
   if (last === undefined) {
-    return { linked: 0, cursor: after, done: true };
+    return { linked: 0, cursor: after, done };
   }
-  await lockCaseLawDecisionRows({
-    tx,
-    decisionIds: page,
-    strength: "no key update",
-  });
   const relinked = replayWrite(caseLawDecisionJudges, {
     judgeId: sql`(
       SELECT j.id
@@ -535,11 +535,11 @@ export const relinkUnmatchedDecisionJudgesPage = async (
     .where(
       and(
         relinked.setWhere,
-        inArray(caseLawDecisionJudges.decisionId, page),
+        inArray(caseLawDecisionJudges.decisionId, walked),
         isNull(caseLawDecisionJudges.judgeId),
       ),
     )
     .returning({ decisionId: caseLawDecisionJudges.decisionId });
 
-  return { linked: linked.length, cursor: last, done: page.length < size };
+  return { linked: linked.length, cursor: last, done };
 };

@@ -46,7 +46,6 @@ import {
   EVIDENCE_RETRY_STATE,
 } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { replayRawWrite } from "@/api/lib/case-law/replay-write";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import type { AcquiredInvoiceMatterLocks } from "@/api/lib/db/aggregate-lock";
 import { lockedInvoiceTransitionSource } from "@/api/lib/db/aggregate-lock/invoice-transition-source";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -2511,11 +2510,6 @@ export const deriveCaseLawParsedInputStateBatch = async ({
   if (ids.length === 0) {
     return 0;
   }
-  await lockCaseLawDecisionRows({
-    tx,
-    decisionIds: ids,
-    strength: "no key update",
-  });
   // Raw SQL avoids Drizzle's updatedAt onUpdate. The corpus AFTER UPDATE
   // triggers list other columns, so this derives only parsed_input_state.
   const updated = executedRows(

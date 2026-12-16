@@ -13,7 +13,7 @@ import {
   decisionSourceRedistributionFor,
   redistributableCaseLawSourceFor,
 } from "@/api/lib/case-law/redistribution-sql";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import { lockCaseLawDecisionWalkPage } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
@@ -210,10 +210,11 @@ const walkBatch = async (
     FROM case_law_sources AS source
     WHERE source.id = ${walk.sourceId}::uuid
   )`;
-  const page = v.parse(
-    v.array(v.object({ id: v.string(), differs: v.boolean() })),
-    executedRows(
-      await tx.execute(sql`
+  const page = v
+    .parse(
+      v.array(v.object({ id: v.string(), differs: v.boolean() })),
+      executedRows(
+        await tx.execute(sql`
         SELECT decision.id::text AS id,
                decision.source_redistribution IS DISTINCT FROM ${policy} AS differs
         FROM case_law_decisions AS decision
@@ -222,16 +223,31 @@ const walkBatch = async (
         ORDER BY decision.id
         LIMIT ${size}
       `),
-    ),
-  );
-  const differing = page
-    .filter(({ differs }) => differs)
-    .map(({ id }) => brandPersistedCaseLawDecisionId(id));
-  await lockCaseLawDecisionRows({
+      ),
+    )
+    .map(({ id, differs }) => ({
+      id: brandPersistedCaseLawDecisionId(id),
+      differs,
+    }));
+  const walked = await lockCaseLawDecisionWalkPage({
     tx,
-    decisionIds: differing,
-    strength: "no key update",
+    page,
+    writes: ({ differs }) => differs,
   });
+  const last = walked.at(-1);
+  // Another writer holds the first row to rewrite: the next run looks again.
+  if (last === undefined && page.length > 0) {
+    return {
+      walk,
+      phase: "waiting",
+      rewrittenDecisions: 0,
+      withdrawnDeclarations: 0,
+      withdrawnIdentifiers: 0,
+      reopenedCitations: 0,
+      queuedHosts: 0,
+    };
+  }
+  const differing = walked.filter(({ differs }) => differs).map(({ id }) => id);
   const rewritten =
     differing.length === 0
       ? 0
@@ -245,8 +261,8 @@ const walkBatch = async (
             RETURNING decision.id
           `),
         ).length;
-  const last = page.at(-1);
-  if (page.length === size && last !== undefined) {
+  const endsSource = page.length < size && walked.length === page.length;
+  if (!endsSource && last !== undefined) {
     return {
       walk: { ...walk, after: last.id },
       phase: "walked",

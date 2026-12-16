@@ -3,7 +3,8 @@
  * order, so two of them over the same rows queue and never deadlock. Run
  * against a real PostgreSQL: the rows lie on disk in the opposite order and a
  * statement may only scan the table, so a writer without its ordered lock
- * takes the highest key first.
+ * takes the highest key first. A walk that holds several decisions outside the
+ * citation graph does not queue at all: its page ends before a held row.
  */
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
@@ -28,9 +29,11 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
-import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRowsForRemoval,
+  lockCaseLawDecisionWalkPage,
+} from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import { deriveCaseLawParsedInputStateBatch } from "@/api/lib/db/transitions";
 import {
   cancelCaseLawCorpusUploadIntents,
   completeCaseLawCorpusUploadIntentCleanups,
@@ -90,7 +93,7 @@ if (!databaseUrl || !enabled) {
     /** Whether the other writer holds its row before this one starts. */
     heldFrom: "start" | "reclaim";
     /** Whether a row may still reference a decision the writer holds. */
-    citable?: false;
+    referenceable?: false;
     /**
      * `to-last`: every other decision cites the last one. `by-version`: the
      * first decision is another version of the last and cites those between.
@@ -192,42 +195,12 @@ if (!databaseUrl || !enabled) {
       },
     },
     {
-      writer: "linking a page of unmatched judges",
-      locks: "decisions",
-      reservations: "none",
-      heldFrom: "start",
-      write: async ({ scopedDb }) =>
-        await scopedDb(
-          async (tx) =>
-            await relinkUnmatchedDecisionJudgesPage(tx, {
-              ...COURT,
-              after: null,
-              size: ROWS,
-            }),
-        ),
-    },
-    {
-      writer: "deriving a page's parsed input states",
-      locks: "decisions",
-      reservations: "none",
-      heldFrom: "start",
-      write: async ({ decisionIds, scopedDb }) =>
-        await scopedDb(
-          async (tx) =>
-            await deriveCaseLawParsedInputStateBatch({
-              tx,
-              ids: decisionIds.toReversed(),
-              recordTransitionAuditEvent: async () => {},
-            }),
-        ),
-    },
-    {
       writer: "a removal of several decisions",
       locks: "decisions",
       reservations: "none",
       heldFrom: "start",
       // It may delete the rows, so a new reference to one waits for it.
-      citable: false,
+      referenceable: false,
       write: async ({ decisionIds, scopedDb }) =>
         await runExclusiveCitationGraphTransaction(
           scopedDb,
@@ -281,7 +254,10 @@ if (!databaseUrl || !enabled) {
   const storeRows = async (
     scopedDb: ScopedDb,
     sourceId: SafeId<"caseLawSource">,
-    { citations, reservations }: LockOrderCase,
+    {
+      citations,
+      reservations,
+    }: Pick<LockOrderCase, "citations" | "reservations">,
   ): Promise<Rows> => {
     const decisionIds = sortedIds(() => createSafeId<"caseLawDecision">());
     const intentIds = sortedIds(() =>
@@ -410,17 +386,20 @@ if (!databaseUrl || !enabled) {
     }
   };
 
-  /** Which decisions a row referencing them can be written for now. */
-  const citableRows = async (
+  /**
+   * Which decisions a foreign key can be checked against now. A precedent
+   * citation needs more: the statistics trigger takes the cited row.
+   */
+  const referenceableRows = async (
     tx: Transaction,
     { decisionIds }: Rows,
   ): Promise<number[]> => {
-    const citable = await tx
+    const referenceable = await tx
       .select({ id: caseLawDecisions.id })
       .from(caseLawDecisions)
       .where(inArray(caseLawDecisions.id, [...decisionIds]))
       .for("key share", { skipLocked: true });
-    return citable
+    return referenceable
       .map(({ id }) => decisionIds.indexOf(id))
       .toSorted((left, right) => left - right);
   };
@@ -437,106 +416,193 @@ if (!databaseUrl || !enabled) {
     }
   };
 
+  type HeldRun = {
+    rows: Rows;
+    /** The writer's transactions, which may only scan a table. */
+    scopedDb: ScopedDb;
+    writerPid: () => number | null;
+    observe: ScopedDb;
+    /** Have the other writer take its row; it keeps it until `release`. */
+    hold: () => Promise<void>;
+    heldBy: Promise<number>;
+    /** End the other writer's transaction. */
+    release: () => Promise<void>;
+  };
+
+  /** One run over a copy of the tables, with the rows a case stores. */
+  const withHeldRow = async (
+    stored: Pick<LockOrderCase, "citations" | "locks" | "reservations">,
+    work: (run: HeldRun) => Promise<void>,
+  ): Promise<void> =>
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const admin = openClient({ max: 1 });
+      const writing = openClient({ max: 1 });
+      const other = openClient({ max: 1 });
+      const observer = openClient({ max: 1 });
+      const schemaName = `lock_order_${Bun.randomUUIDv7().replaceAll("-", "")}`;
+      await cloneCaseLawSchema(admin.db, schemaName);
+      const released = Promise.withResolvers<undefined>();
+      const held = Promise.withResolvers<number>();
+      const holding: { done: Promise<number> | null } = { done: null };
+      const release = async () => {
+        released.resolve(undefined);
+        await holding.done;
+      };
+      try {
+        const adminDb = schemaScopedDb(admin.db, schemaName);
+        const sourceId = createSafeId<"caseLawSource">();
+        await insertIngestSource(adminDb, sourceId);
+        const rows = await storeRows(adminDb, sourceId, stored);
+        let writerPid: number | null = null;
+        await work({
+          rows,
+          hold: async () => {
+            holding.done ??= schemaScopedDb(
+              other.db,
+              schemaName,
+            )(async (tx) => {
+              const pid = await backendPid(tx);
+              await tx.execute(heldRowSql(rows, stored.locks));
+              held.resolve(pid);
+              await released.promise;
+              return pid;
+            });
+            await Promise.race([held.promise, holding.done]);
+          },
+          heldBy: held.promise,
+          release,
+          scopedDb: async (run) =>
+            await writing.db.transaction(async (tx) => {
+              await pinRunSchema(tx, schemaName);
+              await tx.execute(
+                sql`SELECT set_config('enable_indexscan', 'off', true), set_config('enable_indexonlyscan', 'off', true), set_config('enable_bitmapscan', 'off', true)`,
+              );
+              writerPid = await backendPid(tx);
+              return await run(tx);
+            }),
+          writerPid: () => writerPid,
+          observe: schemaScopedDb(observer.db, schemaName),
+        });
+      } finally {
+        try {
+          await release();
+        } finally {
+          await dropCaseLawSchema(admin.db, schemaName);
+        }
+      }
+    });
+
   describe("case-law row lock order (postgres)", () => {
     for (const lockCase of CASES) {
-      const { citable = true, heldFrom, locks, write, writer } = lockCase;
+      const { referenceable = true, heldFrom, locks, write, writer } = lockCase;
       test(`${writer} takes its rows in key order`, async () => {
-        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
-          const admin = openClient({ max: 1 });
-          const writing = openClient({ max: 1 });
-          const other = openClient({ max: 1 });
-          const observer = openClient({ max: 1 });
-          const schemaName = `lock_order_${Bun.randomUUIDv7().replaceAll("-", "")}`;
-          await cloneCaseLawSchema(admin.db, schemaName);
-          const released = Promise.withResolvers<undefined>();
-          const held = Promise.withResolvers<number>();
-          const holding: { done: Promise<number> | null } = { done: null };
-          try {
-            const adminDb = schemaScopedDb(admin.db, schemaName);
-            const sourceId = createSafeId<"caseLawSource">();
-            await insertIngestSource(adminDb, sourceId);
-            const rows = await storeRows(adminDb, sourceId, lockCase);
-
-            const hold = async (): Promise<void> => {
-              holding.done ??= schemaScopedDb(
-                other.db,
-                schemaName,
-              )(async (tx) => {
-                const pid = await backendPid(tx);
-                await tx.execute(heldRowSql(rows, locks));
-                held.resolve(pid);
-                await released.promise;
-                return pid;
-              });
-              await Promise.race([held.promise, holding.done]);
-            };
-
-            let writerPid: number | null = null;
-            const scopedDb: ScopedDb = async (work) =>
-              await writing.db.transaction(async (tx) => {
-                await pinRunSchema(tx, schemaName);
-                await tx.execute(
-                  sql`SELECT set_config('enable_indexscan', 'off', true), set_config('enable_indexonlyscan', 'off', true), set_config('enable_bitmapscan', 'off', true)`,
-                );
-                writerPid = await backendPid(tx);
-                return await work(tx);
-              });
-
-            if (heldFrom === "start") {
-              await hold();
-            }
-            const outcome = Result.tryPromise({
-              try: async () => await write({ ...rows, scopedDb, hold }),
-              catch: (cause) => cause,
-            });
-            const observe = schemaScopedDb(observer.db, schemaName);
-            const holderPid = await Promise.race([
-              held.promise,
-              outcome.then((ended) =>
-                panic("The writer ended before the row was held", ended),
-              ),
-            ]);
-            await waitForExternalState({
-              description: "the writer waits for the held row",
-              timeoutMs: STATE_WAIT_MS,
-              read: async () =>
-                await observe(async (tx) => {
-                  const row = executedRows(
-                    await tx.execute(
-                      sql`SELECT ${holderPid}::int = ANY(pg_catalog.pg_blocking_pids(${writerPid}::int)) AS waiting`,
-                    ),
-                  ).at(0);
-                  return isRecord(row) && row["waiting"] === true;
-                }),
-            });
-
-            // It holds every key below the one it waits for and none above.
-            expect(
-              await observe(async (tx) => await freeRows(tx, rows, locks)),
-            ).toEqual([ROWS - 1]);
-            // A writer with the row it waits for may cite the ones it holds.
-            if (locks === "decisions") {
-              expect(
-                await observe(async (tx) => await citableRows(tx, rows)),
-              ).toEqual(
-                citable
-                  ? rows.decisionIds.map((_, n) => n).toSpliced(HELD, 1)
-                  : [ROWS - 1],
-              );
-            }
-
-            released.resolve(undefined);
-            expect((await outcome).isOk()).toBe(true);
-          } finally {
-            released.resolve(undefined);
-            try {
-              await holding.done;
-            } finally {
-              await dropCaseLawSchema(admin.db, schemaName);
-            }
+        await withHeldRow(lockCase, async (run) => {
+          const { hold, observe, release, rows, scopedDb, writerPid } = run;
+          if (heldFrom === "start") {
+            await hold();
           }
+          const outcome = Result.tryPromise({
+            try: async () => await write({ ...rows, scopedDb, hold }),
+            catch: (cause) => cause,
+          });
+          const holderPid = await Promise.race([
+            run.heldBy,
+            outcome.then((ended) =>
+              panic("The writer ended before the row was held", ended),
+            ),
+          ]);
+          await waitForExternalState({
+            description: "the writer waits for the held row",
+            timeoutMs: STATE_WAIT_MS,
+            read: async () =>
+              await observe(async (tx) => {
+                const row = executedRows(
+                  await tx.execute(
+                    sql`SELECT ${holderPid}::int = ANY(pg_catalog.pg_blocking_pids(${writerPid()}::int)) AS waiting`,
+                  ),
+                ).at(0);
+                return isRecord(row) && row["waiting"] === true;
+              }),
+          });
+
+          // It holds every key below the one it waits for and none above.
+          expect(
+            await observe(async (tx) => await freeRows(tx, rows, locks)),
+          ).toEqual([ROWS - 1]);
+          if (locks === "decisions") {
+            expect(
+              await observe(async (tx) => await referenceableRows(tx, rows)),
+            ).toEqual(
+              referenceable
+                ? rows.decisionIds.map((_, n) => n).toSpliced(HELD, 1)
+                : [ROWS - 1],
+            );
+          }
+
+          await release();
+          expect((await outcome).isOk()).toBe(true);
         });
       }, 120_000); // timeout: waits up to STATE_WAIT_MS for the writer to block, plus cloning and dropping the tables
     }
+
+    const DECISIONS_ONLY = {
+      locks: "decisions",
+      reservations: "none",
+    } as const;
+
+    test("a walk's page ends before the first row it writes that another writer holds", async () => {
+      await withHeldRow(DECISIONS_ONLY, async ({ hold, rows, scopedDb }) => {
+        await hold();
+        const page = rows.decisionIds.map((id) => ({ id }));
+        const walked = async (writes: (n: number) => boolean) =>
+          await scopedDb(
+            async (tx) =>
+              await lockCaseLawDecisionWalkPage({
+                tx,
+                page,
+                writes: ({ id }) => writes(rows.decisionIds.indexOf(id)),
+              }),
+          );
+        // Each answers while the row is held, so neither waited for it.
+        expect(await walked(() => true)).toEqual(page.slice(0, HELD));
+        expect(await walked((n) => n !== HELD)).toEqual(page);
+        expect(await walked((n) => n === HELD)).toEqual(page.slice(0, HELD));
+      });
+    }, 120_000); // timeout: clones and drops the case-law tables
+
+    test("linking unmatched judges passes over no decision another writer holds", async () => {
+      await withHeldRow(
+        DECISIONS_ONLY,
+        async ({ hold, release, rows, scopedDb }) => {
+          const link = async (after: SafeId<"caseLawDecision"> | null) =>
+            await scopedDb(
+              async (tx) =>
+                await relinkUnmatchedDecisionJudgesPage(tx, {
+                  ...COURT,
+                  after,
+                  size: ROWS,
+                }),
+            );
+          const before = rows.decisionIds.at(HELD - 1) ?? panic("No such row");
+          await hold();
+          expect(await link(null)).toEqual({
+            linked: HELD,
+            cursor: before,
+            done: false,
+          });
+          expect(await link(before)).toEqual({
+            linked: 0,
+            cursor: before,
+            done: false,
+          });
+          await release();
+          expect(await link(before)).toEqual({
+            linked: ROWS - HELD,
+            cursor: rows.decisionIds.at(-1) ?? null,
+            done: true,
+          });
+        },
+      );
+    }, 120_000); // timeout: clones and drops the case-law tables
   });
 }

@@ -297,6 +297,60 @@ describe.skipIf(!enabled)("case-law source redistribution mirror", () => {
   );
 
   test(
+    "a walk stops at a decision another writer holds and rewrites it once it is free",
+    async () => {
+      await withSources(1, async (db, [sourceId], openClient) => {
+        const source = sourceId ?? panic("one source");
+        const writer = openClient();
+        await insertDecisions(db, source, 4);
+        await mirrorUntilIdle(db, null, 4);
+        await setPolicy(db, source, false);
+        const started = await step(db, null, 4);
+        const held = Promise.withResolvers<undefined>();
+        const released = Promise.withResolvers<undefined>();
+        // The third in id order, taken after the walk began.
+        const writing = writer.transaction(async (tx) => {
+          await tx.execute(sql`
+            SELECT id FROM case_law_decisions
+            WHERE source_id = ${source}::uuid
+            ORDER BY id OFFSET 2 LIMIT 1 FOR NO KEY UPDATE
+          `);
+          held.resolve(undefined);
+          await released.promise;
+        });
+        const walked = await (async () => {
+          try {
+            await Promise.race([held.promise, writing]);
+            const before = await step(db, started.cursor, 4);
+            const mismatched = await readMirrorState(db, [source]);
+            return {
+              before,
+              mismatched,
+              blocked: await step(db, before.cursor, 4),
+            };
+          } finally {
+            released.resolve(undefined);
+            await writing;
+          }
+        })();
+        expect(walked.before.phase).toBe("walked");
+        expect(walked.mismatched).toMatchObject({ mismatched: 2, unowned: 0 });
+        expect(walked.blocked).toEqual({
+          cursor: walked.before.cursor,
+          phase: "waiting",
+        });
+        await mirrorUntilIdle(db, walked.blocked.cursor, 4);
+        expect(await readMirrorState(db, [source])).toEqual({
+          mismatched: 0,
+          unowned: 0,
+          unmirrored: 0,
+        });
+      });
+    },
+    MIRROR_TEST_TIMEOUT_MS, // timeout: commits and walks real decisions through separate transactions on the shared test database.
+  );
+
+  test(
     "the scheduled task walks every source it owes under a normal verdict",
     async () => {
       await withSources(2, async (db, sources) => {

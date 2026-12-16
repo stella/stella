@@ -3674,9 +3674,12 @@ export const lockCaseLawDecisionRows = async ({
   tx: ExecuteTransaction;
   decisionIds: readonly SafeId<"caseLawDecision">[];
   /**
-   * `no key update` for a caller without the citation graph lock: a citation
-   * written meanwhile to one of these decisions does not wait for it. `share`
-   * for one that only keeps what it reads from changing.
+   * `no key update` where the rows stay: others may still insert rows that
+   * reference them. A precedent citation to one waits all the same, since the
+   * statistics trigger takes the cited row, so a caller that locks several
+   * without the citation graph can close a circle with a graph writer, and
+   * takes `lockFreeCaseLawDecisionRows` instead. `share` for a caller that
+   * only keeps what it reads from changing.
    */
   strength?: keyof typeof DECISION_ROW_LOCK;
 }): Promise<void> => {
@@ -3720,6 +3723,34 @@ export const lockFreeCaseLawDecisionRows = async ({
   );
   caseLawSourceLockState(tx).decisionRowsHeld = true;
   return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
+};
+
+/**
+ * Lock what a walk over decisions in id order writes of its page, without
+ * waiting (`lockFreeCaseLawDecisionRows`), and answer the page up to the first
+ * of those rows another transaction holds. The walk moves its cursor over the
+ * answer alone, so its next page begins at the held row and none is passed
+ * over. An empty answer to a page with rows is a walk that has to look again.
+ */
+export const lockCaseLawDecisionWalkPage = async <
+  TRow extends { id: SafeId<"caseLawDecision"> },
+>({
+  tx,
+  page,
+  writes,
+}: {
+  tx: ExecuteTransaction;
+  /** In id order. */
+  page: readonly TRow[];
+  /** Whether the walk writes this row, or only reads past it. */
+  writes: (row: TRow) => boolean;
+}): Promise<TRow[]> => {
+  const free = await lockFreeCaseLawDecisionRows({
+    tx,
+    decisionIds: page.filter(writes).map(({ id }) => id),
+  });
+  const held = page.findIndex((row) => writes(row) && !free.has(row.id));
+  return page.slice(0, held === -1 ? page.length : held);
 };
 
 /**
@@ -4530,7 +4561,7 @@ export const lockDecisionCitationStats = async ({
 }: DecisionCitationStatsLockOptions) => {
   enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
   await tx.execute(
-    sql`SELECT id FROM case_law_decisions WHERE id = ${decisionId}::uuid FOR KEY SHARE`,
+    sql`SELECT id FROM case_law_decisions WHERE id = ${decisionId}::uuid LIMIT 1 FOR KEY SHARE`,
   );
   caseLawSourceLockState(tx).decisionRowsHeld = true;
   await tx.execute(sql`
