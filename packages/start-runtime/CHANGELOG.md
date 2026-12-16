@@ -1,5 +1,11 @@
 # @stll/start-runtime
 
+## 0.2.4
+
+### Patch Changes
+
+- [#11121](https://github.com/stella/stella/pull/11121) [`121ea45`](https://github.com/stella/stella/commit/121ea45557ac0978141c8adbdfc305e4935702f4) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Serve `/version.json` with `cache-control: no-store`.
+
 ## 0.2.3
 
 ### Patch Changes
