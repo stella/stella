@@ -31,6 +31,7 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { isRecord } from "@/api/lib/type-guards";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   type InterleavingToken,
   withInterleaving,
@@ -70,6 +71,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => panic("Postgres fixture must not upload"),
   },
 } satisfies CaseLawCorpusDependencies;

@@ -46,6 +46,7 @@ import {
   backfillCaseLawRedactionTombstones,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
@@ -90,6 +91,7 @@ const canonical = {
   mode: "canonical",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async ({ packs }) => {
       transferred.push(...packs);
       return await Promise.resolve(Result.ok(undefined));
@@ -102,6 +104,7 @@ const postgresOnly = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("a postgres-only write must not transfer packs");
     },

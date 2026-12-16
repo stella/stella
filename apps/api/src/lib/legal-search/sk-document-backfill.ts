@@ -1270,6 +1270,10 @@ const storeBackfilledDocumentOwned = async ({
               await fence.beforeRemoteEffect(
                 async () => await transfer.putPacks(...args),
               ),
+            writeObjects: async (...args) =>
+              await fence.beforeRemoteEffect(
+                async () => await transfer.writeObjects(...args),
+              ),
           }
         : {
             layout: "objects",
@@ -1328,6 +1332,7 @@ const storeBackfilledDocumentOwned = async ({
             return { type: "settled" };
           case "superseded":
           case "intent-reclaimed":
+          case "refused":
             return { type: "retry" };
           case "redacted-or-missing":
             return { type: "redacted-or-missing" };

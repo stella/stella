@@ -26,6 +26,7 @@ import {
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 import { isRecord } from "@/api/lib/type-guards";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -33,6 +34,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("Inline fixture must not transfer packs");
     },

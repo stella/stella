@@ -581,14 +581,18 @@ const stagePack = async ({
  * How a batch's payloads reach object storage.
  *
  * The layout and the client that serves it are one choice, so they travel as
- * one value: a `packs` batch never calls the object writer, an `objects`
- * batch never calls the pack transfer. Were they separable, a caller could
- * hand over a client this batch never reaches and the deployment's own bucket
- * client would serve the write instead — silently, because a default is not a
- * call site.
+ * one value: an `objects` batch never calls the pack transfer, and a `packs`
+ * batch calls the object writer only for a decision readers refuse at its
+ * packed addresses. Were they separable, a caller could hand over a client
+ * this batch never reaches and the deployment's own bucket client would serve
+ * the write instead — silently, because a default is not a call site.
  */
 export type CorpusTransfer =
-  | { layout: "packs"; putPacks: typeof putCorpusPacks }
+  | {
+      layout: "packs";
+      putPacks: typeof putCorpusPacks;
+      writeObjects: typeof writeCorpusDocument;
+    }
   | { layout: "objects"; writeObjects: typeof writeCorpusDocument };
 
 /**
@@ -654,7 +658,11 @@ export const deployedCorpusTransfer = (): CorpusTransfer => {
   const layout = corpusMemberLayout();
   switch (layout) {
     case "packs":
-      return { layout, putPacks: putCorpusPacks };
+      return {
+        layout,
+        putPacks: putCorpusPacks,
+        writeObjects: writeCorpusDocument,
+      };
     case "objects":
       return { layout, writeObjects: writeCorpusDocument };
     default:
@@ -684,6 +692,7 @@ type PlannedEntry = {
   /** What the reservation owns; never null, so cleanup always has targets. */
   reserved: WriteCorpusResult;
   packKey: string | null;
+  origin: CaseLawCorpusUploadReservationInput["origin"];
 };
 
 const packedWrite = (
@@ -758,6 +767,30 @@ const packedGroups = <Entry extends { members: CorpusPackMemberInput[] }>(
   return groups;
 };
 
+/**
+ * The same write as three standalone objects. Only pack members are ever
+ * denied (erasing an object deletes it), so these addresses are readable.
+ * Nothing is kept from the row, which is what `stored: null` says.
+ */
+const asStandaloneObjects = ({
+  entry,
+  reserved: { contentHash },
+}: PlannedEntry): PlannedEntry => ({
+  entry: { ...entry, stored: null },
+  members: [],
+  written: null,
+  reserved: {
+    ...corpusKeys({
+      documentId: entry.decisionId,
+      jurisdiction: entry.jurisdiction,
+      contentHash,
+    }),
+    contentHash,
+  },
+  packKey: null,
+  origin: "transfer",
+});
+
 /** Reservations in a fixed order, so concurrent batches take rows alike. */
 const reservationsFor = (
   planned: readonly PlannedEntry[],
@@ -772,7 +805,7 @@ const reservationsFor = (
       decisionId: entry.entry.decisionId,
       written: entry.written ?? entry.reserved,
       packKey: entry.packKey,
-      origin: entry.members.length === 0 ? "row" : "transfer",
+      origin: entry.origin,
     }));
 
 export const openCorpusPackBatch = ({
@@ -783,6 +816,8 @@ export const openCorpusPackBatch = ({
 }: CorpusPackBatchOptions): CorpusPackBatch => {
   const entries: CorpusPackBatchEntry[] = [];
   const outcomes: CorpusPackBatchOutcomes = new Map();
+  /** Refused at the addresses they were planned for; written last, as objects. */
+  const denied: PlannedEntry[] = [];
 
   const settleReserved = async (
     planned: PlannedEntry,
@@ -843,6 +878,7 @@ export const openCorpusPackBatch = ({
             contentHash: planned.contentHash,
           },
           packKey: null,
+          origin: "row",
         };
       case "skipped-unchanged": {
         // The row keeps the addresses it has; where those are members of a
@@ -855,6 +891,7 @@ export const openCorpusPackBatch = ({
           written: planned.written,
           reserved: planned.written,
           packKey: stored.type === "packed" ? stored.packKey : null,
+          origin: "row",
         };
       }
       case "put": {
@@ -879,6 +916,7 @@ export const openCorpusPackBatch = ({
           written: null,
           reserved: planned.written,
           packKey: null,
+          origin: "transfer",
         };
       }
       default:
@@ -1049,6 +1087,10 @@ export const openCorpusPackBatch = ({
         outcomes.set(entry.entry.decisionId, { type: "redacted-or-missing" });
         continue;
       }
+      if (reservation.type === "denied") {
+        denied.push(entry);
+        continue;
+      }
       if (reservation.type !== "reserved") {
         reservation.type satisfies "busy" | "held" | "moved";
         outcomes.set(entry.entry.decisionId, { type: "busy" });
@@ -1143,6 +1185,17 @@ export const openCorpusPackBatch = ({
               failGroup(settling, reserved.error);
             } else {
               await settleGroup(settling, reserved.value);
+            }
+          }
+
+          const refused = denied.splice(0);
+          if (refused.length > 0) {
+            await transferObjects(
+              refused.map(asStandaloneObjects),
+              transfer.writeObjects,
+            );
+            if (denied.length > 0) {
+              return panic("A standalone corpus object was denied");
             }
           }
           return outcomes;

@@ -1969,7 +1969,7 @@ const verdictOf = (
   if (read.error.message.includes("invalid opstamp")) {
     return { status: "invalid-opstamp" };
   }
-  if (read.error.message.includes("stable proving-split set")) {
+  if (read.error.reach === "listing_changed") {
     return { status: "unstable" };
   }
   throw read.error;

@@ -38,9 +38,11 @@ import {
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
+import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -54,6 +56,7 @@ const packedCorpus = {
   mode: "canonical",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async ({ packs: written }) => {
       packs.push(...written);
       return await Promise.resolve(Result.ok(undefined));
@@ -74,6 +77,7 @@ const inlineCorpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("Inline mode must not transfer packs");
     },
@@ -479,6 +483,50 @@ test.each([
         throw retained.error;
       }
       expect(retained.value).toEqual(opinion);
+
+      // Once readers refuse the stored document there is nothing to check the
+      // scopes against, and its own refresh must not fail for good.
+      await scopedDb(async (tx) => {
+        await writeCaseLawWithdrawalTombstonesTx(tx, {
+          decisionId: row.id,
+          addresses: [after.astS3Key],
+        });
+      });
+      const refusedRefresh = (
+        await processDecision({
+          input: {
+            ...withoutScopes,
+            rawHash: `raw-${documentId}-refused`,
+            fulltext: undefined,
+            documentAst: {},
+            metadata: { refreshed: false },
+          },
+          observationOrder: 3n,
+          sourceId,
+          scopedDb,
+          observedAt: new Date("2026-09-27T12:00:02.000Z"),
+          refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+          corpus,
+        })
+      ).unwrap();
+      expect(refusedRefresh.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+      expect(
+        (
+          await db
+            .select({
+              metadata: caseLawDecisions.metadata,
+              astS3Key: caseLawDecisions.astS3Key,
+            })
+            .from(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, row.id))
+        ).at(0),
+      ).toMatchObject({
+        astS3Key: row.astS3Key,
+        metadata: {
+          refreshed: false,
+          [CITATION_SCOPE_METADATA_KEY]: envelope,
+        },
+      });
     }
   },
 );

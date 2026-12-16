@@ -26,6 +26,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -129,6 +130,7 @@ test(
                     mode: "off",
                     transfer: {
                       layout: "packs",
+                      writeObjects: refuseObjectWrites,
                       putPacks: () =>
                         panic("Off-mode sequences must not transfer documents"),
                     },
@@ -219,6 +221,7 @@ test("legacy inline fulltext without persisted proof is adopted before sibling i
           mode: "off",
           transfer: {
             layout: "packs",
+            writeObjects: refuseObjectWrites,
             putPacks: () => panic("Inline fixture must not transfer documents"),
           },
         },
@@ -388,6 +391,7 @@ test(
                     mode: "off",
                     transfer: {
                       layout: "packs",
+                      writeObjects: refuseObjectWrites,
                       putPacks: () =>
                         panic("Off-mode sequences must not transfer documents"),
                     },

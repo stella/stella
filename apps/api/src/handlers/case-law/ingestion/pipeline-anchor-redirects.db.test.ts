@@ -39,6 +39,8 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
+import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -52,6 +54,7 @@ const inlineCorpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("Inline mode must not transfer packs");
     },
@@ -62,6 +65,7 @@ const packedCorpus = {
   mode: "canonical",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async ({ packs: written }) => {
       packs.push(...written);
       return await Promise.resolve(Result.ok(undefined));
@@ -368,6 +372,50 @@ test("a canonical row's replaced document is read from object storage", async ()
 
   expect(await redirectsOf(decisionId)).toEqual(
     new Map([[anchorOf(v1, B), anchorOf(v2, reworded)]]),
+  );
+});
+
+test("a document readers refuse is replaced, and links that led into it report it gone", async () => {
+  const documentId = createSafeId<"caseLawDecision">();
+  const B2 = `${B} Náklady řízení nebyly přiznány.`;
+  const B3 = `${B2} Rozhodnutí je pravomocné.`;
+  await ingest(documentId, [A, B, C], packedCorpus);
+  const decisionId = await decisionIdOf(documentId);
+  const v1 = await packedDocument(decisionId);
+  await ingest(documentId, [A, B2, C], packedCorpus);
+  const v2 = await packedDocument(decisionId);
+  expect(await redirectsOf(decisionId)).toEqual(
+    new Map([[anchorOf(v1, B), anchorOf(v2, B2)]]),
+  );
+  const pointers = async () =>
+    (
+      await db
+        .select({
+          textS3Key: caseLawDecisions.textS3Key,
+          normalizedS3Key: caseLawDecisions.normalizedS3Key,
+          astS3Key: caseLawDecisions.astS3Key,
+        })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, decisionId))
+    ).flatMap((row) => Object.values(row));
+  const refused = await pointers();
+  await scopedDb(async (tx) => {
+    await writeCaseLawWithdrawalTombstonesTx(tx, {
+      decisionId,
+      addresses: refused,
+    });
+  });
+
+  await ingest(documentId, [A, B3], packedCorpus);
+
+  const v3 = await packedDocument(decisionId);
+  expect(v3.blocks.map(({ plainText }) => plainText)).toEqual([A, B3]);
+  expect(
+    (await pointers()).filter((address) => refused.includes(address)),
+  ).toEqual([]);
+  // Nobody can say where the refused document's own words went.
+  expect(await redirectsOf(decisionId)).toEqual(
+    new Map([[anchorOf(v1, B), null]]),
   );
 });
 

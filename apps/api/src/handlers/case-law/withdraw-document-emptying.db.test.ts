@@ -36,6 +36,7 @@ import { readCaseLawVisibilityRevisionTx } from "@/api/lib/case-law/visibility-r
 import type { sendRecordedCorpusDeletes } from "@/api/lib/legal-search/corpus-address-holds";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { interruptedScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -58,6 +59,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("inline test must not transfer");
     },

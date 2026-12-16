@@ -26,6 +26,7 @@ import {
   markDocumentUnavailable,
   storeBackfilledDocument,
 } from "@/api/lib/legal-search/sk-document-backfill";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -199,6 +200,7 @@ test("a fenced canonical store reserves its corpus addresses and reaches stored"
   }
   const transfer = {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async () => await Promise.resolve(Result.ok(undefined)),
   } as const satisfies CorpusTransfer;
 

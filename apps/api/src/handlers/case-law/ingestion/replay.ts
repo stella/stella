@@ -123,6 +123,7 @@ import {
   type SourceContractResolver,
 } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import { allocateSourceObservationOrder } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
+import { readStoredCorpusCopy } from "@/api/handlers/case-law/ingestion/pipeline/stored-corpus-copy";
 import { plainTextRefusalOf } from "@/api/handlers/case-law/ingestion/plain-text-refusal";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
 import {
@@ -2636,12 +2637,23 @@ const readReplayRowChange = async ({
   if (!explain && rowChangeApplies(change)) {
     return Result.ok({ change, result, payload, ...derived });
   }
-  // The stored hash answers what reading the stored payload back would.
+  // The stored hash answers what reading the stored payload back would, as
+  // long as readers serve that payload: a refused one is stored again.
   change.payloadChanged =
     !change.keepsStoredDocument &&
-    (row.contentHash === null
+    ((row.contentHash === null
       ? !(await storedPayloadMatches({ payload, row, scopedDb }))
-      : parsedOutputRequiresWrite(row.contentHash, corpusContentHash(payload)));
+      : parsedOutputRequiresWrite(
+          row.contentHash,
+          corpusContentHash(payload),
+        )) ||
+      (
+        await readStoredCorpusCopy({
+          existing,
+          withdrawalEnd: { type: "none" },
+          scopedDb,
+        })
+      ).type === "unproven");
   return Result.ok({ change, result, payload, ...derived });
 };
 

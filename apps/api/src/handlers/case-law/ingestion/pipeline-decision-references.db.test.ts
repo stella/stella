@@ -66,6 +66,7 @@ import {
   skCourtsFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -86,6 +87,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("a postgres-only plan must not transfer packs");
     },

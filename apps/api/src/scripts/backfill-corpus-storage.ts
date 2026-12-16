@@ -202,9 +202,10 @@ await runScriptWithErrorOutput(async () => {
             return { type: "settled" };
           case "superseded":
           case "intent-reclaimed":
-            // A refused CAS is not success: the row changed under the scan and
-            // still points at its own payload, so nothing was recorded. The
-            // next run of the script sees it again.
+          case "refused":
+            // Not success: the row changed under the scan, or readers refuse
+            // the new copy. It still points at its own payload, so nothing was
+            // recorded. The next run of the script sees it again.
             return { type: "retry" };
           case "redacted-or-missing":
             return { type: "redacted-or-missing" };

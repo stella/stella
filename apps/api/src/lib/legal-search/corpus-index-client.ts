@@ -75,11 +75,15 @@ type CorpusIndexErrorRejection = "definite" | "unknown" | "transient";
  * caller's timeout, never an outage; its cause is the budget's own
  * `TimeoutError` (`requestBudgetExpiry`). `caller_aborted` is the signal the
  * caller passed ending the request: whoever asked stopped waiting, which says
- * nothing of the engine. `answered` is everything else, including a response
- * this client could not read, which no retry fixes.
+ * nothing of the engine. `listing_changed` is the split list changing on every
+ * pass of one settlement read, as it does while the engine replaces splits:
+ * every response was read, and the same read succeeds once the list holds
+ * still. `answered` is everything else, including a response this client could
+ * not read, which no retry fixes.
  */
 type CorpusIndexErrorReach =
   | "answered"
+  | "listing_changed"
   | "unreachable"
   | "index_missing"
   | "budget_expired"
@@ -92,7 +96,7 @@ type CorpusIndexErrorReach =
  */
 type EngineReach = Exclude<
   CorpusIndexErrorReach,
-  "budget_expired" | "caller_aborted"
+  "budget_expired" | "caller_aborted" | "listing_changed"
 >;
 
 export class CorpusIndexError extends TaggedError("CorpusIndexError")<{
@@ -147,6 +151,7 @@ export const isCorpusIndexUnavailable = (error: CorpusIndexError): boolean => {
     case "index_missing":
       return true;
     case "answered":
+    case "listing_changed":
     case "budget_expired":
     case "caller_aborted":
       return false;
@@ -1602,6 +1607,7 @@ const judgeDeleteSettlement = (
       new CorpusIndexError({
         message:
           "corpus index split list did not reach a stable proving-split set",
+        reach: "listing_changed",
       }),
     );
   }

@@ -246,6 +246,10 @@ const guardRetainedCorpusTransfer = (
         layout: "packs",
         putPacks: async (options) =>
           await withEffect(async () => await transfer.putPacks(options)),
+        writeObjects: async (input, options) =>
+          await withEffect(
+            async () => await transfer.writeObjects(input, options),
+          ),
       };
     case "objects":
       return {

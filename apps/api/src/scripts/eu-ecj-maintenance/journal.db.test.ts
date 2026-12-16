@@ -26,6 +26,7 @@ import {
   writtenForTipSettlement,
 } from "@/api/scripts/eu-ecj-maintenance/journal";
 import { runTipWindow } from "@/api/scripts/eu-ecj-maintenance/tip";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -86,6 +87,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => panic("The test should not transfer corpus packs"),
   },
 } satisfies CaseLawCorpusDependencies;
