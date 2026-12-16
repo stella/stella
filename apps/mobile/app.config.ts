@@ -161,12 +161,13 @@ const withReleaseSigning: ConfigPlugin<ReleaseSigning> = (
         project,
         buildConfigurationList,
       )) {
-        Object.assign(configuration.buildSettings, {
+        configuration.buildSettings = {
+          ...configuration.buildSettings,
           CODE_SIGN_IDENTITY: '"Apple Distribution"',
           CODE_SIGN_STYLE: "Manual",
           DEVELOPMENT_TEAM: teamId,
           PROVISIONING_PROFILE_SPECIFIER: `"${profile}"`,
-        });
+        };
       }
     };
     const [, target] = IOSConfig.Target.findFirstNativeTarget(project);
@@ -359,7 +360,8 @@ const addExtensionTarget = (
     project,
     target.pbxNativeTarget.buildConfigurationList,
   )) {
-    Object.assign(configuration.buildSettings, {
+    configuration.buildSettings = {
+      ...configuration.buildSettings,
       CLANG_ENABLE_MODULES: "YES",
       CODE_SIGN_ENTITLEMENTS: `"${name}/${name}.entitlements"`,
       CURRENT_PROJECT_VERSION: `"${buildNumber}"`,
@@ -372,7 +374,7 @@ const addExtensionTarget = (
       ),
       SWIFT_VERSION: "5.0",
       TARGETED_DEVICE_FAMILY: `"1,2"`,
-    });
+    };
   }
 };
 

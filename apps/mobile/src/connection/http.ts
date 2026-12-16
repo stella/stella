@@ -54,11 +54,12 @@ export const fetchWithTimeout = async (
   // runtime whose reason is not an Error.
   const abortReason = (): Error => {
     const reason: unknown = controller.signal.reason;
-    return reason instanceof Error
-      ? reason
-      : Object.assign(new Error("The operation was aborted."), {
-          name: "AbortError",
-        });
+    if (reason instanceof Error) {
+      return reason;
+    }
+    const aborted = new Error("The operation was aborted.");
+    aborted.name = "AbortError";
+    return aborted;
   };
   const deadline = async () =>
     await new Promise<never>((_resolve, reject) => {
