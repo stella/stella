@@ -274,7 +274,7 @@ const withdrawWithheldSourceDeclarationsTx = async (
       );
       return { value: removed.length, written: writtenDecisions(removed) };
     },
-    { recordReopened: () => undefined },
+    { countedInputs: "kept", recordReopened: () => undefined },
   );
   // The search document is built from the host's identifiers.
   if (projectionLock !== null) {

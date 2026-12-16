@@ -82,6 +82,7 @@ import {
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { isRecord } from "@/api/lib/type-guards";
@@ -1054,14 +1055,13 @@ const removalWrite = async (
   decisionId: SafeId<"caseLawDecision">,
   remove: (tx: CaseLawRemovalTransaction) => Promise<void>,
 ) =>
-  await runCitationGraphTransaction(
-    transactionScopedDb(db),
-    async (tx) =>
-      await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
-        await remove(rowTx);
-        return { value: null, written: writtenDecisions([{ id: decisionId }]) };
-      }),
-  );
+  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [decisionId] });
+    return await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
+      await remove(rowTx);
+      return { value: null, written: writtenDecisions([{ id: decisionId }]) };
+    });
+  });
 
 type DrainTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -1791,22 +1791,21 @@ const resolutionWrite = async (
   ) => Promise<unknown>,
   holderReopen: "settle" | "keep-links" = "settle",
 ) =>
-  await runCitationGraphTransaction(
-    db.transaction.bind(db),
-    async (tx) =>
-      await writeDecisionResolution(
-        tx,
-        decisionIds,
-        async (rowTx) => {
-          await write(rowTx);
-          return {
-            value: null,
-            written: writtenDecisions(decisionIds.map((id) => ({ id }))),
-          };
-        },
-        { recordReopened: () => undefined, holderReopen },
-      ),
-  );
+  await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds });
+    return await writeDecisionResolution(
+      tx,
+      decisionIds,
+      async (rowTx) => {
+        await write(rowTx);
+        return {
+          value: null,
+          written: writtenDecisions(decisionIds.map((id) => ({ id }))),
+        };
+      },
+      { recordReopened: () => undefined, holderReopen },
+    );
+  });
 
 /** Each citation's status and target, in the order given. */
 const linksOf = async (ids: readonly SafeId<"caseLawCitation">[]) => {
@@ -3055,10 +3054,15 @@ test("a write that touches an undeclared decision is refused", async () => {
     runCitationGraphTransaction(
       db.transaction.bind(db),
       async (tx) =>
-        await writeDecisionResolution(tx, [citing.id], async () => ({
-          value: null,
-          written: writtenDecisions([citing, arriving]),
-        })),
+        await writeDecisionResolution(
+          tx,
+          [citing.id],
+          async () => ({
+            value: null,
+            written: writtenDecisions([citing, arriving]),
+          }),
+          { countedInputs: "kept" },
+        ),
     ),
   );
   expect(String(refused)).toContain("undeclared decisions");

@@ -62,17 +62,23 @@ import {
   DECISION_IDENTIFIER_CLAIM,
   type DecisionIdentifierClaim,
 } from "@/api/lib/case-law/decision-identifier-claims";
+import type { CountedInputsWrite } from "@/api/lib/case-law/decision-resolution-write";
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
-import { lockCaseLawDecisionSnapshot } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRowsForRemoval,
+  lockCaseLawDecisionSnapshot,
+} from "@/api/lib/db/aggregate-lock";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import type { ActiveCorpusProjectionSourceLock } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   metadataMarkedListingOnly,
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
   storedObservationIsListingOnly,
 } from "@/api/lib/legal-search/partial-observation-sql";
 import { withdrawalHeldBySql } from "@/api/lib/legal-search/withdrawal-hold-store";
@@ -122,6 +128,51 @@ const replacedDecisionState = async (
     .from(caseLawDecisionIdentifiers)
     .where(eq(caseLawDecisionIdentifiers.decisionId, id));
   return { ...row, identifiers };
+};
+
+/**
+ * Lock the row with its neighbours before a refresh that may change what the
+ * citation statistics count it by, and answer which refresh it is, as the
+ * resolution write takes it. Every writer of these columns holds the
+ * citation graph, so a plain read of them stands until the refresh writes.
+ * It may lock for a refresh that changes none of them, never the reverse:
+ * whether a row without the listing-only marker is given it is settled in the
+ * update itself, so such a write counts as changing.
+ */
+export const lockRefreshedStatisticsTx = async (
+  tx: CitationGraphTransaction<Transaction>,
+  {
+    persistedDecisionDate,
+    result,
+    shape: { preservesExistingDetail, storesUnpublishedWithoutDocument },
+    plan: { preparedMetadata },
+  }: DecisionRowWrite,
+  id: SafeId<"caseLawDecision">,
+): Promise<CountedInputsWrite> => {
+  const stored = (
+    await tx
+      .select({
+        country: caseLawDecisions.country,
+        decisionDate: caseLawDecisions.decisionDate,
+        isListingOnly: sql<boolean>`${storedObservationIsListingOnly(caseLawDecisions.metadata)} IS TRUE`,
+        writesListingOnly: sql<boolean>`jsonb_extract_path_text(${JSON.stringify(preparedMetadata)}::text::jsonb, ${PARTIAL_OBSERVATION_KEY}::text, ${PARTIAL_OBSERVATION_FIELD.IS_LISTING_ONLY}::text) IS NOT DISTINCT FROM 'true'`,
+      })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id))
+      .limit(1)
+  ).at(0);
+  if (
+    stored !== undefined &&
+    ((storesUnpublishedWithoutDocument && !stored.isListingOnly) ||
+      (!preservesExistingDetail &&
+        (stored.writesListingOnly !== stored.isListingOnly ||
+          stored.country !== result.country ||
+          stored.decisionDate !== (persistedDecisionDate ?? null))))
+  ) {
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [id] });
+    return "may-change";
+  }
+  return "kept";
 };
 
 const datePolicyBasisMoved = (

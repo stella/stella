@@ -770,13 +770,6 @@
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/case-law/ingestion/supplement-absorption.ts",
-    "fingerprint": "7484821eee39cec20960e8dcc2ecca4035b03d0ecf7062b3757fb27d2047a87d",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/supplement-absorption.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
     "fingerprint": "6158d26bfbaf7fc3eef539d686bf0ae209a0d3b7146e2ed065cfe12ccc3d8ee0",
     "count": 1,
@@ -3406,13 +3399,6 @@
     "fingerprint": "03d1c6577a21de3b6793a2be60e0c6bf0ed6b1e0d436a9c8af4a37c0611bc6ef",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/scripts/record-missing-organization-access-states.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/scripts/repair-decision-dates-plan.ts",
-    "fingerprint": "7ca145969c6e8e8f96ec167e28e030ba8d998238e0b1aef8e246f1a921057a42",
-    "count": 1,
-    "reason": "for update in apps/api/src/scripts/repair-decision-dates-plan.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
   },
   {
     "file": "apps/api/src/scripts/repair-legacy-usa-court-ids.ts",

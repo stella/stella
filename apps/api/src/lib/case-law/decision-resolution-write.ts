@@ -30,7 +30,12 @@
  * transaction the write-owner lint accepts for those writes, and returns the
  * decisions it wrote; writing one it did not declare is a bug and panics.
  * Nothing here takes a lock: the snapshot reads are plain reads, and the
- * graph admission the caller already holds orders the write.
+ * graph admission the caller already holds orders the write. A write that
+ * changes what the citation statistics count a decision by also reaches its
+ * neighbours' rows, so the caller takes them with the decision's own, in id
+ * order, before any of them (`lockCaseLawDecisionRowsForRemoval`); a write
+ * over a stored decision without them is refused before it runs, unless its
+ * caller declares that it keeps those inputs (`CountedInputsWrite`).
  */
 import { panic } from "better-result";
 import { sql } from "drizzle-orm";
@@ -81,6 +86,7 @@ import {
   identifierRetypeReadsSql,
   retypeReadsFrom,
 } from "@/api/lib/case-law/identifier-retypes";
+import { holdsDecisionNeighbourRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
@@ -118,6 +124,8 @@ export type DecisionResolutionState =
       version: readonly (string | null)[];
       /** Inputs read on the decision that cites. */
       citing: readonly (string | null)[];
+      /** Inputs the citation statistics count by. */
+      counted: readonly (string | null)[];
       /** Whether each identifier retype reads the row. */
       retypeReads: readonly boolean[];
       identifiers: readonly DecisionIdentifierState[];
@@ -151,6 +159,7 @@ true satisfies
 const HOLDER_INPUTS = caseLawDecisionInputsFor("resolution-holder");
 const VERSION_INPUTS = caseLawDecisionInputsFor("resolution-version");
 const CITING_INPUTS = caseLawDecisionInputsFor("resolution-citing");
+const COUNTED_INPUTS = caseLawDecisionInputsFor("citation-statistics");
 
 const inputSql = (decision: SQL, input: CaseLawDecisionInput): SQL => {
   const column = sql`${decision}.${sql.identifier(
@@ -198,6 +207,7 @@ export const decisionResolutionSnapshotSql = (
            ${inputsArraySql(decision, HOLDER_INPUTS)} AS holder,
            ${inputsArraySql(decision, VERSION_INPUTS)} AS version,
            ${inputsArraySql(decision, CITING_INPUTS)} AS citing,
+           ${inputsArraySql(decision, COUNTED_INPUTS)} AS counted,
            ${identifierRetypeReadsSql(decision)} AS retype_reads,
            d.citation_key,
            d.language_group_key,
@@ -279,6 +289,7 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
     holder: nullableStrings(row["holder"]),
     version: nullableStrings(row["version"]),
     citing: nullableStrings(row["citing"]),
+    counted: nullableStrings(row["counted"]),
     retypeReads,
     identifiers: identifierStates(row["identifiers"]),
     citationKey,
@@ -362,6 +373,19 @@ const SPELLING_READ: ReadonlySet<DecisionIdentifierType> = new Set([
 ]);
 
 type PresentState = Extract<DecisionResolutionState, { present: true }>;
+
+/**
+ * Whether a stored decision changed what the citation statistics count it
+ * by. One that arrives has no neighbour yet, and the deletion of one locks
+ * them in its own trigger.
+ */
+const statisticsChanged = (
+  before: DecisionResolutionState,
+  after: DecisionResolutionState,
+): boolean =>
+  before.present &&
+  after.present &&
+  !sameStrings(before.counted, after.counted);
 
 /**
  * A decision's stored identifiers as resolution compares them: by type and
@@ -873,7 +897,19 @@ export type DecisionResolutionWritten<T> = {
   reopened: ReopenedCitations;
 };
 
+/**
+ * What a write does to the inputs the citation statistics count a stored
+ * decision by (`citation-statistics` in `CASE_LAW_DECISION_INPUTS`).
+ * `may-change`: the caller holds the decisions with their neighbours. `kept`:
+ * the write sets none of them, or deletes the row, whose own trigger takes
+ * the neighbours. It is held to by the values before and after the write, so
+ * one that sets an input and sets it back is not seen.
+ */
+export type CountedInputsWrite = "may-change" | "kept";
+
 type WriteDecisionResolutionOptions<TTx> = {
+  /** `may-change` by default. */
+  countedInputs?: CountedInputsWrite;
   /**
    * Records the reopened count in the write's transaction; by default as a
    * citation reopen run of its own. A caller with its own run record counts
@@ -909,6 +945,7 @@ export const writeDecisionResolution = async <
     tx: DecisionResolutionWriteTransaction<TTx>,
   ) => Promise<{ value: T; written: WrittenDecisions }>,
   {
+    countedInputs = "may-change",
     recordReopened = recordCitationReopenRun,
     holderReopen = "settle",
     reopenReason = "identity-moved",
@@ -927,10 +964,32 @@ export const writeDecisionResolution = async <
     return { value: outcome.value, reopened: NOTHING_REOPENED };
   }
   const { states: before } = await readStates(tx, declared);
+  const unlocked = declared.filter(
+    (id) =>
+      before.get(id)?.present === true && !holdsDecisionNeighbourRows(tx, id),
+  );
+  // Before the write: its statistics trigger would take the neighbours' locks
+  // out of order, and could wait in a circle before a later check ran.
+  if (countedInputs === "may-change" && unlocked.length > 0) {
+    return panic(
+      `Lock decisions ${unlocked.join(", ")} with their neighbours (lockCaseLawDecisionRowsForRemoval) before a write that may change what their citation statistics count`,
+    );
+  }
   const outcome = await openWrite(tx, write);
   refuseUndeclared(outcome.written, declared);
   // The role as the invalidation will run, after whatever the write did.
   const { states: after, ingestionRole } = await readStates(tx, declared);
+  const changed = unlocked.filter((id) =>
+    statisticsChanged(
+      before.get(id) ?? { present: false },
+      after.get(id) ?? { present: false },
+    ),
+  );
+  if (changed.length > 0) {
+    return panic(
+      `The write declared that it keeps what the citation statistics count decisions ${changed.join(", ")} by, and changed it`,
+    );
+  }
   const run = async () =>
     await invalidate(
       tx,

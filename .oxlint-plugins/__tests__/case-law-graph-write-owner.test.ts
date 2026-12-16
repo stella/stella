@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { caseLawDecisionInputsFor } from "../../apps/api/src/db/case-law-decision-trigger-inputs.ts";
 import { lintSingleRule } from "./lint-single-rule.ts";
 
 const HEADER = [
@@ -45,6 +46,21 @@ describe.serial("case-law graph write owner", () => {
     ).toEqual([1, 2, 3, 4, 5, 6, 7]);
   });
 
+  test("refuses every column the statistics count by outside the resolution write", async () => {
+    const columns = caseLawDecisionInputsFor("citation-statistics").map(
+      ({ column }) => column,
+    );
+    expect(columns.length).toBeGreaterThan(0);
+    expect(
+      await lint(
+        columns.map(
+          (column, index) =>
+            `const w${index} = async (tx: CitationGraphTransaction<Transaction>) => await tx.update(caseLawDecisions).set({ ${column}: value }).where(w);`,
+        ),
+      ),
+    ).toEqual(columns.map((_, index) => index + 1));
+  });
+
   test("refuses graph writes outside a graph admission", async () => {
     expect(
       await lint([
@@ -64,7 +80,7 @@ describe.serial("case-law graph write owner", () => {
         // Columns resolution does not read, on a plain transaction.
         "const d = async (tx: Transaction) => await tx.update(caseLawDecisions).set({ fulltext: text, updatedAt: now }).where(w);",
         "const e = async (tx: Transaction) => { const p = replayWrite(caseLawDecisions, { sourceObservationOrder: o, metadata: readOutcomeMetadataSql(outcome) }); await tx.update(caseLawDecisions).set(p.set).where(w); };",
-        "const f = async (tx: Transaction) => await tx.update(caseLawCitations).set({ polarity: null, polarityRuleId: null }).where(w);",
+        "const f = async (tx: Transaction) => await tx.update(caseLawCitations).set({ doctrinalTreatment: null, polarityRuleId: null }).where(w);",
       ]),
     ).toEqual([]);
   });
@@ -130,11 +146,21 @@ describe.serial("case-law graph write owner", () => {
   test("a raw citation update setting only labels needs no admission", async () => {
     expect(
       await lint([
-        "const a = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET polarity = NULL, polarity_rule_id = NULL WHERE id = 1`);",
-        "const b = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET polarity = NULL, cited_decision_id = NULL WHERE id = 1`);",
+        "const a = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET doctrinal_treatment = NULL, polarity_rule_id = NULL WHERE id = 1`);",
+        "const b = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET polarity_rule_id = NULL, cited_decision_id = NULL WHERE id = 1`);",
         `const c = async (tx: Transaction) => await tx.execute(sql\`UPDATE case_law_citations SET \${column} = NULL WHERE id = 1\`);`,
       ]),
     ).toEqual([2, 3]);
+  });
+
+  test("a polarity write needs its admission: the statistics count by it", async () => {
+    expect(
+      await lint([
+        "const a = async (tx: Transaction) => await tx.update(caseLawCitations).set({ polarity: null, polarityRuleId: null }).where(w);",
+        "const b = async (tx: Transaction) => await tx.execute(sql`UPDATE case_law_citations SET polarity = NULL WHERE id = 1`);",
+        "const c = async (tx: CitationGraphTransaction<Transaction>) => await tx.update(caseLawCitations).set({ polarity: null }).where(w);",
+      ]),
+    ).toEqual([1, 2]);
   });
 
   test("a replayRawWrite on a guarded table needs its admission", async () => {
@@ -146,7 +172,7 @@ describe.serial("case-law graph write owner", () => {
         // Admitted, or setting columns resolution never reads.
         "const d = async (tx: CitationGraphTransaction<Transaction>) => await replayRawWrite({ table: caseLawCitations, values: { citedDecisionId: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
         "const e = async (tx: Transaction) => await replayRawWrite({ table: caseLawDecisions, values: { reviewExtractionVersion: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
-        "const f = async (tx: Transaction) => await replayRawWrite({ table: caseLawCitations, values: { polarity: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
+        "const f = async (tx: Transaction) => await replayRawWrite({ table: caseLawCitations, values: { polarityRuleId: null }, predicate: p, operation: { kind: 'update' }, result: r }).execute(e);",
       ]),
     ).toEqual([1, 2, 3]);
   });

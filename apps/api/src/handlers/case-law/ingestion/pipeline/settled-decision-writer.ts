@@ -550,6 +550,8 @@ export const writeSettledDecisions = async ({
       );
       return { value: ladder, written: ladder.inserted };
     },
+    // Rows are only inserted: one already stored is declined.
+    { countedInputs: "kept" },
   );
   // Each new row, as every writer of a decision's payload hands it over.
   for (const settled of writable) {

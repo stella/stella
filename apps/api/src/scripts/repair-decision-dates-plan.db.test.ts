@@ -9,14 +9,10 @@ import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citatio
 import { canonicalDecisionDate } from "@/api/lib/dates";
 import { CASE_LAW_DECISION_DATE_BOUNDS_CONSTRAINT } from "@/api/lib/decision-date-bounds-sql";
 import { isRecord } from "@/api/lib/type-guards";
-import type {
-  CorruptDecisionDateRow,
-  DecisionDateRowLock,
-} from "@/api/scripts/repair-decision-dates-plan";
+import type { CorruptDecisionDateRow } from "@/api/scripts/repair-decision-dates-plan";
 import {
   decideDecisionDateRepair,
   DECISION_DATE_REPAIR_OUTCOMES,
-  DECISION_DATE_ROW_LOCKS,
   decisionDateSourceSurveyStatement,
   decisionDateYearSurveyStatement,
   parseCorruptDecisionDateRow,
@@ -256,12 +252,9 @@ const executedRows = (result: unknown): unknown[] => {
   return [];
 };
 
-const corruptRows = async (
-  limit: number,
-  lock: DecisionDateRowLock = DECISION_DATE_ROW_LOCKS.NONE,
-): Promise<CorruptDecisionDateRow[]> =>
+const corruptRows = async (limit: number): Promise<CorruptDecisionDateRow[]> =>
   executedRows(
-    await db.execute(selectCorruptDecisionDatesStatement({ limit, lock })),
+    await db.execute(selectCorruptDecisionDatesStatement({ limit })),
   ).map(parseCorruptDecisionDateRow);
 
 test("the selection is exactly what the write-path guard rejects", async () => {
@@ -272,14 +265,6 @@ test("the selection is exactly what the write-path guard rejects", async () => {
   const rejected = new Set(rejectedByGuard.map(({ id }) => id));
 
   expect([...selected].toSorted()).toEqual([...rejected].toSorted());
-  // The repairing variant claims its rows under the owned graph transaction.
-  // `FOR UPDATE OF d` over a join is only
-  // valid SQL against the right alias, and it must not change what is selected.
-  expect(
-    (await corruptRows(100, DECISION_DATE_ROW_LOCKS.FOR_UPDATE))
-      .map(({ id }) => id)
-      .toSorted(),
-  ).toEqual([...rejected].toSorted());
   // Guards the assertion above against a fixture set that made it vacuous.
   expect(selected.size).toBeGreaterThan(0);
   expect(selected.size).toBeLessThan(fixtures.length);

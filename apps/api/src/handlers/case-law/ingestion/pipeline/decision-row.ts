@@ -40,6 +40,7 @@ import type {
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
+  lockRefreshedStatisticsTx,
   lostRowWriteStatus,
   readDocumentlessPayloadStateTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
@@ -708,6 +709,11 @@ const writeDecisionRow = async (
         return DECISION_ROW_WRITE_STATUS.SUPPLEMENTS_MOVED;
       }
     }
+    // Before any lock on the row itself. A new decision is only inserted: a
+    // row stored under its id meanwhile fails the insert, unchanged.
+    const countedInputs = existing
+      ? await lockRefreshedStatisticsTx(tx, write, existing.id)
+      : "kept";
     if (
       !(await lockRetainedFailureEvidenceForDecisionWrite(tx, {
         claim: write.retainedEvidenceClaim,
@@ -744,6 +750,7 @@ const writeDecisionRow = async (
           }),
           written: writtenDecisions([existing]),
         }),
+        { countedInputs },
       );
       if (ended !== null) {
         return ended;
@@ -785,6 +792,7 @@ const writeDecisionRow = async (
         );
         return { value: id, written: writtenDecisions([{ id }]) };
       },
+      { countedInputs },
     );
     await persistOwnCollectionPartTx(heldDecision, write, scopedDb);
     await clearOwnedUnreadDetail(tx, unread);

@@ -85,7 +85,6 @@ import type { DecisionDateRepairBatch } from "@/api/scripts/repair-decision-date
 import {
   decideDecisionDateRepair,
   DECISION_DATE_REPAIR_OUTCOMES,
-  DECISION_DATE_ROW_LOCKS,
   decisionDateSourceSurveyStatement,
   decisionDateYearSurveyStatement,
   parseCorruptDecisionDateRow,
@@ -246,12 +245,7 @@ await runScriptWithErrorOutput(async () => {
    */
   const printDecisions = async (): Promise<void> => {
     const rows = executedRows(
-      await rootDb.execute(
-        selectCorruptDecisionDatesStatement({
-          limit,
-          lock: DECISION_DATE_ROW_LOCKS.NONE,
-        }),
-      ),
+      await rootDb.execute(selectCorruptDecisionDatesStatement({ limit })),
     ).map(parseCorruptDecisionDateRow);
     const decided = rows.map(decideDecisionDateRepair);
     const rederived = decided.filter(

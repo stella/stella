@@ -22,6 +22,11 @@ const CASE_LAW_DECISION_INPUT_PURPOSES = [
   "resolution-version",
   /** Resolution reads it on the decision that cites. */
   "resolution-citing",
+  /**
+   * The citation statistics count by it, on the decision and its neighbours:
+   * the columns `case_law_citation_stats_decision_update` fires on.
+   */
+  "citation-statistics",
   /** The corpus projection reads it. */
   "projection",
 ] as const;
@@ -29,10 +34,18 @@ const CASE_LAW_DECISION_INPUT_PURPOSES = [
 export type CaseLawDecisionInputPurpose =
   (typeof CASE_LAW_DECISION_INPUT_PURPOSES)[number];
 
-type ResolutionPurpose = Extract<
+/**
+ * The purposes whose columns only `writeDecisionResolution` writes: all but
+ * the projection, which follows any write by its own trigger.
+ */
+type ResolutionWritePurpose = Exclude<
   CaseLawDecisionInputPurpose,
-  `resolution-${string}`
+  "projection"
 >;
+
+export const isResolutionWritePurpose = (
+  purpose: CaseLawDecisionInputPurpose,
+): purpose is ResolutionWritePurpose => purpose !== "projection";
 
 type CaseLawDecisionInputRead =
   | { kind: "value" }
@@ -48,6 +61,12 @@ type CaseLawDecisionInputEntry = {
 
 const VALUE = { kind: "value" } as const;
 const HOLDER = ["resolution-holder"] as const;
+const COUNTED_HOLDER = ["resolution-holder", "citation-statistics"] as const;
+const COUNTED_HOLDER_AND_CITING = [
+  "resolution-holder",
+  "resolution-citing",
+  "citation-statistics",
+] as const;
 const HOLDER_AND_CITING = ["resolution-holder", "resolution-citing"] as const;
 
 /**
@@ -56,7 +75,7 @@ const HOLDER_AND_CITING = ["resolution-holder", "resolution-citing"] as const;
  * retype list (`identifier-retypes.ts`) instead of diffing every re-parse.
  */
 export const CASE_LAW_DECISION_INPUTS = [
-  { column: "sourceId", read: VALUE, purposes: HOLDER },
+  { column: "sourceId", read: VALUE, purposes: COUNTED_HOLDER },
   { column: "citationKey", read: VALUE, purposes: HOLDER },
   { column: "docketFamilyKey", read: { kind: "presence" }, purposes: HOLDER },
   { column: "ecli", read: VALUE, purposes: HOLDER },
@@ -65,7 +84,11 @@ export const CASE_LAW_DECISION_INPUTS = [
   { column: "languageGroupKey", read: VALUE, purposes: HOLDER },
   // A removed decision answers no citation (`resolvableHolderSql`) and leaves
   // its group's rulings.
-  { column: "redactedAt", read: { kind: "presence" }, purposes: HOLDER },
+  {
+    column: "redactedAt",
+    read: { kind: "presence" },
+    purposes: COUNTED_HOLDER,
+  },
   {
     column: "metadata",
     read: { kind: "json-field", field: "sheetNumber" },
@@ -80,11 +103,11 @@ export const CASE_LAW_DECISION_INPUTS = [
       field: "_stellaPartialObservation",
       flag: "isListingOnly",
     },
-    purposes: ["resolution-version"],
+    purposes: ["resolution-version", "citation-statistics"],
   },
-  { column: "country", read: VALUE, purposes: HOLDER_AND_CITING },
+  { column: "country", read: VALUE, purposes: COUNTED_HOLDER_AND_CITING },
   { column: "language", read: VALUE, purposes: HOLDER_AND_CITING },
-  { column: "decisionDate", read: VALUE, purposes: HOLDER_AND_CITING },
+  { column: "decisionDate", read: VALUE, purposes: COUNTED_HOLDER_AND_CITING },
 ] as const satisfies readonly CaseLawDecisionInputEntry[];
 
 /** One listed input, its column one of the listed names. */
@@ -93,7 +116,7 @@ export type CaseLawDecisionInput = (typeof CASE_LAW_DECISION_INPUTS)[number];
 type ResolutionInput<Input> = Input extends {
   purposes: readonly (infer Purpose)[];
 }
-  ? Extract<Purpose, ResolutionPurpose> extends never
+  ? Extract<Purpose, ResolutionWritePurpose> extends never
     ? never
     : Input
   : never;

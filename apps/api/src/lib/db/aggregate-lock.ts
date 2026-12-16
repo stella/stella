@@ -3325,17 +3325,11 @@ export const withAutomatedFlowRunCapLock = async <T>(
     return await run(tx);
   });
 
-type DecisionCitationStatsLocksOptions = {
+type DecisionCitationStatsLockOptions = {
   tx: ExecuteTransaction;
-  decisionIds: readonly SafeId<"caseLawDecision">[];
+  decisionId: SafeId<"caseLawDecision">;
 };
 
-/**
- * Lock before comparing so a concurrent writer cannot create false drift.
- * Every existing batch row, published or listing-only, is locked before any
- * stripe: refresh rebuilds each supplied decision, and a visibility update
- * holds its own row while it waits for stripes.
- */
 const lockedDecisionRowSchema = v.object({ id: v.string() });
 
 /** Coordinate republication linking with alias discovery during erasure. */
@@ -3576,11 +3570,13 @@ export const lockCaseLawDecisionRows = async ({
  * ones they cite, whose authority is counted again. Taken in one statement,
  * in id order, under the citation graph, which keeps the set as read.
  *
- * Unpublishing a decision takes its neighbours' citation-stats stripes in a
- * trigger, and deciding their citations again then locks the neighbours'
- * rows. `withDecisionCitationStatsLocks` takes rows before stripes, so the
- * rows come first here too. It locks them `FOR NO KEY UPDATE`, as the
- * neighbours are here: a row that references one can still be inserted.
+ * A write that changes what the citation statistics count a decision by (its
+ * publication, country, date or source) takes the same rows first: the
+ * statistics trigger takes the neighbours' stripes while it holds the
+ * decision's own row, and deciding their citations again then locks the
+ * neighbours' rows. The neighbours are locked `FOR NO KEY UPDATE`, so a row
+ * that references one can still be inserted. `writeDecisionResolution`
+ * refuses such a write without it (`holdsDecisionNeighbourRows`).
  */
 export const lockCaseLawDecisionRowsForRemoval = async ({
   tx,
@@ -3654,7 +3650,23 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
       ) neighbour_row ON true
   `);
   caseLawSourceLockState(tx).decisionRowsHeld = true;
+  const held = decisionsHeldWithNeighbours.get(tx) ?? new Set();
+  decisionsHeldWithNeighbours.set(tx, held);
+  for (const id of decisionIds) {
+    held.add(id);
+  }
 };
+
+const decisionsHeldWithNeighbours = new WeakMap<
+  object,
+  Set<SafeId<"caseLawDecision">>
+>();
+
+/** Whether `lockCaseLawDecisionRowsForRemoval` took this decision on `tx`. */
+export const holdsDecisionNeighbourRows = (
+  tx: object,
+  decisionId: SafeId<"caseLawDecision">,
+): boolean => decisionsHeldWithNeighbours.get(tx)?.has(decisionId) === true;
 
 /** Hold a decision against redaction while its raw sweep checks ownership. */
 export const shareCaseLawDecisionRawPointers = async ({
@@ -4168,29 +4180,24 @@ export const lockUnredactedCitingDecisions = async ({
   return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
 };
 
-export const withDecisionCitationStatsLocks = async ({
+/**
+ * Lock one decision's citation statistics before reading or rebuilding them,
+ * so a concurrent writer cannot create false drift. The row is taken as the
+ * statistics' foreign keys take it, which none of the statistics triggers
+ * waits for, and before the stripe: a writer that holds the row for update
+ * takes the stripe next.
+ */
+export const lockDecisionCitationStats = async ({
   tx,
-  decisionIds,
-}: DecisionCitationStatsLocksOptions) => {
+  decisionId,
+}: DecisionCitationStatsLockOptions) => {
   enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
-  await tx.execute(sql`
-    SELECT id FROM case_law_decisions
-    WHERE id IN (${sql.join(
-      decisionIds.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )})
-    ORDER BY id FOR NO KEY UPDATE
-  `);
+  await tx.execute(
+    sql`SELECT id FROM case_law_decisions WHERE id = ${decisionId}::uuid FOR KEY SHARE`,
+  );
   caseLawSourceLockState(tx).decisionRowsHeld = true;
   await tx.execute(sql`
-    SELECT pg_advisory_xact_lock(19053, key) FROM (
-      SELECT DISTINCT (hashtextextended('decision-citation-stats:' || id::text, 0) & 127)::integer AS key
-      FROM case_law_decisions WHERE id IN (${sql.join(
-        decisionIds.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )})
-      ORDER BY key
-    ) anchors
+    SELECT pg_advisory_xact_lock(19053, (hashtextextended('decision-citation-stats:' || ${decisionId}::text, 0) & 127)::integer)
   `);
 };
 

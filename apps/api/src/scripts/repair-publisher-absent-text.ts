@@ -238,6 +238,7 @@ await runScriptWithErrorOutput(async () => {
               .returning({ id: caseLawDecisions.id });
             return { value: rows, written: writtenDecisions(rows) };
           },
+          { countedInputs: "kept" },
         );
         if (repaired.length === 0) {
           return false;

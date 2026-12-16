@@ -130,7 +130,7 @@ await runScriptWithErrorOutput(async () => {
                         written: writtenDecisions(changed),
                       };
                     },
-                    { holderReopen: "keep-links" },
+                    { countedInputs: "kept", holderReopen: "keep-links" },
                   );
                 }
                 return {

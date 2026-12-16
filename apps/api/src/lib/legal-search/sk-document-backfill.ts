@@ -1116,21 +1116,26 @@ const writeOwnedPayloadTx = async ({
   values: PgUpdateSetSource<typeof caseLawDecisions>;
 }) =>
   (
-    await writeDecisionResolution(tx, [id], async (rowTx) => {
-      // A row that already holds this payload is still stored under the fence.
-      const matched = await lockOwnedDecision({ tx: rowTx, id, where });
-      const write = replayWrite(caseLawDecisions, values);
-      // audit: skip — queue backfill of public case-law text; no user action
-      const updated = await rowTx
-        .update(caseLawDecisions)
-        .set(write.set)
-        .where(and(eq(caseLawDecisions.id, id), where, write.setWhere))
-        .returning(packPointerChange);
-      return {
-        value: { matched, updated },
-        written: writtenDecisions(updated),
-      };
-    })
+    await writeDecisionResolution(
+      tx,
+      [id],
+      async (rowTx) => {
+        // A row that already holds this payload is still stored under the fence.
+        const matched = await lockOwnedDecision({ tx: rowTx, id, where });
+        const write = replayWrite(caseLawDecisions, values);
+        // audit: skip — queue backfill of public case-law text; no user action
+        const updated = await rowTx
+          .update(caseLawDecisions)
+          .set(write.set)
+          .where(and(eq(caseLawDecisions.id, id), where, write.setWhere))
+          .returning(packPointerChange);
+        return {
+          value: { matched, updated },
+          written: writtenDecisions(updated),
+        };
+      },
+      { countedInputs: "kept" },
+    )
   ).value;
 
 /** The fence a stored payload is written under: the claimed, still empty row. */
