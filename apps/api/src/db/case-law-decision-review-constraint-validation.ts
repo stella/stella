@@ -4,11 +4,11 @@ import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
 const CASE_LAW_DECISION_REVIEW_CONSTRAINTS_INTRODUCED_BY =
-  "20261216113430_case_law_decision_review_set_aside";
+  "20261216140041_case_law_decision_review_set_aside";
 
 /**
  * The outcome check migration
- * 20261216113430_case_law_decision_review_set_aside replaces NOT VALID to
+ * 20261216140041_case_law_decision_review_set_aside replaces NOT VALID to
  * admit `set_aside_in_whole_or_part`. No existing row has that outcome, so
  * validation has no data work.
  */
