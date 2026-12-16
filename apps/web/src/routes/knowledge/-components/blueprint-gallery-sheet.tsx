@@ -204,7 +204,7 @@ const BlueprintGallerySheetBody = ({
 
       <DialogPanel className="flex flex-col gap-3">
         {/* Members may share with the team too, bound to one matter. */}
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
           <div className="flex items-center justify-end gap-2">
             <Label htmlFor="blueprint-scope" variant="muted">
               <span className="font-normal">
@@ -219,7 +219,7 @@ const BlueprintGallerySheetBody = ({
               }}
               value={scope}
             >
-              <SelectTrigger className="w-44" id="blueprint-scope">
+              <SelectTrigger className="w-52" id="blueprint-scope">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup>
