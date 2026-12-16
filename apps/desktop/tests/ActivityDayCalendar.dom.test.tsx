@@ -834,7 +834,7 @@ test("an entry saved on a retry also lets later time start from the template", a
   testing.act(() => {
     const { submission } = result.current;
     if (submission.type !== "retry") {
-      return panic("The failed batch can be retried");
+      panic("The failed batch can be retried");
     }
     result.current.submitBatch(submission);
   });
