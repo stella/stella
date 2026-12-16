@@ -66,7 +66,6 @@ export const SEARCH_CASE_LAW_INPUT_NORMALIZATION = {
   language: FILTER_NORMALIZATION,
   preferred_language: FILTER_NORMALIZATION,
   decision_type: FILTER_NORMALIZATION,
-  queries: { kind: "string-list" },
 } as const;
 
 /** Filters whose kind does not already say that leaving them out filters nothing. */

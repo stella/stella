@@ -481,17 +481,17 @@
       "name": "reformat_into_template",
       "nameChars": 22,
       "descriptionChars": 733,
-      "inputSchemaChars": 1885,
-      "totalChars": 2640,
-      "estimatedTokens": 1038
+      "inputSchemaChars": 1857,
+      "totalChars": 2612,
+      "estimatedTokens": 1026
     },
     {
       "name": "reformat_into_template_download",
       "nameChars": 31,
       "descriptionChars": 736,
-      "inputSchemaChars": 2068,
-      "totalChars": 2835,
-      "estimatedTokens": 1118
+      "inputSchemaChars": 2040,
+      "totalChars": 2807,
+      "estimatedTokens": 1106
     },
     {
       "name": "remove_matter_member",
@@ -633,9 +633,9 @@
       "name": "search_case_law",
       "nameChars": 15,
       "descriptionChars": 740,
-      "inputSchemaChars": 6361,
-      "totalChars": 7116,
-      "estimatedTokens": 2903
+      "inputSchemaChars": 6242,
+      "totalChars": 6997,
+      "estimatedTokens": 2853
     },
     {
       "name": "search_guidance",
@@ -719,7 +719,7 @@
     }
   ],
   "totals": {
-    "characters": 157179,
-    "estimatedTokens": 62582
+    "characters": 157004,
+    "estimatedTokens": 62508
   }
 }

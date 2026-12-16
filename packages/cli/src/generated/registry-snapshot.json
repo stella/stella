@@ -450,10 +450,7 @@
           },
           "minItems": 1,
           "maxItems": 5,
-          "description": "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total. Use a JSON array of strings; a single string is read as a one-item list.",
-          "x-stella-agent-input": {
-            "kind": "string-list"
-          }
+          "description": "Several phrasings of ONE question, at most 5. Their pages are merged and deduplicated within the page, so a reformulation costs no extra round trip; one phrasing is a valid call. Omit queries and pass provision to list every decision citing it, by authority or date, paged without a total."
         },
         "limit": {
           "type": "integer",
@@ -7077,7 +7074,7 @@
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer; otherwise an uncertain one stays text",
+          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
           "default": false
         },
         "ask_role_questions": {
@@ -7126,7 +7123,7 @@
         "tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
         },
         "include_text": {
           "type": "boolean",
@@ -7397,7 +7394,7 @@
         },
         "accept_suggested_decisions": {
           "type": "boolean",
-          "description": "Link a cross-reference whose target the rules clearly prefer; otherwise an uncertain one stays text",
+          "description": "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
           "default": false
         },
         "ask_role_questions": {
@@ -7446,7 +7443,7 @@
         "tracked_changes": {
           "enum": ["keep", "accept", "reject"],
           "type": "string",
-          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+          "description": "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
         }
       }
     },

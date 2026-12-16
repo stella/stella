@@ -149,7 +149,7 @@ const reformatIntoTemplateInput = {
     v.pipe(
       v.boolean(),
       v.description(
-        "Link a cross-reference whose target the rules clearly prefer; otherwise an uncertain one stays text",
+        "Link a cross-reference whose target the rules clearly prefer instead of leaving it as text",
       ),
     ),
     false,
@@ -187,7 +187,7 @@ const reformatIntoTemplateInput = {
     v.pipe(
       v.picklist(TRACKED_CHANGE_DISPOSITIONS),
       v.description(
-        "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
+        "For a document with tracked changes: keep carries them over; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose",
       ),
     ),
   ),
