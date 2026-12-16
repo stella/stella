@@ -1,14 +1,14 @@
+import { Result } from "better-result";
 /**
  * Member capacity and per-member AI access. The capacity function and the
  * member insert guard run in the database; the loaders read AI access under
  * the request scope (role `stella`), so those probes use the
  * membership-scoped factory request authentication builds.
  */
-
-import { Result } from "better-result";
 import { afterAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql, TransactionRollbackError } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
 
@@ -919,15 +919,12 @@ describe("the free floor", () => {
         kind: "invitation",
       });
       expect(Result.isError(admission)).toBe(true);
-      const refused = await tx
-        .transaction(
+      const refused = await rejectionOf(
+        tx.transaction(
           async (savepoint) =>
             await insertMember(savepoint, organizationId, await insertUser(tx)),
-        )
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        ),
+      );
       expect(refused).toBeInstanceOf(Error);
       expect(
         (

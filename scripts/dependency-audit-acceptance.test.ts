@@ -1121,14 +1121,13 @@ describe("release audit delta", () => {
       },
       gitFile: async (_revision, file) => `${file} fixture`,
       previousReleaseTag: async () => "v1.2.3",
-    }).then(
-      () => -1,
-      (error: unknown) => {
+    })
+      .then(() => -1)
+      .catch((error: unknown) => {
         expect(error).toBeInstanceOf(AuditCommandError);
         expect(String(error)).toContain("previous release v1.2.3");
         return 3;
-      },
-    );
+      });
 
     expect(status).toBe(3);
     expect(calls).toHaveLength(2);

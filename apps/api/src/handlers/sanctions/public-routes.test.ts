@@ -1,5 +1,12 @@
 import { Result } from "better-result";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  describe,
+  expect,
+  expectTypeOf,
+  mock,
+  test,
+} from "bun:test";
 
 import { MAX_CONTACT_NATIONALITY_CODES } from "@stll/api-contract/contact-write";
 import { COUNTRY_CODES } from "@stll/country-codes";
@@ -40,11 +47,8 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
-// @ts-expect-error The anonymous boundary must not accept a tenant-scoped handle.
-const scopedHandleIsPublic: ScopedDb extends SanctionsPublicReadDb
-  ? true
-  : false = true;
-void scopedHandleIsPublic;
+// The anonymous boundary must not accept a tenant-scoped handle.
+expectTypeOf<ScopedDb>().not.toExtend<SanctionsPublicReadDb>();
 
 const screening = {
   status: "clear",

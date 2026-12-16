@@ -1050,10 +1050,12 @@ describe("counts the source promises", () => {
       snapshot: fixtureSnapshot(30),
       source,
     });
-    const outcome = await crawler.listSlicePage({ slice: "00", page: 0 }).then(
-      () => "listed",
-      (error: unknown) => (error instanceof Error ? error.message : "rejected"),
-    );
+    const outcome = await crawler
+      .listSlicePage({ slice: "00", page: 0 })
+      .then(() => "listed")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "rejected",
+      );
     expect(outcome).toContain("states 28 rows");
   });
 });

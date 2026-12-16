@@ -115,10 +115,7 @@ const indexExists = async (
 };
 
 const rejectionFrom = async (run: Promise<unknown>): Promise<unknown> =>
-  await run.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await run.then(() => null).catch((error: unknown) => error);
 
 test("the migration relaxes the column and adds the identity key without touching rows", async () => {
   const database = await createMigratedDatabase();

@@ -234,7 +234,7 @@ const runDecisionRetention = async ({
       break;
     default:
       policy satisfies never;
-      return panic(`Unhandled retention policy: ${JSON.stringify(policy)}`);
+      panic(`Unhandled retention policy: ${JSON.stringify(policy)}`);
   }
   const sourceRaw = result.sourceRaw;
   if (sourceRaw === undefined) {

@@ -600,37 +600,36 @@ describe("TanStack AI structured output generation", () => {
         tenantWorkspaceIds: [],
       };
       const outputSchema = v.strictObject({ answer: v.string() });
-      const caught = await (async () => {
-        switch (path) {
-          case "text":
-            await generateTextForTestModel(options);
-            return;
-          case "object":
-            await generateObjectForTestModel({
-              ...options,
-              outputSchema,
-            });
-            return;
-          case "text-stream":
-            for await (const _chunk of streamTextForTestModel(options)) {
-              /* consume stream */
-            }
-            return;
-          case "object-stream":
-            for await (const _chunk of streamObjectForTestModel({
-              ...options,
-              outputSchema,
-            })) {
-              /* consume stream */
-            }
-            return;
-          default:
-            path satisfies never;
-            break;
-        }
-      })().then(
-        () => undefined,
-        (error: unknown) => error,
+      const caught = await rejectionOf(
+        (async () => {
+          switch (path) {
+            case "text":
+              await generateTextForTestModel(options);
+              return;
+            case "object":
+              await generateObjectForTestModel({
+                ...options,
+                outputSchema,
+              });
+              return;
+            case "text-stream":
+              for await (const _chunk of streamTextForTestModel(options)) {
+                /* consume stream */
+              }
+              return;
+            case "object-stream":
+              for await (const _chunk of streamObjectForTestModel({
+                ...options,
+                outputSchema,
+              })) {
+                /* consume stream */
+              }
+              return;
+            default:
+              path satisfies never;
+              break;
+          }
+        })(),
       );
       expect(caught).toMatchObject({
         status: 503,
@@ -807,22 +806,21 @@ describe("TanStack AI structured output generation", () => {
     );
 
   test("refuses an over-budget structured-output schema before it reaches the provider", async () => {
-    const failure = await generateObjectForTestModel({
-      caching: noCaching,
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      outputSchema: overBudgetSchema(),
-      prompt: "Extract the answer.",
-      task: "pdf",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      generateObjectForTestModel({
+        caching: noCaching,
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        outputSchema: overBudgetSchema(),
+        prompt: "Extract the answer.",
+        task: "pdf",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(failure).toBeInstanceOf(StructuredOutputBudgetError);
@@ -851,10 +849,7 @@ describe("TanStack AI structured output generation", () => {
       }
     };
 
-    const failure = await drain().then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await rejectionOf(drain());
 
     expect(failure).toBeInstanceOf(StructuredOutputBudgetError);
     expect(String(failure)).toContain("exceeds the openai budget");
@@ -865,22 +860,23 @@ describe("TanStack AI structured output generation", () => {
   test("validates final objects with the original Valibot schema", async () => {
     queueRun(objectRun({ answer: 123 }));
 
-    const validationFailure = await generateObjectForTestModel({
-      caching: noCaching,
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      outputSchema: v.strictObject({ answer: v.string() }),
-      prompt: "Extract the answer.",
-      task: "pdf",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const validationFailure = await Promise.allSettled([
+      generateObjectForTestModel({
+        caching: noCaching,
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        prompt: "Extract the answer.",
+        task: "pdf",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
 
     expect(validationFailure).toBeDefined();
@@ -1281,23 +1277,22 @@ describe("TanStack AI structured output generation", () => {
     queueRun(objectRun({ answer: "ok" }));
     const gate = refusingAfter(1);
 
-    const caught = await generateObjectForTestModel({
-      caching: noCaching,
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      outputSchema: v.strictObject({ answer: v.string() }),
-      prompt: "Extract the answer.",
-      task: "chat",
-      serviceTier: "flex",
-      tenantWorkspaceIds: [],
-      beforeEachDispatch: gate.check,
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        caching: noCaching,
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        prompt: "Extract the answer.",
+        task: "chat",
+        serviceTier: "flex",
+        tenantWorkspaceIds: [],
+        beforeEachDispatch: gate.check,
+      }),
     );
 
     expect(caught).toBeInstanceOf(DispatchRefusedError);
@@ -1310,23 +1305,22 @@ describe("TanStack AI structured output generation", () => {
     const controller = new AbortController();
     queueRun(cancelledObjectRun({ answer: "yes" }, controller));
 
-    const caught = await generateObjectForTestModel({
-      abortSignal: controller.signal,
-      caching: noCaching,
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      outputSchema: v.strictObject({ answer: v.string() }),
-      prompt: "Extract the answer.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        abortSignal: controller.signal,
+        caching: noCaching,
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        prompt: "Extract the answer.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -1349,22 +1343,21 @@ describe("TanStack AI structured output generation", () => {
     });
     queueRun(throwingRun(apiError));
 
-    const caught = await generateObjectForTestModel({
-      caching: noCaching,
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      outputSchema: v.strictObject({ answer: v.string() }),
-      prompt: "Extract the answer.",
-      task: "chat",
-      serviceTier: "flex",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        caching: noCaching,
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        prompt: "Extract the answer.",
+        task: "chat",
+        serviceTier: "flex",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({
@@ -1395,22 +1388,21 @@ describe("TanStack AI structured output generation", () => {
       ),
     );
 
-    const caught = await generateObjectForTestModel({
-      caching: noCaching,
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      outputSchema: v.strictObject({ answer: v.string() }),
-      prompt: "Extract the answer.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        caching: noCaching,
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        prompt: "Extract the answer.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -1422,22 +1414,21 @@ describe("TanStack AI structured output generation", () => {
     const providerError = new Error("The model is currently overloaded.");
     queueRun(throwingRun(providerError));
 
-    const caught = await generateObjectForTestModel({
-      caching: noCaching,
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      outputSchema: v.strictObject({ answer: v.string() }),
-      prompt: "Extract the answer.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        caching: noCaching,
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        outputSchema: v.strictObject({ answer: v.string() }),
+        prompt: "Extract the answer.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toBeInstanceOf(ModelRunError);
@@ -1469,22 +1460,21 @@ describe("TanStack AI structured output generation", () => {
         queueRun(throwingRun(providerBodyError(status)));
       }
 
-      const caught = await generateObjectForTestModel({
-        caching: noCaching,
-        organizationId: null,
-        userId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        orgAIConfig: null,
-        outputSchema: v.strictObject({ answer: v.string() }),
-        prompt: "Extract the answer.",
-        task: "chat",
-        serviceTier: "flex",
-        tenantWorkspaceIds: [],
-      }).then(
-        () => undefined,
-        (error: unknown) => error,
+      const caught = await rejectionOf(
+        generateObjectForTestModel({
+          caching: noCaching,
+          organizationId: null,
+          userId: null,
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          dataClass: "customer",
+          managedAIResidency: "eu",
+          orgAIConfig: null,
+          outputSchema: v.strictObject({ answer: v.string() }),
+          prompt: "Extract the answer.",
+          task: "chat",
+          serviceTier: "flex",
+          tenantWorkspaceIds: [],
+        }),
       );
 
       expect(classifyAIError(caught)).toBe(kind);
@@ -1636,13 +1626,12 @@ describe("TanStack AI model-ingress guard", () => {
     resetProvider();
     queueRun(textRun(["ok"], "stop"));
     const refusal = new Error("Consent withdrawn");
-    const caught = await generateTextForTestModel({
-      ...options,
-      beforeEachDispatch: async () =>
-        await Promise.resolve(Result.err(refusal)),
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        ...options,
+        beforeEachDispatch: async () =>
+          await Promise.resolve(Result.err(refusal)),
+      }),
     );
     // The run may wrap what the check threw; nothing reached the provider.
     expect(caught).toBeInstanceOf(Error);
@@ -1716,24 +1705,25 @@ describe("TanStack AI model-ingress guard", () => {
 
     resetProvider();
     queueRun(textRun(["ok"], "stop"));
-    const serverBuiltFailure = await generateTextForTestModel({
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Draft it.",
-      task: "chat",
-      serviceTier: "standard",
-      system: `Server scaffold naming ${tenantWorkspaceId}`,
-      systemPromptOrigin: "server-built",
-      tenantWorkspaceIds: [tenantWorkspaceId],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const serverBuiltFailure = await Promise.allSettled([
+      generateTextForTestModel({
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Draft it.",
+        task: "chat",
+        serviceTier: "standard",
+        system: `Server scaffold naming ${tenantWorkspaceId}`,
+        systemPromptOrigin: "server-built",
+        tenantWorkspaceIds: [tenantWorkspaceId],
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
 
     // Fail closed: the request never reached the provider.
@@ -1773,17 +1763,16 @@ describe("model dispatch within its admitted action", () => {
     const lease = new AbortController();
     queueRun(cancelledTextRun(["half an ans"], lease));
 
-    const caught = await admitModelDispatch({
-      organizationId,
-      userId: null,
-      actionKind: "document-reviews.background",
-      organizationStateDb: testOrganizationStateDb,
-      signal: lease.signal,
-      run: async (admission) =>
-        await generateTextForTestModel({ ...dispatchOptions, admission }),
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      admitModelDispatch({
+        organizationId,
+        userId: null,
+        actionKind: "document-reviews.background",
+        organizationStateDb: testOrganizationStateDb,
+        signal: lease.signal,
+        run: async (admission) =>
+          await generateTextForTestModel({ ...dispatchOptions, admission }),
+      }),
     );
 
     expect(lease.signal.aborted).toBe(true);
@@ -1840,24 +1829,23 @@ describe("model dispatch within its admitted action", () => {
       }),
     );
 
-    const ended = admitModelDispatch({
-      organizationId,
-      userId: null,
-      actionKind: "document-reviews.background",
-      organizationStateDb: testOrganizationStateDb,
-      signal: lease.signal,
-      run: async (admission) =>
-        await collectTanStackTextRun({
-          threadId: "test-thread",
-          admission,
-          userId: null,
-          model: testModel,
-          adapter: testModel.adapter,
-          messages: [{ role: "user", content: "Hello" }],
-        }),
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const ended = rejectionOf(
+      admitModelDispatch({
+        organizationId,
+        userId: null,
+        actionKind: "document-reviews.background",
+        organizationStateDb: testOrganizationStateDb,
+        signal: lease.signal,
+        run: async (admission) =>
+          await collectTanStackTextRun({
+            threadId: "test-thread",
+            admission,
+            userId: null,
+            model: testModel,
+            adapter: testModel.adapter,
+            messages: [{ role: "user", content: "Hello" }],
+          }),
+      }),
     );
     // From the send's failure to the wait is promise work only; the wait
     // is a timer, so the next turn of the event loop finds the run in it.
@@ -1881,22 +1869,21 @@ describe("TanStack AI text generation", () => {
   test("rejects incomplete output when complete generation is required", async () => {
     queueRun(textRun(["partial"], "length"));
 
-    const caught = await generateTextForTestModel({
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Rewrite it.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Rewrite it.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -1946,22 +1933,21 @@ describe("TanStack AI text generation", () => {
       }),
     );
 
-    const caught = await generateTextForTestModel({
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Recap it.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Recap it.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     // Named as the incomplete answer it is, never left unclassified.
@@ -1980,23 +1966,22 @@ describe("TanStack AI text generation", () => {
     const controller = new AbortController();
     queueRun(cancelledTextRun(["half an ans"], controller));
 
-    const caught = await generateTextForTestModel({
-      abortSignal: controller.signal,
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Rewrite it.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        abortSignal: controller.signal,
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Rewrite it.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -2020,23 +2005,22 @@ describe("TanStack AI text generation", () => {
     const controller = new AbortController();
     queueRun(abortRejectedRun(controller));
 
-    const caught = await generateTextForTestModel({
-      abortSignal: controller.signal,
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Rewrite it.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        abortSignal: controller.signal,
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Rewrite it.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -2072,23 +2056,22 @@ describe("TanStack AI text generation", () => {
     const controller = new AbortController();
     queueRun(cancelledTextRun(["a whole answer"], controller, "unreasoned"));
 
-    const caught = await generateTextForTestModel({
-      abortSignal: controller.signal,
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Rewrite it.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        abortSignal: controller.signal,
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Rewrite it.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(controller.signal.aborted).toBe(true);
@@ -2130,22 +2113,21 @@ describe("TanStack AI text generation", () => {
       }),
     );
 
-    const caught = await generateTextForTestModel({
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Say hello.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Say hello.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({
@@ -2160,22 +2142,21 @@ describe("TanStack AI text generation", () => {
       runErrorRun({ code: "429", message: "OpenAI rate limit exceeded." }),
     );
 
-    const caught = await generateTextForTestModel({
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Say hello.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Say hello.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ code: PROVIDER_ERROR_CODE, status: 502 });
@@ -2200,22 +2181,21 @@ describe("TanStack AI text generation", () => {
       }),
     );
 
-    const caught = await generateTextForTestModel({
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Say hello.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Say hello.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -2225,22 +2205,21 @@ describe("TanStack AI text generation", () => {
   test("leaves a plain-text run error unclassified", async () => {
     queueRun(runErrorRun({ message: "The model is currently overloaded." }));
 
-    const caught = await generateTextForTestModel({
-      caching: noCaching,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Say hello.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTextForTestModel({
+        caching: noCaching,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Say hello.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -2272,10 +2251,7 @@ describe("TanStack AI text generation", () => {
         // Consume the full stream so terminal provider events are observed.
       }
     };
-    const caught = await consume().then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const caught = await rejectionOf(consume());
 
     expect(caught).toMatchObject({
       code: PROVIDER_ERROR_CODE,
@@ -2485,13 +2461,13 @@ describe("Anthropic extended-thinking budgets", () => {
             const currentThinking: object = modelOptions.thinking;
             if (
               !("budget_tokens" in currentThinking) ||
-              typeof currentThinking["budget_tokens"] !== "number"
+              typeof currentThinking.budget_tokens !== "number"
             ) {
               throw new TypeError(
                 "Expected enabled Anthropic thinking to carry a token budget",
               );
             }
-            budget = currentThinking["budget_tokens"];
+            budget = currentThinking.budget_tokens;
           }
           expect(merged["max_tokens"]).toBeGreaterThan(budget);
         }
@@ -2761,9 +2737,8 @@ describe("model output that fails its schema", () => {
     test(`reports ${name} without quoting it`, async () => {
       queuedRuns.push(...runs);
 
-      const caught = await generateObjectForTestModel(objectOptions).then(
-        () => undefined,
-        (error: unknown) => error,
+      const caught = await rejectionOf(
+        generateObjectForTestModel(objectOptions),
       );
 
       expect(caught).toBeInstanceOf(ModelRunError);
@@ -2854,17 +2829,16 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
     let checks = 0;
 
     const refusal = new Error("Consent withdrawn");
-    const caught = await generateObjectForTestModel({
-      ...objectOptions,
-      beforeEachDispatch: async () => {
-        checks += 1;
-        return await Promise.resolve(
-          checks > 1 ? Result.err(refusal) : Result.ok(undefined),
-        );
-      },
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        ...objectOptions,
+        beforeEachDispatch: async () => {
+          checks += 1;
+          return await Promise.resolve(
+            checks > 1 ? Result.err(refusal) : Result.ok(undefined),
+          );
+        },
+      }),
     );
 
     // The caller's own refusal, untouched, and no repair outcome recorded.
@@ -2879,10 +2853,7 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
     queueRun(objectRun({ answer: "ok", page: "three" }));
     queueRun(objectRun({ answer: "ok", page: "3" }));
 
-    const caught = await generateObjectForTestModel(objectOptions).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const caught = await rejectionOf(generateObjectForTestModel(objectOptions));
 
     // "3" is not converted to 3: the answer passes the schema or fails.
     expect(caught).toBeInstanceOf(ModelOutputInvalidError);
@@ -2899,10 +2870,7 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
     queueRun(objectRun({ answer: "ok" }));
     queueRun(objectRun({ answer: "ok" }));
 
-    const caught = await generateObjectForTestModel(objectOptions).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const caught = await rejectionOf(generateObjectForTestModel(objectOptions));
 
     expect(caught).toBeInstanceOf(ModelOutputInvalidError);
     expect(lastUserContent(providerRequests[1])).toContain("page: expected");
@@ -2913,12 +2881,11 @@ describe("a structured answer its schema rejects gets one repair turn", () => {
     queueRun(objectRun({ answer: "ok", page: "three" }));
     queueRun(cancelledObjectRun({ answer: "ok", page: 3 }, controller));
 
-    const caught = await generateObjectForTestModel({
-      ...objectOptions,
-      abortSignal: controller.signal,
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateObjectForTestModel({
+        ...objectOptions,
+        abortSignal: controller.signal,
+      }),
     );
 
     expect(caught).toMatchObject({ status: 502 });
@@ -2940,20 +2907,21 @@ describe("a chat run a caller consumes itself", () => {
 
   const consume = async () => {
     const chunks: unknown[] = [];
-    const caught = await (async () => {
-      for await (const chunk of streamTanStackChatRun({
-        threadId: "test-thread",
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-        userId: null,
-        model: testModel,
-        adapter: testModel.adapter,
-        messages: [{ role: "user", content: "Hello" }],
-      })) {
-        chunks.push(chunk);
-      }
-    })().then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await Promise.allSettled([
+      (async () => {
+        for await (const chunk of streamTanStackChatRun({
+          threadId: "test-thread",
+          admission: NO_ORGANIZATION_MODEL_DISPATCH,
+          userId: null,
+          model: testModel,
+          adapter: testModel.adapter,
+          messages: [{ role: "user", content: "Hello" }],
+        })) {
+          chunks.push(chunk);
+        }
+      })(),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
     return { chunks, caught };
   };
@@ -3375,13 +3343,14 @@ const generateObjectWith = async (
   stream: StructuredStream,
   extra: { abortSignal?: AbortSignal; deadlineMs?: number } = {},
 ): Promise<unknown> =>
-  await generateTanStackObjectForTask({
-    ...OBJECT_OPTIONS,
-    ...extra,
-    resolveTextModel: () => structuredStreamModel(stream),
-  }).then(
-    () => undefined,
-    (error: unknown) => error,
+  await Promise.allSettled([
+    generateTanStackObjectForTask({
+      ...OBJECT_OPTIONS,
+      ...extra,
+      resolveTextModel: () => structuredStreamModel(stream),
+    }),
+  ]).then(([settlement]): unknown =>
+    settlement.status === "fulfilled" ? undefined : settlement.reason,
   );
 
 describe("a structured answer that arrived but cannot be used is named", () => {
@@ -3494,32 +3463,30 @@ describe("a generation bounded by its own deadline", () => {
   test("a run whose model resolution never settles fails as timed out", async () => {
     const pending = Promise.withResolvers<ResolvedTanStackTextModel>();
     const resolveModel = async () => await pending.promise;
-    const object = await generateTanStackObjectForTask({
-      ...OBJECT_OPTIONS,
-      deadlineMs: 40,
-      resolveTextModel: resolveModel,
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const object = await rejectionOf(
+      generateTanStackObjectForTask({
+        ...OBJECT_OPTIONS,
+        deadlineMs: 40,
+        resolveTextModel: resolveModel,
+      }),
     );
-    const text = await generateTanStackTextForTask({
-      caching: noCaching,
-      deadlineMs: 40,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Rewrite it.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-      resolveTextModel: resolveModel,
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const text = await rejectionOf(
+      generateTanStackTextForTask({
+        caching: noCaching,
+        deadlineMs: 40,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Rewrite it.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+        resolveTextModel: resolveModel,
+      }),
     );
 
     for (const caught of [object, text]) {
@@ -3585,24 +3552,23 @@ describe("a generation bounded by its own deadline", () => {
         await untilAborted(options.request?.signal ?? undefined);
       },
     };
-    const caught = await generateTanStackTextForTask({
-      caching: noCaching,
-      deadlineMs: 40,
-      finishPolicy: "require-complete",
-      organizationId: null,
-      userId: null,
-      admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      dataClass: "customer",
-      managedAIResidency: "eu",
-      orgAIConfig: null,
-      prompt: "Rewrite it.",
-      task: "chat",
-      serviceTier: "standard",
-      tenantWorkspaceIds: [],
-      resolveTextModel: () => ({ ...testModel, adapter }),
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const caught = await rejectionOf(
+      generateTanStackTextForTask({
+        caching: noCaching,
+        deadlineMs: 40,
+        finishPolicy: "require-complete",
+        organizationId: null,
+        userId: null,
+        admission: NO_ORGANIZATION_MODEL_DISPATCH,
+        dataClass: "customer",
+        managedAIResidency: "eu",
+        orgAIConfig: null,
+        prompt: "Rewrite it.",
+        task: "chat",
+        serviceTier: "standard",
+        tenantWorkspaceIds: [],
+        resolveTextModel: () => ({ ...testModel, adapter }),
+      }),
     );
 
     expect(caught).toBeInstanceOf(ModelDeadlineExceededError);
@@ -3782,10 +3748,9 @@ describe("a model request's failure is recorded once, after its last send", () =
   const settle = async (
     request: () => Promise<unknown>,
   ): Promise<RequestOutcome> =>
-    await request().then(
-      (): RequestOutcome => ({ type: "answered" }),
-      (error: unknown): RequestOutcome => ({ type: "failed", error }),
-    );
+    await request()
+      .then((): RequestOutcome => ({ type: "answered" }))
+      .catch((error: unknown): RequestOutcome => ({ type: "failed", error }));
 
   const expectProviderUnavailable = (failure: unknown) => {
     expect(classifyAIError(failure)).toBe("provider_unavailable");

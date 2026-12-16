@@ -112,8 +112,8 @@ describe("organization admin admission", () => {
           features: { timeBilling: false },
         });
         const requestCount = requests.length;
-        const outcome: unknown = await Promise.resolve()
-          .then(() =>
+        const outcome: unknown = await Promise.allSettled([
+          Promise.resolve().then(() =>
             readAdmission()({
               context: {
                 queryClient,
@@ -125,11 +125,10 @@ describe("organization admin admission", () => {
               location: { pathname },
               matches: [{ staticData: {} }],
             }),
-          )
-          .then(
-            () => null,
-            (error: unknown) => error,
-          );
+          ),
+        ]).then(([settlement]): unknown =>
+          settlement.status === "fulfilled" ? null : settlement.reason,
+        );
         if (role === "owner" || role === "admin") {
           expect(outcome).toBeNull();
         } else {

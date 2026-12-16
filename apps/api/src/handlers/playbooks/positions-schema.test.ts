@@ -63,19 +63,16 @@ describe("positionSchema — extract / graded discriminated union", () => {
 
   test("rejects an extract position missing enabled", () => {
     const { enabled, ...rest } = extractPosition;
-    void enabled;
     expect(v.is(positionSchema, rest)).toBe(false);
   });
 
   test("rejects a graded position missing severity", () => {
     const { severity, ...rest } = gradedPosition;
-    void severity;
     expect(v.is(positionSchema, rest)).toBe(false);
   });
 
   test("rejects a graded position missing a standard", () => {
     const { standard, ...rest } = gradedPosition;
-    void standard;
     expect(v.is(positionSchema, rest)).toBe(false);
   });
 

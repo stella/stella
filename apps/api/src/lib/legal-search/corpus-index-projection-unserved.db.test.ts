@@ -830,7 +830,7 @@ describe("unserved gauge counts", () => {
       erased === undefined ||
       returned === undefined
     ) {
-      return panic("Seed entities are missing");
+      panic("Seed entities are missing");
     }
     for (const entity of [
       servedStale,

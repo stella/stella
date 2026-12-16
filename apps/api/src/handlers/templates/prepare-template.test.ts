@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { ZipArchive } from "@stll/docx-core/zip";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -127,15 +128,14 @@ describe("prepareTemplateFromDocument", () => {
     );
     let suggestCalls = 0;
 
-    const rejection: unknown = await prepareTemplateFromDocument({
-      file: unreadable,
-      suggest: async () => {
-        suggestCalls += 1;
-        return [{ literalText: "Acme Ltd.", fieldPath: "company.name" }];
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      prepareTemplateFromDocument({
+        file: unreadable,
+        suggest: async () => {
+          suggestCalls += 1;
+          return [{ literalText: "Acme Ltd.", fieldPath: "company.name" }];
+        },
+      }),
     );
 
     expect(rejection).toBeInstanceOf(Error);
@@ -152,14 +152,15 @@ describe("prepareTemplateFromDocument", () => {
 
     // .rejects.toThrow trips type-aware lint (bun-types declares it void) and
     // can report a spurious unhandled-rejection warning; capture explicitly.
-    const rejection: unknown = await prepareTemplateFromDocument({
-      file,
-      suggest: async () => {
-        throw failure;
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      prepareTemplateFromDocument({
+        file,
+        suggest: async () => {
+          throw failure;
+        },
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBe(failure);

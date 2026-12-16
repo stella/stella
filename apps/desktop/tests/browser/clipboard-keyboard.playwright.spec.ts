@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { errors, expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { DEFAULT_CLIPBOARD_GROUP_COLOR } from "../../src/clipboard/clipboard-style";
@@ -376,10 +376,13 @@ const waitForTooltip = async (page: Page) =>
     .locator('[data-slot="tooltip-popup"]')
     .first()
     .waitFor({ state: "attached", timeout: 800 })
-    .then(
-      () => true,
-      () => false,
-    );
+    .then(() => true)
+    .catch((error: unknown) => {
+      if (error instanceof errors.TimeoutError) {
+        return false;
+      }
+      throw error;
+    });
 
 test("captures use a caller-scoped delta and recover a burst revision gap", async ({
   page,

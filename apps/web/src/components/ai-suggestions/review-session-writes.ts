@@ -88,10 +88,7 @@ export const serializeSuggestionWrite = async <T>({
   const writes = writesFor(reviewSessionId);
   const previous =
     writes.suggestionTails.get(suggestionId) ?? Promise.resolve();
-  const next = previous.then(
-    async () => await write(),
-    async () => await write(),
-  );
+  const next = Promise.allSettled([previous]).then(async () => await write());
   writes.suggestionTails.set(suggestionId, next);
   const release = () => {
     if (writes.suggestionTails.get(suggestionId) === next) {
@@ -100,7 +97,7 @@ export const serializeSuggestionWrite = async <T>({
     }
   };
   detached(
-    next.then(release, release),
+    Promise.allSettled([next.finally(release)]),
     "review-session-writes.release-suggestion-tail",
   );
   return await next;

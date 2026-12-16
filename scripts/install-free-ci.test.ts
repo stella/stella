@@ -337,7 +337,7 @@ test("the fixed ci-install composite owns the bounded wrapper and failure artifa
   ) {
     expect.unreachable("The failure artifact step must declare upload inputs");
   }
-  expect(uploadInputs["path"]).toBe(`\${{ runner.temp }}/bun-install/*.log`);
+  expect(uploadInputs.path).toBe(`\${{ runner.temp }}/bun-install/*.log`);
 });
 
 /** Install-free commands allowed to fetch a package to run it, with why. */

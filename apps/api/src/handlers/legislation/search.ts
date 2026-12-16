@@ -1349,17 +1349,8 @@ const settleIndexRead = async <T>(
   pending: Promise<T>,
   recorder: ReturnType<typeof createIndexRecorder>,
 ) => {
-  const settlement = pending.then(
-    (value) => {
-      recorder.settle("completed");
-      return value;
-    },
-    (_error: unknown) => {
-      recorder.settle("failed");
-      return undefined;
-    },
-  );
-  await settlement;
+  const [settlement] = await Promise.allSettled([pending]);
+  recorder.settle(settlement.status === "fulfilled" ? "completed" : "failed");
   return await pending;
 };
 
@@ -1367,13 +1358,10 @@ const attributeRankingCallbackRejection = async <T>(
   pending: Promise<T>,
   recorder: ReturnType<typeof createIndexRecorder>,
 ) => {
-  await pending.then(
-    () => undefined,
-    (_error: unknown) => {
-      recorder.recordRankingCallbackRejection();
-      return undefined;
-    },
-  );
+  const [settlement] = await Promise.allSettled([pending]);
+  if (settlement.status === "rejected") {
+    recorder.recordRankingCallbackRejection();
+  }
   return await pending;
 };
 
@@ -1700,30 +1688,21 @@ const createSearchStageAccumulator = (
   ) => {
     const startedAt = now();
     const pending = Promise.resolve().then(operation);
-    await pending.then(
-      (value) => {
-        const count = counts(value);
-        const accumulated = valueFor(stage);
-        accumulated.durationMs += now() - startedAt;
-        accumulated.rounds += 1;
-        accumulated.candidateCount += count.candidateCount ?? 0;
-        accumulated.resultCount += count.resultCount ?? 0;
-        stages.set(stage, accumulated);
-        return undefined;
-      },
-      (_error: unknown) => {
-        failedStages.add(stage);
-        const count = counts(undefined);
-        const accumulated = valueFor(stage);
-        accumulated.durationMs += now() - startedAt;
-        accumulated.rounds += 1;
-        accumulated.candidateCount += count.candidateCount ?? 0;
-        accumulated.resultCount += count.resultCount ?? 0;
-        accumulated.outcome = "failed";
-        stages.set(stage, accumulated);
-        return undefined;
-      },
-    );
+    const [settlement] = await Promise.allSettled([pending]);
+    const fulfilled = settlement.status === "fulfilled";
+    if (!fulfilled) {
+      failedStages.add(stage);
+    }
+    const count = counts(fulfilled ? settlement.value : undefined);
+    const accumulated = valueFor(stage);
+    accumulated.durationMs += now() - startedAt;
+    accumulated.rounds += 1;
+    accumulated.candidateCount += count.candidateCount ?? 0;
+    accumulated.resultCount += count.resultCount ?? 0;
+    if (!fulfilled) {
+      accumulated.outcome = "failed";
+    }
+    stages.set(stage, accumulated);
     const value = await pending;
     return value;
   };

@@ -257,13 +257,11 @@ if (!databaseUrl || !runPostgresTests) {
                     ...secondTarget,
                   });
                 })
-                .then(
-                  () => ({ status: "committed" as const }),
-                  (error: unknown) => ({
-                    status: "refused" as const,
-                    error: mapMembershipInvariantError(error),
-                  }),
-                );
+                .then(() => ({ status: "committed" as const }))
+                .catch((error: unknown) => ({
+                  status: "refused" as const,
+                  error: mapMembershipInvariantError(error),
+                }));
 
               // Query the real lock wait; no elapsed-time assumption chooses the schedule.
               await waitForMembershipBlock(async () => {
@@ -375,10 +373,8 @@ if (!databaseUrl || !runPostgresTests) {
                 ...secondTarget,
               });
             })
-            .then(
-              () => ({ status: "committed" as const }),
-              (error: unknown) => ({ status: "refused" as const, error }),
-            );
+            .then(() => ({ status: "committed" as const }))
+            .catch((error: unknown) => ({ status: "refused" as const, error }));
           await waitForMembershipBlock(async () => {
             const [row] = await setup.sql<{ blocked: boolean }[]>`
               SELECT cardinality(pg_blocking_pids(${secondSession.pid})) > 0 AS blocked

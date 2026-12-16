@@ -154,7 +154,6 @@ describe("parseCompany / parseSearchEntry — defensive shape handling", () => {
 
   test("parseCompany returns status `unknown` when PRH omits the field", () => {
     const { status, ...rest } = minimal;
-    void status;
     expect(parseCompany(rest).status).toEqual({ type: "unknown" });
   });
 

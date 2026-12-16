@@ -144,7 +144,7 @@ const authProbeBaseline = (value: unknown): string => {
   }
   const matchesExpectedProbes = EXPECTED_AUTH_PROBE_REASONS.every(
     (reason, index) =>
-      isRecord(value.at(index)) && value.at(index)["reason"] === reason,
+      isRecord(value.at(index)) && value.at(index).reason === reason,
   );
   if (!matchesExpectedProbes) {
     return "unexpected";

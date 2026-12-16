@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { withReservedSession } from "./case-law-provision-state-backfill";
 
 /** A reserved connection that records what happens to it, in order. */
@@ -62,12 +64,7 @@ describe("withReservedSession", () => {
       signal: new AbortController().signal,
       work: async () => "unreached",
     });
-    expect(
-      await run.then(
-        () => "resolved",
-        (error: unknown) => error,
-      ),
-    ).toEqual(new Error("connection lost"));
+    expect(await rejectionOf(run)).toEqual(new Error("connection lost"));
     expect(events.at(-1)).toBe("release");
   });
 

@@ -104,10 +104,9 @@ for (const fails of [false, true]) {
       queryClient: client,
       search: search.promise,
     });
-    const observed = result.then(
-      (data) => ({ type: "success", data }),
-      (error: unknown) => ({ type: "failure", error }),
-    );
+    const observed = result
+      .then((data) => ({ type: "success", data }))
+      .catch((error: unknown) => ({ type: "failure", error }));
     await act(async () => {
       await Promise.resolve();
     });

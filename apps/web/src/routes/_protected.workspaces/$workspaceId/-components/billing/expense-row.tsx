@@ -117,7 +117,7 @@ export const ExpenseRow = ({
               "text-3xs shrink-0 rounded-sm px-1.5 py-0.5",
               isExpenseStatusStyleKey(expense.status)
                 ? STATUS_STYLES[expense.status]
-                : STATUS_STYLES["draft"],
+                : STATUS_STYLES.draft,
             )}
           >
             {

@@ -4,6 +4,7 @@ import type {
   DesktopEditSessionRealtimeEvent,
   WorkspaceRealtimeEvent,
 } from "@stll/api-contract";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -193,25 +194,23 @@ describe("publishDesktopEditSessionExpiryNotifications", () => {
   });
 
   test("propagates publish failures so callers can retry", async () => {
-    await publishDesktopEditSessionExpiryNotifications({
-      publisher: {
-        publishSessionEvent: async () => {
-          throw new Error("publish failed");
+    await rejectionOf(
+      publishDesktopEditSessionExpiryNotifications({
+        publisher: {
+          publishSessionEvent: async () => {
+            throw new Error("publish failed");
+          },
+          publishWorkspaceEvent: async () => {},
         },
-        publishWorkspaceEvent: async () => {},
-      },
-      sessions: [notificationSession("session-1", "workspace-1")],
-    }).then(
-      () => {
-        throw new Error("Expected publish to fail");
-      },
-      (error: unknown) => {
-        if (!(error instanceof Error)) {
-          throw new TypeError("Expected publish to reject with an Error");
-        }
-        expect(error.message).toBe("publish failed");
-      },
-    );
+        sessions: [notificationSession("session-1", "workspace-1")],
+      }),
+    ).then((error: unknown) => {
+      if (!(error instanceof Error)) {
+        throw new TypeError("Expected publish to reject with an Error");
+      }
+      expect(error.message).toBe("publish failed");
+      return undefined;
+    });
   });
 
   test("retries transient publish failures immediately", async () => {
@@ -247,34 +246,32 @@ describe("publishDesktopEditSessionExpiryNotifications", () => {
     const retryDelays: number[] = [];
     let closeEventAttempts = 0;
 
-    await publishDesktopEditSessionExpiryNotificationsWithRetry({
-      publisher: {
-        publishSessionEvent: async (_sessionId, event) => {
-          if (event.type !== "session-closed") {
-            return;
-          }
+    await rejectionOf(
+      publishDesktopEditSessionExpiryNotificationsWithRetry({
+        publisher: {
+          publishSessionEvent: async (_sessionId, event) => {
+            if (event.type !== "session-closed") {
+              return;
+            }
 
-          closeEventAttempts += 1;
-          throw new Error("publish failed");
+            closeEventAttempts += 1;
+            throw new Error("publish failed");
+          },
+          publishWorkspaceEvent: async () => {},
         },
-        publishWorkspaceEvent: async () => {},
-      },
-      retryDelaysMs: [250, 500],
-      sessions: [notificationSession("session-1", "workspace-1")],
-      sleep: async (delayMs) => {
-        retryDelays.push(delayMs);
-      },
-    }).then(
-      () => {
-        throw new Error("Expected publish to fail");
-      },
-      (error: unknown) => {
-        if (!(error instanceof Error)) {
-          throw new TypeError("Expected publish to reject with an Error");
-        }
-        expect(error.message).toBe("publish failed");
-      },
-    );
+        retryDelaysMs: [250, 500],
+        sessions: [notificationSession("session-1", "workspace-1")],
+        sleep: async (delayMs) => {
+          retryDelays.push(delayMs);
+        },
+      }),
+    ).then((error: unknown) => {
+      if (!(error instanceof Error)) {
+        throw new TypeError("Expected publish to reject with an Error");
+      }
+      expect(error.message).toBe("publish failed");
+      return undefined;
+    });
 
     expect(closeEventAttempts).toBe(3);
     expect(retryDelays).toEqual([250, 500]);

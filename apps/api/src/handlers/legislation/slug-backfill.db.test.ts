@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 
 import { defaultConfig } from "@stll/db-load-gate/health";
 import { createHeavyWorkSlot } from "@stll/db-load-gate/slot";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
 import {
@@ -119,10 +120,7 @@ describe.skipIf(!enabled)("slug backfill poison-page recovery", () => {
             // Work has started on the adapter's transaction; an independent
             // physical index session must remain excluded until its boundary.
             if (fail) {
-              const rejection: unknown = await otherStep().then(
-                () => null,
-                (error: unknown) => error,
-              );
+              const rejection: unknown = await rejectionOf(otherStep());
               expect(rejection).toBeInstanceOf(BackfillHeldError);
               expect(otherWorked).toBe(false);
               expect((await index.tryAcquire()).unwrap()).toBe(false);
@@ -164,10 +162,7 @@ describe.skipIf(!enabled)("slug backfill poison-page recovery", () => {
           if (outcome === "commit") {
             await step();
           } else {
-            const rejection: unknown = await step().then(
-              () => null,
-              (error: unknown) => error,
-            );
+            const rejection: unknown = await rejectionOf(step());
             expect(rejection).toBeInstanceOf(Error);
             if (outcome === "timeout") {
               expect(rejection).toBeInstanceOf(BackfillHeldError);

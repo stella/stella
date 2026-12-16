@@ -545,10 +545,7 @@ export const openTypstSession = (
       });
       // Keep the queue alive whatever this render's outcome; the caller
       // receives the rejection through `next`.
-      queue = next.then(
-        () => undefined,
-        () => undefined,
-      );
+      queue = Promise.allSettled([next]).then(() => undefined);
       return next;
     },
     close: async () => {

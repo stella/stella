@@ -20,7 +20,7 @@ import type {
 } from "@tanstack/ai";
 import { createOpenaiChat } from "@tanstack/ai-openai";
 import { panic, Result } from "better-result";
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, expectTypeOf, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
 import { createPipelineContext } from "@stll/anonymize";
@@ -222,7 +222,6 @@ const collectReasoning = (chunks: readonly StreamChunk[]) => {
 const stripTimestamps = (chunks: readonly StreamChunk[]) =>
   chunks.map((chunk) => {
     const { timestamp, ...rest } = chunk;
-    void timestamp;
     return rest;
   });
 
@@ -5787,19 +5786,17 @@ describe("guarded model-ingress seam", () => {
       tenantWorkspaceIds: workspaceIds,
       tools,
     };
-    // @ts-expect-error surfaces that skipped the model-ingress guard must not
-    // reach the provider dispatch
-    const bypass: GuardedChatSurfaces = unguarded;
-    void bypass;
+    // Surfaces that skipped the model-ingress guard must not reach the
+    // provider dispatch.
+    expectTypeOf(unguarded).not.toExtend<GuardedChatSurfaces>();
 
     const unanswered = {
       ...surfaces,
       messages: guardModelMessages({ messages, workspaceIds }),
     };
-    // @ts-expect-error a history whose calls were not answered in their step
-    // must not reach the provider dispatch
-    const skippedAnswers: GuardedChatSurfaces = unanswered;
-    void skippedAnswers;
+    // A history whose calls were not answered in their step must not reach
+    // the provider dispatch.
+    expectTypeOf(unanswered).not.toExtend<GuardedChatSurfaces>();
   });
 });
 

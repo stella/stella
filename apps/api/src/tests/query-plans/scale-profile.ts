@@ -482,9 +482,7 @@ const injectPartialIndexShares = async (
     const name = textField(index, "relname", table);
     const covered = isRecord(index) ? index["reltuples"] : undefined;
     if (typeof covered !== "number" || seededRows < 1) {
-      return panic(
-        `Scale profile partial index statistics are malformed: ${name}`,
-      );
+      panic(`Scale profile partial index statistics are malformed: ${name}`);
     }
     restored(
       await db.execute(sql`
@@ -608,7 +606,7 @@ export const scaleTableToProfile = async <Table extends string>(
       typeof index["relpages"] !== "number" ||
       typeof index["reltuples"] !== "number"
     ) {
-      return panic(`Scale profile index statistics are malformed: ${table}`);
+      panic(`Scale profile index statistics are malformed: ${table}`);
     }
     restored(
       await db.execute(sql`
@@ -687,7 +685,7 @@ export const assertSeedMatchesProfile = async (
       typeof row["set_rows"] !== "number" ||
       typeof row["distinct_values"] !== "number"
     ) {
-      return panic(`Scale profile could not read the seed of ${name}`);
+      panic(`Scale profile could not read the seed of ${name}`);
     }
     if (attribute.nullFraction < 1 && row["set_rows"] === 0) {
       contradictions.push(

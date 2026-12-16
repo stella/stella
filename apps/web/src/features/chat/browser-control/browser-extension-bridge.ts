@@ -243,7 +243,7 @@ const handleExtensionMessage = (data: unknown): void => {
       break;
     default:
       response satisfies never;
-      return panic("Unhandled browser extension response");
+      panic("Unhandled browser extension response");
   }
   if (response.type === "pong") {
     markAnnounced(runtime);

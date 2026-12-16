@@ -577,13 +577,13 @@ export const createApprovalHarness = ({
       const settlements = runSettlements.get(props.threadId) ?? [];
       settlements.push(props.run.settled);
       runSettlements.set(props.threadId, settlements);
-      void props.run.settled.then(
-        () => notifyTurnSettlement(props.threadId),
-        (error: unknown) => {
-          turnSettlementFailures.set(props.threadId, error);
-          notifyTurnSettlement(props.threadId);
-        },
-      );
+      void Promise.allSettled([props.run.settled]).then(([outcome]) => {
+        if (outcome.status === "rejected") {
+          turnSettlementFailures.set(props.threadId, outcome.reason);
+        }
+        notifyTurnSettlement(props.threadId);
+        return undefined;
+      });
       if (refusingThreads.delete(props.threadId)) {
         // As `streamChat` refuses a turn its model cannot take, before the
         // stream opens.

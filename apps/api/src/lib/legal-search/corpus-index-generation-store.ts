@@ -167,7 +167,7 @@ const requireActiveGenerationTarget = (
     parseCorpusIndexClusterForGeneration(target.family, target.generation) ===
     null
   ) {
-    return panic(
+    panic(
       `Corpus serving target is not declared: ${target.family}/${target.generation}`,
     );
   }
@@ -389,7 +389,7 @@ export const beginCorpusIndexGenerationRebuildTx = async (
     )
     .returning({ generation: corpusIndexGenerations.generation });
   if (retired.length !== 1) {
-    return panic(
+    panic(
       `Corpus generation rebuild lost its target: ${target.family}/${target.generation}`,
     );
   }
@@ -451,7 +451,7 @@ export const completeCorpusIndexGenerationRebuildTx = async (
   `);
   const remainingRow = executedRows(remaining).at(0);
   if (!isRecord(remainingRow) || remainingRow["present"] !== false) {
-    return panic(
+    panic(
       `Corpus generation rebuild state is not empty: ${target.family}/${target.generation}`,
     );
   }
@@ -466,7 +466,7 @@ export const completeCorpusIndexGenerationRebuildTx = async (
     )
     .returning({ generation: corpusIndexGenerations.generation });
   if (removed.length !== 1) {
-    return panic(
+    panic(
       `Corpus generation rebuild lost its registration: ${target.family}/${target.generation}`,
     );
   }

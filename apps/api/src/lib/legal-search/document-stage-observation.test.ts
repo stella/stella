@@ -18,6 +18,7 @@ import {
   DOCUMENT_FETCH_EVENT,
   type DocumentStageObservation,
 } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   absentDecisionTextFields,
@@ -163,9 +164,9 @@ describe("document-stage observation windows", () => {
               },
             });
       // bun-types declares `.rejects` matchers as void; capture the rejection.
-      const rejection: unknown = await run.then(
-        () => null,
-        (error: unknown) => error,
+      const rejection: unknown = await Promise.allSettled([run]).then(
+        ([settlement]): unknown =>
+          settlement.status === "fulfilled" ? null : settlement.reason,
       );
       expect(rejection).toBe(thrown);
       expect(
@@ -271,22 +272,21 @@ describe("document-stage observation windows", () => {
     const observations: DocumentStageObservation[] = [];
     const refused = new TypeError("connection refused");
     let fetches = 0;
-    const rejection: unknown = await withDocumentStageObserver({
-      source: ADAPTER_KEYS.CZ_NSS,
-      observe: (event) => {
-        observations.push(event);
-      },
-      execute: async () =>
-        await observePublisherDocumentFetch({
-          source: ADAPTER_KEYS.CZ_NSS,
-          fetch: async () => {
-            fetches += 1;
-            return await Promise.reject(refused);
-          },
-        }),
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      withDocumentStageObserver({
+        source: ADAPTER_KEYS.CZ_NSS,
+        observe: (event) => {
+          observations.push(event);
+        },
+        execute: async () =>
+          await observePublisherDocumentFetch({
+            source: ADAPTER_KEYS.CZ_NSS,
+            fetch: async () => {
+              fetches += 1;
+              return await Promise.reject(refused);
+            },
+          }),
+      }),
     );
     expect(rejection).toBe(refused);
     expect(fetches).toBe(1);
@@ -419,9 +419,9 @@ describe("document-stage observation windows", () => {
     });
     // bun-types declares `.rejects` matchers as void, so awaiting one trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection: unknown = await run.then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([run]).then(
+      ([settlement]): unknown =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBe(thrown);
     expect(observations.at(0)).toEqual({

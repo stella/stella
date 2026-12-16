@@ -203,7 +203,6 @@ const exceptionFrame = (
 };
 
 /**
-
  * Drop the key whose window opened longest ago once the map is full, so a
  * process that sees an unbounded variety of errors cannot grow this map
  * without limit. Evicting an old window at worst re-reports its next

@@ -193,16 +193,16 @@ describe("the organization's ceiling on local run approvals", () => {
   });
 
   test("the database refuses a mode outside the three", async () => {
-    const refused = await testDb
-      .update(organizationSettings)
-      .set({
-        localRunMaxApprovalMode: asTestRaw<"ask">("bypass"),
-      })
-      .where(eq(organizationSettings.organizationId, ids.orgA))
-      .then(
-        () => "stored",
-        () => "refused",
-      );
+    const refused = await Promise.allSettled([
+      testDb
+        .update(organizationSettings)
+        .set({
+          localRunMaxApprovalMode: asTestRaw<"ask">("bypass"),
+        })
+        .where(eq(organizationSettings.organizationId, ids.orgA)),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "stored" : "refused",
+    );
     expect(refused).toBe("refused");
   });
 });

@@ -78,7 +78,7 @@ const declared = declaredBaseRules({
   canonical,
 });
 const effective =
-  effectiveBaseRules(printConfig(), canonical) ??
+  effectiveBaseRules(printConfig(), { builtins, canonical }) ??
   panic("oxlint --print-config printed no readable `rules` object");
 
 const findings: Record<Section, Finding[]> = {

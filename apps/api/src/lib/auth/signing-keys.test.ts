@@ -145,13 +145,12 @@ const VERIFIERS = {
         .setIssuer(SERVICE_ASSERTION_ISSUER)
         .sign(key),
     accepts: async (assertion) =>
-      await jwtVerify(assertion, deriveSigningKey("idJagServiceAssertion"), {
-        algorithms: ["HS256"],
-        issuer: SERVICE_ASSERTION_ISSUER,
-      }).then(
-        () => true,
-        () => false,
-      ),
+      await Promise.allSettled([
+        jwtVerify(assertion, deriveSigningKey("idJagServiceAssertion"), {
+          algorithms: ["HS256"],
+          issuer: SERVICE_ASSERTION_ISSUER,
+        }),
+      ]).then(([settlement]) => settlement.status === "fulfilled"),
   },
   signupAbuseIdentity: {
     sign: async (key) =>

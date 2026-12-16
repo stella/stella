@@ -71,7 +71,7 @@ export const useIdempotentSubmit = () => {
         }
       };
       // Each execution reaches its caller; waiters only need its settlement to replay or retry.
-      const settled = execution.then(clear, clear);
+      const settled = Promise.allSettled([execution]).then(clear);
       pending.set(key, settled);
       return await execution;
     },

@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { readFileSync } from "node:fs";
 
 import { compareCodeUnit } from "@stll/collation";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization } from "@/api/db/auth-schema";
 import { contacts } from "@/api/db/schema";
@@ -38,19 +39,14 @@ const MIGRATION_SQL = readFileSync(
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
-const rejection = async (write: Promise<unknown>): Promise<string> =>
-  await write.then(
-    () => panic("expected the database to refuse the write"),
-    (error: unknown) => {
-      const cause: unknown =
-        error instanceof Error && error.cause !== undefined
-          ? error.cause
-          : error;
-      return cause instanceof Error
-        ? cause.message
-        : panic("Expected a structured database error", { cause });
-    },
-  );
+const rejection = async (write: Promise<unknown>): Promise<string> => {
+  const error = await rejectionOf(write);
+  const cause: unknown =
+    error instanceof Error && error.cause !== undefined ? error.cause : error;
+  return cause instanceof Error
+    ? cause.message
+    : panic("Expected a structured database error", { cause });
+};
 
 const migrationStatements = (pattern: RegExp): string[] =>
   MIGRATION_SQL.split("--> statement-breakpoint")

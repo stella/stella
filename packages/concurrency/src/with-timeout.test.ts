@@ -48,10 +48,9 @@ describe("withTimeout", () => {
           return await operation.promise;
         },
         { label: "wedged-read", timeoutMs: 10 },
-      ).then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      )
+        .then(() => undefined)
+        .catch((error: unknown) => error);
       try {
         const signal = await started.promise;
         await timers.advance(9);
@@ -91,10 +90,9 @@ describe("withTimeout", () => {
 
     expect(scheduledMs).toBe(50);
     fire?.();
-    const rejection: unknown = await pending.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection: unknown = await pending
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(TimeoutError);
     expect(rejection).toMatchObject({
@@ -164,10 +162,9 @@ describe("withTimeout", () => {
             return await operation.promise;
           },
           { label: "late-wrapper", timeoutMs: 5 },
-        ).then(
-          () => undefined,
-          (error: unknown) => error,
-        );
+        )
+          .then(() => undefined)
+          .catch((error: unknown) => error);
         try {
           const signal = await started.promise;
           await timers.advance(5);
@@ -219,10 +216,9 @@ describe("withTimeout", () => {
     await started;
     controller.abort();
 
-    const rejection: unknown = await pending.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection: unknown = await pending
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(rejection).toMatchObject({
       message: "The operation was aborted.",
       name: "AbortError",
@@ -249,10 +245,9 @@ describe("withTimeout", () => {
         });
       },
       { label: "abortable-timeout", timeoutMs: 5 },
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toBeInstanceOf(TimeoutError);
     expect(operationSignal?.aborted).toBe(true);
@@ -287,10 +282,9 @@ describe("withTimeout", () => {
 
     await Promise.resolve();
     controller.abort();
-    const rejection: unknown = await pending.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection: unknown = await pending
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(rejection).toMatchObject({ name: "AbortError" });
     expect(operationSignal?.aborted).toBe(true);
@@ -310,10 +304,9 @@ describe("withTimeout", () => {
         signal: controller.signal,
         timeoutMs: 60_000,
       },
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(started).toBe(false);
     expect(rejection).toMatchObject({ name: "AbortError" });

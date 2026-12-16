@@ -138,7 +138,6 @@ describe("parseCompany", () => {
 
   test("returns unknown status when etat_administratif is missing", () => {
     const { etat_administratif, ...rest } = minimal;
-    void etat_administratif;
     expect(parseCompany(rest).status).toEqual({ type: "unknown" });
   });
 

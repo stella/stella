@@ -1398,7 +1398,7 @@ type ProvingView = {
   excluded: Map<string, CorpusIndexSettlementSplit>;
 };
 
-const invalidSplitList = (): never => {
+const invalidSplitList: () => never = () => {
   throw new CorpusIndexError({
     message: "corpus index split list returned an invalid response",
   });
@@ -2530,7 +2530,7 @@ const buildClient = (
               ? parseRecordArray(response["splits"])
               : null;
             if (splits === null) {
-              return invalidSplitList();
+              invalidSplitList();
             }
             if (pass.length + splits.length > MAX_SETTLEMENT_SPLITS) {
               throw new CorpusIndexError({

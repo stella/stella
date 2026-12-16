@@ -58,10 +58,9 @@ describe("test database environment", () => {
         const { sql } = openClient();
         // Awaited directly: `expect(query).rejects` never settles on a Bun
         // SQL query, which is a lazy thenable.
-        return await sql`select 1`.then(
-          () => null,
-          (error: unknown) => error,
-        );
+        return await sql`select 1`
+          .then(() => null)
+          .catch((error: unknown) => error);
       },
     );
     expect(failure).toBeInstanceOf(Error);
@@ -75,10 +74,9 @@ describe("test database environment", () => {
     const before = rootPoolConnectionCount() ?? 0;
     const failure = await withGatedTestClients(url, async ({ openClient }) => {
       const { sql } = openClient();
-      return await sql`select 1`.then(
-        () => null,
-        (error: unknown) => error,
-      );
+      return await sql`select 1`
+        .then(() => null)
+        .catch((error: unknown) => error);
     });
     expect(String(failure)).toContain(ROOT_POOL_SENTINEL_MESSAGE);
     expect(rootPoolConnectionCount()).toBe(before + 1);

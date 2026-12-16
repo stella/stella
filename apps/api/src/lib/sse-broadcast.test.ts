@@ -198,10 +198,9 @@ test("concurrent first events wait for one connection before publishing", async 
       resourceType: RESOURCE_TYPE.ENTITY,
     },
   );
-  const completed = Promise.all([session, workspace]).then(
-    () => ({ type: "published" as const }),
-    (error: unknown) => ({ type: "failure" as const, error }),
-  );
+  const completed = Promise.all([session, workspace])
+    .then(() => ({ type: "published" as const }))
+    .catch((error: unknown) => ({ type: "failure" as const, error }));
   try {
     expect(
       await Promise.race([

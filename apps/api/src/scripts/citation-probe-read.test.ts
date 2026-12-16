@@ -16,10 +16,7 @@ const AST_KEY = "legal-corpus/documents/2022/ast.json.zst";
  * type-aware lint; capture the rejection explicitly instead.
  */
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await promise.then(() => null).catch((error: unknown) => error);
 
 describe("citation probe AST reads", () => {
   test("only a missing AST is unavailable", async () => {

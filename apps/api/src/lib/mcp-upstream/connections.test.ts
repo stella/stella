@@ -664,16 +664,17 @@ describe("MCP upstream connection lifecycle", () => {
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection = await proxyMcpToolCall({
-      args: {},
-      cachedTool,
-      organizationId,
-      row: oauthRow(),
-      safeDb: makeSafeDb(),
-      userId,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await Promise.allSettled([
+      proxyMcpToolCall({
+        args: {},
+        cachedTool,
+        organizationId,
+        row: oauthRow(),
+        safeDb: makeSafeDb(),
+        userId,
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
     expect(rejection instanceof Error ? rejection.message : "").toContain(
@@ -694,16 +695,17 @@ describe("MCP upstream connection lifecycle", () => {
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection = await proxyMcpToolCall({
-      args: {},
-      cachedTool,
-      organizationId,
-      row: oauthRow(),
-      safeDb: makeSafeDb(),
-      userId,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await Promise.allSettled([
+      proxyMcpToolCall({
+        args: {},
+        cachedTool,
+        organizationId,
+        row: oauthRow(),
+        safeDb: makeSafeDb(),
+        userId,
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
     expect(rejection instanceof Error ? rejection.message : "").toContain(

@@ -9,6 +9,7 @@ import { panic } from "better-result";
 import { createSha256 } from "@stll/sha256/node";
 
 import ledger from "../scripts/swallowed-item-error-ledger.json" with { type: "json" };
+import { staleReportNode } from "./budget-ledger.ts";
 import {
   filenameForContext,
   isAstNode,
@@ -349,7 +350,7 @@ export default eslintCompatPlugin({
             for (const entry of budget) {
               if (!seen.has(entry)) {
                 context.report({
-                  node,
+                  node: staleReportNode(node),
                   messageId: "stale",
                   data: { entry: `${file}::${entry}` },
                 });

@@ -4,6 +4,7 @@ import fc from "fast-check";
 import { AdapterFetchError } from "@stll/case-law-ingestion-core/adapter-fetch-error";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   PublisherRateLimitRefusalError,
@@ -48,9 +49,9 @@ test.each([
         random: () => 0,
       },
     );
-    const refusal = await pending.then(
-      () => undefined,
-      (error: unknown) => error,
+    const refusal = await Promise.allSettled([pending]).then(
+      ([settlement]): unknown =>
+        settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
     expect(refusal).toMatchObject({
       stopKind: "publisher_refusal",
@@ -87,10 +88,7 @@ describe("publisher throttling and transient failures", () => {
         now: () => NOW,
         random: () => 0.5,
       });
-      const cause = await pending.then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      const cause = await rejectionOf(pending);
       const wrapped = new AdapterFetchError({
         message: "Page failed",
         adapterKey: INIT.adapterKey,
@@ -115,10 +113,7 @@ describe("publisher throttling and transient failures", () => {
           random: () => 0,
         },
       );
-      const cause = await pending.then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      const cause = await rejectionOf(pending);
       expect(
         new AdapterFetchError({
           message: "Page failed",
@@ -246,15 +241,13 @@ describe("publisher throttling and transient failures", () => {
           },
         );
         expect(
-          await pending.then(
-            () => "accepted",
-            (error: unknown) => error,
+          await Promise.allSettled([pending]).then(([settlement]): unknown =>
+            settlement.status === "fulfilled" ? "accepted" : settlement.reason,
           ),
         ).toBeInstanceOf(PublisherRateLimitRefusalError);
         expect(
-          await pending.then(
-            () => "accepted",
-            (error: unknown) => error,
+          await Promise.allSettled([pending]).then(([settlement]): unknown =>
+            settlement.status === "fulfilled" ? "accepted" : settlement.reason,
           ),
         ).toMatchObject({
           publisherKey: "cellar-eu",
@@ -324,12 +317,7 @@ describe("publisher throttling and transient failures", () => {
       now: () => NOW,
       random: () => 0.5,
     });
-    expect(
-      await pending.then(
-        () => "accepted",
-        (error: unknown) => error,
-      ),
-    ).toBeInstanceOf(AdapterFetchError);
+    expect(await rejectionOf(pending)).toBeInstanceOf(AdapterFetchError);
     expect(requests).toBe(6);
     expect(waits).toHaveLength(5);
   });
@@ -393,20 +381,19 @@ describe("publisher throttling and transient failures", () => {
     test(`${timeout.name} preserves its cause through all six exhausted attempts`, async () => {
       let requests = 0;
       const waits: number[] = [];
-      const cause = await retryPublisherRequest(URL, INIT, {
-        request: async () => {
-          requests++;
-          throw timeout;
-        },
-        defer: async () => NOW,
-        sleep: async (durationMs) => {
-          waits.push(durationMs);
-        },
-        now: () => NOW,
-        random: () => 0.5,
-      }).then(
-        () => undefined,
-        (error: unknown) => error,
+      const cause = await rejectionOf(
+        retryPublisherRequest(URL, INIT, {
+          request: async () => {
+            requests++;
+            throw timeout;
+          },
+          defer: async () => NOW,
+          sleep: async (durationMs) => {
+            waits.push(durationMs);
+          },
+          now: () => NOW,
+          random: () => 0.5,
+        }),
       );
       expect(cause).toBeInstanceOf(AdapterFetchError);
       expect(cause).toMatchObject({
@@ -440,12 +427,7 @@ describe("publisher throttling and transient failures", () => {
         random: () => 0.5,
       },
     );
-    expect(
-      await pending.then(
-        () => "accepted",
-        (error: unknown) => error,
-      ),
-    ).toBe(reason);
+    expect(await rejectionOf(pending)).toBe(reason);
     expect(requests).toBe(1);
   });
 
@@ -462,18 +444,8 @@ describe("publisher throttling and transient failures", () => {
       now: () => NOW,
       random: () => 0.5,
     });
-    expect(
-      await pending.then(
-        () => "accepted",
-        (error: unknown) => error,
-      ),
-    ).toBeInstanceOf(AdapterFetchError);
-    expect(
-      await pending.then(
-        () => "accepted",
-        (error: unknown) => error,
-      ),
-    ).toMatchObject({ cause: reason });
+    expect(await rejectionOf(pending)).toBeInstanceOf(AdapterFetchError);
+    expect(await rejectionOf(pending)).toMatchObject({ cause: reason });
     expect(requests).toBe(1);
   });
 });

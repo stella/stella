@@ -1,3 +1,4 @@
+import type { PGlite } from "@electric-sql/pglite";
 /**
  * The projection's behaviour at Postgres's 1 MiB `tsvector` ceiling.
  *
@@ -8,14 +9,13 @@
  * the text, and preview passages cut before the bound — is the property here,
  * not the refusal itself.
  */
-
-import type { PGlite } from "@electric-sql/pglite";
 import { Result } from "better-result";
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import {
@@ -934,17 +934,14 @@ test("the ingestion role can record retry state while stella cannot read it", as
         .from(caseLawSearchBackfillFailures)
         .where(eq(caseLawSearchBackfillFailures.decisionId, decisionId)),
     ).toHaveLength(1);
-    const denial = await db
-      .transaction(async (tx) => {
+    const denial = await rejectionOf(
+      db.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL ROLE stella`);
         await tx.execute(
           sql`SELECT decision_id FROM case_law_search_backfill_failures LIMIT 1`,
         );
-      })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      }),
+    );
     expect(isPgError(denial, PG_ERROR.INSUFFICIENT_PRIVILEGE)).toBe(true);
   } finally {
     await db

@@ -292,10 +292,10 @@ export const claimBulkLoadChunkTx = async (
     .from(caseLawBulkLoadShards)
     .where(shardWhere(key));
   if (row === undefined) {
-    return panic(`Shard ${key.shardId} of run ${key.runId} was never opened`);
+    panic(`Shard ${key.shardId} of run ${key.runId} was never opened`);
   }
   if (row.nextRecord !== fromRecord) {
-    return abortTransaction(ledgerMoved(key, fromRecord));
+    abortTransaction(ledgerMoved(key, fromRecord));
   }
 };
 

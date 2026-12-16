@@ -989,21 +989,30 @@ const assertLifecycleGraph = ({
   }
 };
 
-const assertTransitionFence = (table: PgTable, fence: string | undefined) => {
-  if (fence !== undefined && !Object.hasOwn(getColumns(table), fence)) {
+const assertTransitionFence = (
+  columns: Readonly<Record<string, AnyPgColumn>>,
+  fence: string | undefined,
+) => {
+  if (fence !== undefined && !Object.hasOwn(columns, fence)) {
     panic("The declared transition fence is not a table column");
   }
 };
 
-const assertTransitionIdentity = (table: PgTable, key: string) => {
+const assertTransitionIdentity = ({
+  columns,
+  primaryKeys,
+  key,
+}: {
   // Runtime callers can supply keys outside the generic column domain.
-  const runtimeColumns: Readonly<Record<string, AnyPgColumn>> =
-    getColumns(table);
-  const identity = runtimeColumns[key];
+  columns: Readonly<Record<string, AnyPgColumn>>;
+  primaryKeys: ReturnType<typeof getTableConfig>["primaryKeys"];
+  key: string;
+}) => {
+  const identity = columns[key];
   // Named primary-key constraints leave the column's own flag unset.
-  const constrained = getTableConfig(table).primaryKeys.some(
-    ({ columns }) =>
-      columns.length === 1 && columns.at(0)?.name === identity?.name,
+  const constrained = primaryKeys.some(
+    ({ columns: keyColumns }) =>
+      keyColumns.length === 1 && keyColumns.at(0)?.name === identity?.name,
   );
   if (identity === undefined || !(identity.primary || constrained)) {
     panic("A transition identity must be a primary-key column");
@@ -1073,12 +1082,16 @@ export const defineKeyedTransitions = <
     edges,
     terminal: options.terminal,
   });
-  assertTransitionFence(table, options.fence);
+  assertTransitionFence(runtimeColumns, options.fence);
   if (runtimeIdColumn === undefined) {
     panic("A transition identity must be a table column");
   }
   if (scope === undefined) {
-    assertTransitionIdentity(table, key);
+    assertTransitionIdentity({
+      columns: runtimeColumns,
+      primaryKeys: getTableConfig(table).primaryKeys,
+      key,
+    });
   } else {
     const keys = [key, ...scope];
     const columns = keys.map((name) => runtimeColumns[name]);
@@ -2001,7 +2014,11 @@ export const defineLifecycle = <
       edges: graph.edges,
     });
   });
-  assertTransitionIdentity(table, key);
+  assertTransitionIdentity({
+    columns: runtimeColumns,
+    primaryKeys: getTableConfig(table).primaryKeys,
+    key,
+  });
   return Object.freeze({
     kind: "lifecycle",
     table,

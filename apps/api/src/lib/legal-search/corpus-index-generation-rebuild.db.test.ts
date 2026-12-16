@@ -2,6 +2,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
@@ -119,23 +121,20 @@ test("replaces only an empty non-serving generation", async () => {
   await runInTransaction(
     async (tx) => await beginCorpusIndexGenerationRebuildTx(tx, TARGET),
   );
-  const prematureCompletion: unknown = await runInTransaction(
-    async (tx) => await completeCorpusIndexGenerationRebuildTx(tx, TARGET),
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  const prematureCompletion: unknown = await rejectionOf(
+    runInTransaction(
+      async (tx) => await completeCorpusIndexGenerationRebuildTx(tx, TARGET),
+    ),
   );
   expect(prematureCompletion).toMatchObject({
     message:
       "Corpus generation rebuild state is not empty: legislation/legislation_v2",
   });
-  const unfencedDelete: unknown = await db
-    .delete(corpusIndexProjectionStates)
-    .where(eq(corpusIndexProjectionStates.entityId, ENTITY_ID))
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+  const unfencedDelete: unknown = await rejectionOf(
+    db
+      .delete(corpusIndexProjectionStates)
+      .where(eq(corpusIndexProjectionStates.entityId, ENTITY_ID)),
+  );
   expect(errorMessageChain(unfencedDelete)).toContain(
     "retiring corpus index projection history requires the rebuild fence",
   );

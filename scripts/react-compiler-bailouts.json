@@ -83,8 +83,7 @@
     "memos": 7,
     "reasons": [
       "Cannot access refs during render",
-      "Found missing memoization dependencies",
-      "Found missing/extra memoization dependencies"
+      "Found missing memoization dependencies"
     ]
   },
   "apps/web/src/components/inspector/versions-facet.tsx::VersionsFacet": {

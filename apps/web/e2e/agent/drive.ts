@@ -255,22 +255,18 @@ const waitUntilReady = async (
   { network, page }: TrackedPage,
   selector = "main",
 ) => {
-  const visible = await page
-    .locator(selector)
-    .first()
-    .waitFor({ state: "visible", timeout: READY_TIMEOUT_MS })
-    .then(
-      () => true,
-      () => false,
-    );
-  const loaded = await page
-    .locator(LOADING_PLACEHOLDER)
-    .first()
-    .waitFor({ state: "hidden", timeout: READY_TIMEOUT_MS })
-    .then(
-      () => true,
-      () => false,
-    );
+  const visible = await Promise.allSettled([
+    page
+      .locator(selector)
+      .first()
+      .waitFor({ state: "visible", timeout: READY_TIMEOUT_MS }),
+  ]).then(([settlement]) => settlement.status === "fulfilled");
+  const loaded = await Promise.allSettled([
+    page
+      .locator(LOADING_PLACEHOLDER)
+      .first()
+      .waitFor({ state: "hidden", timeout: READY_TIMEOUT_MS }),
+  ]).then(([settlement]) => settlement.status === "fulfilled");
   const quiet = await network.waitForQuiet(QUIET);
   const problems: string[] = [];
   if (!visible) {
@@ -418,11 +414,11 @@ const executeScript = async ({
         lines.push(`- ${label}: ${screenshot}`);
       },
       webUrl: WEB_URL,
-    }).then(
-      () => null,
-      (error: unknown) =>
+    })
+      .then(() => null)
+      .catch((error: unknown) =>
         error instanceof Error ? error : new Error(String(error)),
-    );
+      );
     findings = await tracked.finish();
     findings.navigationProblems.push(...stepProblems);
     if (scriptResult !== null) {

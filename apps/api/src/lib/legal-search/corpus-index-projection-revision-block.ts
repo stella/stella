@@ -119,7 +119,7 @@ export const validateCorpusProjectionPayloadPolicy = ({
     payloadReadConcurrency < 1 ||
     payloadReadConcurrency > CORPUS_PROJECTION_PAYLOAD_READ_CONCURRENCY_MAX
   ) {
-    return panic(
+    panic(
       `Corpus projection payload read concurrency must be an integer from 1 to ${CORPUS_PROJECTION_PAYLOAD_READ_CONCURRENCY_MAX}`,
     );
   }
@@ -128,7 +128,7 @@ export const validateCorpusProjectionPayloadPolicy = ({
     retryDelayMs < CORPUS_PROJECTION_RETRY_MIN_MS ||
     retryDelayMs > CORPUS_PROJECTION_RETRY_MAX_MS
   ) {
-    return panic(
+    panic(
       `Corpus projection retry delay must be an integer from ${CORPUS_PROJECTION_RETRY_MIN_MS} to ${CORPUS_PROJECTION_RETRY_MAX_MS} milliseconds`,
     );
   }
@@ -137,7 +137,7 @@ export const validateCorpusProjectionPayloadPolicy = ({
     payloadRetryLimit < CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MIN ||
     payloadRetryLimit > CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MAX
   ) {
-    return panic(
+    panic(
       `Corpus projection payload retry limit must be an integer from ${CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MIN} to ${CORPUS_PROJECTION_RETRY_ATTEMPT_LIMIT_MAX}`,
     );
   }

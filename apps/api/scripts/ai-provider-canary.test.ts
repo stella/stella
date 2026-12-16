@@ -158,10 +158,9 @@ const generateProbeTextFinishing = async (finish: ProbeFinish) => {
 };
 
 const probeTextFailure = async (finish: ProbeFinish) =>
-  await generateProbeTextFinishing(finish).then(
-    () => undefined,
-    (error: unknown) => error,
-  );
+  await generateProbeTextFinishing(finish)
+    .then(() => undefined)
+    .catch((error: unknown) => error);
 
 describe("AI provider canary text finish policy", () => {
   // The probes size their ceiling for a one-line answer, so a model that
@@ -1145,10 +1144,9 @@ describe("AI provider canary credential rejection", () => {
       probeRuns,
       provider: "bedrock",
       runProbe: runProbeWithoutBackoff,
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(CanaryCredentialRejectedError);
     expect(failure).toHaveProperty(
@@ -1207,10 +1205,9 @@ describe("AI provider canary credential rejection", () => {
       probeRuns,
       provider: "mistral",
       runProbe: runProbeWithoutBackoff,
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(failure).toBeInstanceOf(CanaryProviderUnavailableError);
     expect(failure).toHaveProperty(

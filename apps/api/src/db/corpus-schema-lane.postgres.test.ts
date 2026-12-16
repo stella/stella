@@ -40,10 +40,8 @@ describe.skipIf(!enabled)("corpus schema lane", () => {
       try {
         const refused = await migrating
           .unsafe(CORPUS_SCHEMA_LANE_LOCK_SQL)
-          .then(
-            () => null,
-            (error: unknown) => error,
-          );
+          .then(() => null)
+          .catch((error: unknown) => error);
         expect(refused).toMatchObject({ errno: "55P03" });
 
         const { lift, lock, restore } = CORPUS_SCHEMA_LANE_LOCK_STATEMENTS;

@@ -48,7 +48,8 @@ const startTree = async (rootDir: string, termMode: "ignore" | "exit") => {
     reject: rejectReady,
   } = Promise.withResolvers<v.InferOutput<typeof readySchema>>();
   const server = createServer((socket) => {
-    void readTreeReady(socket).then(resolveReady, rejectReady);
+    // Resolving with the read adopts its outcome, rejection included.
+    resolveReady(readTreeReady(socket));
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

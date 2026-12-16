@@ -70,9 +70,9 @@ describe("pinned content fetch retry", () => {
 
     // Bun types declare `.rejects.toBe` as void; capture explicitly so
     // type-aware lint and the runtime agree.
-    const rejection: unknown = await response.then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([response]).then(
+      ([settlement]): unknown =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBe(failure);
@@ -93,9 +93,9 @@ describe("pinned content fetch retry", () => {
       sleep: async () => {},
     });
 
-    const rejection: unknown = await response.then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([response]).then(
+      ([settlement]): unknown =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBe(failure);

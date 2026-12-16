@@ -1919,7 +1919,7 @@ export const useChatSession = ({
         }
         return true;
       };
-      const next = editHoldRef.current.then(run, run);
+      const next = Promise.allSettled([editHoldRef.current]).then(run);
       editHoldRef.current = next;
       return await next;
     },

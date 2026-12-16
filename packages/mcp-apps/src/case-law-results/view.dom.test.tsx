@@ -29,9 +29,7 @@ const fakeBridge = (snapshot: Snapshot) => {
     openLink: async (url) => {
       opened.push(url);
     },
-    detached: (promise) => {
-      void promise;
-    },
+    detached: () => undefined,
   } satisfies CaseLawBridge;
   return { bridge, opened, retries: () => retries };
 };

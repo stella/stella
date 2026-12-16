@@ -1,5 +1,6 @@
 import { describe, expect, jest, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import type { ValkeySendCall } from "@stll/redis-config/commands";
 import { coordinationKey } from "@stll/redis-config/keys";
 import { deferred } from "@stll/test-kit";
@@ -33,10 +34,7 @@ describe("the root run-state command path", () => {
         };
       }, COMMAND_TIMEOUT_MS);
 
-      const pending = send("DEL", [RUN_KEY]).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const pending = rejectionOf(send("DEL", [RUN_KEY]));
       jest.advanceTimersByTime(COMMAND_TIMEOUT_MS);
       const rejection: unknown = await pending;
       // Release the late connect so the command has its chance to be sent.

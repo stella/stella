@@ -4,6 +4,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
 import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   CORPUS_SCHEMA_LANE_RETRY_MS,
@@ -263,18 +264,13 @@ const CZE_SHARD = { bucket: "all", country: "cze", month: "03", year: "2020" };
 test("a shard read the schema lane refuses ends each try's transaction and answers unavailable instead of waiting", async () => {
   const held = laneHeldReader();
   const sleeps: number[] = [];
-  const rejection: unknown = await listSitemapShardDecisionsHandler(
-    CZE_SHARD,
-    held.db,
-    {
+  const rejection: unknown = await rejectionOf(
+    listSitemapShardDecisionsHandler(CZE_SHARD, held.db, {
       admitLiveRead: admitEveryLiveRead,
       sleep: async (ms) => {
         sleeps.push(ms);
       },
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
+    }),
   );
   expect(CorpusSchemaLaneUnavailableError.is(rejection)).toBe(true);
   // The route reads that refusal as a retryable 503; any other failure stays

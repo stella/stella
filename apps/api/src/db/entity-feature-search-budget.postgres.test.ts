@@ -209,7 +209,7 @@ const dropEntityFeaturePolicies = async (
     `),
   );
   if (policies.length !== POLICY_COUNT) {
-    return panic(
+    panic(
       `Expected ${POLICY_COUNT} entity feature policies, found ${policies.length}`,
     );
   }
@@ -219,7 +219,7 @@ const dropEntityFeaturePolicies = async (
       policy["schemaname"] !== "public" ||
       typeof policy["tablename"] !== "string"
     ) {
-      return panic("Malformed entity feature policy catalog row");
+      panic("Malformed entity feature policy catalog row");
     }
     await tx.execute(sql`
       DROP POLICY ${sql.identifier("workspace_entity_feature")}
@@ -243,7 +243,7 @@ const assertSearchFencePolicies = async (
     `),
   );
   if (policies.length !== 2) {
-    return panic(
+    panic(
       "Search budget requires entity feature policies on both search relations",
     );
   }
@@ -254,9 +254,7 @@ const assertSearchFencePolicies = async (
       typeof policy["qual"] !== "string" ||
       !policy["qual"].includes("entity_feature_gate")
     ) {
-      return panic(
-        "Search budget requires stored entity feature gate policies",
-      );
+      panic("Search budget requires stored entity feature gate policies");
     }
   }
 };

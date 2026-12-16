@@ -10,6 +10,7 @@ import {
 } from "bun:test";
 import { inArray } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -1184,14 +1185,13 @@ describe("email OTP response schedule", () => {
 
   test("preserves synchronous error propagation when no delay is configured", async () => {
     const deliveryError = new Error("delivery failed");
-    const outcome = await runEmailOtpRequestOnResponseSchedule({
-      responseDelayMs: 0,
-      runRequest: async () => {
-        throw deliveryError;
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const outcome = await rejectionOf(
+      runEmailOtpRequestOnResponseSchedule({
+        responseDelayMs: 0,
+        runRequest: async () => {
+          throw deliveryError;
+        },
+      }),
     );
 
     expect(outcome).toBe(deliveryError);

@@ -308,10 +308,9 @@ describe("case-law decision slug allocation", () => {
       const outcome = await ingest(
         decisionAt(caseNumber, "exhausted"),
         recordingDb(log),
-      ).then(
-        (value) => ({ settled: "resolved" as const, value }),
-        (error: unknown) => ({ settled: "rejected" as const, error }),
-      );
+      )
+        .then((value) => ({ settled: "resolved" as const, value }))
+        .catch((error: unknown) => ({ settled: "rejected" as const, error }));
 
       expect(outcome.settled).toBe("rejected");
       expect(

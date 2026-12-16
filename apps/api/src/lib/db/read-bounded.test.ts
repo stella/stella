@@ -1,6 +1,8 @@
 import { Panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { readBoundedByGroup, readCappedByGroup } from "./read-bounded";
 
 describe("complete reads bounded per group", () => {
@@ -57,24 +59,23 @@ describe("complete reads bounded per group", () => {
     const rows = [{ group: "first" }];
     let limits = 0;
     let reads = 0;
-    const rejection: unknown = await readBoundedByGroup(
-      {
-        limit: () => {
-          limits += 1;
-          return rows;
+    const rejection: unknown = await rejectionOf(
+      readBoundedByGroup(
+        {
+          limit: () => {
+            limits += 1;
+            return rows;
+          },
         },
-      },
-      {
-        cap,
-        readRows: async (limited) => {
-          reads += 1;
-          return limited;
+        {
+          cap,
+          readRows: async (limited) => {
+            reads += 1;
+            return limited;
+          },
+          groupKeyOf: (row) => row.group,
         },
-        groupKeyOf: (row) => row.group,
-      },
-    ).then(
-      () => null,
-      (error: unknown) => error,
+      ),
     );
     expect(rejection).toBeInstanceOf(Panic);
     expect(limits).toBe(0);
@@ -84,16 +85,15 @@ describe("complete reads bounded per group", () => {
   test("query failures propagate without a complete or partial result", async () => {
     const rows = [{ group: "first" }];
     const failure = new DOMException("Read denied", "NotAllowedError");
-    const rejection: unknown = await readBoundedByGroup(
-      { limit: () => rows },
-      {
-        cap: 2,
-        readRows: async () => Promise.reject(failure).then(() => rows),
-        groupKeyOf: (row) => row.group,
-      },
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readBoundedByGroup(
+        { limit: () => rows },
+        {
+          cap: 2,
+          readRows: async () => Promise.reject(failure).then(() => rows),
+          groupKeyOf: (row) => row.group,
+        },
+      ),
     );
     expect(rejection).toBe(failure);
   });

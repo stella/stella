@@ -147,7 +147,7 @@ export const generateAdmittedThreadTitle = async ({
       break;
     default:
       titleInput satisfies never;
-      return panic("Unhandled title input status");
+      panic("Unhandled title input status");
   }
 
   // Where the title was produced, kept with it once it is stored.

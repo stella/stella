@@ -1483,7 +1483,8 @@ test("a US chunk commits no state into a generation whose USA route is erase-onl
         slug: "rozsudek-unprojected",
       });
     })
-    .then(() => "committed", String);
+    .then(() => "committed")
+    .catch(String);
   expect(committed).toContain(
     "committed with no desired state in active generation case_law_v11",
   );

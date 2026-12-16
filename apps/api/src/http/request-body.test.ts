@@ -29,7 +29,7 @@ const requestWithBody = (body: string, declaredLength?: string) => {
 
 describe("bounded request bodies", () => {
   test("meters actual UTF-8 request bytes at the exact bound even when the declared length lies", async () => {
-    for (const body of ["é", "😀", '"\\n\\\""', "plain"]) {
+    for (const body of ["é", "😀", '"\\n\\""', "plain"]) {
       const size = utf8.encode(body).byteLength;
       for (const declaredLength of [undefined, "0", "1", String(size)]) {
         const original = requestWithBody(body, declaredLength);

@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { describe, expect, mock, spyOn, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { deferred } from "@stll/test-kit";
 
 const createBunRedisClientCalls: unknown[] = [];
@@ -331,10 +332,7 @@ describe("createLazyRedisClient", () => {
         },
       },
     );
-    const rejection = await lazy.ready().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection = await rejectionOf(lazy.ready());
     const connected = await lazy.ready();
     expect(rejection).toBe(failure);
     expect(clients).toHaveLength(2);
@@ -367,9 +365,8 @@ describe("createLazyRedisClient", () => {
       },
     );
     const rejected = async (promise: ReturnType<typeof lazy.ready>) =>
-      promise.then(
-        () => null,
-        (error: unknown) => error,
+      Promise.allSettled([promise]).then(([settlement]): unknown =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
       );
     expect(
       await Promise.all([rejected(lazy.ready()), rejected(lazy.ready())]),
@@ -401,10 +398,7 @@ describe("createLazyRedisClient", () => {
       },
       { connectPolicy: "once" },
     );
-    const pending = lazy.ready().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const pending = rejectionOf(lazy.ready());
     await started.promise;
     clients.at(0)?.fireClose();
     const replacement = await lazy.ready();
@@ -433,10 +427,7 @@ describe("createLazyRedisClient", () => {
       },
       { connectPolicy: "once" },
     );
-    const pending = lazy.ready().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const pending = rejectionOf(lazy.ready());
     await started.promise;
     lazy.close();
     const replacement = await lazy.ready();
@@ -453,10 +444,7 @@ describe("createLazyRedisClient", () => {
       client.fireClose();
     };
     const lazy = createLazyRedisClient(() => client, { connectPolicy: "once" });
-    const rejection = await lazy.ready().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection = await rejectionOf(lazy.ready());
     expect(rejection).toMatchObject({ _tag: "RedisClientClosedError" });
     expect(client.connects).toBe(1);
     expect(client.closed).toBe(0);
@@ -500,14 +488,8 @@ describe("createLazyRedisClient", () => {
       },
     );
     try {
-      const first = lazy.ready().then(
-        () => null,
-        (error: unknown) => error,
-      );
-      const second = lazy.ready().then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const first = rejectionOf(lazy.ready());
+      const second = rejectionOf(lazy.ready());
       await started.promise;
       expect(deadlines).toHaveLength(1);
       expect(deadlines.at(0)?.delayMs).toBe(2000);
@@ -575,10 +557,7 @@ describe("createLazyRedisClient", () => {
         },
       );
       try {
-        const pending = lazy.ready().then(
-          () => null,
-          (error: unknown) => error,
-        );
+        const pending = rejectionOf(lazy.ready());
         await entered.promise;
         expect(track).toHaveBeenCalledTimes(1);
         if (closure === "explicit") {
@@ -667,10 +646,7 @@ describe("createLazyRedisClient", () => {
     const abandoned = lazy.ready();
     lazy.close();
     const replacement = await lazy.ready();
-    await abandoned.then(
-      () => null,
-      () => null,
-    );
+    await Promise.allSettled([abandoned]).then(() => null);
 
     // The abandoned ladder must not clear a memo it no longer owns, or the
     // replacement would connect a second time underneath its own callers.
@@ -691,10 +667,7 @@ describe("createLazyRedisClient", () => {
     const pending = lazy.ready();
     lazy.close();
     releaseConnect();
-    const rejection: unknown = await pending.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection: unknown = await rejectionOf(pending);
 
     expect(rejection).toBeInstanceOf(Error);
     expect(rejection).toMatchObject({ _tag: "RedisClientClosedError" });

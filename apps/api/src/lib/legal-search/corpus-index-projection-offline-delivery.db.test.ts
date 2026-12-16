@@ -2197,13 +2197,13 @@ describe("offline delivery guards", () => {
         }),
     );
     const rejected = async (update: Promise<unknown>) =>
-      await update.then(
-        () => "no rejection",
-        (error: unknown) =>
+      await update
+        .then(() => "no rejection")
+        .catch((error: unknown) =>
           error instanceof Error
             ? `${error.message} ${String(error.cause)}`
             : String(error),
-      );
+        );
     expect(
       await rejected(
         db.execute(sql`
@@ -2269,13 +2269,13 @@ describe("offline delivery guards", () => {
         }),
     );
     const rejected = async (update: Promise<unknown>) =>
-      await update.then(
-        () => "no rejection",
-        (error: unknown) =>
+      await update
+        .then(() => "no rejection")
+        .catch((error: unknown) =>
           error instanceof Error
             ? `${error.message} ${String(error.cause)}`
             : String(error),
-      );
+        );
     const withdraw = (intentId: IntentId) => sql`
       UPDATE corpus_index_projection_intents
       SET status = 'withdrawn', lease_token = NULL, lease_expires_at = NULL,
@@ -2338,13 +2338,13 @@ describe("offline delivery guards", () => {
     // Four ingest revisions and two offline ones.
     const model = await newModel(6);
     const rejected = async (update: Promise<unknown>) =>
-      await update.then(
-        () => "no rejection",
-        (error: unknown) =>
+      await update
+        .then(() => "no rejection")
+        .catch((error: unknown) =>
           error instanceof Error
             ? `${error.message} ${String(error.cause)}`
             : String(error),
-      );
+        );
     const startIngest = async (count: number) => {
       const leases = await reserve(model, count);
       const startedAt = await now(model);
@@ -2447,12 +2447,11 @@ describe("offline delivery guards", () => {
         WHERE id = ${lease.intentId}
       `,
       )
-      .then(
-        () => "no rejection",
-        (error: unknown) =>
-          error instanceof Error
-            ? `${error.message} ${String(error.cause)}`
-            : String(error),
+      .then(() => "no rejection")
+      .catch((error: unknown) =>
+        error instanceof Error
+          ? `${error.message} ${String(error.cause)}`
+          : String(error),
       );
     expect(rejected).toContain(
       "corpus index append fault is immutable once committed",

@@ -595,15 +595,15 @@ const inspectNotificationStream = async (
         return "open";
       }
       const readObservation = await Promise.race([
-        reader.read().then(
-          ({ done }) => (done ? ("closed" as const) : ("frame" as const)),
-          (error: unknown) => {
+        reader
+          .read()
+          .then(({ done }) => (done ? ("closed" as const) : ("frame" as const)))
+          .catch((error: unknown) => {
             printError(
               `[mcp-canary] stream read failed: ${describeProbeFailure(error)}`,
             );
             return "read_failed" as const;
-          },
-        ),
+          }),
         Bun.sleep(remainingMs).then(() => "open" as const),
       ]);
 

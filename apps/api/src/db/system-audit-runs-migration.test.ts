@@ -58,10 +58,12 @@ const insertSql = (counts: { sweptUploads: number }) => {
 };
 
 const deniedOrEmpty = async (run: () => Promise<{ rows: unknown[] }>) => {
-  const result = await run().then(
-    ({ rows }) => ({ type: "rows" as const, rows }),
-    (error: unknown) => ({ type: "error" as const, error: String(error) }),
-  );
+  const result = await run()
+    .then(({ rows }) => ({ type: "rows" as const, rows }))
+    .catch((error: unknown) => ({
+      type: "error" as const,
+      error: String(error),
+    }));
   return result;
 };
 

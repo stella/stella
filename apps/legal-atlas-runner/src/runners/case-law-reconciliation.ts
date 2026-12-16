@@ -344,9 +344,7 @@ export const runCaseLawReconciliationLoop = async ({
             break;
           default: {
             turn satisfies never;
-            return panic(
-              `Unhandled reconciliation turn: ${JSON.stringify(result)}`,
-            );
+            panic(`Unhandled reconciliation turn: ${JSON.stringify(result)}`);
           }
         }
         if (

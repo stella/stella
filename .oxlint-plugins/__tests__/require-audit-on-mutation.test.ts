@@ -231,6 +231,7 @@ export const save = () => {
   });
 
   test("same-named callbacks in different functions are separate owners", async () => {
+    // The unreached budget is reported on the first statement, line 2.
     expect(
       await lint({
         ...AT_BUDGET,
@@ -254,7 +255,8 @@ export const save = () => {
 
 const MEMBER_RUN_PATH = "apps/api/src/lib/flows/flow-executor.ts";
 // Every write in the fixture, reported when no budget or registration covers
-// the file; a rejected registration also reports the program (line 2).
+// the file; a rejected registration also reports the program, whose span
+// starts on the fixture's first line.
 const FIXTURE_WRITE_LINES = [10, 11, 16, 19, 20];
 
 const lintSystemModule = async (
@@ -280,7 +282,7 @@ describe("require-audit-on-mutation system modules", () => {
       await lintSystemModule(SOURCE_PATH, {
         [SOURCE_PATH]: "system:not-an-actor",
       }),
-    ).toEqual([2, ...FIXTURE_WRITE_LINES]);
+    ).toEqual([1, ...FIXTURE_WRITE_LINES]);
   });
 
   test("a member-run module cannot be registered as a system module", async () => {
@@ -288,7 +290,7 @@ describe("require-audit-on-mutation system modules", () => {
       await lintSystemModule(MEMBER_RUN_PATH, {
         [MEMBER_RUN_PATH]: "system:file-comparison-sweep",
       }),
-    ).toEqual([2, ...FIXTURE_WRITE_LINES]);
+    ).toEqual([1, ...FIXTURE_WRITE_LINES]);
   });
 
   test("another file's registration does not cover this one", async () => {

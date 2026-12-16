@@ -151,14 +151,15 @@ describe("plain-text item rejection", () => {
     for (const error of errors) {
       // bun-types declares `.rejects` matchers as void, so the rejection is
       // captured explicitly instead.
-      const rejection: unknown = await buildPlainTextItem({
-        adapterKey: ADAPTER_KEYS.CZ_NSS,
-        rawListing: "{}",
-        build: async () => await Promise.reject(error),
-        decisionOf: () => undefined,
-      }).then(
-        () => null,
-        (caughtError: unknown) => caughtError,
+      const rejection: unknown = await Promise.allSettled([
+        buildPlainTextItem({
+          adapterKey: ADAPTER_KEYS.CZ_NSS,
+          rawListing: "{}",
+          build: async () => await Promise.reject(error),
+          decisionOf: () => undefined,
+        }),
+      ]).then(([settlement]): unknown =>
+        settlement.status === "fulfilled" ? null : settlement.reason,
       );
       expect(rejection).toBe(error);
     }

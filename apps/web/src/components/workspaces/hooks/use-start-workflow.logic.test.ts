@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { APIError, toAPIError } from "@/lib/errors/api";
 import { workflowTargetCountOptions } from "@/lib/workspaces/queries/workspace";
 
@@ -121,18 +123,15 @@ describe("workflow start decision", () => {
       },
     };
 
-    await estimateWorkflowTargetCount({
-      args: undefined,
-      queryClient,
-      workspaceId: "workspace-a",
-    }).then(
-      () => {
-        throw new Error("Expected target count failure");
-      },
-      (error: unknown) => {
-        expect(error).toBe(expectedError);
-      },
-    );
+    expect(
+      await rejectionOf(
+        estimateWorkflowTargetCount({
+          args: undefined,
+          queryClient,
+          workspaceId: "workspace-a",
+        }),
+      ),
+    ).toBe(expectedError);
   });
 
   test("uses standard tier for small workflows", async () => {

@@ -17,6 +17,7 @@ import {
   type PublisherPaceState,
   stepPublisherPace,
 } from "@stll/case-law-ingestion-core/publisher-request-gate-hook";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import type { CoordinationKey } from "@stll/redis-config/keys";
 import { observedCoordinationKey } from "@stll/redis-config/keys.test-support";
 import { waitFor } from "@stll/test-kit";
@@ -441,19 +442,11 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
             random: () => 0.370123,
           },
         );
-        expect(
-          await pending.then(
-            () => "accepted",
-            (error: unknown) => error,
-          ),
-        ).toBeInstanceOf(PublisherRateLimitRefusalError);
+        expect(await rejectionOf(pending)).toBeInstanceOf(
+          PublisherRateLimitRefusalError,
+        );
         const deadline = Number(await first.send("GET", [cooldownKey]));
-        expect(
-          await pending.then(
-            () => "accepted",
-            (error: unknown) => error,
-          ),
-        ).toMatchObject({
+        expect(await rejectionOf(pending)).toMatchObject({
           status: 429,
           publisherKey: "cellar-eu",
           cooldownUntilEpochMs: deadline,
@@ -840,17 +833,9 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         const reason = new DOMException("Already cancelled", "AbortError");
         controller.abort(reason);
         const firstGate = gate({ client: gateClient(first) });
+        expect(await rejectionOf(firstGate(controller.signal))).toBe(reason);
         expect(
-          await firstGate(controller.signal).then(
-            () => "accepted",
-            (error: unknown) => error,
-          ),
-        ).toBe(reason);
-        expect(
-          await firstGate.defer(COOLDOWN_MS, controller.signal).then(
-            () => "accepted",
-            (error: unknown) => error,
-          ),
+          await rejectionOf(firstGate.defer(COOLDOWN_MS, controller.signal)),
         ).toBe(reason);
         expect(await first.send("EXISTS", [key, cooldownKey])).toBe(0);
       });

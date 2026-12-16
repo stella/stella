@@ -153,10 +153,8 @@ test("the file usage migrations and online indexes match the live schema", async
     ]);
     const invalidPolicy = await database
       .query("update usage_policies set storage_bytes_per_assignment = -1")
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(invalidPolicy).toMatchObject({
       message: expect.stringContaining("usage_policies_storage_bytes_nonneg"),
     });

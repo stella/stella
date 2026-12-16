@@ -1909,9 +1909,8 @@ describe("the reported engine time accounts for every round trip", () => {
  */
 describe("an engine refusal reaches the caller as a mapped status", () => {
   const readPageFailure = async (): Promise<unknown> =>
-    await readPage().then(
-      () => null,
-      (error: unknown) => error,
+    await Promise.allSettled([readPage()]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
   test("the engine's own 5xx is answered as 503", async () => {

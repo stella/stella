@@ -2,6 +2,8 @@ import { toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool } from "@tanstack/ai";
 import { describe, expect, mock, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { selectAllowedExternalMcpToolDefinitions } from "@/api/handlers/chat/tools/external-mcp-tool-definitions";
 import {
   buildConnectableMcpConnectorsSystemHint,
@@ -235,10 +237,7 @@ describe("createLazyExternalMcpToolsLoader", () => {
     });
     const loader = createLazyExternalMcpToolsLoader(load);
 
-    const rejection = await loader.getExternalMcpTools().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const rejection = await rejectionOf(loader.getExternalMcpTools());
     expect(rejection).toBeInstanceOf(Error);
     expect(rejection instanceof Error ? rejection.message : "").toContain(
       "discovery failed",

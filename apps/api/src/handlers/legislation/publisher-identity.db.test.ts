@@ -4,6 +4,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { LEGISLATION_IDENTITY_MODES } from "@stll/api-contract/legislation-expression";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -125,17 +126,15 @@ const rowsOf = async (sourceId: LegislationDocumentInput["sourceId"]) =>
     .from(legislationDocuments)
     .where(eq(legislationDocuments.sourceId, sourceId));
 
-const rejectionOf = async (write: Promise<unknown>): Promise<Error> =>
-  await write.then(
-    () => panic("expected the database to reject the write"),
-    (error: unknown) =>
-      error instanceof Error
-        ? error
-        : panic("expected the write to reject with an Error", error),
-  );
+const writeError = async (write: Promise<unknown>): Promise<Error> => {
+  const error = await rejectionOf(write);
+  return error instanceof Error
+    ? error
+    : panic("expected the write to reject with an Error", error);
+};
 
 const sqlState = async (write: Promise<unknown>) => {
-  const failure = await rejectionOf(write);
+  const failure = await writeError(write);
   let cause: unknown = failure;
   while (isRecord(cause) && typeof cause["code"] !== "string") {
     cause = cause["cause"];
@@ -212,7 +211,7 @@ describe("publisher legislation identity", () => {
     await store(input);
     const before = await rowsOf(sourceId);
     expect(
-      (await rejectionOf(store({ ...input, expression: undefined }))).message,
+      (await writeError(store({ ...input, expression: undefined }))).message,
     ).toMatch(/publisher|identity|expression/iu);
     expect(await rowsOf(sourceId)).toEqual(before);
   });
@@ -353,7 +352,7 @@ describe("publisher legislation identity", () => {
       ...input,
       identifiers: ["publisher-alias:legacy"],
     };
-    expect((await rejectionOf(store(rejected))).message).toMatch(
+    expect((await writeError(store(rejected))).message).toMatch(
       /legacy|publisher|identity|identifier/iu,
     );
     expect(await rowsOf(sourceId)).toEqual([]);
@@ -361,7 +360,7 @@ describe("publisher legislation identity", () => {
     const before = await rowsOf(sourceId);
     expect(
       (
-        await rejectionOf(
+        await writeError(
           store({ ...rejected, title: "A revision that must not commit" }),
         )
       ).message,
@@ -414,7 +413,7 @@ describe("publisher legislation identity", () => {
       .orderBy(legislationWorkIdentifiers.identifier);
     expect(
       (
-        await rejectionOf(
+        await writeError(
           store({
             ...document({
               sourceId,

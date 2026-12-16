@@ -99,19 +99,20 @@ describe("drainMemoryLifecyclePhase", () => {
     const controller = new AbortController();
     let selects = 0;
 
-    const thrown = await drainMemoryLifecyclePhase({
-      batchSize: BATCH_SIZE,
-      maxBatches: 1000,
-      signal: controller.signal,
-      selectBatch: async () => {
-        selects += 1;
-        controller.abort();
-        return idsFor(BATCH_SIZE);
-      },
-      transitionBatch: async (ids) => ids.map((id) => ({ id })),
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const thrown = await Promise.allSettled([
+      drainMemoryLifecyclePhase({
+        batchSize: BATCH_SIZE,
+        maxBatches: 1000,
+        signal: controller.signal,
+        selectBatch: async () => {
+          selects += 1;
+          controller.abort();
+          return idsFor(BATCH_SIZE);
+        },
+        transitionBatch: async (ids) => ids.map((id) => ({ id })),
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     // The first batch aborts, so the second recursion must panic rather than

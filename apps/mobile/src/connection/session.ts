@@ -94,11 +94,8 @@ export const createSessionStore = (
     return generation;
   };
   const enqueue = async <Value>(mutation: () => Promise<Value>) => {
-    const pending = mutations.then(mutation, mutation);
-    mutations = pending.then(
-      () => undefined,
-      () => undefined,
-    );
+    const pending = Promise.allSettled([mutations]).then(mutation);
+    mutations = Promise.allSettled([pending]).then(() => undefined);
     return await pending;
   };
 

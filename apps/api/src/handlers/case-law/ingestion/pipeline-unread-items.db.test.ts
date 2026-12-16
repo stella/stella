@@ -47,6 +47,7 @@ import {
   INGESTION_STOP_KIND,
 } from "@stll/legal-atlas/ingestion-cycle";
 import { isUnusableAnswer } from "@stll/legal-atlas/unusable-answer";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -5261,10 +5262,7 @@ describe("a listed item whose read stays unavailable", () => {
     };
     const failures = watchStoredCopyFailures();
     try {
-      const stopped = await runSourceCycle(sourceId).then(
-        () => undefined,
-        (error: unknown) => error,
-      );
+      const stopped = await rejectionOf(runSourceCycle(sourceId));
       expect(stopped).toBeInstanceOf(ConcurrentModificationError);
       // Nothing calls the stored text unreadable: it was never judged.
       expect(failures.records()).toEqual([]);

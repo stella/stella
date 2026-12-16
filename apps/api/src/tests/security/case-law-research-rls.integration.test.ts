@@ -115,10 +115,9 @@ describe("case-law research columns and answers RLS", () => {
           state: "pending",
         })
         .returning({ columnId: caseLawResearchAnswers.columnId }),
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(answered).toBeInstanceOf(Error);
   });
 
@@ -131,10 +130,9 @@ describe("case-law research columns and answers RLS", () => {
         decisionId: ids.caseLawDecisionB,
         state: "answered",
       }),
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(emptyAnswered).toBeInstanceOf(Error);
 
     const pendingWithAnswer: unknown = await scopedA((tx) =>
@@ -145,10 +143,9 @@ describe("case-law research columns and answers RLS", () => {
         state: "pending",
         answer: { version: 1, type: "single-select", value: "no" },
       }),
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(pendingWithAnswer).toBeInstanceOf(Error);
 
     // One cell per (column, decision): a second queue attempt is a conflict,
@@ -160,10 +157,9 @@ describe("case-law research columns and answers RLS", () => {
         decisionId: ids.caseLawDecisionA,
         state: "pending",
       }),
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(duplicate).toBeInstanceOf(Error);
   });
 
@@ -183,10 +179,9 @@ describe("case-law research columns and answers RLS", () => {
           '{"type":"yes_no","value":"yes"}'::jsonb
         )
       `),
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    )
+      .then(() => null)
+      .catch((error: unknown) => error);
     expect(legacyShape).toBeInstanceOf(Error);
   });
 });

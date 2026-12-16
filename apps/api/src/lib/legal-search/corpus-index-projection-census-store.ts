@@ -79,19 +79,19 @@ const validateCensusPage = ({
   "after" | "through" | "limit"
 >): void => {
   if (through !== undefined && !isUuid(through)) {
-    return panic("Corpus projection census bound must be a UUID");
+    panic("Corpus projection census bound must be a UUID");
   }
   if (
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
     limit > CORPUS_PROJECTION_CENSUS_MAX_REVISIONS
   ) {
-    return panic(
+    panic(
       `Corpus projection census page size must be an integer from 1 to ${CORPUS_PROJECTION_CENSUS_MAX_REVISIONS}`,
     );
   }
   if (after !== null && !isUuid(after)) {
-    return panic("Corpus projection census cursor must be a UUID");
+    panic("Corpus projection census cursor must be a UUID");
   }
 };
 

@@ -6558,7 +6558,7 @@ test("an empty full-depth diff preserves the original API service-suite selectio
   ] as const) {
     expect(outputs[scope]).toBe("true");
   }
-  expect(outputs["collaboration_suite_required"]).toBe("false");
+  expect(outputs.collaboration_suite_required).toBe("false");
 });
 
 test("path-scoped lint and test areas have required pre-merge coverage", () => {

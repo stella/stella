@@ -37,6 +37,7 @@ import {
   DOCX_SUGGESTION_SURFACE,
 } from "@stll/api-contract/chat-docx-suggestions";
 import { parseSuggestChangesInput } from "@stll/folio-agents";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
 import type { ActiveChatSkillContext } from "@/api/handlers/chat/active-skill-context";
@@ -761,18 +762,15 @@ describe("chat tool schemas", () => {
       "2024-01-01T00:00:00Z",
     ]) {
       entityLookups = 0;
-      const rejection: unknown = await Promise.resolve()
-        .then(
+      const rejection: unknown = await rejectionOf(
+        Promise.resolve().then(
           async () =>
             await execute(
               { entityRef, matterRef, propertyRef, value },
               executionContext,
             ),
-        )
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        ),
+      );
 
       if (!ChatToolError.is(rejection)) {
         throw new Error("Expected invalid date input to throw ChatToolError");
@@ -788,18 +786,15 @@ describe("chat tool schemas", () => {
     // valid values passed date validation without allowing a mutation.
     for (const value of ["2024-02-29", null]) {
       entityLookups = 0;
-      const rejection: unknown = await Promise.resolve()
-        .then(
+      const rejection: unknown = await rejectionOf(
+        Promise.resolve().then(
           async () =>
             await execute(
               { entityRef, matterRef, propertyRef, value },
               executionContext,
             ),
-        )
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        ),
+      );
 
       if (!ChatToolError.is(rejection)) {
         throw new Error("Expected the read-only entity guard to reject");

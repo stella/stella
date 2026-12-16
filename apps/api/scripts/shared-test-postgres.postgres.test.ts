@@ -169,16 +169,16 @@ describe.skipIf(process.env["STELLA_RUN_SHARED_POSTGRES_TESTS"] !== "true")(
             for (const [index, client] of clients.entries()) {
               const posture =
                 await client`SELECT current_database() AS database, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`;
-              expect(posture.at(0)?.["database"]).toBe(
+              expect(posture.at(0)?.database).toBe(
                 sharedTestDatabase(
                   realpathSync(trees.at(index) ?? panic("Missing worker tree")),
                 ),
               );
-              expect(posture.at(0)?.["rolsuper"]).toBe(false);
-              expect(posture.at(0)?.["rolbypassrls"]).toBe(false);
+              expect(posture.at(0)?.rolsuper).toBe(false);
+              expect(posture.at(0)?.rolbypassrls).toBe(false);
               const workerFixture =
                 await client`SELECT to_regclass('public.shared_worker_migration_fixture') AS relation`;
-              expect(workerFixture.at(0)?.["relation"]).toBe(
+              expect(workerFixture.at(0)?.relation).toBe(
                 index === 2 ? "shared_worker_migration_fixture" : null,
               );
               await client`CREATE TABLE public.shared_postgres_isolation (value integer)`;
@@ -188,7 +188,7 @@ describe.skipIf(process.env["STELLA_RUN_SHARED_POSTGRES_TESTS"] !== "true")(
               expect(
                 (
                   await client`SELECT value FROM public.shared_postgres_isolation`
-                ).at(0)?.["value"],
+                ).at(0)?.value,
               ).toBe(index);
             }
           },
@@ -205,7 +205,7 @@ describe.skipIf(process.env["STELLA_RUN_SHARED_POSTGRES_TESTS"] !== "true")(
             const { sql } = openClient();
             const aged =
               await sql`UPDATE stella_shared_test.templates SET unused_since = now() - interval '2 days' WHERE template_name = ${activeTemplate} RETURNING unused_since < now() - interval '1 day' AS aged`;
-            expect(aged.at(0)?.["aged"]).toBe(true);
+            expect(aged.at(0)?.aged).toBe(true);
             await command(trees.at(0) ?? panic("Missing GC worker"), "gc");
             expect(
               await sql`SELECT datname FROM pg_database WHERE datname = ${activeTemplate}`,
@@ -213,7 +213,7 @@ describe.skipIf(process.env["STELLA_RUN_SHARED_POSTGRES_TESTS"] !== "true")(
             const registry =
               await sql`SELECT unused_since FROM stella_shared_test.templates WHERE template_name = ${activeTemplate}`;
             expect(registry).toHaveLength(1);
-            expect(registry.at(0)?.["unused_since"]).toBe(null);
+            expect(registry.at(0)?.unused_since).toBe(null);
           },
         );
         await Promise.all(trees.map(async (tree) => command(tree, "drop")));
@@ -231,7 +231,7 @@ describe.skipIf(process.env["STELLA_RUN_SHARED_POSTGRES_TESTS"] !== "true")(
             for (const template of templates) {
               const aged =
                 await sql`UPDATE stella_shared_test.templates SET unused_since = now() - interval '2 days' WHERE template_name = ${template} RETURNING unused_since < now() - interval '1 day' AS aged`;
-              expect(aged.at(0)?.["aged"]).toBe(true);
+              expect(aged.at(0)?.aged).toBe(true);
             }
             await command(trees.at(0) ?? panic("Missing GC worker"), "gc");
             for (const template of templates) {

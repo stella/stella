@@ -247,14 +247,10 @@ test("an interrupted pass resumes where it stopped", async () => {
       batches += 1;
       return batches > 1;
     });
-    expect(
-      await backfill(1)
-        .repair(interrupted)
-        .then(
-          () => "finished",
-          () => "interrupted",
-        ),
-    ).toBe("interrupted");
+    const [interruptedRepair] = await Promise.allSettled([
+      backfill(1).repair(interrupted),
+    ]);
+    expect(interruptedRepair.status).toBe("rejected");
     const partial = await grantingSessions(transaction, owed);
     const filled = partial.filter(
       (grant) => grant.granting_session_id !== null,

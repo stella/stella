@@ -67,10 +67,9 @@ const run = async (query: SQL): Promise<void> => {
  * wraps it as `cause`, so the whole chain is read.
  */
 const refusal = async (operation: Promise<unknown>): Promise<string> => {
-  const failure: unknown = await operation.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const failure: unknown = await operation
+    .then(() => null)
+    .catch((error: unknown) => error);
   const messages: string[] = [];
   let current: unknown = failure;
   while (current instanceof Error) {

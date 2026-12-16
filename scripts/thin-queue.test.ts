@@ -1098,7 +1098,7 @@ test("the actual depth resolver fails closed and retains full suite scopes for t
           .split("\n")
           .map((line) => line.split("=")),
       );
-      expect(outputs["queue_depth"] ?? "full").toBe(
+      expect(outputs.queue_depth ?? "full").toBe(
         event === "merge_group" && variable === "thin" ? "thin" : "full",
       );
       expect(result.output).toContain(

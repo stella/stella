@@ -1053,10 +1053,9 @@ test("a directory jurisdiction's decision is written with the court id it states
     observedAt: new Date(Date.UTC(2026, 8, 23, 13)),
     refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
     corpus: canonical,
-  }).then(
-    (outcome) => (outcome.isErr() ? outcome.error : null),
-    (error: unknown) => error,
-  );
+  })
+    .then((outcome) => (outcome.isErr() ? outcome.error : null))
+    .catch((error: unknown) => error);
   expect(rejection).toMatchObject({
     message: expect.stringContaining(
       "Decision court identity rejected for USA: missing",

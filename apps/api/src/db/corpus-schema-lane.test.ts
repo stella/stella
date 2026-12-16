@@ -115,10 +115,9 @@ test("a batch that outlives its budget fails instead of entering the lane late",
     },
     laneWaitMs: CORPUS_SCHEMA_LANE_RETRY_MS * 2,
     sleep: async () => {},
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  })
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(rejection).toBeInstanceOf(CorpusSchemaLaneUnavailableError);
   expect(rejection).toMatchObject({
     waitedMs: CORPUS_SCHEMA_LANE_RETRY_MS * 2,
@@ -155,10 +154,9 @@ test("a budget that is not a multiple of the retry pause is honoured exactly", a
     sleep: async (ms) => {
       refusedNow += ms;
     },
-  }).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  })
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(rejection).toMatchObject({ waitedMs: 300 });
   expect(refused.attempts.filter((step) => step === "begin")).toHaveLength(3);
 });

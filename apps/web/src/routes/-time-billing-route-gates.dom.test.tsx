@@ -3,6 +3,7 @@ import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { listTimeBillingRoutes } from "../../e2e/helpers/time-billing-routes";
 
@@ -116,8 +117,8 @@ describe("server enrollment admission across dedicated billing routes", () => {
       queryClient.setQueryData(roleOptions.queryKey, "owner");
       const requestCount = requests.length;
       const params = { workspaceId: "matter-a", invoiceId: "invoice-a" };
-      const outcome: unknown = await Promise.resolve()
-        .then(() =>
+      const outcome: unknown = await rejectionOf(
+        Promise.resolve().then(() =>
           beforeLoad({
             context: {
               queryClient,
@@ -129,11 +130,8 @@ describe("server enrollment admission across dedicated billing routes", () => {
             params,
             location: { pathname: routePath.replace("/_protected", "") },
           }),
-        )
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        ),
+      );
       expect(isRedirect(outcome)).toBe(true);
       if (!isRedirect(outcome)) {
         throw new TypeError(`Admission did not redirect: ${routePath}`, {

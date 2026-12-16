@@ -7,6 +7,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { CachingDecision } from "@/api/lib/ai-config";
 import { SERVER_ANALYTICS_EVENTS } from "@/api/lib/analytics/server-analytics";
 import type { ServerAnalyticsCaptureParams } from "@/api/lib/analytics/server-analytics";
@@ -285,10 +287,7 @@ describe("TanStack completed-run canary", () => {
 
 describe("TanStack cancellation canary", () => {
   test("a run cancelled mid-stream rejects instead of returning its prefix", async () => {
-    const caught = await generateWithCancellation("mid-stream").then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const caught = await rejectionOf(generateWithCancellation("mid-stream"));
 
     expect(caught).toMatchObject({ status: 502 });
   });
@@ -316,12 +315,11 @@ describe("TanStack output-ceiling canary", () => {
   test("lets a complete-output caller reject the same length finish", async () => {
     const terminalEvents: string[] = [];
 
-    const failure = await generateAtOutputCeiling({
-      finishPolicy: "require-complete",
-      terminalEvents,
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
+    const failure = await rejectionOf(
+      generateAtOutputCeiling({
+        finishPolicy: "require-complete",
+        terminalEvents,
+      }),
     );
 
     expect(failure).toMatchObject({ status: 502 });
@@ -349,10 +347,7 @@ describe("TanStack output-ceiling canary", () => {
       }
     };
 
-    const failure = await drain().then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await rejectionOf(drain());
 
     expect(failure).toMatchObject({ code: "max_tokens", status: 502 });
   });
@@ -472,10 +467,7 @@ describe("TanStack Anthropic abort canary", () => {
             return panic("Unhandled request path");
         }
       };
-      const failure = await run().then(
-        () => panic("Expected the request to fail"),
-        (error: unknown) => error,
-      );
+      const failure = await rejectionOf(run());
       family.captureError(failure);
 
       expect(

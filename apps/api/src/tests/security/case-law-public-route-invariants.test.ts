@@ -98,8 +98,7 @@ type ScopedDbIsPublicReadDb = ScopedDb extends CaseLawPublicReadDb
   : false;
 
 // @ts-expect-error ScopedDb must not satisfy the branded public-read boundary.
-const scopedDbIsPublicReadDb: ScopedDbIsPublicReadDb = true;
-void scopedDbIsPublicReadDb;
+true satisfies ScopedDbIsPublicReadDb;
 
 const ROUTES_FILE = "apps/api/src/handlers/case-law/public-routes.ts";
 const LIST_DECISIONS_FILE = "apps/api/src/handlers/case-law/decisions/list.ts";

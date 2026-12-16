@@ -62,12 +62,7 @@ describe("app query client", () => {
       },
       retryDelay: 0,
     });
-    expect(
-      await load.then(
-        () => null,
-        (error: unknown) => error,
-      ),
-    ).toBeInstanceOf(APIError);
+    expect(await rejectionOf(load)).toBeInstanceOf(APIError);
     expect(calls).toBe(1);
   });
 
@@ -80,12 +75,9 @@ describe("app query client", () => {
         throw busy();
       },
     });
-    expect(
-      await mutation.execute(undefined).then(
-        () => null,
-        (error: unknown) => error,
-      ),
-    ).toBeInstanceOf(APIError);
+    expect(await rejectionOf(mutation.execute(undefined))).toBeInstanceOf(
+      APIError,
+    );
     expect(calls).toBe(1);
   });
   test("a disabled public-law read fails the load at once", async () => {
@@ -103,12 +95,7 @@ describe("app query client", () => {
       },
       retryDelay: 0,
     });
-    expect(
-      await load.then(
-        () => null,
-        (error: unknown) => error,
-      ),
-    ).toBeInstanceOf(PublicLawUnavailableError);
+    expect(await rejectionOf(load)).toBeInstanceOf(PublicLawUnavailableError);
     expect(calls).toBe(1);
   });
 

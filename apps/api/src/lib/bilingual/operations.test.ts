@@ -14,6 +14,7 @@ import {
   docxToMarkdown,
   readBilingualDocx,
 } from "@stll/folio-core/server";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   applyFormattedBilingualTranslations,
@@ -614,21 +615,20 @@ describe("buildOperations applied to a bilingual document", () => {
       targetText: "translated",
     };
     const reversedSpans = formatted.spans.toReversed();
-    const rejection = await applyFormattedBilingualTranslations(
-      buffer,
-      [row],
-      new Map([
-        [
-          row.rowId,
-          {
-            text: reversedSpans.map((span) => span.text).join(""),
-            spans: reversedSpans,
-          },
-        ],
-      ]),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      applyFormattedBilingualTranslations(
+        buffer,
+        [row],
+        new Map([
+          [
+            row.rowId,
+            {
+              text: reversedSpans.map((span) => span.text).join(""),
+              spans: reversedSpans,
+            },
+          ],
+        ]),
+      ),
     );
     expect(rejection).toBeInstanceOf(BilingualFormattingError);
     expect(rejection).toHaveProperty("reason", "invalid-spans");

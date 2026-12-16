@@ -106,7 +106,7 @@ for (const failureAt of [
                     cancel: async () => {
                       cancellations += 1;
                       if (failureAt === "consume-and-cleanup") {
-                        return await Promise.reject(cleanupFailure);
+                        await Promise.reject(cleanupFailure);
                       }
                     },
                   }),
@@ -189,7 +189,7 @@ for (const consumption of ["unconsumed", "consumed", "failed"] as const) {
                         cancellations += 1;
                         cleanupStarted.resolve(undefined);
                         await cleanupFinished.promise;
-                        return await Promise.reject(cleanupFailure);
+                        await Promise.reject(cleanupFailure);
                       },
                     }),
                   ),

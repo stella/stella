@@ -46,6 +46,7 @@ import {
   createBudgetLedger,
   enclosingScopeName,
   FUNCTION_TYPES,
+  staleReportNode,
 } from "./budget-ledger.ts";
 import {
   type AstNode,
@@ -615,10 +616,10 @@ const reportWith =
 const reportStale = (
   context: Context,
   tracker: BudgetTracker,
-  node: ESTree.Node,
+  node: ESTree.Program,
 ) => {
   for (const report of tracker.stale()) {
-    context.report({ node, ...report });
+    context.report({ node: staleReportNode(node), ...report });
   }
 };
 

@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { commitReplaySafeIngestionBatch } from "@/api/lib/replay-safe-ingestion";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
@@ -67,17 +69,16 @@ describe("commitReplaySafeIngestionBatch", () => {
       items: new Set<string>(),
     };
 
-    const rejection: unknown = await commitReplaySafeIngestionBatch({
-      checkpoint: "page-2",
-      items: ["a"],
-      persistCheckpoint,
-      persistItems: async () => {
-        throw new Error("item persistence failed");
-      },
-      runInTransaction: createTransactionRunner(state),
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      commitReplaySafeIngestionBatch({
+        checkpoint: "page-2",
+        items: ["a"],
+        persistCheckpoint,
+        persistItems: async () => {
+          throw new Error("item persistence failed");
+        },
+        runInTransaction: createTransactionRunner(state),
+      }),
     );
     if (!(rejection instanceof Error)) {
       throw new TypeError("expected item persistence to reject");
@@ -94,17 +95,16 @@ describe("commitReplaySafeIngestionBatch", () => {
       items: new Set<string>(),
     };
 
-    const rejection: unknown = await commitReplaySafeIngestionBatch({
-      checkpoint: "page-2",
-      items: ["a"],
-      persistCheckpoint: async () => {
-        throw new Error("checkpoint persistence failed");
-      },
-      persistItems,
-      runInTransaction: createTransactionRunner(state),
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      commitReplaySafeIngestionBatch({
+        checkpoint: "page-2",
+        items: ["a"],
+        persistCheckpoint: async () => {
+          throw new Error("checkpoint persistence failed");
+        },
+        persistItems,
+        runInTransaction: createTransactionRunner(state),
+      }),
     );
     if (!(rejection instanceof Error)) {
       throw new TypeError("expected checkpoint persistence to reject");

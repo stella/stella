@@ -54,10 +54,7 @@ const hasLeftoverCheck = async (database: PGlite): Promise<boolean> => {
 };
 
 const rejectionFrom = async (run: Promise<unknown>): Promise<unknown> =>
-  await run.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await run.then(() => null).catch((error: unknown) => error);
 
 test("the leftover check rejects an account without an issuer", async () => {
   await using database = new PGlite();

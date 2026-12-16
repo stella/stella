@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 
 import { createProviderCredentialDraft } from "@/components/ai-config-role-models.logic";
 import {
@@ -25,16 +25,17 @@ describe("AI provider preview", () => {
       { status: "invalid", savedKey: "invalid-key" },
     ] as const satisfies readonly RowState[];
 
-    // @ts-expect-error - a validation result must identify the key it checked.
-    const missingFingerprint: RowState = { status: "valid" };
-    // @ts-expect-error - idle rows must not retain a stale validated fingerprint.
-    const staleFingerprint: RowState = { status: "idle", savedKey: "stale" };
+    // A validation result must identify the key it checked.
+    expectTypeOf<{ status: "valid" }>().not.toExtend<RowState>();
+    // Idle rows must not retain a stale validated fingerprint.
+    expectTypeOf<{
+      status: "idle";
+      savedKey: "stale";
+    }>().not.toExtend<RowState>();
 
     expect(
       fingerprintedStates.every((state) => state.savedKey.length > 0),
     ).toBe(true);
-    void missingFingerprint;
-    void staleFingerprint;
   });
 
   test("publishes only actionable or confirmed provider rows", () => {

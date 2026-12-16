@@ -376,7 +376,7 @@ const createSandboxClock = ({
 
 const suspendScriptBudget = (clock: SandboxClock): void => {
   if (clock.budget.status === "suspended") {
-    return panic("Sandbox script budget was suspended twice");
+    panic("Sandbox script budget was suspended twice");
   }
 
   clock.budget = {
@@ -388,7 +388,7 @@ const suspendScriptBudget = (clock: SandboxClock): void => {
 const resumeScriptBudget = (clock: SandboxClock): void => {
   const { budget } = clock;
   if (budget.status === "spending") {
-    return panic("Sandbox script budget was resumed without a suspension");
+    panic("Sandbox script budget was resumed without a suspension");
   }
 
   clock.scriptDeadlineMs +=

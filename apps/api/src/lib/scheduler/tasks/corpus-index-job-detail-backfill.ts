@@ -402,12 +402,13 @@ export const backfillCorpusIndexJobDetail: SchedulerTask = async ({
       }),
   });
   if (Result.isError(page)) {
-    return await reportBackfillFailure(page.error, {
+    await reportBackfillFailure(page.error, {
       event: "scheduler.corpus_index_job_detail_contended",
       family,
       logger,
       step: "page",
     });
+    return;
   }
 
   logger.info("scheduler.corpus_index_job_detail_backfilled", {
@@ -460,12 +461,13 @@ export const backfillCorpusIndexJobDetail: SchedulerTask = async ({
       }),
   });
   if (Result.isError(validated)) {
-    return await reportBackfillFailure(validated.error, {
+    await reportBackfillFailure(validated.error, {
       event: "scheduler.corpus_index_job_detail_validation_contended",
       family,
       logger,
       step: "validate",
     });
+    return;
   }
 
   logger.info("scheduler.corpus_index_job_detail_validated", {});

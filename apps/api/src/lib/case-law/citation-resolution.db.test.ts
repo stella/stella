@@ -1617,18 +1617,16 @@ test("every resolution transition keeps a rule only on a resolved citation", asy
     .set({ resolutionRuleId: CITATION_RESOLUTION_RULE.UNIQUE_KEY })
     .where(eq(caseLawCitations.id, toNobody))
     .execute()
-    .then(
-      () => "no rejection",
-      (error: unknown) => {
-        const parts: string[] = [];
-        let current: unknown = error;
-        while (current instanceof Error) {
-          parts.push(current.message);
-          current = current.cause;
-        }
-        return parts.join(" | ");
-      },
-    );
+    .then(() => "no rejection")
+    .catch((error: unknown) => {
+      const parts: string[] = [];
+      let current: unknown = error;
+      while (current instanceof Error) {
+        parts.push(current.message);
+        current = current.cause;
+      }
+      return parts.join(" | ");
+    });
   expect(refused).toContain("citations_resolution_rule_requires_resolved");
 });
 
@@ -1735,10 +1733,9 @@ test("the database refuses an empty citation key on either side", async () => {
     return parts.join(" | ");
   };
   const rejectionOf = async (run: Promise<unknown>): Promise<string> =>
-    await run.then(
-      () => "no rejection",
-      (error: unknown) => messageChain(error),
-    );
+    await run
+      .then(() => "no rejection")
+      .catch((error: unknown) => messageChain(error));
 
   expect(
     await rejectionOf(

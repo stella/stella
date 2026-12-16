@@ -28,16 +28,19 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
 
 /** What parsing these bytes rejected with; a resolution fails the test. */
 const parseFailure = async (pdfBytes: Uint8Array): Promise<unknown> =>
-  await parseSkDecisionPdf({
-    pdfBytes,
-    caseNumber: "1Cdo/1/2026",
-    ecli: undefined,
-    court: "Najvyšší súd Slovenskej republiky",
-    decisionDate: undefined,
-    decisionType: undefined,
-  }).then(
-    () => new Error("expected the parse to fail"),
-    (error: unknown) => error,
+  await Promise.allSettled([
+    parseSkDecisionPdf({
+      pdfBytes,
+      caseNumber: "1Cdo/1/2026",
+      ecli: undefined,
+      court: "Najvyšší súd Slovenskej republiky",
+      decisionDate: undefined,
+      decisionType: undefined,
+    }),
+  ]).then(([settlement]): unknown =>
+    settlement.status === "fulfilled"
+      ? new Error("expected the parse to fail")
+      : settlement.reason,
   );
 
 describe("unreadable PDF failures", () => {

@@ -223,7 +223,7 @@ const drainCompactionQueue = async ({
       }
       default: {
         outcome.value satisfies never;
-        return panic(`Unhandled value: ${String(outcome.value)}`);
+        panic(`Unhandled value: ${String(outcome.value)}`);
       }
     }
 

@@ -23,7 +23,7 @@ import type { ESTree } from "@oxlint/plugins";
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
 import ledger from "../scripts/refusal-code-ledger.json" with { type: "json" };
-import { createBudgetLedger } from "./budget-ledger.ts";
+import { createBudgetLedger, staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   filenameForContext,
@@ -154,7 +154,7 @@ export default eslintCompatPlugin({
           },
           "Program:exit"(node) {
             for (const report of tracker.stale()) {
-              context.report({ node, ...report });
+              context.report({ node: staleReportNode(node), ...report });
             }
           },
         };

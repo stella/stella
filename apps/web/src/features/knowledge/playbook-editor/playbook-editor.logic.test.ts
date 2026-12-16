@@ -118,12 +118,13 @@ describe("Seeding the editor from the cached detail", () => {
     queryClient: QueryClient,
     queryFn: () => Promise<Detail>,
   ) =>
-    await queryClient
-      .query({ queryKey: key, queryFn, retry: false, staleTime: 0 })
-      .then(
-        () => "landed" as const,
-        () => "failed" as const,
-      );
+    await Promise.allSettled([
+      queryClient.query({ queryKey: key, queryFn, retry: false, staleTime: 0 }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled"
+        ? ("landed" as const)
+        : ("failed" as const),
+    );
 
   test("a reopened editor waits for the refetch instead of seeding pre-save content", async () => {
     const queryClient = await cacheAfterSave();

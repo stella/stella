@@ -262,10 +262,9 @@ test("writes each row durably, continues after errors, and refuses overwrite", a
           throw new Error("must not run");
         },
       },
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(overwrite).toBeInstanceOf(Error);
     if (overwrite instanceof Error) {
       expect(overwrite.message).toContain("EEXIST");
@@ -290,10 +289,9 @@ test("a results file open failure prevents any replay", async () => {
           return { type: "error", error: { message: "not relevant" } };
         },
       },
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(openFailure).toBeInstanceOf(Error);
     if (openFailure instanceof Error) {
       expect(openFailure.message).toContain("ENOENT");
@@ -396,10 +394,9 @@ test("batch reporting writes rows durably and observes an unexpected batch cause
           throw cause;
         },
       },
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(failed).toBeInstanceOf(ReplayAttemptError);
     expect(observedCause).toBe(cause);
     expect(readFileSync(resultsPath, "utf-8")).not.toContain(
@@ -510,10 +507,9 @@ test("closes the stdout block with the rows emitted before a batch failure", asy
           throw new Error("batch infrastructure detail");
         },
       },
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => undefined)
+      .catch((error: unknown) => error);
 
     expect(failed).toBeInstanceOf(ReplayAttemptError);
     expect(fencedRows(stdout)).toEqual([

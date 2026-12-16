@@ -505,11 +505,11 @@ describe("a run-scoped publisher rate limit", () => {
       gateId: "cellar-eu",
       requestsPerSecond: 2.01,
       operation: async () => "unreachable",
-    }).then(
-      () => "accepted",
-      (error: unknown) =>
+    })
+      .then(() => "accepted")
+      .catch((error: unknown) =>
         error instanceof Error ? error.message : String(error),
-    );
+      );
     expect(refusal).toContain("at most 2");
   });
 });

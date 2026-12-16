@@ -68,23 +68,23 @@ const expectGrading = (error: AdapterFetchError) => {
   ).toMatchObject(EXPECTED_GRADING[error.stopKind]);
 };
 
-describe("ingestion failure kinds", () => {
-  const cannotConstructClassification = () => {
-    const context = { adapterKey: "pl-tk", cursor: null, message: "Page read" };
-    const generic = new AdapterFetchError({
-      ...context,
-      // @ts-expect-error The generic constructor accepts transport facts, not a kind.
-      stopKind: "publisher_refusal",
-    });
-    // @ts-expect-error Only the publisher-page classifier can construct this error.
-    const page = new PublisherPageError(Symbol("test classification"), {
-      ...context,
-      reason: "interstitial",
-    });
-    return [generic, page];
-  };
-  void cannotConstructClassification;
+// Exported so the compiler keeps checking constructions nothing calls.
+export const cannotConstructClassification = () => {
+  const context = { adapterKey: "pl-tk", cursor: null, message: "Page read" };
+  const generic = new AdapterFetchError({
+    ...context,
+    // @ts-expect-error The generic constructor accepts transport facts, not a kind.
+    stopKind: "publisher_refusal",
+  });
+  // @ts-expect-error Only the publisher-page classifier can construct this error.
+  const page = new PublisherPageError(Symbol("test classification"), {
+    ...context,
+    reason: "interstitial",
+  });
+  return [generic, page];
+};
 
+describe("ingestion failure kinds", () => {
   test("a plain cause cannot choose a kind and a subclass cannot overwrite it", async () => {
     const forged = {
       type: "refused",

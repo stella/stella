@@ -130,7 +130,8 @@ describe("fingerprint fields preserve owner provenance", () => {
 });
 
 // Compile-time boundary: message text and unconstrained reasons cannot opt in.
-class FreeTextFailureError extends Error {
+// Exported so the compiler keeps checking classes nothing constructs.
+export class FreeTextFailureError extends Error {
   override readonly name = "FreeTextFailureError";
   readonly reason: string = "private";
   static {
@@ -140,7 +141,6 @@ class FreeTextFailureError extends Error {
     declareFingerprintFields(this, ["reason"]);
   }
 }
-void FreeTextFailureError;
 
 class StaticDomainFailure extends TaggedError("StaticDomainFailure")<{
   message: string;
@@ -204,7 +204,7 @@ test("a foreign prototype cannot borrow another constructor's nested metadata", 
   expect(fieldsOf(new ForeignError("private"))).toBeUndefined();
 });
 
-class FreeTextStaticFailureError extends Error {
+export class FreeTextStaticFailureError extends Error {
   override readonly name = "FreeTextStaticFailureError";
   readonly reason: string = "private";
   static readonly stellaExceptionFingerprintFields = [
@@ -212,7 +212,6 @@ class FreeTextStaticFailureError extends Error {
     "reason",
   ] as const satisfies FingerprintFields<FreeTextStaticFailureError>;
 }
-void FreeTextStaticFailureError;
 
 describe("fingerprint metadata is a bounded hostile-input boundary", () => {
   const readMetadata = (metadata: unknown) => {

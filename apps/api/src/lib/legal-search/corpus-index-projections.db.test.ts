@@ -68,10 +68,9 @@ const errorMessageChain = (error: unknown): string => {
 };
 
 const rejectionMessage = async (run: Promise<unknown>): Promise<string> =>
-  await run.then(
-    () => "no rejection",
-    (error: unknown) => errorMessageChain(error),
-  );
+  await run
+    .then(() => "no rejection")
+    .catch((error: unknown) => errorMessageChain(error));
 
 beforeAll(
   async () => {

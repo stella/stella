@@ -219,10 +219,8 @@ const ExpenseApprovals = ({
   const requestStatus = async (id: string, status: "draft" | "approved") => {
     const outcome = await updateExpense
       .mutateAsync({ workspaceId, id, status })
-      .then(
-        () => ({ type: "updated" as const }),
-        (error: unknown) => ({ type: "failed" as const, error }),
-      );
+      .then(() => ({ type: "updated" as const }))
+      .catch((error: unknown) => ({ type: "failed" as const, error }));
     if (outcome.type === "failed") {
       itemErrors.show([id], { [id]: itemErrors.errorText(outcome.error) });
       return;

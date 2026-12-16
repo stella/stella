@@ -782,10 +782,12 @@ describe.skipIf(!enabled)(
       await withBlockedRow(
         LOCK_WAIT_CHECKPOINT.absent,
         async ({ client, run, events }) => {
-          const failure = await run().then(
-            () => new TypeError("Expected the lost lock wait to fail the run"),
-            (error: unknown) => error,
-          );
+          const failure = await run()
+            .then(
+              () =>
+                new TypeError("Expected the lost lock wait to fail the run"),
+            )
+            .catch((error: unknown) => error);
           expect(isPgError(failure, PG_ERROR.LOCK_NOT_AVAILABLE)).toBe(true);
           expect(await readMarked(client)).toBe(0);
           expect(events).toEqual([]);

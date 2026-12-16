@@ -309,10 +309,9 @@ const spawnInstallAttempt = (
       sampling = probe;
     },
     setInspection: (capture: Promise<void>) => {
-      inspection = capture.then(
-        () => ({ status: "completed" }) as const,
-        (error: unknown) => ({ status: "failed", error }) as const,
-      );
+      inspection = capture
+        .then(() => ({ status: "completed" }) as const)
+        .catch((error: unknown) => ({ status: "failed", error }) as const);
     },
     setCancelTimer: (cancel: () => void) => {
       cancelTimer = cancel;

@@ -4,6 +4,8 @@ import { sql } from "drizzle-orm";
 import { integer, pgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   PUBLIC_READ_STATEMENT_TIMEOUT_MS,
   setSharedTransactionTimeouts,
@@ -358,17 +360,12 @@ test.each([
       set_config('lock_timeout', ${`${previous.lockTimeoutMs}ms`}, true)`);
       const statementTimeout = await readSetting(tx, "statement_timeout");
       const lockTimeout = await readSetting(tx, "lock_timeout");
-      const rejection: unknown = await withTightenedSharedStatementTimeout(
-        tx,
-        3000,
-        async () => {
+      const rejection: unknown = await rejectionOf(
+        withTightenedSharedStatementTimeout(tx, 3000, async () => {
           expect(await readSetting(tx, "statement_timeout")).toBe(tightened);
           expect(await readSetting(tx, "lock_timeout")).toBe(lockTimeout);
           throw new Error("tightened read failed");
-        },
-      ).then(
-        () => null,
-        (error: unknown) => error,
+        }),
       );
       expect(rejection instanceof Error ? rejection.message : rejection).toBe(
         "tightened read failed",
@@ -386,16 +383,11 @@ test("a failed nested read restores its budget when the transaction remains usab
       "read-committed",
       EXTERNAL_PUBLIC_LAW_READ_GUARDS,
     );
-    const rejection: unknown = await withSharedStatementTimeout(
-      tx,
-      3000,
-      async () => {
+    const rejection: unknown = await rejectionOf(
+      withSharedStatementTimeout(tx, 3000, async () => {
         expect(await readSetting(tx, "statement_timeout")).toBe("3s");
         throw new Error("nested read failed");
-      },
-    ).then(
-      () => null,
-      (error: unknown) => error,
+      }),
     );
     expect(rejection instanceof Error ? rejection.message : rejection).toBe(
       "nested read failed",
@@ -419,15 +411,10 @@ test("a cancelled statement keeps its original error if its transaction rejects 
       throw new Error("transaction is aborted");
     },
   };
-  const rejection: unknown = await withSharedStatementTimeout(
-    transaction,
-    3000,
-    async () => {
+  const rejection: unknown = await rejectionOf(
+    withSharedStatementTimeout(transaction, 3000, async () => {
       throw timeout;
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
+    }),
   );
   expect(rejection).toBe(timeout);
   expect(executions).toBe(3);
@@ -461,10 +448,7 @@ test("a configured transaction refuses to write", async () => {
     );
   });
 
-  const failure = await write.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const failure = await rejectionOf(write);
 
   expect(isRecord(failure)).toBe(true);
   expect(String(isRecord(failure) ? failure["cause"] : "")).toContain(

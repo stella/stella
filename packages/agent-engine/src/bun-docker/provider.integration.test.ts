@@ -69,11 +69,10 @@ const listImageContainers = async (): Promise<string[]> => {
 
 const rejectionState = async (
   operation: Promise<unknown>,
-): Promise<"rejected" | "resolved"> =>
-  await operation.then(
-    () => "resolved" as const,
-    () => "rejected" as const,
-  );
+): Promise<"rejected" | "resolved"> => {
+  const [settled] = await Promise.allSettled([operation]);
+  return settled.status === "fulfilled" ? "resolved" : "rejected";
+};
 
 describe.skipIf(!RUN_DOCKER_TESTS)("bun Docker provider integration", () => {
   test("executes, streams, round-trips files, and removes the sandbox", async () => {

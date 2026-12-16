@@ -172,11 +172,11 @@ const rowXml = (fields: Record<string, string>): string =>
 
 /** What a promise rejected with, or `null` where it resolved. */
 const rejectionOf = async (promise: Promise<unknown>): Promise<string | null> =>
-  await promise.then(
-    () => null,
-    (error: unknown) =>
+  await promise
+    .then(() => null)
+    .catch((error: unknown) =>
       error instanceof Error ? error.message : String(error),
-  );
+    );
 
 const xml = (body: string, status = 200): Response =>
   new Response(body, { status, headers: { "Content-Type": "text/xml" } });

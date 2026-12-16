@@ -73,8 +73,8 @@
     release,
     request,
     outcome: request
-      .then(
-        (response) => /** @type {const} */ ({ type: "response", response }),
+      .then((response) => /** @type {const} */ ({ type: "response", response }))
+      .catch(
         (/** @type {unknown} */ error) =>
           /** @type {const} */ ({ type: "failed", error }),
       )

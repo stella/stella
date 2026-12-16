@@ -31,7 +31,8 @@ const event = {
 const transaction = () => asTestRaw<Parameters<AuditRecorder>[0]>({});
 
 // Never executed: these calls guard the requirements over all test files.
-const checkRequiredCollaborators = () => {
+// Exported so the compiler keeps checking code nothing calls.
+export const checkRequiredCollaborators = () => {
   // @ts-expect-error audit choice is required
   createTestHandlerContext({ safeDb: NO_DB, scopedDb: NO_DB });
   // @ts-expect-error safeDb choice is required
@@ -48,10 +49,9 @@ const checkRequiredCollaborators = () => {
     recordAuditEvent: auditRecorderDouble(),
   });
 };
-void checkRequiredCollaborators;
 
 // Never executed: raw fixture casts cannot erase a handler's scope contract.
-const checkRequiredInvocationScope = (request: Request) => {
+export const checkRequiredInvocationScope = (request: Request) => {
   type Invocation = Parameters<typeof getMessages.handler>[0];
   const withoutRoute = { request };
   // @ts-expect-error Raw handler fixtures must supply a declared route.
@@ -69,16 +69,14 @@ const checkRequiredInvocationScope = (request: Request) => {
     safeDb: NO_DB,
     scopedDb: NO_DB,
   });
-  const identity = {
+  ({
     request: generated.request,
     route: generated.route,
-  } satisfies SafeHandlerLogContext;
-  void identity;
+  }) satisfies SafeHandlerLogContext;
   const invoke = (_context: Invocation) => undefined;
   // @ts-expect-error Contextual inference cannot bypass the scope requirement.
   invoke(asTestRaw(withoutRoute));
 };
-void checkRequiredInvocationScope;
 
 describe("handler contexts require explicit collaborators", () => {
   test("settings overrides remain local to the constructed caller", async () => {

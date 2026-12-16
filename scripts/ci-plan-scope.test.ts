@@ -1080,7 +1080,7 @@ test("wide scopes plan dependency checks only for events that run them", () => {
       suiteDepth: "fast",
       heavyOnly: false,
       prTitle: "",
-    })["dependency_changes_required"];
+    }).dependency_changes_required;
   expect(wide("workflow_dispatch")).toBe("false");
   for (const eventName of ["pull_request", "merge_group"]) {
     expect(wide(eventName), eventName).toBe("true");
@@ -1124,10 +1124,9 @@ test("migration detector skips only on a successful explicit false answer", () =
         changedFiles: ["README.md"],
         root,
       });
-      expect(
-        scope["database_migrations_required"],
-        `${answer}/${exitCode}`,
-      ).toBe(expected);
+      expect(scope.database_migrations_required, `${answer}/${exitCode}`).toBe(
+        expected,
+      );
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -1152,7 +1151,7 @@ test("migration detector crashes fall back and emit a typed infrastructure annot
       changedFiles: ["README.md"],
       root,
     });
-    expect(scope["database_migrations_required"]).toBe("true");
+    expect(scope.database_migrations_required).toBe("true");
     expect(lines.join("\n")).toContain(
       'kind=infra class=scope-detector detector="migration change"',
     );
@@ -1448,9 +1447,9 @@ test("changed-file scope handles former shell edge cases in process", () => {
     heavyOnly: false,
     prTitle: "",
   });
-  expect(unknown["dependency_malware_required"]).toBe("true");
-  expect(unknown["e2e_core_required"]).toBe("true");
-  expect(unknown["service_suites_pr_required"]).toBe("true");
+  expect(unknown.dependency_malware_required).toBe("true");
+  expect(unknown.e2e_core_required).toBe("true");
+  expect(unknown.service_suites_pr_required).toBe("true");
 });
 
 test("the real changed-file step preserves paths and fails closed on git failures", () => {

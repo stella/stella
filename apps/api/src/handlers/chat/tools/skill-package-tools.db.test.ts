@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
@@ -98,10 +100,7 @@ const skillIdOf = (output: ToolOutput): SafeId<"agentSkill"> => {
 
 /** What a call that must fail threw; bun-types declares `.rejects` void. */
 const refusal = async (call: Promise<unknown>): Promise<unknown> =>
-  await call.then(
-    () => panic("Expected the call to be refused"),
-    (error: unknown) => error,
-  );
+  await rejectionOf(call);
 
 const storedResources = async (skillId: SafeId<"agentSkill">) =>
   await testDb

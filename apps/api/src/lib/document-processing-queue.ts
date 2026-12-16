@@ -573,8 +573,10 @@ export const createDocumentProcessingLeaseRenewal = ({
         renewalInFlight = null;
       }
     };
+    // `finally` frees the slot on the same turn the renewal settles, either
+    // way; the settled wrapper absorbs a rejection reported further down.
     detached(
-      async () => renewal.then(releaseRenewal, releaseRenewal),
+      async () => Promise.allSettled([renewal.finally(releaseRenewal)]),
       "document-processing.lease-heartbeat-release",
     );
     detached(async () => {

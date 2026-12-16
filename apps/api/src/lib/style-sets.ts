@@ -103,7 +103,7 @@ export const extractStyleSetFile = async (
       }),
   });
   if (Result.isError(built)) {
-    return built;
+    return Result.err(built.error);
   }
   return await scanStyleSetPackage(built.value, name);
 };

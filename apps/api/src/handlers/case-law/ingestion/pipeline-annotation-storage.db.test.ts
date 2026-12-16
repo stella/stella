@@ -802,10 +802,9 @@ test("a metadata-only refresh rejects a stored scope whose AST hash is stale", a
     observedAt: new Date("2026-09-27T12:00:01.000Z"),
     refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
     corpus: inlineCorpus,
-  }).then(
-    (outcome) => (outcome.isErr() ? outcome.error : null),
-    (error: unknown) => error,
-  );
+  })
+    .then((outcome) => (outcome.isErr() ? outcome.error : null))
+    .catch((error: unknown) => error);
   expect(rejection).toMatchObject({
     defect: "ast-hash-mismatch",
     message: expect.stringContaining("ast-hash-mismatch"),

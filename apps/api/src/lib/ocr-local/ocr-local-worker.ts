@@ -53,7 +53,7 @@ const RENDER_TARGET_SCALE = 300 / 72;
 const RENDER_MAX_SIDE_PIXELS = 3600;
 const MIN_LINE_CONFIDENCE = 0.05;
 
-const die = (message: string): never => {
+const die: (message: string) => never = (message) => {
   process.stderr.write(`ocr-local-worker error: ${message}\n`);
   process.exit(1);
 };
@@ -192,7 +192,7 @@ const recognize = async (
     const logits = output[recSession.outputNames[0] ?? ""];
     const data = logits?.data;
     if (!logits || !(data instanceof Float32Array)) {
-      return die("recognition model produced no float output");
+      die("recognition model produced no float output");
     }
     const [count, steps, classes] = logits.dims;
     if (
@@ -201,7 +201,7 @@ const recognize = async (
       classes === undefined ||
       count !== batch.length
     ) {
-      return die("recognition model produced an unexpected shape");
+      die("recognition model produced an unexpected shape");
     }
     for (let bi = 0; bi < count; bi += 1) {
       const boxIndex = batch[bi] ?? 0;

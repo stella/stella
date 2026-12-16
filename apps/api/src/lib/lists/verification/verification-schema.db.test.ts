@@ -103,13 +103,11 @@ const claim = (
 };
 
 const rejects = async (values: typeof legalListClaims.$inferInsert) => {
-  const outcome = await testDb
-    .insert(legalListClaims)
-    .values(values)
-    .then(
-      () => "stored",
-      () => "rejected",
-    );
+  const outcome = await Promise.allSettled([
+    testDb.insert(legalListClaims).values(values),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? "stored" : "rejected",
+  );
   expect(outcome).toBe("rejected");
 };
 
@@ -176,14 +174,13 @@ describe("verification claim qualifiers", () => {
   });
 
   test("qualifiers are stored as a list", async () => {
-    const outcome = await testDb
-      .execute(
+    const outcome = await Promise.allSettled([
+      testDb.execute(
         sql`UPDATE ${legalListClaims} SET qualifiers = '{}'::jsonb WHERE run_id = ${runId}`,
-      )
-      .then(
-        () => "stored",
-        () => "rejected",
-      );
+      ),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "stored" : "rejected",
+    );
     expect(outcome).toBe("rejected");
   });
 });
@@ -203,16 +200,17 @@ describe("verification source text", () => {
     await scopedQuery([workspaceId], organizationId, async (tx) => {
       await tx.insert(legalListVerificationBlocks).values(block);
     });
-    const duplicate = await scopedQuery(
-      [workspaceId],
-      organizationId,
-      async (tx) =>
-        await tx
-          .insert(legalListVerificationBlocks)
-          .values({ ...block, blockId: "p2" }),
-    ).then(
-      () => "stored",
-      () => "rejected",
+    const duplicate = await Promise.allSettled([
+      scopedQuery(
+        [workspaceId],
+        organizationId,
+        async (tx) =>
+          await tx
+            .insert(legalListVerificationBlocks)
+            .values({ ...block, blockId: "p2" }),
+      ),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "stored" : "rejected",
     );
     expect(duplicate).toBe("rejected");
   });
@@ -273,20 +271,18 @@ describe("claim review events", () => {
 
   test("the payload names the same event as its kind", async () => {
     const claimId = await seedClaim();
-    const outcome = await testDb
-      .insert(legalListClaimReviewEvents)
-      .values({
+    const outcome = await Promise.allSettled([
+      testDb.insert(legalListClaimReviewEvents).values({
         id: createSafeId<"legalListClaimReviewEvent">(),
         workspaceId,
         runId,
         claimId,
         kind: "override",
         payload: { kind: "reopen", reason: "The date can be checked." },
-      })
-      .then(
-        () => "stored",
-        () => "rejected",
-      );
+      }),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "stored" : "rejected",
+    );
     expect(outcome).toBe("rejected");
   });
 
@@ -325,18 +321,17 @@ describe("claim review events", () => {
     };
     // Raw JSON, so the payloads no writer's type would allow reach the check.
     const store = async (kind: ClaimReviewEventKind, payload: object) =>
-      await testDb
-        .execute(
+      await Promise.allSettled([
+        testDb.execute(
           sql`INSERT INTO legal_list_claim_review_events
             (id, workspace_id, run_id, claim_id, kind, payload)
             VALUES (${createSafeId<"legalListClaimReviewEvent">()},
               ${workspaceId}, ${runId}, ${claimId}, ${kind},
               ${JSON.stringify(payload)}::text::jsonb)`,
-        )
-        .then(
-          () => "stored",
-          () => "rejected",
-        );
+        ),
+      ]).then(([settlement]) =>
+        settlement.status === "fulfilled" ? "stored" : "rejected",
+      );
     for (const kind of CLAIM_REVIEW_EVENT_KINDS) {
       const rule = CLAIM_REVIEW_REASON_RULE[kind];
       const action = actions[kind];
@@ -413,36 +408,35 @@ test("persisted run failures accept every declared code and preserve the status 
     expect(rows).toEqual([{ errorCode }]);
   }
   for (const status of ["queued", "running", "completed"] as const) {
-    const outcome = await testDb
-      .update(legalListVerificationRuns)
-      .set({ status, errorCode: "access_revoked" })
-      .where(eq(legalListVerificationRuns.id, runId))
-      .then(
-        () => "stored",
-        () => "rejected",
-      );
+    const outcome = await Promise.allSettled([
+      testDb
+        .update(legalListVerificationRuns)
+        .set({ status, errorCode: "access_revoked" })
+        .where(eq(legalListVerificationRuns.id, runId)),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "stored" : "rejected",
+    );
     expect(outcome).toBe("rejected");
   }
-  const missingReason = await testDb
-    .update(legalListVerificationRuns)
-    .set({ status: "failed", errorCode: null })
-    .where(eq(legalListVerificationRuns.id, runId))
-    .then(
-      () => "stored",
-      () => "rejected",
-    );
+  const missingReason = await Promise.allSettled([
+    testDb
+      .update(legalListVerificationRuns)
+      .set({ status: "failed", errorCode: null })
+      .where(eq(legalListVerificationRuns.id, runId)),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? "stored" : "rejected",
+  );
   expect(missingReason).toBe("rejected");
-  const unknownReason = await testDb
-    .execute(
+  const unknownReason = await Promise.allSettled([
+    testDb.execute(
       sql`
     UPDATE ${legalListVerificationRuns} SET status = 'failed', error_code = 'unknown_failure'
     WHERE id = ${runId}
   `,
-    )
-    .then(
-      () => "stored",
-      () => "rejected",
-    );
+    ),
+  ]).then(([settlement]) =>
+    settlement.status === "fulfilled" ? "stored" : "rejected",
+  );
   expect(unknownReason).toBe("rejected");
   await testDb
     .update(legalListVerificationRuns)

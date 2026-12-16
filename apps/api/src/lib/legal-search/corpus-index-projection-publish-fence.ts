@@ -200,7 +200,6 @@ const publishBarrier = (manifest: CorpusIndexManifest): SQL =>
   );
 
 /**
-/**
  * Whether a revision nothing of which was found may leave without a delete:
  * only where readers address the copy a state names (`stored` retrieval), so
  * documents of a withdrawn revision that appear later, against the engine's

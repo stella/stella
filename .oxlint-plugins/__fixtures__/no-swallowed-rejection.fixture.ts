@@ -146,7 +146,7 @@ const inlineCatchWithoutReason = async () => {
 
 // MUST flag: the second argument to `.then` is the rejection callback.
 const thenWithoutReason = async () => {
-  // oxlint-disable-next-line no-swallowed-rejection/require-rejection-parameter
+  // oxlint-disable-next-line no-swallowed-rejection/require-rejection-parameter, promise/prefer-catch -- fixture: the rejection callback position is the shape under test
   await risky().then(success, () => {
     captureError("then callback did not receive the rejection");
   });
@@ -161,7 +161,7 @@ const aliasWithoutReason = namedWithoutReason;
 const namedRejectionCallbacks = async () => {
   // oxlint-disable-next-line no-swallowed-rejection/require-rejection-parameter
   await risky().catch(aliasWithoutReason);
-  // oxlint-disable-next-line no-swallowed-rejection/require-rejection-parameter
+  // oxlint-disable-next-line no-swallowed-rejection/require-rejection-parameter, promise/prefer-catch -- fixture: the rejection callback position is the shape under test
   await risky().then(success, namedWithoutReason);
 };
 
@@ -210,7 +210,7 @@ const namedWithReason = (error: unknown) => {
 const handledNamedRejectionCallbacks = async () => {
   // expect-clean: no-swallowed-rejection/no-swallowed-rejection, no-swallowed-rejection/require-rejection-parameter
   await risky().catch(namedWithReason);
-  await risky().then(success, namedWithReason);
+  await risky().then(success, namedWithReason); // oxlint-disable-line promise/prefer-catch -- fixture: the rejection callback position is the shape under test
 };
 
 export const __noSwallowedRejectionFixture = {

@@ -374,7 +374,7 @@ export const logRequestFit = (fit: RequestFit<PreparedInputFile>): void => {
   for (const source of fit.withheld) {
     const kind = kindByField.get(source.fileFieldId);
     if (kind === undefined) {
-      return panic("A withheld source is missing from its own fit");
+      panic("A withheld source is missing from its own fit");
     }
     logger.info(PROMPT_INPUT_TRUNCATED_EVENT, {
       input: TRUNCATED_INPUT[kind],

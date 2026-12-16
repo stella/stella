@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { createPendingDocumentQueue } from "@/api/lib/legal-search/sk-document-queue";
 import {
@@ -184,10 +186,7 @@ test("a failed later page replays ready rows gathered before the failure", async
       return rows.slice(start, start + limit);
     },
   });
-  const rejection: unknown = await scan(20).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejection: unknown = await rejectionOf(scan(20));
   expect(rejection).toBeInstanceOf(TypeError);
   expect(String(rejection)).toContain("page read failed");
   const result = await scan(20);

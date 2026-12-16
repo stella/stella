@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { asc, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   legislationDocuments,
@@ -81,16 +83,11 @@ const namesOf = async (documentIds: readonly SafeId<"legislationDocument">[]) =>
 
 /** The database's reason for refusing a write. */
 const rejection = async (write: Promise<unknown>): Promise<string> =>
-  await write.then(
-    () => panic("expected the database to refuse the write"),
-    (error: unknown) => {
-      const cause: unknown =
-        error instanceof Error && error.cause !== undefined
-          ? error.cause
-          : error;
-      return cause instanceof Error ? cause.message : String(cause);
-    },
-  );
+  await rejectionOf(write).then((error: unknown) => {
+    const cause: unknown =
+      error instanceof Error && error.cause !== undefined ? error.cause : error;
+    return cause instanceof Error ? cause.message : String(cause);
+  });
 
 beforeAll(
   async () => {

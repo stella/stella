@@ -90,27 +90,27 @@ export const createDesktopConnectionStore = ({
 
     publish({ status: "connecting", approval });
     let live = true;
-    const started = link({
-      approval,
-      onDesktopOpening: (desktopUrl) => {
-        if (live) {
-          publish({ status: "opening", desktopUrl });
-        }
-      },
-    })
-      .then(
-        (result): DesktopConnectionOutcome => {
-          if (result.isOk()) {
-            return result.value;
+    const started = Promise.allSettled([
+      link({
+        approval,
+        onDesktopOpening: (desktopUrl) => {
+          if (live) {
+            publish({ status: "opening", desktopUrl });
           }
-          onError(result.error);
-          return { status: "error" };
         },
-        (error: unknown): DesktopConnectionOutcome => {
-          onError(error);
+      }),
+    ])
+      .then(([linked]): DesktopConnectionOutcome => {
+        if (linked.status === "rejected") {
+          onError(linked.reason);
           return { status: "error" };
-        },
-      )
+        }
+        if (linked.value.isOk()) {
+          return linked.value.value;
+        }
+        onError(linked.value.error);
+        return { status: "error" };
+      })
       .then((outcome) => {
         live = false;
         if (attempt === started) {

@@ -161,22 +161,20 @@ export const withInterleaving = async <State>({
         const stopDeadline = new AbortController();
         const timer = clock
           .sleep(timeoutMs, { signal: stopDeadline.signal })
-          .then(
-            () => {
-              const error = new InterleavingTimeout({
-                message: "Interleaving exceeded its deadline",
-              });
-              controller.abort(error);
+          .then(() => {
+            const error = new InterleavingTimeout({
+              message: "Interleaving exceeded its deadline",
+            });
+            controller.abort(error);
+            timeout.reject(error);
+            return undefined;
+          })
+          .catch((error: unknown) => {
+            if (error !== stopDeadline.signal.reason) {
               timeout.reject(error);
-              return undefined;
-            },
-            (error: unknown) => {
-              if (error !== stopDeadline.signal.reason) {
-                timeout.reject(error);
-              }
-              return undefined;
-            },
-          );
+            }
+            return undefined;
+          });
         const bounded = async <T>(work: PromiseLike<T>) =>
           Promise.race([work, timeout.promise]);
         let stopped = false;

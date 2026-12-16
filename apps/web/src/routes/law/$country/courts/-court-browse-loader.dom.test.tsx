@@ -106,10 +106,8 @@ for (const scenario of [
             params: { country: "cze", _splat: scenario.splat },
           }),
         )
-        .then(
-          (value: unknown) => value,
-          (error: unknown) => error,
-        );
+        .then((value: unknown) => value)
+        .catch((error: unknown) => error);
       expect(reads.mock.calls.map(([options]) => options.queryKey)).toEqual(
         scenario.keys,
       );

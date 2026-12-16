@@ -39,6 +39,7 @@
 // CTE set. Lint is the early signal. The enforcement boundary is the reader
 // role itself, whose grants and policies the reader-role suite exercises.
 
+import type { Ranged } from "@oxlint/plugins";
 import { eslintCompatPlugin } from "@oxlint/plugins";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
@@ -52,6 +53,7 @@ import {
   type StaticExport,
   type StaticImport,
 } from "../packages/scripts/src/syntax-tree.ts";
+import { staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   canonicalModuleId,
@@ -1603,7 +1605,7 @@ export default eslintCompatPlugin({
         let executedStrings: AstNode[] = [];
         // Direct reads of the citation table this file makes, allowed or not.
         let citationReads = 0;
-        let programNode: AstNode | null = null;
+        let staleAnchor: Ranged | null = null;
 
         // One report per node, message and relation, however many
         // statements or alternatives reach it.
@@ -1728,10 +1730,10 @@ export default eslintCompatPlugin({
             executedStrings = [];
             reported = new Set();
             citationReads = 0;
-            programNode = null;
+            staleAnchor = null;
           },
           Program(node) {
-            programNode = isAstNode(node) ? node : null;
+            staleAnchor = staleReportNode(node);
             const importedModules = programImports(node, importerRepoPath);
             inBoundary =
               !decisionSurfaceOnly &&
@@ -1914,12 +1916,12 @@ export default eslintCompatPlugin({
             // Runs after every read this file makes has been counted.
             const reportStaleAllowance = () => {
               if (
-                programNode !== null &&
+                staleAnchor !== null &&
                 citationReads === 0 &&
                 rawCitationAllowance(importerRepoPath) !== undefined
               ) {
                 context.report({
-                  node: programNode,
+                  node: staleAnchor,
                   messageId: "staleCitationAllowance",
                 });
               }

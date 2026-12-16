@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 
 import { requeueDeterministicJob } from "./bullmq-requeue";
@@ -56,15 +58,14 @@ const stalledQueues: readonly [string, RequeueableQueue<Data>][] = [
 
 describe("requeueDeterministicJob", () => {
   test.each(stalledQueues)("bounds the %s command", async (command, queue) => {
-    const rejection = await requeueDeterministicJob({
-      data: { id: "row" },
-      jobId: "row",
-      name: "probe",
-      operationTimeoutMs: 5,
-      queue,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      requeueDeterministicJob({
+        data: { id: "row" },
+        jobId: "row",
+        name: "probe",
+        operationTimeoutMs: 5,
+        queue,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(TimeoutError);

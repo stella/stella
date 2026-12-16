@@ -142,9 +142,8 @@ describe("route tree determinism", () => {
           async (generatedRouteTree) => {
             expect(path.dirname(generatedRouteTree)).toBe(directory);
             expect(
-              await stat(generatedRouteTree).then(
-                () => true,
-                () => false,
+              await Promise.allSettled([stat(generatedRouteTree)]).then(
+                ([settlement]) => settlement.status === "fulfilled",
               ),
             ).toBe(false);
             generatedPaths.add(generatedRouteTree);

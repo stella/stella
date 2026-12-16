@@ -701,15 +701,15 @@ export const requireFreshReadCommittedStartTx = async (
     })
     .from(sql`(SELECT 1) AS probe`);
   if (probe === undefined) {
-    return panic("The start transaction probe returned no row");
+    panic("The start transaction probe returned no row");
   }
   if (probe.isolation !== "read committed") {
-    return panic(
+    panic(
       `An offline start must run in read committed, not ${probe.isolation}`,
     );
   }
   if (probe.locksHeld !== 0) {
-    return panic(
+    panic(
       "An offline start must take the request's lock first, in a transaction that holds no lock yet",
     );
   }
@@ -2551,7 +2551,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
             break;
           default:
             status satisfies never;
-            return panic(`Unhandled offline record: ${String(status)}`);
+            panic(`Unhandled offline record: ${String(status)}`);
         }
       }
     }
@@ -2566,10 +2566,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    */
   async #proveDue(): Promise<void> {
     const pass = this.#proving.then(async () => await this.#provePass());
-    this.#proving = pass.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.#proving = Promise.allSettled([pass]).then(() => undefined);
     await pass;
   }
 

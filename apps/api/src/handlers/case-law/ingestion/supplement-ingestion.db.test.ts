@@ -2484,12 +2484,8 @@ test("a source keyed by publisher document takes no docket-keyed supplement", as
   // manifest groups language versions by publisher document.
   const fixture = await newSource(ADAPTER_KEYS.CZ_UOHS);
 
-  const placed: unknown = await ingestSupplement(
-    fixture,
-    supplementOf(REASONS),
-  ).then(
-    () => null,
-    (error: unknown) => error,
+  const placed: unknown = await rejectionOf(
+    ingestSupplement(fixture, supplementOf(REASONS)),
   );
 
   expect(placed).toBeInstanceOf(UnpersistableDecisionFieldError);

@@ -685,10 +685,7 @@ export const createSanctionsMatcherPoolCore = ({
           detachRetirement(
             async () =>
               Promise.all([
-                pendingWork.then(
-                  () => undefined,
-                  () => undefined,
-                ),
+                Promise.allSettled([pendingWork]).then(() => undefined),
                 lease.retirement ?? Promise.resolve(),
               ]).then(release),
             "sanctions.matcher-retire",

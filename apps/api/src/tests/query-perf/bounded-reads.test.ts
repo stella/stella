@@ -54,18 +54,16 @@ const measureAtScale = async (databaseUrl: string, scale: SkewScale) => {
       );
     }
     return works;
-  })().then(
-    (works) => ({ status: "fulfilled", works }) as const,
-    (error: unknown) => ({ status: "rejected", error }) as const,
-  );
+  })()
+    .then((works) => ({ status: "fulfilled", works }) as const)
+    .catch((error: unknown) => ({ status: "rejected", error }) as const);
   const dropped = await dropRetainedQueryPerfFixture({
     databaseUrl,
     name,
     profileId: "work_meter",
-  }).then(
-    () => ({ status: "fulfilled" }) as const,
-    (error: unknown) => ({ status: "rejected", error }) as const,
-  );
+  })
+    .then(() => ({ status: "fulfilled" }) as const)
+    .catch((error: unknown) => ({ status: "rejected", error }) as const);
   if (measured.status === "rejected" && dropped.status === "rejected") {
     // Both failures name what to fix: the measurement, and the kept seed
     // database a later run drops before it seeds again.

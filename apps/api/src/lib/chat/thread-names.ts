@@ -385,7 +385,7 @@ export const recordChatThreadNamesOnTx = async ({
       }),
       { sink: HELD_SPELLING_REBOUND },
     );
-    return panic("A chat ref spelling was bound to a second target");
+    panic("A chat ref spelling was bound to a second target");
   }
   // The ledger records names shown by messages whose write is audited in the
   // same transaction.

@@ -283,10 +283,9 @@ const UNREADABLE_PDF = new TextEncoder().encode("%PDF-1.7 not a pdf");
  * never pass for the expected error.
  */
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    (value: unknown) => ({ resolved: value }),
-    (error: unknown) => error,
-  );
+  await promise
+    .then((value: unknown) => ({ resolved: value }))
+    .catch((error: unknown) => error);
 
 const fetchState = async (label: string) =>
   await testDb.query.caseLawDecisions.findFirst({

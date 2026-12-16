@@ -31,10 +31,9 @@ const expectRejection = async (
   pending: Promise<unknown>,
   expected: string | RegExp | (new (...args: never[]) => Error),
 ) => {
-  const thrown = await pending.then(
-    () => NOT_REJECTED,
-    (error: unknown) => error,
-  );
+  const thrown = await pending
+    .then(() => NOT_REJECTED)
+    .catch((error: unknown) => error);
   expect(thrown).toBeInstanceOf(Error);
   if (typeof expected === "function") {
     expect(thrown).toBeInstanceOf(expected);

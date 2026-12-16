@@ -440,12 +440,7 @@ export const createCassetteFetch = (
       }
     };
     const pending = operation();
-    entries.push(
-      pending.then(
-        ({ entry }) => entry,
-        () => null,
-      ),
-    );
+    entries.push(pending.then(({ entry }) => entry).catch(() => null));
     return pending.then(({ response }) => response);
   };
   return {

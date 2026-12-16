@@ -225,15 +225,15 @@ const repairAlone = async (
           subject,
         ),
     )
-    .then(
-      (written): SubjectOutcome =>
-        written.isOk()
-          ? { type: "reconciled", changed: written.value.changed }
-          : { type: "held" },
-      (error: unknown): SubjectOutcome =>
-        error instanceof CorpusIndexProjectionSubjectMissingError
-          ? { type: "missing" }
-          : panic(`Unexpected repair failure: ${String(error)}`),
+    .then((written): SubjectOutcome =>
+      written.isOk()
+        ? { type: "reconciled", changed: written.value.changed }
+        : { type: "held" },
+    )
+    .catch((error: unknown): SubjectOutcome =>
+      error instanceof CorpusIndexProjectionSubjectMissingError
+        ? { type: "missing" }
+        : panic(`Unexpected repair failure: ${String(error)}`),
     );
 
 test("a page of mismatches re-derives in one transaction as one repair per subject would", async () => {

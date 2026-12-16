@@ -28,6 +28,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { NOTIFICATION_KIND } from "@stll/api-contract/notifications";
 import { inspectDocxPackage } from "@stll/folio-core/server";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
@@ -2231,12 +2232,10 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
       .where(eq(flowDefinitions.id, definitionId));
 
     // The step itself refuses to run without an actor...
-    const stepError: unknown = await executeFlowStepWithTestModel(
-      job,
-      new AbortController().signal,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const stepError: unknown = await Promise.allSettled([
+      executeFlowStepWithTestModel(job, new AbortController().signal),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(stepError).toBeInstanceOf(FlowStepError);
 
@@ -2352,12 +2351,8 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
 
       let stepError: unknown;
       try {
-        stepError = await executeFlowStepWithTestModel(
-          job,
-          new AbortController().signal,
-        ).then(
-          () => null,
-          (error: unknown) => error,
+        stepError = await rejectionOf(
+          executeFlowStepWithTestModel(job, new AbortController().signal),
         );
       } finally {
         if (revocation === "role") {
@@ -2447,7 +2442,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
 
     let stepError: unknown;
     try {
-      stepError = await executeFlowStep(job, new AbortController().signal, {
+      const step = executeFlowStep(job, new AbortController().signal, {
         generateTextForTask: generateTextForTest,
         admission: TEST_FLOW_MODEL_ADMISSION,
         database: flowDatabase,
@@ -2470,10 +2465,8 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         loadAIConfig: async () => Result.ok(null),
         taskFeatures: { governedWorkflow: true, legalLists: false },
         flushSearchRepairs,
-      }).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      });
+      stepError = await rejectionOf(step);
     } finally {
       if (removedMemberships.length > 0) {
         await testDb.insert(workspaceMembers).values(removedMemberships);
@@ -2557,7 +2550,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
 
     let stepError: unknown;
     try {
-      stepError = await executeFlowStep(job, new AbortController().signal, {
+      const step = executeFlowStep(job, new AbortController().signal, {
         generateTextForTask: generateTextForTest,
         admission: TEST_FLOW_MODEL_ADMISSION,
         database: flowDatabase,
@@ -2580,10 +2573,8 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         loadAIConfig: async () => Result.ok(null),
         taskFeatures: { governedWorkflow: true, legalLists: false },
         flushSearchRepairs,
-      }).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      });
+      stepError = await rejectionOf(step);
     } finally {
       if (removedMembers.length > 0) {
         await testDb.insert(member).values(removedMembers);

@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { installContentSecurityPolicyCollector } from "../helpers/content-security-policy";
 import { pushRouterPath } from "../helpers/decision-reader";
 import {
@@ -138,10 +140,7 @@ test("CSP assertions await violation delivery from the document", async ({
       }),
     );
   });
-  const result = policy.assertClean().then(
-    () => undefined,
-    (error: unknown) => error,
-  );
+  const result = rejectionOf(policy.assertClean());
   // A browser round trip lets the assertion reach its delivery barrier.
   await page.evaluate(() => true);
   await page.evaluate(() =>

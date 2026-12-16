@@ -185,7 +185,7 @@ describe("public reads and publishers", () => {
 
     const refused = await runWithPublicReadStatementTimeout(
       { budgetMs: 1000 },
-      async () => await request().then(String, String),
+      async () => await request().then(String).catch(String),
     );
 
     expect(refused).toContain("A public read reached for a publisher");

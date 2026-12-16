@@ -8,6 +8,8 @@ import type {
 import { EventType } from "@tanstack/ai";
 import { expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   createTanStackTerminalHooks,
   tanStackStreamEventLifecycle,
@@ -28,10 +30,7 @@ test("TanStack terminal hook canary rejects a second terminal signal", async () 
       "Expected TanStack terminal hook adapter to be asynchronous",
     );
   }
-  const secondTerminalError = await secondTerminal.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const secondTerminalError = await rejectionOf(secondTerminal);
   expect(String(secondTerminalError)).toContain(
     "TanStack emitted more than one terminal hook for one run",
   );

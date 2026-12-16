@@ -552,10 +552,8 @@ for (const scenario of [
             entityId: ENTITY_ID,
             parentId: targetParentId,
           })
-          .then(
-            () => ({ type: "success" as const }),
-            (error: unknown) => ({ type: "failure" as const, error }),
-          );
+          .then(() => ({ type: "success" as const }))
+          .catch((error: unknown) => ({ type: "failure" as const, error }));
         await reached.promise;
         expect(folderReads).toBe(0);
         if (scenario.unmount) {

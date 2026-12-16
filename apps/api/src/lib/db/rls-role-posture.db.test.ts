@@ -28,9 +28,9 @@ const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const testState = createTestState({ file: import.meta.path, config: envBase });
 
 const capturePostureRejection = async (database = rootDb) =>
-  await assertApplicationRlsRolePosture(database).then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([assertApplicationRlsRolePosture(database)]).then(
+    ([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 // Role attributes are cluster-wide: provision the elevated role in a separate

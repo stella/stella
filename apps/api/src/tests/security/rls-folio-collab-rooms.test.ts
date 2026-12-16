@@ -186,10 +186,8 @@ describe("folio collaboration room RLS", () => {
         workspaceId: ids.wsB1,
       })
       .execute()
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+      .then(() => null)
+      .catch((error: unknown) => error);
 
     expect(duplicate).toBeInstanceOf(Error);
     expect(String(duplicate)).toContain(

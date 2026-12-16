@@ -158,7 +158,8 @@ describe("useResourceQuery", () => {
 });
 
 // Compile-time type contract checks (never executed at runtime).
-const useResourceQueryTypeContracts = () => {
+// Exported so the compiler keeps checking constructions nothing calls.
+export const useResourceQueryTypeContracts = () => {
   // Valid: workspace-scoped reader with inferred queryFn return type
   const workspaceQuery = useResourceQuery({
     queryKey: ["time-entries", WORKSPACE_A] as const,
@@ -238,5 +239,3 @@ const useResourceQueryTypeContracts = () => {
 
   return [_workspaceTotal, _selectedCount, _definedData] as const;
 };
-
-void useResourceQueryTypeContracts;

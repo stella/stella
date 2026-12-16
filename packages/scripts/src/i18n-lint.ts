@@ -121,7 +121,7 @@ const collectArgNames = (
         break;
       default: {
         element satisfies never;
-        return panic(`Unhandled element: ${String(element)}`);
+        panic(`Unhandled element: ${String(element)}`);
       }
     }
   }

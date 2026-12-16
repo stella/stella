@@ -154,17 +154,18 @@ describe("inspectUpstreamTarget", () => {
 
     // Bun types declare `.rejects.toThrow` as void; capture explicitly so
     // type-aware lint and the runtime agree.
-    const rejection: unknown = await inspectUpstreamTarget(
-      {
-        currentRev: FULL_SHA,
-        directory: "skills/german-law",
-        repo: "acme/legal",
-        slug: "german-law",
-      },
-      fetcher,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      inspectUpstreamTarget(
+        {
+          currentRev: FULL_SHA,
+          directory: "skills/german-law",
+          repo: "acme/legal",
+          slug: "german-law",
+        },
+        fetcher,
+      ),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toMatchObject({

@@ -2,6 +2,7 @@ import { type InferOk, panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import { entities, flowRuns, flowRunSteps } from "@/api/db/schema";
@@ -186,10 +187,7 @@ if (!databaseUrl || !enabled) {
             }
             release.resolve(undefined);
             if (winner === "cleanup-failure") {
-              const failure = await running.then(
-                () => panic("Document cleanup failure unexpectedly succeeded"),
-                (error: unknown) => error,
-              );
+              const failure = await rejectionOf(running);
               expect(failure).toBeInstanceOf(FlowStepError);
               expect(failure).toMatchObject({
                 cause: cleanupFailure,

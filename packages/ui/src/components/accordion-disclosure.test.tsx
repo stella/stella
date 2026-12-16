@@ -85,7 +85,8 @@ describe("Accordion disclosure", () => {
 });
 
 // The trailing slot is text inside the trigger's button, never a control.
-const trailingControlContract = () => (
+// Exported so the compiler keeps checking constructions nothing calls.
+export const trailingControlContract = () => (
   <Accordion>
     <AccordionItem value="documents">
       {/* @ts-expect-error a control inside the trigger button is unreachable */}
@@ -95,4 +96,3 @@ const trailingControlContract = () => (
     </AccordionItem>
   </Accordion>
 );
-void trailingControlContract;

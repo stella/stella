@@ -46,7 +46,7 @@ export const storeIngestedProjection = async ({
   const { languageIdentity } = await readSourceContract(sourceId, scopedDb);
   const observation = readObservedDecision({ input: result });
   if (Result.isError(observation)) {
-    return panic("A fixture's observation must be one the writer accepts", {
+    panic("A fixture's observation must be one the writer accepts", {
       cause: observation.error,
     });
   }
@@ -58,7 +58,7 @@ export const storeIngestedProjection = async ({
     sourceId,
   });
   if (Result.isError(projected)) {
-    return panic("A fixture's observation must be one the writer plans", {
+    panic("A fixture's observation must be one the writer plans", {
       cause: projected.error,
     });
   }
@@ -113,7 +113,7 @@ export const storeIngestedProjection = async ({
     sourceId,
   });
   if (payload.isErr()) {
-    return panic("A fixture's payload must be one the writer plans", {
+    panic("A fixture's payload must be one the writer plans", {
       cause: payload.error,
     });
   }

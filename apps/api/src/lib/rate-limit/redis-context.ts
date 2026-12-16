@@ -506,10 +506,12 @@ export class RedisRateLimitContext implements ReadableRateLimitContext {
           commandTimeoutMs: this.commandTimeoutMs,
           label: "api-rate-limit-redis-connect",
           scheduleTimeout: this.scheduleTimeout,
-        }).then(
-          () => ({ status: "connected" }),
-          (error: unknown) => ({ error, status: "failed" }),
-        );
+        })
+          .then((): RedisConnectOutcome => ({ status: "connected" }))
+          .catch((error: unknown): RedisConnectOutcome => ({
+            error,
+            status: "failed",
+          }));
       }
     }
     if (connection.ready !== null) {

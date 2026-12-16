@@ -212,9 +212,10 @@ test("recording failures clean up the active install attempt", async () => {
     scheduleInterval: (callback) => {
       timerActive = true;
       fireTimer = () => {
-        if (timerActive) {
-          return callback();
+        if (!timerActive) {
+          return;
         }
+        callback();
       };
       return () => {
         timerActive = false;
@@ -509,10 +510,9 @@ test.each(["record-failure", "report-failure", "completed"] as const)(
         };
       },
     });
-    const outcome = install.then(
-      (code) => ({ status: "completed", code }) as const,
-      (error: unknown) => ({ status: "failed", error }) as const,
-    );
+    const outcome = install
+      .then((code) => ({ status: "completed", code }) as const)
+      .catch((error: unknown) => ({ status: "failed", error }) as const);
     now = 110;
     tick();
     await inspectionStarted.promise;

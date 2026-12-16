@@ -732,10 +732,7 @@ export const receiveBrowserDownload = async (
   const before = takingInto.get(folder) ?? Promise.resolve();
   const taking = before.then(async () => await receiveOne(download, place));
   // Settles either way, so a take that throws never holds the next.
-  const done = taking.then(
-    () => undefined,
-    () => undefined,
-  );
+  const done = Promise.allSettled([taking]).then(() => undefined);
   takingInto.set(folder, done);
   try {
     return await taking;

@@ -2117,7 +2117,7 @@ const collectMcpInputKeyRestorations = ({
   ] of originalEntries.entries()) {
     const preparedEntry = preparedEntries.at(index);
     if (preparedEntry === undefined) {
-      return panic("MCP input schema preparation lost a property");
+      panic("MCP input schema preparation lost a property");
     }
     const [preparedKey, preparedValue] = preparedEntry;
     if (preparedKey !== originalKey) {

@@ -23,7 +23,8 @@ export const createControlSession = () => {
   let admitted: AdmittedCommand | null = null;
 
   const serialize = async <T>(task: () => Promise<T>): Promise<T> => {
-    const next = tail.then(task, task);
+    // The tail never rejects, so the task waits only for its turn.
+    const next = tail.then(task);
     tail = next.catch(() => undefined);
     return await next;
   };

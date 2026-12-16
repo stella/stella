@@ -4,6 +4,7 @@ import path from "node:path";
 
 import { parseTestBaseline } from "../scripts/check-test-state-baseline.ts";
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
+import { staleReportNode } from "./budget-ledger.ts";
 import { repoRelativeFilename } from "./utils.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
@@ -109,7 +110,7 @@ export const createTestDeterminismRule = (
         }
         if (hits.length < baseline) {
           context.report({
-            node,
+            node: staleReportNode(node),
             messageId: "stale",
             data: { file: filename, count: hits.length, baseline },
           });

@@ -6,6 +6,7 @@ import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
 import { CAPABILITY_REQUEST_HEADER } from "@stll/api-contract/capability-request";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { parseTimeZoneId } from "@stll/time";
 
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -86,10 +87,7 @@ test("a replay-enabled create retains its key after a lost response and changes 
       send: async (values, request) =>
         unwrapApiResponse(await api["document-types"].post(values, request)),
     });
-  const failed = await submit().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const failed = await rejectionOf(submit());
   expect(failed).toBeInstanceOf(APIError);
   expect(failed).toMatchObject({ status: 0, transportKind: "network" });
   expect(await submit()).toMatchObject({ id: documentTypeId });

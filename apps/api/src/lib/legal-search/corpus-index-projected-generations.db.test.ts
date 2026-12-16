@@ -328,9 +328,13 @@ test("the seeding guard expects no state in an erase-only route and still fails 
   expect((await stateOf(PARTIAL, 1))?.action).toBe("upsert");
 
   // A Czech decision committed with no state in the whole generation fails.
-  const committed = await inTx(async (tx) => {
-    await insertDecision(tx, 2, "CZE");
-  }).then(() => "committed", String);
+  const [inserted] = await Promise.allSettled([
+    inTx(async (tx) => {
+      await insertDecision(tx, 2, "CZE");
+    }),
+  ]);
+  const committed =
+    inserted.status === "fulfilled" ? "committed" : String(inserted.reason);
   expect(committed).toContain(
     "committed with no desired state in active generation case_law_v11",
   );
@@ -701,14 +705,19 @@ test("a row whose jurisdiction has no erase-only route probes no held copy", asy
 test("a bulk load is refused while a whole generation upserts its jurisdiction", async () => {
   await register(WHOLE, "serving");
   await register(PARTIAL, "building");
-  const admit = async () =>
-    await inTx(async (tx) => {
-      await refuseWholeCorpusGenerationUpsertsTx(tx, "case_law", "USA");
-      return await readCorpusIndexUpsertingGenerationsTx(tx, "case_law", "USA");
-    }).then(
-      (upserting) => upserting,
-      (error: unknown) => error,
-    );
+  const admit = async (): Promise<unknown> => {
+    const [outcome] = await Promise.allSettled([
+      inTx(async (tx) => {
+        await refuseWholeCorpusGenerationUpsertsTx(tx, "case_law", "USA");
+        return await readCorpusIndexUpsertingGenerationsTx(
+          tx,
+          "case_law",
+          "USA",
+        );
+      }),
+    ]);
+    return outcome.status === "fulfilled" ? outcome.value : outcome.reason;
+  };
 
   const refused = await admit();
   expect(refused).toBeInstanceOf(CorpusIndexWholeGenerationUpsertsError);
@@ -907,10 +916,12 @@ test("seeding one generation refuses a row of its erase-only route", async () =>
         ),
     );
   expect(
-    await ensure(1).then(
-      () => "seeded",
-      (error: unknown) => (error instanceof Error ? error.message : ""),
-    ),
+    await Promise.allSettled([ensure(1)]).then(([outcome]) => {
+      if (outcome.status === "fulfilled") {
+        return "seeded";
+      }
+      return outcome.reason instanceof Error ? outcome.reason.message : "";
+    }),
   ).toContain(`case_law/${WHOLE} is erase-only for USA`);
   expect(await ensure(2)).toMatchObject({ created: true });
   expect(await seededIds(WHOLE)).toEqual([decisionId(2)]);

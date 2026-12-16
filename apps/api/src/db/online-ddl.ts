@@ -93,7 +93,7 @@ const setDedicatedTimeout = async (
   timeoutMs: number,
 ): Promise<void> => {
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
-    return panic(`${setting} must be a safe non-negative integer`);
+    panic(`${setting} must be a safe non-negative integer`);
   }
   await connection.execute(
     timeoutMs === 0

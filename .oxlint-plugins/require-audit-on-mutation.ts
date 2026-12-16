@@ -81,6 +81,7 @@ import {
 import { isSystemRunActor } from "../apps/api/src/lib/system-audit/actors.ts";
 import { MEMBER_RUN_MODULES } from "../apps/api/src/lib/system-audit/modules.ts";
 import { isPublicCorpusMutation } from "./audit-on-mutation/public-corpus-mutations.ts";
+import { staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   databaseWriteTarget,
@@ -549,7 +550,7 @@ const hasCallSkipDirective = ({
 
 type ReportOwnerArgs = {
   context: Context;
-  program: Ranged;
+  program: ESTree.Program;
   owner: string;
   fileBudgets: ReadonlyMap<string, TargetBudgets>;
   unauditedByOwner: ReadonlyMap<string, Mutation[]>;
@@ -590,7 +591,7 @@ const reportOwner = ({
       }
     } else if (writes.length < budget) {
       context.report({
-        node: program,
+        node: staleReportNode(program),
         messageId: "staleBudget",
         data,
       });

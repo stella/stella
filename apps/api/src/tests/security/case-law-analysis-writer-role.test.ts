@@ -85,10 +85,8 @@ const rejection = async (
       await tx.execute(sql.raw(`SET LOCAL ROLE ${quoted(WRITER_ROLE)}`));
       await run(tx);
     })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    .then(() => null)
+    .catch((error: unknown) => error);
 
 beforeAll(
   async () => {

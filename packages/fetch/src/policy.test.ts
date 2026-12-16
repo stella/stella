@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { createFetchWithTimeout } from "./index";
 
 const flush = async () => {
@@ -122,12 +124,11 @@ describe("response timeout policies", () => {
         queueMicrotask(() => controller.abort(reason));
         return response;
       });
-      const failure = await request("https://example.com", {
-        signal: controller.signal,
-        timeout: { type, ms: 1000 },
-      }).then(
-        () => undefined,
-        (error: unknown) => error,
+      const failure = await rejectionOf(
+        request("https://example.com", {
+          signal: controller.signal,
+          timeout: { type, ms: 1000 },
+        }),
       );
       expect(failure).toBe(reason);
       expect(cancelledWith).toBe(reason);
@@ -218,11 +219,10 @@ describe("response timeout policies", () => {
             );
           }),
       );
-      const result = request("https://example.com", {
-        timeout: { type, ms: 20 },
-      }).then(
-        () => undefined,
-        (error: unknown) => error,
+      const result = rejectionOf(
+        request("https://example.com", {
+          timeout: { type, ms: 20 },
+        }),
       );
       await flush();
       await advance(20);

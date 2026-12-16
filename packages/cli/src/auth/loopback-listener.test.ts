@@ -308,10 +308,7 @@ const followVerifiedRedirect = async (redirectUri: string) =>
 /** Whether `promise` is still pending after the event loop has had a turn. */
 const isPending = async (promise: Promise<unknown>): Promise<boolean> => {
   const settled = await Promise.race([
-    promise.then(
-      () => true,
-      () => true,
-    ),
+    Promise.allSettled([promise]).then(() => true),
     setImmediate(false),
   ]);
   return !settled;

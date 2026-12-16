@@ -362,10 +362,10 @@ describe("notifyUserError with a progress toast", () => {
 });
 
 // A user-facing error names its cause; a message with none is a problem notice.
-const missingCauseContract = () => {
+// Exported so the compiler keeps checking constructions nothing calls.
+export const missingCauseContract = () => {
   // @ts-expect-error no cause: use notifyUserProblem for a message with nothing to report
   notifyUserError(undefined, FAILURE);
   // @ts-expect-error a null cause is no cause either
   notifyUserError(null, FAILURE);
 };
-void missingCauseContract;

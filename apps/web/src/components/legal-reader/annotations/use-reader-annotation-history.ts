@@ -236,7 +236,7 @@ export const useReaderAnnotationHistory = ({
             }),
       });
     };
-    const next = session.queue.then(run, run);
+    const next = Promise.allSettled([session.queue]).then(run);
     session.queue = next;
     await next;
   };

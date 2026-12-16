@@ -62,9 +62,7 @@ describe("AcpTurnSession background work, stderr classification, and late update
     const { client } = createFakeClient();
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -150,9 +148,7 @@ describe("AcpTurnSession background work, stderr classification, and late update
     const { client, notifications } = createFakeClient();
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -199,9 +195,7 @@ describe("AcpTurnSession background work, stderr classification, and late update
     );
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -236,9 +230,7 @@ describe("AcpTurnSession background work, stderr classification, and late update
     };
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -304,9 +296,7 @@ describe("AcpTurnSession background work, stderr classification, and late update
     };
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -381,9 +371,7 @@ describe("AcpTurnSession background work, stderr classification, and late update
     const clock = { now: 0, sleeps: 0 };
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -429,9 +417,7 @@ describe("AcpTurnSession background work, stderr classification, and late update
     const clock = { now: 1000 };
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -476,9 +462,7 @@ describe("AcpTurnSession permission requests", () => {
     };
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Antigravity",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "ask", network: "open", fs: "workspace" },
@@ -634,9 +618,7 @@ describe("AcpTurnSession stop reasons, compaction and notices", () => {
     const { client } = createFakeClient();
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Fake agent",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -762,9 +744,7 @@ describe("AcpTurnSession child sessions", () => {
     const answers: { id: AcpRequestId; result: unknown }[] = [];
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Fake agent",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -1741,9 +1721,7 @@ describe("ACP JSON-RPC error classification and auth status notifications", () =
     const { client } = createFakeClient();
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Standard ACP",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },
@@ -1796,9 +1774,7 @@ describe("ACP JSON-RPC error classification and auth status notifications", () =
     const { client } = createFakeClient();
     const session = new AcpTurnSession({
       gracePeriodMs: 200,
-      detached: (p) => {
-        void p;
-      },
+      detached: () => undefined,
       displayName: "Standard ACP",
       mcpNames: { stella: "stella", others: [] },
       policy: { approvals: "auto", network: "open", fs: "workspace" },

@@ -8,6 +8,7 @@ import {
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
@@ -202,19 +203,16 @@ if (!databaseUrl || !runPostgresTests) {
         })
       ).unwrap();
 
-      const legacyFailure: unknown = await db
-        .execute(
+      const legacyFailure: unknown = await rejectionOf(
+        db.execute(
           sql`
           UPDATE ${caseLawDecisions}
           SET source_hash = 'legacy-fence-stale'
           WHERE source_id = ${sourceId}
             AND case_number = ${caseNumber}
         `,
-        )
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        ),
+      );
       // Drizzle wraps the driver error, and Bun's SQL driver reports the
       // SQLSTATE on `errno` rather than `code`; read it through the helper
       // that already knows both shapes.

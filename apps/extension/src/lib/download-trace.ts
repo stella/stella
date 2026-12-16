@@ -158,7 +158,8 @@ export const recordNavigation = async ({
       [BROWSER_RECENT_NAVIGATIONS_STORAGE_KEY]: navigations,
     });
   };
-  const next = navigationTail.then(write, write);
+  // The tail never rejects, so the write waits only for its turn.
+  const next = navigationTail.then(write);
   navigationTail = next.catch(() => undefined);
   await next;
 };
@@ -255,9 +256,8 @@ const framesOfTab = async (
   if (frames !== null) {
     return frames;
   }
-  const open = await chrome.tabs.get(tabId).then(
-    () => true,
-    () => false,
+  const open = await Promise.allSettled([chrome.tabs.get(tabId)]).then(
+    ([settlement]) => settlement.status === "fulfilled",
   );
   return open ? null : [];
 };

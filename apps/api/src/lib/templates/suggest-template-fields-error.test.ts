@@ -48,20 +48,21 @@ describe("suggestTemplateFields", () => {
 
     // .rejects.toThrow trips type-aware lint (bun-types declares it void) and
     // can report a spurious unhandled-rejection warning; capture explicitly.
-    const rejection: unknown = await suggestTemplateFields({
-      completion: cloudOnlyCompletionDeps(),
-      documentText: "Granted by MODRZEW INWESTYCJE Sp. z o.o.",
-      orgAIConfig: null,
-      managedAIResidency: "eu" as const,
-      organizationId,
-      admission: testModelAdmission(organizationId),
-      aiAnalytics,
-      generateObjectForTask: async () => {
-        throw FAILURE;
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await Promise.allSettled([
+      suggestTemplateFields({
+        completion: cloudOnlyCompletionDeps(),
+        documentText: "Granted by MODRZEW INWESTYCJE Sp. z o.o.",
+        orgAIConfig: null,
+        managedAIResidency: "eu" as const,
+        organizationId,
+        admission: testModelAdmission(organizationId),
+        aiAnalytics,
+        generateObjectForTask: async () => {
+          throw FAILURE;
+        },
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
 
     expect(rejection).toBe(FAILURE);

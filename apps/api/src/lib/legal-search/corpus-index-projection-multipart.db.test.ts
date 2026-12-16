@@ -71,11 +71,12 @@ const errorMessageChain = (error: unknown): string => {
   return messages.join(" | ");
 };
 
-const rejectionMessage = async (run: PromiseLike<unknown>): Promise<string> =>
-  await Promise.resolve(run).then(
-    () => "no rejection",
-    (error: unknown) => errorMessageChain(error),
-  );
+const rejectionMessage = async (run: PromiseLike<unknown>): Promise<string> => {
+  const [outcome] = await Promise.allSettled([run]);
+  return outcome.status === "rejected"
+    ? errorMessageChain(outcome.reason)
+    : "no rejection";
+};
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;

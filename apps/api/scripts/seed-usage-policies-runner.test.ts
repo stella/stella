@@ -306,10 +306,9 @@ test("an invalid configuration produces an empty file without opening the databa
         opened = true;
         throw new TypeError("Unexpected database access");
       },
-    }).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => undefined)
+      .catch((error: unknown) => error);
     expect(() => {
       throw rejection;
     }).toThrow("EEXIST");

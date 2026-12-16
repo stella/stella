@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestState } from "@stll/test-state";
 
 import {
@@ -204,13 +205,12 @@ describe("DeepL text translation", () => {
       }),
     );
 
-    const resultError = await translateTextBatch({
-      apiKey: "deepl-key",
-      texts: ["First", "Second"],
-      targetLang: "DE",
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const resultError = await rejectionOf(
+      translateTextBatch({
+        apiKey: "deepl-key",
+        texts: ["First", "Second"],
+        targetLang: "DE",
+      }),
     );
     expect(DeepLUpstreamError.is(resultError)).toBeTrue();
   });
@@ -267,16 +267,15 @@ describe("DeepL text translation", () => {
       return jsonResponse({ translations: [] });
     });
 
-    const resultError = await translateTextBatch({
-      apiKey: "deepl-key",
-      texts: Array.from(
-        { length: DEEPL_TEXT_REQUEST_MAX_ITEMS + 1 },
-        () => "comment",
-      ),
-      targetLang: "DE",
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const resultError = await rejectionOf(
+      translateTextBatch({
+        apiKey: "deepl-key",
+        texts: Array.from(
+          { length: DEEPL_TEXT_REQUEST_MAX_ITEMS + 1 },
+          () => "comment",
+        ),
+        targetLang: "DE",
+      }),
     );
     expect(DeepLDocumentError.is(resultError)).toBeTrue();
     expect(called).toBeFalse();
@@ -289,13 +288,12 @@ describe("DeepL text translation", () => {
       return jsonResponse({ translations: [] });
     });
 
-    const resultError = await translateTextBatch({
-      apiKey: "deepl-key",
-      texts: ["x".repeat(DEEPL_TEXT_REQUEST_MAX_BYTES)],
-      targetLang: "DE",
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const resultError = await rejectionOf(
+      translateTextBatch({
+        apiKey: "deepl-key",
+        texts: ["x".repeat(DEEPL_TEXT_REQUEST_MAX_BYTES)],
+        targetLang: "DE",
+      }),
     );
     expect(DeepLDocumentError.is(resultError)).toBeTrue();
     expect(called).toBeFalse();

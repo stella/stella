@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -84,23 +85,22 @@ describe("signed content delivery", () => {
     let signingCalls = 0;
     await runWithContentDeliveryScope({ type: "audited" }, async () => {
       markContentDeliveryIntent();
-      const result = await auditedPresignDownload({
-        readSessionAuthority: async () => null,
-        userId: null,
-        source: { kind: "request", sessionId: "fixture-session" },
-        tx: transactionDouble({}),
-        recordAuditEvent: async () => await Promise.reject(failure),
-        resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
-        resourceId: "fixture-user-file",
-        s3Key: "fixture-key",
-        expiresInSeconds: 60,
-        signDownload: async () => {
-          signingCalls += 1;
-          return FIXTURE_LINK;
-        },
-      }).then(
-        () => null,
-        (error: unknown) => error,
+      const result = await rejectionOf(
+        auditedPresignDownload({
+          readSessionAuthority: async () => null,
+          userId: null,
+          source: { kind: "request", sessionId: "fixture-session" },
+          tx: transactionDouble({}),
+          recordAuditEvent: async () => await Promise.reject(failure),
+          resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
+          resourceId: "fixture-user-file",
+          s3Key: "fixture-key",
+          expiresInSeconds: 60,
+          signDownload: async () => {
+            signingCalls += 1;
+            return FIXTURE_LINK;
+          },
+        }),
       );
       expect(result).toBe(failure);
       expect(getContentDeliveryReceiptError()).toMatchObject({

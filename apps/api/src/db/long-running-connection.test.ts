@@ -23,15 +23,13 @@ import {
 test("dedicated connection rejects invalid budgets before opening", async () => {
   const signal = new AbortController().signal;
   for (const invalid of [0, -1, Number.NaN, Infinity, 1.5]) {
-    expect(
-      await withLongRunningConnection(
+    const [opened] = await Promise.allSettled([
+      withLongRunningConnection(
         { lockTimeout: 1, statementTimeout: invalid, signal },
         async () => "opened",
-      ).then(
-        () => "accepted",
-        () => "rejected",
       ),
-    ).toBe("rejected");
+    ]);
+    expect(opened.status).toBe("rejected");
   }
 });
 
@@ -131,10 +129,9 @@ test("abort between statements refuses the next statement", async () => {
     },
   });
 
-  const rejection: unknown = await run.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejection: unknown = await run
+    .then(() => null)
+    .catch((error: unknown) => error);
   expect(rejection instanceof Error ? rejection.message : rejection).toBe(
     "session aborted between statements",
   );

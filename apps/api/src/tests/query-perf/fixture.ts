@@ -87,10 +87,9 @@ const dumpQueryPerfDiagnostics = async ({
       );
     },
     { closeMode: "force" },
-  ).then(
-    () => ({ status: "done" }) as const,
-    (error: unknown) => ({ status: "failed", error }) as const,
-  );
+  )
+    .then(() => ({ status: "done" }) as const)
+    .catch((error: unknown) => ({ status: "failed", error }) as const);
   if (result.status === "failed") {
     process.stdout.write(
       `${JSON.stringify({
@@ -284,20 +283,18 @@ export const withQueryPerfFixture = async <T>({
           },
           { closeMode: "force" },
         );
-      })().then(
-        (value) => ({ status: "fulfilled", value }) as const,
-        (error: unknown) => ({ status: "rejected", error }) as const,
-      );
+      })()
+        .then((value) => ({ status: "fulfilled", value }) as const)
+        .catch((error: unknown) => ({ status: "rejected", error }) as const);
       const cleanupOutcome = await (async () => {
         await forceClosePool(adminClient);
         if (retainAs !== undefined && outcome.status === "fulfilled") {
           return;
         }
         await dropQueryPerfDatabase({ adminUrl, fixtureName, profileId });
-      })().then(
-        () => ({ status: "fulfilled" }) as const,
-        (error: unknown) => ({ status: "rejected", error }) as const,
-      );
+      })()
+        .then(() => ({ status: "fulfilled" }) as const)
+        .catch((error: unknown) => ({ status: "rejected", error }) as const);
       if (outcome.status === "rejected") {
         if (cleanupOutcome.status === "rejected") {
           throw new QueryPerfFixtureError({

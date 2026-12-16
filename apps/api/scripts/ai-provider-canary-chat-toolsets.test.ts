@@ -55,10 +55,9 @@ const consumeProviderStream = async (
     for await (const _chunk of stream) {
       // Provider errors are expected after the transport captures the request.
     }
-  })().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  })()
+    .then(() => null)
+    .catch((error: unknown) => error);
   if (streamError === null) {
     return;
   }

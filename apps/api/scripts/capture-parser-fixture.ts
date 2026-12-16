@@ -108,7 +108,7 @@ export const captureParserFixture = async ({
   try {
     url = new URL(rawUrl);
   } catch {
-    return fail(`not a URL: ${rawUrl}`);
+    fail(`not a URL: ${rawUrl}`);
   }
 
   const name = flagValue(argv, "--name") ?? nameFromUrl(url);

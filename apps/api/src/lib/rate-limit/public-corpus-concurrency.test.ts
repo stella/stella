@@ -81,13 +81,13 @@ const abortOf = async (signal: AbortSignal): Promise<void> => {
 
 /** How a client's request ended: answered, or the name of its rejection. */
 const outcomeOf = async (response: Promise<Response>): Promise<string> =>
-  await response.then(
-    () => "answered",
-    (error: unknown) =>
+  await response
+    .then(() => "answered")
+    .catch((error: unknown) =>
       error instanceof DOMException || error instanceof Error
         ? error.name
         : "rejected",
-  );
+    );
 
 /**
  * A stage ahead of admission that holds a marked request until its client

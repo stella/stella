@@ -1353,7 +1353,7 @@ const applySqlClauseKeyword = (
       break;
     default: {
       keyword satisfies never;
-      return panic(`Unhandled keyword: ${String(keyword)}`);
+      panic(`Unhandled keyword: ${String(keyword)}`);
     }
   }
 };

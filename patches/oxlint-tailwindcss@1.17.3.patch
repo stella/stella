@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 40431147845b14246a6e6f7a67435858edf6cb0f..32f21e282ce02a66f62b577f00739a7bd508cd93 100644
+index 4043114..32f21e2 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -2358,10 +2358,10 @@ var DesignSystemCache = class DesignSystemCache {
@@ -306,16 +306,32 @@ index 40431147845b14246a6e6f7a67435858edf6cb0f..32f21e282ce02a66f62b577f00739a7b
  }
  /**
  * Resolve and intern declarations for `classes` that the precompute doesn't know.
-diff --git a/dist/index.d.mts b/dist/index.d.mts
-index 0e6e2c947e20ba43cef2e5cffc8cfc865c27821b..c159520568a969a8fd9e1949ae9e3313922088dd 100644
---- a/dist/index.d.mts
-+++ b/dist/index.d.mts
-@@ -3990,4 +3990,13 @@ interface CreateOnceRule {
+diff --git a/dist/index.d.cts b/dist/index.d.cts
+index 29f3c3d..3e74581 100644
+--- a/dist/index.d.cts
++++ b/dist/index.d.cts
+@@ -3989,5 +3989,6 @@ interface CreateOnceRule {
+   create?: (context: Context) => VisitorObject;
    createOnce: (context: Context) => VisitorWithHooks;
  }
- declare const plugin: Plugin;
+-declare const plugin: Plugin;
++/** Typed by the installed oxlint plugin API, so its rules check against the oxlint in use rather than the one bundled at build time. */
++declare const plugin: import("@oxlint/plugins").Plugin;
+ export = plugin;
+\ No newline at end of file
+diff --git a/dist/index.d.mts b/dist/index.d.mts
+index 0e6e2c9..6ed80de 100644
+--- a/dist/index.d.mts
++++ b/dist/index.d.mts
+@@ -3989,5 +3989,15 @@ interface CreateOnceRule {
+   create?: (context: Context) => VisitorObject;
+   createOnce: (context: Context) => VisitorWithHooks;
+ }
+-declare const plugin: Plugin;
 -export { plugin as default };
 \ No newline at end of file
++/** Typed by the installed oxlint plugin API, so its rules check against the oxlint in use rather than the one bundled at build time. */
++declare const plugin: import("@oxlint/plugins").Plugin;
 +/** The cache paths of a stylesheet's design-system snapshot, named by the hash of the inputs that compile it. */
 +declare function cacheArtifactPaths(cssPath: string): {
 +  json: string;
@@ -328,7 +344,7 @@ index 0e6e2c947e20ba43cef2e5cffc8cfc865c27821b..c159520568a969a8fd9e1949ae9e3313
 +export { cacheArtifactPaths, plugin as default, writeDeclarationAnswers, writeDesignSystemSnapshot };
 \ No newline at end of file
 diff --git a/dist/index.mjs b/dist/index.mjs
-index 5ea5a14e2a1ecc594e4eebad32ee5275307adf40..b07ba71f47a97eb24ec42fc8b488f55b108838fa 100644
+index 5ea5a14..b07ba71 100644
 --- a/dist/index.mjs
 +++ b/dist/index.mjs
 @@ -1,8 +1,8 @@

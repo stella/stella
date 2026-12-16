@@ -1,6 +1,8 @@
 import { DelayedError } from "bullmq";
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { DERIVATIVE_FAILURE_REASON } from "@/api/db/schema-validators";
 import {
   createFileDerivativeProcessor,
@@ -84,16 +86,17 @@ describe("file derivative reservation recovery", () => {
       },
     };
 
-    const rejection = await deferFileDerivativeForPendingReservation({
-      error: new OrganizationFileUsageError({
-        message: "File write is already in progress",
-        reason: "reservation_busy",
+    const rejection = await Promise.allSettled([
+      deferFileDerivativeForPendingReservation({
+        error: new OrganizationFileUsageError({
+          message: "File write is already in progress",
+          reason: "reservation_busy",
+        }),
+        job,
+        now,
       }),
-      job,
-      now,
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(DelayedError);
 
@@ -110,16 +113,15 @@ describe("file derivative reservation recovery", () => {
       reason: "capacity_exceeded",
     });
     const delayed: number[] = [];
-    const rejection = await deferFileDerivativeForPendingReservation({
-      error: usageError,
-      job: {
-        moveToDelayed: async (timestamp) => {
-          delayed.push(timestamp);
+    const rejection = await rejectionOf(
+      deferFileDerivativeForPendingReservation({
+        error: usageError,
+        job: {
+          moveToDelayed: async (timestamp) => {
+            delayed.push(timestamp);
+          },
         },
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+      }),
     );
     expect(rejection).toBe(usageError);
     expect(delayed).toEqual([]);

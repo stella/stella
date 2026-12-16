@@ -1,3 +1,4 @@
+import { RedisClient } from "bun";
 /**
  * SSE publish against a peer that answered once and then stopped replying.
  *
@@ -14,11 +15,10 @@
  * Its own file because it owns a local peer that intentionally leaves one
  * command pending until the publisher timeout expires.
  */
-
-import { RedisClient } from "bun";
 import { afterAll, describe, expect, test } from "bun:test";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 let peerAnswers = true;
 let acceptedPublishes = 0;
@@ -104,9 +104,8 @@ describe("SSE publish against a peer that stops replying", () => {
       expect(acceptedPublishes).toBe(1);
       peerAnswers = false;
 
-      const rejection = await publishWorkspaceEvent(WORKSPACE_ID, EVENT).then(
-        () => null,
-        (error: unknown) => error,
+      const rejection = await rejectionOf(
+        publishWorkspaceEvent(WORKSPACE_ID, EVENT),
       );
 
       expect(SSEBroadcastError.is(rejection)).toBe(true);

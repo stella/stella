@@ -1776,15 +1776,20 @@ const config = defineConfig({
       { allowConstantLoopConditions: "only-allowed-literals" },
     ],
     "typescript/consistent-type-definitions": ["error", "type"],
+    "no-redeclare": ["error", { ignoreDeclarationMerge: false }],
     // NonNullable<unknown> deliberately admits every defined handler payload;
     // Record<never, never> models empty adapter options and negative type tests.
     // This rule rejects both contracts, including unresolved Drizzle generics.
     "typescript/no-generated-empty-object-type": "off",
     "typescript/no-misused-promises": [
       "error",
-      { checksVoidReturn: { attributes: false } },
+      {
+        checksConditionals: { flagUnions: "strict" },
+        checksVoidReturn: { attributes: false },
+      },
     ],
     "typescript/no-unsafe-enum-assignment": "error",
+    "typescript/no-unsafe-class-instance-assignment": "error",
     "typescript/strict-boolean-expressions": [
       "error",
       { allowNullableString: true, allowNullableBoolean: true },
@@ -2857,6 +2862,17 @@ const config = defineConfig({
         "gdp-ts/no-any": "error",
       },
     },
+    // Tests compare structurally and type tests check forgery on purpose.
+    {
+      files: [
+        "**/*.test.{ts,tsx}",
+        "**/*.type-test.ts",
+        "**/*.test-fixtures.ts",
+        ".oxlint-plugins/__fixtures__/**",
+        "apps/api/contracts/**",
+      ],
+      rules: { "typescript/no-unsafe-class-instance-assignment": "off" },
+    },
     {
       files: ["apps/api/src/**/*.{ts,tsx}"],
       excludeFiles: [
@@ -2969,11 +2985,13 @@ const config = defineConfig({
     },
     {
       // Plugin fixtures include intentional lexical reads and class references
-      // before declaration to exercise rule diagnostics.
+      // before declaration to exercise rule diagnostics, and discard bare
+      // expressions and references with `void` so each rule sees them.
       files: [".oxlint-plugins/__fixtures__/**"],
       rules: {
         "no-raw-sha256/no-raw-sha256": "off",
         "eslint/no-use-before-define": "off",
+        "typescript/no-meaningless-void-operator": "off",
         // The base bans plus every retired-framework subpath, so a fixture
         // cannot keep testing a rule against TypeBox or Elysia shapes.
         "no-restricted-imports": [

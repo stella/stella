@@ -554,10 +554,12 @@ export const lookupByIco = async (
 
   // Attach both handlers immediately so an optional VR rejection is observed,
   // while allowing the required RES request to fail without waiting for VR.
-  const vrResultPromise = (vrPromise ?? Promise.resolve(null)).then(
-    (value) => ({ status: "fulfilled" as const, value }),
-    (error: unknown) => ({ status: "rejected" as const, reason: error }),
-  );
+  const vrResultPromise = (vrPromise ?? Promise.resolve(null))
+    .then((value) => ({ status: "fulfilled" as const, value }))
+    .catch((error: unknown) => ({
+      status: "rejected" as const,
+      reason: error,
+    }));
   try {
     const resData = await resPromise;
     const primaryRecord = resData?.zaznamy.find((z) => z.primarniZaznam);

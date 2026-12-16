@@ -1194,10 +1194,7 @@ export const createCollabServer = async (
     const current = (previous ?? Promise.resolve()).then(
       async () => await storeRoomSnapshot(document),
     );
-    const tail = current.then(
-      () => undefined,
-      () => undefined,
-    );
+    const tail = Promise.allSettled([current]).then(() => undefined);
     documentSnapshotStoreTails.set(document, tail);
     void tail.then(() => {
       if (documentSnapshotStoreTails.get(document) === tail) {

@@ -203,7 +203,7 @@ const formatEachTitle = (
       case "%d":
         return String(Number(value));
       case "%i":
-        return String(Number.parseInt(String(value), 10));
+        return String(Math.trunc(Number(value)));
       case "%f":
         return String(Number.parseFloat(String(value)));
       case "%j":
@@ -347,13 +347,12 @@ const install = (reportDir: string): void => {
       const started = performance.now();
       let timer: ReturnType<typeof setTimeout> | undefined;
       const outcome = await Promise.race<Outcome>([
-        invoke(fn).then(
-          () => ({ status: "passed" }),
-          (error: unknown) => ({
+        invoke(fn)
+          .then((): Outcome => ({ status: "passed" }))
+          .catch((error: unknown): Outcome => ({
             status: "failed",
             message: errorMessage(error),
-          }),
-        ),
+          })),
         new Promise<Outcome>((resolve) => {
           timer = setTimeout(
             () =>

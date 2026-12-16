@@ -2,6 +2,7 @@ import { eslintCompatPlugin, type ESTree, type Node } from "@oxlint/plugins";
 import { readFileSync } from "node:fs";
 
 import { parseContractDomainLedger } from "../scripts/contract-domain-ledger.ts";
+import { staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   filenameForContext,
@@ -380,7 +381,8 @@ export default eslintCompatPlugin({
               report(node, name, node.value.value);
             }
           },
-          "Program:exit"(node) {
+          "Program:exit"(program) {
+            const node = staleReportNode(program);
             for (const id of known) {
               if (!seen.has(id)) {
                 context.report({ node, messageId: "stale", data: { id } });

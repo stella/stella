@@ -1357,7 +1357,6 @@ export const uncoveredScans = ({
   trace = "",
   closure,
   declared,
-  tracked,
   root = REPO_ROOT,
   testFile,
 }: {
@@ -1365,13 +1364,12 @@ export const uncoveredScans = ({
   readonly trace?: string;
   readonly closure?: ReadonlySet<string>;
   readonly declared: readonly string[];
+  // Kept in the public options because callers already own this census; scan
+  // coverage itself is deliberately independent of today's tracked files.
   readonly tracked: ReadonlySet<string>;
   readonly root?: string;
   readonly testFile?: string;
 }): ScanRecord[] => {
-  // Kept in the public options because callers already own this census; scan
-  // coverage itself is deliberately independent of today's tracked files.
-  void tracked;
   const parseRecord = (line: string): ScanRecord => {
     const parsed: unknown = JSON.parse(line);
     if (

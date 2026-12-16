@@ -156,15 +156,18 @@ const runDraftStep = async ({ pages, fault }: RunOptions) => {
   const calls = (await readFile(path.join(root, "calls"), "utf-8"))
     .trim()
     .split("\n");
+  // The fake sleep writes this file on its first call, so a run that never
+  // waits leaves no file.
+  const sleepsPath = path.join(root, "sleeps");
+  const sleeps = (await Bun.file(sleepsPath).exists())
+    ? (await readFile(sleepsPath, "utf-8")).trim().split("\n")
+    : [];
   return {
     exit,
     stderr,
     withTag: releases.filter((release) => release["tag_name"] === TAG).length,
     creates: calls.filter((call) => call.startsWith("release create")),
-    sleeps: await readFile(path.join(root, "sleeps"), "utf-8").then(
-      (text) => text.trim().split("\n"),
-      () => [],
-    ),
+    sleeps,
   };
 };
 

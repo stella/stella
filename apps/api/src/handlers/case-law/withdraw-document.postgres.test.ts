@@ -9,6 +9,8 @@
 import { describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   caseLawDecisions,
   caseLawIndexJobs,
@@ -147,14 +149,12 @@ if (!databaseUrl || !runPostgresTests) {
         errorMessage: "historical redaction audit",
       });
 
-      const refused = await db
-        .update(caseLawDecisions)
-        .set({ fulltext: "restored payload" })
-        .where(eq(caseLawDecisions.id, id))
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const refused = await rejectionOf(
+        db
+          .update(caseLawDecisions)
+          .set({ fulltext: "restored payload" })
+          .where(eq(caseLawDecisions.id, id)),
+      );
 
       // The driver wraps the server's error; its cause carries the message.
       expect(Bun.inspect(refused)).toContain(

@@ -1,5 +1,4 @@
 import { QueryClient } from "@tanstack/react-query";
-import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -9,6 +8,7 @@ import type {
 } from "@stll/api-contract/legislation-expression";
 import { createStatuteRouteParams } from "@stll/api-contract/statute-route";
 import { WHOLE_DOCUMENT_WINDOW } from "@stll/legal-ast/document-window";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { fixtureWordingCheck } from "@/__fixtures__/wording-check";
 import {
@@ -198,10 +198,7 @@ const load = async (
 
 /** The redirect the loader threw, or a failure naming what it did instead. */
 const canonicalRedirect = async (loading: Promise<unknown>): Promise<unknown> =>
-  await loading.then(
-    () => panic("Expected the loader to redirect to the canonical address."),
-    (error: unknown) => error,
-  );
+  await rejectionOf(loading);
 
 describe("the address a statute consolidation is canonical at", () => {
   test("a non-incumbent amendment id address stays self-canonical through the actual loader and head", async () => {

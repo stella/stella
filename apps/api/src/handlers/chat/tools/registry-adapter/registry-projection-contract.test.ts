@@ -231,9 +231,9 @@ const chainable = (rows: readonly unknown[]): ThenableBuilder => {
     innerJoin: () => builder,
     leftJoin: () => builder,
     limit: () => builder,
+    // Fixture rows never reject, so only the fulfilment callback can run.
     // oxlint-disable-next-line unicorn/no-thenable -- drizzle query builders are deliberately thenable, and the double must be awaitable mid-chain the same way
-    then: async (resolve, reject) =>
-      await Promise.resolve(rows).then(resolve, reject),
+    then: async (resolve) => await Promise.resolve(rows).then(resolve),
   };
   return builder;
 };

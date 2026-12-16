@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 /**
  * Pins the `suggest_template_fields` tool's failure path: a
  * `suggestTemplateFields` rejection (BYOK misconfiguration, provider outage,
@@ -9,7 +10,7 @@
  * module graph, and `template-tools.test.ts` already imports it statically.
  */
 
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { SafeDb } from "@/api/db/safe-db";
 import {
@@ -76,12 +77,8 @@ describe("suggest_template_fields tool error handling", () => {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
     const execute = tool.execute as unknown as SuggestFieldsExecute;
 
-    const rejection: unknown = await execute(
-      { instructions: null, text: "Granted by Example Corp." },
-      {},
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      execute({ instructions: null, text: "Granted by Example Corp." }, {}),
     );
 
     if (!ChatToolError.is(rejection)) {

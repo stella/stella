@@ -1096,10 +1096,9 @@ describe("processDecision — canonical storage mode", () => {
       sourceId: SOURCE_ID,
       scopedDb,
       observedAt: new Date("2026-07-31T12:00:00.000Z"),
-    }).then(
-      (outcome) => (outcome.isErr() ? outcome.error : null),
-      (error: unknown) => error,
-    );
+    })
+      .then((outcome) => (outcome.isErr() ? outcome.error : null))
+      .catch((error: unknown) => error);
 
   test("never starts an upload when the row write fails", async () => {
     rowWrite = "fault";

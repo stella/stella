@@ -1729,17 +1729,19 @@ export const createChatRuntime = ({
         status: "not_started",
         // A busy client drops the send without an error, or refuses it while
         // the answers it is submitting still hold the turn.
-        reason: stream.then(
-          () => new ChatMessageStartError(message.id),
-          (error: unknown) =>
-            requestWasActive
-              ? new ChatMessageStartError(message.id, error)
-              : new ChatRequestError({
-                  kind: "preparation_failed",
-                  message: "Chat client failed before starting the message",
-                  cause: error,
-                }),
-        ),
+        reason: Promise.allSettled([stream]).then(([settlement]) => {
+          if (settlement.status === "fulfilled") {
+            return new ChatMessageStartError(message.id);
+          }
+          const error: unknown = settlement.reason;
+          return requestWasActive
+            ? new ChatMessageStartError(message.id, error)
+            : new ChatRequestError({
+                kind: "preparation_failed",
+                message: "Chat client failed before starting the message",
+                cause: error,
+              });
+        }),
       };
     }
     if (acceptance !== undefined) {
@@ -1747,10 +1749,7 @@ export const createChatRuntime = ({
     }
     startTurn();
     sendTiming.started(options?.timingSurface, message.id);
-    const delivered = stream.then(
-      () => undefined,
-      () => undefined,
-    );
+    const delivered = Promise.allSettled([stream]).then(() => undefined);
     clientDelivery = delivered;
     detached(
       (async () => {

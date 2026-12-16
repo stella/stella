@@ -312,12 +312,14 @@ describe("listing one decision date", () => {
 
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection: unknown = await plSnAdapter.reconciliation
-      .listSlicePage({ slice: "2025-06-11", page: 0 })
-      .then(
-        () => null,
-        (error: unknown) => error,
-      );
+    const rejection: unknown = await Promise.allSettled([
+      plSnAdapter.reconciliation.listSlicePage({
+        slice: "2025-06-11",
+        page: 0,
+      }),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
+    );
 
     expect(rejection).toBeInstanceOf(Error);
     expect(

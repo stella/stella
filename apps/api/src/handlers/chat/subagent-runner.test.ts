@@ -284,10 +284,7 @@ describe("a subagent run whose anonymization output lost its field structure", (
       },
     );
 
-    const failure = await run.then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const failure = await rejectionOf(run);
     expect(failure).toBeInstanceOf(HandlerError);
     if (!(failure instanceof HandlerError)) {
       return;

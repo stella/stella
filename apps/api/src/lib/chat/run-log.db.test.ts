@@ -194,11 +194,11 @@ const chunk = (text: string): StreamChunk => ({
 const rejectionMessage = async (
   promise: Promise<unknown>,
 ): Promise<string | null> =>
-  await promise.then(
-    () => null,
-    (error: unknown) =>
+  await promise
+    .then(() => null)
+    .catch((error: unknown) =>
       error instanceof Error ? error.message : String(error),
-  );
+    );
 
 describe("chat run log database contract", () => {
   test.each([0, 300])(

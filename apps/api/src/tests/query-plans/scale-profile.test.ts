@@ -250,10 +250,9 @@ test(
       const overwritten = await assertScaleProfileApplied(
         db,
         SYNTHETIC_SCALE_PROFILE,
-      ).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      )
+        .then(() => null)
+        .catch((error: unknown) => error);
       expect(overwritten).toMatchObject({
         message:
           "Scale profile was overwritten or not applied: case_law_decisions",

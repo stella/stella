@@ -207,13 +207,10 @@ describe("credential file round-trip (tmp XDG dir)", () => {
     );
     // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
     // type-aware lint; capture the rejection explicitly instead.
-    const rejection = await writeCredentialFile(
-      configDir,
-      replacement,
-      failingRename,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await Promise.allSettled([
+      writeCredentialFile(configDir, replacement, failingRename),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     expect(rejection).toBeInstanceOf(Error);
     expect(rejection instanceof Error ? rejection.message : "").toContain(

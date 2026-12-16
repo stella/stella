@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   assertValidS3DeletionEffectChunk,
   consumeInBatches,
@@ -59,13 +61,12 @@ describe("destructive external-effect chunks", () => {
   });
 
   test("rejects a non-positive persistence batch size", async () => {
-    const rejection: unknown = await consumeInBatches({
-      batchSize: 0,
-      consume: async () => undefined,
-      items: [1],
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      consumeInBatches({
+        batchSize: 0,
+        consume: async () => undefined,
+        items: [1],
+      }),
     );
 
     expect(rejection).toMatchObject({

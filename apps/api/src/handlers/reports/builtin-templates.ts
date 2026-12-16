@@ -114,12 +114,12 @@ export const initBuiltinReportTemplates = async (): Promise<void> => {
     runtime: runtimeSpecSource(),
   });
   if (Result.isError(specs)) {
-    return panic(specs.error.message);
+    panic(specs.error.message);
   }
   const templates: BuiltinReportTemplate[] = [ddReportTemplate];
   for (const { key, spec, prompts } of specs.value.values()) {
     if (key === DD_REPORT_KEY) {
-      return panic(`Report spec key "${key}" collides with the DOCX built-in.`);
+      panic(`Report spec key "${key}" collides with the DOCX built-in.`);
     }
     templates.push({ kind: "spec", key, name: spec.name, spec, prompts });
   }

@@ -10,6 +10,7 @@ import {
   FolioDocxReviewer,
   isFolioAIContentBlock,
 } from "@stll/folio-core/server";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { createTestClock } from "@stll/test-kit";
 
 import {
@@ -1086,25 +1087,24 @@ describe("createAutoApplySuggestChangesTools", () => {
     }
     const block = await firstBlock(sourceDocx);
 
-    const rejection = await Promise.resolve(
-      execute(
-        {
-          documentVersion: entityVersionId,
-          operations: [
-            {
-              id: "op-1",
-              type: "replaceInBlock",
-              blockId: block.id,
-              find: "quick",
-              replace: "slow",
-            },
-          ],
-        },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
+    const rejection = await rejectionOf(
+      Promise.resolve(
+        execute(
+          {
+            documentVersion: entityVersionId,
+            operations: [
+              {
+                id: "op-1",
+                type: "replaceInBlock",
+                blockId: block.id,
+                find: "quick",
+                replace: "slow",
+              },
+            ],
+          },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
       ),
-    ).then(
-      () => null,
-      (error: unknown) => error,
     );
 
     expect(rejection).toMatchObject({
@@ -1194,27 +1194,26 @@ describe("createAutoApplySuggestChangesTools", () => {
     }
 
     const block = await firstBlock(sourceDocx);
-    const rejection = await Promise.resolve(
-      execute(
-        {
-          documentVersion: entityVersionId,
-          operations: [
-            {
-              id: "op-1",
-              type: "replaceInBlock",
-              blockId: block.id,
-              // Text that does not exist in the block: the op is skipped
-              // (missingFind), never silently dropped.
-              find: "this text is not in the document",
-              replace: "slow",
-            },
-          ],
-        },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
+    const rejection = await rejectionOf(
+      Promise.resolve(
+        execute(
+          {
+            documentVersion: entityVersionId,
+            operations: [
+              {
+                id: "op-1",
+                type: "replaceInBlock",
+                blockId: block.id,
+                // Text that does not exist in the block: the op is skipped
+                // (missingFind), never silently dropped.
+                find: "this text is not in the document",
+                replace: "slow",
+              },
+            ],
+          },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
       ),
-    ).then(
-      () => null,
-      (error: unknown) => error,
     );
 
     expect(rejection).toBeInstanceOf(Error);
@@ -1251,25 +1250,24 @@ describe("createAutoApplySuggestChangesTools", () => {
     }
     const block = await firstBlock(sourceDocx);
 
-    const rejection = await Promise.resolve(
-      execute(
-        {
-          documentVersion: entityVersionId,
-          operations: [
-            {
-              id: "op-1",
-              type: "replaceInBlock",
-              blockId: block.id,
-              find: "quick",
-              replace: "slow",
-            },
-          ],
-        },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
+    const rejection = await rejectionOf(
+      Promise.resolve(
+        execute(
+          {
+            documentVersion: entityVersionId,
+            operations: [
+              {
+                id: "op-1",
+                type: "replaceInBlock",
+                blockId: block.id,
+                find: "quick",
+                replace: "slow",
+              },
+            ],
+          },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
       ),
-    ).then(
-      () => null,
-      (error: unknown) => error,
     );
 
     expect(rejection).toBeInstanceOf(Error);
@@ -1313,25 +1311,24 @@ describe("createAutoApplySuggestChangesTools", () => {
     }
     const block = await firstBlock(sourceDocx);
 
-    const rejection = await Promise.resolve(
-      execute(
-        {
-          documentVersion: entityVersionId,
-          operations: [
-            {
-              id: "op-1",
-              type: "replaceInBlock",
-              blockId: block.id,
-              find: "quick",
-              replace: "slow",
-            },
-          ],
-        },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
+    const rejection = await rejectionOf(
+      Promise.resolve(
+        execute(
+          {
+            documentVersion: entityVersionId,
+            operations: [
+              {
+                id: "op-1",
+                type: "replaceInBlock",
+                blockId: block.id,
+                find: "quick",
+                replace: "slow",
+              },
+            ],
+          },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
       ),
-    ).then(
-      () => null,
-      (error: unknown) => error,
     );
 
     expect(rejection).toBeInstanceOf(Error);
@@ -1369,27 +1366,26 @@ describe("createAutoApplySuggestChangesTools", () => {
     }
 
     const block = await firstBlock(sourceDocx);
-    const rejection = await Promise.resolve(
-      execute(
-        {
-          // A version the model never read the document at: folio's
-          // batch-level pin skips every operation before anything applies.
-          documentVersion: newerEntityVersionId,
-          operations: [
-            {
-              id: "op-1",
-              type: "replaceInBlock",
-              blockId: block.id,
-              find: "quick",
-              replace: "slow",
-            },
-          ],
-        },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
+    const rejection = await rejectionOf(
+      Promise.resolve(
+        execute(
+          {
+            // A version the model never read the document at: folio's
+            // batch-level pin skips every operation before anything applies.
+            documentVersion: newerEntityVersionId,
+            operations: [
+              {
+                id: "op-1",
+                type: "replaceInBlock",
+                blockId: block.id,
+                find: "quick",
+                replace: "slow",
+              },
+            ],
+          },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
       ),
-    ).then(
-      () => null,
-      (error: unknown) => error,
     );
 
     expect(rejection).toMatchObject({ kind: "invalid-input" });
@@ -1423,23 +1419,22 @@ describe("createAutoApplySuggestChangesTools", () => {
       throw new Error("suggest_changes must be server-executed here");
     }
 
-    const rejection = await Promise.resolve(
-      execute(
-        {
-          documentVersion: entityVersionId,
-          operations: [
-            {
-              id: "op-1",
-              type: "deleteBlock",
-              blockId: "b-1",
-            },
-          ],
-        },
-        asTestRaw<Parameters<typeof execute>[1]>({}),
+    const rejection = await rejectionOf(
+      Promise.resolve(
+        execute(
+          {
+            documentVersion: entityVersionId,
+            operations: [
+              {
+                id: "op-1",
+                type: "deleteBlock",
+                blockId: "b-1",
+              },
+            ],
+          },
+          asTestRaw<Parameters<typeof execute>[1]>({}),
+        ),
       ),
-    ).then(
-      () => null,
-      (error: unknown) => error,
     );
 
     expect(rejection).toMatchObject({ kind: "invalid-input" });

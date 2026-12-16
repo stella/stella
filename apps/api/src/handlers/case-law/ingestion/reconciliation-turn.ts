@@ -101,11 +101,8 @@ const waitForTurnCancellationGrace = async ({
   onStop: TurnStopHandler | undefined;
   onAbandoned: AbandonedTurnHandler | undefined;
 }): Promise<void> => {
-  const completion = running
-    .then(
-      () => undefined,
-      () => undefined,
-    )
+  const completion = Promise.allSettled([running])
+    .then(() => undefined)
     .then(async () => {
       if (!graceSignal.aborted) {
         await onStop?.(cause, graceSignal);

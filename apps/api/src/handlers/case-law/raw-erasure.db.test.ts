@@ -1293,9 +1293,8 @@ describe("moving decisions out of the older layout", () => {
       sourceId,
       signal: cancel.signal,
     });
-    const settled = page.then(
-      () => "resolved",
-      () => "rejected",
+    const settled = Promise.allSettled([page]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "resolved" : "rejected",
     );
     await held.reached;
     cancel.abort();

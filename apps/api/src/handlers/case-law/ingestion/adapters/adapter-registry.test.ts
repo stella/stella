@@ -7,6 +7,7 @@ import {
   ADAPTER_TIMEOUT,
   MAX_CYCLE_MS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   listAdapterKeys as listEagerAdapterKeys,
@@ -86,11 +87,8 @@ describe("case-law adapter registries", () => {
     });
 
     try {
-      const rejection: unknown = await loadAdapterByKey(
-        ADAPTER_KEYS.CZ_NS,
-      ).then(
-        () => null,
-        (error: unknown) => error,
+      const rejection: unknown = await rejectionOf(
+        loadAdapterByKey(ADAPTER_KEYS.CZ_NS),
       );
       expect(rejection).toBeInstanceOf(Panic);
       expect(rejection).toMatchObject({

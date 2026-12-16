@@ -44,7 +44,7 @@ const writeAll = async (
       position + written,
     );
     if (bytesWritten <= 0) {
-      return panic("Offline projection shard write made no progress");
+      panic("Offline projection shard write made no progress");
     }
     written += bytesWritten;
   }

@@ -214,10 +214,12 @@ if (!databaseUrl || !enabled) {
     const first = await settledWithin(
       Promise.race([
         barrier.then((value) => ({ type: "reached" as const, value })),
-        work.then(
-          (value) => ({ type: "fulfilled" as const, value }),
-          (error: unknown) => ({ type: "rejected" as const, value: error }),
-        ),
+        work
+          .then((value) => ({ type: "fulfilled" as const, value }))
+          .catch((error: unknown) => ({
+            type: "rejected" as const,
+            value: error,
+          })),
       ]),
       {
         description: `${description}, or the work to settle`,

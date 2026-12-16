@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { CHAT_THREAD_SCOPE_MISMATCH_CODE } from "@stll/api-contract/chat-thread-scope";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { APIError } from "@/lib/errors/api";
 
@@ -32,11 +33,10 @@ describe("global chat thread scope redirect", () => {
     });
 
     expect(readThreadScopeRedirect(notFound, "thread-456")).toBeNull();
-    const rejection = await loadThreadOrRedirect(async () => {
-      throw notFound;
-    }, "thread-456").then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      loadThreadOrRedirect(async () => {
+        throw notFound;
+      }, "thread-456"),
     );
     expect(rejection).toBe(notFound);
   });
@@ -48,22 +48,19 @@ describe("global chat thread scope redirect", () => {
       details: { workspaceId: "matter-123" },
       message: "Chat thread scope does not match request",
     });
-    const rejection = await loadThreadOrRedirect(async () => {
-      throw mismatch;
-    }, "thread-456").then(
-      () => null,
-      (error: unknown) => error,
+    const rejection = await rejectionOf(
+      loadThreadOrRedirect(async () => {
+        throw mismatch;
+      }, "thread-456"),
     );
     expect(rejection).toEqual(expect.objectContaining({ status: 307 }));
   });
 
   test("resolves when the thread loads", async () => {
-    const outcome = await loadThreadOrRedirect(
-      async () => "loaded",
-      "thread-456",
-    ).then(
-      () => "resolved",
-      () => "rejected",
+    const outcome = await Promise.allSettled([
+      loadThreadOrRedirect(async () => "loaded", "thread-456"),
+    ]).then(([settlement]) =>
+      settlement.status === "fulfilled" ? "resolved" : "rejected",
     );
     expect(outcome).toBe("resolved");
   });

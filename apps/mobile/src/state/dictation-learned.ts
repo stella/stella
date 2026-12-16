@@ -179,7 +179,7 @@ const queues = new Map<string, Promise<unknown>>();
 const signedOut = new Set<string>();
 
 const queued = async <T>(key: string, step: () => Promise<T>): Promise<T> => {
-  const done = (queues.get(key) ?? Promise.resolve()).then(step, step);
+  const done = Promise.allSettled([queues.get(key)]).then(step);
   queues.set(
     key,
     done.catch(() => undefined),

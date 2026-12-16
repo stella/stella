@@ -3,6 +3,8 @@ import { SQL } from "bun";
 import { describe, expect, it } from "bun:test";
 import { DrizzleQueryError } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { createSqlClient } from "@/api/db/sql-client";
 
 import { DatabaseError } from "./errors/tagged-errors";
@@ -492,10 +494,7 @@ describe("isTransientPgConnectionError", () => {
       connectionTimeout: 1,
     });
 
-    const failure = await Promise.resolve(sql`select 1`).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const failure = await rejectionOf(Promise.resolve(sql`select 1`));
     server.stop(true);
     await sql.end();
 

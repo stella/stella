@@ -208,10 +208,9 @@ const probeEvents = async (observer: SQL) =>
   ).map(({ event }) => event);
 
 const rejectionOf = async (run: () => Promise<unknown>): Promise<unknown> =>
-  await run().then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await run()
+    .then(() => null)
+    .catch((error: unknown) => error);
 
 /** A key only these tests take; schema SQL that awaits it parks under the lane. */
 const SCHEMA_GATE_KEY = 74_221_903;

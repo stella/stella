@@ -111,10 +111,7 @@ export const runDecisionWriteExtension = async (
             return await tx.execute(query);
           });
           operations.push(operation);
-          tail = operation.then(
-            () => undefined,
-            () => undefined,
-          );
+          tail = Promise.allSettled([operation]).then(() => undefined);
           return await operation;
         },
       };

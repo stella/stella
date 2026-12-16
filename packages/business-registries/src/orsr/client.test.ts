@@ -331,11 +331,10 @@ describe("lookupByIco (fixture)", () => {
 
     for (const value of [null, 42, false, {}, []]) {
       malformedCourtName = value;
-      const rejection: unknown = await lookupByIco("98327381", {
-        observer: "unobserved",
-      }).then(
-        () => null,
-        (error: unknown) => error,
+      const rejection: unknown = await rejectionOf(
+        lookupByIco("98327381", {
+          observer: "unobserved",
+        }),
       );
       expect(rejection).toMatchObject({
         name: "OrsrAPIError",

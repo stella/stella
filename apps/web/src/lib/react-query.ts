@@ -87,7 +87,7 @@ const withQueryReadObserver = async <TData>(
     // Releasing its last observer here would cancel that unrelated read.
     if (query.state.fetchStatus === "fetching" && query.promise !== undefined) {
       detached(
-        query.promise.then(unsubscribe, unsubscribe),
+        Promise.allSettled([query.promise.finally(unsubscribe)]),
         "react-query.release-read-observer",
       );
     } else {

@@ -37,10 +37,11 @@ test("the citation reviews migration applies with its keys, values and grants", 
       [DECISION_ID, key, polarity],
     );
   const failureOf = async (write: Promise<unknown>): Promise<string> =>
-    await write.then(
-      () => "admitted",
-      (error: unknown) => (error instanceof Error ? error.message : "rejected"),
-    );
+    await write
+      .then(() => "admitted")
+      .catch((error: unknown) =>
+        error instanceof Error ? error.message : "rejected",
+      );
   for (const [index, polarity] of REVIEWABLE_POLARITIES.entries()) {
     await insert(polarity, `key-${index}`);
   }

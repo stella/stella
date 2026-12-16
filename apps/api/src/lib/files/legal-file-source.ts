@@ -169,9 +169,9 @@ export const openFileSource = async <TFormat extends FileSourceFormat>(
       mimeType: content.mimeType,
       fileName: content.fileName,
       ...(maxBytes === undefined ? {} : { maxBytes }),
-    }).then(
-      (file) => Result.ok(file),
-      async (error: unknown) => {
+    })
+      .then((file) => Result.ok(file))
+      .catch(async (error: unknown) => {
         // Only an archive's own read budget becomes a preview refusal.
         if (
           isArchive &&
@@ -185,8 +185,7 @@ export const openFileSource = async <TFormat extends FileSourceFormat>(
             ? error
             : new UnhandledException({ cause: error }),
         );
-      },
-    );
+      });
 
   // Parse outside the transaction. Only release a result while the same live
   // source is share-locked, after its delivery has been recorded.

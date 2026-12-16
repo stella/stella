@@ -68,10 +68,9 @@ const findingPayload: DocumentReviewFindingPayload = {
 };
 
 const rejectionText = async (operation: Promise<unknown>): Promise<string> => {
-  const rejected = await operation.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejected = await operation
+    .then(() => null)
+    .catch((error: unknown) => error);
   const parts: string[] = [];
   const seen = new Set<unknown>();
   let current = rejected;

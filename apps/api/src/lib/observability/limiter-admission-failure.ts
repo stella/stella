@@ -34,7 +34,7 @@ export const observeLimiterAdmissionFailure = (
         return;
       default:
         error.reason satisfies never;
-        return panic("Unhandled admission failure reason");
+        panic("Unhandled admission failure reason");
     }
   } else if (
     !LimiterStoreUnavailableError.is(error) &&

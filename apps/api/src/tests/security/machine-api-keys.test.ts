@@ -94,10 +94,9 @@ const expectRejected = async (): Promise<Error> => {
   // `: unknown` because a rejection carries no type guarantee. The result is
   // bound as `rejection` so the callback can keep the `error` name the lint
   // rule requires without shadowing it.
-  const rejection = await resolveMachineApiKeySession(CREDENTIAL).then(
-    () => null,
-    (error: unknown) => error,
-  );
+  const rejection = await resolveMachineApiKeySession(CREDENTIAL)
+    .then(() => null)
+    .catch((error: unknown) => error);
   if (rejection === null) {
     throw new Error("expected the credential to be rejected");
   }
@@ -126,10 +125,9 @@ describe("machine API key audience binding", () => {
   const expectRejectedOn = async (mode: McpMode): Promise<Error> => {
     const rejection = await resolveMachineApiKeySession(CREDENTIAL, {
       mode,
-    }).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })
+      .then(() => null)
+      .catch((error: unknown) => error);
     if (!(rejection instanceof Error)) {
       throw new TypeError(`expected the credential to be rejected on ${mode}`);
     }

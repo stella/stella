@@ -149,20 +149,21 @@ describe("deploymentFeatureGateExcept", () => {
   const pass = async (body: string | ReadableStream<Uint8Array>) => {
     const received: string[] = [];
     // The refusal is thrown for the error boundary to answer.
-    const thrown = await gate(
-      asTestRaw<RequestContext>({
-        request: new Request("http://localhost/feature", {
-          method: "PUT",
-          body,
+    const thrown = await Promise.allSettled([
+      gate(
+        asTestRaw<RequestContext>({
+          request: new Request("http://localhost/feature", {
+            method: "PUT",
+            body,
+          }),
         }),
-      }),
-      async (replacement) => {
-        received.push((await replacement?.request.text()) ?? "");
-        return new Response(null, { status: 204 });
-      },
-    ).then(
-      () => null,
-      (error: unknown) => error,
+        async (replacement) => {
+          received.push((await replacement?.request.text()) ?? "");
+          return new Response(null, { status: 204 });
+        },
+      ),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
     );
     return { thrown, received };
   };

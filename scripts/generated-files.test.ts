@@ -806,10 +806,10 @@ test("the planned allowlist is exactly the selected committed output union", () 
         .map((line) => line.split("=", 2)),
     );
     const selected = generatorsForFiles(paths.trim().split("\n"));
-    expect(values["ids"]?.split(",").filter(Boolean).toSorted()).toEqual(
+    expect(values.ids?.split(",").filter(Boolean).toSorted()).toEqual(
       selected.map(({ id }) => id).toSorted(),
     );
-    expect(values["allowed"]?.split("|").filter(Boolean).toSorted()).toEqual(
+    expect(values.allowed?.split("|").filter(Boolean).toSorted()).toEqual(
       allowedOutputs(selected).toSorted(),
     );
   }

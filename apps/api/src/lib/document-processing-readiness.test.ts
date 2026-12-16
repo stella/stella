@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { isTransientRedisConnectionError } from "@/api/lib/redis-client";
 import {
   installRecordingAnalytics,
@@ -262,12 +264,11 @@ describe("document OCR worker readiness", () => {
       // Deliberately pending to exercise the caller's deadline.
     });
 
-    const rejection: unknown = await readDocumentOcrAvailability(
-      async () => ({ live: await neverResolves, batch: null }),
-      5,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      readDocumentOcrAvailability(
+        async () => ({ live: await neverResolves, batch: null }),
+        5,
+      ),
     );
 
     expect(rejection).toMatchObject({
@@ -302,13 +303,12 @@ describe("document OCR worker readiness", () => {
       // Deliberately pending to exercise the caller's deadline.
     });
 
-    const rejection: unknown = await refreshDocumentOcrWorkerReadiness({
-      writeLease: async () => await neverResolves,
-      batchIntervalMinutes: 1440,
-      timeoutMs: 5, // timeout under test
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      refreshDocumentOcrWorkerReadiness({
+        writeLease: async () => await neverResolves,
+        batchIntervalMinutes: 1440,
+        timeoutMs: 5, // timeout under test
+      }),
     );
 
     expect(rejection).toMatchObject({

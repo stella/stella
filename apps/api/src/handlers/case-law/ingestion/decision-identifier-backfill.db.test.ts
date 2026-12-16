@@ -10,6 +10,7 @@ import {
   DECISION_IDENTIFIER_TYPES,
 } from "@stll/legal-ast/decision-identifier";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   CASE_LAW_DECISION_IDENTIFIER_BACKFILL_PHASE,
@@ -199,9 +200,9 @@ test("resumes committed pages and converges to an exact replay-safe projection",
   });
   // bun-types declares `.rejects.toThrow` as void; capture the rejection so
   // type-aware lint and the runtime observe the same promise.
-  const interruption: unknown = await interruptedRun.then(
-    () => null,
-    (error: unknown) => error,
+  const interruption: unknown = await Promise.allSettled([interruptedRun]).then(
+    ([settlement]): unknown =>
+      settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(interruption).toMatchObject({
     message: "simulated operator interruption",
@@ -570,11 +571,12 @@ test("projects all 512 typed identifiers with a full backfill page allowance", a
 });
 
 test("rejects a batch larger than the bounded backfill page", async () => {
-  const outcome: unknown = await runDecisionIdentifierBackfill(rootDb(), {
-    batchSize: 501,
-  }).then(
-    () => null,
-    (error: unknown) => error,
+  const outcome: unknown = await Promise.allSettled([
+    runDecisionIdentifierBackfill(rootDb(), {
+      batchSize: 501,
+    }),
+  ]).then(([settlement]): unknown =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(outcome).toMatchObject({
     message:
@@ -827,14 +829,13 @@ test("advances past malformed decisions but bounds non-converging retries", asyn
   });
 
   const progress: DecisionIdentifierBackfillProgress[] = [];
-  const outcome: unknown = await runDecisionIdentifierBackfill(rootDb(), {
-    batchSize: 1,
-    onProgress: (event) => {
-      progress.push(event);
-    },
-  }).then(
-    () => null,
-    (error: unknown) => error,
+  const outcome: unknown = await rejectionOf(
+    runDecisionIdentifierBackfill(rootDb(), {
+      batchSize: 1,
+      onProgress: (event) => {
+        progress.push(event);
+      },
+    }),
   );
 
   expect(outcome).toMatchObject({

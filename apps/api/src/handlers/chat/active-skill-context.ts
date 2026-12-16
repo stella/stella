@@ -70,9 +70,7 @@ const rejectDeclaration = ({
   what: string;
 }): void => {
   if (skill.source === "built-in") {
-    return panic(
-      `Built-in skill ${skill.toolName} ${what} it cannot: ${described}`,
-    );
+    panic(`Built-in skill ${skill.toolName} ${what} it cannot: ${described}`);
   }
   logger.warn(event, {
     "skill.id": skill.id,

@@ -92,8 +92,8 @@ test("the public reader role sees the denial it has to honour", async () => {
 });
 
 test("the reader role may read the denial and may not write one", async () => {
-  const refusal = await db
-    .transaction(async (tx) => {
+  const refusal = await Promise.allSettled([
+    db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_public_law_reader`);
       await tx.execute(
         sql`INSERT INTO case_law_corpus_tombstones
@@ -101,11 +101,10 @@ test("the reader role may read the denial and may not write one", async () => {
             VALUES ('pack:x@0+1#deadbeef', ${PACK_KEY}, ${DECISION_ID}, 'redaction')`,
       );
       return null;
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ]).then(([settlement]): unknown =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
 
   // Refusing to serve is a read; recording the refusal is not something the
   // serving role may do.

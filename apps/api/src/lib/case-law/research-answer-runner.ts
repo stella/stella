@@ -225,10 +225,11 @@ export const runResearchAnswers = async (
         claimedColumnIds,
         input,
         deps,
-      ).then(
-        () => null,
-        (error: unknown) => error ?? new Error("research answer run failed"),
-      );
+      )
+        .then(() => null)
+        .catch(
+          (error: unknown) => error ?? new Error("research answer run failed"),
+        );
       if (failure === null) {
         continue;
       }

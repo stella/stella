@@ -295,8 +295,7 @@ export const useEditSession = ({
     const checkpoint = queue.then(
       async () => await saveCheckpointNow(docxBuffer),
     );
-    checkpointQueueRef.current = checkpoint.then(
-      () => undefined,
+    checkpointQueueRef.current = Promise.allSettled([checkpoint]).then(
       () => undefined,
     );
     return await checkpoint;

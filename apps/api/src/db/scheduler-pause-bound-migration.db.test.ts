@@ -103,10 +103,7 @@ const snapshot = async (database: PGlite): Promise<Snapshot> => {
 };
 
 const rejectionFrom = async (run: Promise<unknown>): Promise<unknown> =>
-  await run.then(
-    () => null,
-    (error: unknown) => error,
-  );
+  await run.then(() => null).catch((error: unknown) => error);
 
 test("the migration changes no row; the boot bound ends overlong pauses at the maximum without losing anything", async () => {
   const database = new PGlite();

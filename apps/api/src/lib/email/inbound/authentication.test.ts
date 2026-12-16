@@ -144,18 +144,19 @@ test("local authentication bounds adversarial From header parsing", async () => 
   const raw = Buffer.from(
     `From:${from}\r\nTo: recipient@example.net\r\n\r\nBody`,
   );
-  const outcome = await verifier({
-    raw,
-    fromAddress: "member@example.com",
-    envelope: {
-      mailFrom: "member@example.com",
-      recipients: ["token@inbound.example.com"],
-      remoteIp: "192.0.2.1",
-      helo: "mail.example.com",
-    },
-  }).then(
-    () => null,
-    (error: unknown) => error,
+  const outcome = await Promise.allSettled([
+    verifier({
+      raw,
+      fromAddress: "member@example.com",
+      envelope: {
+        mailFrom: "member@example.com",
+        recipients: ["token@inbound.example.com"],
+        remoteIp: "192.0.2.1",
+        helo: "mail.example.com",
+      },
+    }),
+  ]).then(([settlement]): unknown =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
   expect(outcome === null || outcome instanceof Error).toBe(true);
 });

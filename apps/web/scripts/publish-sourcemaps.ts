@@ -157,7 +157,7 @@ export const publishSourcemapsWithRetry = async ({
       log(
         `Source map upload attempt ${attempt}/${attempts} failed${transient ? " after transient retries" : " with a non-transient error"}.`,
       );
-      return panic(
+      panic(
         `posthog-cli sourcemap process exited with ${result.exitCode}: ${result.stderr.trim()}`,
       );
     }

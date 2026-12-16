@@ -94,8 +94,9 @@ export const successfulQueries = (
   return queries;
 };
 
-export const legacyScreenOutcome = (result: ReturnType<typeof legacyScreen>) =>
-  result.isErr() ? { error: result.error } : { value: result.value };
+export const legacyScreenOutcome = (
+  result: ReturnType<typeof legacyScreen> | ReturnType<typeof screen>,
+) => (result.isErr() ? { error: result.error } : { value: result.value });
 
 // The fuzzy-search engine defines complete-result ordering; the independent
 // legacy score oracle is covered separately on the small edition fixture.

@@ -207,12 +207,10 @@ test("moves every connected row without a scope to reconnect-required, touching 
   ).toEqual([]);
 
   // The validated rule refuses a new connected row without a scope.
-  expect(
-    await insertConnection(client, { status: "connected", scope: null }).then(
-      () => "stored",
-      () => "refused",
-    ),
-  ).toBe("refused");
+  const [scopeless] = await Promise.allSettled([
+    insertConnection(client, { status: "connected", scope: null }),
+  ]);
+  expect(scopeless.status).toBe("rejected");
 }, 120_000);
 
 test("byte parameters bind as hex decoded in SQL, and only where rendered once", async () => {

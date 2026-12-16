@@ -1,6 +1,8 @@
 import { type Result as BetterResult, Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { AccountDeletionEffectClaim } from "@/api/lib/account-deletion-effect-store";
 import { ACCOUNT_DELETION_EFFECT_KIND } from "@/api/lib/account-deletion-effect-store";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -77,12 +79,8 @@ describe("account deletion cleanup queue", () => {
       Result.err(new Error("s3 unavailable")),
     );
 
-    const rejection: unknown = await processAccountDeletionCleanupRequest(
-      requestId,
-      cleanupDeps,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      processAccountDeletionCleanupRequest(requestId, cleanupDeps),
     );
 
     expect(rejection).toMatchObject({ message: "s3 unavailable" });

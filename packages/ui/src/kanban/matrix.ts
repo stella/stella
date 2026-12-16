@@ -109,7 +109,7 @@ const assertUniqueColumnIdentities = (
   for (const column of columns) {
     const identity = getKanbanBoardColumnIdentity(column);
     if (identities.has(identity)) {
-      return panic(`Duplicate Kanban board column identity: ${identity}`);
+      panic(`Duplicate Kanban board column identity: ${identity}`);
     }
     identities.add(identity);
   }

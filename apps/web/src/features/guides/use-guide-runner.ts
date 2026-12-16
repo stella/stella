@@ -52,15 +52,14 @@ const delay = async (ms: number, signal: AbortSignal): Promise<boolean> => {
     await sleep(ms);
     return true;
   }
-  return await sleep(ms, { signal }).then(
-    () => true,
-    (error: unknown) => {
+  return await sleep(ms, { signal })
+    .then(() => true)
+    .catch((error: unknown) => {
       if (signal.aborted && Object.is(error, signal.reason)) {
         return false;
       }
       return panic("Sleep rejected without caller cancellation", error);
-    },
-  );
+    });
 };
 
 // Races this consumer's await against the run's abort signal. The query

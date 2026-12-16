@@ -71,7 +71,7 @@ export const createMultipartSink = ({
   return {
     write: async (chunk: Uint8Array): Promise<void> => {
       if (status !== "open") {
-        return panic("Cannot write to a completed multipart upload");
+        panic("Cannot write to a completed multipart upload");
       }
       for (let offset = 0; offset < chunk.byteLength;) {
         const length = Math.min(
@@ -89,7 +89,7 @@ export const createMultipartSink = ({
     },
     end: async (): Promise<void> => {
       if (status !== "open") {
-        return panic("Cannot complete a multipart upload twice");
+        panic("Cannot complete a multipart upload twice");
       }
       status = "closed";
       if (bufferedBytes > 0) {

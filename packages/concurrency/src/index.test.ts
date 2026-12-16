@@ -169,10 +169,9 @@ describe("streamWithConcurrency", () => {
         yielded.push(value);
       }
       return null;
-    })().then(
-      () => null,
-      (error: unknown) => error,
-    );
+    })()
+      .then(() => null)
+      .catch((error: unknown) => error);
     await failed.promise;
     await Promise.resolve();
     releaseOthers.resolve();

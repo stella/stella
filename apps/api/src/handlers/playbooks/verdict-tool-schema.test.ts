@@ -41,7 +41,6 @@ describe("playbookVerdictToolSchema — ResolvedTiers embedding", () => {
 
   test("requires the tiers snapshot", () => {
     const { tiers: _tiers, ...withoutTiers } = verdictTool;
-    void _tiers;
     expect(v.is(playbookVerdictToolSchema, withoutTiers)).toBe(false);
   });
 

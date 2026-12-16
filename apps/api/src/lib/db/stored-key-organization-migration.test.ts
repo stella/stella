@@ -2,6 +2,8 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 const scopeMigration = readFileSync(
   new URL(
     "../../../drizzle/20261020000100_stored_keys_organization_scope/migration.sql",
@@ -115,15 +117,12 @@ describe.skipIf(!enabled)(
         `${OTHER_ORGANIZATION_ID}/${Bun.randomUUIDv7()}.pdf`,
       ],
     ])("refuses %s on a new row", async (_description, s3Key) => {
-      const rejection = await database
-        .query(
+      const rejection = await rejectionOf(
+        database.query(
           "INSERT INTO public.user_files (id, user_id, thread_id, s3_key) VALUES ($1, $2, $3, $4)",
           [Bun.randomUUIDv7(), USER_ID, THREAD_ID, s3Key],
-        )
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        ),
+      );
       expect(rejection).toMatchObject({
         message: expect.stringContaining(
           "user_files.s3_key must use its organization prefix",
@@ -132,15 +131,12 @@ describe.skipIf(!enabled)(
     });
 
     test("refuses moving an uploader-owned row to another organization's thread", async () => {
-      const rejection = await database
-        .query("UPDATE public.user_files SET thread_id = $1 WHERE id = $2", [
-          OTHER_ORGANIZATION_THREAD_ID,
-          LEGACY_FILE_ID,
-        ])
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const rejection = await rejectionOf(
+        database.query(
+          "UPDATE public.user_files SET thread_id = $1 WHERE id = $2",
+          [OTHER_ORGANIZATION_THREAD_ID, LEGACY_FILE_ID],
+        ),
+      );
       expect(rejection).toMatchObject({
         message: expect.stringContaining(
           "user_files cannot move to another organization",
@@ -164,15 +160,12 @@ describe.skipIf(!enabled)(
     });
 
     test("refuses an update that changes the stored key", async () => {
-      const rejection = await database
-        .query("UPDATE public.user_files SET s3_key = $1 WHERE id = $2", [
-          `${ORGANIZATION_ID}/${Bun.randomUUIDv7()}.pdf`,
-          LEGACY_FILE_ID,
-        ])
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+      const rejection = await rejectionOf(
+        database.query(
+          "UPDATE public.user_files SET s3_key = $1 WHERE id = $2",
+          [`${ORGANIZATION_ID}/${Bun.randomUUIDv7()}.pdf`, LEGACY_FILE_ID],
+        ),
+      );
       expect(rejection).toMatchObject({
         message: expect.stringContaining("user_files.s3_key is immutable"),
       });

@@ -2,6 +2,7 @@ import { eslintCompatPlugin } from "@oxlint/plugins";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
+import { staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   isAstNode,
@@ -285,7 +286,7 @@ export default eslintCompatPlugin({
             for (const registration of registered) {
               if (!found.some((unit) => unit.name === registration.fn)) {
                 context.report({
-                  node,
+                  node: staleReportNode(node),
                   messageId: "stale",
                   data: { name: registration.fn },
                 });

@@ -8,7 +8,7 @@ export function localRead() {
 }
 
 export function blockRead() {
-  {
+  { // oxlint-disable-line no-lone-blocks -- fixture: the block scope is the case under test
     let blockValue = blockLater;
     blockValue++;
     let blockLater = 1;

@@ -12,6 +12,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { compareCodeUnit } from "@stll/collation";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
@@ -311,12 +312,8 @@ describe("batched supplemental rebuild", () => {
     const failing = countingDatabase({
       failAt: { transaction: 2, statement: 5 },
     });
-    const failure: unknown = await upsertWorkspaceSearchDocuments(
-      ids,
-      failing.database,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const failure: unknown = await rejectionOf(
+      upsertWorkspaceSearchDocuments(ids, failing.database),
     );
     expect(failure).toMatchObject({
       message: "injected projection write failure",

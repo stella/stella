@@ -184,18 +184,17 @@ test("the revision shares the projection mutation transaction", async () => {
   const beforeRollback = await revision();
   // bun-types declares `.rejects.toThrow` as void, so awaiting it trips
   // type-aware lint; capture the rejection explicitly instead.
-  const rejection: unknown = await db
-    .transaction(async (tx) => {
+  const rejection: unknown = await Promise.allSettled([
+    db.transaction(async (tx) => {
       await tx
         .update(corpusIndexProjectionStates)
         .set({ updatedAt: new Date("2026-08-26T00:00:05.000Z") })
         .where(eq(corpusIndexProjectionStates.entityId, ENTITY_IDS[0]));
       throw new Error("roll back revision fixture");
-    })
-    .then(
-      () => null,
-      (error: unknown) => error,
-    );
+    }),
+  ]).then(([settlement]): unknown =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
+  );
 
   expect(rejection).toBeInstanceOf(Error);
   expect(rejection).toMatchObject({ message: "roll back revision fixture" });

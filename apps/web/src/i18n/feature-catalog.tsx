@@ -80,13 +80,12 @@ export const defineFeatureCatalog = <TMessages extends CatalogMessages>(
     // `use()` hands the rejection to the error boundary; this only forgets
     // the failed load, and its own promise never rejects.
     detached(
-      started.then(
-        () => undefined,
-        (_error: unknown) => {
+      started
+        .then(() => undefined)
+        .catch((_error: unknown) => {
           // The error reaches the error boundary through `use()`.
           loading.delete(lang);
-        },
-      ),
+        }),
       "i18n.feature-catalog-retry",
     );
   };

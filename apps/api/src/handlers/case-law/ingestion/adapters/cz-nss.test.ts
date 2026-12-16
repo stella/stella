@@ -520,9 +520,8 @@ const installStub = ({
  * type-aware lint; capture the rejection explicitly instead.
  */
 const rejectionOf = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    () => null,
-    (error: unknown) => error,
+  await Promise.allSettled([promise]).then(([settlement]): unknown =>
+    settlement.status === "fulfilled" ? null : settlement.reason,
   );
 
 /**

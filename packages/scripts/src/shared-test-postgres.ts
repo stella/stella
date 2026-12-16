@@ -433,8 +433,8 @@ const collectUnusedTemplates = async (session: ReservedSQL, state: string) => {
       break;
     }
     for (const worker of workers) {
-      const tree = worker["tree_path"];
-      const database = worker["database_name"];
+      const tree = worker.tree_path;
+      const database = worker.database_name;
       if (
         typeof tree !== "string" ||
         typeof database !== "string" ||
@@ -482,8 +482,8 @@ const collectUnusedTemplates = async (session: ReservedSQL, state: string) => {
     WHERE unused_since <= now() - ${SHARED_TEST_TEMPLATE_TTL_MS} * interval '1 millisecond'
     ORDER BY unused_since, history_key LIMIT ${TEMPLATE_GC_BATCH_SIZE}`;
   for (const row of expired) {
-    const key = row["history_key"];
-    const template = row["template_name"];
+    const key = row.history_key;
+    const template = row.template_name;
     if (
       typeof template !== "string" ||
       typeof key !== "string" ||
@@ -527,7 +527,7 @@ const ensureWorkerTemplate = async ({
   const template = sharedTestTemplateName(history.key);
   const existing =
     await session`SELECT status FROM stella_shared_test.templates WHERE history_key = ${history.key}`;
-  if (existing.at(0)?.["status"] === TEMPLATE_STATUS.ready) {
+  if (existing.at(0)?.status === TEMPLATE_STATUS.ready) {
     return Result.ok({ key: history.key, template });
   }
   await session`INSERT INTO stella_shared_test.templates (history_key, template_name, status)
@@ -754,7 +754,7 @@ const run = async (withConnection: WithSharedTestConnection) => {
         const { key, template } = prepared.value;
         const registered =
           await session`SELECT history_key FROM stella_shared_test.worktrees WHERE database_name = ${database}`;
-        if (registered.length && registered.at(0)?.["history_key"] !== key) {
+        if (registered.length && registered.at(0)?.history_key !== key) {
           return Result.err(
             new SharedTestPostgresError({
               message:

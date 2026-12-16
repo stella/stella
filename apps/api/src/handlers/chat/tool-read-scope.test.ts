@@ -3,6 +3,8 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import {
   createToolReadScopeRecorder,
   recordToolReadScope,
@@ -119,11 +121,8 @@ describe("tool read scope", () => {
     const tools = recordToolReadScope({ recorder, tools: { read } });
     recorder.startTurn();
 
-    const rejection: unknown = await Promise.resolve(
-      tools["read"]?.execute?.({}, undefined),
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      Promise.resolve(tools["read"]?.execute?.({}, undefined)),
     );
 
     expect(rejection).toBeInstanceOf(Error);

@@ -408,12 +408,11 @@ test("the receipt's digest is reproducible from the stored row and covers actor,
     sql`evidence = evidence || '{"to": "case_law_v7"}'::jsonb`,
   ]) {
     // db-await-in-loop: one rejected update per covered column
-    const updated = await db
-      .execute(sql`UPDATE corpus_index_generation_flips SET ${change}`)
-      .then(
-        () => "updated",
-        (error: unknown) => error,
-      );
+    const updated = await Promise.allSettled([
+      db.execute(sql`UPDATE corpus_index_generation_flips SET ${change}`),
+    ]).then(([settlement]): unknown =>
+      settlement.status === "fulfilled" ? "updated" : settlement.reason,
+    );
     expect(isPgError(updated, "23514")).toBe(true);
   }
 });
@@ -1199,12 +1198,11 @@ test("every inserted state takes its insert order, which no update changes", asy
     .execute(
       sql`UPDATE ${corpusIndexProjectionStates} SET created_seq = NULL WHERE entity_id = ${entityId(1)}`,
     )
-    .then(
-      () => "updated",
-      (error: unknown) =>
-        isPgError(error, "P0001")
-          ? "refused"
-          : panic("unexpected update failure", error),
+    .then(() => "updated")
+    .catch((error: unknown) =>
+      isPgError(error, "P0001")
+        ? "refused"
+        : panic("unexpected update failure", error),
     );
   expect(moved).toBe("refused");
 });

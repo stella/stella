@@ -9,6 +9,7 @@ import {
   LEGISLATION_WINDOW_DISPOSITION_BASES,
   LEGISLATION_WINDOW_DISPOSITIONS,
 } from "@stll/api-contract/legislation-expression";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -45,17 +46,12 @@ const IRI = "https://example.test/eli/cz/sb/2012/89/2025-07-01";
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
-const rejection = async (write: Promise<unknown>): Promise<string> =>
-  await write.then(
-    () => panic("expected the database to refuse the write"),
-    (error: unknown) => {
-      const cause: unknown =
-        error instanceof Error && error.cause !== undefined
-          ? error.cause
-          : error;
-      return cause instanceof Error ? cause.message : String(cause);
-    },
-  );
+const rejection = async (write: Promise<unknown>): Promise<string> => {
+  const error = await rejectionOf(write);
+  const cause: unknown =
+    error instanceof Error && error.cause !== undefined ? error.cause : error;
+  return cause instanceof Error ? cause.message : String(cause);
+};
 
 const baseRow = {
   sourceId: SOURCE_ID,

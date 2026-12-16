@@ -152,7 +152,8 @@ describe("useResourceMutation", () => {
 });
 
 // Compile-time type contract checks (never executed at runtime).
-const useResourceMutationTypeContracts = () => {
+// Exported so the compiler keeps checking constructions nothing calls.
+export const useResourceMutationTypeContracts = () => {
   // Valid: workspace-scoped mutation with workspaceId in variables
   const validWorkspace = useResourceMutation({
     resource: { mutation: "createTimeEntry" },
@@ -209,5 +210,3 @@ const useResourceMutationTypeContracts = () => {
 
   return _validWorkspaceData;
 };
-
-void useResourceMutationTypeContracts;

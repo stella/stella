@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { runInNewContext } from "node:vm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { isConnectionFailure } from "./connection-failure";
 
 describe("connection failure classification", () => {
@@ -12,10 +14,7 @@ describe("connection failure classification", () => {
     });
     const url = server.url;
     await server.stop(true);
-    const cause = await fetch(url).then(
-      () => undefined,
-      (error: unknown) => error,
-    );
+    const cause = await rejectionOf(fetch(url));
     expect(cause).toBeInstanceOf(TypeError);
     if (!(cause instanceof TypeError) || !("code" in cause)) {
       throw new TypeError("Expected a coded transport error");

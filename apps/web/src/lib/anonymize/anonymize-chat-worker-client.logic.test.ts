@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import type { ChatAnonResult } from "@stll/anonymize-chat";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { ClientOperationError } from "@/lib/errors/client";
 
@@ -107,12 +108,7 @@ const RESULT = {
 const REQUEST = { text: "Jan Novák", workspaceId: "matter-1" } as const;
 
 const captureRejection = async (promise: Promise<unknown>): Promise<unknown> =>
-  await promise.then(
-    () => {
-      throw new Error("Expected the operation to reject");
-    },
-    (error: unknown) => error,
-  );
+  await rejectionOf(promise);
 
 const setup = ({ maxPendingRequests = 32 } = {}) => {
   const clock = new FakeClock();

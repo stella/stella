@@ -249,10 +249,8 @@ if (!databaseUrl || !runPostgresTests) {
           searchableText: "attempted restored text",
           title: "Attempted restored title",
         })
-        .then(
-          () => null,
-          (error: unknown) => error,
-        );
+        .then(() => null)
+        .catch((error: unknown) => error);
       expect(rejectedProjection).toBeInstanceOf(Error);
       expect(
         await db
@@ -293,17 +291,13 @@ if (!databaseUrl || !runPostgresTests) {
       });
       await redactionReady;
 
-      const staleWriter = db
-        .insert(caseLawSearchDocuments)
-        .values({
+      const staleWriter = Promise.allSettled([
+        db.insert(caseLawSearchDocuments).values({
           decisionId: raceDecision.id,
           searchableText: "attempted concurrent restoration",
           title: "Attempted concurrent restoration",
-        })
-        .then(
-          () => "written" as const,
-          () => "rejected" as const,
-        );
+        }),
+      ]);
       try {
         expect(
           await rejectionOf(
@@ -317,7 +311,8 @@ if (!databaseUrl || !runPostgresTests) {
         releaseRedaction?.();
         await heldRedaction;
       }
-      expect(await staleWriter).toBe("rejected");
+      const [staleWrite] = await staleWriter;
+      expect(staleWrite.status).toBe("rejected");
       expect(
         await db
           .select({ id: caseLawSearchDocuments.decisionId })

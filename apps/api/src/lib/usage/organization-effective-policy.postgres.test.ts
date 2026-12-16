@@ -1,3 +1,4 @@
+import { describe, expect, test } from "bun:test";
 /**
  * The effective-policy owner on the real engine: every access state, every
  * entitlement source and status of `entitlementLimitDisposition`, both
@@ -9,10 +10,9 @@
  * runs in one transaction that is rolled back, so the free floor never
  * leaks into another suite.
  */
-
-import { describe, expect, test } from "bun:test";
 import { eq, sql, TransactionRollbackError } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { DAY_IN_MS } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
@@ -349,15 +349,13 @@ if (!databaseUrl || !runPostgresTests) {
             await observe("seeded");
             tx.rollback();
           })
-          .then(
-            () => "committed" as const,
-            (error: unknown) => {
-              if (error instanceof TransactionRollbackError) {
-                return "rolled_back" as const;
-              }
-              throw error;
-            },
-          );
+          .then(() => "committed" as const)
+          .catch((error: unknown) => {
+            if (error instanceof TransactionRollbackError) {
+              return "rolled_back" as const;
+            }
+            throw error;
+          });
         expect(outcome).toBe("rolled_back");
       });
     });
@@ -422,8 +420,8 @@ if (!databaseUrl || !runPostgresTests) {
                 eq(organizationAccessStates.organizationId, organizationId),
               );
 
-            const refused = await tx
-              .transaction(
+            const refused = await rejectionOf(
+              tx.transaction(
                 async (savepoint) =>
                   await savepoint.insert(member).values({
                     id: mintAuthProviderIdValue(),
@@ -432,11 +430,8 @@ if (!databaseUrl || !runPostgresTests) {
                     role: "member",
                     createdAt: new Date(),
                   }),
-              )
-              .then(
-                () => null,
-                (error: unknown) => error,
-              );
+              ),
+            );
             expect(
               String(refused instanceof Error && errorChain(refused)),
             ).toContain("organization member capacity reached");
@@ -447,8 +442,8 @@ if (!databaseUrl || !runPostgresTests) {
             );
             expect(readRow(members)?.["members"]).toBe(2);
 
-            const second = await tx
-              .transaction(
+            const second = await rejectionOf(
+              tx.transaction(
                 async (savepoint) =>
                   await savepoint.insert(usagePolicies).values({
                     id: createSafeId<"usagePolicy">(),
@@ -460,25 +455,20 @@ if (!databaseUrl || !runPostgresTests) {
                     storageBytesPerAssignment: FREE_STORAGE_BYTES,
                     serviceActionsPerPeriod: 3,
                   }),
-              )
-              .then(
-                () => null,
-                (error: unknown) => error,
-              );
+              ),
+            );
             expect(
               String(second instanceof Error && errorChain(second)),
             ).toContain("usage_policies_free_active_uidx");
             tx.rollback();
           })
-          .then(
-            () => "committed" as const,
-            (error: unknown) => {
-              if (error instanceof TransactionRollbackError) {
-                return "rolled_back" as const;
-              }
-              throw error;
-            },
-          );
+          .then(() => "committed" as const)
+          .catch((error: unknown) => {
+            if (error instanceof TransactionRollbackError) {
+              return "rolled_back" as const;
+            }
+            throw error;
+          });
         expect(outcome).toBe("rolled_back");
       });
     });

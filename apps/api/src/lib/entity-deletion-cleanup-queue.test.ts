@@ -1,6 +1,8 @@
 import { type Result as BetterResult, Result } from "better-result";
 import { beforeEach, describe, expect, mock, test } from "bun:test";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { processEntityDeletionCleanupRequest } from "@/api/lib/entities/deletion-cleanup-request";
 import { ENTITY_DELETION_EFFECT_KIND } from "@/api/lib/entity-deletion-effect-store";
@@ -76,12 +78,8 @@ describe("entity deletion cleanup queue", () => {
       Result.err(new Error("storage unavailable")),
     );
 
-    const rejection: unknown = await processEntityDeletionCleanupRequest(
-      requestId,
-      cleanupDeps,
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      processEntityDeletionCleanupRequest(requestId, cleanupDeps),
     );
     expect(rejection).toMatchObject({ message: "storage unavailable" });
     expect(deleteS3KeysMock).toHaveBeenCalledTimes(1);
@@ -107,12 +105,11 @@ describe("entity deletion cleanup queue", () => {
       return Result.ok();
     });
 
-    const rejection: unknown = await processEntityDeletionCleanupRequest(
-      requestId,
-      { ...cleanupDeps, storageDeleteTimeoutMs: 5 },
-    ).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      processEntityDeletionCleanupRequest(requestId, {
+        ...cleanupDeps,
+        storageDeleteTimeoutMs: 5,
+      }),
     );
 
     expect(rejection).toBeInstanceOf(TimeoutError);
@@ -185,14 +182,13 @@ describe("entity deletion cleanup queue", () => {
         }
       },
     );
-    const rejection: unknown = await deliverEntityDeletionCleanupCandidates({
-      enqueueCleanup,
-      failedIds: [requestId],
-      pendingIds: [requestId],
-      processingIds: [requestId],
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const rejection: unknown = await rejectionOf(
+      deliverEntityDeletionCleanupCandidates({
+        enqueueCleanup,
+        failedIds: [requestId],
+        pendingIds: [requestId],
+        processingIds: [requestId],
+      }),
     );
 
     expect(rejection).toBeInstanceOf(TimeoutError);

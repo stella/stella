@@ -116,13 +116,12 @@ const settle = async <T>(
   promise: Promise<T>,
 ): Promise<{ status: "ok"; value: T } | { status: "error"; error: unknown }> =>
   await settledWithin(
-    promise.then(
-      (value): { status: "ok"; value: T } => ({ status: "ok", value }),
-      (error: unknown): { status: "error"; error: unknown } => ({
+    promise
+      .then((value): { status: "ok"; value: T } => ({ status: "ok", value }))
+      .catch((error: unknown): { status: "error"; error: unknown } => ({
         status: "error",
         error,
-      }),
-    ),
+      })),
     {
       description: "Valkey consumer to settle",
       timeoutMs: SETTLE_BUDGET_MS,
