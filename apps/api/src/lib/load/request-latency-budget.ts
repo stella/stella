@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
@@ -42,9 +42,38 @@ type RequestLatencyScope = {
   readonly answerAtMs?: number | undefined;
 };
 
-const requestLatencyScope = contextStore<RequestLatencyScope>(
+/**
+ * Read at each use: a request's scope is fixed, while one several requests
+ * share grows as they join it (`sharedLatencyBudget`). Undefined when the
+ * work is bounded by no deadline, as outside a scope.
+ */
+type LatencyScopeReader = () => RequestLatencyScope | undefined;
+
+const requestLatencyScope = contextStore<LatencyScopeReader>(
   "load.request-latency",
 );
+
+const currentScope = (): RequestLatencyScope | undefined =>
+  requestLatencyScope.getStore()?.();
+
+/**
+ * Run `fn` in a scope derived from the current one, re-derived at each read
+ * so it follows a shared scope as it grows. Outside a scope, `fn` runs as it
+ * is.
+ */
+const runInDerivedScope = <T>(
+  derive: (scope: RequestLatencyScope) => RequestLatencyScope,
+  fn: () => T,
+): T => {
+  const parent = requestLatencyScope.getStore();
+  if (parent === undefined) {
+    return fn();
+  }
+  return requestLatencyScope.run(() => {
+    const scope = parent();
+    return scope === undefined ? undefined : latencyScope(derive(scope));
+  }, fn);
+};
 
 /**
  * The one way a scope is made. An answer due before the work began is due at
@@ -85,16 +114,19 @@ export const runWithinRequestLatencyBudget = <T>(
     answerAtMs?: number | undefined;
   },
   fn: () => T,
-): T =>
-  requestLatencyScope.run(
-    latencyScope({
-      label,
-      budgetMs,
-      deadlineAtMs: startedAtMs + budgetMs,
-      answerAtMs,
-    }),
-    fn,
-  );
+): T => {
+  const scope = latencyScope({
+    label,
+    budgetMs,
+    deadlineAtMs: startedAtMs + budgetMs,
+    answerAtMs,
+  });
+  return requestLatencyScope.run(() => scope, fn);
+};
+
+/** When a scope's work began: its budget is counted from there. */
+const startedAtOf = (scope: RequestLatencyScope): number =>
+  scope.deadlineAtMs - scope.budgetMs;
 
 /**
  * Run `fn` under a deadline `reserveMs` before the request's, so everything
@@ -105,23 +137,19 @@ export const runWithinRequestLatencyBudget = <T>(
 export const runBeforeRequestDeadline = <T>(
   { label, reserveMs }: { label: string; reserveMs: number },
   fn: () => T,
-): T => {
-  const scope = requestLatencyScope.getStore();
-  return scope === undefined
-    ? fn()
-    : requestLatencyScope.run(
-        latencyScope({
-          label,
-          budgetMs: scope.budgetMs - reserveMs,
-          deadlineAtMs: scope.deadlineAtMs - reserveMs,
-          answerAtMs:
-            scope.answerAtMs === undefined
-              ? undefined
-              : scope.answerAtMs - reserveMs,
-        }),
-        fn,
-      );
-};
+): T =>
+  runInDerivedScope(
+    (scope) => ({
+      label,
+      budgetMs: scope.budgetMs - reserveMs,
+      deadlineAtMs: scope.deadlineAtMs - reserveMs,
+      answerAtMs:
+        scope.answerAtMs === undefined
+          ? undefined
+          : scope.answerAtMs - reserveMs,
+    }),
+    fn,
+  );
 
 /** When the caller must have its answer: never later than the budget's end. */
 const answerDeadlineAtMs = (scope: RequestLatencyScope): number =>
@@ -134,7 +162,7 @@ const answerDeadlineAtMs = (scope: RequestLatencyScope): number =>
  * answer.
  */
 export const remainingAnswerTimeMs = (): number | undefined => {
-  const scope = requestLatencyScope.getStore();
+  const scope = currentScope();
   return scope === undefined
     ? undefined
     : Math.max(0, answerDeadlineAtMs(scope) - performance.now());
@@ -146,21 +174,15 @@ export const remainingAnswerTimeMs = (): number | undefined => {
  * already in hand past it. They keep the request's place in shared queues.
  * Outside a scope, `fn` runs as it is.
  */
-export const runBeforeAnswerDeadline = <T>(fn: () => T): T => {
-  const scope = requestLatencyScope.getStore();
-  if (scope === undefined) {
-    return fn();
-  }
-  const deadlineAtMs = answerDeadlineAtMs(scope);
-  return requestLatencyScope.run(
-    latencyScope({
+export const runBeforeAnswerDeadline = <T>(fn: () => T): T =>
+  runInDerivedScope((scope) => {
+    const deadlineAtMs = answerDeadlineAtMs(scope);
+    return {
       ...scope,
       budgetMs: scope.budgetMs - (scope.deadlineAtMs - deadlineAtMs),
       deadlineAtMs,
-    }),
-    fn,
-  );
-};
+    };
+  }, fn);
 
 /**
  * Run `fn` wanting its answer in hand once `share` of the whole budget has
@@ -170,23 +192,18 @@ export const runBeforeAnswerDeadline = <T>(fn: () => T): T => {
  * call, not of what was left when the work began. Outside a scope, `fn` runs
  * as it is.
  */
-export const runWithAnswerDeadline = <T>(share: number, fn: () => T): T => {
-  const scope = requestLatencyScope.getStore();
-  if (scope === undefined) {
-    return fn();
-  }
-  return requestLatencyScope.run(
-    latencyScope({
+export const runWithAnswerDeadline = <T>(share: number, fn: () => T): T =>
+  runInDerivedScope(
+    (scope) => ({
       ...scope,
       answerAtMs: scope.deadlineAtMs - scope.budgetMs * (1 - share),
     }),
     fn,
   );
-};
 
 /** What is left of the current request's budget; undefined outside a scope. */
 export const remainingRequestBudgetMs = (): number | undefined => {
-  const scope = requestLatencyScope.getStore();
+  const scope = currentScope();
   return scope === undefined
     ? undefined
     : Math.max(0, scope.deadlineAtMs - performance.now());
@@ -198,8 +215,69 @@ export const remainingRequestBudgetMs = (): number | undefined => {
  * order by it, so the request that has waited longest goes first.
  */
 export const requestStartedAtMs = (): number | undefined => {
-  const scope = requestLatencyScope.getStore();
-  return scope === undefined ? undefined : scope.deadlineAtMs - scope.budgetMs;
+  const scope = currentScope();
+  return scope === undefined ? undefined : startedAtOf(scope);
+};
+
+/**
+ * The latency budget of work several requests share. It runs as long as the
+ * latest of theirs, counted from the earliest start, and wants its answer
+ * when the latest of them does: no caller's budget cuts the work short for
+ * another, and none shrinks it by leaving. A caller bounded by no deadline
+ * leaves the work unbounded. Timeouts already set when a caller joins keep
+ * the deadline they were set with.
+ */
+export const sharedLatencyBudget = () => {
+  let shared:
+    | { type: "open" }
+    | { type: "bounded"; scope: RequestLatencyScope }
+    | { type: "unbounded" } = { type: "open" };
+  const read = () => (shared.type === "bounded" ? shared.scope : undefined);
+  return {
+    /**
+     * Grow the budget to the current request's. `extended` when the work
+     * would otherwise have had to end before this request's deadline.
+     */
+    addCaller: (): "extended" | "within" => {
+      const own = currentScope();
+      switch (shared.type) {
+        case "unbounded":
+          return "within";
+        case "open":
+          shared =
+            own === undefined
+              ? { type: "unbounded" }
+              : { type: "bounded", scope: own };
+          return "extended";
+        case "bounded": {
+          if (own === undefined) {
+            shared = { type: "unbounded" };
+            return "extended";
+          }
+          const { scope } = shared;
+          const startedAtMs = Math.min(startedAtOf(scope), startedAtOf(own));
+          const deadlineAtMs = Math.max(scope.deadlineAtMs, own.deadlineAtMs);
+          shared = {
+            type: "bounded",
+            scope: latencyScope({
+              label: scope.label,
+              budgetMs: deadlineAtMs - startedAtMs,
+              deadlineAtMs,
+              answerAtMs: Math.max(
+                answerDeadlineAtMs(scope),
+                answerDeadlineAtMs(own),
+              ),
+            }),
+          };
+          return own.deadlineAtMs > scope.deadlineAtMs ? "extended" : "within";
+        }
+        default:
+          shared satisfies never;
+          return panic("Unknown shared latency budget");
+      }
+    },
+    run: <T>(fn: () => T): T => requestLatencyScope.run(read, fn),
+  };
 };
 
 /**
@@ -301,7 +379,7 @@ export const requestBudgetExpiry = (
   cause: unknown,
   { clampedTimeout }: { clampedTimeout: boolean },
 ): TimeoutError | undefined => {
-  const scope = requestLatencyScope.getStore();
+  const scope = currentScope();
   if (scope === undefined || !clampedTimeout) {
     return undefined;
   }

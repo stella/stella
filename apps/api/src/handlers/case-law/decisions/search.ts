@@ -725,7 +725,15 @@ const answerDecisionsSearch = async ({
     return status(400, { message: docketRefusal });
   }
 
-  const scopedBody = { ...body, country };
+  // A shared search runs under no tenant's policy: its page is the one the
+  // coalescing key names.
+  const scopedBody = {
+    ...body,
+    country,
+    limit: normalizeTenantPageLimit(
+      body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
+    ),
+  };
   if (envBase.LEGAL_SEARCH_PROVIDER === "corpus-index") {
     const readServingTarget = corpusIndexRequestConfiguration({
       body: scopedBody,

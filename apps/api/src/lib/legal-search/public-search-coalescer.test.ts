@@ -1,10 +1,14 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, spyOn, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import {
+  runAsCorpusSearchCaller,
+  runWithPatientCorpusReads,
+} from "@/api/lib/legal-search/corpus-index-admission";
 import {
   getPublicReadSignal,
   runWithPublicReadScope,
@@ -13,8 +17,15 @@ import {
 import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
 import {
   findRequestBudgetExpiry,
+  remainingRequestBudgetMs,
+  requestBudgetExpiry,
+  requestStartedAtMs,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
+import {
+  getTenantActionSizePolicy,
+  withTenantActionSizePolicy,
+} from "@/api/lib/rate-limit/action-size-limits";
 import { createManualTiming } from "@/api/tests/helpers/fake-public-read-slots";
 
 type Answer = { value: number; complete: boolean };
@@ -385,6 +396,144 @@ describe("a shared search runs as its own", () => {
     } finally {
       performanceNow.mockRestore();
     }
+  });
+});
+
+describe("a shared search belongs to no caller's request", () => {
+  /** A clock for budgets, deadlines and the coalescer's timers alike. */
+  const manualClock = () => {
+    const clock = createManualTiming();
+    const performanceNow = spyOn(performance, "now").mockImplementation(() =>
+      clock.timing.now(),
+    );
+    const coalescer = createPublicSearchCoalescer<Answer>({
+      limits: { maxEntries: 16, maxBytes: 1024 * 1024, ttlMs: 1000 },
+      now: () => 0,
+      schedule: clock.timing.schedule,
+    });
+    return {
+      clock,
+      coalescer,
+      [Symbol.dispose]: () => performanceNow.mockRestore(),
+    };
+  };
+
+  test("its run reads none of its starter's request context", async () => {
+    using timed = manualClock();
+    const seen = deferred<unknown>();
+    const policy = withTenantActionSizePolicy(
+      { pageSize: 5, requestBytes: 1024, responseBytes: 1024 },
+      () =>
+        runAsCorpusSearchCaller("starter", () =>
+          runWithPatientCorpusReads(() =>
+            runWithinRequestLatencyBudget(
+              { label: "search_case_law", budgetMs: 1000 },
+              () =>
+                searchAsCaller(
+                  async () =>
+                    await timed.coalescer.search({
+                      key: "k",
+                      cacheable,
+                      run: async () => {
+                        seen.resolve({
+                          tenantPolicy: getTenantActionSizePolicy(),
+                          remainingMs: remainingRequestBudgetMs(),
+                        });
+                        return await Promise.resolve({
+                          value: 1,
+                          complete: false,
+                        });
+                      },
+                    }),
+                  new AbortController().signal,
+                ),
+            ),
+          ),
+        ),
+    );
+    await policy.answered;
+    expect(await seen.promise).toEqual({
+      tenantPolicy: undefined,
+      remainingMs: 1000,
+    });
+  });
+
+  test("its budget grows to its latest caller's and keeps it when the starter leaves", async () => {
+    using timed = manualClock();
+    const gate = deferred<undefined>();
+    const budgets: (number | undefined)[] = [];
+    const search = async () =>
+      await timed.coalescer.search({
+        key: "k",
+        cacheable,
+        run: async () => {
+          await gate.promise;
+          budgets.push(remainingRequestBudgetMs(), requestStartedAtMs());
+          return { value: 3, complete: false };
+        },
+      });
+    const starterLeaves = new AbortController();
+    const starter = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 1000 },
+      () => searchAsCaller(search, starterLeaves.signal),
+    );
+    await timed.clock.advance(500);
+    const follower = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 1000 },
+      () => searchAsCaller(search, new AbortController().signal),
+    );
+    await timed.clock.settle();
+    starterLeaves.abort(new Error("starter left"));
+    await timed.clock.advance(400);
+    gate.resolve(undefined);
+    await timed.clock.settle();
+    // The follower's deadline at 1500, counted from the starter's start.
+    expect(budgets).toEqual([600, 0]);
+    expect(starter.outcome).toEqual(Result.err(new Error("starter left")));
+    expect(follower.outcome).toEqual(Result.ok({ value: 3, complete: false }));
+  });
+
+  test("a caller its flight's budget failed before its own deadline asks again", async () => {
+    using timed = manualClock();
+    const runs: string[] = [];
+    const firstRead = deferred<undefined>();
+    const search = async () =>
+      await timed.coalescer.search({
+        key: "k",
+        cacheable,
+        run: async () => {
+          runs.push("run");
+          if (runs.length > 1) {
+            return { value: 4, complete: false };
+          }
+          // A read bounded when only the starter's time was counted in.
+          await firstRead.promise;
+          return await Promise.reject(
+            requestBudgetExpiry(new Error("engine read timed out"), {
+              clampedTimeout: true,
+            }) ?? panic("The flight runs in a budget"),
+          );
+        },
+      });
+    const starter = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 1000 },
+      () => searchAsCaller(search, new AbortController().signal),
+    );
+    await timed.clock.advance(500);
+    const follower = runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 1000 },
+      () => searchAsCaller(search, new AbortController().signal),
+    );
+    await timed.clock.advance(500);
+    firstRead.resolve(undefined);
+    await timed.clock.settle();
+    expect(
+      starter.outcome !== undefined && Result.isError(starter.outcome)
+        ? findRequestBudgetExpiry(starter.outcome.error)
+        : undefined,
+    ).toBeDefined();
+    expect(follower.outcome).toEqual(Result.ok({ value: 4, complete: false }));
+    expect(runs).toEqual(["run", "run"]);
   });
 });
 

@@ -2079,13 +2079,21 @@ const answerLegislationSearch = async (
       withServing,
     );
   }
+  // The shared search runs under no tenant's policy: its page is the one the
+  // key names.
+  const pageBody = {
+    ...body,
+    limit: normalizeTenantPageLimit(
+      body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
+    ),
+  };
   return await legislationSearchCoalescer.search({
-    key: legislationSearchCoalescingKey(body, servingRead.value),
+    key: legislationSearchCoalescingKey(pageBody, servingRead.value),
     signal: dependencies.signal,
     cacheable: (answer) =>
       "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
     run: async (signal) =>
-      await runSearchLegislation(body, legislationDb, observer, {
+      await runSearchLegislation(pageBody, legislationDb, observer, {
         ...withServing,
         signal,
       }),

@@ -17,6 +17,7 @@ import {
   SCORED_SCAN_TRANSPORT,
 } from "@/api/lib/legal-search/corpus-index-pagination";
 import { RELEVANCE_ORDER } from "@/api/lib/legal-search/corpus-search-order";
+import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
 import { LIMITS } from "@/api/lib/limits";
 import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
 import { concurrencyBusyError } from "@/api/lib/rate-limit/concurrency-lease";
@@ -29,6 +30,7 @@ import { mcpToolLatencyBudgetMs } from "@/api/mcp/tool-latency-budgets";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult, toolDataResult } from "@/api/mcp/tool-utils";
 import { testAppliedProjectionsFor } from "@/api/tests/helpers/corpus-projection-revisions";
+import { createManualTiming } from "@/api/tests/helpers/fake-public-read-slots";
 
 type Data = Record<string, unknown>;
 
@@ -298,6 +300,60 @@ describe("a public search answers inside its call", () => {
       retryable: false,
     });
     engine.release();
+  });
+
+  test("every caller of a shared search that waited on a full engine answers busy", async () => {
+    const timing = createManualTiming();
+    const performanceNow = spyOn(performance, "now").mockImplementation(() =>
+      timing.timing.now(),
+    );
+    const engine = createCorpusSearchAdmission({
+      slots: 1,
+      now: timing.timing.now,
+    });
+    const held = await engine.acquire({
+      waitLimit: new AbortController().signal,
+    });
+    const coalescer = createPublicSearchCoalescer<InternalToolResult<Data>>({
+      limits: { maxEntries: 16, maxBytes: 1024 * 1024, ttlMs: 1000 },
+      now: () => 0,
+      schedule: timing.timing.schedule,
+    });
+    const caller = async (budgetMs: number) =>
+      await runWithinRequestLatencyBudget(
+        { label: "search_case_law", budgetMs },
+        async () =>
+          await search(
+            async () =>
+              await coalescer.search({
+                key: "k",
+                cacheable: () => false,
+                // One engine read, queued until the last caller leaves.
+                run: async (signal) => {
+                  await engine.acquire({ waitLimit: signal });
+                  return answeredTimeout();
+                },
+              }),
+            timing.timing.now,
+          ),
+      );
+    try {
+      const starter = caller(20_000);
+      await timing.advance(1000);
+      const follower = caller(20_000);
+      await timing.advance(20_000);
+      for (const response of await Promise.all([starter, follower])) {
+        expect(errorOf(response)).toMatchObject({
+          code: "action_concurrency_busy",
+          retryable: true,
+        });
+      }
+    } finally {
+      performanceNow.mockRestore();
+      if (held.type === "admitted") {
+        held.release();
+      }
+    }
   });
 
   test("a caller slot refused inside the search answers busy with when to ask again", async () => {
