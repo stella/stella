@@ -28,23 +28,24 @@ describe("createDevQuickStartIdentity", () => {
 });
 
 describe("quick-start run ownership", () => {
-  test("an explicit start replaces a stored or cached completed attempt with a new org and seed", async () => {
-    const completedAttempt = {
-      completedPhase: DEV_QUICK_START_PHASE.matters,
-      identity: createDevQuickStartIdentity(RANDOM_ID),
-      organizationId: ORGANIZATION_ID,
-    } satisfies DevQuickStartAttempt;
-    const nextIdentity = createDevQuickStartIdentity(
-      "118f1f7e-89ab-7def-8123-456789abcdef",
-    );
-    expect(nextIdentity.organizationSlug).not.toBe(
-      completedAttempt.identity.organizationSlug,
-    );
-    expect(nextIdentity.selectionSeed).not.toBe(
-      completedAttempt.identity.selectionSeed,
-    );
+  test.each(["stored", "cached"])(
+    "an explicit start replaces a %s completed attempt with a new org and seed",
+    async (source) => {
+      const completedAttempt = {
+        completedPhase: DEV_QUICK_START_PHASE.matters,
+        identity: createDevQuickStartIdentity(RANDOM_ID),
+        organizationId: ORGANIZATION_ID,
+      } satisfies DevQuickStartAttempt;
+      const nextIdentity = createDevQuickStartIdentity(
+        "118f1f7e-89ab-7def-8123-456789abcdef",
+      );
+      expect(nextIdentity.organizationSlug).not.toBe(
+        completedAttempt.identity.organizationSlug,
+      );
+      expect(nextIdentity.selectionSeed).not.toBe(
+        completedAttempt.identity.selectionSeed,
+      );
 
-    for (const source of ["stored", "cached"] as const) {
       const runtime = createDevQuickStartRuntime();
       if (source === "cached") {
         runtime.setAttempt(completedAttempt);
@@ -92,8 +93,8 @@ describe("quick-start run ownership", () => {
         identity: nextIdentity,
         organizationId: "fresh-organization",
       });
-    }
-  });
+    },
+  );
 
   test("an explicit start resumes every unfinished phase without generating another identity", () => {
     for (const completedPhase of [

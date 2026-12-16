@@ -9,6 +9,7 @@ import { createTestState } from "@stll/test-state";
 import { env } from "@/api/env";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { TOOL_OUTPUT_CONTRACT_DEGRADED_EVENT } from "@/api/lib/chat/tool-output-degrade";
+import { LIMITS } from "@/api/lib/limits";
 import { runWithRequestId } from "@/api/lib/observability/request-context";
 import { encodePaginationCursor } from "@/api/lib/pagination";
 import type { InternalToolSuccess } from "@/api/mcp/tool-types";
@@ -666,7 +667,7 @@ describe("structuredErrorResult", () => {
 
 describe("mapValibotIssues", () => {
   const schema = v.strictObject({
-    matter_id: v.pipe(v.string(), v.minLength(1)),
+    matter_id: v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin)),
     limit: v.optional(v.pipe(v.number(), v.integer())),
   });
 
@@ -683,7 +684,10 @@ describe("mapValibotIssues", () => {
 
   test("falls back to an empty path for a root issue", () => {
     // A top-level type mismatch has no field, so `getDotPath` yields no path.
-    const parsed = v.safeParse(v.pipe(v.string(), v.minLength(1)), 123);
+    const parsed = v.safeParse(
+      v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin)),
+      123,
+    );
     if (parsed.success) {
       throw new Error("expected a validation failure");
     }
@@ -694,7 +698,9 @@ describe("mapValibotIssues", () => {
 
 describe("validationErrorResult", () => {
   test("emits a validation_error envelope with mapped issues", () => {
-    const schema = v.strictObject({ name: v.pipe(v.string(), v.minLength(1)) });
+    const schema = v.strictObject({
+      name: v.pipe(v.string(), v.minLength(LIMITS.mcpNonEmptyMin)),
+    });
     const parsed = v.safeParse(schema, {});
     if (parsed.success) {
       throw new Error("expected a validation failure");

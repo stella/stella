@@ -77,20 +77,18 @@ describe("lazy search groups", () => {
     });
   });
 
-  test("defers only case law in All browse searches while preserving every other type and its order", () => {
-    const modes = ["browse", "pick"] as const;
-    const scopes = SEARCH_SCOPES;
-    const inputs = [
-      [],
-      [...GLOBAL_SEARCH_RESULT_TYPES],
-      GLOBAL_SEARCH_RESULT_TYPES.toReversed(),
-      ...GLOBAL_SEARCH_RESULT_TYPES.map((type) => [type]),
-      ...GLOBAL_SEARCH_RESULT_TYPES.map(
-        (type) => [type, "case-law", type] satisfies GlobalSearchResultType[],
-      ),
-    ];
-    for (const mode of modes) {
-      for (const scope of scopes) {
+  describe.each(["browse", "pick"])("%s mode", (mode) => {
+    test("defers only case law for All browse searches and preserves the other types in order", () => {
+      const inputs = [
+        [],
+        [...GLOBAL_SEARCH_RESULT_TYPES],
+        GLOBAL_SEARCH_RESULT_TYPES.toReversed(),
+        ...GLOBAL_SEARCH_RESULT_TYPES.map((type) => [type]),
+        ...GLOBAL_SEARCH_RESULT_TYPES.map(
+          (type) => [type, "case-law", type] satisfies GlobalSearchResultType[],
+        ),
+      ];
+      for (const scope of SEARCH_SCOPES) {
         for (const types of inputs) {
           const original = [...types];
           const result = resolveEagerSearchTypes({ mode, scope, types });
@@ -107,17 +105,21 @@ describe("lazy search groups", () => {
           expect(result).toEqual(expected);
         }
       }
-    }
-  });
+    });
 
-  test("only starts an expanded group in an open All browse search", () => {
-    const modes = ["browse", "pick"] as const;
-    const scopes = SEARCH_SCOPES;
-    const queries = ["", " ", "\t\n", "\u00a0", "LHOTICE", " 99000008 ", "عقد"];
-    let activeStates = 0;
-    for (const open of [false, true]) {
-      for (const mode of modes) {
-        for (const scope of scopes) {
+    test("only starts an expanded group in an open All browse search", () => {
+      const queries = [
+        "",
+        " ",
+        "\t\n",
+        "\u00a0",
+        "LHOTICE",
+        " 99000008 ",
+        "عقد",
+      ];
+      let activeStates = 0;
+      for (const open of [false, true]) {
+        for (const scope of SEARCH_SCOPES) {
           for (const expanded of [false, true]) {
             for (const query of queries) {
               const active = isLazySearchGroupActive({
@@ -143,8 +145,8 @@ describe("lazy search groups", () => {
           }
         }
       }
-    }
-    expect(activeStates).toBe(3);
+      expect(activeStates).toBe(mode === "browse" ? 3 : 0);
+    });
   });
 });
 

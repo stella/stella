@@ -109,18 +109,19 @@ const find = ({
   });
 
 describe("the columns a decision find can reach", () => {
-  test("excludes what the cell renders differently from what it stores", () => {
-    // Same reason the property model excludes dates and numbers: a date is
-    // drawn in the reader's locale, a count digit-grouped, a language by name.
-    expect(
-      (["date", "citedBy", "language"] as const).map(isFindableDecisionColumn),
-    ).toEqual([false, false, false]);
-    expect(
-      (["caseNumber", "court", "headnote", "summary"] as const).map(
-        isFindableDecisionColumn,
-      ),
-    ).toEqual([true, true, true, true]);
-  });
+  // Dates, grouped numbers and language names use the reader's locale.
+  test.each(["date", "citedBy", "language"])(
+    "excludes formatted %s cells",
+    (column) => {
+      expect(isFindableDecisionColumn(column)).toBe(false);
+    },
+  );
+  test.each(["caseNumber", "court", "headnote", "summary"])(
+    "includes %s text",
+    (column) => {
+      expect(isFindableDecisionColumn(column)).toBe(true);
+    },
+  );
 });
 
 describe("what a decision row shows a find", () => {

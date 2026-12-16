@@ -83,19 +83,22 @@ describe("assistant message actions", () => {
 });
 
 describe("a running turn", () => {
-  test("keeps running while the server settles its stop", () => {
-    const idle = {
-      hasError: false,
-      messages: [message("u1", "user"), message("a1", "assistant")],
-      requestActive: false,
-      sessionGenerating: false,
-    };
-    // Until the stop settles the server refuses a new message, so the
-    // composer queues it instead of sending it.
-    expect(
-      (["idle", "pending", "failed"] as const).map((stopStatus) =>
-        isChatTurnGenerating({ ...idle, stopStatus }),
-      ),
-    ).toEqual([false, true, false]);
-  });
+  test.each([
+    ["idle", false],
+    ["pending", true],
+    ["failed", false],
+  ] as const)(
+    "a stop in state %s sets generating to %s",
+    (stopStatus, generating) => {
+      const idle = {
+        hasError: false,
+        messages: [message("u1", "user"), message("a1", "assistant")],
+        requestActive: false,
+        sessionGenerating: false,
+      };
+      // Until the stop settles the server refuses a new message, so the
+      // composer queues it instead of sending it.
+      expect(isChatTurnGenerating({ ...idle, stopStatus })).toBe(generating);
+    },
+  );
 });

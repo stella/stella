@@ -92,26 +92,19 @@ const item = (
 });
 
 describe("activity provenance", () => {
-  test("hides direct activity and retains exceptional trigger types", () => {
-    const triggerTypes = [
-      "direct",
-      "user_dispatch",
-      "agent_delegation",
-      "schedule",
-      "webhook",
-      "credential",
-      "system",
-    ] as const satisfies readonly MatterActivityItem["trigger"]["type"][];
+  test("hides direct activity", () => {
+    expect(resolveVisibleActivityTriggerType("direct")).toBeNull();
+  });
 
-    expect(triggerTypes.map(resolveVisibleActivityTriggerType)).toEqual([
-      null,
-      "user_dispatch",
-      "agent_delegation",
-      "schedule",
-      "webhook",
-      "credential",
-      "system",
-    ]);
+  test.each([
+    "user_dispatch",
+    "agent_delegation",
+    "schedule",
+    "webhook",
+    "credential",
+    "system",
+  ])("retains the %s trigger", (trigger) => {
+    expect(resolveVisibleActivityTriggerType(trigger)).toBe(trigger);
   });
 });
 

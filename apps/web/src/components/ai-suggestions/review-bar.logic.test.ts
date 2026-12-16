@@ -529,13 +529,13 @@ describe("what the bar says a decision is about", () => {
   });
 });
 
-const STATUSES = [
+const reviewStatus = fc.constantFrom(
   "pending",
   "applying",
   "accepted",
   "rejected",
   "skipped",
-] as const satisfies readonly ReviewSuggestionStatus[];
+) satisfies fc.Arbitrary<ReviewSuggestionStatus>;
 
 const generatedSession = fc
   .integer({ min: 0, max: 8 })
@@ -550,7 +550,7 @@ const generatedSession = fc
           blockIndex: fc.integer({ min: 0, max: blockCount + 1 }),
           origin: fc.constantFrom("chat", "review"),
           kind: fc.constantFrom("delete", "replace"),
-          status: fc.constantFrom(...STATUSES),
+          status: reviewStatus,
           proposalBatchId: fc.constantFrom("proposal-1", "proposal-2"),
           severity: fc.constantFrom("high", "low"),
           undoHandle: fc.constantFrom(

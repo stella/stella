@@ -158,8 +158,10 @@ describe("route error support", () => {
     ["selfHosted", "authenticated", { type: "report" }],
     ["selfHosted", "anonymous", { type: "administrator" }],
     ["selfHosted", "checking", { type: "administrator" }],
+    ["selfHosted", "unavailable", { type: "administrator" }],
     ["hosted", "anonymous", { type: "none" }],
     ["hosted", "checking", { type: "none" }],
+    ["hosted", "unavailable", { type: "none" }],
   ] as const satisfies readonly (readonly [
     SupportOptions["deployment"],
     SupportOptions["session"],
@@ -172,14 +174,4 @@ describe("route error support", () => {
       );
     },
   );
-
-  test("never offers reporting to a session that cannot post a report", () => {
-    for (const deployment of ["hosted", "selfHosted"] as const) {
-      for (const session of ["anonymous", "checking", "unavailable"] as const) {
-        expect(resolveRouteErrorSupport({ deployment, session }).type).not.toBe(
-          "report",
-        );
-      }
-    }
-  });
 });

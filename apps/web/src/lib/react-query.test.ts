@@ -24,11 +24,12 @@ import {
   routeQueryOptions,
   subscribeQueryCacheKey,
 } from "@/lib/react-query";
+import { workspacesKeys } from "@/lib/workspaces/queries.logic";
 
 describe("ensureCriticalQueryData", () => {
   test("cancels timed-out critical queries and reports the query key", async () => {
     const queryClient = new QueryClient();
-    const queryKey = ["workspaces", "ws_1"] as const;
+    const queryKey = workspacesKeys.byId("ws_1");
     let abortReceived = false;
     let fetchStarted = false;
 
@@ -137,7 +138,7 @@ describe("ensureCriticalQueryData", () => {
     jest.useFakeTimers();
     try {
       const queryClient = new QueryClient();
-      const queryKey = ["workspaces", "ws_2"] as const;
+      const queryKey = workspacesKeys.byId("ws_2");
       let abortReceived = false;
 
       const result = await ensureCriticalQueryData(
