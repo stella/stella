@@ -2057,6 +2057,80 @@ test("a ruling a remedy may be against says that one is unlinked, under either s
   expect(await readEuReviews(db, order)).toMatchObject(none);
 });
 
+test("the newest notice of a remedy says whether it is linked, and none does while a version waits for its replay", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const { insertAct, observeAgain } = await remedyCorpus(db);
+  // Its codes do not name it the ruling, so ingestion links no remedy to it.
+  const ruling = firstVersion(
+    await insertAct({
+      celex: "62016CJ0180",
+      caseNumber: "C-180/16",
+      metadata: actMetadata("62016CJ0180", []),
+    }),
+  );
+  const celex = "62016CO0180(01)";
+  const [unlinkedVersion, otherVersion] = await insertAct({
+    celex,
+    caseNumber: "C-180/16",
+    languages: ["en", "fr"],
+    metadata: actMetadata(celex, ["RECT"]),
+  });
+  if (unlinkedVersion === undefined || otherVersion === undefined) {
+    return panic("A seeded remedy has no second version");
+  }
+  const [older, newer] = NOTICE_INSTANTS;
+  const at = (instant: string) => ({ type: "dated", at: instant }) as const;
+  const unreadAfter = (instant: string) =>
+    ({ type: "unread", reason: "absent", lastRead: at(instant) }) as const;
+  const answerWith = async (
+    unlinkedDate: NoticeDate,
+    other: { says: "linked" | "no remedy"; date: NoticeDate | undefined },
+  ) => {
+    await observeAgain(unlinkedVersion, {
+      ...actMetadata(celex, ["RECT"]),
+      [NOTICE_MODIFIED_AT_METADATA_KEY]: unlinkedDate,
+    });
+    await observeAgain(otherVersion, {
+      ...actMetadata(celex, other.says === "linked" ? ["RECT"] : []),
+      [NOTICE_MODIFIED_AT_METADATA_KEY]: other.date,
+    });
+    const stored = await db
+      .update(caseLawDecisionReviews)
+      .set({ reviewedDecisionId: ruling, unlinkedReason: null })
+      .where(eq(caseLawDecisionReviews.reviewingDecisionId, otherVersion))
+      .returning({ id: caseLawDecisionReviews.reviewingDecisionId });
+    expect(stored).toHaveLength(other.says === "linked" ? 1 : 0);
+    const reviews = await readEuReviews(db, ruling);
+    return {
+      reason: "reason" in reviews ? reviews.reason : null,
+      listed: reviews.reviewedBy.length,
+    };
+  };
+  for (const says of ["linked", "no remedy"] as const) {
+    // A newer notice supersedes the version that is linked to none.
+    for (const stale of [at(older), unreadAfter(older)]) {
+      expect(
+        await answerWith(stale, { says, date: at(newer) }),
+        `${says} after ${stale.type}`,
+      ).toEqual({
+        reason: "last_instance_court",
+        listed: says === "linked" ? 1 : 0,
+      });
+    }
+    // An older one does not.
+    expect(await answerWith(at(newer), { says, date: at(older) })).toEqual({
+      reason: "remedy_unlinked",
+      listed: 0,
+    });
+    // One not replayed yet may be newer.
+    expect(await answerWith(at(newer), { says, date: undefined })).toEqual({
+      reason: "remedies_partial",
+      listed: 0,
+    });
+  }
+});
+
 test("a final ruling's links are read before its empty answer", async () => {
   await using client = await createTestPglite();
   const db = drizzle({ client });

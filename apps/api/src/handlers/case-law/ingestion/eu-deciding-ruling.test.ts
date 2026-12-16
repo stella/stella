@@ -71,6 +71,23 @@ test("a judgment decides its case by its codes, an order only with a recorded re
   expect(decidingRulingOf([act(ORDER, ["PVOI=RI", "FONC"])])).toEqual(
     linked(ORDER),
   );
+  // Either field states the order's designation, alone or among others.
+  for (const labels of [
+    { caseIdentifier: ["C-180/16 P"], noticeTitle: [] },
+    { caseIdentifier: [], noticeTitle: ["Case C-180/16 P."] },
+    {
+      caseIdentifier: [],
+      noticeTitle: ["Order.#Joined Cases C-179/16 P and C-180/16 P."],
+    },
+    {
+      caseIdentifier: ["C-180/16 P"],
+      noticeTitle: ["Order on an appeal in Case C-180/16 P"],
+    },
+  ]) {
+    expect(decidingRulingOf([act(ORDER, ["PVOI=RF"], labels)])).toEqual(
+      linked(ORDER),
+    );
+  }
   // The label of a judgment says nothing: C-100/20 REC is the judgment.
   expect(
     decidingRulingOf([
@@ -85,8 +102,17 @@ test("a judgment decides its case by its codes, an order only with a recorded re
     act(ORDER, ["PVOI=RF", "TAXE"]),
     act(ORDER, []),
     act(ORDER, null),
-    // No field that could print a form was read.
+    // No designation that could print a form was read: none is stated, the
+    // title marks no end of its subject, or it names other dockets only.
     act(ORDER, ["PVOI=RF"], { caseIdentifier: [], noticeTitle: [] }),
+    act(ORDER, ["PVOI=RF"], {
+      caseIdentifier: [],
+      noticeTitle: ["Order on costs in Case C-180/16 P-DEP"],
+    }),
+    act(ORDER, ["PVOI=RF"], {
+      caseIdentifier: ["Case C-181/16 P"],
+      noticeTitle: ["Order of the Court.#Case T-180/16."],
+    }),
     act(JUDGMENT, ["PREJ", "TAXE"]),
     act(JUDGMENT, []),
     act(JUDGMENT, null),

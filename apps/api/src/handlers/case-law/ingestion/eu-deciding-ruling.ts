@@ -8,6 +8,7 @@ import {
   isAncillaryByForm,
   isProcedureResult,
   procedureRoles,
+  statesOwnDesignation,
 } from "./review-kind";
 
 /**
@@ -51,13 +52,13 @@ type ActState =
  * so it decides only where a code records how the case ended, and the form its
  * docket is printed with is not that of an order beside the ruling. A code no
  * role is known for leaves either unidentified, and so does an order whose
- * notice states neither title nor case identifier: no form could be read.
+ * notice prints its own designation nowhere: no form could be read.
  */
 const noticeStateOf = (
   act: Omit<DocketAct, "id" | "withheld">,
   document: "J" | "O",
 ): "unidentified" | "ancillary" | "deciding" => {
-  const { celex, procedureType, caseIdentifier, noticeTitle } = act;
+  const { celex, procedureType } = act;
   const own = readCaseLawCelex(celex);
   if (own.type === "refused" || procedureType === null) {
     return "unidentified";
@@ -80,7 +81,7 @@ const noticeStateOf = (
   if (isAncillaryByForm(act, own.docket)) {
     return "ancillary";
   }
-  if (caseIdentifier.length === 0 && noticeTitle.length === 0) {
+  if (!statesOwnDesignation(act, own.docket)) {
     return "unidentified";
   }
   return codes.some((code) => isProcedureResult(code.split("=")[1] ?? ""))

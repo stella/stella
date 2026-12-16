@@ -106,6 +106,21 @@ const ANCILLARY_FORM = new RegExp(
 export const isAncillaryByForm = (labels: DocketLabels, own: string) =>
   marksOwnDocketIn(labels, own, ANCILLARY_FORM);
 
+/**
+ * The own docket in any form. Alone it may end with the form of a case, never
+ * of an act beside one: none, appeal (`P`), urgent (`PPU`), review (`RX`).
+ */
+const ANY_FORM = new RegExp(
+  String.raw`(?!\d)(?:\s*(?:PPU|P|RX(?:${DASH}II)?))?`,
+  "u",
+);
+/**
+ * Whether the notice prints the act's own designation where its form is read.
+ * Where it does not, the lack of an ancillary form says nothing of the act.
+ */
+export const statesOwnDesignation = (labels: DocketLabels, own: string) =>
+  marksOwnDocketIn(labels, own, ANY_FORM);
+
 /** The own docket marked as a review: `C-108/26 RX`, `C-579/12 RX-II`. */
 const REVIEW_FORM = new RegExp(
   String.raw`\s+RX(?:${DASH}II)?(?![\w(${DASHES}])`,
