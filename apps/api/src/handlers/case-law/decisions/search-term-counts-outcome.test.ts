@@ -15,8 +15,10 @@ import {
   everyAnswerPartRead,
   settledTermDecisionCounts,
 } from "@/api/handlers/case-law/decisions/search";
-import { rankedCountsOutcome } from "@/api/handlers/case-law/decisions/search-ranked";
-import type { TermDecisionCounts } from "@/api/handlers/case-law/decisions/search-relaxed";
+import {
+  relaxedTopUpOutcome,
+  type TermDecisionCounts,
+} from "@/api/handlers/case-law/decisions/search-relaxed";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -93,10 +95,6 @@ describe("per-word decision counts that did not finish", () => {
   });
 });
 
-test("counts no search was due to read are not due, not missing", () => {
-  expect(settledTermDecisionCounts(null)).toEqual({ state: "not_due" });
-});
-
 test.each([
   {
     name: "every part read or not due",
@@ -131,30 +129,52 @@ test.each([
 });
 
 describe("the ranked path's counts under their budget", () => {
-  test("enough decisions holding every word needs no counts", () => {
-    expect(
-      rankedCountsOutcome({ status: "complete", value: Result.ok(null) }),
-    ).toBeNull();
+  let recording: RecordingLogger;
+
+  beforeEach(() => {
+    recording = installRecordingLogger();
   });
 
-  test("read counts are read", () => {
-    expect(
-      rankedCountsOutcome({ status: "complete", value: Result.ok(counts) }),
-    ).toEqual({ type: "read", value: counts });
+  afterEach(() => {
+    recording.restore();
   });
 
-  test("a budget cut is degraded, a failure is skipped", () => {
+  test("enough decisions holding every word are due no counts", () => {
     expect(
-      rankedCountsOutcome({
-        status: "degraded",
-        reason: "budget_exhausted",
-        budgetMs: 4000,
-        error: budgetCut,
-      }),
-    ).toEqual({ type: "degraded", reason: "budget_exhausted" });
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({ status: "complete", value: Result.ok(null) }),
+      ),
+    ).toEqual({ state: "not_due" });
+    expect(recording.records).toEqual([]);
+  });
+
+  test("read counts are complete", () => {
     expect(
-      rankedCountsOutcome({ status: "complete", value: Result.err(budgetCut) }),
-    ).toEqual({ type: "skipped", error: budgetCut });
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({ status: "complete", value: Result.ok(counts) }),
+      ),
+    ).toEqual({ state: "complete", counts });
+  });
+
+  test("a budget cut and a failure are not counted, each with its reason", () => {
+    expect(
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({
+          status: "degraded",
+          reason: "budget_exhausted",
+          budgetMs: 4000,
+          error: budgetCut,
+        }),
+      ),
+    ).toEqual({ state: "not_counted", reason: "budget_exhausted" });
+    expect(
+      settledTermDecisionCounts(
+        relaxedTopUpOutcome({
+          status: "complete",
+          value: Result.err(budgetCut),
+        }),
+      ),
+    ).toEqual({ state: "not_counted", reason: "failed" });
   });
 });
 

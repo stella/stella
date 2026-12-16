@@ -395,7 +395,6 @@ import {
 import {
   pageWordsRefusal,
   planRankedSearch,
-  rankedCountsOutcome,
   rankedCursorTarget,
   rankedHitTerms,
   rankedMatch,
@@ -689,14 +688,16 @@ export const answerCaseLawSearch = async ({
   run,
 }: AnswerCaseLawSearchOptions): Promise<CorpusIndexCaseLawSearchAnswer> => {
   // Set by this call's own run, read when its answer is offered to the cache
-  // right after it.
-  let answerParts: CaseLawAnswerParts = CASE_LAW_ANSWER_PARTS_NOT_DUE;
+  // right after it. A run that reported none is not kept.
+  let answerParts: CaseLawAnswerParts | undefined;
   return await searchCoalescedCaseLawPhrasing(
     async (ownRun) =>
       await answers.search({
         key,
         signal,
-        cacheable: (answer) => isCacheableCaseLawSearch(answer, answerParts),
+        cacheable: (answer) =>
+          answerParts !== undefined &&
+          isCacheableCaseLawSearch(answer, answerParts),
         run: ownRun,
       }),
     async () =>
@@ -3670,25 +3671,26 @@ const facetsRead = (
 type SettleAnswerPartsOptions = {
   counts: SettledTermDecisionCounts;
   facets: Awaited<ReturnType<typeof readCaseLawSearchFacets>> | null;
-  report: ((parts: CaseLawAnswerParts) => void) | undefined;
 };
 
 /**
- * Reports how the parts besides the page ended, and returns the per-word
- * counts the answer carries: none unless they were read.
+ * How the parts besides the page ended, and the per-word counts the answer
+ * carries: none unless they were read.
  */
 const settleAnswerParts = ({
   counts,
   facets,
-  report,
-}: SettleAnswerPartsOptions): TermDecisionCounts | null => {
-  report?.({
+}: SettleAnswerPartsOptions): {
+  counts: TermDecisionCounts | null;
+  parts: CaseLawAnswerParts;
+} => ({
+  counts: counts.state === "complete" ? counts.counts : null,
+  parts: {
     termDecisionCounts:
       counts.state === "complete" ? { state: "complete" } : counts,
     facets: facetsPart(facets),
-  });
-  return counts.state === "complete" ? counts.counts : null;
-};
+  },
+});
 
 const readCaseLawSearchFacets = async ({
   signal,
@@ -4233,21 +4235,21 @@ const TERM_DECISION_COUNTS_SKIPPED_SINK = failureSink({
 });
 
 /**
- * The per-word counts, or null when they were not due or not read. They
- * explain a short page rather than fill it, so a count that did not finish
- * leaves the page as it is and only drops the explanation. A count its
- * budget cut is that design at work and is counted as an incomplete answer;
- * only a count that failed is observed as a failure.
+ * How the per-word counts' read settled. They explain a short page rather
+ * than fill it, so a count that did not finish leaves the page as it is and
+ * only drops the explanation. A count its budget cut is that design at work
+ * and is counted as an incomplete answer; only a count that failed is
+ * observed as a failure. A ranked read answers none (null) when enough
+ * decisions hold every word, which needs no explanation: not due.
  */
 export const settledTermDecisionCounts = (
-  outcome: RelaxedTopUpOutcome<TermDecisionCounts> | null,
+  outcome: RelaxedTopUpOutcome<TermDecisionCounts | null>,
 ): SettledTermDecisionCounts => {
-  if (outcome === null) {
-    return ANSWER_PART_NOT_DUE;
-  }
   switch (outcome.type) {
     case "read":
-      return { state: "complete", counts: outcome.value };
+      return outcome.value === null
+        ? ANSWER_PART_NOT_DUE
+        : { state: "complete", counts: outcome.value };
     case "degraded":
       reportCaseLawIncompleteAnswer({
         surface: "search",
@@ -4317,7 +4319,21 @@ const readCorpusPageCursor = (
   return cursor === null ? { type: "invalid" } : { type: "valid", cursor };
 };
 
+/**
+ * A corpus-index case-law search. Every answer comes with how the parts
+ * besides its page ended, so none can be answered without them, and
+ * `reportAnswerParts` hears them once.
+ */
 export const searchCorpusIndexDecisions = async (
+  { reportAnswerParts, ...options }: SearchCorpusIndexDecisionsOptions,
+  trace?: CaseLawSearchTrace,
+) => {
+  const { answer, parts } = await answerCorpusIndexSearch(options, trace);
+  reportAnswerParts?.(parts);
+  return answer;
+};
+
+const answerCorpusIndexSearch = async (
   {
     signal,
     body,
@@ -4327,8 +4343,7 @@ export const searchCorpusIndexDecisions = async (
     // A search given no call's scope shares nothing: its own scope is empty,
     // so everything it needs is read by its own statements.
     callScope = createCaseLawSearchCallScope(),
-    reportAnswerParts,
-  }: SearchCorpusIndexDecisionsOptions,
+  }: Omit<SearchCorpusIndexDecisionsOptions, "reportAnswerParts">,
   trace: CaseLawSearchTrace = createCaseLawSearchTrace(body.country),
 ) => {
   const {
@@ -4357,12 +4372,18 @@ export const searchCorpusIndexDecisions = async (
   const collection = czechCollectionIdentity(body.country, intent);
   const pageCursor = readCorpusPageCursor(body.cursor, collection);
   if (pageCursor.type === "invalid") {
-    return status(400, { message: "Invalid cursor" });
+    return {
+      answer: status(400, { message: "Invalid cursor" }),
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+    };
   }
   const parsedCursor = pageCursor.cursor;
 
   if (!isCorpusIndexJurisdiction(body.country)) {
-    return status(400, { message: "Invalid country" });
+    return {
+      answer: status(400, { message: "Invalid country" }),
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+    };
   }
 
   // Where the request's time went. The engine half is the scan's to report;
@@ -4447,7 +4468,10 @@ export const searchCorpusIndexDecisions = async (
       ),
   );
   if (Result.isError(target)) {
-    return servingTargetRefusal(target.error);
+    return {
+      answer: servingTargetRefusal(target.error),
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+    };
   }
   const { serving, route, contract } = target.value;
   const rankingMode = corpusQueryRankingMode({
@@ -4479,7 +4503,10 @@ export const searchCorpusIndexDecisions = async (
   // A different target cannot continue this read, regardless of dictionary
   // or sort; refuse it before registry, expansion, and engine work.
   if (!cursorMatchesCorpusReadTarget(parsedCursor, cursorTarget)) {
-    return status(400, { message: "Invalid cursor" });
+    return {
+      answer: status(400, { message: "Invalid cursor" }),
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+    };
   }
   const generation = serving.generation;
   // Asserted before any engine work: every decision count this branch reports
@@ -4648,24 +4675,30 @@ export const searchCorpusIndexDecisions = async (
         report(page.hits.length, emptyCorpusIndexScan());
         // An entry that names decisions dropped nothing to find them, so the
         // answer echoes the entry and carries no function-word warning.
-        return projectCaseLawSearchResponse(
-          {
-            ...page,
-            phases: LOOKUP_PHASES,
-            ...searchAnswer({
-              body,
-              interpretation,
-              hitCount: page.hits.length,
-              countsResultSet: true,
-            }),
-          },
-          decisionHeadnoteMaxChars(body.headnotePresentation),
-        );
+        return {
+          parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+          answer: projectCaseLawSearchResponse(
+            {
+              ...page,
+              phases: LOOKUP_PHASES,
+              ...searchAnswer({
+                body,
+                interpretation,
+                hitCount: page.hits.length,
+                countsResultSet: true,
+              }),
+            },
+            decisionHeadnoteMaxChars(body.headnotePresentation),
+          ),
+        };
       }
     }
     if (collection !== null) {
       report(0, emptyCorpusIndexScan());
-      return emptyCollectionPage(body, interpretation, ids.length);
+      return {
+        answer: emptyCollectionPage(body, interpretation, ids.length),
+        parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+      };
     }
   }
 
@@ -4690,23 +4723,26 @@ export const searchCorpusIndexDecisions = async (
   );
   if (resolved.type === "empty") {
     report(0, emptyCorpusIndexScan());
-    return projectCaseLawSearchResponse(
-      {
-        hits: [],
-        facets: null,
-        total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 0),
-        nextCursor: null,
-        phases: LOOKUP_PHASES,
-        pageReach: SEARCH_PAGE_REACH.REACHED,
-        ...searchAnswer({
-          body,
-          interpretation,
-          hitCount: 0,
-          countsResultSet: isFirstPage,
-        }),
-      },
-      decisionHeadnoteMaxChars(body.headnotePresentation),
-    );
+    return {
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+      answer: projectCaseLawSearchResponse(
+        {
+          hits: [],
+          facets: null,
+          total: countedSearchTotal(SEARCH_TOTAL_TYPE.EXACT, 0),
+          nextCursor: null,
+          phases: LOOKUP_PHASES,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
+          ...searchAnswer({
+            body,
+            interpretation,
+            hitCount: 0,
+            countsResultSet: isFirstPage,
+          }),
+        },
+        decisionHeadnoteMaxChars(body.headnotePresentation),
+      ),
+    };
   }
   // A page boundary only means something inside the ranking that produced it,
   // and both the expansion dictionary and the sort order are part of that
@@ -4719,7 +4755,10 @@ export const searchCorpusIndexDecisions = async (
       target: cursorTarget,
     })
   ) {
-    return status(400, { message: "Invalid cursor" });
+    return {
+      answer: status(400, { message: "Invalid cursor" }),
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+    };
   }
 
   // The facets and the total describe the whole result set, so they are read
@@ -4987,29 +5026,41 @@ export const searchCorpusIndexDecisions = async (
         )
       : ({ status: "skipped" } as const);
     if (outcome.status === "unavailable") {
-      return searchIndexUnavailableResponse(
-        new Error("Case-law search description unavailable"),
-      );
+      return {
+        parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+        answer: searchIndexUnavailableResponse(
+          new Error("Case-law search description unavailable"),
+        ),
+      };
     }
     report(0, emptyCorpusIndexScan());
-    const read = outcome.status === "available" ? outcome.read : null;
-    return projectCaseLawSearchResponse(
-      {
-        hits: [],
-        facets: read?.facets ?? null,
-        total: read?.total ?? SEARCH_TOTAL_NOT_COUNTED,
-        nextCursor: null,
-        phases: LOOKUP_PHASES,
-        pageReach: SEARCH_PAGE_REACH.REACHED,
-        ...searchAnswer({
-          body,
-          interpretation,
-          hitCount: 0,
-          countsResultSet: false,
-        }),
-      },
-      decisionHeadnoteMaxChars(body.headnotePresentation),
-    );
+    // A description with an aggregation it asked for unread is answered, and
+    // not kept for the next caller.
+    const answerParts: CaseLawAnswerParts = {
+      termDecisionCounts: ANSWER_PART_NOT_DUE,
+      facets: facetsPart(outcome),
+    };
+    const read = facetsRead(outcome);
+    return {
+      parts: answerParts,
+      answer: projectCaseLawSearchResponse(
+        {
+          hits: [],
+          facets: read?.facets ?? null,
+          total: read?.total ?? SEARCH_TOTAL_NOT_COUNTED,
+          nextCursor: null,
+          phases: LOOKUP_PHASES,
+          pageReach: SEARCH_PAGE_REACH.REACHED,
+          ...searchAnswer({
+            body,
+            interpretation,
+            hitCount: 0,
+            countsResultSet: false,
+          }),
+        },
+        decisionHeadnoteMaxChars(body.headnotePresentation),
+      ),
+    };
   };
   if (body.describeOnly === true) {
     return await answerDescriptionOnly();
@@ -5191,7 +5242,10 @@ export const searchCorpusIndexDecisions = async (
   );
   trace.phase = "partial_top_up";
   if (Result.isError(pageWordsRead)) {
-    return pageWordsRefusal(pageWordsRead.error);
+    return {
+      answer: pageWordsRefusal(pageWordsRead.error),
+      parts: CASE_LAW_ANSWER_PARTS_NOT_DUE,
+    };
   }
   const pageWords = pageWordsRead.value;
   const strictPage = decisionHitsPage({
@@ -5386,52 +5440,57 @@ export const searchCorpusIndexDecisions = async (
   // Which word is the rare one, when few decisions hold them all: on a
   // ranked search counted against the decision field, on the passage path
   // against the passages, under the partial pass's budget.
-  const readCountsIfDue =
-    async (): Promise<RelaxedTopUpOutcome<TermDecisionCounts> | null> => {
-      const rankedPlan = reads.plan;
-      // Read for a caller that reads them, and never past a row filter the
-      // engine could not take.
-      if (
-        body.termDecisionCounts !== true ||
-        !aggregationsApplyEveryFilter(body)
-      ) {
-        return null;
-      }
-      if (rankedPlan !== null) {
-        // Under the same sub-budget as the passage path's counts: they only
-        // explain a short page, so they never hold the page past it.
-        if (earlyCounts !== null) {
-          return rankedCountsOutcome(
+  const readCountsIfDue = async (): Promise<SettledTermDecisionCounts> => {
+    const rankedPlan = reads.plan;
+    // Read for a caller that reads them, and never past a row filter the
+    // engine could not take.
+    if (
+      body.termDecisionCounts !== true ||
+      !aggregationsApplyEveryFilter(body)
+    ) {
+      return ANSWER_PART_NOT_DUE;
+    }
+    if (rankedPlan !== null) {
+      // Under the same sub-budget as the passage path's counts: they only
+      // explain a short page, so they never hold the page past it.
+      if (earlyCounts !== null) {
+        return settledTermDecisionCounts(
+          relaxedTopUpOutcome(
             await earlyCounts.settle({
               budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
             }),
-          );
-        }
-        return countsPlan !== null
-          ? rankedCountsOutcome(
+          ),
+        );
+      }
+      return countsPlan !== null
+        ? settledTermDecisionCounts(
+            relaxedTopUpOutcome(
               await runBoundedRequestStep(readRankedCounts(countsPlan), {
                 label: "case-law-term-decision-counts",
                 budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
               }),
-            )
-          : null;
-      }
-      return fewDecisionsHoldEveryWord({
-        intentType: intent.type,
-        isFirstPage,
-        requiredTerms,
-        strictHitCount: page.hits.length,
-        limit,
-        strictEnd,
-      })
-        ? relaxedTopUpOutcome(
+            ),
+          )
+        : ANSWER_PART_NOT_DUE;
+    }
+    return fewDecisionsHoldEveryWord({
+      intentType: intent.type,
+      isFirstPage,
+      requiredTerms,
+      strictHitCount: page.hits.length,
+      limit,
+      strictEnd,
+    })
+      ? settledTermDecisionCounts(
+          relaxedTopUpOutcome(
             await runBoundedRequestStep(readCounts, {
               label: "case-law-term-decision-counts",
               budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
             }),
-          )
-        : null;
-    };
+          ),
+        )
+      : ANSWER_PART_NOT_DUE;
+  };
   // Only the passage generations have a partial pass: a generation with the
   // decision field answers partial matches in its one ranked query, or, for
   // the queries it keeps on the passages, not at all.
@@ -5487,10 +5546,9 @@ export const searchCorpusIndexDecisions = async (
       outcome: SEARCH_PAGINATION_COMPLETE,
     },
   );
-  const termDecisionCounts = settleAnswerParts({
-    counts: settledTermDecisionCounts(countsOutcome),
+  const { counts: termDecisionCounts, parts: answerParts } = settleAnswerParts({
+    counts: countsOutcome,
     facets: facetsOutcome,
-    report: reportAnswerParts,
   });
   const relaxedHits = relaxed.hits;
   const servedIds = new Set(page.hits.map((hit) => String(hit.decisionId)));
@@ -5550,19 +5608,22 @@ export const searchCorpusIndexDecisions = async (
     termDecisionCounts,
     hitOrder: pageWords.hitOrder,
   });
-  return projectCaseLawSearchResponse(
-    {
-      ...page,
-      // The total and facets stay the strict set's; only the hits grew.
-      hits,
-      // Every phase the request ran decides it: a page whose partial matches
-      // were due and unread, or stopped short, is not the whole answer.
-      phases: { scan: searchPage.paginationOutcome, partialMatches },
-      pageReach: searchPage.reach,
-      ...answer,
-    },
-    decisionHeadnoteMaxChars(body.headnotePresentation),
-  );
+  return {
+    parts: answerParts,
+    answer: projectCaseLawSearchResponse(
+      {
+        ...page,
+        // The total and facets stay the strict set's; only the hits grew.
+        hits,
+        // Every phase the request ran decides it: a page whose partial matches
+        // were due and unread, or stopped short, is not the whole answer.
+        phases: { scan: searchPage.paginationOutcome, partialMatches },
+        pageReach: searchPage.reach,
+        ...answer,
+      },
+      decisionHeadnoteMaxChars(body.headnotePresentation),
+    ),
+  };
 };
 
 /**
