@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "I dati di recupero locali sono stati reimpostati",
     "revisionCreatedBody": "{fileName} salvato come versione {versionNumber}. Modifica desktop completata",
     "revisionCreatedTitle": "Revisione stella creata",
-    "sessionClosedSaved": "{fileName}: la copia locale resta in «{section}» nelle Impostazioni.",
-    "sessionClosedUnsaved": "{fileName}: hai modifiche locali non salvate. Trovi la tua copia in «{section}» nelle Impostazioni.",
+    "sessionClosedSaved": "{fileName}: la copia locale è conservata in Copie di lavoro temporanee",
+    "sessionClosedUnsaved": "{fileName}: hai modifiche locali non salvate. Trova la tua copia in Copie di lavoro temporanee.",
     "takenOverBody": "{fileName}: riapri da stella qui per riprendere la modifica",
     "takenOverLocalError": "La modifica desktop è stata spostata su un altro dispositivo. Questa copia locale è conservata.",
     "takenOverTitle": "Modifica spostata su un altro dispositivo"

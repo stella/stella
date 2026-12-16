@@ -533,13 +533,7 @@ fn closed_session_body(session: &DesktopSession) -> String {
     checkpoint if local == checkpoint => "notification.sessionClosedSaved",
     _ => "notification.sessionClosedUnsaved",
   };
-  crate::i18n::t_fmt(
-    key,
-    &[
-      ("fileName", &session.file_name),
-      ("section", crate::i18n::t("settings.recoveryTitle")),
-    ],
-  )
+  crate::i18n::t_fmt(key, &[("fileName", &session.file_name)])
 }
 
 fn did_remote_checkpoint_advance(
@@ -4063,7 +4057,7 @@ mod tests {
         assert_eq!(body, session.file_name);
         continue;
       }
-      assert!(body.contains(crate::i18n::t("settings.recoveryTitle")));
+      assert_ne!(body, session.file_name);
       assert_eq!(
         body.contains("unsaved"),
         edit.checkpoint != Some(edit.local),

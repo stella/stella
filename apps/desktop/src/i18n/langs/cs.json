@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Lokální data obnovy byla resetována",
     "revisionCreatedBody": "{fileName} uložen jako verze {versionNumber}. Úpravy na desktopu dokončeny",
     "revisionCreatedTitle": "Revize stella vytvořena",
-    "sessionClosedSaved": "{fileName}: lokální kopie zůstává v Nastavení v části „{section}“.",
-    "sessionClosedUnsaved": "{fileName}: máte neuložené lokální úpravy. Svou kopii najdete v Nastavení v části „{section}“.",
+    "sessionClosedSaved": "{fileName}: lokální kopie zůstává zachována v Dočasných pracovních kopiích",
+    "sessionClosedUnsaved": "{fileName}: máte neuložené lokální úpravy. Svou kopii najdete v Dočasných pracovních kopiích.",
     "takenOverBody": "{fileName}: chcete-li v úpravách pokračovat tady, otevřete soubor znovu z aplikace stella",
     "takenOverLocalError": "Úpravy na desktopu přesunuty na jiné zařízení. Tato lokální kopie je zachována.",
     "takenOverTitle": "Úpravy přesunuty na jiné zařízení"

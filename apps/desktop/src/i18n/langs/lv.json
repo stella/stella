@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "Lokālie atkopšanas dati tika atiestatīti",
     "revisionCreatedBody": "{fileName} saglabāts kā versija {versionNumber}. Darbvirsmas rediģēšana pabeigta",
     "revisionCreatedTitle": "stella versija izveidota",
-    "sessionClosedSaved": "{fileName}: lokālā kopija paliek iestatījumu sadaļā “{section}”.",
-    "sessionClosedUnsaved": "{fileName}: jums ir nesaglabāti lokālie labojumi. Savu kopiju atradīsiet iestatījumu sadaļā “{section}”.",
+    "sessionClosedSaved": "{fileName}: lokālā kopija tiek saglabāta Pagaidu darba kopijās",
+    "sessionClosedUnsaved": "{fileName}: jums ir nesaglabāti lokālie labojumi. Savu kopiju atradīsiet Pagaidu darba kopijās.",
     "takenOverBody": "{fileName}: atkārtoti atveriet no stella, lai pārņemtu rediģēšanu atpakaļ",
     "takenOverLocalError": "Darbvirsmas rediģēšana pārvietota uz citu ierīci. Šī lokālā kopija ir saglabāta.",
     "takenOverTitle": "Rediģēšana pārvietota uz citu ierīci"

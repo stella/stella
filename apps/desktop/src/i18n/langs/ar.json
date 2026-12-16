@@ -1283,8 +1283,8 @@
     "recoveryResetTitle": "تمت إعادة ضبط بيانات الاسترداد المحلية",
     "revisionCreatedBody": "تم حفظ {fileName} بوصفه الإصدار {versionNumber}. انتهى التحرير على سطح المكتب",
     "revisionCreatedTitle": "تم إنشاء مراجعة في stella",
-    "sessionClosedSaved": "{fileName}: تبقى نسختك المحلية محفوظة في «{section}» ضمن الإعدادات.",
-    "sessionClosedUnsaved": "{fileName}: لديك تعديلات محلية غير محفوظة. ستجد نسختك في «{section}» ضمن الإعدادات.",
+    "sessionClosedSaved": "{fileName}: تبقى النسخة المحلية محفوظة في نسخ العمل المؤقتة",
+    "sessionClosedUnsaved": "{fileName}: لديك تعديلات محلية غير محفوظة. ستجد نسختك في نسخ العمل المؤقتة.",
     "takenOverBody": "{fileName}: أعد الفتح من stella هنا لاستعادة التحرير",
     "takenOverLocalError": "انتقل التحرير على سطح المكتب إلى جهاز آخر. هذه النسخة المحلية محفوظة.",
     "takenOverTitle": "انتقل التحرير إلى جهاز آخر"
