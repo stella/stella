@@ -1,9 +1,10 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeEach, expect, test } from "bun:test";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
 
 import {
   DEFAULT_CASE_LAW_SEARCH_FACETS,
@@ -16,6 +17,8 @@ import {
   searchPageEnd,
   type SearchPageReach,
 } from "@stll/api-contract/search";
+import { compareCodeUnit } from "@stll/collation";
+import { createTestState } from "@stll/test-state";
 
 import {
   caseLawDecisions,
@@ -27,6 +30,7 @@ import {
   corpusIndexProjectionStates,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import {
   assertProvisionWalkOrder,
@@ -48,7 +52,9 @@ import {
 } from "@/api/handlers/case-law/decisions/search";
 import type { ProvisionRank } from "@/api/handlers/case-law/decisions/search";
 import { NO_HIT_TERMS } from "@/api/handlers/case-law/decisions/search-relaxed";
-import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { createSafeId, type SafeId, toSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
@@ -88,12 +94,16 @@ import {
   encodePaginationCursor,
 } from "@/api/lib/pagination";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
+import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
+import { handleMcpToolCall } from "@/api/mcp/tools";
+import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import {
   installCorpusDispositionScan,
   installCorpusRevisionScan,
 } from "@/api/tests/helpers/corpus-disposition-scan";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { installFakeCorpusEngine } from "@/api/tests/helpers/fake-corpus-engine";
 import {
   APPLIED_FINGERPRINT,
@@ -105,6 +115,7 @@ import {
   withPublicLawReaderRole,
 } from "@/api/tests/pglite-test-db";
 import { explainRoot } from "@/api/tests/query-plans/plan-walker";
+import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 /**
  * Search reads Postgres twice per request. The blend read answers for every
@@ -114,6 +125,8 @@ import { explainRoot } from "@/api/tests/query-plans/plan-walker";
  * the split: what each read returns, that the request's filters bind on both,
  * and that a candidate is read once however many rounds the scan spends.
  */
+
+const testState = createTestState({ file: import.meta.path, config: env });
 
 const GENERATION = "case_law_v5";
 /** A second generation, holding a different set of decisions. */
@@ -161,337 +174,334 @@ const candidatesOf = (...ids: string[]) => ids.map((id) => ({ id, score: 1 }));
 /** The registry as a request holds it, without a database to read it from. */
 const courtWeights = courtWeightMapFromSeed();
 
-beforeAll(
-  async () => {
-    client = await createTestPglite();
-    await optOutOfCorpusProjectionSeedingGuard(client, {
-      reason:
-        "Reader suite: stands up canonical rows and their serving states as fixtures; no desired writer runs here, and the writer suites keep the guard.",
-    });
-    const db = drizzle({ client });
-    await client.exec(
-      "CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)",
-    );
-    const readDb = async <T>(
-      fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
-    ) => {
-      reads += 1;
-      return await withPublicLawReaderRole(db, async (roleTx) => {
-        const adaptedTx = {
-          select: roleTx.select.bind(roleTx),
-          query: roleTx.query,
-          execute: async (statement: Parameters<typeof roleTx.execute>[0]) => {
-            executedStatements.push(
-              typeof statement === "string"
-                ? statement
-                : statementText.sqlToQuery(statement.getSQL()).sql,
-            );
-            const result = await roleTx.execute(statement);
-            // Public SQL readers accept postgres-js arrays and PGlite's rows envelope.
-            return Object.assign(result.rows, { rows: result.rows });
-          },
-        };
-        // SAFETY: the role transaction supplies the select surface the reads use.
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
-        const tx = adaptedTx as unknown as CaseLawPublicReadTransaction;
-        return await fn(tx);
-      });
-    };
-    // SAFETY: brand-only wrapper; the reads never inspect the marker.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
-    caseLawDb = readDb as unknown as CaseLawPublicReadDb;
-
-    await db.insert(caseLawSources).values([
-      caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
-      caseLawSourceRow({
-        adapterKey: "withheld",
-        id: withheldSourceId,
-        descriptor: {
-          allowsDerivedAi: false,
-          allowsRedistribution: true,
-          attribution: null,
-          license: "restricted",
+testState.beforeAll(async () => {
+  client = await createTestPglite();
+  await optOutOfCorpusProjectionSeedingGuard(client, {
+    reason:
+      "Reader suite: stands up canonical rows and their serving states as fixtures; no desired writer runs here, and the writer suites keep the guard.",
+  });
+  const db = drizzle({ client });
+  await client.exec(
+    "CREATE TEXT SEARCH CONFIGURATION public.stella_unaccent (COPY = pg_catalog.simple)",
+  );
+  const readDb = async <T>(
+    fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+  ) => {
+    reads += 1;
+    return await withPublicLawReaderRole(db, async (roleTx) => {
+      const adaptedTx = {
+        select: roleTx.select.bind(roleTx),
+        query: roleTx.query,
+        execute: async (statement: Parameters<typeof roleTx.execute>[0]) => {
+          executedStatements.push(
+            typeof statement === "string"
+              ? statement
+              : statementText.sqlToQuery(statement.getSQL()).sql,
+          );
+          const result = await roleTx.execute(statement);
+          // Public SQL readers accept postgres-js arrays and PGlite's rows envelope.
+          return Object.assign(result.rows, { rows: result.rows });
         },
-      }),
-      caseLawSourceRow({
-        adapterKey: "closed",
-        descriptor: {
-          allowsDerivedAi: false,
-          allowsRedistribution: false,
-          attribution: null,
-          license: "restricted",
-        },
-        id: closedSourceId,
-        name: "closed",
-      }),
-    ]);
-    await db.insert(caseLawDecisions).values([
-      {
-        id: withheldId,
-        sourceId: withheldSourceId,
-        caseNumber: "12 Cdo 2/2026",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        fulltext: "sampleword",
-        metadata: { headnote: "sampleword summary" },
-      },
-      {
-        id: czechId,
-        sourceId,
-        caseNumber: "22 Cdo 1/2026",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        languageGroupKey: "hydration-group",
-        contentHash: "hash-cze",
-        fulltext: "Synthetic decision text.",
-        decisionType: "nález",
-        citationAuthority: 2,
-        citationCount: 7,
-        metadata: { category: "A", legalSentence: "Právní věta." },
-      },
-      {
-        id: slovakId,
-        sourceId,
-        caseNumber: "22 Cdo 1/2026",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "sk",
-        languageGroupKey: "hydration-group",
-        contentHash: "hash-svk",
-        fulltext: "Synthetic decision text.",
-        metadata: { category: "B" },
-        decisionType: "Nález",
-        citationAuthority: 1,
-        citationCount: 3,
-      },
-      {
-        id: foreignId,
-        sourceId,
-        caseNumber: "1 Cdo 2/2026",
-        court: "Najvyšší súd",
-        country: "SVK",
-        language: "sk",
-        contentHash: "hash-foreign",
-        fulltext: "Synthetic decision text.",
-        decisionType: "Nález",
-        indexedHash: "hash-foreign",
-      },
-      {
-        id: closedId,
-        sourceId: closedSourceId,
-        caseNumber: "1 Afs 2/2026",
-        court: "Nejvyšší správní soud",
-        country: "CZE",
-        language: "cs",
-        contentHash: "hash-closed",
-        fulltext: "Synthetic decision text.",
-      },
-      {
-        id: projectedId,
-        sourceId,
-        caseNumber: "30 Cdo 3/2026",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        languageGroupKey: "projected-group",
-        contentHash: "hash-projected",
-        fulltext: "Synthetic decision text.",
-      },
-      {
-        id: queuedId,
-        sourceId,
-        caseNumber: "30 Cdo 4/2026",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        languageGroupKey: "queued-group",
-        contentHash: "hash-queued",
-        fulltext: "Synthetic decision text.",
-      },
-      {
-        id: erasingId,
-        sourceId,
-        caseNumber: "30 Cdo 5/2026",
-        court: "Nejvyšší soud",
-        country: "CZE",
-        language: "cs",
-        languageGroupKey: "erasing-group",
-        contentHash: "hash-erasing",
-        fulltext: "Synthetic decision text.",
-      },
-    ]);
-
-    const link = (
-      decisionId: SafeId<"caseLawDecision">,
-      work: { number: number; year: number },
-      section: number,
-      subsection: string | null,
-      spanStart: number,
-    ): typeof caseLawProvisionCitations.$inferInsert => {
-      const anchor = `par_${String(section)}${subsection === null ? "" : `-odst_${subsection}`}`;
-      return {
-        anchor,
-        confidence: 0.9,
-        decisionDate: "2024-01-01",
-        decisionId,
-        jurisdiction: "CZE",
-        section,
-        subsection,
-        sentenceText: `sentence ${anchor}`,
-        spanEnd: spanStart + 10,
-        spanStart,
-        unit: "section",
-        workCollection: "Sb.",
-        workIdentifier: `${String(work.number)}/${String(work.year)} Sb.`,
-        workNumber: work.number,
-        workYear: work.year,
       };
+      // SAFETY: the role transaction supplies the select surface the reads use.
+      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
+      const tx = adaptedTx as unknown as CaseLawPublicReadTransaction;
+      return await fn(tx);
+    });
+  };
+  // SAFETY: brand-only wrapper; the reads never inspect the marker.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
+  caseLawDb = readDb as unknown as CaseLawPublicReadDb;
+
+  await db.insert(caseLawSources).values([
+    caseLawSourceRow({ adapterKey: "open", id: sourceId, name: "open" }),
+    caseLawSourceRow({
+      adapterKey: "withheld",
+      id: withheldSourceId,
+      descriptor: {
+        allowsDerivedAi: false,
+        allowsRedistribution: true,
+        attribution: null,
+        license: "restricted",
+      },
+    }),
+    caseLawSourceRow({
+      adapterKey: "closed",
+      descriptor: {
+        allowsDerivedAi: false,
+        allowsRedistribution: false,
+        attribution: null,
+        license: "restricted",
+      },
+      id: closedSourceId,
+      name: "closed",
+    }),
+  ]);
+  await db.insert(caseLawDecisions).values([
+    {
+      id: withheldId,
+      sourceId: withheldSourceId,
+      caseNumber: "12 Cdo 2/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      fulltext: "sampleword",
+      metadata: { headnote: "sampleword summary" },
+    },
+    {
+      id: czechId,
+      sourceId,
+      caseNumber: "22 Cdo 1/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      languageGroupKey: "hydration-group",
+      contentHash: "hash-cze",
+      fulltext: "Synthetic decision text.",
+      decisionType: "nález",
+      citationAuthority: 2,
+      citationCount: 7,
+      metadata: { category: "A", legalSentence: "Právní věta." },
+    },
+    {
+      id: slovakId,
+      sourceId,
+      caseNumber: "22 Cdo 1/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "sk",
+      languageGroupKey: "hydration-group",
+      contentHash: "hash-svk",
+      fulltext: "Synthetic decision text.",
+      metadata: { category: "B" },
+      decisionType: "Nález",
+      citationAuthority: 1,
+      citationCount: 3,
+    },
+    {
+      id: foreignId,
+      sourceId,
+      caseNumber: "1 Cdo 2/2026",
+      court: "Najvyšší súd",
+      country: "SVK",
+      language: "sk",
+      contentHash: "hash-foreign",
+      fulltext: "Synthetic decision text.",
+      decisionType: "Nález",
+      indexedHash: "hash-foreign",
+    },
+    {
+      id: closedId,
+      sourceId: closedSourceId,
+      caseNumber: "1 Afs 2/2026",
+      court: "Nejvyšší správní soud",
+      country: "CZE",
+      language: "cs",
+      contentHash: "hash-closed",
+      fulltext: "Synthetic decision text.",
+    },
+    {
+      id: projectedId,
+      sourceId,
+      caseNumber: "30 Cdo 3/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      languageGroupKey: "projected-group",
+      contentHash: "hash-projected",
+      fulltext: "Synthetic decision text.",
+    },
+    {
+      id: queuedId,
+      sourceId,
+      caseNumber: "30 Cdo 4/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      languageGroupKey: "queued-group",
+      contentHash: "hash-queued",
+      fulltext: "Synthetic decision text.",
+    },
+    {
+      id: erasingId,
+      sourceId,
+      caseNumber: "30 Cdo 5/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      languageGroupKey: "erasing-group",
+      contentHash: "hash-erasing",
+      fulltext: "Synthetic decision text.",
+    },
+  ]);
+
+  const link = (
+    decisionId: SafeId<"caseLawDecision">,
+    work: { number: number; year: number },
+    section: number,
+    subsection: string | null,
+    spanStart: number,
+  ): typeof caseLawProvisionCitations.$inferInsert => {
+    const anchor = `par_${String(section)}${subsection === null ? "" : `-odst_${subsection}`}`;
+    return {
+      anchor,
+      confidence: 0.9,
+      decisionDate: "2024-01-01",
+      decisionId,
+      jurisdiction: "CZE",
+      section,
+      subsection,
+      sentenceText: `sentence ${anchor}`,
+      spanEnd: spanStart + 10,
+      spanStart,
+      unit: "section",
+      workCollection: "Sb.",
+      workIdentifier: `${String(work.number)}/${String(work.year)} Sb.`,
+      workNumber: work.number,
+      workYear: work.year,
     };
-    const labourCode = { number: 262, year: 2006 };
-    const civilCode = { number: 89, year: 2012 };
-    await db
-      .insert(caseLawProvisionCitations)
-      .values([
-        link(czechId, labourCode, 316, "2", 10),
-        link(slovakId, labourCode, 31, null, 10),
-        link(slovakId, civilCode, 316, "1", 30),
-      ]);
-
-    await db.insert(caseLawSearchDocuments).values(
-      [czechId, withheldId].map((decisionId) => ({
-        decisionId,
-        language: "cs",
-        regconfig: "simple",
-        searchableText: "sampleword",
-        tsv: sql`to_tsvector('simple', 'sampleword')`,
-      })),
-    );
-
-    await db.insert(corpusIndexGenerations).values(
-      ([GENERATION, OTHER_GENERATION] as const).map((generation) => ({
-        family: "case_law" as const,
-        generation,
-        cluster: "q09" as const,
-        manifestDigest: corpusIndexManifestDigest(
-          CORPUS_INDEX_MANIFESTS[generation],
-        ),
-        status: "building" as const,
-      })),
-    );
-
-    // What a generation holds is stated by its projection state alone.
-    const held = [
-      {
-        entityId: withheldId,
-        generation: GENERATION,
-        indexId: INDEX_ID,
-        intentId: withheldIntentId,
-      },
-      {
-        entityId: czechId,
-        generation: GENERATION,
-        indexId: INDEX_ID,
-        intentId: czechIntentId,
-      },
-      {
-        entityId: slovakId,
-        generation: GENERATION,
-        indexId: INDEX_ID,
-        intentId: slovakIntentId,
-      },
-      {
-        entityId: foreignId,
-        generation: GENERATION,
-        indexId: INDEX_ID,
-        intentId: createSafeId<"corpusIndexProjectionIntent">(),
-      },
-      {
-        entityId: closedId,
-        generation: GENERATION,
-        indexId: INDEX_ID,
-        intentId: closedIntentId,
-      },
-      {
-        entityId: projectedId,
-        generation: OTHER_GENERATION,
-        indexId: OTHER_INDEX_ID,
-        intentId: projectedIntentId,
-      },
-    ].map(heldProjection);
-    const queuedAt = new Date();
-    await db.insert(corpusIndexProjectionIntents).values([
-      ...held.map(({ intent }) => intent),
-      {
-        id: queuedIntentId,
-        family: "case_law",
-        generation: OTHER_GENERATION,
-        entityId: queuedId,
-        epoch: 1n,
-        fingerprint: APPLIED_FINGERPRINT,
-        indexId: OTHER_INDEX_ID,
-        status: "applied",
-        appendStartedAt: queuedAt,
-        appendCommittedAt: queuedAt,
-        expectedDocumentCount: 1,
-        appliedAt: queuedAt,
-      },
-      {
-        id: erasingIntentId,
-        family: "case_law",
-        generation: OTHER_GENERATION,
-        entityId: erasingId,
-        epoch: 1n,
-        fingerprint: APPLIED_FINGERPRINT,
-        indexId: OTHER_INDEX_ID,
-        status: "applied",
-        appendStartedAt: queuedAt,
-        appendCommittedAt: queuedAt,
-        expectedDocumentCount: 1,
-        appliedAt: queuedAt,
-      },
+  };
+  const labourCode = { number: 262, year: 2006 };
+  const civilCode = { number: 89, year: 2012 };
+  await db
+    .insert(caseLawProvisionCitations)
+    .values([
+      link(czechId, labourCode, 316, "2", 10),
+      link(slovakId, labourCode, 31, null, 10),
+      link(slovakId, civilCode, 316, "1", 30),
     ]);
-    await db.insert(corpusIndexProjectionStates).values([
-      ...held.map(({ state }) => state),
-      // The applied revision is behind a queued content change: the engine
-      // still holds the applied copy, and it answers until the new one lands.
-      {
-        family: "case_law",
-        generation: OTHER_GENERATION,
-        entityId: queuedId,
-        desiredAction: "upsert",
-        desiredEpoch: 2n,
-        desiredFingerprint: DESIRED_FINGERPRINT,
-        desiredIndexId: OTHER_INDEX_ID,
-        appliedAction: "upsert",
-        appliedEpoch: 1n,
-        appliedRevision: queuedIntentId,
-        appliedFingerprint: APPLIED_FINGERPRINT,
-        appliedIndexId: OTHER_INDEX_ID,
-        appliedAt: queuedAt,
-      },
-      // The applied copy is still in the index, but the generation has
-      // queued its erasure: nothing may stand on it any more.
-      {
-        family: "case_law",
-        generation: OTHER_GENERATION,
-        entityId: erasingId,
-        desiredAction: "erase",
-        desiredEpoch: 2n,
-        desiredFingerprint: null,
-        desiredIndexId: null,
-        appliedAction: "upsert",
-        appliedEpoch: 1n,
-        appliedRevision: erasingIntentId,
-        appliedFingerprint: APPLIED_FINGERPRINT,
-        appliedIndexId: OTHER_INDEX_ID,
-        appliedAt: queuedAt,
-      },
-    ]);
-  },
-  { timeout: DB_TEST_TIMEOUT_MS },
-);
+
+  await db.insert(caseLawSearchDocuments).values(
+    [czechId, withheldId].map((decisionId) => ({
+      decisionId,
+      language: "cs",
+      regconfig: "simple",
+      searchableText: "sampleword",
+      tsv: sql`to_tsvector('simple', 'sampleword')`,
+    })),
+  );
+
+  await db.insert(corpusIndexGenerations).values(
+    ([GENERATION, OTHER_GENERATION] as const).map((generation) => ({
+      family: "case_law" as const,
+      generation,
+      cluster: "q09" as const,
+      manifestDigest: corpusIndexManifestDigest(
+        CORPUS_INDEX_MANIFESTS[generation],
+      ),
+      status: "building" as const,
+    })),
+  );
+
+  // What a generation holds is stated by its projection state alone.
+  const held = [
+    {
+      entityId: withheldId,
+      generation: GENERATION,
+      indexId: INDEX_ID,
+      intentId: withheldIntentId,
+    },
+    {
+      entityId: czechId,
+      generation: GENERATION,
+      indexId: INDEX_ID,
+      intentId: czechIntentId,
+    },
+    {
+      entityId: slovakId,
+      generation: GENERATION,
+      indexId: INDEX_ID,
+      intentId: slovakIntentId,
+    },
+    {
+      entityId: foreignId,
+      generation: GENERATION,
+      indexId: INDEX_ID,
+      intentId: createSafeId<"corpusIndexProjectionIntent">(),
+    },
+    {
+      entityId: closedId,
+      generation: GENERATION,
+      indexId: INDEX_ID,
+      intentId: closedIntentId,
+    },
+    {
+      entityId: projectedId,
+      generation: OTHER_GENERATION,
+      indexId: OTHER_INDEX_ID,
+      intentId: projectedIntentId,
+    },
+  ].map(heldProjection);
+  const queuedAt = new Date();
+  await db.insert(corpusIndexProjectionIntents).values([
+    ...held.map(({ intent }) => intent),
+    {
+      id: queuedIntentId,
+      family: "case_law",
+      generation: OTHER_GENERATION,
+      entityId: queuedId,
+      epoch: 1n,
+      fingerprint: APPLIED_FINGERPRINT,
+      indexId: OTHER_INDEX_ID,
+      status: "applied",
+      appendStartedAt: queuedAt,
+      appendCommittedAt: queuedAt,
+      expectedDocumentCount: 1,
+      appliedAt: queuedAt,
+    },
+    {
+      id: erasingIntentId,
+      family: "case_law",
+      generation: OTHER_GENERATION,
+      entityId: erasingId,
+      epoch: 1n,
+      fingerprint: APPLIED_FINGERPRINT,
+      indexId: OTHER_INDEX_ID,
+      status: "applied",
+      appendStartedAt: queuedAt,
+      appendCommittedAt: queuedAt,
+      expectedDocumentCount: 1,
+      appliedAt: queuedAt,
+    },
+  ]);
+  await db.insert(corpusIndexProjectionStates).values([
+    ...held.map(({ state }) => state),
+    // The applied revision is behind a queued content change: the engine
+    // still holds the applied copy, and it answers until the new one lands.
+    {
+      family: "case_law",
+      generation: OTHER_GENERATION,
+      entityId: queuedId,
+      desiredAction: "upsert",
+      desiredEpoch: 2n,
+      desiredFingerprint: DESIRED_FINGERPRINT,
+      desiredIndexId: OTHER_INDEX_ID,
+      appliedAction: "upsert",
+      appliedEpoch: 1n,
+      appliedRevision: queuedIntentId,
+      appliedFingerprint: APPLIED_FINGERPRINT,
+      appliedIndexId: OTHER_INDEX_ID,
+      appliedAt: queuedAt,
+    },
+    // The applied copy is still in the index, but the generation has
+    // queued its erasure: nothing may stand on it any more.
+    {
+      family: "case_law",
+      generation: OTHER_GENERATION,
+      entityId: erasingId,
+      desiredAction: "erase",
+      desiredEpoch: 2n,
+      desiredFingerprint: null,
+      desiredIndexId: null,
+      appliedAction: "upsert",
+      appliedEpoch: 1n,
+      appliedRevision: erasingIntentId,
+      appliedFingerprint: APPLIED_FINGERPRINT,
+      appliedIndexId: OTHER_INDEX_ID,
+      appliedAt: queuedAt,
+    },
+  ]);
+}, DB_TEST_TIMEOUT_MS);
 
 beforeEach(() => {
   reads = 0;
@@ -1810,6 +1820,142 @@ test("a provision-only list returns citing decisions and sentences without count
     },
   });
   expect("hits" in none ? none.total : null).toEqual({ type: "not_counted" });
+});
+
+test("the search tool names a result without a stored citation count, and no other", async () => {
+  const db = drizzle({ client });
+  // Two decisions the sweep has not passed, both citing one provision.
+  const ids = [projectedId, queuedId];
+  const links = await db
+    .insert(caseLawProvisionCitations)
+    .values(
+      ids.map((decisionId) => ({
+        anchor: "par_317",
+        confidence: 0.9,
+        decisionDate: "2024-01-01",
+        decisionId,
+        jurisdiction: "CZE",
+        section: 317,
+        subsection: null,
+        sentenceText: "sentence par_317",
+        spanEnd: 20,
+        spanStart: 10,
+        unit: "section" as const,
+        workCollection: "Sb.",
+        workIdentifier: "262/2006 Sb.",
+        workNumber: 262,
+        workYear: 2006,
+      })),
+    )
+    .returning({ id: caseLawProvisionCitations.id });
+  const store = async (
+    id: SafeId<"caseLawDecision">,
+    citationCount: number | null,
+  ) => {
+    await db
+      .update(caseLawDecisions)
+      .set({ citationCount })
+      .where(eq(caseLawDecisions.id, id));
+  };
+  testState.setConfig("FEATURE_PUBLIC_LAW", true);
+  const { safeDb, scopedDb } = createScopedDbMock({
+    query: { organizationSettings: { findFirst: async () => undefined } },
+  });
+  const page = async () => {
+    const answer = await handleMcpToolCall({
+      args: { country: "CZE", provision: "§ 317 zákona č. 262/2006 Sb." },
+      context: authorizedMcpContextForTest({
+        accessibleWorkspaceIds: [],
+        accessibleWorkspaceIdSet: new Set(),
+        accessibleWorkspaceStatusById: new Map(),
+        accessibleWorkspaces: [],
+        grantedScopes: [],
+        memberRole: "owner",
+        organizationId: toSafeId<"organization">("org_1"),
+        recordAuditEvent: asTestRaw<AuditRecorder>(async () => undefined),
+        safeDb,
+        scopedDb,
+        thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+        testDependencies: {
+          caseLawPublicReadDb: caseLawDb,
+          caseLawSearchContinuation: createCaseLawContinuation({
+            store: createFakeContinuationStore().store,
+          }),
+          listCaseLawProvisionDecisions: async (options) =>
+            await listCaseLawProvisionDecisions({
+              ...options,
+              dependencies: {
+                servingGeneration: OTHER_GENERATION,
+                provider: "corpus-index",
+                loadCourtWeights: async () =>
+                  await Promise.resolve(courtWeights),
+              },
+            }),
+        },
+        userId: toSafeId<"user">("user_1"),
+        userEmail: "standard@example.test",
+      }),
+      toolName: "search_case_law",
+    });
+    const { results, searches } = v.parse(
+      v.object({
+        results: v.array(
+          v.object({ decisionId: v.string(), citationCount: v.number() }),
+        ),
+        searches: v.array(
+          v.object({
+            warnings: v.array(
+              v.object({ code: v.string(), message: v.string() }),
+            ),
+          }),
+        ),
+      }),
+      answer.structuredContent,
+    );
+    return {
+      counts: new Map(
+        results.map((result) => [result.decisionId, result.citationCount]),
+      ),
+      named: searches
+        .flatMap(({ warnings }) => warnings)
+        .filter(({ code }) => code === "not_counted")
+        .flatMap(({ message }) => [...message.matchAll(/results\[(\d+)\]/gu)])
+        .map(
+          (match) =>
+            results.at(Number(match[1]))?.decisionId ??
+            panic("expected the warning to name a result of the page"),
+        ),
+    };
+  };
+  // Whatever a result's count stands for, the page shows 0 for each.
+  const zeros = new Map(ids.map((id) => [String(id), 0]));
+  try {
+    const neither = await page();
+    expect(neither.counts).toEqual(zeros);
+    expect(neither.named.toSorted(compareCodeUnit)).toEqual(
+      ids.map(String).toSorted(compareCodeUnit),
+    );
+
+    await store(queuedId, 0);
+    const one = await page();
+    expect(one.counts).toEqual(zeros);
+    expect(one.named).toEqual([String(projectedId)]);
+
+    await store(projectedId, 0);
+    const both = await page();
+    expect(both.counts).toEqual(zeros);
+    expect(both.named).toEqual([]);
+  } finally {
+    for (const id of ids) {
+      await store(id, null);
+    }
+    await db.delete(caseLawProvisionCitations).where(
+      inArray(
+        caseLawProvisionCitations.id,
+        links.map(({ id }) => id),
+      ),
+    );
+  }
 });
 
 test("a provision-only list escapes the citing sentence it shows as markup", async () => {

@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] resolves the ids public reads name; citation extraction calls nothing here.
+// parser-output-unchanged: [case-law-citations] resolves the ids public reads name, a copy of one document included; citation extraction calls nothing here.
 /**
  * The publication gate for public decision reads, by construction.
  *

@@ -1,4 +1,4 @@
-// parser-output-unchanged: [case-law-citations] the record of an absorbed row; citation extraction calls nothing here.
+// parser-output-unchanged: [case-law-citations] the record of an absorbed row and why it was absorbed; citation extraction calls nothing here.
 /**
  * The record an absorbed row keeps of the decision it went into.
  *
