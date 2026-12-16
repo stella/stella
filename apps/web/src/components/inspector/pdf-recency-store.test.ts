@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { usePdfRecencyStore } from "@/components/inspector/pdf-recency-store";
@@ -25,6 +25,12 @@ beforeEach(() => {
     tabs: ["a", "b", "c", "d"].map(pdfTab),
     activeId: null,
   });
+});
+
+// Both stores are module singletons other suites in the same process read.
+afterEach(() => {
+  useInspectorTabsStore.setState(useInspectorTabsStore.getInitialState(), true);
+  usePdfRecencyStore.setState(usePdfRecencyStore.getInitialState(), true);
 });
 
 describe("PDF recency store", () => {
