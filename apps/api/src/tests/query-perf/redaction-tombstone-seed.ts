@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { eq, type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+
 import {
+  caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
@@ -10,6 +13,7 @@ import {
   corpusIndexGenerations,
   schedulerJobs,
 } from "@/api/db/schema";
+import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { PACK_MEMBER_POINTER } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -119,6 +123,44 @@ const packedLocation = (kind: PackMemberKind, decisionId: SQL) => {
     sha256: "a".repeat(64),
   });
   return sql`format(${pattern}, ${decisionId})`;
+};
+
+/** Keeps one insert's parameters under the protocol's limit of 65,535. */
+const CITATIONS_PER_INSERT = 5000;
+
+/** One citation by ECLI of each decision, from the one a page after it. */
+const seededCitations = ({
+  rows,
+  decisionPrefix,
+}: {
+  rows: number;
+  decisionPrefix: string;
+}): (typeof caseLawCitations.$inferInsert)[] => {
+  const suffix = (n: number) => String(n).padStart(12, "0");
+  return Array.from({ length: rows - PAGE_SIZE }, (_, index) => {
+    const citedId = `${decisionPrefix}${suffix(index + 1)}`;
+    const ecli = `ECLI:CZ:QP:2026:${citedId}`;
+    return {
+      id: toSafeId<"caseLawCitation">(`01890000-da${citedId.slice(11)}`),
+      citingDecisionId: toSafeId<"caseLawDecision">(
+        `${decisionPrefix}${suffix(index + 1 + PAGE_SIZE)}`,
+      ),
+      citedDecisionId: toSafeId<"caseLawDecision">(citedId),
+      citationText: ecli,
+      citationKey: citationReferenceIdentity({
+        citationText: ecli,
+        identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+        identifierValue: ecli,
+        citedCourtCountry: null,
+        citingJurisdiction: JURISDICTION,
+      }).citationKey,
+      identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+      // As the identifiers above are stored.
+      normalizedIdentifierValue: ecli,
+      resolutionStatus: "resolved",
+      resolutionAttemptedAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+  });
 };
 
 /** Times one seed step, so a slow reseed names the step that spends it. */
@@ -408,21 +450,18 @@ export const seedRedactionTombstoneScenario = async (
         );
         // Every decision is cited once by its ECLI, the page's by decisions
         // past the page: a tombstone decides the citations it answered again.
-        await seedStep(
-          "insert case_law_citations",
-          async () =>
-            await tx.execute(sql`INSERT INTO case_law_citations
-      (id, citing_decision_id, cited_decision_id, citation_text, citation_key, identifier_type,
-       normalized_identifier_value, resolution_status, resolution_attempted_at)
-      SELECT ('01890000-da' || substr(cited.id::text, 12))::uuid, citing.id, cited.id,
-        'ECLI:CZ:QP:2026:' || cited.id::text, lower('ECLI:CZ:QP:2026:' || cited.id::text),
-        'ecli', 'ECLI:CZ:QP:2026:' || cited.id::text,
-        'resolved', '2026-01-01'::timestamptz
-      FROM (SELECT (${decisionPrefix} || lpad(n::text, 12, '0'))::uuid AS id,
-          (${decisionPrefix} || lpad((n + ${PAGE_SIZE}::integer)::text, 12, '0'))::uuid AS citing_id
-        FROM generate_series(1, ${rows}::integer - ${PAGE_SIZE}::integer) n) cited
-      JOIN case_law_decisions citing ON citing.id = cited.citing_id`),
-        );
+        await seedStep("insert case_law_citations", async () => {
+          const citations = seededCitations({ rows, decisionPrefix });
+          for (
+            let start = 0;
+            start < citations.length;
+            start += CITATIONS_PER_INSERT
+          ) {
+            await tx
+              .insert(caseLawCitations)
+              .values(citations.slice(start, start + CITATIONS_PER_INSERT));
+          }
+        });
         await tx.execute(
           sql`ALTER TABLE case_law_decisions ADD CONSTRAINT case_law_decisions_redacted_payload_erased ${sql.raw(definition)} NOT VALID`,
         );

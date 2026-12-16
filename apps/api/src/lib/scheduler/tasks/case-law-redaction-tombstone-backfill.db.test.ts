@@ -33,6 +33,7 @@ import {
   createRedactionTombstoneBackfill,
   REDACTION_TOMBSTONE_BACKFILL_STATEMENT_TIMEOUT_MS,
 } from "./case-law-redaction-tombstone-backfill";
+import { REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE } from "./case-law-redaction-tombstone-backfill-job";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -502,7 +503,7 @@ if (!databaseUrl || !runPostgresTests) {
       });
       const turnedAway = (lockTimeouts: number) => ({
         cursor: start,
-        pageSize: 40,
+        pageSize: REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
         carried: [first, held, last],
         parked: [],
         lockTimeouts,

@@ -468,7 +468,7 @@ const hostsWhoseLinksMayMove = async (
     tx,
     sql`
     SELECT DISTINCT
-           CASE WHEN ${publishedHolderSql(sql.raw("held"))}
+           CASE WHEN ${publishedHolderSql("held")}
                 THEN other.id ELSE held.id END::text AS id
       FROM unnest(string_to_array(${decisionIds.join(
         ",",

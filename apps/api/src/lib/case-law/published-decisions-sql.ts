@@ -7,10 +7,9 @@ import {
   storedObservationHasDetailSqlFor,
 } from "@/api/lib/legal-search/partial-observation-sql";
 
-/** The table's own columns, or the same ones addressed under an alias. */
 export type DecisionPublicationColumns = {
-  metadata: Column | SQL;
-  redactedAt: Column | SQL;
+  metadata: Column;
+  redactedAt: Column;
 };
 
 export const unredactedCaseLawDecisionFor = (

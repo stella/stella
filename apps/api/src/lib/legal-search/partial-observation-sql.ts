@@ -50,7 +50,7 @@ export type { PartialObservation };
  * generic one, which would silently drop the search's candidate read back to
  * a heap fetch per candidate. The values are code constants, never input.
  */
-export const storedObservationHasDetail = (metadata: Column | SQL): SQL =>
+export const storedObservationHasDetail = (metadata: Column): SQL =>
   sql`jsonb_extract_path_text(${metadata}, ${sql.raw(`'${PARTIAL_OBSERVATION_KEY}'`)}, ${sql.raw(`'${PARTIAL_OBSERVATION_FIELD.IS_LISTING_ONLY}'`)}) is distinct from 'true'`;
 
 /**

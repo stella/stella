@@ -181,7 +181,7 @@ import {
   retypeLinkedTypesHeldIn,
   retypeLinkedTypesSql,
 } from "@/api/lib/case-law/identifier-retypes";
-import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
+import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
@@ -611,17 +611,14 @@ export const resolvableHolderSql = (holder: SQL): SQL =>
   sql`${holder}.redacted_at IS NULL`;
 
 /**
- * Whether `holder` is published, by the rule every public read applies: one
- * held from a listing alone has no text to open. It picks which version of
- * the judgment already resolved to takes the link, and decides nothing else:
- * a judgment held from listings alone still answers, and a version gaining
- * or losing its text changes no other judgment's links.
+ * Whether the holder under `alias` is published, by the rule every public
+ * read applies: one held from a listing alone has no text to open. It picks
+ * which version of the judgment already resolved to takes the link, and
+ * decides nothing else: a judgment held from listings alone still answers,
+ * and a version gaining or losing its text changes no other judgment's links.
  */
-export const publishedHolderSql = (holder: SQL): SQL =>
-  publishedCaseLawDecisionFor({
-    metadata: sql`${holder}.metadata`,
-    redactedAt: sql`${holder}.redacted_at`,
-  });
+export const publishedHolderSql = (alias: string): SQL =>
+  sql.raw(publishedCaseLawDecisionSqlFor(alias));
 
 /**
  * A group's rows that may answer a citation, counted by language, as a
@@ -692,7 +689,8 @@ const holderNumbersAcrossKindsSql = (holder: SQL): SQL =>
 type HolderOrder = "not-after-citing" | "document-number-after-citing";
 
 type CitationMatchingHoldersSqlOptions = {
-  holder: SQL;
+  /** The name the holders' table is read under, a code-owned identifier. */
+  holderAlias: string;
   citationKey: SQL;
   identifierType: SQL;
   normalizedIdentifierValue: SQL;
@@ -711,8 +709,8 @@ const holderOrderSql = ({
   order,
 }: Pick<
   CitationMatchingHoldersSqlOptions,
-  "holder" | "identifierType" | "citingDate" | "order"
->): SQL => {
+  "identifierType" | "citingDate" | "order"
+> & { holder: SQL }): SQL => {
   switch (order) {
     case "not-after-citing":
       return sql`(
@@ -739,7 +737,7 @@ const holderOrderSql = ({
  * number is never a document number.
  */
 const legacyCaseNumberHoldersSql = ({
-  holder,
+  holderAlias,
   citationKey,
   identifierType,
   citingDecisionId,
@@ -747,13 +745,15 @@ const legacyCaseNumberHoldersSql = ({
   jurisdictionPredicate,
 }: Pick<
   CitationMatchingHoldersSqlOptions,
-  | "holder"
+  | "holderAlias"
   | "citationKey"
   | "identifierType"
   | "citingDecisionId"
   | "citingDate"
   | "jurisdictionPredicate"
->): SQL => sql`
+>): SQL => {
+  const holder = sql.raw(holderAlias);
+  return sql`
     UNION ALL
     SELECT ${holder}.id,
            ${holder}.court,
@@ -762,7 +762,7 @@ const legacyCaseNumberHoldersSql = ({
            ${holder}.decision_date,
            ${holder}.language,
            ${holder}.language_group_key,
-           ${publishedHolderSql(holder)} AS published,
+           ${publishedHolderSql(holderAlias)} AS published,
            ${holderSheetColumnsSql(holder)},
            ${languageGroupWorkKeySql({
              id: sql`${holder}.id`,
@@ -790,6 +790,7 @@ const legacyCaseNumberHoldersSql = ({
              citationKey,
            )}
        )`;
+};
 
 /**
  * Holders of one citation identity through two independently indexed paths.
@@ -803,7 +804,7 @@ const legacyCaseNumberHoldersSql = ({
  * only the holder of that number, never a holder of a part of it.
  */
 const citationMatchingHoldersSql = ({
-  holder,
+  holderAlias,
   citationKey,
   identifierType,
   normalizedIdentifierValue,
@@ -813,7 +814,9 @@ const citationMatchingHoldersSql = ({
   jurisdictionPredicate,
   order,
   limit,
-}: CitationMatchingHoldersSqlOptions): SQL => sql`
+}: CitationMatchingHoldersSqlOptions): SQL => {
+  const holder = sql.raw(holderAlias);
+  return sql`
   SELECT DISTINCT ON (candidate.work_key)
          candidate.id,
          CASE
@@ -842,7 +845,7 @@ const citationMatchingHoldersSql = ({
            ${holder}.decision_date,
            ${holder}.language,
            ${holder}.language_group_key,
-           ${publishedHolderSql(holder)} AS published,
+           ${publishedHolderSql(holderAlias)} AS published,
            ${holderSheetColumnsSql(holder)},
            ${languageGroupWorkKeySql({
              id: sql`${holder}.id`,
@@ -881,7 +884,7 @@ const citationMatchingHoldersSql = ({
     ${
       order === "not-after-citing"
         ? legacyCaseNumberHoldersSql({
-            holder,
+            holderAlias,
             citationKey,
             identifierType,
             citingDecisionId,
@@ -903,6 +906,7 @@ const citationMatchingHoldersSql = ({
            candidate.language,
            candidate.id
   LIMIT ${limit}`;
+};
 
 /**
  * The doctrine as CTEs over a `batch` of citations: what each one's
@@ -1055,7 +1059,7 @@ const classificationCtes = (batch: SQL): SQL => sql`
                    })} AS answers_sheet
               FROM (
             ${citationMatchingHoldersSql({
-              holder: sql.raw("cited"),
+              holderAlias: "cited",
               citationKey: sql.raw("b.citation_key"),
               identifierType: sql.raw("b.identifier_type"),
               normalizedIdentifierValue: sql.raw(
@@ -1076,7 +1080,7 @@ const classificationCtes = (batch: SQL): SQL => sql`
                (array_agg(later_holder.link_id))[1] AS sole_id
           FROM (
             ${citationMatchingHoldersSql({
-              holder: sql.raw("later_cited"),
+              holderAlias: "later_cited",
               citationKey: sql.raw("b.citation_key"),
               identifierType: sql.raw("b.identifier_type"),
               normalizedIdentifierValue: sql.raw(
@@ -1098,7 +1102,7 @@ const classificationCtes = (batch: SQL): SQL => sql`
         SELECT 1 AS blocked
           FROM (
             ${citationMatchingHoldersSql({
-              holder: sql.raw("other"),
+              holderAlias: "other",
               citationKey: sql.raw("b.citation_key"),
               identifierType: sql.raw("b.identifier_type"),
               normalizedIdentifierValue: sql.raw(

@@ -724,39 +724,37 @@ const fenceRedactionTx = async (
     ? { type: "external" }
     : await retainRedactionClaimTx(tx, { requested, evidence, retryItem });
 
-  await writeDecisionResolution(
-    tx,
-    decisions.map(({ id }) => id),
-    async (rowTx) => {
-      await Promise.all(
-        decisions.map(async ({ id, redactedAt }) => {
-          const redaction = replayWrite(caseLawDecisions, {
-            redactedAt: redactedAt ?? new Date(),
-            corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-            fulltext: null,
-            sections: null,
-            documentAst: null,
-            contentHash: null,
-            // The inline raw column predates object storage; nothing writes it
-            // any more, and a row that still holds it holds the publisher's text.
-            sourceRaw: null,
-          });
-          // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
-          await rowTx
-            .update(caseLawDecisions)
-            .set(redaction.set)
-            .where(and(redaction.setWhere, eq(caseLawDecisions.id, id)));
-          // A doctrine review quotes the citing decision's own text as
-          // evidence, so it goes with that text. Re-reviewing a redacted
-          // decision has no text to quote from, so nothing re-creates it.
-          await rowTx
-            .delete(caseLawCitationDoctrineReviews)
-            .where(eq(caseLawCitationDoctrineReviews.citingDecisionId, id));
-        }),
+  const redactedIds = decisions.map(({ id }) => id);
+  await writeDecisionResolution(tx, redactedIds, async (rowTx) => {
+    const redaction = replayWrite(caseLawDecisions, {
+      // A decision redacted before keeps its time.
+      redactedAt: sql`COALESCE(${caseLawDecisions.redactedAt}, ${sql.param(new Date(), caseLawDecisions.redactedAt)})`,
+      corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      fulltext: null,
+      sections: null,
+      documentAst: null,
+      contentHash: null,
+      // The inline raw column predates object storage; nothing writes it
+      // any more, and a row that still holds it holds the publisher's text.
+      sourceRaw: null,
+    });
+    // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
+    await rowTx
+      .update(caseLawDecisions)
+      .set(redaction.set)
+      .where(
+        and(redaction.setWhere, inArray(caseLawDecisions.id, redactedIds)),
       );
-      return { value: undefined, written: writtenDecisions(decisions) };
-    },
-  );
+    // A doctrine review quotes the citing decision's own text as evidence, so
+    // it goes with that text. Re-reviewing a redacted decision has no text to
+    // quote from, so nothing re-creates it.
+    await rowTx
+      .delete(caseLawCitationDoctrineReviews)
+      .where(
+        inArray(caseLawCitationDoctrineReviews.citingDecisionId, redactedIds),
+      );
+    return { value: undefined, written: writtenDecisions(decisions) };
+  });
 
   const pendingFenceResults = [];
   for (const decision of decisions) {

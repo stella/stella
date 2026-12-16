@@ -14,5 +14,5 @@ export default {
       "A repaired decision measured at most 41.4 written pages per row: its desired erasure state in every active generation and its epoch, plus the payload, pointer and search-row clears. The inline publisher-payload clear alone measured 37.2 per row.",
   },
   reason:
-    "One 40-decision audit page, including durable pointer cleanup, search removal, inline publisher-payload cleanup, the projection of each tombstone and the citations each one answered, decided again. Measured on 2026-12-15 at most 19,864 combined, 17,959 written and 1,958 read pages per run in the redaction profile (repair cohort, 15,000 decisions, each cited once). The limits were set from a 50-decision page without citations.",
+    "One 32-decision audit page, including durable pointer cleanup, search removal, inline publisher-payload cleanup, the projection of each tombstone and the citations each one answered, decided again. The limits were set from a 50-decision page without citations. With each decision cited once, a 40-decision page measured 26,008 combined and 23,909 written pages on 2026-12-16 in the corpus profile, whose five active generations each take the erasure, so the page takes 32.",
 } as const satisfies ReadBudget;

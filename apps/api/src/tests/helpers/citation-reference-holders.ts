@@ -71,7 +71,7 @@ export const readReferenceHolders = async (
            ${decisionTypeKeySql(sql.raw("d"))} AS decision_type_key,
            d.language,
            d.language_group_key,
-           ${publishedHolderSql(sql.raw("d"))} AS is_published,
+           ${publishedHolderSql("d")} AS is_published,
            ${groupHoldsSeveralRulingsSql(sql.raw("d.language_group_key"))} AS several_rulings,
            coalesce(
              ${holderAnswersSheetSql({ holder: sql.raw("d"), sheetNumber: sheet, familyKey: key })},

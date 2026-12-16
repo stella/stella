@@ -11,11 +11,11 @@ export const REDACTION_TOMBSTONE_BACKFILL_JOB_ID =
   "caseLaw.backfillRedactionTombstones.v3";
 
 /**
- * Decisions per page. Forty keep a page, its projection batches and the
- * citations it decides again included, under the job's page budget and the
- * scheduler's default statement ceiling.
+ * Decisions per page. Thirty-two keep a page under the job's page budget and
+ * the scheduler's default statement ceiling, with the citations it decides
+ * again and its erasure in every active index generation included.
  */
-export const REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE = 40;
+export const REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE = 32;
 
 /**
  * A decision the backfill passed over untombstoned, and why. The job reads
