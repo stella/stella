@@ -16,7 +16,7 @@ import { chatRunsChangedRealtimeEvent } from "@stll/api-contract";
 import type { UserRealtimeEvent } from "@stll/api-contract";
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -46,6 +46,7 @@ import { createReapOwnerlessChatTurnsTask } from "@/api/lib/scheduler/tasks/chat
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import * as sseModule from "@/api/lib/sse";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -89,9 +90,7 @@ beforeAll(async () => {
     userId: SafeId<"user">,
   ): SafeDb =>
     toSafeDbMock(
-      asTestRaw<ScopedDb>(
-        createScopedDb(testDb, [workspaceId], ids.orgA, userId),
-      ),
+      driverScopedDb(createScopedDb(testDb, [workspaceId], ids.orgA, userId)),
     );
   me = {
     organizationId: ids.orgA,

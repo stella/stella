@@ -484,6 +484,17 @@ export const timedOutSample = (
 type ExecuteProbeOptions = { command: readonly string[]; timeoutMs: number };
 type CreateProbeBudgetOptions = { attempts: number; now?: () => number };
 
+/** One attempt's equal share of `remainingMs`, capped for one command. */
+const turnWithin = (remainingMs: number, attempts: number): number =>
+  Math.min(PROBE_TIMEOUT_MS, Math.floor(remainingMs / attempts));
+
+/** A probe cut off by its share: what it needs again and what it had. */
+export type CutOffProbe = {
+  attempts: number;
+  /** The longest turn one of its attempts was given. */
+  turnMs: number;
+};
+
 export const createProbeBudget = ({
   attempts,
   now = () => performance.now(),
@@ -495,6 +506,31 @@ export const createProbeBudget = ({
   const deadline = now() + PROBE_PHASE_BUDGET_MS;
   let remainingAttempts = attempts;
   return {
+    /**
+     * Shares the time still left among probes that were cut off and returns
+     * the ones that get a longer turn than before. The one with the longest
+     * first turn is left out first, so the others share its time.
+     */
+    reopen: <TProbe extends CutOffProbe>(
+      cutOff: readonly TProbe[],
+    ): TProbe[] => {
+      const remaining = deadline - now();
+      const admitted = cutOff.toSorted((a, b) => a.turnMs - b.turnMs);
+      remainingAttempts = 0;
+      for (const { attempts: needed } of admitted) {
+        remainingAttempts += needed;
+      }
+      for (
+        let longest = admitted.at(-1);
+        longest !== undefined &&
+        turnWithin(remaining, remainingAttempts) <= longest.turnMs;
+        longest = admitted.at(-1)
+      ) {
+        remainingAttempts -= longest.attempts;
+        admitted.pop();
+      }
+      return cutOff.filter((probe) => admitted.includes(probe));
+    },
     run: async (
       command: readonly string[],
       execute: (options: ExecuteProbeOptions) => Promise<ProbeResult>,
@@ -504,12 +540,7 @@ export const createProbeBudget = ({
       const availableAttempts = remainingAttempts;
       remainingAttempts = Math.max(0, remainingAttempts - 1);
       const timeoutMs =
-        availableAttempts > 0
-          ? Math.min(
-              PROBE_TIMEOUT_MS,
-              Math.floor(remaining / availableAttempts),
-            )
-          : 0;
+        availableAttempts > 0 ? turnWithin(remaining, availableAttempts) : 0;
       if (timeoutMs <= 0) {
         return {
           passed: false,

@@ -100,7 +100,8 @@ const CLAUSE_WARNING_SEVERITY = {
 >;
 
 /** How each diagnostic kind weighs on completion. Total over
- *  {@link FillDiagnosticKind}: adding a kind without a grade fails typecheck. */
+ *  {@link FillDiagnosticKind}: adding a kind without a grade fails typecheck.
+ *  The kinds are reported in this order. */
 export const FILL_DIAGNOSTIC_GRADES = {
   unmatchedPlaceholders: () => "blocking",
   aiFieldErrors: () => "blocking",
@@ -111,24 +112,13 @@ export const FILL_DIAGNOSTIC_GRADES = {
   unrestoredFields: () => "blocking",
 } as const satisfies FillDiagnosticGrades;
 
-/** Accepts a list of kinds only when it names every kind. */
-const everyKind = <const TKinds extends readonly FillDiagnosticKind[]>(
-  kinds: TKinds &
-    ([Exclude<FillDiagnosticKind, TKinds[number]>] extends [never]
-      ? unknown
-      : never),
-): TKinds => kinds;
+const isFillDiagnosticKind = (key: string): key is FillDiagnosticKind =>
+  Object.hasOwn(FILL_DIAGNOSTIC_GRADES, key);
 
-/** Every kind, in reporting order; omitting one fails typecheck. */
-export const FILL_DIAGNOSTIC_KINDS = everyKind([
-  "unmatchedPlaceholders",
-  "aiFieldErrors",
-  "undecidedConditions",
-  "clauseWarnings",
-  "structureErrors",
-  "unusedValues",
-  "unrestoredFields",
-]);
+/** Every graded kind, in reporting order. */
+export const FILL_DIAGNOSTIC_KINDS: readonly FillDiagnosticKind[] = Object.keys(
+  FILL_DIAGNOSTIC_GRADES,
+).filter(isFillDiagnosticKind);
 
 /** The fill outcomes the diagnostics are read from: every member of the fill
  *  service's result except the document itself. Derived from that result, so

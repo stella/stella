@@ -11,7 +11,7 @@ import {
 } from "bun:test";
 import { and, count, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   desktopEditSessions,
   entities,
@@ -31,7 +31,7 @@ import {
   buildFindConditions,
 } from "@/api/lib/entity-filters";
 import { isRecord } from "@/api/lib/type-guards";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -54,9 +54,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1)),
   );
 });
 

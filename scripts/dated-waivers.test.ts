@@ -725,7 +725,7 @@ test("changed-lines guard rollouts enter the dated inventory with a full-scope p
   expect(entries.at(0)?.probe).toEqual({
     command: [
       "env",
-      "STELLA_GUARD_SCOPE=all",
+      "STELLA_GUARD_SCOPE=fixture-guard",
       "bun",
       "scripts/check-fixture.ts",
     ],

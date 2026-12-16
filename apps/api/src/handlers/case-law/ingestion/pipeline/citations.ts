@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] a stored row without an id still panics; only the unused return is dropped.
 import { panic, Result } from "better-result";
 import { sql } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
@@ -413,7 +414,7 @@ export const writeDecisionCitations = async (
     );
     for (const row of storedRows) {
       if (!isRecord(row) || typeof row["id"] !== "string") {
-        return panic("stored citation row has no id");
+        panic("stored citation row has no id");
       }
       const key = citationContent({
         citationText: textOrNull(row["citation_text"]) ?? "",

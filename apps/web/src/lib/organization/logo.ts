@@ -5,6 +5,16 @@ import { ORGANIZATION_LOGO_RULES } from "@stll/auth-model";
 export const ORGANIZATION_LOGO_ACCEPT = "image/png,image/jpeg,image/webp";
 const ORGANIZATION_LOGO_MAX_FILE_BYTES = 5 * 1024 * 1024;
 
+/** Only render the inline raster formats accepted by the upload flow. */
+export const organizationLogoSrc = (
+  logo: string | null | undefined,
+): string | null =>
+  logo &&
+  logo.length <= ORGANIZATION_LOGO_RULES.maxLength &&
+  ORGANIZATION_LOGO_RULES.pattern.test(logo)
+    ? logo
+    : null;
+
 /**
  * Fits a picked image into the square data URL stored as the organization
  * logo. Resolves to `null` for a file that is not a readable allowed image.

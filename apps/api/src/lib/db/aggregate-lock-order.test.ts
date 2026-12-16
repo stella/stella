@@ -79,6 +79,35 @@ describe("case-law corpus lock order", () => {
     expect(statements).toHaveLength(1);
   });
 
+  test("a second call for new addresses refuses; one for held addresses is no wait", async () => {
+    const { tx, statements } = corpusLockRecorder();
+    const lock = async (...keys: string[]) =>
+      await lockCaseLawKeys({ tx, namespace: "corpusAddress", keys });
+    await lock("legal-corpus/packs/a", "legal-corpus/packs/b");
+    await lockCitationGraphGate({ tx, mode: "exclusive" });
+    await lock("legal-corpus/packs/b");
+    expect(statements).toHaveLength(3);
+
+    const other = corpusLockRecorder();
+    await lockCaseLawKeys({
+      tx: other.tx,
+      namespace: "corpusAddress",
+      keys: ["legal-corpus/packs/a"],
+    });
+    expect(
+      await rejectionOf(
+        lockCaseLawKeys({
+          tx: other.tx,
+          namespace: "corpusAddress",
+          keys: ["legal-corpus/packs/a", "legal-corpus/packs/b"],
+        }),
+      ),
+    ).toMatchObject({
+      message: "Take every corpusAddress lock of a transaction in one call",
+    });
+    expect(other.statements).toHaveLength(1);
+  });
+
   test("the graph after decision rows refuses before its statement", async () => {
     const { tx, statements } = corpusLockRecorder();
     await lockCaseLawDecisionRows({ tx, decisionIds: [DECISION] });

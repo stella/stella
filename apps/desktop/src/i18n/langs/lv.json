@@ -119,6 +119,16 @@
     "copySummary": "Kopēt kopsavilkumu",
     "creatingDrafts": "Notiek melnrakstu izveide…",
     "dayActivity": "Darbība {date}",
+    "dayLine": {
+      "billed": "Rēķinā {duration}",
+      "entered": "Ievadīts {duration}",
+      "label": "Diena salīdzinājumā ar darba laika uzskaiti",
+      "missing": "Trūkst {duration}",
+      "recorded": "Ierakstīts {duration}",
+      "unassigned": "Nepiešķirts {duration}",
+      "unassignedWithSkipped": "Nepiešķirts {duration} (izlaists {skipped})",
+      "unknown": "nezināms"
+    },
     "dayNavigation": "Diena",
     "delete": "Dzēst",
     "deleteAll": "Dzēst visu darbību",
@@ -306,6 +316,8 @@
     "retry": "Mēģināt vēlreiz",
     "review": {
       "addManually": "Pievienot laiku manuāli",
+      "allSkippedBody": "Atjaunojiet visu, ko vēl vēlaties pārvērst laika ierakstā.",
+      "allSkippedTitle": "Palicis tikai izlaistais darbs",
       "call": "Zvans lietotnē {app}",
       "caughtUpBody": "Vairs nav nekā, ko pārvērst laika ierakstos.",
       "caughtUpTitle": "Viss paveikts",
@@ -313,6 +325,8 @@
       "duration": "Ilgums",
       "durationValue": "Ierakstīts {recorded} · rēķinā {billed}",
       "emptyPastDay": "Šajā dienā darbība netika ierakstīta.",
+      "entryBilled": "{worked} · rēķinā {billed}",
+      "entryNotBilled": "{worked} · netiek iekļauts rēķinā",
       "job": "Pārvērtiet ierakstīto darbu laika ierakstos.",
       "makeEntry": "Izveidot laika ierakstu",
       "mattersUnavailable": "Lietas nav pieejamas",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Darbība netiek ierakstīta",
       "suggestedMatter": "Ieteiktā lieta · {matter}",
       "time": "Laiks",
-      "timeEntriesCreated": "{count, plural, zero {No šīs dienas izveidoti # laika ieraksti.} one {No šīs dienas izveidots # laika ieraksts.} other {No šīs dienas izveidoti # laika ieraksti.}}",
-      "timeEntriesEmpty": "No šīs dienas vēl nav laika ierakstu.",
+      "timeEntriesEmpty": "Šajā dienā vēl nav laika ierakstu.",
+      "timeEntriesUnread": "Darba laika uzskaiti neizdevās nolasīt.",
       "toReview": "Jāpārskata",
       "todayDate": "Šodien, {date}",
-      "totals": "Ierakstīts {recorded} · jāpārskata {toReview}",
-      "totalsReviewed": "Ierakstīts {recorded} · viss laika ierakstos",
       "viewCalendar": "Kalendārs",
       "viewLabel": "Skats",
       "viewReview": "Pārskatīšana"
@@ -369,6 +381,7 @@
     "searchingMatters": "Lietu meklēšana…",
     "selectRange": "Atlasīt posmu",
     "settings": "Iestatījumi",
+    "skipFailed": "Izmaiņas neizdevās saglabāt. Mēģiniet vēlreiz.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Šajā posmā arī: {apps}, bez lietas",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Šo mapi neizdevās nolasīt."
     },
     "title": "Saistītās mapes"
+  },
+  "localMcp": {
+    "activityDescription": "Atļaut vietējiem MCP klientiem lasīt reģistrētās Aktivitātes dienas, attīrītos nosaukumus un lietu piesaistes.",
+    "activityTitle": "Kopīgot Aktivitātes laika joslu",
+    "configCopied": "Konfigurācija nokopēta",
+    "configDescription": "Pievienojiet šo serveri Claude Desktop, Claude Code, Codex vai Cursor, lai vaicātu atļautos vietējos datus caur stdio.",
+    "configTitle": "Klienta konfigurācija",
+    "copyConfig": "Kopēt konfigurāciju",
+    "description": "Padarīt izvēlētos šīs ierīces datus pieejamus konfigurētiem vietējiem MCP klientiem caur stdio ar vietējo piekļuves marķieri. Pēc noklusējuma izslēgts; pievienotie AI klienti var nosūtīt šos datus ārējiem AI pakalpojumu sniedzējiem.",
+    "errorSave": "Neizdevās saglabāt vietējā MCP servera iestatījumus. Mēģiniet vēlreiz.",
+    "managedOff": "Jūsu organizācija šajā datorā ir izslēgusi vietējo MCP piekļuvi.",
+    "rotateToken": "Atjaunot marķieri",
+    "signInRequired": "Pierakstieties lietotnē stella, lai iespējotu vietējo MCP kopīgošanu.",
+    "title": "Vietējais MCP serveris",
+    "transcribeDescription": "Atļaut vietējiem MCP klientiem uzskaitīt, meklēt un lasīt saglabāto Transkripcijas vēsturi.",
+    "transcribeTitle": "Kopīgot Transkripcijas vēsturi"
   },
   "localSkills": {
     "add": "Pievienot mapi",

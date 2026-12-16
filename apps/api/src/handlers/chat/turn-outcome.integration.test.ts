@@ -80,6 +80,7 @@ import { registerProviderWireReplay } from "@/api/tests/helpers/provider-wire-re
 import type { ProviderWireReplay } from "@/api/tests/helpers/provider-wire-replay";
 import { replayedHarnessModel } from "@/api/tests/helpers/replayed-harness-model";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   AI_ERROR_KIND_SHAPES,
   chatModelOf,
@@ -209,7 +210,7 @@ testState.beforeAll(
       const fixture = await getRlsFixture();
       testDb = withQueryLogger(fixture.testDb, profile.logger);
       ids = fixture.ids;
-      scopedDb = asTestRaw<ScopedDb>(
+      scopedDb = driverScopedDb(
         createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
       );
       safeDb = toSafeDbMock(scopedDb);

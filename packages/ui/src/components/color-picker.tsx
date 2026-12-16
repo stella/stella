@@ -253,7 +253,7 @@ const CustomColorControls = ({
       <span className="text-muted-foreground text-2xs">#</span>
       <input
         aria-label={labels.customHex}
-        className="border-input bg-background text-foreground text-2xs h-6 flex-1 rounded-sm border px-1.5 font-mono outline-none"
+        className="border-input bg-background text-foreground text-2xs focus-visible:ring-ring h-6 flex-1 rounded-sm border px-1.5 font-mono outline-hidden focus-visible:ring-2"
         dir="ltr"
         maxLength={6}
         onChange={(event) => handleInputChange(event.target.value)}

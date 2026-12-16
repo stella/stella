@@ -128,6 +128,10 @@
     "allow-billing-draft-withdraw-consent",
     "allow-billing-draft-set-preference",
     "allow-desktop-runner-get-state",
+    "allow-local-mcp-get-settings",
+    "allow-local-mcp-set-settings",
+    "allow-local-mcp-rotate-token",
+    "allow-local-mcp-copy-config",
     "core:window:allow-start-dragging"
   ]
 }

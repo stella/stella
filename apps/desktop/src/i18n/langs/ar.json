@@ -119,6 +119,16 @@
     "copySummary": "نسخ الملخص",
     "creatingDrafts": "جارٍ إنشاء المسودات…",
     "dayActivity": "نشاط يوم {date}",
+    "dayLine": {
+      "billed": "المفوتر {duration}",
+      "entered": "المُدخل {duration}",
+      "label": "اليوم مقارنةً بسجل الساعات",
+      "missing": "المفقود {duration}",
+      "recorded": "المسجل {duration}",
+      "unassigned": "غير المُسند {duration}",
+      "unassignedWithSkipped": "غير المُسند {duration} (المتخطى {skipped})",
+      "unknown": "غير معروف"
+    },
     "dayNavigation": "اليوم",
     "delete": "حذف",
     "deleteAll": "حذف كل النشاط",
@@ -306,6 +316,8 @@
     "retry": "المحاولة مجددًا",
     "review": {
       "addManually": "إضافة وقت يدويًا",
+      "allSkippedBody": "استعد كل ما تريد تحويله بعد إلى قيد وقت.",
+      "allSkippedTitle": "لم يتبق سوى العمل المتخطى",
       "call": "مكالمة في {app}",
       "caughtUpBody": "لم يتبق شيء لتحويله إلى قيود وقت.",
       "caughtUpTitle": "أنجزت كل شيء",
@@ -313,6 +325,8 @@
       "duration": "المدة",
       "durationValue": "المسجل {recorded} · المفوتر {billed}",
       "emptyPastDay": "لم يُسجَّل أي نشاط في هذا اليوم.",
+      "entryBilled": "{worked} · المفوتر {billed}",
+      "entryNotBilled": "{worked} · غير مفوتر",
       "job": "حوّل عملك المسجل إلى قيود وقت.",
       "makeEntry": "إنشاء قيد وقت",
       "mattersUnavailable": "الملفات القانونية غير متاحة",
@@ -335,12 +349,10 @@
       "stoppedTitle": "النشاط لا يسجل",
       "suggestedMatter": "الملف القانوني المقترح · {matter}",
       "time": "الوقت",
-      "timeEntriesCreated": "{count, plural, zero {لم يُنشأ أي قيد وقت من هذا اليوم.} one {أُنشئ قيد وقت واحد من هذا اليوم.} two {أُنشئ قيدا وقت من هذا اليوم.} few {أُنشئت # قيود وقت من هذا اليوم.} many {أُنشئ # قيد وقت من هذا اليوم.} other {أُنشئ # قيد وقت من هذا اليوم.}}",
-      "timeEntriesEmpty": "لا توجد قيود وقت من هذا اليوم بعد.",
+      "timeEntriesEmpty": "لا توجد قيود وقت في هذا اليوم بعد.",
+      "timeEntriesUnread": "تعذرت قراءة سجل الساعات.",
       "toReview": "للمراجعة",
       "todayDate": "اليوم، {date}",
-      "totals": "المسجل {recorded} · للمراجعة {toReview}",
-      "totalsReviewed": "المسجل {recorded} · الكل في قيود الوقت",
       "viewCalendar": "التقويم",
       "viewLabel": "العرض",
       "viewReview": "المراجعة"
@@ -369,6 +381,7 @@
     "searchingMatters": "جارٍ البحث عن ملفات…",
     "selectRange": "تحديد فترة",
     "settings": "الإعدادات",
+    "skipFailed": "تعذّر حفظ هذا التغيير. حاول مرة أخرى.",
     "sliverApp": "{duration} في {app}",
     "sliversNote": "أيضًا في هذه الفترة: {apps}، دون ملف قانوني",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "تعذرت قراءة هذا المجلد."
     },
     "title": "المجلدات المرتبطة"
+  },
+  "localMcp": {
+    "activityDescription": "السماح لعملاء MCP المحليين بقراءة أيام النشاط المسجلة والعناوين المنقحة وتعيينات الملفات.",
+    "activityTitle": "مشاركة الجدول الزمني للنشاط",
+    "configCopied": "تم نسخ الإعداد",
+    "configDescription": "أضف هذا الخادم إلى Claude Desktop أو Claude Code أو Codex أو Cursor للاستعلام عن البيانات المحلية المفعلة عبر stdio.",
+    "configTitle": "إعداد العميل",
+    "copyConfig": "نسخ الإعداد",
+    "description": "إتاحة البيانات المحلية المحددة لعملاء MCP المحليين المهيئين عبر stdio باستخدام رمز وصول محلي. معطل افتراضيًا؛ قد ترسل تطبيقات الذكاء الاصطناعي المتصلة هذه البيانات إلى مزودين خارجيين.",
+    "errorSave": "تعذر حفظ إعدادات خادم MCP المحلي. حاول مرة أخرى.",
+    "managedOff": "أوقفت مؤسستك الوصول المحلي عبر MCP على هذا الجهاز.",
+    "rotateToken": "تدوير الرمز",
+    "signInRequired": "سجّل الدخول إلى stella لتفعيل المشاركة المحلية عبر MCP.",
+    "title": "خادم MCP محلي",
+    "transcribeDescription": "السماح لعملاء MCP المحليين بعرض سجل النسخ المحفوظ والبحث فيه وقراءته.",
+    "transcribeTitle": "مشاركة سجل النسخ"
   },
   "localSkills": {
     "add": "إضافة مجلد",

@@ -6,7 +6,7 @@ import * as v from "valibot";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreads,
@@ -29,6 +29,7 @@ import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -57,9 +58,7 @@ const seededWorkspaceIds: SafeId<"workspace">[] = [];
 
 const scopedTo = (workspaceIds: SafeId<"workspace">[]): SafeDb =>
   toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, workspaceIds, ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(testDb, workspaceIds, ids.orgA, ids.userA1)),
   );
 
 beforeAll(async () => {

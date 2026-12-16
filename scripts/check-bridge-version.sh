@@ -35,28 +35,8 @@ else
   fi
 fi
 
-bridge_files=(
-  apps/desktop/src-tauri/src/bridge.rs
-  apps/desktop/src-tauri/src/commands.rs
-  apps/desktop/src-tauri/src/types.rs
-  apps/desktop/src/shared/rpc.gen.ts
-  apps/desktop/src/shared/rpc.ts
-  packages/api-contract/src/desktop-edit-file-types.ts
-)
-
-# The modules the bridge calls are part of its surface: how account.rs
-# authorizes a request, or what the session manager reports, is what the web
-# app sees. Reading them from bridge.rs keeps a newly called module covered.
-bridge_source=apps/desktop/src-tauri/src/bridge.rs
-if [[ -f "$bridge_source" ]]; then
-  while IFS= read -r module; do
-    for candidate in "apps/desktop/src-tauri/src/$module.rs" "apps/desktop/src-tauri/src/$module"; do
-      if [[ -e "$candidate" ]]; then
-        bridge_files+=("$candidate")
-      fi
-    done
-  done < <(grep -oE 'crate::[a-z_]+' "$bridge_source" | sed 's/^crate:://' | sort -u)
-fi
+# shellcheck source=scripts/bridge-surface-files.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/bridge-surface-files.sh"
 
 bridge_changed=false
 for f in "${bridge_files[@]}"; do

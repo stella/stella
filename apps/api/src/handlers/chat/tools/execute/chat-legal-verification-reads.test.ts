@@ -29,7 +29,7 @@ import {
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 import {
@@ -317,9 +317,9 @@ const FIXTURES: readonly Fixture[] = [
 
 // Every read answers from the test dependencies, except the organization's
 // practice jurisdictions, which the reading order reads (none here).
-const unusedScopedDb = asTestRaw<ScopedDb>(
-  async (read: (tx: unknown) => unknown) =>
-    await read({
+const unusedScopedDb: ScopedDb = async (read) =>
+  await read(
+    transactionDouble({
       query: new Proxy(
         {},
         {
@@ -330,7 +330,7 @@ const unusedScopedDb = asTestRaw<ScopedDb>(
         },
       ),
     }),
-);
+  );
 
 let userCounter = 0;
 

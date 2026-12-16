@@ -75,7 +75,7 @@ const compareSourceSchema = v.variant("type", [
     base_version_id: uuidInputSchema("Version ID the redline compares from"),
     target_version_ids: v.pipe(
       v.array(uuidInputSchema("Version ID the redline compares to")),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(DOCUMENT_COMPARE_TARGET_LIMIT),
       v.description(
         `Version IDs to compare against the base, 1 to ${TARGET_LIMIT_TEXT}; each is compared separately.`,

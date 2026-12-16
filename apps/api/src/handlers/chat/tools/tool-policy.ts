@@ -133,9 +133,10 @@ export const applyChatToolPolicy = <TTool extends ChatTool>(
   const policy = CHAT_TOOL_POLICIES[policyKind];
   chatToolPolicies.set(toolDefinition, policy);
 
-  return Object.assign(toolDefinition, {
-    ...(policy.needsApproval ? { needsApproval: true } : {}),
-  });
+  if (policy.needsApproval) {
+    toolDefinition.needsApproval = true;
+  }
+  return toolDefinition;
 };
 
 type ApplyChatToolPoliciesOptions<TTools extends ChatToolMap> =

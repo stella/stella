@@ -126,6 +126,8 @@ mod keep_awake;
 mod keychain;
 mod local_linked_folder_commands;
 mod local_linked_folders;
+mod local_mcp;
+mod local_mcp_settings;
 mod local_skill_folder_commands;
 mod local_skill_folders;
 mod local_store;
@@ -212,6 +214,13 @@ pub fn run_dictation_worker() -> Option<i32> {
   }
   #[cfg(not(dictation))]
   None
+}
+
+/// Runs the headless stdio local MCP server when invoked as `stella-desktop mcp`
+/// (or `--mcp`), and returns its exit code; `None` for an ordinary launch.
+pub fn run_local_mcp() -> Option<i32> {
+  let args = std::env::args_os().collect::<Vec<_>>();
+  local_mcp::run_if_requested(&args)
 }
 
 pub fn run() {

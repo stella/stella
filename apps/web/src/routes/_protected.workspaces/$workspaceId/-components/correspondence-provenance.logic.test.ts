@@ -82,12 +82,10 @@ describe("correspondence delivery and original provenance", () => {
     );
   });
 
-  test("delivery verdicts cannot verify either kind of extracted original", () => {
-    for (const dmarc of CORRESPONDENCE_AUTH_RESULTS) {
-      for (const intake of [
-        "forwarded_inline",
-        "forwarded_attachment",
-      ] as const) {
+  test.each(["forwarded_inline", "forwarded_attachment"])(
+    "delivery verdicts cannot verify a %s original",
+    (intake) => {
+      for (const dmarc of CORRESPONDENCE_AUTH_RESULTS) {
         const presentation = correspondenceProvenancePresentation({
           source: "delivery",
           intake,
@@ -107,8 +105,8 @@ describe("correspondence delivery and original provenance", () => {
           sender: authenticatedSender.address,
         });
       }
-    }
-  });
+    },
+  );
 
   test("a verified signing domain does not authenticate an unrelated original From", () => {
     const signedUnrelated = {

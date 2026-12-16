@@ -6,7 +6,6 @@ import { createServer } from "node:http";
 
 import { PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -27,7 +26,7 @@ import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 const fileFieldId = toSafeId<"field">("field_file");
 const propertyId = toSafeId<"property">("property_extract");
@@ -72,7 +71,7 @@ const props = {
   organizationId: toSafeId<"organization">("org_test"),
   admission: testModelAdmission(toSafeId<"organization">("org_test")),
   workspaceId: toSafeId<"workspace">("workspace_test"),
-  scopedDb: asTestRaw<ScopedDb>(async () => {
+  scopedDb: scopedDbDouble(async () => {
     throw new Error("unexpected database access");
   }),
   orgAIConfig: null,

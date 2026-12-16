@@ -22,9 +22,7 @@ import { compareCodeUnit } from "@stll/collation";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { parseSource, walk } from "@stll/scripts/src/syntax-tree";
 
-import type { Transaction } from "@/api/db/root";
 import * as schema from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import {
   buildDataExport,
   DATA_EXPORT_RECORD_BYTES_CAP,
@@ -45,7 +43,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { seedDataExportCompleteness } from "@/api/tests/helpers/data-export-completeness";
 import type { DataExportCompletenessFixture } from "@/api/tests/helpers/data-export-completeness";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -275,6 +273,7 @@ const TABLE_CLASSIFICATIONS = {
   contactSearchDocumentPreviewPassages: FORMAT_SCOPE_EXCLUSION,
   contactSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   contacts: "included",
+  corpusAddressHolds: RESEARCH_CORPUS_EXCLUSION,
   corpusChangeLog: RESEARCH_CORPUS_EXCLUSION,
   corpusGenerationRoutes: RESEARCH_CORPUS_EXCLUSION,
   corpusIndexGenerationFlips: RESEARCH_CORPUS_EXCLUSION,
@@ -600,7 +599,7 @@ const readRecordTable = async (
 const buildArchive = async (fixture: DataExportCompletenessFixture) => {
   const db = createRootMembershipScopedDb(
     { organizationId: fixture.organizationId, userId: fixture.userId },
-    asTestRaw<RlsDatabase<Transaction>>(fixture.db),
+    applicationRoleDatabase(fixture.db),
   );
   const baseSource = createExportSource({
     db,

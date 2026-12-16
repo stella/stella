@@ -58,8 +58,10 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -92,7 +94,7 @@ const fixtureOrgIds = [
 ];
 
 const requestScope = (organizationId: SafeId<"organization">): ScopedDb =>
-  asTestRaw<ScopedDb>(
+  driverScopedDb(
     createMembershipScopedDb(testDb, {
       organizationId,
       serverValidatedWorkspaceIds: [],

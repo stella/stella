@@ -38,7 +38,7 @@ export const SKILL_TOOL_INPUT = defineMcpToolInput(
       resource: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
+          v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(LIMITS.agentSkillResourcePathMaxChars),
           v.description(
             "Path of one resource file to read, copied from `resources` " +

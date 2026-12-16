@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { templates } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { listTemplatesHandler } from "@/api/handlers/templates/list";
@@ -17,7 +17,7 @@ import { encodeTemplateListCursor } from "@/api/handlers/templates/list-cursor";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -40,14 +40,10 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1)),
   );
   safeDbOrgB = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsB1], ids.orgB, ids.userB1),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsB1], ids.orgB, ids.userB1)),
   );
 });
 

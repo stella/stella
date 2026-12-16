@@ -119,6 +119,16 @@
     "copySummary": "Kopírovat souhrn",
     "creatingDrafts": "Vytvářejí se koncepty…",
     "dayActivity": "Aktivita ze dne {date}",
+    "dayLine": {
+      "billed": "K fakturaci {duration}",
+      "entered": "Zapsáno {duration}",
+      "label": "Den proti výkazu",
+      "missing": "Chybí {duration}",
+      "recorded": "Zaznamenáno {duration}",
+      "unassigned": "Nepřiřazeno {duration}",
+      "unassignedWithSkipped": "Nepřiřazeno {duration} (přeskočeno {skipped})",
+      "unknown": "neznámé"
+    },
     "dayNavigation": "Den",
     "delete": "Smazat",
     "deleteAll": "Smazat veškerou aktivitu",
@@ -306,6 +316,8 @@
     "retry": "Zkusit znovu",
     "review": {
       "addManually": "Přidat čas ručně",
+      "allSkippedBody": "Vraťte vše, co ještě chcete převést na časový záznam.",
+      "allSkippedTitle": "Zbývá jen přeskočená práce",
       "call": "Hovor v aplikaci {app}",
       "caughtUpBody": "Nic dalšího k převedení na časové záznamy.",
       "caughtUpTitle": "Máte hotovo",
@@ -313,6 +325,8 @@
       "duration": "Délka",
       "durationValue": "Zaznamenáno {recorded} · k fakturaci {billed}",
       "emptyPastDay": "V tento den se nic nezaznamenalo.",
+      "entryBilled": "{worked} · k fakturaci {billed}",
+      "entryNotBilled": "{worked} · nefakturuje se",
       "job": "Převeďte zaznamenanou práci na časové záznamy.",
       "makeEntry": "Vytvořit časový záznam",
       "mattersUnavailable": "Spisy nejsou k dispozici",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Aktivita se nezaznamenává",
       "suggestedMatter": "Navržený spis · {matter}",
       "time": "Čas",
-      "timeEntriesCreated": "{count, plural, one {Z tohoto dne vznikl # časový záznam.} few {Z tohoto dne vznikly # časové záznamy.} other {Z tohoto dne vzniklo # časových záznamů.}}",
-      "timeEntriesEmpty": "Z tohoto dne zatím nejsou žádné časové záznamy.",
+      "timeEntriesEmpty": "V tento den zatím nejsou žádné časové záznamy.",
+      "timeEntriesUnread": "Výkaz se nepodařilo načíst.",
       "toReview": "Ke kontrole",
       "todayDate": "Dnes, {date}",
-      "totals": "Zaznamenáno {recorded} · ke kontrole {toReview}",
-      "totalsReviewed": "Zaznamenáno {recorded} · vše v časových záznamech",
       "viewCalendar": "Kalendář",
       "viewLabel": "Zobrazení",
       "viewReview": "Kontrola"
@@ -369,6 +381,7 @@
     "searchingMatters": "Hledání spisů…",
     "selectRange": "Vybrat úsek",
     "settings": "Nastavení",
+    "skipFailed": "Změnu se nepodařilo uložit. Zkuste to znovu.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "V tomto úseku také: {apps}, bez spisu",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Tuto složku se nepodařilo přečíst."
     },
     "title": "Propojené složky"
+  },
+  "localMcp": {
+    "activityDescription": "Povolit místním klientům MCP číst zaznamenané dny v Aktivitě, očištěné názvy a přiřazení ke spisům.",
+    "activityTitle": "Sdílet časovou osu Aktivity",
+    "configCopied": "Konfigurace zkopírována",
+    "configDescription": "Přidejte tento server do Claude Desktop, Claude Code, Codex nebo Cursor pro dotazování povolených místních dat přes stdio.",
+    "configTitle": "Konfigurace klienta",
+    "copyConfig": "Kopírovat konfiguraci",
+    "description": "Zpřístupnit vybraná data v tomto počítači nakonfigurovaným místním klientům MCP přes stdio pomocí místního přístupového tokenu. Ve výchozím stavu vypnuto; připojené AI aplikace mohou tato data odesílat externím poskytovatelům AI.",
+    "errorSave": "Nastavení místního serveru MCP se nepodařilo uložit. Zkuste to znovu.",
+    "managedOff": "Vaše organizace v tomto počítači vypnula místní přístup MCP.",
+    "rotateToken": "Obnovit token",
+    "signInRequired": "Pro zapnutí místního sdílení MCP se přihlaste do aplikace stella.",
+    "title": "Místní server MCP",
+    "transcribeDescription": "Povolit místním klientům MCP zobrazovat, vyhledávat a číst uloženou historii Přepisu.",
+    "transcribeTitle": "Sdílet historii Přepisu"
   },
   "localSkills": {
     "add": "Přidat složku",

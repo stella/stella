@@ -506,17 +506,41 @@ describe("acquireNextDueJob task registration", () => {
     expect(claimed?.id).toBe("own.job");
   });
 
-  test("a sweep records no run for a job it cannot execute", async () => {
+  test("a sweep names each due job it cannot execute once, and records no run for it", async () => {
     await seedJob({ id: "foreign.job", task: "test.unregistered" });
-
-    const result = await runSchedulerOnce({
-      db,
-      leaseMs: LEASE_MS,
-      registry: noopRegistry,
-      runnerId: "runner-a",
+    await seedJob({
+      id: "foreign.later",
+      nextRunAt: new Date("2100-01-01T00:00:00.000Z"),
+      task: "test.unregistered",
     });
+    await seedJob({ id: "own.job", task: "test.noop" });
 
-    expect(result.acquired).toBe(0);
+    const recording = installRecordingLogger();
+    const sweep = async () =>
+      await runSchedulerOnce({
+        db,
+        leaseMs: LEASE_MS,
+        registry: noopRegistry,
+        runnerId: "runner-a",
+      });
+    const result = await sweep().finally(recording.restore);
+
+    expect(
+      recording.records
+        .filter(({ message }) => message === "scheduler.job_without_handler")
+        .map(({ severityText, attributes }) => ({
+          severityText,
+          jobId: attributes?.["scheduler.job_id"],
+          task: attributes?.["scheduler.task"],
+        })),
+    ).toEqual([
+      {
+        severityText: "WARN",
+        jobId: "foreign.job",
+        task: "test.unregistered",
+      },
+    ]);
+    expect(result.acquired).toBe(1);
     expect(result.failed).toBe(0);
     expect(
       await testDb

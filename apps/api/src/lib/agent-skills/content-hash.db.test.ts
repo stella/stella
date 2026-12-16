@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   agentSkillProposals,
   agentSkillResources,
@@ -43,7 +43,10 @@ import {
   skillHandlerContext,
 } from "@/api/tests/helpers/agent-skill-db";
 import { asTestExecutable, asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { testTransaction } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -210,9 +213,7 @@ const savePackage = async (input: Record<string, unknown>) => {
     organizationId: ids.orgA,
     recordAuditEvent: async () => undefined,
     safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, ids.userA1)),
-    scopedDb: asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [], ids.orgA, ids.userA1),
-    ),
+    scopedDb: driverScopedDb(createScopedDb(testDb, [], ids.orgA, ids.userA1)),
     userId: ids.userA1,
   });
   const tool = asTestExecutable<Record<string, unknown>, { skillId?: unknown }>(

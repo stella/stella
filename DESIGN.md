@@ -180,7 +180,8 @@ Tailwind CSS (v4.3.3) and composed via **class-variance-authority**
 (CVA). Class merging uses the `cn()` utility (clsx + tailwind-merge).
 
 Registered as `@coss` in `components.json` (shadcn "new-york" preset).
-Icons: **lucide-react**.
+Icons: **lucide-react**. Sign-in provider marks live in `@stll/ui/brand-icons`.
+The web and native renderers share the Apple, Google and Microsoft artwork.
 
 ### Key Components
 

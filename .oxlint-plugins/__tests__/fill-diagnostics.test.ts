@@ -28,10 +28,10 @@ const fillRow = lint("fill-row-through-recorder");
 describe("diagnostic kinds", () => {
   test("the rules know exactly the record's kinds", () => {
     const owner = readFileSync(path.join(REPO_ROOT, OWNER), "utf-8");
-    const list =
-      /FILL_DIAGNOSTIC_KINDS = everyKind\(\[(?<kinds>[^\]]*)\]\)/u.exec(owner)
-        ?.groups?.kinds ?? "";
-    const kinds = [...list.matchAll(/"(?<kind>[A-Za-z]+)"/gu)].map(
+    const grades =
+      /FILL_DIAGNOSTIC_GRADES = \{(?<grades>.*?)\n\} as const/su.exec(owner)
+        ?.groups?.grades ?? "";
+    const kinds = [...grades.matchAll(/^ {2}(?<kind>[A-Za-z]+):/gmu)].map(
       (match) => match.groups?.kind ?? "",
     );
     expect(kinds.length).toBeGreaterThan(0);

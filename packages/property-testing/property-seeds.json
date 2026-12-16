@@ -132,6 +132,14 @@
       "date": "2026-10-05"
     }
   ],
+  "apps/api/src/lib/files/part-media-type.test.ts::a part is never typed as what its bytes contradict": [
+    {
+      "seed": 2023251540,
+      "path": "137:0:0",
+      "note": "Legacy text that declares no charset",
+      "date": "2026-12-16"
+    }
+  ],
   "apps/api/src/lib/legal-search/corpus-index-scored-scan.contract.test.ts::all-tied scores past the cutoff fall back and visit every document once": [
     {
       "seed": 20260901,
@@ -148,12 +156,28 @@
       "date": "2026-10-05"
     }
   ],
+  "apps/desktop/tests/day-review-logic.test.ts::the day's rows claim its recorded minutes once: matched or not, brief or not": [
+    {
+      "seed": 333811742,
+      "path": "173:10:13:13:13:34:34:53:53:53:75:99:100:98:98:98:12:3:3:3:9:97:97:99:109:109:109:110:110:110",
+      "note": "Stretches whose starts fall on uneven minutes",
+      "date": "2026-12-16"
+    }
+  ],
   "apps/web/src/components/inspector/inspector-file-metadata.test.ts::renamed file metadata keeps only supported attachment facets": [
     {
       "seed": 20260901,
       "path": "1:1",
       "note": "Regression coverage",
       "date": "2026-10-05"
+    }
+  ],
+  "packages/agent-engine/src/harness/transcript-handoff.test.ts::history stays within budget, keeps the newest turn and the request": [
+    {
+      "seed": 2081011965,
+      "path": "144:0",
+      "note": "A newest turn of white space",
+      "date": "2026-12-16"
     }
   ],
   "packages/api-contract/src/court-citation-aliases.property.test.ts::court-citation.alias-spelling-variants": [
@@ -170,6 +194,14 @@
       "path": "0:0:0:0:0",
       "note": "Regression coverage",
       "date": "2026-11-20"
+    }
+  ],
+  "packages/business-registries/src/gcis/parse.property.test.ts::company response mutations retain typed dates and capital or registry failures": [
+    {
+      "seed": 2081011965,
+      "path": "190:0:0:0:1:0:1:1:0:1:1:1:0:1:9:1:1:7:0:0:0:0:0",
+      "note": "Company fields that are undefined",
+      "date": "2026-12-16"
     }
   ],
   "packages/business-registries/src/recherche-entreprises/parse.property.test.ts::legal entities retain nested establishment identities and named directors": [

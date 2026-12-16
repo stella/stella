@@ -285,7 +285,7 @@ const createTemplateArgsSchema = nullAsAbsent(
       docx_base64: v.optional(
         v.pipe(
           v.string(),
-          v.minLength(1),
+          v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(MAX_INLINE_DOCX_BASE64_LENGTH),
           v.description(
             "Original .docx bytes, base64-encoded verbatim; for a host that " +
@@ -621,8 +621,8 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
     name: v.optional(
       v.pipe(
         v.string(),
-        v.minLength(1),
-        v.maxLength(255),
+        v.minLength(LIMITS.mcpNonEmptyMin),
+        v.maxLength(LIMITS.entityNameMaxLength),
         v.description(
           "Optional DOCX file name; defaults to the template file name",
         ),
@@ -630,7 +630,7 @@ const saveFilledTemplateArgsSchema = nullAsAbsent(
     ),
     idempotency_key: v.pipe(
       v.string(),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(128),
       v.description(
         "Unique retry key for this save operation; reuse it only to recover the same timed-out request",

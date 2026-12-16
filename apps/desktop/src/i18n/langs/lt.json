@@ -119,6 +119,16 @@
     "copySummary": "Kopijuoti santrauką",
     "creatingDrafts": "Kuriami juodraščiai…",
     "dayActivity": "Veikla {date}",
+    "dayLine": {
+      "billed": "Apmokestinama {duration}",
+      "entered": "Įvesta {duration}",
+      "label": "Diena, palyginta su darbo laiko apskaita",
+      "missing": "Trūksta {duration}",
+      "recorded": "Įrašyta {duration}",
+      "unassigned": "Nepriskirta {duration}",
+      "unassignedWithSkipped": "Nepriskirta {duration} (praleista {skipped})",
+      "unknown": "nežinoma"
+    },
     "dayNavigation": "Diena",
     "delete": "Ištrinti",
     "deleteAll": "Ištrinti visą veiklą",
@@ -306,6 +316,8 @@
     "retry": "Bandyti dar kartą",
     "review": {
       "addManually": "Pridėti laiką rankiniu būdu",
+      "allSkippedBody": "Grąžinkite viską, ką dar norite paversti laiko įrašu.",
+      "allSkippedTitle": "Liko tik praleistas darbas",
       "call": "Skambutis programoje {app}",
       "caughtUpBody": "Nebeliko nieko, ką paversti laiko įrašais.",
       "caughtUpTitle": "Viskas atlikta",
@@ -313,6 +325,8 @@
       "duration": "Trukmė",
       "durationValue": "Įrašyta {recorded} · apmokestinama {billed}",
       "emptyPastDay": "Šią dieną veikla nebuvo įrašyta.",
+      "entryBilled": "{worked} · apmokestinama {billed}",
+      "entryNotBilled": "{worked} · neapmokestinama",
       "job": "Paverskite įrašytą darbą laiko įrašais.",
       "makeEntry": "Sukurti laiko įrašą",
       "mattersUnavailable": "Bylos nepasiekiamos",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Veikla neįrašoma",
       "suggestedMatter": "Siūloma byla · {matter}",
       "time": "Laikas",
-      "timeEntriesCreated": "{count, plural, one {Iš šios dienos sukurtas # laiko įrašas.} few {Iš šios dienos sukurti # laiko įrašai.} other {Iš šios dienos sukurta # laiko įrašų.}}",
-      "timeEntriesEmpty": "Iš šios dienos dar nėra laiko įrašų.",
+      "timeEntriesEmpty": "Šią dieną dar nėra laiko įrašų.",
+      "timeEntriesUnread": "Nepavyko nuskaityti darbo laiko apskaitos.",
       "toReview": "Peržiūrėti",
       "todayDate": "Šiandien, {date}",
-      "totals": "Įrašyta {recorded} · peržiūrėti {toReview}",
-      "totalsReviewed": "Įrašyta {recorded} · viskas laiko įrašuose",
       "viewCalendar": "Kalendorius",
       "viewLabel": "Rodinys",
       "viewReview": "Peržiūra"
@@ -369,6 +381,7 @@
     "searchingMatters": "Ieškoma bylų…",
     "selectRange": "Pasirinkti laikotarpį",
     "settings": "Nustatymai",
+    "skipFailed": "Pakeitimo išsaugoti nepavyko. Bandykite dar kartą.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Šiuo laikotarpiu taip pat: {apps}, be bylos",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Nepavyko perskaityti šio aplanko."
     },
     "title": "Susieti aplankai"
+  },
+  "localMcp": {
+    "activityDescription": "Leisti vietiniams MCP klientams skaityti įrašytas Veiklos dienas, išvalytus pavadinimus ir bylų priskyrimus.",
+    "activityTitle": "Bendrinti Veiklos laiko juostą",
+    "configCopied": "Konfigūracija nukopijuota",
+    "configDescription": "Pridėkite šį serverį prie Claude Desktop, Claude Code, Codex arba Cursor, kad galėtumėte teikti užklausas leidžiamiems vietiniams duomenims per stdio.",
+    "configTitle": "Kliento konfigūracija",
+    "copyConfig": "Kopijuoti konfigūraciją",
+    "description": "Pateikti pasirinktus šio kompiuterio duomenis sukonfigūruotiems vietiniams MCP klientams per stdio naudojant vietinį prieigos raktą. Pagal numatytuosius nustatymus išjungta; prijungti DI klientai gali siųsti šiuos duomenis išoriniams DI teikėjams.",
+    "errorSave": "Nepavyko išsaugoti vietinio MCP serverio nustatymų. Bandykite dar kartą.",
+    "managedOff": "Jūsų organizacija išjungė vietinę MCP prieigą šiame kompiuteryje.",
+    "rotateToken": "Atnaujinti raktą",
+    "signInRequired": "Prisijunkite prie stella, kad įjungtumėte vietinį MCP bendrinimą.",
+    "title": "Vietinis MCP serveris",
+    "transcribeDescription": "Leisti vietiniams MCP klientams peržiūrėti, ieškoti ir skaityti išsaugotą Transkribavimo istoriją.",
+    "transcribeTitle": "Bendrinti Transkribavimo istoriją"
   },
   "localSkills": {
     "add": "Pridėti aplanką",

@@ -28,6 +28,7 @@ import {
   NO_AUDIT,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -101,7 +102,7 @@ beforeAll(async () => {
   safeDb = asTestRaw<SafeDb>(
     createSafeDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
-  scopedDb = asTestRaw<ScopedDb>(
+  scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
 

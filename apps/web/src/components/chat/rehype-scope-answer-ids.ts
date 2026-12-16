@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import type { Element, Root, RootContent } from "hast";
 import { defaultRehypePlugins } from "streamdown";
+import type { PluggableList } from "unified";
 
 /**
  * The namespace answer ids live in. It matches the prefix remark-rehype gives
@@ -57,6 +58,12 @@ const elementsOf = (tree: Root): Element[] => {
 };
 
 /**
+ * How much of the answer a tree holds: all of it, or one block of an answer
+ * that Streamdown still renders block by block.
+ */
+export type AnswerTreeExtent = "answer" | "block";
+
+/**
  * Raw HTML in an answer can name elements (`<h2 id="root">`, `<a name="x">`).
  * Unscoped, those names collide with the page's own ids and become
  * `window.<name>` globals. Run after sanitization: every id and name moves into
@@ -65,10 +72,15 @@ const elementsOf = (tree: Root): Element[] => {
  * anchors keep resolving. Fragments that name no element in the tree, such as
  * the app's `#folio:` citation links, are left as they are.
  *
+ * Streamdown finds the ids of an answer in its text, where an id in a code
+ * block, a comment or a removed tag reads like a declared one, and moves the
+ * links to it. Only a tree of the whole answer shows that such a target does
+ * not exist, so there the link gets the fragment it was written with.
+ *
  * A `function` declaration keeps a stable plugin name for Streamdown's
  * processor cache.
  */
-export function rehypeScopeAnswerIds() {
+export function rehypeScopeAnswerIds(extent: AnswerTreeExtent) {
   return (tree: Root) => {
     const elements = elementsOf(tree);
     const declared = new Set<string>();
@@ -91,8 +103,12 @@ export function rehypeScopeAnswerIds() {
           raw,
         );
         const target = declaredTarget(declared, fragment);
-        if (target !== undefined && target !== fragment) {
-          element.properties.href = `#${encodeURIComponent(target)}`;
+        if (target !== undefined) {
+          if (target !== fragment) {
+            element.properties.href = `#${encodeURIComponent(target)}`;
+          }
+        } else if (extent === "answer" && raw.startsWith(ANSWER_ID_PREFIX)) {
+          element.properties.href = `#${raw.slice(ANSWER_ID_PREFIX.length)}`;
         }
       }
       for (const property of ID_REFERENCE_PROPERTIES) {
@@ -118,7 +134,9 @@ export function rehypeScopeAnswerIds() {
  * leaves the app's `#stella-…=` and `#folio:` links alone. Answer id scoping
  * then moves `name` anchors and ARIA references.
  */
-export const answerBaseRehypePlugins = () => [
+export const answerBaseRehypePlugins = (
+  extent: AnswerTreeExtent,
+): PluggableList => [
   ...Object.values(defaultRehypePlugins),
-  rehypeScopeAnswerIds,
+  [rehypeScopeAnswerIds, extent],
 ];

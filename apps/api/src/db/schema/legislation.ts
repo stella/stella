@@ -12,6 +12,7 @@ import { LEGISLATION_DOCUMENT_STATUSES } from "@stll/api-contract/legislation-st
 import { STATUTE_SLUG_PATTERN } from "@stll/api-contract/statute-route";
 import type { StoredStatuteVersionChanges } from "@stll/api-contract/statute-version-changes";
 
+import { packKeyOfPointerSql } from "@/api/lib/legal-search/corpus-pack-pointer-sql";
 import {
   LEGISLATION_AMENDMENT_CHANGE_KINDS,
   LEGISLATION_AMENDMENT_EFFECTIVE_TYPES,
@@ -517,6 +518,19 @@ export const legislationDocuments = p.pgTable(
       .index("legislation_documents_corpus_hash_pending_idx")
       .on(t.id)
       .where(sql`${t.contentHash} is not null and ${t.indexedHash} is null`),
+    // Whether any version points into a pack, asked before the pack is removed.
+    p
+      .index("legislation_documents_text_pack_idx")
+      .on(packKeyOfPointerSql(t.textS3Key))
+      .where(sql`${packKeyOfPointerSql(t.textS3Key)} IS NOT NULL`),
+    p
+      .index("legislation_documents_normalized_pack_idx")
+      .on(packKeyOfPointerSql(t.normalizedS3Key))
+      .where(sql`${packKeyOfPointerSql(t.normalizedS3Key)} IS NOT NULL`),
+    p
+      .index("legislation_documents_ast_pack_idx")
+      .on(packKeyOfPointerSql(t.astS3Key))
+      .where(sql`${packKeyOfPointerSql(t.astS3Key)} IS NOT NULL`),
     p.check(
       "legislation_documents_status_values",
       sql`${t.status} IN (${sql.join(LEGISLATION_DOCUMENT_STATUS_SQL_VALUES, sql.raw(","))})`,

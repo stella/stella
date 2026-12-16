@@ -213,11 +213,10 @@ export const projectCaseLawSearchResponse = (
             })),
           source: response.facets.source
             .slice(0, LIMITS.caseLawYearFacetLimit)
-            .map((bucket) =>
-              Object.assign(projectBucket(bucket), {
-                countType: bucket.countType,
-              }),
-            ),
+            .map((bucket) => ({
+              ...projectBucket(bucket),
+              countType: bucket.countType,
+            })),
           language: response.facets.language
             .slice(0, LIMITS.caseLawYearFacetLimit)
             .map(projectBucket),

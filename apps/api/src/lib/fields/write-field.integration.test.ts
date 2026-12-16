@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   cellMetadata,
@@ -41,6 +41,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -146,7 +147,7 @@ afterAll(async () => {
 const safeDb = () =>
   asTestRaw<SafeDb>(createSafeDb(db, [workspaceId], ids.orgA, userId()));
 const scopedDb = () =>
-  asTestRaw<ScopedDb>(createScopedDb(db, [workspaceId], ids.orgA, userId()));
+  driverScopedDb(createScopedDb(db, [workspaceId], ids.orgA, userId()));
 // One recorder shape for every surface, bound the way a request binds it, so
 // the rows the surfaces write can be compared column for column.
 const recorder = () =>

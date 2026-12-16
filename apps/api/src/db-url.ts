@@ -1,4 +1,5 @@
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import { DATABASE_COMPONENT_KEYS } from "./db-components";
 import { APPLICATION_RLS_ROLE_NAME } from "./db/role-names";
@@ -162,4 +163,53 @@ export const resolveMaintenanceDatabase = (
     );
   }
   return { url, ebs: { type: "enabled", instanceIdentifier } as const };
+};
+
+export const AUTH_LOGIN = "stella_auth_runtime";
+
+export const authenticationPoolSettings = ({
+  AUTH_DATABASE_LOGIN: login,
+  AUTH_DATABASE_PASSWORD: password,
+  DATABASE_ROOT_POOL_MAX: total,
+}: {
+  AUTH_DATABASE_LOGIN?: string | undefined;
+  AUTH_DATABASE_PASSWORD?: string | undefined;
+  DATABASE_ROOT_POOL_MAX?: string | undefined;
+}) => {
+  if (login === undefined && password === undefined) {
+    return {};
+  }
+  if (login !== AUTH_LOGIN || !password?.trim()) {
+    return panic(
+      "Authentication database settings must be configured together",
+    );
+  }
+  const budget = v.safeParse(
+    v.pipe(
+      v.string(),
+      v.digits(),
+      v.toNumber(),
+      v.safeInteger(),
+      v.minValue(6),
+    ),
+    total,
+  );
+  if (!budget.success) {
+    return panic(
+      "Authentication database requires a root pool budget of at least six",
+    );
+  }
+  return { DATABASE_ROOT_POOL_MAX: String(budget.output - 2) };
+};
+
+export const authenticationDatabaseUrl = (base: string, password: string) => {
+  const url = new URL(base);
+  for (const name of url.searchParams.keys()) {
+    if (name !== "sslmode") {
+      return panic("Unexpected authentication database connection option");
+    }
+  }
+  url.username = AUTH_LOGIN;
+  url.password = encodeURIComponent(password);
+  return url.href;
 };

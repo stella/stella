@@ -35,7 +35,7 @@ import { parseTimeZoneId } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   fields,
@@ -106,6 +106,7 @@ import {
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -477,7 +478,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
     const recordAuditEvent = async () => undefined;
     const context = createTestHandlerContext({
       safeDb,
-      scopedDb: asTestRaw<ScopedDb>(
+      scopedDb: driverScopedDb(
         createScopedDb(testDb, [workspaceId], organizationId, userId),
       ),
       workspaceId,
@@ -2455,7 +2456,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         database: flowDatabase,
         makeScopedDb,
         makeSafeDb,
-        inputDb: asTestRaw<ScopedDb>(
+        inputDb: driverScopedDb(
           createScopedDb(
             testDb,
             {
@@ -2565,7 +2566,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
         database: flowDatabase,
         makeScopedDb,
         makeSafeDb,
-        inputDb: asTestRaw<ScopedDb>(
+        inputDb: driverScopedDb(
           createScopedDb(
             testDb,
             {

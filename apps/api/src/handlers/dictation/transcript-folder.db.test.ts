@@ -8,6 +8,7 @@ import { createScopedDb } from "@/api/db/scoped";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -25,7 +26,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  scopedDb = asTestRaw<ScopedDb>(
+  scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
 });

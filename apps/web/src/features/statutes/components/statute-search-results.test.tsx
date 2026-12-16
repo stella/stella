@@ -87,7 +87,7 @@ describe("public statute section results", () => {
     expect(render({ isLoading: true })).not.toContain("No results");
     expect(render({})).toContain("No results");
   });
-  test.each(["strict", "relaxed"] as const)(
+  test.each(["strict", "relaxed"])(
     "%s hits retain their act title and passage",
     (type) => {
       const markup = render({

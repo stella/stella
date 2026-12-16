@@ -14,7 +14,7 @@ import {
   WaitTimeoutError,
 } from "@stll/test-kit";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads, chatTurns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -44,7 +44,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -69,15 +69,11 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1)),
   );
   otherMember = {
     safeDb: toSafeDbMock(
-      asTestRaw<ScopedDb>(
-        createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA2),
-      ),
+      driverScopedDb(createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA2)),
     ),
     userId: ids.userA2,
     workspaceId: ids.wsA2,

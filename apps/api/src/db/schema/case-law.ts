@@ -5097,13 +5097,22 @@ export const caseLawCitationResolutionProgress = p.pgTable(
  * The pass walks decisions in id order and writes only the ones whose value
  * moved, so the schedule cannot live on the rows it leaves alone. One row:
  * the decision the last batch stopped on (null between passes) and when the
- * current or last pass began, which is what says the next one is due.
+ * current or last pass began, which is what says the next one is due. It also
+ * keeps the decisions the sweep skipped, held by another writer, when it last
+ * reached them: one that is there when the next pass skips it too is reported.
  */
 export const caseLawCitationAuthoritySweep = p.pgTable(
   "case_law_citation_authority_sweep",
   {
     scope: p.text({ enum: CITATION_AUTHORITY_SWEEP_SCOPES }).primaryKey(),
     cursorDecisionId: safeUuid<"caseLawDecision">("cursor_decision_id"),
+    /** Decisions another writer held when the sweep last reached them. */
+    skippedDecisionIds: p
+      .uuid("skipped_decision_ids")
+      .array()
+      .$type<SafeId<"caseLawDecision">>()
+      .notNull()
+      .default([]),
     passStartedAt: timestamptz("pass_started_at"),
     updatedAt: timestamptz("updated_at").defaultNow().notNull(),
   },

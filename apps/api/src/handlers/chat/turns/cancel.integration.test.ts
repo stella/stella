@@ -63,6 +63,7 @@ import {
 } from "@/api/tests/helpers/chat-thread-invariants";
 import { HELD_TEST_STREAM_BINDING } from "@/api/tests/helpers/sse-stream-binding";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -89,14 +90,12 @@ testState.beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  scopedDb = asTestRaw<ScopedDb>(
+  scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
   safeDb = toSafeDbMock(scopedDb);
   otherUserSafeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA2),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsA2], ids.orgA, ids.userA2)),
   );
 });
 

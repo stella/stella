@@ -128,10 +128,8 @@ export const DecisionTable = ({
   }));
   const selection = {
     actions: <QuestionColumnSelectionBar surface={questions} />,
-    clearLabel: t("common.clearSelection"),
     getRowLabel: (row: DecisionRowData) =>
       t("common.selectRow", { label: row.decision.caseNumber }),
-    label: t("common.selectedCount", { count: selectedIds.length }),
     onSelectedIdsChange,
     selectedIds,
     selectAllLabel: t("common.selectAllRows"),

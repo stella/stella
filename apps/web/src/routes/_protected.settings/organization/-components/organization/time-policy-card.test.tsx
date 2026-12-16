@@ -5,6 +5,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { IntlProvider } from "use-intl";
 
+import type { OrganizationRoleName } from "@stll/auth-model";
 import { parseTimeZoneId } from "@stll/time";
 
 import { FormattingProvider } from "@/i18n/formatting-context";
@@ -39,10 +40,9 @@ const SETTINGS = {
 } satisfies TimePolicySettings;
 
 const catalogs = { en, ar };
-const ROLES = ["owner", "admin", "member", "intern", "external"] as const;
 
 type RenderPolicyOptions = {
-  role: (typeof ROLES)[number];
+  role: OrganizationRoleName;
   locale: keyof typeof catalogs;
 };
 const renderPolicy = async ({ role, locale }: RenderPolicyOptions) => {
@@ -80,8 +80,9 @@ const controlTags = (markup: string) => {
 };
 
 describe("time policy editing permissions", () => {
-  for (const role of ["member", "intern", "external"] as const) {
-    test(`${role} can inspect policy but cannot edit or save it`, async () => {
+  test.each(["member", "intern", "external"])(
+    "%s can inspect policy but cannot edit or save it",
+    async (role) => {
       const markup = await renderPolicy({ role, locale: "en" });
 
       for (const control of controlTags(markup)) {
@@ -90,19 +91,20 @@ describe("time policy editing permissions", () => {
       expect(markup).not.toContain(en.common.saveChanges);
       expect(markup).toContain('value="7"');
       expect(markup).toContain('value="2020"');
-    });
-  }
+    },
+  );
 
-  for (const role of ["owner", "admin"] as const) {
-    test(`${role} can edit policy and sees the save action`, async () => {
+  test.each(["owner", "admin"])(
+    "%s can edit policy and sees the save action",
+    async (role) => {
       const markup = await renderPolicy({ role, locale: "en" });
 
       for (const control of controlTags(markup)) {
         expect(control).not.toContain('disabled=""');
       }
       expect(markup).toContain(en.common.saveChanges);
-    });
-  }
+    },
+  );
 
   test("policy labels and help text use the Arabic catalog", async () => {
     const markup = await renderPolicy({ role: "admin", locale: "ar" });

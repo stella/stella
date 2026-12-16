@@ -1162,11 +1162,14 @@ const refreshLeaseCondition = (fence: RefreshLeaseFence) => {
         ),
       );
     }
-    case "held":
+    case "held": {
+      // Leases are stored from a Date, so both sides hold whole milliseconds.
+      const { leaseExpiresAt } = fence;
       return eq(
         mcpUserConnections.refreshLeaseExpiresAt,
-        sql`${fence.leaseExpiresAt.toISOString()}::timestamptz`,
+        sql`${leaseExpiresAt.toISOString()}::timestamptz`,
       );
+    }
     default: {
       fence satisfies never;
       return panic(`Unhandled refresh lease fence: ${JSON.stringify(fence)}`);

@@ -7,13 +7,22 @@
  * before and after the caller's write, in one statement each, and invalidates
  * from the difference, so no writer has to know what its write changed:
  *
- * - A decision a citation may resolve to changed (an input, an identifier, a
- *   retype that reads it, or the row came or went): the citations resolved to
- *   it are decided again (the first page in this transaction, the rest
- *   through the host queue), old and new legacy keys are queued for reopening,
- *   and old and new identifiers are queued as arrivals. An
- *   arrival for a key the decision no longer holds revives the citations
- *   that key left ambiguous or unmatched.
+ * - A decision a citation may resolve to changed (an input, its removal, an
+ *   identifier, a retype that reads it, or the row came or went): the
+ *   citations resolved to it are decided again (the first page in this
+ *   transaction, the rest through the host queue), old and new legacy keys
+ *   are queued for reopening, and old and new identifiers are queued as
+ *   arrivals. An arrival for a key the decision no longer holds revives the
+ *   citations that key left ambiguous or unmatched.
+ * - A version of a judgment gained or lost its text, which picks the version
+ *   a link opens: the links it may lose, or take from the other versions, are
+ *   decided again. A decision with no other version held, or grouped with
+ *   other rulings by its docket, has nothing to pick between: nothing is
+ *   reopened, and no other judgment's citations ever are.
+ * - A language group began or ceased to hold several rulings, which decides
+ *   whether its links may open another version at all: every link into the
+ *   group is decided again, whatever the citing decision's date. A removal
+ *   takes its ruling out of the group.
  * - The decision that cites changed (its country, date or language): its
  *   own citations are decided again.
  *
@@ -21,7 +30,12 @@
  * transaction the write-owner lint accepts for those writes, and returns the
  * decisions it wrote; writing one it did not declare is a bug and panics.
  * Nothing here takes a lock: the snapshot reads are plain reads, and the
- * graph admission the caller already holds orders the write.
+ * graph admission the caller already holds orders the write. A write that
+ * changes what the citation statistics count a decision by also reaches its
+ * neighbours' rows, so the caller takes them with the decision's own, in id
+ * order, before any of them (`lockCaseLawDecisionRowsForRemoval`); a write
+ * over a stored decision without them is refused before it runs, unless its
+ * caller declares that it keeps those inputs (`CountedInputsWrite`).
  */
 import { panic } from "better-result";
 import { sql } from "drizzle-orm";
@@ -53,27 +67,37 @@ import {
   citationModeOf,
 } from "@/api/lib/case-law/citation-mode";
 import {
+  groupHoldsSeveralRulingsSql,
+  groupRulingsByLanguageSql,
   isDecisionIdentifierType,
+  publishedHolderSql,
   reopenCitationsFrom,
+  resolvableHolderSql,
   settleReopenedCitations,
 } from "@/api/lib/case-law/citation-resolution";
 import {
   recordCitationReopenRun,
   reopenCitationsResolvedTo,
   requeueCitationsResolvedTo,
+  withdrawCitationsResolvedTo,
 } from "@/api/lib/case-law/citation-resolution-transitions";
 import type { ReopenedCitations } from "@/api/lib/case-law/citation-resolution-transitions";
 import {
   identifierRetypeReadsSql,
   retypeReadsFrom,
 } from "@/api/lib/case-law/identifier-retypes";
+import { holdsDecisionNeighbourRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { READ_BUDGETS } from "@/api/lib/db/read-budgets";
+import {
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
+} from "@/api/lib/legal-search/partial-observation-sql";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
-const RESOLUTION_WRITE = Symbol("decision-resolution-write");
+declare const RESOLUTION_WRITE: unique symbol;
 
 /** A transaction inside `writeDecisionResolution`'s write. */
 export type DecisionResolutionWriteTransaction<
@@ -96,12 +120,20 @@ export type DecisionResolutionState =
       present: true;
       /** Inputs read on a decision a citation may resolve to. */
       holder: readonly (string | null)[];
+      /** Inputs that pick which version of a judgment a link opens. */
+      version: readonly (string | null)[];
       /** Inputs read on the decision that cites. */
       citing: readonly (string | null)[];
+      /** Inputs the citation statistics count by. */
+      counted: readonly (string | null)[];
       /** Whether each identifier retype reads the row. */
       retypeReads: readonly boolean[];
       identifiers: readonly DecisionIdentifierState[];
       citationKey: string | null;
+      languageGroupKey: string | null;
+      language: string;
+      /** Whether it may answer a citation, so its group counts it. */
+      isResolvable: boolean;
       country: string;
       decisionDate: string | null;
     };
@@ -114,8 +146,20 @@ true satisfies
   ? true
   : never;
 
+// The input list imports nothing, so the one flag it names is held here to
+// the marker the publication rule reads.
+({
+  field: PARTIAL_OBSERVATION_KEY,
+  flag: PARTIAL_OBSERVATION_FIELD.IS_LISTING_ONLY,
+}) satisfies Omit<
+  Extract<CaseLawDecisionInput["read"], { kind: "json-flag" }>,
+  "kind"
+>;
+
 const HOLDER_INPUTS = caseLawDecisionInputsFor("resolution-holder");
+const VERSION_INPUTS = caseLawDecisionInputsFor("resolution-version");
 const CITING_INPUTS = caseLawDecisionInputsFor("resolution-citing");
+const COUNTED_INPUTS = caseLawDecisionInputsFor("citation-statistics");
 
 const inputSql = (decision: SQL, input: CaseLawDecisionInput): SQL => {
   const column = sql`${decision}.${sql.identifier(
@@ -127,6 +171,8 @@ const inputSql = (decision: SQL, input: CaseLawDecisionInput): SQL => {
       return sql`${column}::text`;
     case "json-field":
       return sql`${column} ->> ${read.field}`;
+    case "json-flag":
+      return sql`(${column} -> ${read.field}::text ->> ${read.flag}::text IS NOT DISTINCT FROM 'true')::text`;
     case "presence":
       return sql`(${column} IS NOT NULL)::text`;
     default: {
@@ -159,9 +205,14 @@ export const decisionResolutionSnapshotSql = (
            current_user = ${stellaIngestion.name} AS ingestion_role,
            d.id IS NOT NULL AS present,
            ${inputsArraySql(decision, HOLDER_INPUTS)} AS holder,
+           ${inputsArraySql(decision, VERSION_INPUTS)} AS version,
            ${inputsArraySql(decision, CITING_INPUTS)} AS citing,
+           ${inputsArraySql(decision, COUNTED_INPUTS)} AS counted,
            ${identifierRetypeReadsSql(decision)} AS retype_reads,
            d.citation_key,
+           d.language_group_key,
+           d.language,
+           ${resolvableHolderSql(decision)} AS resolvable,
            d.country,
            d.decision_date::text AS decision_date,
            COALESCE((
@@ -216,10 +267,16 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   }
   const country = row["country"];
   const citationKey = row["citation_key"];
+  const languageGroupKey = row["language_group_key"];
+  const language = row["language"];
+  const isResolvable = row["resolvable"];
   const decisionDate = row["decision_date"];
   const retypeReads = row["retype_reads"];
   if (
     typeof country !== "string" ||
+    typeof language !== "string" ||
+    typeof isResolvable !== "boolean" ||
+    !(languageGroupKey === null || typeof languageGroupKey === "string") ||
     !(citationKey === null || typeof citationKey === "string") ||
     !(decisionDate === null || typeof decisionDate === "string") ||
     !Array.isArray(retypeReads) ||
@@ -230,10 +287,15 @@ const decodeState = (row: Record<string, unknown>): DecisionResolutionState => {
   return {
     present: true,
     holder: nullableStrings(row["holder"]),
+    version: nullableStrings(row["version"]),
     citing: nullableStrings(row["citing"]),
+    counted: nullableStrings(row["counted"]),
     retypeReads,
     identifiers: identifierStates(row["identifiers"]),
     citationKey,
+    languageGroupKey,
+    language,
+    isResolvable,
     country,
     decisionDate,
   };
@@ -243,6 +305,26 @@ const SNAPSHOT_STATEMENT_DEADLINE_MS =
   READ_BUDGETS["statement.caseLaw.decisionResolutionSnapshot"]
     .statementDeadlineMs;
 
+/**
+ * The rows of a read this write makes about its decisions. It runs in the
+ * writer's transaction under the snapshot's own deadline, or the writer's
+ * when that is tighter, and hands the writer's back for the statements after
+ * it.
+ */
+const readDecisionRows = async (
+  tx: CitationGraphTransaction,
+  statement: SQL,
+): Promise<unknown[]> =>
+  executedRows(
+    await withTightenedSharedStatementTimeout(
+      tx,
+      SNAPSHOT_STATEMENT_DEADLINE_MS,
+      async () =>
+        // audit: skip — reads public case-law decisions
+        await tx.execute(statement),
+    ),
+  );
+
 const readStates = async (
   tx: CitationGraphTransaction,
   decisionIds: readonly SafeId<"caseLawDecision">[],
@@ -251,17 +333,11 @@ const readStates = async (
   /** Whether the transaction already runs as `stella_ingestion`. */
   ingestionRole: boolean;
 }> => {
-  // The read runs in the writer's transaction under the snapshot's own
-  // deadline, or the writer's when that is tighter, and hands the writer's
-  // back for the statements after it.
-  const read = await withTightenedSharedStatementTimeout(
+  const read = await readDecisionRows(
     tx,
-    SNAPSHOT_STATEMENT_DEADLINE_MS,
-    async () =>
-      // audit: skip — reads public case-law decisions
-      await tx.execute(decisionResolutionSnapshotSql(decisionIds)),
+    decisionResolutionSnapshotSql(decisionIds),
   );
-  const rows = executedRows(read).map((row) =>
+  const rows = read.map((row) =>
     isRecord(row) &&
     typeof row["id"] === "string" &&
     typeof row["ingestion_role"] === "boolean"
@@ -297,6 +373,19 @@ const SPELLING_READ: ReadonlySet<DecisionIdentifierType> = new Set([
 ]);
 
 type PresentState = Extract<DecisionResolutionState, { present: true }>;
+
+/**
+ * Whether a stored decision changed what the citation statistics count it
+ * by. One that arrives has no neighbour yet, and the deletion of one locks
+ * them in its own trigger.
+ */
+const statisticsChanged = (
+  before: DecisionResolutionState,
+  after: DecisionResolutionState,
+): boolean =>
+  before.present &&
+  after.present &&
+  !sameStrings(before.counted, after.counted);
 
 /**
  * A decision's stored identifiers as resolution compares them: by type and
@@ -373,6 +462,180 @@ export const holderChanged = (
       !sameIdentities(before, after)));
 
 /**
+ * Whether the decision may take a link from another version of its judgment,
+ * or lose one to it. Only a judgment held in several versions has a link to
+ * move (`hostsWhoseLinksMayMove`).
+ */
+export const versionChanged = (
+  before: DecisionResolutionState,
+  after: DecisionResolutionState,
+): boolean =>
+  before.present &&
+  after.present &&
+  !sameStrings(before.version, after.version);
+
+/**
+ * The decisions whose links may open another version now that `decisionIds`
+ * gained or lost their text. A version that lost it can only lose its own
+ * links, and one that gained it can only take the other versions'. None where
+ * the judgment is held in one version, or where the group holds several
+ * rulings, whose links never move; a group read here has one row a language.
+ */
+const hostsWhoseLinksMayMove = async (
+  tx: CitationGraphTransaction,
+  decisionIds: readonly SafeId<"caseLawDecision">[],
+): Promise<SafeId<"caseLawDecision">[]> => {
+  if (decisionIds.length === 0) {
+    return [];
+  }
+  const rows = await readDecisionRows(
+    tx,
+    sql`
+    SELECT DISTINCT
+           CASE WHEN ${publishedHolderSql("held")}
+                THEN other.id ELSE held.id END::text AS id
+      FROM unnest(string_to_array(${decisionIds.join(
+        ",",
+      )}, ',')::uuid[]) AS changed(id)
+      JOIN ${caseLawDecisions} held ON held.id = changed.id
+      JOIN ${caseLawDecisions} other
+        ON other.language_group_key = held.language_group_key
+       AND other.id <> held.id
+       AND ${resolvableHolderSql(sql.raw("other"))}
+     WHERE NOT ${groupHoldsSeveralRulingsSql(sql.raw("held.language_group_key"))}`,
+  );
+  return rows.map(decisionIdOfRow);
+};
+
+/** How many more rulings of each language each group counts after the write. */
+type GroupChanges = ReadonlyMap<string, ReadonlyMap<string, number>>;
+
+/**
+ * The language groups the write changed the count of, by language. A removed
+ * decision keeps its row and its group key, and leaves the count.
+ */
+export const groupChangesOf = (
+  states: readonly {
+    before: DecisionResolutionState;
+    after: DecisionResolutionState;
+  }[],
+): GroupChanges => {
+  const changes = new Map<string, Map<string, number>>();
+  const count = (state: DecisionResolutionState, by: number) => {
+    if (
+      !state.present ||
+      !state.isResolvable ||
+      state.languageGroupKey === null
+    ) {
+      return;
+    }
+    const { languageGroupKey, language } = state;
+    const group = changes.get(languageGroupKey) ?? new Map<string, number>();
+    changes.set(languageGroupKey, group);
+    const rows = (group.get(language) ?? 0) + by;
+    if (rows === 0) {
+      group.delete(language);
+    } else {
+      group.set(language, rows);
+    }
+  };
+  for (const { before, after } of states) {
+    count(after, 1);
+    count(before, -1);
+  }
+  return new Map([...changes].filter(([, group]) => group.size > 0));
+};
+
+/**
+ * The groups that hold several rulings on one side of the write alone, from
+ * the rulings each language has after it. A group the write itself formed is
+ * none: its rows are new, which nothing links to yet, or came from another
+ * group, which decides their links again already (`holderChanged`).
+ */
+export const regroupedRulings = (
+  changes: GroupChanges,
+  rulingsAfter: GroupChanges,
+): string[] =>
+  [...changes].flatMap(([group, changed]) => {
+    const after = rulingsAfter.get(group) ?? new Map<string, number>();
+    const counts = [...new Set([...after.keys(), ...changed.keys()])].map(
+      (language) => {
+        const held = after.get(language) ?? 0;
+        return { held, heldBefore: held - (changed.get(language) ?? 0) };
+      },
+    );
+    const isFormed = counts.every(({ heldBefore }) => heldBefore === 0);
+    const several = counts.some(({ held }) => held > 1);
+    const severalBefore = counts.some(({ heldBefore }) => heldBefore > 1);
+    return isFormed || several === severalBefore ? [] : [group];
+  });
+
+/**
+ * Every decision of a group that began or ceased to hold several rulings
+ * (`groupHoldsSeveralRulingsSql`), one removed by the write included. That
+ * decides for each link into the group whether it may open another version,
+ * whatever the date of the row that changed it, so an arrival, which no older
+ * citation answers to, does not cover it. Bounded by the groups' own rows.
+ */
+const hostsOfRegroupedRulings = async (
+  tx: CitationGraphTransaction,
+  states: readonly {
+    before: DecisionResolutionState;
+    after: DecisionResolutionState;
+  }[],
+): Promise<SafeId<"caseLawDecision">[]> => {
+  const changes = groupChangesOf(states);
+  if (changes.size === 0) {
+    return [];
+  }
+  const counted = await readDecisionRows(
+    tx,
+    sql`
+    SELECT changed.group_key, by_language.language, by_language.held
+      FROM jsonb_array_elements_text(${JSON.stringify([
+        ...changes.keys(),
+      ])}::text::jsonb) AS changed(group_key)
+      CROSS JOIN LATERAL ${groupRulingsByLanguageSql(
+        sql.raw("changed.group_key"),
+      )} by_language`,
+  );
+  const rulingsAfter = new Map<string, Map<string, number>>();
+  for (const row of counted) {
+    if (
+      !isRecord(row) ||
+      typeof row["group_key"] !== "string" ||
+      typeof row["language"] !== "string" ||
+      typeof row["held"] !== "number"
+    ) {
+      return panic("Invalid language group count row");
+    }
+    const group =
+      rulingsAfter.get(row["group_key"]) ?? new Map<string, number>();
+    rulingsAfter.set(row["group_key"], group.set(row["language"], row["held"]));
+  }
+  const regrouped = regroupedRulings(changes, rulingsAfter);
+  if (regrouped.length === 0) {
+    return [];
+  }
+  const rows = await readDecisionRows(
+    tx,
+    sql`
+    SELECT member.id::text AS id
+      FROM jsonb_array_elements_text(${JSON.stringify(
+        regrouped,
+      )}::text::jsonb) AS regrouped(group_key)
+      JOIN ${caseLawDecisions} member
+        ON member.language_group_key = regrouped.group_key`,
+  );
+  return rows.map(decisionIdOfRow);
+};
+
+const decisionIdOfRow = (row: unknown): SafeId<"caseLawDecision"> =>
+  isRecord(row) && typeof row["id"] === "string"
+    ? brandPersistedCaseLawDecisionId(row["id"])
+    : panic("Invalid decision id row");
+
+/**
  * Whether the decision's own citations could be answered differently. Only
  * a jurisdiction whose decisions keep their citations in the graph has any
  * for the resolver to answer (`citationModeOf`); a US decision's citations
@@ -426,6 +689,16 @@ const enqueueHolderArrivals = async (
     );
     const departs = ({ normalizedValue }: DecisionIdentifierState) =>
       !kept.has(caseNumberMatchKey(normalizedValue));
+    // One the decision still holds, under the same country and date, is the
+    // arrival its state after the write already makes.
+    const arrivalKey = ({ type, normalizedValue }: DecisionIdentifierState) =>
+      JSON.stringify([type, caseNumberMatchKey(normalizedValue)]);
+    const announcedAfter = new Set(
+      before.country === after.country &&
+        before.decisionDate === after.decisionDate
+        ? after.identifiers.map(arrivalKey)
+        : [],
+    );
     return [
       {
         decisionId: null,
@@ -435,7 +708,9 @@ const enqueueHolderArrivals = async (
         decisionId: id,
         state: {
           ...before,
-          identifiers: before.identifiers.filter((held) => !departs(held)),
+          identifiers: before.identifiers.filter(
+            (held) => !departs(held) && !announcedAfter.has(arrivalKey(held)),
+          ),
         },
       },
       { decisionId: id, state: after },
@@ -520,17 +795,43 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
   const movedHolders = states.filter(({ before, after }) =>
     holderChanged(before, after),
   );
+  // A version's text moves links only within its judgment, so it reopens the
+  // links of that judgment's versions and announces nothing: no key or
+  // identifier answers differently.
+  const versions = await hostsWhoseLinksMayMove(
+    tx,
+    states.flatMap(({ id, before, after }) =>
+      versionChanged(before, after) ? [id] : [],
+    ),
+  );
+  const regrouped = await hostsOfRegroupedRulings(tx, states);
   let reopened = NOTHING_REOPENED;
-  if (movedHolders.length > 0) {
+  if (movedHolders.length > 0 || versions.length > 0 || regrouped.length > 0) {
     // Retract before announcing: the edges resolved here were decided
     // against inputs this decision no longer has, and an arrival never
-    // contests the arriving decision's own edges.
-    const stillPresent = movedHolders.flatMap(({ id, before, after }) =>
-      before.present && after.present ? [id] : [],
+    // contests the arriving decision's own edges. A removed decision gives
+    // its links up at once: no reader follows one to the tombstone, and one
+    // no resolver can answer again keeps none.
+    const removed = movedHolders.flatMap(({ id, after }) =>
+      after.present && !after.isResolvable ? [id] : [],
     );
+    const withdrawn = await withdrawCitationsResolvedTo(
+      tx,
+      removed,
+      recordReopened,
+    );
+    const redecided = [
+      ...new Set([
+        ...movedHolders.flatMap(({ id, before, after }) =>
+          before.present && after.present ? [id] : [],
+        ),
+        ...versions,
+        ...regrouped,
+      ]),
+    ].filter((id) => !removed.includes(id));
     const incoming =
       holderReopen === "settle"
-        ? await reopenCitationsResolvedTo(tx, stillPresent, {
+        ? await reopenCitationsResolvedTo(tx, redecided, {
             reason: reopenReason,
             recordReopened,
           })
@@ -538,7 +839,7 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
             ...NOTHING_REOPENED,
             reopened: await requeueCitationsResolvedTo(
               tx,
-              stillPresent,
+              redecided,
               recordReopened,
             ),
           };
@@ -563,8 +864,14 @@ const invalidate = async <TTx extends CitationGraphTransaction>(
         ),
       ),
     );
-    await settleReopenedCitations(tx, [incoming]);
-    reopened = incoming;
+    // What the cap leaves of the withdrawn ones is pending without a link,
+    // which the walk reads.
+    await settleReopenedCitations(tx, [incoming, withdrawn]);
+    reopened = {
+      reopened: incoming.reopened + withdrawn.reopened,
+      citationIds: [...incoming.citationIds, ...withdrawn.citationIds],
+      queuedHosts: incoming.queuedHosts,
+    };
   }
   await enqueueHolderArrivals(
     tx,
@@ -590,7 +897,19 @@ export type DecisionResolutionWritten<T> = {
   reopened: ReopenedCitations;
 };
 
+/**
+ * What a write does to the inputs the citation statistics count a stored
+ * decision by (`citation-statistics` in `CASE_LAW_DECISION_INPUTS`).
+ * `may-change`: the caller holds the decisions with their neighbours. `kept`:
+ * the write sets none of them, or deletes the row, whose own trigger takes
+ * the neighbours. It is held to by the values before and after the write, so
+ * one that sets an input and sets it back is not seen.
+ */
+export type CountedInputsWrite = "may-change" | "kept";
+
 type WriteDecisionResolutionOptions<TTx> = {
+  /** `may-change` by default. */
+  countedInputs?: CountedInputsWrite;
   /**
    * Records the reopened count in the write's transaction; by default as a
    * citation reopen run of its own. A caller with its own run record counts
@@ -626,13 +945,14 @@ export const writeDecisionResolution = async <
     tx: DecisionResolutionWriteTransaction<TTx>,
   ) => Promise<{ value: T; written: WrittenDecisions }>,
   {
+    countedInputs = "may-change",
     recordReopened = recordCitationReopenRun,
     holderReopen = "settle",
     reopenReason = "identity-moved",
     reportUndeclaredJurisdiction = reportUndeclaredToLogger,
   }: WriteDecisionResolutionOptions<TTx> = {},
 ): Promise<DecisionResolutionWritten<T>> => {
-  if (Reflect.get(tx, RESOLUTION_WRITE) === true) {
+  if (isResolutionWriteOpen(tx)) {
     return panic(
       "A decision resolution write is already open on this transaction; declare every decision in it",
     );
@@ -644,10 +964,32 @@ export const writeDecisionResolution = async <
     return { value: outcome.value, reopened: NOTHING_REOPENED };
   }
   const { states: before } = await readStates(tx, declared);
+  const unlocked = declared.filter(
+    (id) =>
+      before.get(id)?.present === true && !holdsDecisionNeighbourRows(tx, id),
+  );
+  // Before the write: its statistics trigger would take the neighbours' locks
+  // out of order, and could wait in a circle before a later check ran.
+  if (countedInputs === "may-change" && unlocked.length > 0) {
+    return panic(
+      `Lock decisions ${unlocked.join(", ")} with their neighbours (lockCaseLawDecisionRowsForRemoval) before a write that may change what their citation statistics count`,
+    );
+  }
   const outcome = await openWrite(tx, write);
   refuseUndeclared(outcome.written, declared);
   // The role as the invalidation will run, after whatever the write did.
   const { states: after, ingestionRole } = await readStates(tx, declared);
+  const changed = unlocked.filter((id) =>
+    statisticsChanged(
+      before.get(id) ?? { present: false },
+      after.get(id) ?? { present: false },
+    ),
+  );
+  if (changed.length > 0) {
+    return panic(
+      `The write declared that it keeps what the citation statistics count decisions ${changed.join(", ")} by, and changed it`,
+    );
+  }
   const run = async () =>
     await invalidate(
       tx,
@@ -670,15 +1012,26 @@ export const writeDecisionResolution = async <
   return { value: outcome.value, reopened };
 };
 
+/** The transactions with a resolution write open on them now. */
+const openResolutionWrites = new WeakSet<object>();
+
+const isResolutionWriteOpen = <TTx extends CitationGraphTransaction>(
+  tx: TTx,
+): tx is DecisionResolutionWriteTransaction<TTx> =>
+  openResolutionWrites.has(tx);
+
 const openWrite = async <TTx extends CitationGraphTransaction, T>(
   tx: TTx,
   write: (
     tx: DecisionResolutionWriteTransaction<TTx>,
   ) => Promise<{ value: T; written: WrittenDecisions }>,
 ) => {
-  const scoped = Object.assign(tx, { [RESOLUTION_WRITE]: true as const });
-  return await write(scoped).finally(() => {
-    Reflect.deleteProperty(tx, RESOLUTION_WRITE);
+  openResolutionWrites.add(tx);
+  if (!isResolutionWriteOpen(tx)) {
+    return panic("The decision resolution write was not recorded as open");
+  }
+  return await write(tx).finally(() => {
+    openResolutionWrites.delete(tx);
   });
 };
 

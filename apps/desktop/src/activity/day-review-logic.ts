@@ -1066,7 +1066,8 @@ type RecordedElsewhereOptions = {
 /**
  * The time already on a suggestion's matter for the reviewed day that this
  * computer did not submit: from another computer or the web. An entry this
- * computer created stays its own wherever it was edited later.
+ * computer created stays its own wherever it was edited later, and so do the
+ * parts it was split into.
  */
 export const recordedElsewhere = ({
   dayEntries,
@@ -1085,7 +1086,10 @@ export const recordedElsewhere = ({
       const ownEntryIds = new Set(draftedEntries.map(({ entryId }) => entryId));
       let minutes = 0;
       for (const entry of dayEntries.entries) {
-        if (entry.matterId === matterId && !ownEntryIds.has(entry.id)) {
+        const own =
+          ownEntryIds.has(entry.id) ||
+          (entry.splitFrom !== null && ownEntryIds.has(entry.splitFrom));
+        if (entry.matterId === matterId && !own) {
           minutes += entry.durationMinutes;
         }
       }
@@ -1095,4 +1099,98 @@ export const recordedElsewhere = ({
       dayEntries satisfies never;
       return panic("Unknown day entries read");
   }
+};
+
+/** The timesheet's side of the day, as far as it was read. */
+export type DayLineTimesheet =
+  | { type: "loading" }
+  | { type: "failed" }
+  | { type: "ready"; enteredMinutes: number; billedMinutes: number };
+
+/**
+ * The day reconciled with the timesheet: what Activity recorded, what the
+ * timesheet holds, the recorded time no entry holds yet, the time Activity
+ * could not record, and what the timesheet bills. `null` where it is not
+ * known.
+ */
+export type DayLine = {
+  recordedMs: number;
+  /** Recorded time no entry holds yet, skipped rows included. */
+  unassignedMs: number;
+  /** Of that, the time in rows the member skipped. */
+  skippedMs: number;
+  /** Time Activity could not record; `null` when its outages are
+   * unreadable. */
+  missingMs: number | null;
+  timesheet: DayLineTimesheet;
+};
+
+type DayLineOptions = {
+  segments: readonly Pick<MatchedSegment, "drafted" | "endMs" | "startMs">[];
+  skippedMs: number;
+  /** The day's outages, `null` when they are unreadable. */
+  outages: readonly { startMs: number; endMs: number }[] | null;
+  dayEntries: DayEntriesRead;
+};
+
+/** The length of the union of `ranges`: overlapping time counts once. */
+const coveredMs = (ranges: readonly { startMs: number; endMs: number }[]) => {
+  let total = 0;
+  let reachedMs = Number.NEGATIVE_INFINITY;
+  // A copy sorted in place: older WebViews lack `toSorted`.
+  for (const { startMs, endMs } of [...ranges].sort(
+    (left, right) => left.startMs - right.startMs,
+  )) {
+    const from = Math.max(startMs, reachedMs);
+    if (endMs > from) {
+      total += endMs - from;
+      reachedMs = endMs;
+    }
+  }
+  return total;
+};
+
+export const dayLine = ({
+  segments,
+  skippedMs,
+  outages,
+  dayEntries,
+}: DayLineOptions): DayLine => {
+  let recordedMs = 0;
+  let unassignedMs = 0;
+  for (const segment of segments) {
+    const durationMs = segment.endMs - segment.startMs;
+    recordedMs += durationMs;
+    unassignedMs += segment.drafted ? 0 : durationMs;
+  }
+  let timesheet: DayLineTimesheet;
+  switch (dayEntries.type) {
+    case "loading":
+    case "failed":
+      timesheet = { type: dayEntries.type };
+      break;
+    case "ready":
+      timesheet = {
+        type: "ready",
+        enteredMinutes: dayEntries.entries.reduce(
+          (total, entry) => total + entry.durationMinutes,
+          0,
+        ),
+        billedMinutes: dayEntries.entries.reduce(
+          (total, entry) => total + entry.billedMinutes,
+          0,
+        ),
+      };
+      break;
+    default:
+      dayEntries satisfies never;
+      return panic("Unknown day entries read");
+  }
+  return {
+    recordedMs,
+    unassignedMs,
+    skippedMs: Math.min(unassignedMs, skippedMs),
+    missingMs: outages === null ? null : coveredMs(outages),
+    timesheet,
+  };
 };

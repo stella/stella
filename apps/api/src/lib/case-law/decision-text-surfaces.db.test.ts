@@ -92,7 +92,7 @@ import {
   readCorpusPassages,
 } from "@/api/lib/legal-search/corpus-passage-reader";
 import { DEFAULT_SEARCH_SORT } from "@/api/lib/legal-search/corpus-search-order";
-import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
+import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import {
   packedAddresses,
   selectCorpusTombstones,
@@ -731,33 +731,35 @@ const decisionReadPending = async (id: SafeId<"caseLawDecision">) => {
 /** What a probe returns while the text is shown, as JSON. */
 const shownOutput = (output: unknown) => JSON.stringify(output ?? null);
 
-const scopedTestDb = asTestRaw<ScopedDb>(
-  async <T>(run: (tx: unknown) => Promise<T>) =>
-    await db.transaction(async (tx) => await run(tx)),
-);
+const scopedTestDb: ScopedDb = async (run) =>
+  await transactionScopedDb(db)(run);
 
 /** Remove the document as `removal` says, with the object store up or down. */
 const removeDocument = async (
   id: SafeId<"caseLawDecision">,
   removal: DocumentRemoval,
-  objectStore: "available" | "unavailable",
-) =>
-  await withdrawCaseLawDecisionDocument({
+  /** The fixture's keys are no corpus keys, so nothing may delete them. */
+  objects: "removable" | "not-removable",
+) => {
+  if (objects === "removable") {
+    const { textKey, astKey } = corpusKeys({
+      documentId: id,
+      jurisdiction: "CZE",
+      contentHash: "c".repeat(64),
+    });
+    await db
+      .update(caseLawDecisions)
+      .set({ textS3Key: textKey, astS3Key: astKey })
+      .where(eq(caseLawDecisions.id, id));
+  }
+  return await withdrawCaseLawDecisionDocument({
     decisionId: id,
     removal,
     reason: "Fixture document state changed",
     scopedDb: scopedTestDb,
-    deleteCorpus: async (keys, options) =>
-      await deleteCorpusDocument(keys, {
-        ...options,
-        deleteObject: async () => {
-          if (objectStore === "unavailable") {
-            throw new Error("synthetic object store unavailable");
-          }
-          await Promise.resolve();
-        },
-      }),
+    sendDeletes: async () => await Promise.resolve([]),
   });
+};
 
 const expectOutcome = (
   outcome: Awaited<ReturnType<typeof removeDocument>>,
@@ -779,24 +781,24 @@ const TAKEN_BACK = {
       await removeDocument(
         id,
         DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
-        "unavailable",
+        "not-removable",
       ),
       "corpus-objects-remain",
     );
   },
   "withdrawal-completed": async (id) => {
     expectOutcome(
-      await removeDocument(id, DOCUMENT_REMOVAL.SUPPLEMENT_ERASED, "available"),
+      await removeDocument(id, DOCUMENT_REMOVAL.SUPPLEMENT_ERASED, "removable"),
       "withdrawn",
     );
   },
-  // Before the row is emptied (its object delete failed), then after.
+  // Before the row is emptied (an object it names may not go), then after.
   "parse-yielded-no-document": async (id, beforeEmptied) => {
     expectOutcome(
       await removeDocument(
         id,
         DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT,
-        "unavailable",
+        "not-removable",
       ),
       "corpus-objects-remain",
     );
@@ -805,7 +807,7 @@ const TAKEN_BACK = {
       await removeDocument(
         id,
         DOCUMENT_REMOVAL.PARSE_YIELDED_NO_DOCUMENT,
-        "available",
+        "removable",
       ),
       "withdrawn",
     );

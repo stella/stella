@@ -10,6 +10,7 @@ import {
   answerBaseRehypePlugins,
   rehypeScopeAnswerIds,
 } from "@/components/chat/rehype-scope-answer-ids";
+import type { AnswerTreeExtent } from "@/components/chat/rehype-scope-answer-ids";
 
 const element = (
   tagName: string,
@@ -37,7 +38,7 @@ describe("answer id scoping", () => {
       ],
     };
     const before = structuredClone(tree);
-    rehypeScopeAnswerIds()(tree);
+    rehypeScopeAnswerIds("answer")(tree);
     expect(tree.children.slice(0, 3)).toEqual(before.children.slice(0, 3));
     expect(tree.children.at(3)).toEqual(
       element("span", { id: `${ANSWER_ID_PREFIX}folio:other` }),
@@ -56,7 +57,7 @@ describe("answer id scoping", () => {
           ],
         };
 
-        rehypeScopeAnswerIds()(tree);
+        rehypeScopeAnswerIds("answer")(tree);
 
         expect(tree.children).toEqual([
           element("h2", { id: `${ANSWER_ID_PREFIX}${name}` }),
@@ -78,7 +79,7 @@ describe("answer id scoping", () => {
         element("a", { href: `#${ANSWER_ID_PREFIX}fn-1` }),
       ],
     };
-    rehypeScopeAnswerIds()(tree);
+    rehypeScopeAnswerIds("answer")(tree);
     const scopedOnce = structuredClone(tree);
     expect(tree.children).toEqual([
       element("h2", { id: `${ANSWER_ID_PREFIX}terms` }),
@@ -89,7 +90,7 @@ describe("answer id scoping", () => {
       element("li", { id: `${ANSWER_ID_PREFIX}fn-1` }),
       element("a", { href: `#${ANSWER_ID_PREFIX}fn-1` }),
     ]);
-    rehypeScopeAnswerIds()(tree);
+    rehypeScopeAnswerIds("answer")(tree);
     expect(tree).toEqual(scopedOnce);
   });
 
@@ -106,7 +107,7 @@ describe("answer id scoping", () => {
         element("a", { href: "#stella-decision=abc" }),
       ],
     };
-    rehypeScopeAnswerIds()(tree);
+    rehypeScopeAnswerIds("answer")(tree);
     expect(tree.children).toEqual([
       element("h2", { id: `${ANSWER_ID_PREFIX}terms` }),
       element("a", {
@@ -119,11 +120,26 @@ describe("answer id scoping", () => {
     ]);
   });
 
+  test("only a whole answer takes the prefix off a link whose target it lacks", () => {
+    const href = `#${ANSWER_ID_PREFIX}terms`;
+    const linked = (extent: AnswerTreeExtent) => {
+      const tree: Root = {
+        type: "root",
+        children: [element("a", { href })],
+      };
+      rehypeScopeAnswerIds(extent)(tree);
+      return tree.children;
+    };
+    expect(linked("answer")).toEqual([element("a", { href: "#terms" })]);
+    // The target may be in another block of the same answer.
+    expect(linked("block")).toEqual([element("a", { href })]);
+  });
+
   test("the answer chain keeps every Streamdown plugin, then scopes answer ids", () => {
-    const plugins = answerBaseRehypePlugins();
+    const plugins = answerBaseRehypePlugins("answer");
     expect(plugins).toEqual([
       ...Object.values(defaultRehypePlugins),
-      rehypeScopeAnswerIds,
+      [rehypeScopeAnswerIds, "answer"],
     ]);
     // Streamdown swaps in its whole-answer fragment lookup only for this exact
     // plugin.

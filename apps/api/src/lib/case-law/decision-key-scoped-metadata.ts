@@ -2,11 +2,11 @@
  * The decision metadata writes that touch only keys citation resolution
  * never reads.
  *
- * Resolution reads one metadata field (see
- * `case-law-decision-trigger-inputs.ts`), never these keys, so a decision
+ * Resolution reads the metadata fields `case-law-decision-trigger-inputs.ts`
+ * lists, the listing-only marker among them, never these keys, so a decision
  * update whose metadata comes from here leaves every citation's answer as it
  * was. The `case-law-graph-write-owner` lint admits these writes outside the
- * resolution write on that ground, which the assertions below keep true.
+ * resolution write on that ground, which the key type below keeps true.
  */
 
 import { sql } from "drizzle-orm";
@@ -16,21 +16,11 @@ import type { CASE_LAW_DECISION_INPUTS } from "@/api/db/case-law-decision-trigge
 import { caseLawDecisions } from "@/api/db/schema";
 import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
 import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
-import {
-  metadataMarkedListingOnly,
-  type PARTIAL_OBSERVATION_KEY,
-} from "@/api/lib/legal-search/partial-observation-sql";
 
 type ResolutionMetadataField = Extract<
   (typeof CASE_LAW_DECISION_INPUTS)[number]["read"],
-  { kind: "json-field" }
+  { field: string }
 >["field"];
-
-// The listing-only marker sets its key in a helper of its own; the others go
-// through `keptOrSetMetadataKeySql`, whose key type refuses a read field.
-true satisfies typeof PARTIAL_OBSERVATION_KEY extends ResolutionMetadataField
-  ? never
-  : true;
 
 /**
  * A literal metadata key resolution does not read: a key typed as any string
@@ -68,7 +58,3 @@ export const readOutcomeMetadataSql = (outcome: PlainTextMetadataValue): SQL =>
 export const clearedReadOutcomeMetadataSql = (): SQL =>
   // sql-perf-allow: changes always: callers clear only a row whose stored metadata holds the key.
   sql`${caseLawDecisions.metadata} - ${READ_OUTCOME_METADATA_KEY}::text`;
-
-/** The stored metadata marked as a listing-only observation. */
-export const listingOnlyMarkedMetadataSql = (): SQL =>
-  metadataMarkedListingOnly(caseLawDecisions.metadata);

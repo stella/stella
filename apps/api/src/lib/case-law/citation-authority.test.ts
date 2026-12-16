@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
@@ -12,9 +13,14 @@ import {
   defaultConfig,
   STATEMENT_TIMEOUT_HOLDS_BEFORE_STOP,
 } from "@stll/db-load-gate/health";
-import type { Verdict, VerdictKind } from "@stll/db-load-gate/health";
+import type {
+  HealthConfig,
+  Verdict,
+  VerdictKind,
+} from "@stll/db-load-gate/health";
 
 import {
+  caseLawCitationAuthoritySweep,
   caseLawCitations,
   caseLawCourtDirectoryRanks,
   caseLawDecisions,
@@ -25,6 +31,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   CITATION_AUTHORITY_WRITE_TOLERANCE,
+  citationAuthorityBatchConfig,
   type CitationContributionWeight,
   citationContributionWeight,
   createCitationAuthoritySweep,
@@ -39,6 +46,8 @@ import { usCourtDirectoryRankRows } from "@/api/lib/case-law/court-ranks";
 import { flattenCourtWeightEntries } from "@/api/lib/case-law/court-weights";
 import type { CourtWeightEntry } from "@/api/lib/case-law/court-weights";
 import { POLARITY } from "@/api/lib/case-law/polarity/consts";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { isRecord } from "@/api/lib/type-guards";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // The materialized citation_authority column must equal citationScore()
@@ -491,9 +500,11 @@ type GovernedSweepOptions = {
   verdicts?: readonly VerdictKind[];
   runBatch?: Parameters<typeof createCitationAuthoritySweep>[0]["runBatch"];
   clock?: () => number;
+  config?: HealthConfig;
 };
 
 const governedSweep = ({
+  config = TEST_GOVERNOR,
   intervalMs,
   initialSize = 2,
   verdicts = ["normal"],
@@ -503,7 +514,7 @@ const governedSweep = ({
   createCitationAuthoritySweep({
     runBatch,
     readVerdict: scriptedVerdicts(verdicts),
-    config: TEST_GOVERNOR,
+    config,
     initialSize,
     intervalMs,
     clock,
@@ -568,6 +579,180 @@ test("the continuous sweep resumes its pass and rests between passes", async () 
     if (next?.type === "advanced") {
       expect(next.batch.scanned).toBe(2);
     }
+  });
+});
+
+type ExecuteTx = Parameters<typeof recomputeCitationAuthorityBatch>[0];
+
+/** `tx`, with `answer` standing in for what one kind of statement returns. */
+const intercepting = (
+  tx: ExecuteTx,
+  matches: (text: string) => boolean,
+  answer: (result: unknown) => Promise<unknown>,
+): ExecuteTx => ({
+  execute: async (statement) => {
+    const result = await tx.execute(statement);
+    return matches(new PgDialect().sqlToQuery(statement).sql)
+      ? await answer(result)
+      : result;
+  },
+});
+const computesBatch = (text: string) => text.includes("AS moved");
+const locksFreeRows = (text: string) => text.includes("SKIP LOCKED");
+
+/** `tx` beside a writer that holds `held`: the lock statement passes over them. */
+const heldByAnother = (
+  tx: ExecuteTx,
+  held: readonly SafeId<"caseLawDecision">[],
+) => {
+  let passedOver = 0;
+  return {
+    tx: intercepting(tx, locksFreeRows, async (result) => {
+      const rows = executedRows(result);
+      const free = rows.filter(
+        (row) => !isRecord(row) || !held.some((id) => row["id"] === id),
+      );
+      passedOver += rows.length - free.length;
+      return await Promise.resolve({ rows: free });
+    }),
+    passedOver: () => passedOver,
+  };
+};
+
+test("a batch writes the value its rows have once they are locked", async () => {
+  await resetAuthority();
+  const rolledBack = new Error("rolled back");
+  let changes = 0;
+  const ran = await Result.tryPromise(
+    async () =>
+      await db.transaction(async (tx) => {
+        const batch = await recomputeCitationAuthorityBatch(
+          intercepting(tx, computesBatch, async (result) => {
+            // A citation goes between the computation and the lock.
+            changes += 1;
+            await tx
+              .delete(caseLawCitations)
+              .where(eq(caseLawCitations.citingDecisionId, supremeCitingId));
+            return result;
+          }),
+          {
+            after: null,
+            limit: 1000,
+            now: { type: "pinned", at: NOW },
+            courtWeightEntries: SEED_ENTRIES,
+          },
+        );
+        expect(changes).toBe(1);
+        expect(batch).toMatchObject({ written: 1, skipped: [] });
+        const [row] = await tx
+          .select({
+            count: caseLawDecisions.citationCount,
+            authority: caseLawDecisions.citationAuthority,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, citedId));
+        expect(row?.count).toBe(2);
+        expect(row?.authority).toBeCloseTo(
+          citationScore(CITED_CITATIONS.slice(1), NOW, SEED_MAP),
+          9,
+        );
+        throw rolledBack;
+      }),
+  );
+  expect(Result.isError(ran) && ran.error.cause).toBe(rolledBack);
+  await sweep(1000);
+});
+
+test("a decision another writer holds is skipped, and named once two passes in a row skip it", async () => {
+  await withSweepFixture(async () => {
+    await resetAuthority();
+    // One held decision leads the pass, so its skip outlives later batches;
+    // the other, with a stale value, is last, so its skip has to survive the
+    // earlier batches of the next pass.
+    const held = [citedId, overrulingCitingId];
+    await db
+      .update(caseLawDecisions)
+      .set({ citationCount: 5 })
+      .where(eq(caseLawDecisions.id, overrulingCitingId));
+    /** One pass in batches of two, each by a process of its own. */
+    const pass = async (isHeld: boolean) => {
+      const again: string[] = [];
+      let passedOver = 0;
+      const batchBesideWriter: GovernedSweepOptions["runBatch"] = async (
+        work,
+      ) =>
+        await db.transaction(async (tx) => {
+          if (!isHeld) {
+            return await work(tx);
+          }
+          const beside = heldByAnother(tx, held);
+          const step = await work(beside.tx);
+          passedOver += beside.passedOver();
+          return step;
+        });
+      for (let batches = 1; batches < 50; batches += 1) {
+        // db-await-in-loop: each batch starts where the last one stopped
+        const turn = await governedSweep({
+          intervalMs: 0,
+          runBatch: batchBesideWriter,
+        })(loadSeedEntries);
+        const step =
+          turn.type === "ran" && turn.step?.type === "advanced"
+            ? turn.step
+            : panic(`expected an advanced batch, got ${turn.type}`);
+        again.push(...step.skippedAgain);
+        if (step.passComplete) {
+          return { again, total: step.skippedTotal, passedOver, batches };
+        }
+      }
+      return panic("the pass did not end");
+    };
+
+    const first = await pass(true);
+    expect(first).toMatchObject({ again: [], total: 2, passedOver: 2 });
+    expect(first.batches).toBeGreaterThan(1);
+    expect(await countOf(citedId)).toBe(0);
+    expect(await countOf(overrulingCitingId)).toBe(5);
+
+    expect(await pass(true)).toMatchObject({ again: held, total: 2 });
+
+    // Once free they are written, and no longer listed.
+    expect(await pass(false)).toMatchObject({ again: [], total: 0 });
+    expect(await countOf(citedId)).toBe(3);
+    expect(await countOf(overrulingCitingId)).toBe(0);
+    const positions = await db
+      .select({ skipped: caseLawCitationAuthoritySweep.skippedDecisionIds })
+      .from(caseLawCitationAuthoritySweep);
+    expect(positions).toEqual([{ skipped: [] }]);
+  });
+});
+
+test("authority batches grow only while they stay under 50 ms", async () => {
+  await withSweepFixture(async () => {
+    const sizesAt = async (durationMs: number) => {
+      let now = GOVERNOR_NOW;
+      const advance = governedSweep({
+        intervalMs: 0,
+        initialSize: 100,
+        config: citationAuthorityBatchConfig(TEST_GOVERNOR),
+        clock: () => {
+          now += durationMs;
+          return now;
+        },
+      });
+      const sizes = [];
+      for (let turn = 0; turn < 6; turn += 1) {
+        // db-await-in-loop: each turn is sized by the batches before it
+        const ran = await advance(loadSeedEntries);
+        sizes.push(ran.type === "ran" ? ran.size : panic(ran.type));
+      }
+      return sizes;
+    };
+    const short = await sizesAt(25);
+    expect(short[0]).toBe(100);
+    expect(short.at(-1)).toBeGreaterThan(100);
+    const long = await sizesAt(100);
+    expect(long.slice(0, 5)).toEqual([100, 50, 25, 13, 10]);
   });
 });
 

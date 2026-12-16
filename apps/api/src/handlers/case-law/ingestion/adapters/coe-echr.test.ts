@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
@@ -16,12 +17,7 @@ import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { coeEchrRetention } from "../retention/sources/coe-echr";
 import { coeEchrAdapter } from "./coe-echr";
 import { listHudocWindowPage } from "./coe-echr-listing";
-import {
-  buildHudocDecision,
-  HUDOC_DOCX_MEDIA_TYPE,
-  HUDOC_ROW,
-  HUDOC_SELECT,
-} from "./coe-echr-record";
+import { buildHudocDecision, HUDOC_ROW, HUDOC_SELECT } from "./coe-echr-record";
 
 const fixtures = new URL("__fixtures__/coe-echr/", import.meta.url);
 const readListing = async (name: string) =>
@@ -130,7 +126,7 @@ test("paired official expressions preserve itemids, work ECLI, listing metadata 
         location: "retained-hudoc-document",
         byteLength: document.bytes.length,
         sha256: sha256Hex(document.bytes),
-        contentType: HUDOC_DOCX_MEDIA_TYPE,
+        contentType: DOCX_MIME_TYPE,
       },
     }),
   );

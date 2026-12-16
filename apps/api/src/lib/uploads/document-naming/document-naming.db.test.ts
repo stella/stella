@@ -14,7 +14,7 @@ import { eq } from "drizzle-orm";
 
 import { dbClock } from "@stll/test-kit/db";
 
-import type { rootDb, Transaction } from "@/api/db/root";
+import type { rootDb } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   documentNamingRuns,
@@ -25,7 +25,6 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createSafeDb } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { createRenameEntityHandler } from "@/api/handlers/entities/rename-operation";
 import { toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
@@ -37,6 +36,7 @@ import * as modelTransport from "@/api/lib/tanstack-ai-generate";
 import { dispatchDocumentNaming } from "@/api/lib/uploads/document-naming/dispatch";
 import { runDocumentNaming } from "@/api/lib/uploads/document-naming/document-naming";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -160,7 +160,7 @@ const run = async (
 ) => {
   const outcome = await runDocumentNaming({
     db: asTestRaw<typeof rootDb>(testDb),
-    database: asTestRaw<RlsDatabase<Transaction>>(testDb),
+    database: applicationRoleDatabase(testDb),
     sourceRunId,
     admit,
   });

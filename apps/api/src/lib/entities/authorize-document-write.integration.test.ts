@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { roles } from "@stll/permissions";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { entities, entityVersions } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -25,7 +25,7 @@ import {
   sessionMemberRole,
 } from "@/api/lib/permission-authorization";
 import { memberDocumentWriteAccess } from "@/api/tests/helpers/document-write-access";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -132,7 +132,7 @@ describe("document write target", () => {
     testDb = fixture.testDb;
     ids = fixture.ids;
     safeDb = toSafeDbMock(
-      asTestRaw<ScopedDb>(
+      driverScopedDb(
         createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
       ),
     );

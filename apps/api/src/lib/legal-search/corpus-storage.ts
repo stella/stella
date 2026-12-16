@@ -70,7 +70,6 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 import {
-  deleteCorpusS3ObjectWithSignal,
   isMissingCorpusObjectError,
   putCorpusS3ObjectWithSignal,
   readCorpusS3BytesBounded,
@@ -304,7 +303,7 @@ export const corpusKeys = ({
   };
 };
 
-type WriteCorpusInput = CorpusPayload & {
+export type WriteCorpusInput = CorpusPayload & {
   documentId: string;
   jurisdiction: string;
   /**
@@ -628,6 +627,24 @@ export const corpusPayloadDisposition = ({
 };
 
 /**
+ * What {@link writeCorpusDocument} does with a payload, before it does it: the
+ * input with its AST as it will be stored, and the plan for it.
+ */
+export const prepareCorpusDocumentWrite = (
+  uncheckedInput: WriteCorpusInput,
+) => {
+  const prepared = prepareCorpusAst({
+    ast: uncheckedInput.ast,
+    fallbackText: uncheckedInput.text,
+  });
+  if (prepared.isErr()) {
+    return prepared;
+  }
+  const input = { ...uncheckedInput, ast: prepared.value.ast };
+  return Result.ok({ input, plan: planCorpusDocumentWrite(input) });
+};
+
+/**
  * One document, three standalone objects.
  *
  * Legislation ingests one document per call, with no batch to share a pack
@@ -641,15 +658,11 @@ export const writeCorpusDocument = async (
   uncheckedInput: WriteCorpusInput,
   { signal, s3Policy }: CorpusIoOptions = {},
 ): Promise<Result<CorpusWriteOutcome, StoredCorpusValidationError>> => {
-  const prepared = prepareCorpusAst({
-    ast: uncheckedInput.ast,
-    fallbackText: uncheckedInput.text,
-  });
+  const prepared = prepareCorpusDocumentWrite(uncheckedInput);
   if (prepared.isErr()) {
     return prepared;
   }
-  const input = { ...uncheckedInput, ast: prepared.value.ast };
-  const plan = planCorpusDocumentWrite(input);
+  const { input, plan } = prepared.value;
   if (plan.type !== "put") {
     return Result.ok(plan);
   }
@@ -1352,6 +1365,16 @@ export type CorpusDeleteOutcome =
       tombstoned: PackedCorpusLocation[];
     };
 
+/**
+ * How one standalone object is deleted, rejecting unless the store accepted
+ * the delete. The caller states it: production passes `deleteHeldCorpusObject`,
+ * because a delete without a hold can land on an object written again since.
+ */
+export type CorpusObjectDelete = (
+  key: string,
+  signal: AbortSignal,
+) => Promise<void>;
+
 type DeleteCorpusDocumentOptions = CorpusIoOptions & {
   /**
    * Where the addresses of packed members are recorded as unreadable.
@@ -1362,8 +1385,7 @@ type DeleteCorpusDocumentOptions = CorpusIoOptions & {
   tombstone: CorpusTombstoneWriter;
   /** The decision the erased payloads belong to; recorded with the denial. */
   decisionId: SafeId<"caseLawDecision">;
-  /** Test seam; production deletes through the corpus bucket client. */
-  deleteObject?: (key: string, signal: AbortSignal) => Promise<void>;
+  deleteObject: CorpusObjectDelete;
 };
 
 type StoredKeys = {
@@ -1380,7 +1402,7 @@ const storedLocations = (keys: StoredKeys): CorpusLocation[] =>
 type DeleteObjectsOptions = {
   keys: readonly string[];
   signal: AbortSignal | undefined;
-  deleteObject: (key: string, signal: AbortSignal) => Promise<void>;
+  deleteObject: CorpusObjectDelete;
 };
 
 const deleteCorpusObjects = async ({
@@ -1406,78 +1428,32 @@ const deleteCorpusObjects = async ({
   });
 };
 
-/**
- * What an abandoned upload reservation leaves behind, and what may be done
- * about it.
- *
- * This is not an erasure. The reservation named addresses before its transfer
- * ran, so those addresses either hold bytes nobody was ever told about, or
- * hold nothing at all — and the retry of the same batch re-derives exactly
- * them. Denying them would make that retry's rows unreadable for good, so a
- * reclaim never writes a tombstone: it deletes the standalone objects it
- * named, and deletes the pack object only when nothing references it.
- */
-export type CorpusReclaimOutcome =
-  /** Every object the reservation named is gone. */
-  | { type: "released"; keys: string[] }
-  /**
-   * The reservation named members of a pack other rows still reach into, so
-   * the object stays exactly as it is. There is nothing left for the
-   * reservation to own.
-   */
-  | { type: "retained"; packKeys: string[] };
-
 type ReclaimCorpusUploadOptions = CorpusIoOptions & {
   keys: StoredKeys;
-  /**
-   * Packs this reservation may delete: the caller has established, under its
-   * own lock, that no decision row and no other reservation reaches into
-   * them. A pack outside this set is left alone.
-   */
-  releasablePackKeys: ReadonlySet<string>;
-  /** Test seam; production deletes through the corpus bucket client. */
-  deleteObject?: (key: string, signal: AbortSignal) => Promise<void>;
+  deleteObject: CorpusObjectDelete;
 };
 
+/**
+ * Delete the standalone objects of an upload whose document never got a row.
+ * Not an erasure, so no address is denied. A pack is shared and stays.
+ */
 export const reclaimCorpusUpload = async ({
   keys,
-  releasablePackKeys,
   signal,
-  deleteObject = deleteCorpusS3ObjectWithSignal,
-}: ReclaimCorpusUploadOptions): Promise<CorpusReclaimOutcome> => {
-  const objectKeys: string[] = [];
-  const packKeys = new Set<string>();
-  for (const location of storedLocations(keys)) {
-    if (location.type === "packed") {
-      packKeys.add(location.packKey);
-    } else {
-      objectKeys.push(location.key);
-    }
-  }
-  const releasable = [...packKeys].filter((packKey) =>
-    releasablePackKeys.has(packKey),
-  );
-  const retained = [...packKeys].filter(
-    (packKey) => !releasablePackKeys.has(packKey),
-  );
+  deleteObject,
+}: ReclaimCorpusUploadOptions): Promise<void> => {
   await deleteCorpusObjects({
-    keys: [...objectKeys, ...releasable],
+    keys: storedLocations(keys).flatMap((location) =>
+      location.type === "object" ? [location.key] : [],
+    ),
     signal,
     deleteObject,
   });
-  return retained.length === 0
-    ? { type: "released", keys: [...objectKeys, ...releasable] }
-    : { type: "retained", packKeys: retained };
 };
 
 export const deleteCorpusDocument = async (
   keys: StoredKeys,
-  {
-    signal,
-    tombstone,
-    decisionId,
-    deleteObject = deleteCorpusS3ObjectWithSignal,
-  }: DeleteCorpusDocumentOptions,
+  { signal, tombstone, decisionId, deleteObject }: DeleteCorpusDocumentOptions,
 ): Promise<CorpusDeleteOutcome> => {
   const objectKeys: string[] = [];
   const packed: PackedCorpusLocation[] = [];

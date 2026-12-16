@@ -337,6 +337,10 @@ export const NO_NATIVE_UI_REGISTRY = {
   "native-context-menu": notComponent(
     "decides when a right-click keeps the native menu",
   ),
+  "notification-history": notComponent("notification page and cursor helpers"),
+  "notification-panel": noNative(
+    "a notification history built from Button and Popover",
+  ),
   "number-input": native("NumberInput from @stll/ui/number-input", {
     roles: ["spinbutton"],
     inputTypes: ["number"],
@@ -616,7 +620,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "bidi-text": webOnly(
     "React Native lays out bidirectional text through the platform; there is no <bdi> to wrap",
   ),
-  "brand-icons": webOnly("third-party sign-in artwork the app does not draw"),
+  "brand-icons": renderer("Sign-in marks from @stll/ui/brand-icons", []),
   breadcrumb: webOnly("a phone navigates with a back stack, not a trail"),
   button: renderer("Button from @stll/ui/button", [
     "Pressable",
@@ -760,6 +764,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "menu-section": webOnly("a phone opens menus through the platform"),
   "middle-truncate": webOnly(
     'React Native truncates a line natively (numberOfLines with ellipsizeMode "middle")',
+  ),
+  "notification-panel": webOnly(
+    "the web bell opens an anchored popover for notification history",
   ),
   "number-input": webOnly("the app enters no numbers yet"),
   "orientation-gate": webOnly(

@@ -13,7 +13,6 @@ import fc from "fast-check";
 import { assertProperty, propertyConfig } from "@stll/property-testing";
 
 import { organization } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   documentTypes,
@@ -51,6 +50,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   createTestIds,
@@ -88,9 +88,7 @@ const orgContext = (organizationId = ids.orgA) => {
     request: bindings.request,
     route: "/v1/playbooks" satisfies ApiRoutePath,
     safeDb: toSafeDbMock(
-      asTestRaw<ScopedDb>(
-        createScopedDb(testDb, [], organizationId, ids.userA1),
-      ),
+      driverScopedDb(createScopedDb(testDb, [], organizationId, ids.userA1)),
     ),
     session: { activeOrganizationId: organizationId },
     user: { id: ids.userA1 },

@@ -22,8 +22,8 @@ const sorted = (names: Iterable<string>) =>
 describe("scheduler task name ledger", () => {
   test("a task is registered or retired, never both", () => {
     expect(
-      sorted(REGISTERED_SCHEDULER_TASK_NAMES).filter((name) =>
-        RETIRED_SCHEDULER_TASK_NAMES.has(name),
+      RETIRED_SCHEDULER_TASK_NAMES.filter((name) =>
+        REGISTERED_SCHEDULER_TASK_NAMES.has(name),
       ),
     ).toEqual([]);
   });

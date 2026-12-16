@@ -129,6 +129,7 @@ dirs = "7"
 flate2 = "1"
 futures-util = "0.3"
 hex = "0.4"
+iana-time-zone = "0.1.65"
 icu_casemap = "2"
 icu_normalizer = { version = "2", default-features = false, features = ["compiled_data"] }
 icu_properties = "2"

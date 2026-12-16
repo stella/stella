@@ -14,7 +14,7 @@ import type { ChatRefBinding, ChatRefContext } from "@/api/lib/chat/ref-token";
 import { CHAT_THREAD_NAME_KIND } from "@/api/lib/chat/thread-name-kinds";
 import { readChatThreadNames } from "@/api/lib/chat/thread-names";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -31,7 +31,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  scoped = asTestRaw<ScopedDb>(
+  scoped = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
 });

@@ -3,6 +3,10 @@ import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import {
+  dayEntryNarrativePreview,
+  DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH,
+} from "@stll/api-contract/desktop-time-entries";
 import { compareCodeUnit } from "@stll/collation";
 import { createTestState } from "@stll/test-state";
 
@@ -94,12 +98,32 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             });
             // Auckland is UTC+13 in January. Worked at 01:00 on the 15th
             // there, recorded on the 14th in UTC: it belongs to the 15th.
-            const earlyInZone = entryRow(fixture, {
-              dateWorked: DAY_ENTRIES_DATE,
-              timezoneId: "Pacific/Auckland",
-              createdAt: new Date("2020-01-14T12:00:00Z"),
-              durationMinutes: 45,
-            });
+            // A long narrative arrives as its start, on one line; a part of
+            // an entry split on the web is named by the entry it replaced.
+            const replaced = createSafeId<"timeEntry">();
+            const earlyInZone = {
+              ...entryRow(fixture, {
+                dateWorked: DAY_ENTRIES_DATE,
+                timezoneId: "Pacific/Auckland",
+                createdAt: new Date("2020-01-14T12:00:00Z"),
+                durationMinutes: 45,
+              }),
+              billedMinutes: 48,
+              narrative: `Reviewed the lease\n\n${"and its annexes ".repeat(40)}`,
+              splitGroupId: replaced,
+            };
+            // Time carrying no charge bills nothing; a narrative whose cut
+            // would end on a space is still marked as cut.
+            const noCharge = {
+              ...entryRow(fixture, {
+                dateWorked: DAY_ENTRIES_DATE,
+                timezoneId: "Europe/Prague",
+                createdAt: new Date("2020-01-15T09:00:00Z"),
+                durationMinutes: 12,
+              }),
+              narrative: `${"a".repeat(DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH)} b`,
+              noCharge: true,
+            };
             // Worked at 02:00 on the 16th there, recorded on the 15th in UTC:
             // it belongs to the 16th.
             const nextDayInZone = entryRow(fixture, {
@@ -141,6 +165,7 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               .insert(timeEntries)
               .values([
                 earlyInZone,
+                noCharge,
                 nextDayInZone,
                 dayBefore,
                 colleagues,
@@ -154,6 +179,21 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
               response instanceof HttpStatusResponse
                 ? panic("Expected the member's day entries")
                 : response.entries;
+            const matter = {
+              matterId: String(fixture.workspaceId),
+              matterName: "Day entries matter",
+              matterReference: String(fixture.workspaceId),
+            };
+            expect(dayEntryNarrativePreview(earlyInZone.narrative)).toStartWith(
+              "Reviewed the lease and its annexes",
+            );
+            const preview = dayEntryNarrativePreview(earlyInZone.narrative);
+            expect(preview.length).toBeLessThanOrEqual(
+              DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH,
+            );
+            // Cut once its whitespace is collapsed, with the ellipsis the
+            // whole narrative's preview has.
+            expect(preview).toEndWith("…");
             expect(
               entries.toSorted((left, right) =>
                 compareCodeUnit(left.id, right.id),
@@ -161,23 +201,42 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
             ).toEqual(
               [
                 ...fixture.entryIdsOnDate.map((id) => ({
+                  ...matter,
                   id: String(id),
-                  matterId: String(fixture.workspaceId),
+                  narrative: "Day entries work",
                   durationMinutes: 30,
+                  billedMinutes: 30,
+                  splitFrom: null,
                 })),
                 {
+                  ...matter,
                   id: String(earlyInZone.id),
-                  matterId: String(fixture.workspaceId),
+                  narrative: dayEntryNarrativePreview(earlyInZone.narrative),
                   durationMinutes: 45,
+                  billedMinutes: 48,
+                  splitFrom: String(replaced),
+                },
+                {
+                  ...matter,
+                  id: String(noCharge.id),
+                  narrative: `${"a".repeat(DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH - 1)}…`,
+                  durationMinutes: 12,
+                  billedMinutes: 0,
+                  splitFrom: null,
                 },
               ].toSorted((left, right) => compareCodeUnit(left.id, right.id)),
             );
             // Nothing about the time of day leaves the server.
             for (const entry of entries) {
               expect(Object.keys(entry).toSorted()).toEqual([
+                "billedMinutes",
                 "durationMinutes",
                 "id",
                 "matterId",
+                "matterName",
+                "matterReference",
+                "narrative",
+                "splitFrom",
               ]);
             }
           } finally {

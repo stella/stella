@@ -770,13 +770,6 @@
     "reason": "pg_advisory_xact_lock( in apps/api/src/handlers/case-law/ingestion/source-totals.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
   },
   {
-    "file": "apps/api/src/handlers/case-law/ingestion/supplement-absorption.ts",
-    "fingerprint": "7484821eee39cec20960e8dcc2ecca4035b03d0ecf7062b3757fb27d2047a87d",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/handlers/case-law/ingestion/supplement-absorption.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "stella_ingestion"
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/supplement-composition.ts",
     "fingerprint": "6158d26bfbaf7fc3eef539d686bf0ae209a0d3b7146e2ed065cfe12ccc3d8ee0",
     "count": 1,
@@ -2242,9 +2235,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts",
-    "fingerprint": "8ca4fc85ecc9fd6680bfa676254a89b54d2aeaa022416c44c05eff9793b60fb7",
+    "fingerprint": "4f2708a06a1921a29dfbc05ee32e83c23212fbfacf99f6d45a1cea712596c765",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The reservation's decision row read also returns the row's corpus pointers; same rows, same order, same transaction boundary, no additional acquisition.",
     "holder": "stella_ingestion"
   },
   {
@@ -2539,9 +2532,9 @@
   },
   {
     "file": "apps/api/src/lib/lists/sanctions/monitoring-diff.ts",
-    "fingerprint": "c6409f3955afaca622abee1cb5b18813be1549f3b8031bde437382d380578c06",
+    "fingerprint": "f09fee1bf34366cf1f6627cfb84c7b69a49d7c8dd9d68c5b23b48a4a7c6b755c",
     "count": 1,
-    "reason": "for update in apps/api/src/lib/lists/sanctions/monitoring-diff.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner."
+    "reason": "The claim's lease and marks are read through one binding; the marks, their order and the row lock are unchanged."
   },
   {
     "file": "apps/api/src/lib/lists/sanctions/monitoring-drain.ts",
@@ -2850,12 +2843,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/buffer-intent-reconciliation.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/scheduler/tasks/case-law-corpus-upload-cleanup.ts",
-    "fingerprint": "44f1fb952028447234455f0ddbcbda8fdf6d440e162d2d41ca17e494f4cac2d1",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/case-law-corpus-upload-cleanup.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
     "file": "apps/api/src/lib/scheduler/tasks/case-law-raw-storage.ts",
     "fingerprint": "c43cf8af90a40f2ac5c837fa43b6d9b4952a656c22f94e45699a025ca9c6ee49",
     "count": 1,
@@ -2866,13 +2853,6 @@
     "fingerprint": "fe73b75d7312fd3857108e78b86cb872b264d59cf6f175b6bbba45879df2f97f",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/case-law-raw-storage.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts",
-    "fingerprint": "39a4e8d62ba9d960e915a5aa143491be6b19f7b632fc7cf0ecf1975c8441aae4",
-    "count": 1,
-    "reason": "builder-for in apps/api/src/lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
   },
   {
     "file": "apps/api/src/lib/scheduler/tasks/chat-turn-reaper.ts",
@@ -3413,13 +3393,6 @@
     "fingerprint": "03d1c6577a21de3b6793a2be60e0c6bf0ed6b1e0d436a9c8af4a37c0611bc6ef",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/scripts/record-missing-organization-access-states.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
-    "file": "apps/api/src/scripts/repair-decision-dates-plan.ts",
-    "fingerprint": "7ca145969c6e8e8f96ec167e28e030ba8d998238e0b1aef8e246f1a921057a42",
-    "count": 1,
-    "reason": "for update in apps/api/src/scripts/repair-decision-dates-plan.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
-    "holder": "owner"
   },
   {
     "file": "apps/api/src/scripts/repair-legacy-usa-court-ids.ts",

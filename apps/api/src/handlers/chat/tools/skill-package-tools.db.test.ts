@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -12,6 +12,7 @@ import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestExecutable, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -68,7 +69,7 @@ const runTool = async ({
     organizationId: ids.orgA,
     recordAuditEvent,
     safeDb: asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, userId)),
-    scopedDb: asTestRaw<ScopedDb>(createScopedDb(testDb, [], ids.orgA, userId)),
+    scopedDb: driverScopedDb(createScopedDb(testDb, [], ids.orgA, userId)),
     userId,
   });
   const tool = asTestExecutable<Record<string, unknown>, ToolOutput>(

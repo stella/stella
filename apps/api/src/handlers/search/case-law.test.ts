@@ -1,10 +1,10 @@
+import { panic } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
 import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 import { SEARCH_PAGINATION_COMPLETE } from "@stll/api-contract/search";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   searchCaseLawSectionBodySchema,
   searchCaseLawSectionHandler,
@@ -16,6 +16,7 @@ import type { CaseLawCountrySearch } from "@/api/lib/legal-search/case-law-multi
 import { LEGAL_SEARCH_PROJECTION } from "@/api/lib/legal-search/search-projection";
 import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 /**
  * `POST /v1/search/case-law`: the palette's case-law section, answered by the
@@ -24,7 +25,9 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
 const DECISION_ID = "00000000-0000-4000-8000-0000000d0001";
-const scopedDb = asTestRaw<ScopedDb>({});
+const scopedDb = scopedDbDouble(async () =>
+  panic("The corpus answers without the database"),
+);
 
 type SearchCall = {
   body: {

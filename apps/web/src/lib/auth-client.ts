@@ -46,10 +46,6 @@ import {
 
 export const HTTP_TOO_MANY_REQUESTS = 429;
 
-const defineBetterAuthClientPlugin = <TPlugin extends BetterAuthClientPlugin>(
-  plugin: TPlugin,
-): TPlugin => plugin;
-
 const withOauthQueryFromHash = (ctx: {
   body?: unknown;
   headers: Headers;
@@ -156,7 +152,7 @@ const authClientPlugins = [
       detectedCountry: { type: "string", required: false },
     },
   }),
-  defineBetterAuthClientPlugin(oauthProviderClient()),
+  oauthProviderClient() satisfies BetterAuthClientPlugin,
   // No `onTwoFactorRedirect`/`twoFactorPage`: those globally intercept every
   // sign-in call, which would lose the in-flight `redirectTo` search param.
   // The email-OTP sign-in step (otp-panel.tsx) reads `twoFactorRedirect` off

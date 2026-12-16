@@ -65,8 +65,10 @@ bunx agent-device open app.stll.mobile.dev \
 
 Sign in the way a person does; the flow is part of what you verify.
 
-1. On "Sign in to stella", check the prefilled server address and press
-   **Continue**.
+1. Check the server under the options menu. Capture the signed-out screen
+   once the server's methods load. Check each enabled provider's mark and
+   label in the screenshot. Press **Continue with email**. A lone **Sign in**
+   button means the server capabilities did not load.
 2. iOS asks whether the app may use the server to sign in: `alert accept`.
 3. The stack's sign-in page opens in the system browser session. Enter
    `test@stella.dev`, the seeded owner with matters and documents.
@@ -78,7 +80,9 @@ Sign in the way a person does; the flow is part of what you verify.
 
    Fill in the `otp` it returns.
 
-5. Approve the consent screen. The app returns to its tabs, signed in.
+5. With multiple memberships, check that the picker shows a saved logo
+   and initials for a membership without one. Select the intended organization.
+   Approve access once and check that the app returns to its tabs.
 
 A person who should see an empty account signs in with a fresh address the
 same way. Never paste tokens into the app or the keychain: a session that did
@@ -99,6 +103,20 @@ an empty and a full list, a failed request (stop the API, or
 (`bunx agent-device close` then `open` again; the keychain session must
 survive it), and dark mode when a screen changed. Confirm what the app saved
 through `bun run agent:cli` or the API, as `/dev` describes.
+
+### Check layout and gestures
+
+When changing sign-in, lists, sheets or shared controls, exercise the affected
+steps on a narrow phone. Use fixture data. Record any missing fixture as a gap.
+
+- Open a populated chat list with a long title and trailing date. Check both
+  margins and the last row after scrolling. An empty list skips the row layout.
+- Open a task, capture the sheet, swipe up through the fields and back to the
+  title. After each swipe, check that visible controls still respond. Focus the
+  title, dismiss the keyboard, change a status and reopen to verify persistence.
+- Pair accessibility snapshots with screenshots before and after gestures.
+  Check the actual bounds of adjacent controls (44 points on iOS), wrapping
+  and clipping. A label in the tree cannot prove its image or position.
 
 ## 6. Finish
 

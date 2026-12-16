@@ -76,6 +76,49 @@ pub async fn store_account_connection(value: String) -> Result<(), String> {
   .map_err(with_cause_logged("Account Keychain task failed"))?
 }
 
+/// Reads the linked account payload synchronously for headless CLI modes.
+pub(crate) fn get_account_connection_sync() -> Result<Option<String>, String> {
+  match named_entry(ACCOUNT_CONNECTION_KEY)?.get_password() {
+    Ok(value) => Ok(Some(value)),
+    Err(Error::NoEntry) => Ok(None),
+    Err(_) => Err("Account Keychain read failed".to_string()),
+  }
+}
+
+fn local_mcp_consent_key(namespace: &str) -> String {
+  format!("local-mcp:consent:v1:{namespace}")
+}
+
+/// Reads the per-account local MCP consent JSON stored directly in the OS
+/// Keychain (preventing on-disk ciphertext rollback).
+pub(crate) fn get_local_mcp_consent(namespace: &str) -> Result<Option<String>, String> {
+  match named_entry(&local_mcp_consent_key(namespace))?.get_password() {
+    Ok(value) => Ok(Some(value)),
+    Err(Error::NoEntry) => Ok(None),
+    Err(_) => Err("Local MCP Keychain read failed".to_string()),
+  }
+}
+
+/// Persists the per-account local MCP consent JSON in the OS Keychain.
+pub(crate) fn set_local_mcp_consent(
+  namespace: &str,
+  value: &str,
+) -> Result<(), String> {
+  named_entry(&local_mcp_consent_key(namespace))?
+    .set_password(value)
+    .map_err(with_cause_logged(
+      "Could not save local MCP settings in Keychain",
+    ))
+}
+
+/// Removes the per-account local MCP consent and token from the OS Keychain.
+pub(crate) fn delete_local_mcp_consent(namespace: &str) -> Result<(), String> {
+  match named_entry(&local_mcp_consent_key(namespace))?.delete_credential() {
+    Ok(()) | Err(Error::NoEntry) => Ok(()),
+    Err(_) => Err("Could not remove local MCP settings from Keychain".to_string()),
+  }
+}
+
 pub async fn get_account_connection() -> Result<Option<String>, String> {
   let read = tokio::task::spawn_blocking(|| {
     delete_legacy_registry_account();

@@ -28,7 +28,7 @@ import { and, eq } from "drizzle-orm";
 import { createTestState } from "@stll/test-state";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   documentReviewFindings,
   documentReviewRuns,
@@ -135,6 +135,7 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -282,7 +283,7 @@ const buildActorDbs = (actor: Actor) => {
   };
   return {
     featureAccessSnapshot,
-    scopedDb: asTestRaw<ScopedDb>(createMembershipScopedDb(testDb, identity)),
+    scopedDb: driverScopedDb(createMembershipScopedDb(testDb, identity)),
     safeDb: asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity)),
   };
 };

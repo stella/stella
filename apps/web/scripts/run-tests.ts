@@ -313,44 +313,37 @@ const executeRun = async (
   return { label: run.label, exitCode: 0, interrupted: false };
 };
 
+// Every run executes, whatever failed before it: one failing kind of test
+// never hides the results of the others.
 const activeLanes = Math.min(laneCount, runs.length);
-if (activeLanes <= 1) {
-  for (const run of runs) {
-    const outcome = await executeRun(run, false);
+let nextIndex = 0;
+let firstFailure: RunOutcome | undefined;
+let interrupted = false;
+const worker = async () => {
+  while (!interrupted) {
+    const current = nextIndex;
+    if (current >= runs.length) {
+      return;
+    }
+    nextIndex += 1;
+    const run = runs[current];
+    if (run === undefined) {
+      return;
+    }
+    const outcome = await executeRun(run, activeLanes > 1);
+    if (outcome.interrupted) {
+      interrupted = true;
+      firstFailure ??= outcome;
+      return;
+    }
     if (outcome.exitCode !== 0) {
-      process.exit(outcome.exitCode);
+      firstFailure ??= outcome;
     }
   }
-} else {
-  let nextIndex = 0;
-  let firstFailure: RunOutcome | undefined;
-  let interrupted = false;
-  const worker = async () => {
-    while (!interrupted) {
-      const current = nextIndex;
-      if (current >= runs.length) {
-        return;
-      }
-      nextIndex += 1;
-      const run = runs[current];
-      if (run === undefined) {
-        return;
-      }
-      const outcome = await executeRun(run, true);
-      if (outcome.interrupted) {
-        interrupted = true;
-        firstFailure ??= outcome;
-        return;
-      }
-      if (outcome.exitCode !== 0) {
-        firstFailure ??= outcome;
-      }
-    }
-  };
-  await Promise.all(
-    Array.from({ length: activeLanes }, async () => await worker()),
-  );
-  if (firstFailure !== undefined) {
-    process.exit(firstFailure.exitCode);
-  }
+};
+await Promise.all(
+  Array.from({ length: activeLanes }, async () => await worker()),
+);
+if (firstFailure !== undefined) {
+  process.exit(firstFailure.exitCode);
 }

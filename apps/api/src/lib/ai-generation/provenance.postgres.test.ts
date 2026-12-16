@@ -9,7 +9,6 @@ import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { member, organization, user } from "@/api/db/auth-schema";
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -17,7 +16,6 @@ import {
   chatThreads,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
 import { generateAdmittedThreadTitle } from "@/api/handlers/chat/generate-thread-title";
@@ -49,7 +47,7 @@ import {
   testOrganizationStateDb,
 } from "@/api/tests/helpers/model-dispatch-admission";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import {
   authorArtefact,
@@ -103,10 +101,7 @@ describe.skipIf(!enabled)("generated artefact storage (postgres)", () => {
     await redactCaseLawDecision({
       reason: "takedown",
       decisionId,
-      scopedDb: asTestRaw<ScopedDb>(
-        async <T>(read: (tx: Transaction) => Promise<T>) =>
-          await db.transaction(async (tx) => await read(asTestRaw(tx))),
-      ),
+      scopedDb: transactionScopedDb(db),
       sweepRaw: async () => ({ type: "swept", legacy: "none" }),
       deleteCorpus: async (keys, deletionOptions) =>
         await deleteCorpusDocument(keys, {

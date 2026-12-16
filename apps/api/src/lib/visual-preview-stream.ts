@@ -145,13 +145,11 @@ export const projectVisualPreviewStream = async function* (
             output: output === undefined ? undefined : historyContent(output),
           },
         },
+        ...(chunk.timestamp !== undefined && { timestamp: chunk.timestamp }),
+        ...(chunk.subagentRunId !== undefined && {
+          subagentRunId: chunk.subagentRunId,
+        }),
       } satisfies PublicStreamChunk;
-      if (chunk.timestamp !== undefined) {
-        Object.assign(projected, { timestamp: chunk.timestamp });
-      }
-      if (chunk.subagentRunId !== undefined) {
-        Object.assign(projected, { subagentRunId: chunk.subagentRunId });
-      }
       yield projected;
       continue;
     }
@@ -162,24 +160,19 @@ export const projectVisualPreviewStream = async function* (
       if (typeof chunk.content !== "string") {
         panic("The engine emits preview wire results as strings");
       }
+      const metadata = historyMetadata(chunk.metadata);
       const projected = {
         type: chunk.type,
         toolCallId: chunk.toolCallId,
         messageId: chunk.messageId,
         content: historyWireContent(chunk.content),
+        ...(chunk.timestamp !== undefined && { timestamp: chunk.timestamp }),
+        ...(chunk.subagentRunId !== undefined && {
+          subagentRunId: chunk.subagentRunId,
+        }),
+        ...(chunk.role !== undefined && { role: chunk.role }),
+        ...(metadata !== undefined && { metadata }),
       } satisfies PublicStreamChunk;
-      if (chunk.timestamp !== undefined) {
-        Object.assign(projected, { timestamp: chunk.timestamp });
-      }
-      if (chunk.subagentRunId !== undefined) {
-        Object.assign(projected, { subagentRunId: chunk.subagentRunId });
-      }
-      if (chunk.role !== undefined) {
-        Object.assign(projected, { role: chunk.role });
-      }
-      if (chunk.metadata !== undefined) {
-        Object.assign(projected, { metadata: historyMetadata(chunk.metadata) });
-      }
       yield projected;
       continue;
     }
@@ -293,10 +286,8 @@ export const projectVisualPreviewStream = async function* (
         ...(snapshotOwners !== undefined && {
           metadata: { [SNAPSHOT_OWNERS_METADATA_KEY]: snapshotOwners },
         }),
+        ...(chunk.timestamp !== undefined && { timestamp: chunk.timestamp }),
       } satisfies PublicStreamChunk;
-      if (chunk.timestamp !== undefined) {
-        Object.assign(projected, { timestamp: chunk.timestamp });
-      }
       yield projected;
       continue;
     }

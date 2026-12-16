@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { templateRecipeDefinitionSchema } from "@/api/handlers/template-recipes/definition";
 import { createTemplateRecipeHandler } from "@/api/handlers/template-recipes/recipes";
 import { HttpStatusResponse } from "@/api/http/status";
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 // ── Helpers ──────────────────────────────────────────────
 
@@ -15,11 +15,9 @@ const fakeUserId = toSafeId<"user">("user_test");
 
 /** ScopedDb stub that must never be reached: definition validation
  *  rejects before any DB access. */
-// SAFETY: test stub; shape satisfies ScopedDb interface for handler mocks
-// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-const throwingScopedDb = (async () => {
+const throwingScopedDb = scopedDbDouble(async () => {
   throw new Error("scopedDb must not be called for invalid definitions");
-}) as unknown as ScopedDb;
+});
 
 const noopAuditRecorder: AuditRecorder = async () => undefined;
 

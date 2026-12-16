@@ -6,14 +6,25 @@ import { drizzle } from "drizzle-orm/pglite";
 import { createSha256, sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 
 import type { ScopedDb } from "@/api/db/safe-db";
-import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import {
+  corpusAddressHolds,
+  legislationDocuments,
+  legislationSources,
+} from "@/api/db/schema";
 import {
   legislationSourceHash,
   runLegislationIngestion,
 } from "@/api/handlers/legislation/ingestion";
-import type { ProcessLegislationResult } from "@/api/handlers/legislation/ingestion";
+import type {
+  LegislationCorpusDependencies,
+  ProcessLegislationResult,
+} from "@/api/handlers/legislation/ingestion";
 import { createSafeId } from "@/api/lib/branded-types";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { holdCorpusAddressTx } from "@/api/lib/legal-search/corpus-address-holds";
+import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { packJurisdictionPrefix } from "@/api/lib/legal-search/corpus-pack";
+import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import {
   EFFECTIVE_CONSOLIDATION,
   type LegislationExpressionClassification,
@@ -762,6 +773,73 @@ test("coverage is reported only for a page that fully persisted", async () => {
   });
   expect(settled.inserted).toBe(1);
   expect(settled.coverage).toEqual([coverage]);
+});
+
+test("a page with a statute whose stored pack is being removed keeps its cursor", async () => {
+  const packKey = `${packJurisdictionPrefix("SVK")}${hashSha256Hex("removing")}.stlpack`;
+  const member = (offset: number) =>
+    formatCorpusLocation({
+      type: "packed",
+      packKey,
+      offset,
+      length: 8,
+      sha256: hashSha256Hex(`removing:${offset}`),
+    });
+  const observed = {
+    ...runnerDocument("SVK/act/removing", `${PUBLISHER_ORIGIN}/act/removing`),
+    sourceId: coverageSourceId,
+  };
+  const corpus = {
+    mode: "dual-write",
+    write: async (payload) => {
+      const plan = planCorpusDocumentWrite(payload);
+      return await Promise.resolve(
+        Result.ok(
+          plan.type === "put"
+            ? { type: "written" as const, written: plan.written }
+            : plan,
+        ),
+      );
+    },
+  } satisfies LegislationCorpusDependencies;
+  const run = async (title: string, nextCursor: string | null = null) =>
+    await runLegislationIngestion({
+      adapter: runnerAdapter({
+        documents: [{ ...observed, title }],
+        nextCursor,
+      }),
+      source: { id: coverageSourceId, syncCursor: null },
+      scopedDb,
+      signal: new AbortController().signal,
+      corpus,
+    });
+  expect(await run("An act")).toMatchObject({ inserted: 1 });
+  await db
+    .update(legislationDocuments)
+    .set({
+      textS3Key: member(8),
+      normalizedS3Key: member(16),
+      astS3Key: member(24),
+    })
+    .where(eq(legislationDocuments.eli, observed.eli));
+  await scopedDb(
+    async (tx) =>
+      await holdCorpusAddressTx(tx, {
+        address: packKey,
+        findUser: async () => await Promise.resolve(null),
+      }),
+  );
+
+  expect(await run("An amended act", "next-edition")).toMatchObject({
+    inserted: 0,
+    skipped: 0,
+    nextCursor: null,
+  });
+
+  await db
+    .delete(corpusAddressHolds)
+    .where(eq(corpusAddressHolds.address, packKey));
+  expect(await run("An amended act")).toMatchObject({ inserted: 1 });
 });
 
 test("a decided country refusal advances past A, B and C without revisiting the page on later runs", async () => {

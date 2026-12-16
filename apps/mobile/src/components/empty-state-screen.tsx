@@ -2,6 +2,11 @@ import { StyleSheet, View } from "react-native";
 
 import { Text } from "@stll/ui/text";
 
+import {
+  READABLE_MAX_WIDTH,
+  screenContentStyle,
+} from "@/components/screen-content";
+
 /** What a list shows when it has nothing, centred in a quiet card. */
 export const EmptyCard = ({
   children,
@@ -17,22 +22,8 @@ export const EmptyCard = ({
   </View>
 );
 
-/**
- * The widest a column of content grows, as t3code caps its chat: on an iPad
- * or a wide pane, lines and rows stay readable and the content centres.
- */
-const READABLE_MAX_WIDTH = 960;
-
 export const screenStyles = StyleSheet.create({
-  content: {
-    alignSelf: "center",
-    flexGrow: 1,
-    gap: 20,
-    maxWidth: READABLE_MAX_WIDTH,
-    padding: 16,
-    paddingTop: 24,
-    width: "100%",
-  },
+  content: screenContentStyle,
   /** A block, such as the message box, kept to the content's width. */
   readable: {
     alignSelf: "center",
@@ -42,20 +33,4 @@ export const screenStyles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  /** Content as tall as it is, never stretched to the screen. */
-  unstretched: {
-    flexGrow: 0,
-  },
-});
-
-/**
- * A list's content while it has no rows. Its card, stretched to the screen,
- * plus the translucent bar's inset overflowed the screen, so an empty list
- * scrolled; held to its own height, it does not. It still bounces, as the
- * pull that refreshes it needs.
- */
-export const emptyListProps = (empty: boolean) => ({
-  contentContainerStyle: empty
-    ? [screenStyles.content, screenStyles.unstretched]
-    : screenStyles.content,
 });

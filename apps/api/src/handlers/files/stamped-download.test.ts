@@ -24,7 +24,10 @@ import type {
 } from "@/api/tests/helpers/recording-telemetry";
 import { responseByteStream } from "@/api/tests/helpers/response-byte-stream";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  scopedDbDouble,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 
 import { stampedDownloadHandler } from "./get";
 
@@ -69,30 +72,28 @@ describe("stamped DOCX download", () => {
       DOCX_MIME_TYPE,
     );
 
-    let scopedDbCall = 0;
-    const scopedDb = asTestRaw<ScopedDb>(
-      async (callback: (tx: object) => Promise<unknown>) => {
-        scopedDbCall += 1;
-        if (scopedDbCall === 1) {
-          return [
-            {
-              content: {
-                type: "file",
-                id: fileId,
-                fileName: "smlouva.docx",
-                mimeType: DOCX_MIME_TYPE,
-                sizeBytes: stored.byteLength,
-                encrypted: false,
-              },
-              entityId,
-              versionStamp: "DOC-1",
-              verificationCode: "ABCD-EFGH",
-            },
-          ];
-        }
-        return await callback({});
+    const lookup = scopedDbDouble(async () => [
+      {
+        content: {
+          type: "file",
+          id: fileId,
+          fileName: "smlouva.docx",
+          mimeType: DOCX_MIME_TYPE,
+          sizeBytes: stored.byteLength,
+          encrypted: false,
+        },
+        entityId,
+        versionStamp: "DOC-1",
+        verificationCode: "ABCD-EFGH",
       },
-    );
+    ]);
+    let scopedDbCall = 0;
+    const scopedDb: ScopedDb = async (run) => {
+      scopedDbCall += 1;
+      return scopedDbCall === 1
+        ? await lookup(run)
+        : await run(transactionDouble({}));
+    };
     const events: AuditEvent[] = [];
     const recordAuditEvent: AuditRecorder = async (_tx, event) => {
       if (Array.isArray(event)) {
@@ -167,7 +168,7 @@ describe("stamped downloads bound the received body", () => {
       );
       let databaseReads = 0;
       let auditCalls = 0;
-      const scopedDb = asTestRaw<ScopedDb>(async () => {
+      const scopedDb = scopedDbDouble(async () => {
         databaseReads += 1;
         return [
           {

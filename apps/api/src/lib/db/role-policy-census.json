@@ -4831,6 +4831,16 @@
   },
   {
     "schema": "public",
+    "table": "corpus_address_holds",
+    "policy": "case_law_ingestion_access",
+    "command": "ALL",
+    "roles": ["stella_ingestion"],
+    "permissive": "PERMISSIVE",
+    "using": "true",
+    "withCheck": "true"
+  },
+  {
+    "schema": "public",
     "table": "corpus_change_log",
     "policy": "case_law_ingestion_access",
     "command": "ALL",

@@ -462,7 +462,10 @@
       "scripts/**",
       ".github/actions/**"
     ],
-    "Test desktop bridge version guard": ["scripts/check-bridge-version*"],
+    "Test desktop bridge version guard": [
+      "scripts/bridge-surface-files.sh",
+      "scripts/check-bridge-version*"
+    ],
     "Check workflow shell policy": [
       ".github/workflows/**",
       ".github/actions/**",
@@ -875,6 +878,7 @@
       "apps/desktop/src/shared/rpc.ts",
       "apps/desktop/src/shared/rpc.gen.ts",
       "packages/api-contract/src/desktop-edit-file-types.ts",
+      "scripts/bridge-surface-files.sh",
       "scripts/check-bridge-version.sh"
     ],
     "Test depth repository scripts": ["**"]

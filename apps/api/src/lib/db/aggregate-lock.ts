@@ -3325,17 +3325,11 @@ export const withAutomatedFlowRunCapLock = async <T>(
     return await run(tx);
   });
 
-type DecisionCitationStatsLocksOptions = {
+type DecisionCitationStatsLockOptions = {
   tx: ExecuteTransaction;
-  decisionIds: readonly SafeId<"caseLawDecision">[];
+  decisionId: SafeId<"caseLawDecision">;
 };
 
-/**
- * Lock before comparing so a concurrent writer cannot create false drift.
- * Every existing batch row, published or listing-only, is locked before any
- * stripe: refresh rebuilds each supplied decision, and a visibility update
- * holds its own row while it waits for stripes.
- */
 const lockedDecisionRowSchema = v.object({ id: v.string() });
 
 /** Coordinate republication linking with alias discovery during erasure. */
@@ -3430,10 +3424,12 @@ export const lockCaseLawCitationHostReopen = async ({
  * runner that fences its source takes the gate first (`fenceTransactions`).
  *
  * The owners of the first four record them per transaction and refuse to
- * wait for one after a later one (`enterCaseLawCorpusLockStep`); asking for
- * the gate in a mode it is already held in, or taking a lock without
- * waiting, is no wait. A savepoint is its own transaction object here, so a
- * lock its parent holds is not seen from it.
+ * wait for one after a later one (`enterCaseLawCorpusLockStep`), or for
+ * another address once they hold one: a transaction names all of them in one
+ * call, which sorts them. Asking for the gate in a mode it is already held
+ * in or for addresses already held, or taking a lock without waiting, is no
+ * wait. A savepoint is its own transaction object here, so a lock its parent
+ * holds is not seen from it.
  *
  * Reservations are written only by their owner module, each after its
  * decision rows, with one exception: a new row's insert takes its
@@ -3454,6 +3450,8 @@ type CaseLawCorpusLockStep = (typeof CASE_LAW_CORPUS_LOCK_ORDER)[number];
 
 type CaseLawCorpusLockState = {
   steps: Set<CaseLawCorpusLockStep>;
+  /** The addresses held, as their keys were asked for. */
+  addresses: Set<string>;
   /** The strongest mode the gate is held in, if it is. */
   graphMode: "shared" | "exclusive" | null;
 };
@@ -3461,12 +3459,14 @@ type CaseLawCorpusLockState = {
 const caseLawCorpusLockStates = new WeakMap<object, CaseLawCorpusLockState>();
 
 type CaseLawCorpusLockRequest =
-  | { step: Exclude<CaseLawCorpusLockStep, "citationGraph"> }
+  | { step: Exclude<CaseLawCorpusLockStep, "corpusAddress" | "citationGraph"> }
+  | { step: "corpusAddress"; keys: readonly string[] }
   | { step: "citationGraph"; mode: "shared" | "exclusive" };
 
 const caseLawCorpusLockState = (tx: object): CaseLawCorpusLockState => {
   const state = caseLawCorpusLockStates.get(tx) ?? {
     steps: new Set(),
+    addresses: new Set(),
     graphMode: null,
   };
   caseLawCorpusLockStates.set(tx, state);
@@ -3482,11 +3482,14 @@ const checkCaseLawCorpusLockStep = (
   const { step } = request;
   // The gate is one lock: asking again in a mode it is held in is no wait,
   // but upgrading shared to exclusive waits for every other holder. The
-  // other steps lock sets of keys or rows, so another call may wait.
+  // other steps lock sets of keys or rows, so another call may wait, unless
+  // every address it names is held.
   const reentry =
-    request.step === "citationGraph" &&
-    (state.graphMode === "exclusive" ||
-      (state.graphMode === "shared" && request.mode === "shared"));
+    (request.step === "citationGraph" &&
+      (state.graphMode === "exclusive" ||
+        (state.graphMode === "shared" && request.mode === "shared"))) ||
+    (request.step === "corpusAddress" &&
+      request.keys.every((key) => state.addresses.has(key)));
   if (reentry) {
     return;
   }
@@ -3501,6 +3504,10 @@ const checkCaseLawCorpusLockStep = (
   if (later !== undefined) {
     panic(`Take the ${step} lock before the ${later} lock`);
   }
+  // One call sorts its addresses; two calls wait in their callers' order.
+  if (request.step === "corpusAddress" && state.addresses.size > 0) {
+    panic("Take every corpusAddress lock of a transaction in one call");
+  }
 };
 
 /** Record a step as held, for the requests after it. */
@@ -3510,6 +3517,11 @@ const recordCaseLawCorpusLockStep = (
 ): void => {
   const state = caseLawCorpusLockState(tx);
   state.steps.add(request.step);
+  if (request.step === "corpusAddress") {
+    for (const key of request.keys) {
+      state.addresses.add(key);
+    }
+  }
   if (request.step === "citationGraph" && state.graphMode !== "exclusive") {
     state.graphMode = request.mode;
   }
@@ -3550,6 +3562,142 @@ export const lockCaseLawDecisionRows = async ({
   // A removal source asked for after this would invert the source order.
   caseLawSourceLockState(tx).decisionRowsHeld = true;
 };
+
+/**
+ * Lock, in id order, the decisions no other transaction holds, and answer
+ * which. It never waits, so a transaction that locks many decisions outside
+ * the citation graph cannot close a circle over decision rows with a graph
+ * writer, which may hold some of them and still need a lower one its
+ * citations move to. Rows that triggers on the decisions write are not
+ * covered: `case_law_ranking_signal_changes` is still taken with a wait.
+ */
+export const lockFreeCaseLawDecisionRows = async ({
+  tx,
+  decisionIds,
+}: {
+  tx: ExecuteTransaction;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}): Promise<ReadonlySet<string>> => {
+  if (decisionIds.length === 0) {
+    return new Set();
+  }
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "nowait");
+  const rows = executedRows(
+    await tx.execute(sql`
+      SELECT id::text AS id FROM case_law_decisions
+      WHERE id = ANY(string_to_array(${decisionIds.join(",")}, ',')::uuid[])
+      ORDER BY case_law_decisions.id
+      FOR NO KEY UPDATE SKIP LOCKED
+    `),
+  );
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
+  return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
+};
+
+/**
+ * Lock decisions about to be removed together with every decision their
+ * removal goes on to lock: their other versions, which their citations may
+ * move to, the decisions that cite any of these, and every version of the
+ * ones they cite, whose authority is counted again. Taken in one statement,
+ * in id order, under the citation graph, which keeps the set as read.
+ *
+ * A write that changes what the citation statistics count a decision by (its
+ * publication, country, date or source) takes the same rows first: the
+ * statistics trigger takes the neighbours' stripes while it holds the
+ * decision's own row, and deciding their citations again then locks the
+ * neighbours' rows. The neighbours are locked `FOR NO KEY UPDATE`, so a row
+ * that references one can still be inserted. `writeDecisionResolution`
+ * refuses such a write without it (`holdsDecisionNeighbourRows`).
+ */
+export const lockCaseLawDecisionRowsForRemoval = async ({
+  tx,
+  decisionIds,
+}: {
+  tx: ExecuteTransaction;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}): Promise<void> => {
+  if (decisionIds.length === 0) {
+    return;
+  }
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
+  await tx.execute(sql`
+    WITH removed AS MATERIALIZED (
+      SELECT unnest(string_to_array(${decisionIds.join(",")}, ',')::uuid[]) AS id
+    ),
+    versions AS MATERIALIZED (
+      SELECT id FROM removed
+      UNION
+      SELECT version.id
+        FROM removed
+        JOIN case_law_decisions decision ON decision.id = removed.id
+        JOIN case_law_decisions version
+          ON version.language_group_key = decision.language_group_key
+         AND version.language_group_key IS NOT NULL
+    ),
+    cited AS MATERIALIZED (
+      SELECT DISTINCT outgoing.cited_decision_id AS id
+        FROM removed
+        JOIN case_law_citations outgoing
+          ON outgoing.citing_decision_id = removed.id
+       WHERE outgoing.cited_decision_id IS NOT NULL
+    ),
+    touched AS MATERIALIZED (
+      SELECT id FROM versions
+      UNION
+      SELECT incoming.citing_decision_id
+        FROM versions
+        JOIN case_law_citations incoming
+          ON incoming.cited_decision_id = versions.id
+         AND incoming.cited_decision_id IS NOT NULL
+      UNION
+      SELECT id FROM cited
+      UNION
+      SELECT version.id
+        FROM cited
+        JOIN case_law_decisions decision ON decision.id = cited.id
+        JOIN case_law_decisions version
+          ON version.language_group_key = decision.language_group_key
+         AND version.language_group_key IS NOT NULL
+    ),
+    ordered AS MATERIALIZED (
+      SELECT touched.id,
+             touched.id IN (SELECT removed.id FROM removed) AS is_removed
+        FROM touched
+       ORDER BY touched.id
+    )
+    -- One row at a time in id order, each in its own mode: locking the
+    -- removed ones again in the stronger mode would wait with the rest held.
+    SELECT removed_row.id AS removed_id, neighbour_row.id AS neighbour_id
+      FROM ordered
+      LEFT JOIN LATERAL (
+        SELECT decision.id FROM case_law_decisions decision
+         WHERE decision.id = ordered.id AND ordered.is_removed
+           FOR UPDATE
+      ) removed_row ON true
+      LEFT JOIN LATERAL (
+        SELECT decision.id FROM case_law_decisions decision
+         WHERE decision.id = ordered.id AND NOT ordered.is_removed
+           FOR NO KEY UPDATE
+      ) neighbour_row ON true
+  `);
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
+  const held = decisionsHeldWithNeighbours.get(tx) ?? new Set();
+  decisionsHeldWithNeighbours.set(tx, held);
+  for (const id of decisionIds) {
+    held.add(id);
+  }
+};
+
+const decisionsHeldWithNeighbours = new WeakMap<
+  object,
+  Set<SafeId<"caseLawDecision">>
+>();
+
+/** Whether `lockCaseLawDecisionRowsForRemoval` took this decision on `tx`. */
+export const holdsDecisionNeighbourRows = (
+  tx: object,
+  decisionId: SafeId<"caseLawDecision">,
+): boolean => decisionsHeldWithNeighbours.get(tx)?.has(decisionId) === true;
 
 /** Hold a decision against redaction while its raw sweep checks ownership. */
 export const shareCaseLawDecisionRawPointers = async ({
@@ -3770,6 +3918,10 @@ export const lockCaseLawDecisionSnapshot = async ({
       decisionDate: decisions.decisionDate,
       holdsDocument,
       metadata: decisions.metadata,
+      textWithdrawnAt: decisions.textWithdrawnAt,
+      textS3Key: decisions.textS3Key,
+      normalizedS3Key: decisions.normalizedS3Key,
+      astS3Key: decisions.astS3Key,
     })
     .from(decisions)
     .where(eq(decisions.id, decisionId))
@@ -4063,29 +4215,24 @@ export const lockUnredactedCitingDecisions = async ({
   return new Set(rows.map((row) => v.parse(lockedDecisionRowSchema, row).id));
 };
 
-export const withDecisionCitationStatsLocks = async ({
+/**
+ * Lock one decision's citation statistics before reading or rebuilding them,
+ * so a concurrent writer cannot create false drift. The row is taken as the
+ * statistics' foreign keys take it, which none of the statistics triggers
+ * waits for, and before the stripe: a writer that holds the row for update
+ * takes the stripe next.
+ */
+export const lockDecisionCitationStats = async ({
   tx,
-  decisionIds,
-}: DecisionCitationStatsLocksOptions) => {
+  decisionId,
+}: DecisionCitationStatsLockOptions) => {
   enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
-  await tx.execute(sql`
-    SELECT id FROM case_law_decisions
-    WHERE id IN (${sql.join(
-      decisionIds.map((id) => sql`${id}::uuid`),
-      sql`, `,
-    )})
-    ORDER BY id FOR NO KEY UPDATE
-  `);
+  await tx.execute(
+    sql`SELECT id FROM case_law_decisions WHERE id = ${decisionId}::uuid FOR KEY SHARE`,
+  );
   caseLawSourceLockState(tx).decisionRowsHeld = true;
   await tx.execute(sql`
-    SELECT pg_advisory_xact_lock(19053, key) FROM (
-      SELECT DISTINCT (hashtextextended('decision-citation-stats:' || id::text, 0) & 127)::integer AS key
-      FROM case_law_decisions WHERE id IN (${sql.join(
-        decisionIds.map((id) => sql`${id}::uuid`),
-        sql`, `,
-      )})
-      ORDER BY key
-    ) anchors
+    SELECT pg_advisory_xact_lock(19053, (hashtextextended('decision-citation-stats:' || ${decisionId}::text, 0) & 127)::integer)
   `);
 };
 
@@ -5681,7 +5828,7 @@ export const lockCaseLawKeys = async ({
     return;
   }
   if (namespace === "corpusAddress") {
-    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "block");
+    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress", keys }, "block");
   }
   // The volatile lock call runs after the sort: Postgres evaluates volatile
   // output expressions above ORDER BY.
@@ -5716,7 +5863,11 @@ export const tryLockCaseLawKey = async ({
   ).at(0);
   const locked = isRecord(row) && row["locked"] === true;
   if (locked && namespace === "corpusAddress") {
-    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "nowait");
+    enterCaseLawCorpusLockStep(
+      tx,
+      { step: "corpusAddress", keys: [key] },
+      "nowait",
+    );
   }
   return locked;
 };

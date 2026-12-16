@@ -4,13 +4,11 @@ import { and, eq, gte } from "drizzle-orm";
 import { SCOUT_KEY } from "@stll/api-contract/signals";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { Transaction } from "@/api/db/root";
 import { SCOUT_RUN_STATUS, scoutRuns } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { ModelRunError } from "@/api/lib/errors/provider-call-error";
 import { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { runScout } from "@/api/lib/signals/scout";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -69,7 +67,7 @@ const recordFailure = async (thrown: unknown) => {
       userId: ids.userA1,
       workspaceIds: [ids.wsA1],
     },
-    asTestRaw<RlsDatabase<Transaction>>(testDb),
+    applicationRoleDatabase(testDb),
   );
   const rejection = await rejectionOf(
     runScout({

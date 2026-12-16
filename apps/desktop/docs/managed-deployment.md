@@ -15,6 +15,7 @@ starts.
 | `DisableDictation`               | Boolean | No dictation and no recording transcription: no key or shortcut listens for it.          |
 | `DisableDictationCloud`          | Boolean | Dictation and recording transcription run on this computer only: no audio leaves it.     |
 | `DisableDictationLearnFromEdits` | Boolean | Dictation never reads the field it typed into to learn from the user's edits.            |
+| `DisableLocalMcp`                | Boolean | The local MCP server answers no tool call, and Settings cannot turn it on.               |
 | `ServerWebOrigin`                | String  | With `ServerApiURL`: the self-hosted server trusted without the approval prompt.         |
 | `ServerApiURL`                   | String  | With `ServerWebOrigin`: that server's API. "Connect to stella web" links to this server. |
 
@@ -88,6 +89,14 @@ item, and first-run setup skips the shortcut practice step. Settings say the
 organization turned it off. Clips recorded before stay encrypted on the device
 and are not shown.
 
+`DisableLocalMcp` keeps the local MCP server closed: every tool call is
+refused as blocked by policy, whatever the user turned on, and Settings say
+the organization turned it off. The server reads this key on every call, so
+it applies without restarting the app. `DisableActivity` and
+`DisableDictation` also close the Activity and Transcribe tools, and
+`DisableActivityDetails` and `DisableActivityBrowserTitles` hold back the
+same titles the Activity window would.
+
 Copy diagnostics reports which of these settings apply, without naming the
 server.
 
@@ -132,6 +141,8 @@ General › Device Management; its values are forced in the same way.
   <true/>
   <key>DisableDictationLearnFromEdits</key>
   <true/>
+  <key>DisableLocalMcp</key>
+  <true/>
   <key>ServerWebOrigin</key>
   <string>https://stella.firm.example</string>
   <key>ServerApiURL</key>
@@ -162,6 +173,7 @@ Windows Registry Editor Version 5.00
 "DisableDictation"=dword:00000001
 "DisableDictationCloud"=dword:00000001
 "DisableDictationLearnFromEdits"=dword:00000001
+"DisableLocalMcp"=dword:00000001
 "ServerWebOrigin"="https://stella.firm.example"
 "ServerApiURL"="https://api.stella.firm.example"
 ```

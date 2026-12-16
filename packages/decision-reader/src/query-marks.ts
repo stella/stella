@@ -161,11 +161,11 @@ export const foldMarkText = (text: string): FoldedMarkText => {
   return { endMap, startMap, text: parts.join("") };
 };
 
-const QUERY_MARK_TOKENS: unique symbol = Symbol("QueryMarkTokens");
+declare const QUERY_MARK_TOKENS: unique symbol;
 
 /**
  * The words of a query, on the folded axis. Only `queryHighlightTokens`
- * produces them (the brand's symbol is not exported), so a hand-written token
+ * produces them (the brand is not exported), so a hand-written token
  * list, lowercased but not folded and so never matching folded text, cannot
  * reach a marker.
  */
@@ -195,6 +195,20 @@ const foldedQueryWords = (
   return tokens;
 };
 
+const queryMarkTokens = new WeakSet<readonly string[]>();
+
+const isQueryMarkTokens = (
+  tokens: readonly string[],
+): tokens is QueryMarkTokens => queryMarkTokens.has(tokens);
+
+const asQueryMarkTokens = (tokens: readonly string[]): QueryMarkTokens => {
+  queryMarkTokens.add(tokens);
+  if (!isQueryMarkTokens(tokens)) {
+    return panic("asQueryMarkTokens: WeakSet membership check failed");
+  }
+  return tokens;
+};
+
 /**
  * The words of a search query worth marking in its results: the query was
  * asked of the corpus, so its short words are noise there.
@@ -202,9 +216,7 @@ const foldedQueryWords = (
 export const queryHighlightTokens = (
   query: string | undefined,
 ): QueryMarkTokens =>
-  Object.assign(foldedQueryWords(query, MIN_HIGHLIGHT_TOKEN_LENGTH), {
-    [QUERY_MARK_TOKENS]: true as const,
-  });
+  asQueryMarkTokens(foldedQueryWords(query, MIN_HIGHLIGHT_TOKEN_LENGTH));
 
 /**
  * The words a reader typed to find in the text before them, every one of
@@ -212,9 +224,7 @@ export const queryHighlightTokens = (
  * "no results" over a page that shows it.
  */
 export const queryFindTokens = (query: string | undefined): QueryMarkTokens =>
-  Object.assign(foldedQueryWords(query, 1), {
-    [QUERY_MARK_TOKENS]: true as const,
-  });
+  asQueryMarkTokens(foldedQueryWords(query, 1));
 
 /**
  * The words a reader typed, folded, in the order typed and with repeats kept:

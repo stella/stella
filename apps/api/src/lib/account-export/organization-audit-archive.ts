@@ -26,6 +26,11 @@ import {
 import type { AuditLogExportRow } from "@/api/lib/audit-log-export";
 import { resolveFeatureAccessSnapshot } from "@/api/lib/auth/feature-access/context";
 import type { SafeId } from "@/api/lib/branded-types";
+import {
+  pgTimestampCursorBoundary,
+  pgTimestampCursorValue,
+} from "@/api/lib/db-pagination";
+import type { TimestampIdCursor } from "@/api/lib/db-pagination";
 import { putTemporaryS3Object } from "@/api/lib/s3";
 
 const ORGANIZATION_AUDIT_ARCHIVE_PAGE_SIZE = 500;
@@ -114,19 +119,17 @@ export const buildOrganizationAuditArchive = async ({
   // Rows of matters the owner cannot open: present, with matter details withheld.
   let matterWithheldRowCount = 0;
 
-  // Keyset on (created_at, id). The cursor's time travels as text so it keeps
-  // the column's microseconds, which a JavaScript Date would round away.
-  type Cursor = { createdAt: string; id: string };
+  // Keyset on (created_at, id).
+  type Cursor = TimestampIdCursor<SafeId<"auditLog">>;
   const readPage = async (after: Cursor | null) =>
     await scopedDb(async (tx) => {
       const rows = await tx
         .select({
           ...auditLogArchiveColumns(readContext),
           id: auditLogs.id,
-          cursorCreatedAt: sql<string>`${auditLogs.createdAt}::text`,
           // The row's exact instant in UTC, microseconds included, for the
-          // manifest and the archive's recorded coverage.
-          createdAtInstant: sql<string>`to_char(${auditLogs.createdAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+          // cursor, the manifest and the archive's recorded coverage.
+          createdAtInstant: pgTimestampCursorValue(auditLogs.createdAt),
         })
         .from(auditLogs)
         .where(
@@ -134,7 +137,7 @@ export const buildOrganizationAuditArchive = async ({
             eq(auditLogs.organizationId, organizationId),
             after === null
               ? undefined
-              : sql`(${auditLogs.createdAt}, ${auditLogs.id}) > (${after.createdAt}::timestamptz, ${after.id}::uuid)`,
+              : sql`(${auditLogs.createdAt}, ${auditLogs.id}) > (${pgTimestampCursorBoundary(after.timestamp)}, ${after.id}::uuid)`,
           ),
         )
         .orderBy(asc(auditLogs.createdAt), asc(auditLogs.id))
@@ -204,7 +207,14 @@ export const buildOrganizationAuditArchive = async ({
       ) {
         return;
       }
-      cursor = { createdAt: last.cursorCreatedAt, id: last.id };
+      cursor = {
+        timestamp: {
+          type: "pgTimestampCursor",
+          value: last.createdAtInstant,
+          precision: "microseconds",
+        },
+        id: last.id,
+      };
     }
   };
 

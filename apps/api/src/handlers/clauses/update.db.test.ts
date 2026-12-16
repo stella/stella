@@ -35,6 +35,10 @@ import {
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  driverScopedDb,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -58,9 +62,7 @@ const nextBody: ClauseBody = [{ text: "Next text" }];
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1)),
   );
 });
 
@@ -857,7 +859,7 @@ test("stored legacy versions fill literal markers with warnings and remain tenan
       '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>{{ clause("Terms") }}</w:t></w:r></w:p></w:body></w:document>',
     );
     const file = testDocxFile(await zip.generate({ compression: "store" }));
-    const scopedDb = asTestRaw<ScopedDb>(
+    const scopedDb = driverScopedDb(
       createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
     );
     const result = await fillTemplateDocx({
@@ -891,7 +893,7 @@ test("stored legacy versions fill literal markers with warnings and remain tenan
       expect(xml).toContain(paragraph.text);
     }
     const slots = [{ name: "Terms", patchKey: "@clause:Terms" }];
-    const otherOrg = asTestRaw<ScopedDb>(
+    const otherOrg = driverScopedDb(
       createScopedDb(testDb, [ids.wsB1], ids.orgB, ids.userB1),
     );
     expect(
@@ -939,25 +941,29 @@ test("clause resolution scopes relation reads even without the RLS backstop", as
     slotName: "Terms",
   });
   const readRows: unknown[] = [];
-  const observedDb = {
-    query: {
-      ...testDb.query,
-      templateClauses: {
-        findMany: async (
-          options: Parameters<typeof testDb.query.templateClauses.findMany>[0],
-        ) => {
-          const rows = await testDb.query.templateClauses.findMany(options);
-          readRows.push(...rows);
-          return rows;
-        },
-      },
-    },
-    select: testDb.select.bind(testDb),
-  };
-  const unrestricted = asTestRaw<ScopedDb>(
-    async <T>(fn: (tx: typeof observedDb) => Promise<T>) =>
-      await fn(observedDb),
-  );
+  const unrestricted: ScopedDb = async (fn) =>
+    await testDb.transaction(
+      async (tx) =>
+        await fn(
+          transactionDouble({
+            query: {
+              ...tx.query,
+              templateClauses: {
+                findMany: async (
+                  options: Parameters<
+                    typeof tx.query.templateClauses.findMany
+                  >[0],
+                ) => {
+                  const rows = await tx.query.templateClauses.findMany(options);
+                  readRows.push(...rows);
+                  return rows;
+                },
+              },
+            },
+            select: tx.select.bind(tx),
+          }),
+        ),
+    );
   const resolved = await resolveClauseSlotSources(
     templateId,
     [{ name: "Terms", patchKey: "@clause:Terms" }],
@@ -1011,7 +1017,7 @@ test("resolved clause provenance names latest, pinned and explicit saved version
     clauseVersionId: versionId,
     slotName: "Terms",
   });
-  const scopedDb = asTestRaw<ScopedDb>(
+  const scopedDb = driverScopedDb(
     createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1),
   );
   const sources = await resolveClauseSlotSources(

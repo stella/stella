@@ -36,6 +36,7 @@ import {
 import { reconcileFlowSchedule } from "@/api/lib/scheduler/reconcile-flow-schedule";
 import type { RegisteredSchedulerTaskName } from "@/api/lib/scheduler/registry";
 import { RETIRED_SCHEDULER_TASK_NAMES } from "@/api/lib/scheduler/retired-tasks";
+import type { RetiredSchedulerTaskName } from "@/api/lib/scheduler/retired-tasks";
 import { computeNextRunAt } from "@/api/lib/scheduler/schedule";
 import { SWEEP_ACTION_COSTS_TASK } from "@/api/lib/scheduler/tasks/action-cost-retention";
 import { BACKFILL_AGENT_CLIENT_STORAGE_TASK } from "@/api/lib/scheduler/tasks/agent-client-storage-backfill";
@@ -263,25 +264,44 @@ export const reconcileCommittedFlowSchedule = async (
     upsert: upsertSchedulerJob,
   });
 
-const ensureOneShotSchedulerJob = async ({
+type OneShotSchedulerJob = Pick<
+  SchedulerJobDefinition,
+  "description" | "id" | "payload" | "schedule"
+> & { task: string; replaces?: readonly string[] };
+
+/**
+ * Create a one-shot job once. An existing row keeps its progress, and while
+ * it is enabled moves from a task this one replaces to this one. So a task
+ * whose stored progress an earlier build cannot read takes a new name: that
+ * build has no handler for it, and does not know it as one it replaces, so it
+ * neither runs the row nor takes it back while both run.
+ */
+export const ensureOneShotSchedulerJob = async ({
   description,
   id,
   payload = null,
+  replaces,
   schedule,
   task,
-}: Omit<SchedulerJobDefinition, "enabled">): Promise<void> => {
-  await rootDb
-    .insert(schedulerJobs)
-    .values({
-      description,
-      enabled: true,
-      id,
-      nextRunAt: computeNextRunAt(schedule),
-      payload,
-      schedule,
-      task,
-    })
-    .onConflictDoNothing({ target: schedulerJobs.id });
+}: OneShotSchedulerJob): Promise<void> => {
+  const insert = rootDb.insert(schedulerJobs).values({
+    description,
+    enabled: true,
+    id,
+    nextRunAt: computeNextRunAt(schedule),
+    payload,
+    schedule,
+    task,
+  });
+  if (replaces === undefined) {
+    await insert.onConflictDoNothing({ target: schedulerJobs.id });
+    return;
+  }
+  await insert.onConflictDoUpdate({
+    target: schedulerJobs.id,
+    set: { task },
+    setWhere: sql`${schedulerJobs.enabled} AND ${inArray(schedulerJobs.task, [...replaces])}`,
+  });
 };
 
 const sameSchedule = (
@@ -312,17 +332,26 @@ const sameSchedule = (
  * their backfill completes, so a missing row is expected for them and only
  * `recurring` ids are asserted present after registration.
  */
-type SchedulerJobMode = "recurring" | "oneShot";
+type SchedulerJobRegistration =
+  | { mode: "recurring" }
+  | {
+      mode: "oneShot";
+      /** Earlier names of the job's task; registration moves its row off them. */
+      replaces?: readonly [
+        RetiredSchedulerTaskName,
+        ...RetiredSchedulerTaskName[],
+      ];
+    };
 
-type DeclaredSchedulerJob = SchedulerJobDefinition & {
-  mode: SchedulerJobMode;
-  /**
-   * What one run reads: a measured budget, the shared load governor, or a
-   * shrink-only ledger entry for jobs registered before read budgets. See
-   * `@/api/lib/db/read-budgets`.
-   */
-  reads: ScheduledJobReads;
-};
+type DeclaredSchedulerJob = SchedulerJobDefinition &
+  SchedulerJobRegistration & {
+    /**
+     * What one run reads: a measured budget, the shared load governor, or a
+     * shrink-only ledger entry for jobs registered before read budgets. See
+     * `@/api/lib/db/read-budgets`.
+     */
+    reads: ScheduledJobReads;
+  };
 
 /**
  * Every job this deployment is expected to run, as data rather than as a
@@ -703,6 +732,7 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "oneShot",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
+    replaces: ["caseLaw.backfillRedactionTombstones"],
     reads: { budget: "scheduled.caseLaw.redactionTombstones.v3" },
   },
   {
@@ -1166,14 +1196,14 @@ export const ensureDefaultSchedulerJobs = async (): Promise<void> => {
     });
   }
   await boundSchedulerPauses(rootDb);
-  for (const { mode, ...definition } of DECLARED_SCHEDULER_JOBS) {
+  for (const job of DECLARED_SCHEDULER_JOBS) {
     // Sequential on purpose: each upsert is a read followed by a write, so
     // issuing all of them at once puts more concurrent statements in flight
     // than the root pool holds, and registration is on no latency path.
     // Bounded by the declared list.
-    await (mode === "oneShot"
-      ? ensureOneShotSchedulerJob(definition)
-      : ensureSchedulerJob(definition));
+    await (job.mode === "oneShot"
+      ? ensureOneShotSchedulerJob(job)
+      : ensureSchedulerJob(job));
   }
 
   const registered = new Set(
@@ -1205,7 +1235,7 @@ export const ensureDefaultSchedulerJobs = async (): Promise<void> => {
  * actually changed are logged.
  */
 export const retireSchedulerJobs = async (
-  retiredTaskNames: ReadonlySet<string>,
+  retiredTaskNames: readonly string[],
 ): Promise<void> => {
   // audit: skip — scheduler system state with no member actor; each retired job is logged below.
   const retired = await rootDb

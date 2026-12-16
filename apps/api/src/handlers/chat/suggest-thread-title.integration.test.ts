@@ -9,7 +9,7 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { CHAT_TITLE_SOURCE, chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
@@ -22,6 +22,7 @@ import type { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate
 import { cloudOnlyCompletionDeps } from "@/api/tests/helpers/cloud-completion-deps";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -66,7 +67,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   safeDb = toSafeDbMock(
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
     ),
   );

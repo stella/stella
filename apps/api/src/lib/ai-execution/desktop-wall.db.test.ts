@@ -22,7 +22,6 @@ import { createTestState } from "@stll/test-state";
 
 import { user as authUser } from "@/api/db/auth-schema";
 import type { SafeDb } from "@/api/db/safe-db";
-import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
   agentSkillComments,
   agentSkillProposals,
@@ -43,8 +42,7 @@ import {
   workspaceSearchDocuments,
 } from "@/api/db/schema";
 import { createSafeDb, createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
-import type { RootDatabase, Transaction } from "@/api/db/types";
+import type { RootDatabase } from "@/api/db/types";
 import { registerMockAI } from "@/api/dev/register-mock-ai";
 import { env } from "@/api/env";
 import { createAskEmail } from "@/api/handlers/ai/ask-email";
@@ -129,7 +127,11 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  driverScopedDb,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -603,7 +605,7 @@ const driveHandler = async ({
     session: { activeOrganizationId: ids.orgA },
     user: { id: ids.userA1 },
     safeDb: memberSafeDb(),
-    scopedDb: asTestRaw<ScopedDb>(
+    scopedDb: driverScopedDb(
       createScopedDb(markRlsDatabase(testDb), [], ids.orgA, ids.userA1),
     ),
     modelAdmission: admitFixtureModelDispatch({
@@ -815,7 +817,7 @@ const OWNED_KIND_DRIVERS: Record<
             await generateCustomerObject(options, deps(safeDb)),
           loadAISettings: loadOrgAISettings,
           recordDescription: recordDocumentDescription,
-          rlsDatabase: asTestRaw<RlsDatabase<Transaction>>(testDb),
+          rlsDatabase: applicationRoleDatabase(testDb),
         },
         run: {
           entityId: ids.entityA1,
@@ -866,7 +868,7 @@ const OWNED_KIND_DRIVERS: Record<
         safeDb: asTestRaw<SafeDb>(
           createSafeDb(testDb, [workspaceId], ids.orgA, ids.userA1),
         ),
-        scopedDb: asTestRaw<ScopedDb>(
+        scopedDb: driverScopedDb(
           createScopedDb(
             markRlsDatabase(testDb),
             [workspaceId],
@@ -1143,7 +1145,7 @@ const OWNED_KIND_DRIVERS: Record<
         safeDb: asTestRaw<SafeDb>(
           createSafeDb(testDb, [workspaceId], ids.orgA, ids.userA1),
         ),
-        scopedDb: asTestRaw<ScopedDb>(
+        scopedDb: driverScopedDb(
           createScopedDb(
             markRlsDatabase(testDb),
             [workspaceId],

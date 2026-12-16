@@ -8,7 +8,7 @@ import { persistedDocumentAstSchema } from "@stll/legal-ast/document-ast";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawCorpusPackRefs,
@@ -16,6 +16,7 @@ import {
   caseLawCorpusUploadIntents,
   caseLawDecisions,
   caseLawSources,
+  corpusAddressHolds,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -24,8 +25,13 @@ import {
   cancelCaseLawCorpusUploadIntents,
   completeCaseLawCorpusUploadIntentCleanups,
   CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
+  isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  CORPUS_ADDRESS_HOLD_SETTLE_MS,
+  settleCorpusAddressHolds,
+} from "@/api/lib/legal-search/corpus-address-holds";
 import {
   corpusContentHash,
   type CorpusPayload,
@@ -50,16 +56,18 @@ import type {
   CorpusTransfer,
   FramedCorpusStageEntry,
 } from "@/api/lib/legal-search/corpus-pack-batch";
+import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { corpusPayloadFrames } from "@/api/lib/legal-search/corpus-payload-frames";
 import {
   CORPUS_TRANSFER_MAX_BYTES,
   planCorpusDocumentWrite,
   readCorpusBytesAt,
-  reclaimCorpusUpload as realReclaimCorpusUpload,
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
+import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -87,30 +95,47 @@ const DECISION_IDS = [FIRST_DECISION_ID, SECOND_DECISION_ID, THIRD_DECISION_ID];
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 let scopedDb: ScopedDb;
-let safeDb: SafeDb;
+let fake: ReturnType<typeof startFakeS3>;
 
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
-  safeDb = asTestRaw<SafeDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await Result.tryPromise({
-        try: async () =>
-          await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-        catch: (cause) => cause,
-      }),
-  );
+  scopedDb = transactionScopedDb(db);
+  fake = startFakeS3();
 });
 
 afterAll(async () => {
+  fake.stop();
   await client.close();
 });
 
+const cleanUp = async () =>
+  await reconcileCaseLawCorpusUploadIntents({
+    limit: 10,
+    scopedDb,
+    signal: new AbortController().signal,
+  });
+
+/** The objects the store was asked to delete. */
+const deletedKeys = (): string[] =>
+  fake.requests.flatMap(({ method, key }) =>
+    method === "DELETE" ? [key] : [],
+  );
+
+/** The test's clock: no delete request sent so far can still be applied. */
+const endEveryHoldSettleTime = async () => {
+  await db
+    .update(corpusAddressHolds)
+    .set({
+      attemptedAt: sql`${corpusAddressHolds.attemptedAt} - make_interval(secs => ${CORPUS_ADDRESS_HOLD_SETTLE_MS / 1000})`,
+    })
+    .where(sql`true`);
+};
+
 beforeEach(async () => {
+  fake.objects.clear();
+  fake.requests.length = 0;
+  await db.delete(corpusAddressHolds).where(sql`true`);
   await db.delete(caseLawCorpusTombstones).where(sql`true`);
   await db.delete(caseLawCorpusPackRefs).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
@@ -266,6 +291,14 @@ test("a decision whose payload is unchanged contributes no member", async () => 
     .unwrap();
   unwrapOutcomes(await firstBatch.flush());
   const stored = settled.at(0)?.written ?? expect.unreachable();
+  await db
+    .update(caseLawDecisions)
+    .set({
+      textS3Key: stored.textKey,
+      normalizedS3Key: stored.sectionsKey,
+      astS3Key: stored.astKey,
+    })
+    .where(eq(caseLawDecisions.id, FIRST_DECISION_ID));
 
   const resettled: SettledWrite[] = [];
   const second = recordingTransfer();
@@ -470,19 +503,7 @@ test("a reclaimed reservation never releases a pack another row still reaches in
   // Cleanup now runs against the reservation the reclaim superseded. Its
   // addresses sit in the pack the first decision's row still reaches into,
   // so nothing about that pack may be released.
-  const erased: string[] = [];
-  const reconciled = await reconcileCaseLawCorpusUploadIntents({
-    reclaim: async (options) =>
-      await realReclaimCorpusUpload({
-        ...options,
-        deleteObject: async (key) => {
-          erased.push(key);
-          await Promise.resolve();
-        },
-      }),
-    limit: 10,
-    safeDb,
-  });
+  const reconciled = await cleanUp();
 
   // The cleanup did claim it, so a vacuous run proves nothing here. Its row
   // goes — a reservation inside a pack other rows keep alive has nothing to
@@ -490,7 +511,7 @@ test("a reclaimed reservation never releases a pack another row still reaches in
   // untouched.
   expect(reconciled.claimed).toBeGreaterThan(0);
   expect(reconciled.cleaned).toBeGreaterThan(0);
-  expect(erased).toEqual([]);
+  expect(deletedKeys()).toEqual([]);
   expect(
     await db
       .select({ location: caseLawCorpusTombstones.location })
@@ -609,42 +630,51 @@ test("a failed transfer is reclaimed without denying the addresses its retry reu
 
   // Cleanup owns the reservations of a transfer that never landed, once
   // their lease ends: until then a write the transfer started may still land.
-  const released: string[] = [];
-  const reclaimRecorded = async () =>
-    await reconcileCaseLawCorpusUploadIntents({
-      reclaim: async (options) =>
-        await realReclaimCorpusUpload({
-          ...options,
-          deleteObject: async (key) => {
-            released.push(key);
-            await Promise.resolve();
-          },
-        }),
-      limit: 10,
-      safeDb,
-    });
-  expect((await reclaimRecorded()).claimed).toBe(0);
+  expect((await cleanUp()).claimed).toBe(0);
   await endEveryLease();
-  expect((await reclaimRecorded()).claimed).toBe(2);
+  expect((await cleanUp()).claimed).toBe(2);
+  // The pack is not there, so there is nothing to delete, only to hold.
+  expect(deletedKeys()).toEqual([]);
+  const released = (await db.select().from(corpusAddressHolds)).map(
+    ({ address }) => address,
+  );
+  expect(released).toHaveLength(1);
 
   // The page is retried: the same payloads derive the same addresses.
   const retried: SettledWrite[] = [];
   const { transferred, transfer } = recordingTransfer();
-  const retry = openCorpusPackBatch({ scopedDb, transfer });
-  retry
-    .enqueue({
-      ...entryFor(FIRST_DECISION_ID, "Rozsudek 0.", retried),
-      settle: recordingSettle(FIRST_DECISION_ID),
-    })
-    .unwrap();
-  retry
-    .enqueue({
-      ...entryFor(SECOND_DECISION_ID, "Rozsudek 1.", retried),
-      settle: recordingSettle(SECOND_DECISION_ID),
-    })
-    .unwrap();
+  const retryPage = async () => {
+    const retry = openCorpusPackBatch({ scopedDb, transfer });
+    retry
+      .enqueue({
+        ...entryFor(FIRST_DECISION_ID, "Rozsudek 0.", retried),
+        settle: recordingSettle(FIRST_DECISION_ID),
+      })
+      .unwrap();
+    retry
+      .enqueue({
+        ...entryFor(SECOND_DECISION_ID, "Rozsudek 1.", retried),
+        settle: recordingSettle(SECOND_DECISION_ID),
+      })
+      .unwrap();
+    return unwrapOutcomes(await retry.flush());
+  };
 
-  const outcomes = unwrapOutcomes(await retry.flush());
+  // The removal is not over, so the retry uploads nothing yet.
+  const early = await retryPage();
+  expect([...early.values()].map(({ type }) => type)).not.toContain("settled");
+  expect(transferred).toEqual([]);
+
+  await endEveryHoldSettleTime();
+  expect(
+    await settleCorpusAddressHolds({
+      isInUse: isCorpusObjectInUseTx,
+      limit: 10,
+      scopedDb,
+      signal: new AbortController().signal,
+    }),
+  ).toMatchObject({ released: 1 });
+  const outcomes = await retryPage();
 
   expect(outcomes.get(FIRST_DECISION_ID)).toEqual({ type: "settled" });
   expect(outcomes.get(SECOND_DECISION_ID)).toEqual({ type: "settled" });
@@ -691,9 +721,8 @@ test("a failed transfer is reclaimed without denying the addresses its retry reu
       return location.type === "packed" ? location.length : 0;
     }),
   );
-  // The reclaim reaches object storage for the pack nothing references, and
-  // leaves no denial behind.
-  expect(released).not.toEqual([]);
+  // It is the pack the cleanup had held.
+  expect(released).toEqual([pack.packKey]);
 });
 
 test("a reservation withdrawn while its transfer runs is cleaned once that transfer can no longer land", async () => {
@@ -702,7 +731,7 @@ test("a reservation withdrawn while its transfer runs is cleaned once that trans
     scopedDb,
     transfer: {
       layout: "packs",
-      putPacks: async () => {
+      putPacks: async (transfer) => {
         // The decision is withdrawn while its pack is on the wire: the
         // withdrawal cancels the reservation, deletes what it names, and
         // completes the cleanup of what it deleted.
@@ -717,7 +746,7 @@ test("a reservation withdrawn while its transfer runs is cleaned once that trans
           intentIds: cancelled.map(({ id }) => id),
           scopedDb,
         });
-        return Result.ok(undefined);
+        return await putCorpusPacks(transfer);
       },
     },
   });
@@ -731,27 +760,15 @@ test("a reservation withdrawn while its transfer runs is cleaned once that trans
     .unwrap();
   unwrapOutcomes(await batch.flush());
 
-  const reclaimed: string[] = [];
-  const reclaimRecorded = async () =>
-    await reconcileCaseLawCorpusUploadIntents({
-      reclaim: async (options) =>
-        await realReclaimCorpusUpload({
-          ...options,
-          deleteObject: async (key) => {
-            reclaimed.push(key);
-            await Promise.resolve();
-          },
-        }),
-      limit: 10,
-      safeDb,
-    });
   // A sweep before the lease ends would confirm a deletion the landing
   // write then undoes, and drop the only record of those bytes.
-  expect((await reclaimRecorded()).claimed).toBe(0);
-  expect(reclaimed).toEqual([]);
+  expect((await cleanUp()).claimed).toBe(0);
+  expect(deletedKeys()).toEqual([]);
   await endEveryLease();
-  expect((await reclaimRecorded()).claimed).toBe(1);
-  expect(reclaimed).not.toEqual([]);
+  expect(fake.objects.size).toBe(1);
+  expect((await cleanUp()).claimed).toBe(1);
+  expect(deletedKeys()).toHaveLength(1);
+  expect(fake.objects.size).toBe(0);
 });
 
 /** Another writer is transferring for these decisions, its lease still live. */

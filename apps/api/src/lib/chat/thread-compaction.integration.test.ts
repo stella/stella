@@ -13,7 +13,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   CHAT_COMPACTION_MEMORY_ELIGIBILITY,
   CHAT_COMPACTION_MEMORY_EXTRACTABLE,
@@ -38,7 +38,7 @@ import {
   SKILL_SUMMARY_SECRET,
   skillSummaryMessage,
 } from "@/api/tests/helpers/skill-summary-fixture";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -100,9 +100,7 @@ afterAll(async () => {
 const countedSafeDb = (): SafeDb => {
   const counted = markRlsDatabase(drizzle({ client: testDb.$client, logger }));
   return toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(counted, [ids.wsA1], ids.orgA, ids.userA1),
-    ),
+    driverScopedDb(createScopedDb(counted, [ids.wsA1], ids.orgA, ids.userA1)),
   );
 };
 

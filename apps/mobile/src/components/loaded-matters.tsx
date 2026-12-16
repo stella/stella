@@ -7,11 +7,12 @@ import { useLocale, useTranslations } from "use-intl";
 import { Button } from "@stll/ui/button";
 import { Text } from "@stll/ui/text";
 
-import { EmptyCard, emptyListProps } from "@/components/empty-state-screen";
+import { EmptyCard } from "@/components/empty-state-screen";
 import { useHeaderSearch } from "@/components/header-search";
 import { LoadFailedCard } from "@/components/load-failure";
 import { MatterRow } from "@/components/matter-row";
 import { useMattersView } from "@/components/matters-view";
+import { listContentStyle } from "@/components/screen-content";
 import type { AccessTokenSource } from "@/connection/session";
 import { ChevronDownIcon, ChevronRightIcon } from "@/icons.gen";
 import type { ApiError } from "@/state/api-request";
@@ -84,7 +85,7 @@ export const LoadedMatters = ({
   if (groupBy === "client") {
     return (
       <SectionList
-        {...emptyListProps(matters.length === 0)}
+        contentContainerStyle={listContentStyle(matters.length === 0)}
         // The header is the platform's translucent bar; the list scrolls under it.
         contentInsetAdjustmentBehavior="automatic"
         keyExtractor={(matter) => matter.id}
@@ -128,7 +129,7 @@ export const LoadedMatters = ({
   }
   return (
     <FlatList
-      {...emptyListProps(matters.length === 0)}
+      contentContainerStyle={listContentStyle(matters.length === 0)}
       contentInsetAdjustmentBehavior="automatic"
       data={matters}
       keyExtractor={(matter) => matter.id}

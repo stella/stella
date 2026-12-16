@@ -88,6 +88,7 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const connect = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -101,10 +102,7 @@ let fake: FakeS3;
 beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);
-  scopedDb = asTestRaw<ScopedDb>(
-    async (callback: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx))),
-  );
+  scopedDb = transactionScopedDb(db);
 }, 120_000);
 
 afterAll(async () => {

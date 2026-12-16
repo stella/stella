@@ -119,6 +119,16 @@
     "copySummary": "Copier le résumé",
     "creatingDrafts": "Création des brouillons…",
     "dayActivity": "Activité du {date}",
+    "dayLine": {
+      "billed": "{duration} facturé",
+      "entered": "{duration} saisi",
+      "label": "La journée face à la feuille de temps",
+      "missing": "{duration} manquant",
+      "recorded": "{duration} enregistré",
+      "unassigned": "{duration} non attribué",
+      "unassignedWithSkipped": "{duration} non attribué ({skipped} ignoré)",
+      "unknown": "inconnu"
+    },
     "dayNavigation": "Jour",
     "delete": "Supprimer",
     "deleteAll": "Supprimer toute l'activité",
@@ -306,6 +316,8 @@
     "retry": "Réessayer",
     "review": {
       "addManually": "Ajouter du temps manuellement",
+      "allSkippedBody": "Remettez ce que vous voulez encore transformer en saisie de temps.",
+      "allSkippedTitle": "Il ne reste que du travail ignoré",
       "call": "Appel dans {app}",
       "caughtUpBody": "Plus rien à transformer en saisies de temps.",
       "caughtUpTitle": "Tout est à jour",
@@ -313,6 +325,8 @@
       "duration": "Durée",
       "durationValue": "{recorded} enregistré · {billed} facturé",
       "emptyPastDay": "Aucune activité n’a été enregistrée ce jour-là.",
+      "entryBilled": "{worked} · {billed} facturé",
+      "entryNotBilled": "{worked} · non facturé",
       "job": "Transformez votre travail enregistré en saisies de temps.",
       "makeEntry": "Créer une saisie de temps",
       "mattersUnavailable": "Dossiers indisponibles",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Activité n’enregistre pas",
       "suggestedMatter": "Dossier suggéré · {matter}",
       "time": "Heure",
-      "timeEntriesCreated": "{count, plural, one {# saisie de temps créée pour ce jour.} other {# saisies de temps créées pour ce jour.}}",
-      "timeEntriesEmpty": "Aucune saisie de temps pour ce jour pour l’instant.",
+      "timeEntriesEmpty": "Aucune saisie de temps ce jour-là pour l’instant.",
+      "timeEntriesUnread": "La feuille de temps n’a pas pu être lue.",
       "toReview": "À vérifier",
       "todayDate": "Aujourd’hui, {date}",
-      "totals": "{recorded} enregistré · {toReview} à vérifier",
-      "totalsReviewed": "{recorded} enregistré · tout est en saisies de temps",
       "viewCalendar": "Calendrier",
       "viewLabel": "Affichage",
       "viewReview": "Vérification"
@@ -369,6 +381,7 @@
     "searchingMatters": "Recherche de dossiers…",
     "selectRange": "Sélectionner une plage",
     "settings": "Réglages",
+    "skipFailed": "La modification n’a pas pu être enregistrée. Réessayez.",
     "sliverApp": "{duration} dans {app}",
     "sliversNote": "Également sur cette plage : {apps}, sans dossier",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Ce dossier n'a pas pu être lu."
     },
     "title": "Dossiers liés"
+  },
+  "localMcp": {
+    "activityDescription": "Autoriser les clients MCP locaux à lire les journées d'Activité enregistrées, les titres expurgés et les affectations aux dossiers.",
+    "activityTitle": "Partager la chronologie d'Activité",
+    "configCopied": "Configuration copiée",
+    "configDescription": "Ajoutez ce serveur dans Claude Desktop, Claude Code, Codex ou Cursor pour interroger les données locales autorisées via stdio.",
+    "configTitle": "Configuration du client",
+    "copyConfig": "Copier la configuration",
+    "description": "Exposer les données locales sélectionnées aux clients MCP locaux configurés via stdio à l'aide d'un jeton d'accès local. Désactivé par défaut ; les clients IA connectés peuvent envoyer ces données à des fournisseurs d'IA externes.",
+    "errorSave": "Impossible d'enregistrer les paramètres du serveur MCP local. Réessayez.",
+    "managedOff": "Votre organisation a désactivé l'accès MCP local sur cet ordinateur.",
+    "rotateToken": "Renouveler le jeton",
+    "signInRequired": "Connectez-vous à stella pour activer le partage MCP local.",
+    "title": "Serveur MCP local",
+    "transcribeDescription": "Autoriser les clients MCP locaux à lister, rechercher et lire votre historique de Transcription enregistré.",
+    "transcribeTitle": "Partager l'historique de Transcription"
   },
   "localSkills": {
     "add": "Ajouter un dossier",

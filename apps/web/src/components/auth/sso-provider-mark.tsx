@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
 
 import type { PublicSsoProviderOption, SsoBrand } from "@stll/api-contract/sso";
+import { GoogleIcon, MicrosoftIcon, OktaIcon } from "@stll/ui/brand-icons";
 
 import type { TranslationKey } from "@/i18n/types";
-
-import { GoogleIcon, MicrosoftIcon, OktaIcon } from "./sign-in-brand-marks";
 
 const BRAND_MARKS = {
   microsoft: MicrosoftIcon,

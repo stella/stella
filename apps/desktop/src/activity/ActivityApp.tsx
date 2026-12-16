@@ -66,10 +66,10 @@ import type {
 import {
   ActivityReview,
   ActivityReviewHeader,
-  reviewTotals,
+  reviewDayLine,
 } from "./ActivityReviewList";
-import type { ReviewTotals } from "./ActivityReviewList";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
+import type { DayLine } from "./day-review-logic";
 import "./welcome-preview.css";
 import type { CaptureModeCommand } from "./capture-modes";
 import previewApps from "./preview-apps.json" with { type: "json" };
@@ -445,7 +445,7 @@ type DayViewProps = {
   /** Why titles are not recorded, or the browser question, shown under
    * either view's header while Activity is not stopped. */
   captureNotice: ReactNode;
-  header: (totals: ReviewTotals) => ReactNode;
+  header: (line: { line: DayLine; onRetry: () => void }) => ReactNode;
   calendar: (header: ReactNode, session: ActivityDaySession) => ReactElement;
   onReviewStatusChange: (status: ActivityReviewStatus) => void;
   onOpenTimesheet: () => void;
@@ -469,7 +469,10 @@ const DayView = ({
     onReviewStatusChange,
     snapshot,
   });
-  const top = header(reviewTotals(session));
+  const top = header({
+    line: reviewDayLine(session, snapshot),
+    onRetry: session.elsewhere.onRetry,
+  });
   if (view === "calendar") {
     return calendar(top, session);
   }
@@ -758,7 +761,7 @@ const ActivityApp = () => {
         onOpenTimesheet={() =>
           runCommand("time_entry_open_day_time", { date: snapshot.date })
         }
-        header={(totals) => (
+        header={(line) => (
           <ActivityReviewHeader
             navigationDisabled={reviewStatus === "submitting"}
             onNavigate={(next) =>
@@ -770,7 +773,7 @@ const ActivityApp = () => {
             }
             onViewChange={chooseView}
             snapshot={snapshot}
-            totals={totals}
+            line={line}
             view={windowView}
           />
         )}

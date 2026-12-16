@@ -101,8 +101,10 @@ const buildS3Client = (
 
 const buildAbortableS3Client = (
   creds?: OptionalS3Credentials | null,
+  options: { maxAttempts?: number } = {},
 ): AwsS3Client =>
   new AwsS3Client({
+    ...options,
     region: envBase.S3_REGION,
     endpoint: s3Endpoint(),
     forcePathStyle: s3ForcePathStyle(s3Endpoint()),
@@ -116,6 +118,9 @@ const buildAbortableS3Client = (
         }
       : {}),
   });
+
+/** For a request whose signature must be the only one ever made. */
+const SINGLE_ATTEMPT = { maxAttempts: 1 };
 
 /** The legal-corpus bucket; falls back to the default bucket in dev. */
 const corpusBucket = (): string =>
@@ -328,6 +333,7 @@ export const isS3Stale = (): boolean =>
 // so the long-running ingestion daemon refreshes both before STS expiry.
 let _corpusClient: S3Client | null = null;
 let _abortableCorpusClient: AwsS3Client | null = null;
+let _singleAttemptCorpusClient: AwsS3Client | null = null;
 let _corpusClientCreatedAt = 0;
 let _corpusCredentialMode: "default" | S3CredentialRefreshOptions["mode"] =
   "default";
@@ -339,6 +345,10 @@ export const refreshCorpusS3 = async (
   const credentials = await resolveRefreshCredentials(s3Policy, signal);
   _corpusClient = buildS3Client(corpusBucket(), credentials);
   _abortableCorpusClient = buildAbortableS3Client(credentials);
+  _singleAttemptCorpusClient = buildAbortableS3Client(
+    credentials,
+    SINGLE_ATTEMPT,
+  );
   _corpusClientCreatedAt = Temporal.Now.instant().epochMilliseconds;
   _corpusCredentialMode = s3Policy?.mode ?? "default";
 };
@@ -351,6 +361,14 @@ const getCorpusS3 = (): S3Client => {
 const getAbortableCorpusS3 = (): AwsS3Client => {
   _abortableCorpusClient ??= buildAbortableS3Client(staticCredentialsFromEnv());
   return _abortableCorpusClient;
+};
+
+const getSingleAttemptCorpusS3 = (): AwsS3Client => {
+  _singleAttemptCorpusClient ??= buildAbortableS3Client(
+    staticCredentialsFromEnv(),
+    SINGLE_ATTEMPT,
+  );
+  return _singleAttemptCorpusClient;
 };
 
 export const isCorpusS3Stale = (): boolean =>
@@ -1959,6 +1977,23 @@ export const readS3ArrayBuffer = async (
     consume: async (response) => meterStorageRead(await response.arrayBuffer()),
   });
 
+const headCorpusS3Object = async (
+  key: string,
+  signal: AbortSignal,
+  s3Policy: S3CredentialRefreshOptions,
+) =>
+  await presentOrNull(
+    async () =>
+      await corpusCredentials.run(
+        async () =>
+          await getAbortableCorpusS3().send(
+            new HeadObjectCommand({ Bucket: corpusBucket(), Key: key }),
+            { abortSignal: signal },
+          ),
+        s3Policy,
+      ),
+  );
+
 /**
  * Whether the legal-corpus bucket holds `key`.
  *
@@ -1977,18 +2012,26 @@ export const corpusS3ObjectExists = async (
     );
   }
   return (
-    (await presentOrNull(
-      async () =>
-        await corpusCredentials.run(
-          async () =>
-            await getAbortableCorpusS3().send(
-              new HeadObjectCommand({ Bucket: corpusBucket(), Key: key }),
-              { abortSignal: signal ?? s3Policy.signal },
-            ),
-          s3Policy,
-        ),
-    )) !== null
+    (await headCorpusS3Object(key, signal ?? s3Policy.signal, s3Policy)) !==
+    null
   );
+};
+
+/**
+ * The size of a legal-corpus object, or null when it is absent. Strict: an
+ * unanswered question throws instead of reading as an absence.
+ */
+export const readCorpusS3ObjectByteLength = async (
+  key: string,
+  signal: AbortSignal,
+): Promise<number | null> => {
+  const head = await headCorpusS3Object(key, signal, {
+    mode: "maintenance-strict",
+    signal,
+  });
+  return head === null
+    ? null
+    : (head.ContentLength ?? panic(`The store gave no size for ${key}`));
 };
 
 type PutCorpusS3ObjectOptions = {
@@ -2048,18 +2091,58 @@ export const openCorpusS3Writer = async ({
   };
 };
 
-/** Delete from the legal-corpus bucket with an abortable AWS SDK request. */
-export const deleteCorpusS3ObjectWithSignal = async (
+/** SigV4's basic ISO 8601 date, to the whole second. */
+const SIGNATURE_DATE_PATTERN = /^\d{8}T\d{6}Z$/u;
+
+/** The date a signed request carries, which is the one S3 ages it by. */
+const signatureDate = (request: unknown): Temporal.Instant => {
+  const headers = isRecord(request) ? request["headers"] : undefined;
+  if (
+    !isRecord(headers) ||
+    typeof headers["authorization"] !== "string" ||
+    typeof headers["x-amz-date"] !== "string" ||
+    !SIGNATURE_DATE_PATTERN.test(headers["x-amz-date"])
+  ) {
+    return panic("The delete is not signed yet");
+  }
+  return Temporal.Instant.from(headers["x-amz-date"]);
+};
+
+type DeleteCorpusS3ObjectOnceOptions<Refusal extends string> = {
+  signal: AbortSignal;
+  /**
+   * Asked when the request is signed and not yet sent, with the date of its
+   * signature. Null sends it; anything else is why it is not sent.
+   */
+  refuse: (signedAt: Temporal.Instant) => Promise<Refusal | null>;
+};
+
+/**
+ * Delete from the legal-corpus bucket with one signed request: no retry, and
+ * no second signature after a refused credential. `refuse` is asked between
+ * signing and sending, so whatever it lets pass was signed before its answer.
+ */
+export const deleteCorpusS3ObjectOnce = async <Refusal extends string>(
   key: string,
-  signal: AbortSignal,
-): Promise<void> => {
-  await corpusCredentials.run(
-    async () =>
-      await getAbortableCorpusS3().send(
-        new DeleteObjectCommand({ Bucket: corpusBucket(), Key: key }),
-        { abortSignal: signal },
-      ),
+  { signal, refuse }: DeleteCorpusS3ObjectOnceOptions<Refusal>,
+): Promise<"sent" | Refusal> => {
+  await refreshStaleCorpusS3();
+  const command = new DeleteObjectCommand({ Bucket: corpusBucket(), Key: key });
+  const refusals: Refusal[] = [];
+  command.middlewareStack.add(
+    (next) => async (args) => {
+      const refusal = await refuse(signatureDate(args.request));
+      if (refusal !== null) {
+        refusals.push(refusal);
+        return { response: undefined, output: { $metadata: {} } };
+      }
+      return await next(args);
+    },
+    // The first step after the one that signs.
+    { step: "deserialize", priority: "high", name: "askBeforeSending" },
   );
+  await getSingleAttemptCorpusS3().send(command, { abortSignal: signal });
+  return refusals.at(0) ?? "sent";
 };
 
 /**
@@ -2083,6 +2166,10 @@ export const configureS3ForTesting = ({
   _abortableClient = buildAbortableS3Client(credentials);
   _corpusClient = buildS3Client(corpusBucket(), credentials);
   _abortableCorpusClient = buildAbortableS3Client(credentials);
+  _singleAttemptCorpusClient = buildAbortableS3Client(
+    credentials,
+    SINGLE_ATTEMPT,
+  );
   _clientCreatedAt = Temporal.Now.instant().epochMilliseconds;
   _clientCredentialMode = "default";
   _corpusClientCreatedAt = Temporal.Now.instant().epochMilliseconds;
@@ -2096,6 +2183,7 @@ export const resetS3ForTesting = (): void => {
   _abortableClient = null;
   _corpusClient = null;
   _abortableCorpusClient = null;
+  _singleAttemptCorpusClient = null;
   _clientCreatedAt = 0;
   _corpusClientCreatedAt = 0;
 };

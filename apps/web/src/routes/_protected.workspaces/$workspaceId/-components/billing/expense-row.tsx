@@ -61,7 +61,7 @@ export const ExpenseRow = ({
         </span>
       }
       actions={
-        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
+        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
           {expense.status === "draft" && canUpdateExpense && (
             <Button
               aria-label={t("common.edit")}

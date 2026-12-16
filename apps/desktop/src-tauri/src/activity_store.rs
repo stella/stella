@@ -63,6 +63,9 @@ struct ActivityDayFile {
   drafted_entries: Vec<ActivityDraftedEntry>,
   #[serde(default)]
   manual_assignments: Vec<ActivityManualAssignment>,
+  /// The review rows the member skipped, by their suggestion ids.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  skipped: Vec<String>,
   #[serde(default)]
   pending_batch: Option<ActivityPendingBatch>,
   /// Files written before gaps were kept have none.
@@ -82,6 +85,7 @@ impl ActivityDayFile {
       segments: Vec::new(),
       drafted_entries: Vec::new(),
       manual_assignments: Vec::new(),
+      skipped: Vec::new(),
       pending_batch: None,
       gaps: Vec::new(),
       scrub_version: SCRUB_VERSION,
@@ -114,6 +118,7 @@ pub(crate) fn day_file_data_map_samples(
     segments,
     drafted_entries,
     manual_assignments,
+    skipped: vec!["matter-1".into()],
     pending_batch: Some(ActivityPendingBatch {
       idempotency_key: "batch".into(),
       entries: serde_json::Value::Array(Vec::new()),
@@ -546,6 +551,7 @@ impl ActivityStore {
     if day.segments.is_empty()
       && day.drafted_entries.is_empty()
       && day.manual_assignments.is_empty()
+      && day.skipped.is_empty()
       && day.pending_batch.is_none()
       && day.gaps.is_empty()
       && day.extra.is_empty()
@@ -645,6 +651,38 @@ impl ActivityStore {
   ) -> Result<(), String> {
     self.mutate_day(date, PendingMutation::Preserve, |day| {
       day.manual_assignments = assignments.to_vec();
+    })
+  }
+
+  pub fn load_skipped(&self, date: NaiveDate) -> Result<Vec<String>, String> {
+    Ok(
+      self
+        .day_file(date)
+        .load::<ActivityDayFile>()?
+        .map(|day| day.skipped)
+        .unwrap_or_default(),
+    )
+  }
+
+  pub fn save_skipped(
+    &self,
+    date: NaiveDate,
+    skipped: &[String],
+  ) -> Result<(), String> {
+    self.mutate_day(date, PendingMutation::Preserve, |day| {
+      day.skipped = skipped.to_vec();
+    })
+  }
+
+  /// Keeps only `entries` of the day's receipts; a pending batch stays as it
+  /// is.
+  pub fn save_drafted(
+    &self,
+    date: NaiveDate,
+    entries: &[ActivityDraftedEntry],
+  ) -> Result<(), String> {
+    self.mutate_day(date, PendingMutation::Preserve, |day| {
+      day.drafted_entries = entries.to_vec();
     })
   }
 
@@ -2511,6 +2549,48 @@ mod tests {
     assert_eq!(store.load_drafted(day).unwrap(), vec![marker]);
     assert_eq!(store.load_assignments(day).unwrap(), vec![assignment]);
     assert_eq!(store.load_day(day).unwrap(), vec![segment("word")]);
+    fs::remove_dir_all(root).unwrap();
+  }
+
+  #[test]
+  fn skipped_rows_and_kept_receipts_survive_flushes_and_keep_a_pending_batch() {
+    let (store, root) = store();
+    let day = date(1);
+    let range = crate::activity::ActivityRange {
+      start: "2026-03-01T09:00:00Z".into(),
+      end: "2026-03-01T09:30:00Z".into(),
+    };
+    let pending = ActivityPendingBatch {
+      idempotency_key: "retry-key".into(),
+      entries: serde_json::json!([{"matterId":"matter"}]),
+      ranges: vec![vec![range.clone()]],
+    };
+    let kept = ActivityDraftedEntry {
+      start: "2026-03-01T08:00:00Z".into(),
+      end: "2026-03-01T08:30:00Z".into(),
+      entry_id: "kept".into(),
+    };
+    let gone = ActivityDraftedEntry {
+      start: "2026-03-01T10:00:00Z".into(),
+      end: "2026-03-01T10:30:00Z".into(),
+      entry_id: "gone".into(),
+    };
+    store.save_day(day, &[segment("word")]).unwrap();
+    store.record_drafted(day, kept.clone()).unwrap();
+    store.record_drafted(day, gone).unwrap();
+    store.save_pending(day, &pending).unwrap();
+    store.save_skipped(day, &["matter".to_string()]).unwrap();
+    store
+      .save_drafted(day, std::slice::from_ref(&kept))
+      .unwrap();
+    store
+      .save_day(day, &[segment("word"), segment("mail")])
+      .unwrap();
+    assert_eq!(store.load_skipped(day).unwrap(), vec!["matter".to_string()]);
+    assert_eq!(store.load_drafted(day).unwrap(), vec![kept]);
+    assert_eq!(store.load_pending(day).unwrap(), Some(pending));
+    store.save_skipped(day, &[]).unwrap();
+    assert!(store.load_skipped(day).unwrap().is_empty());
     fs::remove_dir_all(root).unwrap();
   }
 

@@ -143,6 +143,8 @@ export const envBaseServerSchema = {
   // parser-output-unchanged: database load-gate settings; no parser reads them
   DB_LOAD_GATE_RDS_INSTANCE_IDENTIFIER: v.optional(v.string()),
   DB_LOAD_GATE_EBS_SIGNAL: v.optional(v.picklist(["disabled"])),
+  AUTH_DATABASE_LOGIN: v.optional(v.literal("stella_auth_runtime")),
+  AUTH_DATABASE_PASSWORD: v.optional(v.pipe(v.string(), v.nonEmpty())),
   DATABASE_RUNTIME_LOGIN: v.optional(
     v.pipe(v.string(), v.trim(), v.nonEmpty()),
   ),

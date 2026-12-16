@@ -28,6 +28,7 @@ pub const DISABLE_CLIPBOARD: &str = "DisableClipboard";
 pub const DISABLE_DICTATION: &str = "DisableDictation";
 pub const DISABLE_DICTATION_CLOUD: &str = "DisableDictationCloud";
 pub const DISABLE_DICTATION_LEARN_FROM_EDITS: &str = "DisableDictationLearnFromEdits";
+pub const DISABLE_LOCAL_MCP: &str = "DisableLocalMcp";
 pub const SERVER_WEB_ORIGIN: &str = "ServerWebOrigin";
 pub const SERVER_API_URL: &str = "ServerApiURL";
 
@@ -56,6 +57,8 @@ pub struct ManagedPolicy {
   /// Dictation never reads the field it typed into to learn from the
   /// user's edits, whatever the user chose.
   pub dictation_learn_from_edits_disabled: bool,
+  /// Local MCP server stays off, whatever the user chose.
+  pub local_mcp_disabled: bool,
   pub server: Option<ManagedServer>,
 }
 
@@ -126,9 +129,21 @@ impl ManagedPolicy {
       ),
       dictation_learn_from_edits_disabled: source
         .flag(DISABLE_DICTATION_LEARN_FROM_EDITS),
+      local_mcp_disabled: source.flag(DISABLE_LOCAL_MCP),
       server: managed_server(source),
     }
   }
+}
+
+/// Reads the machine's managed policy freshly without the process-lifetime
+/// cache (used by long-lived headless CLI modes such as `stella-desktop mcp`
+/// so policy changes take effect immediately).
+pub(crate) fn read_fresh() -> ManagedPolicy {
+  // The process keeps the preference domain it read first: drop it, so a
+  // profile installed or removed since counts now.
+  #[cfg(target_os = "macos")]
+  stella_desktop_macos::refresh_managed_preferences(config::APP_DATA_DIR_NAME);
+  ManagedPolicy::from_source(&SystemPolicy)
 }
 
 pub fn current() -> &'static ManagedPolicy {
@@ -145,6 +160,7 @@ pub fn current() -> &'static ManagedPolicy {
         clipboard_disabled = policy.clipboard_disabled,
         dictation = ?policy.dictation,
         dictation_learn_from_edits_disabled = policy.dictation_learn_from_edits_disabled,
+        local_mcp_disabled = policy.local_mcp_disabled,
         server = policy
           .server
           .as_ref()

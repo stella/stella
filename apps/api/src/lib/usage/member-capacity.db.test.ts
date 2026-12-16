@@ -53,8 +53,8 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
+  driverScopedDb,
   testTransaction,
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
@@ -625,7 +625,7 @@ describe("AI access for members", () => {
     organizationId: SafeId<"organization">,
     userId: SafeId<"user">,
   ): ScopedDb =>
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createMembershipScopedDb(testDb, {
         organizationId,
         serverValidatedWorkspaceIds: [],

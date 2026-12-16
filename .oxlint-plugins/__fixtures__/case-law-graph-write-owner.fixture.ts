@@ -123,9 +123,16 @@ export const rawReadsAndLabels = async (tx: Transaction) => {
   );
   await tx.execute(
     // expect-clean: case-law-graph-write-owner/case-law-graph-write-owner
-    sql`UPDATE case_law_citations SET polarity = NULL, polarity_rule_id = NULL WHERE id = ${id}::uuid`,
+    sql`UPDATE case_law_citations SET doctrinal_treatment = NULL, polarity_rule_id = NULL WHERE id = ${id}::uuid`,
   );
 };
+
+// MUST flag: the citation statistics count by the polarity.
+export const ungatedPolarityWrite = async (tx: Transaction) =>
+  await tx.execute(
+    // oxlint-disable-next-line case-law-graph-write-owner/case-law-graph-write-owner -- fixture: a counted label
+    sql`UPDATE case_law_citations SET polarity = NULL WHERE id = ${id}::uuid`,
+  );
 
 // MUST flag: a table a computed sql.identifier names could be a guarded one.
 export const computedTableWrite = async (tx: Transaction, table: string) =>

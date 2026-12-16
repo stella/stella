@@ -58,6 +58,7 @@ import { docxWithMarkers } from "@/api/tests/helpers/docx-with-markers";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -125,9 +126,7 @@ let fake: FakeS3;
 beforeAll(async () => {
   ({ testDb, ids } = await getRlsFixture());
   safeDb = asTestRaw<SafeDb>(createSafeDb(testDb, [], ids.orgA, ids.userA1));
-  scopedDb = asTestRaw<ScopedDb>(
-    createScopedDb(testDb, [], ids.orgA, ids.userA1),
-  );
+  scopedDb = driverScopedDb(createScopedDb(testDb, [], ids.orgA, ids.userA1));
   fake = startFakeS3();
 }, 120_000);
 

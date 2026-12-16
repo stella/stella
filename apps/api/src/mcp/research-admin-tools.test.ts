@@ -1,6 +1,8 @@
 import { panic, Result } from "better-result";
 import { describe, expect, mock, test } from "bun:test";
+import * as v from "valibot";
 
+import { BOE_SEARCH_PAGE_LIMITS } from "@stll/boe";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { createTestState } from "@stll/test-state";
 
@@ -10,6 +12,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { toSafeId } from "@/api/lib/branded-types";
 import { SEARCH_BOE_LEGISLATION_PROJECTION } from "@/api/lib/chat/projections";
 import { parseStrippingUndeclaredKeys } from "@/api/lib/chat/tool-output-degrade";
+import { LIMITS } from "@/api/lib/limits";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { RESEARCH_ADMIN_TOOL_SET } from "@/api/mcp/research-admin-tools";
 import { DEFAULT_MCP_CLI_ANNOTATIONS } from "@/api/mcp/static-cli-metadata";
@@ -25,6 +28,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { setRuntimeModeForTesting } from "@/api/runtime-mode";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import {
+  mcpToolDefinition,
   mcpToolHandler,
   uncheckedMcpToolHandler,
 } from "@/api/tests/helpers/mcp-tool-args";
@@ -97,6 +101,80 @@ const errorMessage = (result: McpToolResponse): string => {
   }
   return raw;
 };
+
+describe("research and audit input bounds", () => {
+  test("audit filters omit empty placeholders and accept a timestamp with an offset", () => {
+    const audit = mcpToolDefinition(RESEARCH_ADMIN_TOOL_SET, "list_audit_log");
+    const schema = audit.inputSchemaSource;
+    expect(
+      v.parse(schema, {
+        action: "",
+        resource_type: "",
+        resource_id: "",
+        user_id: "",
+      }),
+    ).toEqual({});
+    const timestamp = "2026-09-05T23:59:59.123456789+02:00";
+    expect(v.is(schema, { date_from: timestamp, date_to: timestamp })).toBe(
+      true,
+    );
+    expect(audit.inputSchema).toMatchObject({
+      properties: {
+        date_from: { maxLength: LIMITS.mcpAuditRangeBoundMaxChars },
+        date_to: { maxLength: LIMITS.mcpAuditRangeBoundMaxChars },
+        limit: {
+          minimum: LIMITS.mcpListPageSizeMin,
+          maximum: LIMITS.mcpListPageSizeMax,
+        },
+      },
+    });
+  });
+
+  test("BOE accepts the advertised text, code and block widths in characters", () => {
+    const { inputSchemaSource } = mcpToolDefinition(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    );
+    for (const [key, width] of [
+      ["query", LIMITS.boeSearchTextMaxChars],
+      ["title", LIMITS.boeSearchTextMaxChars],
+      ["department_code", LIMITS.boeSearchCodeMaxChars],
+      ["legal_range_code", LIMITS.boeSearchCodeMaxChars],
+      ["matter_code", LIMITS.boeSearchCodeMaxChars],
+      ["block_id", LIMITS.mcpBoeBlockIdMaxChars],
+    ] as const) {
+      const mode = key === "block_id" ? { law_id: "BOE-A-1889-4763" } : {};
+      const value = "é".repeat(width);
+      expect(v.is(inputSchemaSource, { ...mode, [key]: value }), key).toBe(
+        true,
+      );
+      expect(
+        v.is(inputSchemaSource, { ...mode, [key]: `${value}é` }),
+        key,
+      ).toBe(false);
+    }
+  });
+
+  test("BOE uses compact publication dates and the publisher page cap", () => {
+    const { inputSchemaSource } = mcpToolDefinition(
+      RESEARCH_ADMIN_TOOL_SET,
+      "search_boe_legislation",
+    );
+    const dates = { date_from: "20260201", date_to: "20260228" };
+    const maximum = BOE_SEARCH_PAGE_LIMITS.maximum;
+    expect(v.is(inputSchemaSource, { ...dates, limit: maximum })).toBe(true);
+    expect(v.is(inputSchemaSource, { ...dates, limit: maximum + 1 })).toBe(
+      false,
+    );
+    expect(v.is(inputSchemaSource, { ...dates, limit: 0 })).toBe(false);
+    expect(v.is(inputSchemaSource, { ...dates, date_from: "2026021" })).toBe(
+      false,
+    );
+    expect(v.is(inputSchemaSource, { ...dates, date_to: "202602280" })).toBe(
+      false,
+    );
+  });
+});
 
 describe("list_audit_log", () => {
   test("fails closed on the anonymized surface", () => {

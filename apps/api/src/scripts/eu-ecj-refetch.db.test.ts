@@ -13,7 +13,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/pipeline/held-publisher-part";
 import { createSafeId } from "@/api/lib/branded-types";
 import { createCelexRefetchTracker } from "@/api/scripts/eu-ecj-refetch";
-import { applicationRoleDatabase } from "@/api/tests/helpers/application-role-db";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;

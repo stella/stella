@@ -17,6 +17,8 @@ const CONSENT_SCOPES = "openid profile stella:read stella:search";
 const CALLBACK_PORT = 54_321;
 const LOCALE_STORAGE_KEY = getStorageKey("i18n");
 const RENDERED_HEADING_BINDING = "__oauthConsentRenderedHeading";
+const ORGANIZATION_LOGO =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNQ8UkDAAFuANd18Rx7AAAAAElFTkSuQmCC";
 
 const token = () => randomUUID().replaceAll("-", "");
 const loopbackRedirectUriFor = (id: string) =>
@@ -393,6 +395,7 @@ test("organization picker names the signed-in account and switches it without lo
         ...organizations,
         {
           id: `second-organization-${id}`,
+          logo: ORGANIZATION_LOGO,
           name: `Second organization ${id}`,
           slug: `second-organization-${id}`,
           createdAt: new Date().toISOString(),
@@ -430,6 +433,12 @@ test("organization picker names the signed-in account and switches it without lo
   await expect(
     page.getByText(`Second organization ${id}`, { exact: true }),
   ).toBeVisible({ timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS });
+  const logo = page
+    .getByRole("button", { name: `Second organization ${id}` })
+    .locator("img");
+  await expect(logo).toBeVisible();
+  await expect(logo).toHaveAttribute("src", ORGANIZATION_LOGO);
+  await expect(logo).toHaveJSProperty("naturalWidth", 1);
   await expect(
     page.getByText("Select an organization", { exact: true }),
   ).toBeVisible();

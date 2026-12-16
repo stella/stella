@@ -88,13 +88,18 @@ const fixture = async () => {
     await runCitationGraphTransaction(
       createIngestionRoleScopedDb(db),
       async (tx) =>
-        await writeDecisionResolution(tx, [decisionId], async (rowTx) => {
-          await run(rowTx);
-          return {
-            value: null,
-            written: writtenDecisions([{ id: decisionId }]),
-          };
-        }),
+        await writeDecisionResolution(
+          tx,
+          [decisionId],
+          async (rowTx) => {
+            await run(rowTx);
+            return {
+              value: null,
+              written: writtenDecisions([{ id: decisionId }]),
+            };
+          },
+          { countedInputs: "kept" },
+        ),
     );
   const attachment = async (
     post: string,

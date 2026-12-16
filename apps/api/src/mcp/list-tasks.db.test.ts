@@ -7,7 +7,7 @@ import {
   test,
 } from "bun:test";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { entities, taskAssignees } from "@/api/db/schema";
 import {
   createMembershipSafeDb,
@@ -26,6 +26,7 @@ import {
   type McpToolSetInput,
 } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -113,9 +114,7 @@ const createContext = async ({
   accessibleWorkspaceIds,
 }: ContextOptions): Promise<AuthorizedMcpRequestContext> => {
   const identity = { organizationId, serverValidatedWorkspaceIds: [], userId };
-  const scopedDb = asTestRaw<ScopedDb>(
-    createMembershipScopedDb(testDb, identity),
-  );
+  const scopedDb = driverScopedDb(createMembershipScopedDb(testDb, identity));
   const safeDb = asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity));
   const usable = filterUsableMcpWorkspaces({
     accessibleWorkspaces: await loadAccessibleMcpWorkspaces({

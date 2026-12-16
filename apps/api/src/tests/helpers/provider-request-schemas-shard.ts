@@ -116,6 +116,7 @@ import {
   WIRE_PROMPT_SECTIONS,
 } from "@/api/tests/helpers/replayed-harness-model";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { silentAnswerOf } from "@/api/tests/helpers/turn-outcome-matrix";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
@@ -1001,7 +1002,7 @@ export const registerProviderRequestSchemaShard = ({
         const fixture = await getRlsFixture();
         testDb = withQueryLogger(fixture.testDb, profile.logger);
         ids = fixture.ids;
-        scopedDb = asTestRaw<ScopedDb>(
+        scopedDb = driverScopedDb(
           createScopedDb(testDb, [ids.wsA1, ids.wsA2], ids.orgA, ids.userA1),
         );
         safeDb = toSafeDbMock(scopedDb);

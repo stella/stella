@@ -362,14 +362,20 @@ const seedFixtures = async ({
       const { value: result } = await runCitationGraphTransaction(
         rootDb.transaction.bind(rootDb),
         async (tx) =>
-          await writeDecisionResolution(tx, [row.id], async (rowTx) => {
-            const written = await rowTx
-              .insert(caseLawDecisions)
-              .values(row)
-              .onConflictDoNothing()
-              .returning({ id: caseLawDecisions.id });
-            return { value: written, written: writtenDecisions(written) };
-          }),
+          await writeDecisionResolution(
+            tx,
+            [row.id],
+            async (rowTx) => {
+              const written = await rowTx
+                .insert(caseLawDecisions)
+                .values(row)
+                .onConflictDoNothing()
+                .returning({ id: caseLawDecisions.id });
+              return { value: written, written: writtenDecisions(written) };
+            },
+            // A row already stored is left as it is.
+            { countedInputs: "kept" },
+          ),
       );
 
       // On conflict the insert returns no rows and the existing row

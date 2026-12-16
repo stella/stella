@@ -24,6 +24,7 @@ import {
 } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { canonicalDecisionDate } from "@/api/lib/dates";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { asIngestionRole } from "@/api/lib/db/ingestion-role";
 import { decisionDateOutOfBoundsSql } from "@/api/lib/decision-date-bounds-sql";
@@ -90,26 +91,16 @@ export const decisionDateYearSurveyStatement = (limit: number): SQL => sql`
  * holds the same publisher payload the corrupt value was taken from — the cost
  * buys a copy of what metadata already showed.
  *
- * `lock` decides whether the read claims its rows. A repairing batch takes
- * `FOR UPDATE` on decisions under a graph-owned transaction, matching ingestion
- * and absorption. A report-only read claims nothing.
+ * The read claims nothing. A repairing batch holds the citation graph, which
+ * every writer of a decision's date does, and the write then locks its rows
+ * with their neighbours (`writeDecisionDateRepairsTx`).
  */
-export const DECISION_DATE_ROW_LOCKS = {
-  /** Claim the decision rows, in the pipeline's lock order. */
-  FOR_UPDATE: "for-update",
-  /** Read without claiming anything. */
-  NONE: "none",
-} as const;
-
-export type DecisionDateRowLock =
-  (typeof DECISION_DATE_ROW_LOCKS)[keyof typeof DECISION_DATE_ROW_LOCKS];
 
 /** Pages of ids the corrupt-id collection may hold before it is paged. */
 const CORRUPT_SCAN_PAGES = 100;
 
 type SelectCorruptDecisionDatesOptions = {
   limit: number;
-  lock: DecisionDateRowLock;
 };
 
 /*
@@ -129,7 +120,6 @@ type SelectCorruptDecisionDatesOptions = {
 
 export const selectCorruptDecisionDatesStatement = ({
   limit,
-  lock,
 }: SelectCorruptDecisionDatesOptions): SQL => sql`
   WITH corrupt AS MATERIALIZED (
     SELECT d.id
@@ -154,7 +144,6 @@ export const selectCorruptDecisionDatesStatement = ({
     JOIN case_law_sources s ON s.id = d.source_id
    ORDER BY d.id
    LIMIT ${limit}
-   ${lock === DECISION_DATE_ROW_LOCKS.FOR_UPDATE ? sql`FOR UPDATE OF d` : sql``}
 `;
 
 /** One corrupt row as `selectCorruptDecisionDatesStatement` returns it. */
@@ -334,6 +323,11 @@ export const writeDecisionDateRepairsTx = async (
   tx: CitationGraphTx,
   repairs: readonly DecisionDateRepair[],
 ): Promise<ReadonlySet<SafeId<"caseLawDecision">>> => {
+  // The citation statistics count by the date, on the neighbours too.
+  await lockCaseLawDecisionRowsForRemoval({
+    tx,
+    decisionIds: repairs.map(({ id }) => id),
+  });
   const { value } = await asIngestionRole(
     tx,
     async () =>
@@ -460,10 +454,10 @@ const extendWrittenAt = async (
 /**
  * One bounded batch of the repair, inside the caller's transaction.
  *
- * The caller owns the graph before this batch locks decision rows, matching
- * ingestion, absorption and the resolver. Holding the decision rows is
- * also what makes the graph work sound: nothing can move a claimed row's date
- * between the reopen and the commit.
+ * The caller owns the graph before this batch reads or locks decision rows,
+ * matching ingestion, absorption and the resolver. That is also what makes the
+ * graph work sound: nothing can move a selected row's date between the read
+ * and the commit.
  *
  * An empty batch is the fixed point: every repaired row leaves the selection
  * predicate, so a caller loops until one returns nothing claimed.
@@ -481,12 +475,7 @@ export const repairDecisionDateBatch = async (
     unreconciled: 0,
   };
   const rows = executedRows(
-    await tx.execute(
-      selectCorruptDecisionDatesStatement({
-        limit: size,
-        lock: DECISION_DATE_ROW_LOCKS.FOR_UPDATE,
-      }),
-    ),
+    await tx.execute(selectCorruptDecisionDatesStatement({ limit: size })),
   ).map(parseCorruptDecisionDateRow);
   if (rows.length === 0) {
     return batch;

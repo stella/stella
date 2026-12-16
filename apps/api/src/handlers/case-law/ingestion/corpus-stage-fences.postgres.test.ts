@@ -2,7 +2,7 @@
  * The fences around a new decision's staged corpus payloads, against a real
  * PostgreSQL and the in-process object store, with every pause held at a
  * real boundary (a request held at the store, a transaction step held by the
- * interleaving scheduler) and every wait read from the server's lock graph.
+ * interleaving scheduler).
  *
  * A stage reserves a decision's payload addresses before the decision has a
  * row, so nothing a cleanup or a row writer locks can stand in for its
@@ -15,16 +15,15 @@
  * - a row and an active staged reservation for its decision never coexist,
  *   because that is the state a row write's claim deadlocks a withdrawal in.
  */
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
-import { waitForExternalState } from "@stll/property-testing/external-state";
 import { sha256Hex } from "@stll/sha256/node";
 import { settledWithin } from "@stll/test-kit";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS,
   caseLawCorpusPackRefs,
@@ -35,16 +34,19 @@ import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   cancelCaseLawCorpusUploadIntents,
   claimStagedCaseLawCorpusUploadsTx,
+  isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
   reserveNewCaseLawCorpusUploadIntents,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  CORPUS_ADDRESS_HOLD_SETTLE_MS,
+  settleCorpusAddressHolds,
+} from "@/api/lib/legal-search/corpus-address-holds";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
-import { isRecord } from "@/api/lib/type-guards";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { courtListenerIngestFixture } from "@/api/tests/helpers/case-law-ingest-fixture";
 import {
@@ -62,7 +64,6 @@ import {
   type FakeS3Hold,
   startFakeS3,
 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
 
 const databaseUrl = process.env["DATABASE_URL"];
@@ -88,20 +89,8 @@ if (!databaseUrl || !enabled) {
     schemaName: string;
     sourceId: SafeId<"caseLawSource">;
     scopedDb: ScopedDb;
-    /** Cleanup's handle; records the backend each of its transactions ran on. */
-    safeDb: SafeDb;
-    safeDbPids: number[];
-    /** Reads the server's lock graph and the run's tables, outside any run. */
+    /** Reads and ages the run's tables, outside any run. */
     observe: <T>(read: (tx: Transaction) => Promise<T>) => Promise<T>;
-  };
-
-  const backendPid = async (tx: Pick<Transaction, "execute">) => {
-    const row = executedRows(
-      await tx.execute(sql`SELECT pg_catalog.pg_backend_pid() AS pid`),
-    ).at(0);
-    return isRecord(row) && typeof row["pid"] === "number"
-      ? row["pid"]
-      : panic("pg_backend_pid returned no pid");
   };
 
   /** One test in its own copy of the case-law tables, with one source. */
@@ -118,25 +107,10 @@ if (!databaseUrl || !enabled) {
       const scopedDb = schemaScopedDb(db, schemaName);
       const sourceId = createSafeId<"caseLawSource">();
       await insertIngestSource(scopedDb, sourceId);
-      const safeDbPids: number[] = [];
-      const safeDb = asTestRaw<SafeDb>(
-        async (callback: (tx: Transaction) => Promise<unknown>) =>
-          await Result.tryPromise({
-            try: async () =>
-              await db.transaction(async (tx) => {
-                await pinRunSchema(tx, schemaName);
-                safeDbPids.push(await backendPid(tx));
-                return await callback(tx);
-              }),
-            catch: (cause) => cause,
-          }),
-      );
       return await run({
         schemaName,
         sourceId,
         scopedDb,
-        safeDb,
-        safeDbPids,
         observe: async (read) =>
           await observer.db.transaction(async (tx) => {
             await pinRunSchema(tx, schemaName);
@@ -147,19 +121,6 @@ if (!databaseUrl || !enabled) {
       await dropCaseLawSchema(admin.db, schemaName);
     }
   };
-
-  /** Whether any backend waits on a lock the given backend holds. */
-  const blocksAnother = async (run: Run, pid: number): Promise<boolean> =>
-    await run.observe(async (tx) => {
-      const row = executedRows(
-        await tx.execute(
-          sql`SELECT count(*)::int AS waiting FROM pg_catalog.pg_stat_activity WHERE ${pid} = ANY(pg_catalog.pg_blocking_pids(pid))`,
-        ),
-      ).at(0);
-      return isRecord(row) && typeof row["waiting"] === "number"
-        ? row["waiting"] > 0
-        : panic("pg_stat_activity returned no count");
-    });
 
   const PACK_PREFIX = "/packs/";
 
@@ -223,36 +184,21 @@ if (!databaseUrl || !enabled) {
     });
   };
 
-  const cleanUp = async (run: Run) =>
-    await reconcileCaseLawCorpusUploadIntents({
-      safeDb: run.safeDb,
-      limit: 100,
-    });
-
-  /** Settles when the work settles or the backend holds another one waiting. */
-  const settledOrBlocking = async (
-    run: Run,
-    work: Promise<unknown>,
-    pid: number,
-    description: string,
-  ): Promise<"settled" | "blocking"> => {
-    let settled = false;
-    const markSettled = () => {
-      settled = true;
-      return undefined;
-    };
-    void work.then(markSettled, markSettled);
-    return await waitForExternalState({
-      description,
-      intervalMs: 5,
-      timeoutMs: STATE_WAIT_MS,
-      read: async () =>
-        settled
-          ? ("settled" as const)
-          : (await blocksAnother(run, pid)) && ("blocking" as const),
-      onTimeout: () => panic(`Timed out waiting: ${description}`),
+  /** The test's clock: no delete request sent so far can still be applied. */
+  const endEveryHoldSettleTime = async (run: Run): Promise<void> => {
+    await run.observe(async (tx) => {
+      await tx.execute(
+        sql`UPDATE corpus_address_holds SET attempted_at = attempted_at - make_interval(secs => ${CORPUS_ADDRESS_HOLD_SETTLE_MS / 1000})`,
+      );
     });
   };
+
+  const cleanUp = async (run: Run) =>
+    await reconcileCaseLawCorpusUploadIntents({
+      scopedDb: run.scopedDb,
+      signal: new AbortController().signal,
+      limit: 100,
+    });
 
   /**
    * Waits for a barrier the work is to reach. Work that settles without
@@ -364,45 +310,54 @@ if (!databaseUrl || !enabled) {
             expect(landed).toHaveLength(1);
             const pack = landed.at(0) ?? panic("A's pack did not land");
 
-            // A's leases end. Cleanup reads that nothing reaches the pack,
-            // and its deletes are held at the store, before they apply:
-            // one per reservation, every reservation naming the pack.
+            // A's leases end. Cleanup finds that nothing reaches the pack,
+            // and its delete is held at the store, before it applies: one
+            // for the pack, whatever the number of reservations naming it.
             await endEveryLease(run);
-            const deletes = Array.from({ length: COHORT }, () =>
-              fakeS3.holdNext({ method: "DELETE", keyIncludes: PACK_PREFIX }),
-            );
-            held.push(...deletes);
+            const deletion = fakeS3.holdNext({
+              method: "DELETE",
+              keyIncludes: PACK_PREFIX,
+            });
+            held.push(deletion);
             const cleanup = cleanUp(run);
             inFlight.push(cleanup);
             await reachedBefore(
-              Promise.all(deletes.map(async (hold) => await hold.reached)),
+              deletion.reached,
               cleanup,
-              "cleanup sends a delete for each of A's reservations",
+              "cleanup sends the delete of A's pack",
             );
-            const cleanupPid =
-              run.safeDbPids.at(-1) ?? panic("Cleanup ran on no backend");
 
-            // B retries the same records: the same cohort, the same pack.
-            const second = applyIngestStream({
-              scopedDb: run.scopedDb,
-              sourceId: run.sourceId,
-              decisions,
-              concurrency: retryConcurrency,
-              corpus: objectStoreCorpus(),
-              firstOrder: 2n,
-            });
-            inFlight.push(second);
-            await settledOrBlocking(
-              run,
-              second,
-              cleanupPid,
-              "the retry settles or waits on the cleanup",
-            );
-            for (const hold of deletes) {
-              hold.release();
-            }
+            // B retries the same records: the same cohort, the same pack. It
+            // ends while the delete is in flight, and leaves the pack alone.
+            const retry = async (firstOrder: bigint) => {
+              const stream = applyIngestStream({
+                scopedDb: run.scopedDb,
+                sourceId: run.sourceId,
+                decisions,
+                concurrency: retryConcurrency,
+                corpus: objectStoreCorpus(),
+                firstOrder,
+              });
+              inFlight.push(stream);
+              await stream;
+            };
+            await retry(2n);
+            expect(await packRefs(run)).not.toContain(pack);
+            deletion.release();
             await cleanup;
-            await second;
+            expect(storedPacks(fakeS3)).not.toContain(pack);
+
+            // No request can still land, so the next retry stores the pack.
+            await endEveryHoldSettleTime(run);
+            expect(
+              await settleCorpusAddressHolds({
+                isInUse: isCorpusObjectInUseTx,
+                limit: 100,
+                scopedDb: run.scopedDb,
+                signal: new AbortController().signal,
+              }),
+            ).toMatchObject({ released: 1, failed: 0 });
+            await retry(3n);
             expect(await rowsFrom(run, decisions)).toBe(COHORT);
 
             // Every pack a row reaches into is in the store.
@@ -429,13 +384,13 @@ if (!databaseUrl || !enabled) {
   describe("corpus stage fences (postgres)", () => {
     test("a retry never commits rows into a pack a cleanup is deleting", async () => {
       await retryRacingCleanup({ namespace: 7101, retryConcurrency: 16 });
-    }, 120_000); // timeout: waits up to STATE_WAIT_MS for the retry to settle or block, plus each participant's settle and teardown
+    }, 120_000); // timeout: waits up to STATE_WAIT_MS for each barrier, plus two retries, a settled hold and teardown
 
     test("a serial retry never settles rows into a pack a cleanup is deleting", async () => {
       // One record at a time: rows inserted pending, then the flush reserves
       // them as existing rows and puts the same pack key.
       await retryRacingCleanup({ namespace: 7106, retryConcurrency: 1 });
-    }, 120_000); // timeout: waits up to STATE_WAIT_MS for the retry to settle or block, plus each participant's settle and teardown
+    }, 120_000); // timeout: waits up to STATE_WAIT_MS for each barrier, plus two retries, a settled hold and teardown
 
     test("an upload that lands after its reservation was released early still has an owner", async () => {
       await withGatedTestClients(databaseUrl, async ({ openClient }) => {
@@ -543,16 +498,14 @@ if (!databaseUrl || !enabled) {
         written: WriteCorpusResult,
       ) =>
         await reserveNewCaseLawCorpusUploadIntents({
-          scopedDb: asTestRaw<ScopedDb>(
-            async (callback: (inner: Transaction) => Promise<unknown>) =>
-              await callback(tx),
-          ),
+          scopedDb: async (callback) => await callback(tx),
           reservations: [
             {
               decisionId,
               contentHash: written.contentHash,
               written,
               packKey: `legal-corpus/packs/fence-${decisionId}`,
+              origin: "transfer",
             },
           ],
         });

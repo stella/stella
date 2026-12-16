@@ -119,6 +119,16 @@
     "copySummary": "Kopiuj podsumowanie",
     "creatingDrafts": "Tworzenie wersji roboczych…",
     "dayActivity": "Aktywność z dnia {date}",
+    "dayLine": {
+      "billed": "Do faktury {duration}",
+      "entered": "Wpisano {duration}",
+      "label": "Dzień w zestawieniu z kartą czasu pracy",
+      "missing": "Brakuje {duration}",
+      "recorded": "Zapisano {duration}",
+      "unassigned": "Nieprzypisane {duration}",
+      "unassignedWithSkipped": "Nieprzypisane {duration} (pominięto {skipped})",
+      "unknown": "nieznane"
+    },
     "dayNavigation": "Dzień",
     "delete": "Usuń",
     "deleteAll": "Usuń całą aktywność",
@@ -306,6 +316,8 @@
     "retry": "Spróbuj ponownie",
     "review": {
       "addManually": "Dodaj czas ręcznie",
+      "allSkippedBody": "Przywróć to, co nadal chcesz zamienić na wpis czasu.",
+      "allSkippedTitle": "Została tylko pominięta praca",
       "call": "Rozmowa w {app}",
       "caughtUpBody": "Nie zostało nic do zamiany na wpisy czasu.",
       "caughtUpTitle": "Wszystko gotowe",
@@ -313,6 +325,8 @@
       "duration": "Czas trwania",
       "durationValue": "Zapisano {recorded} · do faktury {billed}",
       "emptyPastDay": "Tego dnia nie zapisano żadnej aktywności.",
+      "entryBilled": "{worked} · do faktury {billed}",
+      "entryNotBilled": "{worked} · bez faktury",
       "job": "Zamień zapisaną pracę na wpisy czasu.",
       "makeEntry": "Utwórz wpis czasu",
       "mattersUnavailable": "Sprawy niedostępne",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Aktywność nie zapisuje",
       "suggestedMatter": "Proponowana sprawa · {matter}",
       "time": "Godzina",
-      "timeEntriesCreated": "{count, plural, one {Z tego dnia utworzono # wpis czasu.} few {Z tego dnia utworzono # wpisy czasu.} many {Z tego dnia utworzono # wpisów czasu.} other {Z tego dnia utworzono # wpisu czasu.}}",
-      "timeEntriesEmpty": "Z tego dnia nie ma jeszcze wpisów czasu.",
+      "timeEntriesEmpty": "W tym dniu nie ma jeszcze wpisów czasu.",
+      "timeEntriesUnread": "Nie udało się wczytać karty czasu pracy.",
       "toReview": "Do sprawdzenia",
       "todayDate": "Dzisiaj, {date}",
-      "totals": "Zapisano {recorded} · do sprawdzenia {toReview}",
-      "totalsReviewed": "Zapisano {recorded} · wszystko we wpisach czasu",
       "viewCalendar": "Kalendarz",
       "viewLabel": "Widok",
       "viewReview": "Przegląd"
@@ -369,6 +381,7 @@
     "searchingMatters": "Wyszukiwanie spraw…",
     "selectRange": "Wybierz przedział",
     "settings": "Ustawienia",
+    "skipFailed": "Nie udało się zapisać zmiany. Spróbuj ponownie.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "W tym przedziale także: {apps}, bez sprawy",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Nie udało się odczytać tego folderu."
     },
     "title": "Połączone foldery"
+  },
+  "localMcp": {
+    "activityDescription": "Zezwól lokalnym klientom MCP na odczyt zapisanych dni Aktywności, oczyszczonych tytułów i przypisań do spraw.",
+    "activityTitle": "Udostępnij oś czasu Aktywności",
+    "configCopied": "Konfiguracja skopiowana",
+    "configDescription": "Dodaj ten serwer w Claude Desktop, Claude Code, Codex lub Cursor, aby odpytywać udostępnione dane lokalne przez stdio.",
+    "configTitle": "Konfiguracja klienta",
+    "copyConfig": "Kopiuj konfigurację",
+    "description": "Udostępnij wybrane dane z tego komputera skonfigurowanym lokalnym klientom MCP przez stdio z użyciem lokalnego tokenu dostępu. Domyślnie wyłączone; podłączone aplikacje AI mogą przesyłać te dane zewnętrznym dostawcom AI.",
+    "errorSave": "Nie udało się zapisać ustawień lokalnego serwera MCP. Spróbuj ponownie.",
+    "managedOff": "Twoja organizacja wyłączyła lokalny dostęp MCP na tym komputerze.",
+    "rotateToken": "Odnów token",
+    "signInRequired": "Zaloguj się w aplikacji stella, aby włączyć lokalne udostępnianie MCP.",
+    "title": "Lokalny serwer MCP",
+    "transcribeDescription": "Zezwól lokalnym klientom MCP na przeglądanie, wyszukiwanie i odczyt zapisanej historii Transkrypcji.",
+    "transcribeTitle": "Udostępnij historię Transkrypcji"
   },
   "localSkills": {
     "add": "Dodaj folder",

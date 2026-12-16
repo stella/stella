@@ -119,6 +119,16 @@
     "copySummary": "Copy summary",
     "creatingDrafts": "Creating drafts…",
     "dayActivity": "Activity on {date}",
+    "dayLine": {
+      "billed": "Billed {duration}",
+      "entered": "Entered {duration}",
+      "label": "The day against the timesheet",
+      "missing": "Missing {duration}",
+      "recorded": "Recorded {duration}",
+      "unassigned": "Unassigned {duration}",
+      "unassignedWithSkipped": "Unassigned {duration} ({skipped} skipped)",
+      "unknown": "unknown"
+    },
     "dayNavigation": "Day",
     "delete": "Delete",
     "deleteAll": "Delete all activity",
@@ -306,6 +316,8 @@
     "retry": "Try again",
     "review": {
       "addManually": "Add time manually",
+      "allSkippedBody": "Put back anything you still want to turn into a time entry.",
+      "allSkippedTitle": "Only skipped work is left",
       "call": "Call in {app}",
       "caughtUpBody": "Nothing left to turn into time entries.",
       "caughtUpTitle": "You're caught up",
@@ -313,6 +325,8 @@
       "duration": "Duration",
       "durationValue": "{recorded} recorded · bills {billed}",
       "emptyPastDay": "No activity was recorded on this day.",
+      "entryBilled": "{worked} · bills {billed}",
+      "entryNotBilled": "{worked} · not billed",
       "job": "Turn your recorded work into time entries.",
       "makeEntry": "Make time entry",
       "mattersUnavailable": "Matters unavailable",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Activity is not recording",
       "suggestedMatter": "Suggested matter · {matter}",
       "time": "Time",
-      "timeEntriesCreated": "{count, plural, one {# time entry created from this day.} other {# time entries created from this day.}}",
-      "timeEntriesEmpty": "No time entries from this day yet.",
+      "timeEntriesEmpty": "No time entries on this day yet.",
+      "timeEntriesUnread": "The timesheet could not be read.",
       "toReview": "To review",
       "todayDate": "Today, {date}",
-      "totals": "{recorded} recorded · {toReview} to review",
-      "totalsReviewed": "{recorded} recorded · all in time entries",
       "viewCalendar": "Calendar",
       "viewLabel": "View",
       "viewReview": "Review"
@@ -369,6 +381,7 @@
     "searchingMatters": "Searching matters…",
     "selectRange": "Select a range",
     "settings": "Settings",
+    "skipFailed": "That change could not be saved. Try again.",
     "sliverApp": "{duration} {app}",
     "sliversNote": "Also in this period: {apps}, no matter",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "This folder could not be read."
     },
     "title": "Linked folders"
+  },
+  "localMcp": {
+    "activityDescription": "Allow local MCP clients to read recorded Activity days, scrubbed titles, and matter assignments.",
+    "activityTitle": "Share Activity timeline",
+    "configCopied": "Config copied",
+    "configDescription": "Add this server to Claude Desktop, Claude Code, Codex, or Cursor to query enabled local data over stdio.",
+    "configTitle": "Client configuration",
+    "copyConfig": "Copy config",
+    "description": "Expose selected on-device data to configured local MCP clients over stdio using a local access token. Off by default; connected AI clients may send returned data to external AI providers.",
+    "errorSave": "Could not save local MCP settings. Try again.",
+    "managedOff": "Your organization has turned off local MCP access on this computer.",
+    "rotateToken": "Rotate token",
+    "signInRequired": "Sign in to stella to enable local MCP sharing.",
+    "title": "Local MCP server",
+    "transcribeDescription": "Allow local MCP clients to list, search, and read your saved Transcribe history.",
+    "transcribeTitle": "Share Transcribe history"
   },
   "localSkills": {
     "add": "Add folder",

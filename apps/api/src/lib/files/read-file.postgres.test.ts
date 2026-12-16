@@ -5,7 +5,6 @@ import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { organization } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   entities,
   entityVersions,
@@ -19,7 +18,6 @@ import { readFileHandler } from "@/api/lib/files/read-file";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -153,10 +151,7 @@ if (!databaseUrl || !enabled) {
             purpose,
             readSessionAuthority: async () => null,
             recordAuditEvent,
-            scopedDb: asTestRaw<ScopedDb>(
-              async (fn: Parameters<ScopedDb>[0]) =>
-                await reader.transaction(fn),
-            ),
+            scopedDb: async (fn) => await reader.transaction(fn),
             source: { kind: "request", sessionId: "fixture-session" },
             userId,
             workspaceId,

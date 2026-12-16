@@ -22,7 +22,7 @@ import {
 } from "@stll/property-testing";
 
 import { user as authUser } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   BILLING_STATUS,
   featureEnrolments,
@@ -43,6 +43,7 @@ import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -116,7 +117,7 @@ const context = (workspaceIds = [ids.wsA1]) => ({
   safeDb: asTestRaw<SafeDb>(
     createSafeDb(db, workspaceIds, ids.orgA, ids.userA1),
   ),
-  scopedDb: asTestRaw<ScopedDb>(
+  scopedDb: driverScopedDb(
     createScopedDb(db, workspaceIds, ids.orgA, ids.userA1),
   ),
   session: { activeOrganizationId: ids.orgA },

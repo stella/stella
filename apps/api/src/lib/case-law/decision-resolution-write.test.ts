@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 
+import { compareCodeUnit } from "@stll/collation";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
+import { caseLawDecisionInputsFor } from "@/api/db/case-law-decision-trigger-inputs";
+import { caseLawDecisions } from "@/api/db/schema";
 import {
   citingChanged,
+  groupChangesOf,
   holderChanged,
   identifiersChanged,
+  regroupedRulings,
+  versionChanged,
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionState } from "@/api/lib/case-law/decision-resolution-write";
 import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
@@ -26,16 +34,50 @@ const stored = (
 ): DecisionResolutionState => ({
   present: true,
   holder: ["source", "21cdo/5/2019", "CZE", "cs", "2019-01-01"],
+  version: ["false"],
   citing: ["CZE", "cs", "2019-01-01"],
+  counted: ["source", "false", "false", "CZE", "2019-01-01"],
   retypeReads: [false],
   identifiers: [caseNumber, ecli],
   citationKey: "21cdo/5/2019",
+  languageGroupKey: "docket",
+  language: "cs",
+  isResolvable: true,
   country: "CZE",
   decisionDate: "2019-01-01",
   ...change,
 });
 
 const absent: DecisionResolutionState = { present: false };
+
+const MIGRATIONS = path.join(import.meta.dir, "../../../drizzle");
+
+/** The columns the newest definition of the statistics trigger fires on. */
+const statisticsTriggerColumns = (): string[] => {
+  const definition =
+    /CREATE (?:OR REPLACE )?TRIGGER case_law_citation_stats_decision_update\s+BEFORE UPDATE OF ([\w\s,]+?) ON case_law_decisions/gu;
+  const columns = readdirSync(MIGRATIONS)
+    .toSorted(compareCodeUnit)
+    .flatMap((migration) => {
+      const file = path.join(MIGRATIONS, migration, "migration.sql");
+      return existsSync(file)
+        ? [...readFileSync(file, "utf-8").matchAll(definition)]
+        : [];
+    })
+    .at(-1)?.[1];
+  return (columns ?? "").split(",").map((column) => column.trim());
+};
+
+test("the counted inputs are the columns the statistics trigger fires on", () => {
+  const counted = new Set(
+    caseLawDecisionInputsFor("citation-statistics").map(
+      ({ column }) => caseLawDecisions[column].name,
+    ),
+  );
+  expect([...counted].toSorted(compareCodeUnit)).toEqual(
+    statisticsTriggerColumns().toSorted(compareCodeUnit),
+  );
+});
 
 describe("decision resolution diff", () => {
   test("a decision that arrives or leaves changes who holds", () => {
@@ -49,6 +91,71 @@ describe("decision resolution diff", () => {
   test("an unchanged row changes nothing", () => {
     expect(holderChanged(stored(), stored())).toBe(false);
     expect(citingChanged(stored(), stored())).toBe(false);
+  });
+
+  test("text gained or lost changes the version, not the holder", () => {
+    const listed = stored({ version: ["true"] });
+    expect(versionChanged(stored(), listed)).toBe(true);
+    expect(versionChanged(listed, stored())).toBe(true);
+    expect(holderChanged(stored(), listed)).toBe(false);
+    expect(identifiersChanged(stored(), listed)).toBe(false);
+    expect(citingChanged(stored(), listed)).toBe(false);
+    expect(versionChanged(stored(), stored())).toBe(false);
+    // A row that comes or goes is a holder change already.
+    expect(versionChanged(absent, listed)).toBe(false);
+  });
+
+  test("a group is regrouped when a second row of one language comes or goes", () => {
+    const regrouped = (
+      before: DecisionResolutionState,
+      after: DecisionResolutionState,
+      rowsAfter: Record<string, number>,
+    ) =>
+      regroupedRulings(
+        groupChangesOf([{ before, after }]),
+        new Map([["docket", new Map(Object.entries(rowsAfter))]]),
+      );
+    expect(regrouped(absent, stored(), { cs: 2, fr: 1 })).toEqual(["docket"]);
+    expect(regrouped(stored(), absent, { cs: 1, fr: 1 })).toEqual(["docket"]);
+    // A first row of a language, or a third, changes nothing.
+    expect(regrouped(absent, stored(), { cs: 1, fr: 1 })).toEqual([]);
+    expect(regrouped(absent, stored(), { cs: 3 })).toEqual([]);
+    // A removal leaves the row and takes its ruling out of the count.
+    const removed = stored({ isResolvable: false });
+    expect(regrouped(stored(), removed, { cs: 1, fr: 1 })).toEqual(["docket"]);
+    expect(regrouped(removed, absent, { cs: 1, fr: 1 })).toEqual([]);
+    // Two rulings one write stores together form the group: nothing links
+    // to either yet. The last two leaving it is a change.
+    const pair = (
+      before: DecisionResolutionState,
+      after: DecisionResolutionState,
+    ) =>
+      groupChangesOf([
+        { before, after },
+        { before, after },
+      ]);
+    expect(
+      regroupedRulings(
+        pair(absent, stored()),
+        new Map([["docket", new Map([["cs", 2]])]]),
+      ),
+    ).toEqual([]);
+    expect(regroupedRulings(pair(stored(), removed), new Map())).toEqual([
+      "docket",
+    ]);
+    // Nor does one where another language already showed it.
+    expect(regrouped(absent, stored(), { cs: 2, fr: 2 })).toEqual([]);
+    expect(regrouped(stored({ language: "fr" }), stored(), { cs: 2 })).toEqual([
+      "docket",
+    ]);
+    expect(groupChangesOf([{ before: stored(), after: stored() }]).size).toBe(
+      0,
+    );
+    expect(
+      groupChangesOf([
+        { before: absent, after: stored({ languageGroupKey: null }) },
+      ]).size,
+    ).toBe(0);
   });
 
   test("holder and citing inputs are told apart", () => {

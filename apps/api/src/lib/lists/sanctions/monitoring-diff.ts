@@ -555,21 +555,23 @@ type LockMonitoringClaimOptions = Pick<
 const lockMonitoringClaim = async (
   tx: Transaction,
   { organizationId, claim }: LockMonitoringClaimOptions,
-) =>
-  claim === undefined
-    ? undefined
-    : new Set(
-        (
-          await tx.execute<{ contactId: SafeId<"contact"> }>(sql`
+) => {
+  if (claim === undefined) {
+    return undefined;
+  }
+  // The lease was stored from this same Date, so both sides hold whole
+  // milliseconds.
+  const { leaseExpiresAt, marks } = claim;
+  const locked = await tx.execute<{ contactId: SafeId<"contact"> }>(sql`
         SELECT mark.contact_id AS "contactId" FROM sanctions_contact_marks AS mark
-        JOIN jsonb_to_recordset(${JSON.stringify(claim.marks.map(({ contactId, generation }) => ({ contactId, generation: generation.toString() })))}::text::jsonb)
+        JOIN jsonb_to_recordset(${JSON.stringify(marks.map(({ contactId, generation }) => ({ contactId, generation: generation.toString() })))}::text::jsonb)
           AS claimed("contactId" uuid, generation bigint)
           ON mark.contact_id = claimed."contactId" AND mark.generation = claimed.generation
-        WHERE mark.organization_id = ${organizationId} AND mark.scheduled_at = ${claim.leaseExpiresAt}::timestamptz
+        WHERE mark.organization_id = ${organizationId} AND mark.scheduled_at = ${leaseExpiresAt}::timestamptz
         ORDER BY mark.contact_id FOR UPDATE OF mark
-      `)
-        ).map(({ contactId }) => contactId),
-      );
+      `);
+  return new Set(locked.map(({ contactId }) => contactId));
+};
 
 const indexRowsById = <T extends { id: SafeId<"contact"> }>(
   rows: readonly T[],

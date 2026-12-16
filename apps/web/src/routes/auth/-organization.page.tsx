@@ -14,10 +14,11 @@ import {
   useLocation,
   useNavigate,
 } from "@tanstack/react-router";
+import type { Organization } from "better-auth/plugins/organization";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { Avatar, AvatarFallback } from "@stll/ui/avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@stll/ui/avatar";
 import { Button } from "@stll/ui/button";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Field, FieldError, FieldLabel } from "@stll/ui/field";
@@ -60,6 +61,7 @@ import {
   getSignedOauthQuery,
   hasOauthPrompt,
 } from "@/lib/oauth-provider";
+import { organizationLogoSrc } from "@/lib/organization/logo";
 import { organizationListOptions } from "@/lib/organization/queries";
 import { getOrganizationSchema } from "@/lib/organization/utils";
 import { queryView } from "@/lib/query-view.logic";
@@ -204,7 +206,7 @@ const SignedInAccount = ({ disabled }: { disabled: boolean }) => {
 type OrganizationListProps = {
   isAccountSelection: boolean;
   isOauthPostLogin: boolean;
-  organizations: { id: string; name: string; slug: string }[];
+  organizations: Pick<Organization, "id" | "logo" | "name" | "slug">[];
 };
 
 const completeOrganizationFlow = async ({
@@ -316,28 +318,32 @@ const OrganizationList = ({
     <OrganizationPickerShell
       account={<SignedInAccount disabled={isSelectPending} />}
     >
-      {organizations.map((org) => (
-        <Button
-          className="w-full"
-          disabled={isSelectPending}
-          disabledReason={t("common.switchingOrganization")}
-          key={org.id}
-          onClick={() => selectOrg(org.id)}
-          variant="plain"
-        >
-          <OrganizationRowFace dimmed={isSelectPending}>
-            <Avatar className="size-10">
-              <AvatarFallback>{getInitials(org.name)}</AvatarFallback>
-            </Avatar>
-            <span>
-              <span className="block font-medium">{org.name}</span>
-              <span className="text-muted-foreground block text-sm">
-                {org.slug}
+      {organizations.map((org) => {
+        const logo = organizationLogoSrc(org.logo);
+        return (
+          <Button
+            className="w-full"
+            disabled={isSelectPending}
+            disabledReason={t("common.switchingOrganization")}
+            key={org.id}
+            onClick={() => selectOrg(org.id)}
+            variant="plain"
+          >
+            <OrganizationRowFace dimmed={isSelectPending}>
+              <Avatar aria-hidden="true" className="size-10">
+                {logo ? <AvatarImage alt="" src={logo} /> : null}
+                <AvatarFallback>{getInitials(org.name)}</AvatarFallback>
+              </Avatar>
+              <span>
+                <span className="block font-medium">{org.name}</span>
+                <span className="text-muted-foreground block text-sm">
+                  {org.slug}
+                </span>
               </span>
-            </span>
-          </OrganizationRowFace>
-        </Button>
-      ))}
+            </OrganizationRowFace>
+          </Button>
+        );
+      })}
     </OrganizationPickerShell>
   );
 };

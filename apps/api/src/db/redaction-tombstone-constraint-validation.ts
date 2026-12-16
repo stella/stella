@@ -55,7 +55,7 @@ const readCompletion = async (
     case "pending":
       return {
         type: "pending",
-        reason: `constraint ${CONSTRAINT_NAME} waits for the redaction tombstone backfill`,
+        reason: `constraint ${CONSTRAINT_NAME} waits for the redaction tombstone backfill (${backfill.reason})`,
         cursor: backfill.cursor,
         holdUntil: null,
         heldSince: null,

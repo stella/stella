@@ -26,7 +26,7 @@ const makeTaskTab = (id: string): TaskTab => ({
   workspaceId: "workspace-1",
 });
 
-const tabs: InspectorTab[] = [
+const tabs = [
   makeTaskTab("task-1"),
   {
     type: "pdf",
@@ -47,9 +47,11 @@ const tabs: InspectorTab[] = [
     pdfFileId: "pdf-2",
     workspaceId: "workspace-1",
   },
-];
+] satisfies InspectorTab[];
 
-const entityIds = ["task-1", "file-1", "task-2", "file-2"] as const;
+const entityIds = tabs.map((tab) =>
+  tab.type === "pdf" ? tab.entityId : tab.id,
+);
 
 const deletionSubsets: string[][] = [[]];
 for (const entityId of entityIds) {

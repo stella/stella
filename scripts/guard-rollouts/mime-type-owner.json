@@ -4,8 +4,7 @@
     "mime-type-owner/no-local-mime-type",
     "mime-type-owner/mime-type-suffix"
   ],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-19T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

@@ -10,7 +10,7 @@ import {
 } from "bun:test";
 import { inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   BUILT_IN_STYLE_USAGE_ITEM_ID,
   libraryUsageItems,
@@ -32,6 +32,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { readLibraryUsage } from "@/api/lib/templates/library-usage/read";
 import { buildTemplateS3Key } from "@/api/lib/templates/storage-keys";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -68,7 +69,7 @@ const memberDb = (
   database: TestDatabase = testDb,
 ): SafeDb =>
   toSafeDbMock(
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createScopedDb(database, [workspaceId], organizationId, userId),
     ),
   );

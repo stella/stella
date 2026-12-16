@@ -45,7 +45,7 @@ const MUTATION_OWNERS = {
     eraseFencedDecision: "redactCaseLawDecision",
   },
   "handlers/case-law/withdraw-document.ts": {
-    withdrawDocument: "withdrawDocument",
+    emptyRowTx: "emptyRowTx",
   },
   "handlers/case-law/ingestion/pipeline/settled-decision-writer.ts": {
     placeSettledRowsTx: "writeSettledDecisions",
@@ -63,7 +63,7 @@ const MUTATION_OWNERS = {
     requeueEmptiedDocumentBatchTx: "requeueEmptiedDocumentBatchTx",
   },
   "lib/scheduler/tasks/case-law-redaction-tombstone-backfill.ts": {
-    backfillCaseLawRedactionTombstones: "backfillCaseLawRedactionTombstones",
+    repairPageTx: "repairPageTx",
   },
   "scripts/backfill-corpus-storage.ts": {
     enqueueBackfillRow: "enqueueBackfillRow",

@@ -331,10 +331,27 @@ describe("the media type of a part of a file", () => {
       .tuple(byteOrderMarks, fc.uint8Array({ maxLength: 32 }))
       .map(([head, tail]) => Uint8Array.from([...head, ...tail])),
   );
-  const startsWithByteOrderMark = (bytes: Uint8Array) =>
-    (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) ||
-    (bytes[0] === 0xff && bytes[1] === 0xfe) ||
-    (bytes[0] === 0xfe && bytes[1] === 0xff);
+  const byteOrderMarkCharset = (bytes: Uint8Array) => {
+    if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+      return "utf-8";
+    }
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+      return "utf-16le";
+    }
+    return bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : null;
+  };
+  // The charsets a part may be read in: its byte-order mark's, else the one
+  // its container states, else any a file that declares none is saved in.
+  const readableCharsets = (bytes: Uint8Array, stated: string | null) => {
+    const declared = byteOrderMarkCharset(bytes) ?? stated;
+    return declared === null
+      ? ["utf-8", "windows-1250", "windows-1252", "iso-8859-2"]
+      : [declared];
+  };
+  const readsAsText = (bytes: Uint8Array, charset: string) =>
+    !/[^\P{Cc}\t\n\r]|\uFFFD/u.test(
+      new LabelledTextDecoder(charset).decode(bytes),
+    );
 
   test("a part is never typed as what its bytes contradict", async () => {
     await assertProperty(
@@ -352,19 +369,17 @@ describe("the media type of a part of a file", () => {
             fileName,
           });
           expect(declaredMimeMatchesMagic(mediaType, bytes)).toBe(true);
-          // Text is what the detector read as text, or text in the charset
-          // its byte-order mark or its container declares.
+          // Text is what the detector read as text, or bytes that hold no
+          // control or undefined character in a charset they may be read in.
           if (
             /^text\/|[/+](?:xml|json)$/u.test(mediaType) &&
             detectEmbeddedPayload(bytes).mimeType !== mediaType
           ) {
-            expect(charset !== null || startsWithByteOrderMark(bytes)).toBe(
-              true,
-            );
-            // A NUL byte is text only as half of a UTF-16 code unit.
-            if (!startsWithByteOrderMark(bytes) && charset !== "utf-16") {
-              expect(bytes.includes(0x00)).toBe(false);
-            }
+            expect(
+              readableCharsets(bytes, charset).some((label) =>
+                readsAsText(bytes, label),
+              ),
+            ).toBe(true);
           }
         },
       ),

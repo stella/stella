@@ -103,7 +103,7 @@ export type SamlResponseOptions = {
 };
 
 const toPem = (label: string, der: Uint8Array): string => {
-  const body = Buffer.from(der).toString("base64");
+  const body = der.toBase64();
   const lines = body.match(/.{1,64}/gu) ?? panic("empty DER");
   return `-----BEGIN ${label}-----\n${lines.join("\n")}\n-----END ${label}-----\n`;
 };

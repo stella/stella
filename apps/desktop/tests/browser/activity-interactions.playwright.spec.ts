@@ -37,6 +37,7 @@ const SNAPSHOT = {
   date: "2026-10-07",
   draftedEntries: [],
   manualAssignments: [],
+  skipped: [],
   pendingBatch: null,
   deletionStatus: "available",
   earliestDate: "2026-10-01",
@@ -101,6 +102,8 @@ type InstallNativeBoundaryOptions = {
   language?: "en" | "ar";
   batchValidation?: "accept" | "reject-first" | "hold-first";
   batchReceipt?: "save" | "fail-first" | "keep-pending";
+  /** Whether the day file keeps a skip or put-back. */
+  skippedWrite?: "save" | "fail";
   historyDeletion?:
     "available" | "keyMissing" | "unreadable" | "mixed" | "incompatible";
   /** How long the first paint may take; the default suits small fixtures. */
@@ -121,8 +124,9 @@ type InstallNativeBoundaryOptions = {
   /** The view the window last showed. The calendar unless a test reviews
    * the day: most tests here drive the calendar. */
   windowView?: ActivityWindowView;
-  /** The member's entries on the day from every device and the web. */
-  dayEntries?: DesktopDayEntriesResponse["entries"];
+  /** The member's entries on the day from every device and the web, or a
+   * timesheet that cannot be read. */
+  dayEntries?: DesktopDayEntriesResponse["entries"] | "unreadable";
   /** Whether this computer's matter learning can be read. */
   matterLearning?: "stored" | "unreadable";
   /** How a matter the day names outside the shortlist is resolved: the
@@ -227,6 +231,7 @@ const installNativeBoundary = async ({
   language = "en",
   batchValidation = "accept",
   batchReceipt = "save",
+  skippedWrite = "save",
   historyDeletion = "available",
   firstRenderTimeoutMs,
   view = "activity",
@@ -256,6 +261,7 @@ const installNativeBoundary = async ({
       language,
       batchValidation,
       batchReceipt,
+      skippedWrite,
       historyDeletion,
       drafting,
       generatedNarrative: GENERATED_NARRATIVE,
@@ -284,6 +290,7 @@ const installNativeBoundary = async ({
         language: desktopLanguage,
         batchValidation: validation,
         batchReceipt: receipt,
+        skippedWrite: skippedWriteFixture,
         historyDeletion: historyState,
         drafting: draftingFixture,
         generatedNarrative,
@@ -678,6 +685,12 @@ const installNativeBoundary = async ({
           }
           return undefined;
         },
+        activity_set_skipped: () => {
+          if (skippedWriteFixture === "fail") {
+            throw new Error("Activity day file could not be written");
+          }
+          return undefined;
+        },
         time_entry_search_matters: () =>
           [
             {
@@ -768,8 +781,18 @@ const installNativeBoundary = async ({
         },
         // Nothing on these matters from another computer or the web, unless
         // a test says so.
-        time_entry_day_entries: () =>
-          ({ entries: dayEntriesFixture }) satisfies DesktopDayEntriesResponse,
+        // No receipt is forgotten: the day holds every entry made here.
+        time_entry_day_entries: () => {
+          if (dayEntriesFixture === "unreadable") {
+            throw new Error("Response unavailable");
+          }
+          return {
+            ...({
+              entries: dayEntriesFixture,
+            } satisfies DesktopDayEntriesResponse),
+            forgotten: [],
+          };
+        },
         time_entry_submit_batch_confirmed: async (args) => {
           batchAttempts += 1;
           if (validation === "hold-first" && batchAttempts === 1) {
@@ -4368,6 +4391,196 @@ test("a matter's billing default sets Billable, and a skipped row can be put bac
   expect(batchRequests(await tauriInvocations(page))).toEqual([]);
 });
 
+test("a skip the day file cannot keep is taken back and said", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    skippedWrite: "fail",
+  });
+  const mail = page
+    .getByRole("listitem")
+    .filter({ hasText: "Client correspondence" });
+  await mail.getByRole("button", { name: review.makeEntry }).click();
+  await page
+    .locator("[data-activity-entry-editor]")
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await expect(page.getByRole("alert")).toHaveText(
+    enMessages.activity.skipFailed,
+  );
+  // The row is back to review, never shown as skipped when it is not.
+  await expect(mail).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "1 skipped" })).toHaveCount(0);
+});
+
+test("with every row skipped, the review is not caught up and its totals count what was skipped", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const editor = page.locator("[data-activity-entry-editor]");
+  for (const title of ["Lease review.docx", "Client correspondence"]) {
+    const row = page.getByRole("listitem").filter({ hasText: title });
+    await row.getByRole("button", { name: review.makeEntry }).click();
+    await editor
+      .getByRole("button", { name: enMessages.onboarding.skip })
+      .click();
+    await expect(row).toHaveCount(0);
+  }
+  await expect(page.getByText(review.caughtUpTitle)).toHaveCount(0);
+  await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
+  await expect(
+    page.locator('[data-activity-day-line] [data-part="unassigned"]'),
+  ).toHaveText(
+    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
+      duration: "45 min",
+      skipped: "45 min",
+    }),
+  );
+});
+
+/** One part of the header's day line. */
+const dayLinePart = (page: Page, part: string) =>
+  page.locator(`[data-activity-day-line] [data-part="${part}"]`);
+
+/** A message with its arguments in place. */
+const filled = (message: string, values: Record<string, string>) => {
+  let text = message;
+  for (const [name, value] of Object.entries(values)) {
+    text = text.replace(`{${name}}`, () => value);
+  }
+  return text;
+};
+
+test("the day line sets recorded time against the timesheet, and the review lists the timesheet's entries", async ({
+  page,
+}) => {
+  const entry = {
+    matterId: "matter-1",
+    matterName: "Lease review",
+    matterReference: "L/7",
+  };
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    dayEntries: [
+      {
+        ...entry,
+        id: "web-1",
+        narrative: "Reviewed the lease and its annexes",
+        durationMinutes: 45,
+        billedMinutes: 48,
+        splitFrom: null,
+      },
+      {
+        ...entry,
+        id: "web-2",
+        narrative: "Call with the landlord",
+        durationMinutes: 12,
+        billedMinutes: 0,
+        splitFrom: null,
+      },
+    ],
+  });
+  const { dayLine } = enMessages.activity;
+  for (const [part, duration] of [
+    ["recorded", "45 min"],
+    ["entered", "57 min"],
+    ["unassigned", "45 min"],
+    ["missing", "0 min"],
+    ["billed", "48 min"],
+  ] as const) {
+    await expect(dayLinePart(page, part)).toHaveText(
+      filled(dayLine[part], { duration }),
+    );
+  }
+  const entries = page.getByRole("region", {
+    name: enMessages.activity.timeEntries,
+  });
+  await expect(entries.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    entries.getByRole("listitem").filter({ hasText: "Reviewed the lease" }),
+  ).toContainText("45 min · bills 48 min");
+  await expect(
+    entries.getByRole("listitem").filter({ hasText: "Call with the landlord" }),
+  ).toContainText("12 min · not billed");
+});
+
+test("a timesheet that cannot be read leaves the day line's entered and billed time unknown, with a way to read it again", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    dayEntries: "unreadable",
+  });
+  const { dayLine } = enMessages.activity;
+  for (const part of ["entered", "billed"] as const) {
+    await expect(dayLinePart(page, part)).toHaveText(
+      filled(dayLine[part], { duration: dayLine.unknown }),
+    );
+  }
+  await expect(page.getByText(review.timeEntriesUnread)).toBeVisible();
+  const reads = async () =>
+    (await tauriInvocations(page)).filter(
+      ({ command }) => command === "time_entry_day_entries",
+    ).length;
+  const before = await reads();
+  await page
+    .locator("header")
+    .getByRole("button", { name: enMessages.activity.retry })
+    .click();
+  await expect.poll(reads).toBe(before + 1);
+});
+
+test("a matter's seconds that claim no whole minute leave nothing to review, and the day line still counts them as unassigned", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...REVIEW_SNAPSHOT,
+      segments: [
+        ...REVIEW_SNAPSHOT.segments.slice(0, 1),
+        {
+          appIdentifier: "com.example.editor",
+          appName: "Example Editor",
+          document: "/Matters/Annex.docx",
+          matterId: "matter-2",
+          start: "2026-10-07T09:31:00Z",
+          end: "2026-10-07T09:31:10Z",
+        },
+      ],
+    },
+    windowView: "review",
+  });
+  const lease = page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" });
+  await lease.getByRole("button", { name: review.makeEntry }).click();
+  await page
+    .locator("[data-activity-entry-editor]")
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await expect(page.getByText(review.allSkippedTitle)).toBeVisible();
+  // Unassigned is recorded time no entry holds: the skipped row and the
+  // seconds in no row alike.
+  await expect(dayLinePart(page, "unassigned")).toHaveText(
+    filled(enMessages.activity.dayLine.unassignedWithSkipped, {
+      duration: "30 min",
+      skipped: "30 min",
+    }),
+  );
+});
+
 test("with only short activities left, nothing hidden opens and no search message shows", async ({
   page,
 }) => {
@@ -4595,7 +4808,18 @@ test("an entry says what its matter already has from elsewhere that day", async 
     page,
     snapshot: REVIEW_SNAPSHOT,
     windowView: "review",
-    dayEntries: [{ id: "web-1", matterId: "matter-1", durationMinutes: 45 }],
+    dayEntries: [
+      {
+        id: "web-1",
+        matterId: "matter-1",
+        matterName: "Lease review",
+        matterReference: "L/7",
+        narrative: "Reviewed the lease",
+        durationMinutes: 45,
+        billedMinutes: 48,
+        splitFrom: null,
+      },
+    ],
   });
   await page
     .getByRole("listitem")

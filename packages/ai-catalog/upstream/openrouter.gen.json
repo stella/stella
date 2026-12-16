@@ -265,6 +265,12 @@
       }
     },
     {
+      "id": "deepseek/deepseek-v4.1-flash-1214:batch",
+      "reasoning": {
+        "default_effort": "high"
+      }
+    },
+    {
       "id": "deepseek/deepseek-v4.1-flash:batch",
       "reasoning": {
         "default_effort": "high"

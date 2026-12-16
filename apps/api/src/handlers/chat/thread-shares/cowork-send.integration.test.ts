@@ -6,7 +6,7 @@ import { CHAT_THREAD_SHARE_REFUSAL_CODE } from "@stll/api-contract/chat-thread-s
 import { CHAT_TURN_INTENT } from "@stll/api-contract/chat-turn-request";
 import { createTestState } from "@stll/test-state";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessageRewrites,
   chatMessages,
@@ -28,6 +28,7 @@ import {
 import type { ChatHarness } from "@/api/tests/helpers/chat-approval-harness";
 import { installScriptedProvider } from "@/api/tests/helpers/chat-scripted-provider";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -66,7 +67,7 @@ const harnessOf = (
   userId: SafeId<"user">,
   workspaceIds: SafeId<"workspace">[],
 ): ChatHarness => {
-  const scopedDb = asTestRaw<ScopedDb>(
+  const scopedDb = driverScopedDb(
     createScopedDb(testDb, workspaceIds, ids.orgA, userId),
   );
   const safeDb = asTestRaw<SafeDb>(

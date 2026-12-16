@@ -1100,7 +1100,7 @@ const projectDecisionPage = async (
           written: writtenDecisions(pageIds.map((id) => ({ id }))),
         };
       },
-      { holderReopen: "keep-links" },
+      { countedInputs: "kept", holderReopen: "keep-links" },
     );
     const rewrittenIds = new Set(rewritten);
     const graceBoundary =

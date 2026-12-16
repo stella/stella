@@ -163,14 +163,14 @@ const readWorkCitationRows = async (
       // can be one, since an incoming row is resolved by construction.
       // Decided against the stored far end, so a queued one keeps the row
       // shown or hidden as it was.
-      visible: sql<boolean>`(
+      fromOpenSource: sql<boolean>`(
           ${candidates.farEndId} IS NULL
         OR (
           ${relatedSource.id} IS NOT NULL
           AND ${redistributableCaseLawSourceFor(relatedSource.descriptor)}
-          AND ${inArray(relatedDecision.country, [...countries])}
         )
       )`,
+      inReadableCountry: sql<boolean>`(${inArray(relatedDecision.country, [...countries])}) IS TRUE`,
     })
     .from(candidates)
     .leftJoin(relatedDecision, eq(relatedDecision.id, candidates.farEndId))
@@ -179,11 +179,18 @@ const readWorkCitationRows = async (
     .limit(pageLimit() + 1);
 
   return {
-    // A queued far end prints unlinked: its target is not handed on.
-    rows: rows.map((row) => ({
-      ...row,
-      target: row.relatedId === null ? null : row.target,
-    })),
+    rows: rows.map(({ fromOpenSource, inReadableCountry, ...row }) => {
+      // A far end that is queued, or in a country not public yet, prints
+      // unlinked: neither its id nor its target is handed on. The citing end
+      // of an incoming row is the row itself, so that one is hidden instead.
+      const linked = row.relatedId !== null && inReadableCountry;
+      return {
+        ...row,
+        relatedId: linked || direction === "incoming" ? row.relatedId : null,
+        target: linked ? row.target : null,
+        visible: fromOpenSource && (direction === "outgoing" || linked),
+      };
+    }),
     windowSize,
   };
 };

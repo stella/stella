@@ -9,7 +9,6 @@ import {
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { ScopedDb } from "@/api/db/safe-db-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   BUSINESS_REGISTRY_DISPATCH,
@@ -21,6 +20,7 @@ import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import type { FileDelivery } from "@/api/lib/file-delivery/delivery";
 import type { SignedDownloadSource } from "@/api/lib/s3-presign";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import type { ChatThirdPartyBoundary } from "../third-party-boundary";
 import {
@@ -63,7 +63,7 @@ const toolOptions = (
   enabledHandlers,
   organizationId: toSafeId<"organization">("fixture-org"),
   userId: toSafeId<"user">("fixture-user"),
-  scopedDb: asTestRaw<ScopedDb>(() =>
+  scopedDb: scopedDbDouble(async () =>
     panic("Delivery is replaced in these tests"),
   ),
   refRegistry: createChatRefRegistry(),

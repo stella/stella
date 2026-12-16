@@ -69,7 +69,6 @@ import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
-import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 /**
  * What a chunk must prove: its raw envelopes ride in their decisions' packs,
@@ -478,7 +477,8 @@ test("a raw envelope keeps its pack alive after its decision's payloads move to 
       .where(eq(caseLawCorpusUploadIntents.packKey, packKey));
     const cleanup = await reconcileCaseLawCorpusUploadIntents({
       limit: 10,
-      safeDb: toSafeDbMock(scopedDb),
+      scopedDb,
+      signal: new AbortController().signal,
     });
     expect(cleanup.claimed).toBe(1);
     expect(

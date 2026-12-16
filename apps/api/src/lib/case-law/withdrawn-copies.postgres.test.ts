@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
   caseLawIndexJobs,
@@ -22,6 +21,7 @@ import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 import {
   CaseLawWithdrawalReadError,
@@ -45,10 +45,7 @@ describe.skipIf(!enabled)("withdrawn copies (postgres)", () => {
   const userId = mintAuthProviderId<"user">();
   const tenantDb = createScopedDb(markRlsDatabase(db), [], orgId, userId);
   const annotationId = createSafeId<"legalReaderAnnotation">();
-  const scopedDb = asTestRaw<ScopedDb>(
-    async (read: (tx: typeof db) => Promise<unknown>) =>
-      await db.transaction(async (tx) => await read(asTestRaw(tx))),
-  );
+  const scopedDb = transactionScopedDb(db);
   let lookups = 0;
   const reader = asTestRaw<CaseLawPublicReadDb>(
     async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) => {

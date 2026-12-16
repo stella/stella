@@ -5,7 +5,6 @@ import { and, eq, inArray } from "drizzle-orm";
 import { DESKTOP_BILLING_DRAFT_REFUSAL_CODE } from "@stll/api-contract/desktop-billing-drafts";
 import { createTestState } from "@stll/test-state";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   billingDraftUserSettings,
   organizationSettings,
@@ -28,6 +27,7 @@ import {
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createUnreachableTextModel } from "@/api/tests/helpers/unreachable-text-model";
 import {
   createTestIds,
@@ -117,7 +117,7 @@ const authorizeAccount = async (request: Request) => {
     userId,
     keyId: "linked-desktop",
     memberRole: sessionMemberRole("member"),
-    scopedDb: asTestRaw<ScopedDb>(
+    scopedDb: driverScopedDb(
       createMembershipScopedDb(db, {
         organizationId,
         userId,

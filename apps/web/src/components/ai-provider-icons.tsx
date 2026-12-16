@@ -7,12 +7,12 @@ import {
   AntigravityLogoIcon,
   ClaudeLogoIcon,
   GeminiLogoIcon,
+  MicrosoftIcon,
   OpenAILogoIcon,
 } from "@stll/ui/brand-icons";
 import { BlocksIcon, SparklesIcon, WindIcon } from "@stll/ui/icons";
 
 import type { ProviderValue } from "@/components/ai-config-role-models.logic";
-import { MicrosoftIcon } from "@/components/auth/sign-in-brand-marks";
 
 type IconProps = ComponentProps<"svg">;
 type IconComponent = ComponentType<IconProps>;

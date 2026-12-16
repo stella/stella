@@ -147,10 +147,11 @@ export const LEGAL_ATLAS_RUNNER_ENV = {
     fallback: true,
   }),
   // Decisions in the first batch of the citation-authority sweep; the shared
-  // load governor sizes and spaces the batches after it.
+  // load governor sizes and spaces the batches after it. Small, because a
+  // batch holds the rows it writes: the governor grows it while it stays short.
   citationAuthorityBatchSize: readIntegerEnv({
     name: "CITATION_AUTHORITY_BATCH_SIZE",
-    fallback: 5000,
+    fallback: 100,
     min: 1,
   }),
   // Rows examined per statement. The bound on one batch's cost: candidate

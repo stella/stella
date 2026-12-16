@@ -112,7 +112,7 @@ export const TaskAssignees = ({
               }
               setMembers(listMatterMembers({ fetch, matterId, source }));
             }}
-            size="sm"
+            size="touch"
             variant="outline"
           >
             {members === null ? t("assign") : t("doneAssigning")}

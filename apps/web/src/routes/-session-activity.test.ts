@@ -43,7 +43,7 @@ describe("session activity observation", () => {
     expect(isSessionActivityCancelled(error, controller.signal)).toBe(true);
   });
 
-  test.each(["abort", "dispose", "failure"] as const)(
+  test.each(["abort", "dispose", "failure"])(
     "handles rejected heartbeat requests on %s",
     async (mode) => {
       let now = 0;
@@ -79,8 +79,9 @@ describe("session activity observation", () => {
     },
   );
 
-  test("observes only visible focused pages, at most every fifteen minutes", async () => {
-    for (const visibilityState of ["visible", "hidden"] as const) {
+  test.each(["visible", "hidden"])(
+    "observes only visible focused pages at most every fifteen minutes with visibility %s",
+    async (visibilityState) => {
       for (const focused of [true, false]) {
         let now = 0;
         let observations = 0;
@@ -112,8 +113,8 @@ describe("session activity observation", () => {
           visibilityState === "visible" && focused ? 1 : 0,
         );
       }
-    }
-  });
+    },
+  );
 
   test("coalesces focus and timer observations and aborts on frame disposal", async () => {
     let now = 0;

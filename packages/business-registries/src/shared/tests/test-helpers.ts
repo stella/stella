@@ -127,6 +127,10 @@ const registryMutationLocations = (
       return;
     }
     for (const [key, child] of Object.entries(value)) {
+      // JSON drops an undefined field: the response holds none to mutate.
+      if (child === undefined) {
+        continue;
+      }
       locations.push({ type: "record", record: value, key });
       visit(child);
     }

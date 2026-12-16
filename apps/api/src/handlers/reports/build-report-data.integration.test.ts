@@ -15,7 +15,7 @@ import {
 } from "bun:test";
 import { inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { documentReviewFindings, documentReviewRuns } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import {
@@ -30,7 +30,7 @@ import type {
   DocumentReviewRunBasis,
   DocumentReviewRunStatus,
 } from "@/api/lib/document-review/run-contract";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -154,7 +154,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   ids = fixture.ids;
   const scoped = createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
-  safeDb = toSafeDbMock(asTestRaw<ScopedDb>(scoped));
+  safeDb = toSafeDbMock(driverScopedDb(scoped));
 });
 
 afterAll(async () => {

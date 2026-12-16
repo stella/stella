@@ -1,8 +1,7 @@
 {
   "id": "no-date-under-timestamp-cast",
   "rules": ["no-truncated-timestamp-comparison/no-date-under-timestamp-cast"],
-  "type": "changed-lines",
-  "expiresAt": "2026-11-21T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

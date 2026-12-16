@@ -210,7 +210,7 @@ const createFixture = async (client: SQL, kind: "date" | "receipt") => {
       "INSERT INTO case_law_sources (id, adapter_key) VALUES ('00000000-0000-0000-0000-000000000001', 'cz-regional')",
     );
     await client.unsafe(
-      "INSERT INTO case_law_decisions (id, source_id, country, decision_date) SELECT overlay(overlay(md5(i::text) placing '4' from 13) placing '8' from 17)::uuid, '00000000-0000-0000-0000-000000000001'::uuid, 'CZE', '9999-01-01'::date FROM generate_series(1, 100) i",
+      "INSERT INTO case_law_decisions (id, source_id, country, language, decision_date) SELECT overlay(overlay(md5(i::text) placing '4' from 13) placing '8' from 17)::uuid, '00000000-0000-0000-0000-000000000001'::uuid, 'CZE', 'cs', '9999-01-01'::date FROM generate_series(1, 100) i",
     );
   } else {
     await createTable(getTableName(corpusIndexProjectionIntents), [

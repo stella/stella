@@ -15,7 +15,7 @@ import {
 } from "@stll/api-contract/browser-downloads";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import { entities, entityVersions, userFiles } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { UploadUserFileDependencies } from "@/api/handlers/chat/upload-files";
@@ -29,6 +29,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { largeScannedPdf } from "@/api/tests/helpers/large-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -113,7 +114,7 @@ const post = async ({
       safeDb: asTestRaw<SafeDb>(
         createSafeDb(testDb, reachable, organizationId, userId),
       ),
-      scopedDb: asTestRaw<ScopedDb>(
+      scopedDb: driverScopedDb(
         createScopedDb(testDb, reachable, organizationId, userId),
       ),
       session: { activeOrganizationId: organizationId },

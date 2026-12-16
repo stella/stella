@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatMessages,
   chatThreadCompactions,
@@ -25,7 +25,7 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { seedActiveChatCompaction } from "@/api/tests/helpers/chat-compaction-checkpoint";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -56,7 +56,7 @@ beforeAll(async () => {
   // differs from production only in the query-result driver (erased at
   // runtime), so it is cast to the production ScopedDb shape.
   const scoped = createScopedDb(testDb, [ids.wsA1], ids.orgA, ids.userA1);
-  safeDb = toSafeDbMock(asTestRaw<ScopedDb>(scoped));
+  safeDb = toSafeDbMock(driverScopedDb(scoped));
 });
 
 afterAll(async () => {

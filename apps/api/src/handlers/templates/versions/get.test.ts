@@ -16,6 +16,7 @@ import {
 import type { S3SigningScope } from "@/api/lib/s3-presign";
 import { redeemFileDeliveryLink } from "@/api/tests/file-delivery-links";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { getTemplateVersionHandler } from "../versions";
 
@@ -87,13 +88,10 @@ const makeScopedDb = (scenario: LookupScenario = "found") => {
     },
   };
 
-  // SAFETY: test stub; the fake tx implements exactly the query surface
-  // `getTemplateVersionHandler` touches.
-  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test double; see SAFETY above
-  const scopedDb = (async (fn: (value: typeof tx) => unknown) => {
+  const scopedDb: ScopedDb = async (run) => {
     transactionCount += 1;
-    return await fn(tx);
-  }) as unknown as ScopedDb;
+    return await run(transactionDouble(tx));
+  };
 
   return {
     getTransactionCount: () => transactionCount,

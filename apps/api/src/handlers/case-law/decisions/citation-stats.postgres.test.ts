@@ -1,7 +1,8 @@
 import { panic } from "better-result";
 import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, type SQL as SQLChunk, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import fc from "fast-check";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -15,13 +16,19 @@ import {
   caseLawSources,
 } from "@/api/db/schema";
 import { createDatabase } from "@/api/db/sql-client";
+import type { Transaction } from "@/api/db/types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
+import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution-sql";
+import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { withInterleaving } from "@/api/tests/helpers/transaction-interleaving";
+import type { InterleavingToken } from "@/api/tests/helpers/transaction-interleaving";
 
 import {
   CITATION_TIMELINE_MAX_YEARS,
@@ -96,10 +103,10 @@ const compareFilteredSummary = async (client: SQL, ids: string[]) => {
       LEFT JOIN case_law_decisions d ON d.id = e.cited_decision_id
       LEFT JOIN case_law_sources source ON source.id = d.source_id
       WHERE e.kind = 'precedent' AND e.citing_decision_id = ANY($1::uuid[])
+        -- The subject prints it, so it counts whatever the far end's country.
         AND (e.cited_decision_id IS NULL OR (
           ${publishedCaseLawDecisionSqlFor("d")}
-          AND ${redistributableCaseLawSourceSqlFor("source")}
-          AND d.country = ANY($2::text[])))
+          AND ${redistributableCaseLawSourceSqlFor("source")}))
     ) SELECT decision_id, direction, year, polarity,
         count(*)::double precision AS count, false AS capped
       FROM visible_edges GROUP BY decision_id, direction, year, polarity
@@ -178,7 +185,10 @@ const withFixture = async (
             decisionDate: "2020-01-01",
             metadata: {},
           });
-          await client`SELECT refresh_decision_citation_stats(${id}::uuid)`;
+        }
+        for (const decisionId of ids) {
+          // db-await-in-loop: one decision per refresh, four in all
+          await refreshDecisionCitationStats({ tx: db, decisionId });
         }
         await run({ client, ids, sources: sources.map(({ id }) => id) });
       } finally {
@@ -199,6 +209,337 @@ const insertEdge = async (
   return id;
 };
 
+/**
+ * Decisions in id order, `low` first. `twin` shares the statistics stripe of
+ * `high` and nothing else.
+ */
+type CrossingIds = Record<
+  "low" | "middle" | "twin" | "high",
+  SafeId<"caseLawDecision">
+>;
+
+const crossingDecisionIds = async (client: SQL): Promise<CrossingIds> => {
+  // More ids than there are stripes, so two of them share one.
+  const candidates = Array.from({ length: 200 }, () =>
+    createSafeId<"caseLawDecision">(),
+  ).toSorted(compareCodeUnit);
+  const [low, middle, ...rest] = candidates;
+  if (!low || !middle) {
+    panic("expected decision ids");
+  }
+  const [pair] = await client<{ twin: string; high: string }[]>`
+    WITH striped AS (
+      SELECT id, (hashtextextended('decision-citation-stats:' || id, 0) & 127) AS stripe
+      FROM unnest(${client.array(rest, "TEXT")}::text[]) AS id
+    )
+    SELECT a.id AS twin, b.id AS high FROM striped a JOIN striped b USING (stripe)
+    WHERE a.id < b.id ORDER BY a.id, b.id LIMIT 1`;
+  if (!pair) {
+    panic("expected two decisions on one stripe");
+  }
+  return {
+    low,
+    middle,
+    twin: toSafeId<"caseLawDecision">(pair.twin),
+    high: toSafeId<"caseLawDecision">(pair.high),
+  };
+};
+
+/** The citation count stored on each of the crossing's decisions. */
+const storedCounts = async (
+  db: ReturnType<typeof createDatabase>,
+  ids: CrossingIds,
+): Promise<Record<keyof CrossingIds, number | undefined>> => {
+  const rows = await db
+    .select({ id: caseLawDecisions.id, count: caseLawDecisions.citationCount })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.id, Object.values(ids)));
+  const countOf = (id: string) => rows.find((row) => row.id === id)?.count;
+  return {
+    low: countOf(ids.low),
+    middle: countOf(ids.middle),
+    twin: countOf(ids.twin),
+    high: countOf(ids.high),
+  };
+};
+
+type CrossingStep = {
+  name: string;
+  run: (tx: Transaction) => Promise<unknown>;
+};
+type LockCrossing = {
+  edges: { id: string; citing: string; cited: string | null }[];
+  a: CrossingStep[];
+  b: CrossingStep[];
+  schedule: InterleavingToken[];
+  /** The stored citation counts a sweep among the steps leaves. */
+  authorityCounts?: Record<"low" | "middle" | "high", number>;
+};
+
+const SWEEP_INSTANT = new Date("2026-06-05T00:00:00.000Z");
+/** One authority batch over the crossing's decisions and no earlier one. */
+const sweepBatch = async (
+  tx: Parameters<typeof recomputeCitationAuthorityBatch>[0],
+  { low }: Pick<CrossingIds, "low">,
+) =>
+  await recomputeCitationAuthorityBatch(tx, {
+    // The ids lead with their millisecond; this is the least one of `low`'s.
+    after: `${low.slice(0, 13)}-0000-0000-000000000000`,
+    limit: 4,
+    now: { type: "pinned", at: SWEEP_INSTANT },
+    courtWeightEntries: [],
+  });
+const sweepOf = (ids: CrossingIds): CrossingStep => ({
+  name: "sweep",
+  run: async (tx) => await sweepBatch(tx, ids),
+});
+const named = (name: string, { run }: CrossingStep): CrossingStep => ({
+  name,
+  run,
+});
+const lockRows = (...ids: SafeId<"caseLawDecision">[]): CrossingStep => ({
+  name: "lock-rows",
+  run: async (tx) =>
+    await tx
+      .select({ id: caseLawDecisions.id })
+      .from(caseLawDecisions)
+      .where(inArray(caseLawDecisions.id, ids))
+      .orderBy(caseLawDecisions.id)
+      .for("no key update"),
+});
+const lockRowForUpdate = (id: SafeId<"caseLawDecision">): CrossingStep => ({
+  name: "lock-rows",
+  run: async (tx) => await lockCaseLawDecisionRows({ tx, decisionIds: [id] }),
+});
+const refreshOf = (id: SafeId<"caseLawDecision">): CrossingStep => ({
+  name: "refresh",
+  run: async (tx) => await refreshDecisionCitationStats({ tx, decisionId: id }),
+});
+/** Admits the rest of the transaction to the citation graph. */
+const admit: CrossingStep = {
+  name: "admit",
+  run: async (tx) =>
+    await runCitationGraphTransaction(
+      async (run) => await run(tx),
+      async () => await Promise.resolve(),
+    ),
+};
+const unpublish = (id: SafeId<"caseLawDecision">): CrossingStep => ({
+  name: "unpublish",
+  run: async (tx) =>
+    await tx
+      .update(caseLawDecisions)
+      .set({ redactedAt: new Date("2026-03-01T00:00:00Z") })
+      .where(eq(caseLawDecisions.id, id)),
+});
+/** One statement over every edge, in the order they were inserted. */
+const updateEdges = (
+  edges: LockCrossing["edges"],
+  set: SQLChunk,
+): CrossingStep => ({
+  name: "update-edges",
+  run: async (tx) =>
+    await tx.execute(sql`
+      UPDATE case_law_citations SET ${set}
+      WHERE id IN (${sql.join(
+        edges.map(({ id }) => sql`${id}::uuid`),
+        sql`, `,
+      )})`),
+});
+
+/** Each of three decisions cited once, so a sweep has a value for each. */
+const citedInACircle = ({
+  low,
+  middle,
+  high,
+}: CrossingIds): LockCrossing["edges"] => [
+  { id: Bun.randomUUIDv7(), citing: middle, cited: low },
+  { id: Bun.randomUUIDv7(), citing: high, cited: middle },
+  { id: Bun.randomUUIDv7(), citing: low, cited: high },
+];
+
+/**
+ * Two transactions that meet on decision rows and statistics stripes, each
+ * under the protocol its kind follows: a writer takes its rows by id before
+ * the stripes, and a second writer waits at the graph's gate. Neither may end
+ * in a deadlock.
+ */
+const LOCK_CROSSINGS: readonly {
+  name: string;
+  arrange: (ids: CrossingIds) => LockCrossing;
+}[] = [
+  {
+    name: "a statement over edges of descending decisions against a holder of the first that refreshes the last",
+    arrange: ({ low, middle, high }) => {
+      const edges = [
+        { id: Bun.randomUUIDv7(), citing: high, cited: null },
+        { id: Bun.randomUUIDv7(), citing: low, cited: middle },
+      ];
+      return {
+        edges,
+        a: [updateEdges(edges, sql`polarity = 'positive'`)],
+        b: [lockRows(low), refreshOf(high)],
+        schedule: [
+          "b.lock-rows",
+          "a.update-edges",
+          "b.refresh",
+          "b.commit",
+          "a.commit",
+        ],
+      };
+    },
+  },
+  {
+    name: "a statement over several edges against a refresh that shares only a stripe",
+    arrange: ({ low, twin, high }) => {
+      const edges = [
+        { id: Bun.randomUUIDv7(), citing: high, cited: null },
+        { id: Bun.randomUUIDv7(), citing: low, cited: null },
+      ];
+      return {
+        edges,
+        a: [updateEdges(edges, sql`polarity = 'positive'`)],
+        b: [lockRows(low), refreshOf(twin)],
+        schedule: [
+          "b.lock-rows",
+          "a.update-edges",
+          "b.refresh",
+          "b.commit",
+          "a.commit",
+        ],
+      };
+    },
+  },
+  {
+    name: "unpublishing a decision and then updating its edge against a refresh of its neighbour",
+    arrange: ({ low, high }) => {
+      const edges = [{ id: Bun.randomUUIDv7(), citing: low, cited: high }];
+      return {
+        edges,
+        a: [unpublish(low), updateEdges(edges, sql`polarity = 'positive'`)],
+        b: [refreshOf(high)],
+        schedule: [
+          "a.unpublish",
+          "b.refresh",
+          "a.update-edges",
+          "a.commit",
+          "b.commit",
+        ],
+      };
+    },
+  },
+  {
+    name: "two writers whose edges move to each other's decision, outside the rows they locked",
+    arrange: ({ low, middle, high }) => {
+      const first = { id: Bun.randomUUIDv7(), citing: high, cited: middle };
+      const second = { id: Bun.randomUUIDv7(), citing: low, cited: null };
+      return {
+        edges: [first, second],
+        a: [
+          admit,
+          lockRows(middle, high),
+          unpublish(middle),
+          updateEdges([first], sql`cited_decision_id = ${low}::uuid`),
+        ],
+        b: [
+          admit,
+          lockRows(low),
+          updateEdges([second], sql`cited_decision_id = ${high}::uuid`),
+        ],
+        schedule: [
+          "a.admit",
+          "b.admit",
+          "a.lock-rows",
+          "a.unpublish",
+          "a.update-edges",
+          "a.commit",
+          "b.lock-rows",
+          "b.update-edges",
+          "b.commit",
+        ],
+      };
+    },
+  },
+  {
+    name: "unpublishing a decision against a holder of its earlier neighbour that refreshes it",
+    arrange: ({ low, high }) => ({
+      edges: [{ id: Bun.randomUUIDv7(), citing: high, cited: low }],
+      a: [unpublish(high)],
+      b: [lockRows(low), refreshOf(high)],
+      schedule: [
+        "b.lock-rows",
+        "a.unpublish",
+        "b.refresh",
+        "a.commit",
+        "b.commit",
+      ],
+    }),
+  },
+  {
+    // The refresh's foreign keys wait for a row held for update, so it asks
+    // for the row before the stripe the holder takes next.
+    name: "unpublishing a decision locked for update against a refresh of it",
+    arrange: ({ low, high }) => ({
+      edges: [{ id: Bun.randomUUIDv7(), citing: low, cited: high }],
+      a: [lockRowForUpdate(high), unpublish(high)],
+      b: [refreshOf(high)],
+      schedule: [
+        "a.lock-rows",
+        "b.refresh",
+        "a.unpublish",
+        "a.commit",
+        "b.commit",
+      ],
+    }),
+  },
+  {
+    name: "a writer that takes its rows by id against an authority sweep of all of them",
+    arrange: (ids) => {
+      const { low, high } = ids;
+      return {
+        edges: citedInACircle(ids),
+        a: [lockRows(low), named("lock-high", lockRows(high))],
+        b: [sweepOf(ids)],
+        schedule: [
+          "a.lock-rows",
+          "b.sweep",
+          "a.lock-high",
+          "b.commit",
+          "a.commit",
+        ],
+        authorityCounts: { low: 0, middle: 1, high: 1 },
+      };
+    },
+  },
+  {
+    name: "a writer whose edge moves to an earlier decision against an authority sweep that holds it",
+    arrange: (ids) => {
+      const { low, middle, high } = ids;
+      const edges = citedInACircle(ids);
+      const moved = edges.filter(({ cited }) => cited === middle);
+      return {
+        edges,
+        a: [
+          admit,
+          lockRows(middle, high),
+          updateEdges(moved, sql`cited_decision_id = ${low}::uuid`),
+        ],
+        b: [sweepOf(ids)],
+        schedule: [
+          "a.admit",
+          "a.lock-rows",
+          "b.sweep",
+          "a.update-edges",
+          "b.commit",
+          "a.commit",
+        ],
+        // The edge arrives after the sweep's value; the next pass counts it.
+        authorityCounts: { low: 1, middle: 0, high: 0 },
+      };
+    },
+  },
+];
+
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("decision citation statistics (postgres)", () => {
     test("requires STELLA_RUN_POSTGRES_TESTS=true and DATABASE_URL", () => {
@@ -213,7 +554,7 @@ if (!databaseUrl || !runPostgresTests) {
         fc.asyncProperty(
           fc.array(
             fc.record({
-              operation: fc.constantFrom(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11),
+              operation: fc.integer({ min: 0, max: 15 }),
               node: fc.integer({ min: 0, max: 3 }),
               value: fc.integer({ min: 0, max: 6 }),
             }),
@@ -311,6 +652,41 @@ if (!databaseUrl || !runPostgresTests) {
                     // Redaction keeps the row and its edges but unpublishes it.
                     await client`UPDATE case_law_decisions SET redacted_at = ${value % 2 ? "2026-03-01T00:00:00Z" : null}::timestamptz WHERE id = ${decision}::uuid`;
                     break;
+                  // One statement over many edges, each row moving its own way.
+                  case 12: {
+                    const added = await client<{ id: string }[]>`
+                      INSERT INTO case_law_citations (id, citing_decision_id, cited_decision_id, citation_text, kind)
+                      SELECT gen_random_uuid(), ${decision}::uuid, cited::uuid, 'batch-' || gen_random_uuid()::text, 'precedent'
+                      FROM unnest(${client.array(ids, "TEXT")}::text[]) AS cited
+                      RETURNING id`;
+                    edges.push(...added.map(({ id }) => id));
+                    break;
+                  }
+                  case 13:
+                    await client`
+                      UPDATE case_law_citations SET
+                        cited_decision_id = CASE WHEN cited_decision_id IS NULL THEN ${decision}::uuid END,
+                        polarity = CASE WHEN polarity IS NULL THEN 'negative' END
+                      WHERE id = ANY(${client.array(edges, "TEXT")}::uuid[])`;
+                    break;
+                  case 14:
+                    // Moves nothing the statistics count on most of its rows.
+                    await client`
+                      UPDATE case_law_citations SET citing_decision_id = ${decision}::uuid, citation_text = citation_text || '+'
+                      WHERE id = ANY(${client.array(edges, "TEXT")}::uuid[])`;
+                    break;
+                  case 15: {
+                    const removed = await client<{ id: string }[]>`
+                      DELETE FROM case_law_citations
+                      WHERE id = ANY(${client.array(edges, "TEXT")}::uuid[]) AND citing_decision_id = ${decision}::uuid
+                      RETURNING id`;
+                    for (const { id } of removed) {
+                      edges.splice(edges.indexOf(id), 1);
+                    }
+                    break;
+                  }
+                  default:
+                    panic(`No graph transition ${String(operation)}`);
                 }
                 const comparison = await compareProjection(client, ids);
                 expect(comparison.actual).toEqual(comparison.expected);
@@ -340,6 +716,26 @@ if (!databaseUrl || !runPostgresTests) {
       await withFixture(async ({ client, ids }) => {
         const tx = createDatabase({ client });
         const decisionIds = ids.map((id) => toSafeId<"caseLawDecision">(id));
+        const compareAll = async () => {
+          const results = [];
+          for (const decisionId of decisionIds) {
+            // db-await-in-loop: one decision per comparison, four in all
+            results.push(
+              await compareDecisionCitationStats({ tx, decisionId }),
+            );
+          }
+          return results;
+        };
+        const reconcileAll = async (mode: "compare" | "repair") => {
+          const results = [];
+          for (const decisionId of decisionIds) {
+            // db-await-in-loop: one decision per reconcile, four in all
+            results.push(
+              await reconcileDecisionCitationStats({ tx, decisionId, mode }),
+            );
+          }
+          return results;
+        };
         await insertEdge(client, {
           citing: member(ids, 0),
           cited: member(ids, 1),
@@ -347,36 +743,19 @@ if (!databaseUrl || !runPostgresTests) {
         await client`UPDATE case_law_decision_citation_stats SET count = count + 7 WHERE decision_id = ${member(ids, 1)}::uuid`;
         const corrupted = await compareProjection(client, ids);
         expect(corrupted.actual).not.toEqual(corrupted.expected);
-        const comparison = await compareDecisionCitationStats({
-          tx,
-          decisionIds,
-        });
+        const comparison = await compareAll();
         expect(
           comparison.find(({ decisionId }) => decisionId === member(ids, 1)),
         ).toMatchObject({ status: "drift", mismatchedBuckets: 2 });
-        expect(
-          await reconcileDecisionCitationStats({
-            tx,
-            decisionIds,
-            mode: "compare",
-          }),
-        ).toEqual(comparison);
+        expect(await reconcileAll("compare")).toEqual(comparison);
         const afterCompare = await compareProjection(client, ids);
         expect(afterCompare.actual).toEqual(corrupted.actual);
-        expect(
-          await reconcileDecisionCitationStats({
-            tx,
-            decisionIds,
-            mode: "repair",
-          }),
-        ).toEqual(comparison);
+        expect(await reconcileAll("repair")).toEqual(comparison);
         const repaired = await compareProjection(client, ids);
         expect(repaired.actual).toEqual(repaired.expected);
-        expect(
-          (await compareDecisionCitationStats({ tx, decisionIds })).map(
-            ({ status }) => status,
-          ),
-        ).toEqual(ids.map(() => "consistent"));
+        expect((await compareAll()).map(({ status }) => status)).toEqual(
+          ids.map(() => "consistent"),
+        );
         const states = await tx
           .select({ status: caseLawDecisionCitationStatsState.status })
           .from(caseLawDecisionCitationStatsState)
@@ -393,33 +772,32 @@ if (!databaseUrl || !runPostgresTests) {
       await withFixture(async ({ client, ids }) => {
         const tx = createDatabase({ client });
         const pending = toSafeId<"caseLawDecision">(member(ids, 1));
-        const decisionIds = [pending];
+        const subject = { tx, decisionId: pending };
         await client`DELETE FROM case_law_decision_citation_stats_state WHERE decision_id = ${pending}::uuid`;
         await insertEdge(client, { citing: member(ids, 0), cited: pending });
         const before = await compareProjection(client, ids);
         expect(before.actual).not.toEqual(before.expected);
-        expect(await compareDecisionCitationStats({ tx, decisionIds })).toEqual(
-          [{ status: "pending", decisionId: pending }],
-        );
+        expect(await compareDecisionCitationStats(subject)).toEqual({
+          status: "pending",
+          decisionId: pending,
+        });
         expect(
-          await reconcileDecisionCitationStats({
-            tx,
-            decisionIds,
-            mode: "repair",
-          }),
-        ).toEqual([{ status: "pending", decisionId: pending }]);
+          await reconcileDecisionCitationStats({ ...subject, mode: "repair" }),
+        ).toEqual({ status: "pending", decisionId: pending });
         const stillPending = await compareProjection(client, ids);
         expect(stillPending.actual).toEqual(before.actual);
         await client`INSERT INTO case_law_decision_citation_stats_state (decision_id, status) VALUES (${pending}::uuid, 'pending')`;
-        expect(await compareDecisionCitationStats({ tx, decisionIds })).toEqual(
-          [{ status: "pending", decisionId: pending }],
-        );
-        await refreshDecisionCitationStats({ tx, decisionIds });
+        expect(await compareDecisionCitationStats(subject)).toEqual({
+          status: "pending",
+          decisionId: pending,
+        });
+        await refreshDecisionCitationStats(subject);
         const refreshed = await compareProjection(client, ids);
         expect(refreshed.actual).toEqual(refreshed.expected);
-        expect(await compareDecisionCitationStats({ tx, decisionIds })).toEqual(
-          [{ status: "consistent", decisionId: pending }],
-        );
+        expect(await compareDecisionCitationStats(subject)).toEqual({
+          status: "consistent",
+          decisionId: pending,
+        });
       });
     });
 
@@ -616,7 +994,7 @@ if (!databaseUrl || !runPostgresTests) {
       20_000,
     );
 
-    test("a mixed published and listing-only refresh batch serializes with publishing its listing-only endpoint", async () => {
+    test("a refresh passes the row a publisher holds, and the publication waits for its stripe", async () => {
       if (!databaseUrl) {
         return;
       }
@@ -655,9 +1033,12 @@ if (!databaseUrl || !runPostgresTests) {
             a: {
               steps: [
                 {
-                  name: "refresh-batch",
+                  name: "refresh",
                   run: async (tx) =>
-                    refreshDecisionCitationStats({ tx, decisionIds: ids }),
+                    await refreshDecisionCitationStats({
+                      tx,
+                      decisionId: listingOnly,
+                    }),
                 },
               ],
             },
@@ -679,21 +1060,23 @@ if (!databaseUrl || !runPostgresTests) {
                 },
               ],
             },
-            // The batch must wait on the listing-only row before it owns any
-            // stripe the visibility trigger needs; both then commit.
+            // The refresh shares the row with the publisher instead of
+            // waiting for it, as it recounts one decision and takes no other
+            // lock a publisher may hold. The publication then waits for the
+            // stripe, so it counts on top of a finished recount.
             schedules: [
               [
                 "b.lock-listing-only-row",
-                "a.refresh-batch",
+                "a.refresh",
                 "b.publish-listing-only",
-                "b.commit",
                 "a.commit",
+                "b.commit",
               ],
             ],
             reset: async () => {},
             readState: async () => compareProjection(observer, ids),
             invariant: ({ outcomes, blocked, state }) => {
-              expect(blocked).toContain("a.refresh-batch");
+              expect(blocked).toEqual(["b.publish-listing-only"]);
               expect(outcomes.a.status).toBe("committed");
               expect(outcomes.b.status).toBe("committed");
               expect(state.actual).toEqual(state.expected);
@@ -814,6 +1197,144 @@ if (!databaseUrl || !runPostgresTests) {
         }
       });
     }, 20_000);
+
+    test.each(LOCK_CROSSINGS)(
+      "$name commits both transactions and keeps the full recount",
+      async ({ arrange }) => {
+        if (!databaseUrl) {
+          return;
+        }
+        await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+          const { sql: observer, db } = openClient();
+          const source = caseLawSourceRow({
+            adapterKey: `citation-lock-crossing-${Bun.randomUUIDv7()}`,
+          });
+          try {
+            await db.insert(caseLawSources).values(source);
+            const ids = await crossingDecisionIds(observer);
+            await db.insert(caseLawDecisions).values(
+              Object.values(ids).map((id) => ({
+                id,
+                sourceId: source.id,
+                country: "CZE" as const,
+                court: "Court",
+                language: "cs",
+                caseNumber: id,
+                decisionDate: "2020-01-01",
+                metadata: {},
+              })),
+            );
+            for (const decisionId of Object.values(ids)) {
+              // db-await-in-loop: one decision per refresh, four in all
+              await refreshDecisionCitationStats({ tx: db, decisionId });
+            }
+            const { edges, a, b, schedule, authorityCounts } = arrange(ids);
+            for (const edge of edges) {
+              // db-await-in-loop: the statement under test meets the edges in this order
+              await insertEdge(observer, edge);
+            }
+            await withInterleaving({
+              databaseUrl,
+              a: { steps: a },
+              b: { steps: b },
+              schedules: [schedule],
+              reset: async () => {},
+              readState: async () =>
+                compareProjection(observer, Object.values(ids)),
+              invariant: ({ outcomes, state }) => {
+                expect({
+                  a: outcomes.a.status,
+                  b: outcomes.b.status,
+                }).toEqual({ a: "committed", b: "committed" });
+                expect(state.actual).toEqual(state.expected);
+              },
+              timeoutMs: 10_000,
+            });
+            if (authorityCounts) {
+              const { low, middle, high } = await storedCounts(db, ids);
+              expect({ low, middle, high }).toEqual(authorityCounts);
+            }
+          } finally {
+            await db
+              .delete(caseLawDecisions)
+              .where(eq(caseLawDecisions.sourceId, source.id));
+            await db
+              .delete(caseLawSources)
+              .where(eq(caseLawSources.id, source.id));
+          }
+        });
+      },
+      20_000, // timeout: a crossing is found only after the server's deadlock timeout
+    );
+
+    test("an authority batch counts a citation another session commits before it locks", async () => {
+      if (!databaseUrl) {
+        return;
+      }
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { sql: writer, db } = openClient();
+        const { db: sweeper } = openClient();
+        const source = caseLawSourceRow({
+          adapterKey: `citation-authority-race-${Bun.randomUUIDv7()}`,
+        });
+        try {
+          await db.insert(caseLawSources).values(source);
+          const ids = await crossingDecisionIds(writer);
+          await db.insert(caseLawDecisions).values(
+            Object.values(ids).map((id) => ({
+              id,
+              sourceId: source.id,
+              country: "CZE" as const,
+              court: "Court",
+              language: "cs",
+              caseNumber: id,
+              decisionDate: "2020-01-01",
+              metadata: {},
+            })),
+          );
+          for (const edge of citedInACircle(ids)) {
+            // db-await-in-loop: three edges
+            await insertEdge(writer, edge);
+          }
+          let arrivals = 0;
+          const batch = await sweeper.transaction(
+            async (tx) =>
+              await sweepBatch(
+                {
+                  execute: async (statement) => {
+                    const result = await tx.execute(statement);
+                    const { sql: text } = new PgDialect().sqlToQuery(statement);
+                    if (text.includes("AS moved")) {
+                      arrivals += 1;
+                      await insertEdge(writer, {
+                        citing: ids.high,
+                        cited: ids.low,
+                      });
+                    }
+                    return result;
+                  },
+                },
+                ids,
+              ),
+          );
+          expect(arrivals).toBe(1);
+          expect(batch).toMatchObject({ written: 3, skipped: [] });
+          expect(await storedCounts(db, ids)).toEqual({
+            low: 2,
+            middle: 1,
+            twin: 0,
+            high: 1,
+          });
+        } finally {
+          await db
+            .delete(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, source.id));
+          await db
+            .delete(caseLawSources)
+            .where(eq(caseLawSources.id, source.id));
+        }
+      });
+    });
 
     test("visibility changes preserve exact projections across 2049 distinct citing decisions", async () => {
       if (!databaseUrl) {

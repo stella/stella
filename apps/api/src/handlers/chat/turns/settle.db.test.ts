@@ -4,7 +4,7 @@ import { inArray } from "drizzle-orm";
 
 import { CHAT_TOOL_EXECUTOR_METADATA_KEY } from "@stll/api-contract/chat";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { chatMessages, chatThreads } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import {
@@ -34,7 +34,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { withChatRunPings } from "@/api/lib/chat/chat-run-pings";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -67,9 +67,7 @@ afterAll(async () => {
 
 const safeDbOf = (userId: SafeId<"user">, workspaceId: SafeId<"workspace">) =>
   toSafeDbMock(
-    asTestRaw<ScopedDb>(
-      createScopedDb(testDb, [workspaceId], ids.orgA, userId),
-    ),
+    driverScopedDb(createScopedDb(testDb, [workspaceId], ids.orgA, userId)),
   );
 
 const noAudit: AuditRecorder = async () => {

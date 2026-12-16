@@ -33,6 +33,23 @@ One flat subpath per module: `@stll/ui/<name>` for components, hooks, and
 helpers alike. `@stll/ui` re-exports all of them under one specifier for
 convenience; the subpaths are the real surface, and in-repo code uses those.
 
+## Notification history
+
+Place `NotificationBellTrigger` and `NotificationPanel` from
+`@stll/ui/notification-panel` inside the same `Popover`. Supply localized
+labels and render one list item per notification. The host owns navigation,
+recipient scope, read receipts and fetching older pages. Pass `items={null}`
+while the first page is pending. An empty array with no older pages means
+the request succeeded and returned no rows. Supply a localized
+`errorMessage` on failure and a null `unreadBadgeText` for zero unread.
+
+Pass newest-first pages to `notificationSnapshot` from
+`@stll/ui/notification-history`. It keeps the server total from the newest
+page even when only part of the history is loaded. On a read receipt or
+realtime update, use `firstNotificationPage` on the cached history before
+refetching. It retains the first page and its cursor together so a refresh
+does not fetch every page the reader previously opened.
+
 ## Workspace shell
 
 `WorkspaceShell` is the complete desktop and tablet application frame. It

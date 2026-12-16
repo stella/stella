@@ -105,7 +105,7 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-provision-state-backfill.ts",
     "Public legal corpus maintenance.",
   ),
-  "caseLaw.backfillRedactionTombstones": platform(
+  "caseLaw.backfillRedactionTombstonePages": platform(
     "case-law-redaction-tombstone-backfill.ts",
     "Public legal corpus maintenance.",
   ),

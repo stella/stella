@@ -22,6 +22,7 @@ import { classifyObservation } from "@/api/handlers/case-law/ingestion/pipeline/
 import { readSourceContract } from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
 import type { SafeId } from "@/api/lib/branded-types";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
+import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
 
 /**
  * Store, on a row a test inserted by hand, what a write of `result` stores
@@ -108,6 +109,7 @@ export const storeIngestedProjection = async ({
     corpus: caseLawCorpusDependencies(),
     preserveStoredDocument: !shape.incomingCarriesDocument && holdsDocument,
     pendingMirrorPayload: null,
+    confirmedWrite: storedCorpusWrite(existing),
     sourceId,
   });
   if (payload.isErr()) {

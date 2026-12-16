@@ -1,17 +1,12 @@
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
-import type {
-  AnyDrizzle,
-  RlsDatabase,
-  RlsDatabaseMarker,
-} from "@/api/db/scoped";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   createRootMembershipScopedDb,
   createRootSafeDb,
   createRootScopedDb,
 } from "@/api/lib/root-scoped-db";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
+import type { DriverRlsDatabase } from "@/api/tests/helpers/test-transaction";
 
 /**
  * Database handles for database tests, built by the factories production code
@@ -30,35 +25,23 @@ type MemberScope = {
   userId: SafeId<"user">;
 };
 
-/**
- * The test database typed as production's row-security database, for the
- * handle factories that take one (`createRootRunActor`, `createScopedDb`).
- * Every transaction they open switches to the application role.
- */
-export const applicationRoleDatabase = (
-  database: AnyDrizzle & RlsDatabaseMarker,
-): RlsDatabase<Transaction> =>
-  // The test database runs the same schema, roles and policies; only its
-  // driver's transaction type differs from production's.
-  asTestRaw<RlsDatabase<Transaction>>(database);
-
 /** A member's handle on the matters in `scope`, as a matter route or a
  *  queued run's writes get it: the application role, scoped to `scope`. */
 export const memberScopedDb = (
-  database: AnyDrizzle & RlsDatabaseMarker,
+  database: DriverRlsDatabase,
   scope: MemberScope,
 ): ScopedDb => createRootScopedDb(scope, applicationRoleDatabase(database));
 
 /** The `Result` form of `memberScopedDb`. */
 export const memberSafeDb = (
-  database: AnyDrizzle & RlsDatabaseMarker,
+  database: DriverRlsDatabase,
   scope: MemberScope,
 ): SafeDb => createRootSafeDb(scope, applicationRoleDatabase(database));
 
 /** A member's handle for an organization route: the application role,
  *  reaching the matters the member belongs to as each transaction runs. */
 export const membershipScopedDb = (
-  database: AnyDrizzle & RlsDatabaseMarker,
+  database: DriverRlsDatabase,
   member: { organizationId: SafeId<"organization">; userId: SafeId<"user"> },
 ): ScopedDb =>
   createRootMembershipScopedDb(member, applicationRoleDatabase(database));

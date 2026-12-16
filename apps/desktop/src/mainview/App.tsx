@@ -73,6 +73,7 @@ import { commandErrorMessage } from "./command-error";
 import { DictationSetting } from "./DictationSetting";
 import { KeepAwakeSection } from "./KeepAwakeSection";
 import { LocalLinkedFoldersSection } from "./LocalLinkedFoldersSection";
+import { LocalMcpSection } from "./LocalMcpSection";
 import { LocalSkillFoldersSection } from "./LocalSkillFoldersSection";
 import { reportMainSubscriptionFailure } from "./main-telemetry";
 import { NativeStatusMemoryProvider } from "./native-status-memory";
@@ -568,6 +569,7 @@ const AgentsPane = ({
           )}
         />
         <KeepAwakeSection />
+        <LocalMcpSection />
       </SettingsSections>
     </>
   );

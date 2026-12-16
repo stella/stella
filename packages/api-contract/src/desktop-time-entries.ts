@@ -5,6 +5,7 @@ import { Temporal } from "@stll/time";
 
 import { API_STORABLE_INSTANT_CHECK, apiDateSchema } from "./api-date";
 import { TIME_ENTRY_ACTIVITY_GROUPS } from "./billing";
+import { truncateEntityName } from "./entity-options";
 
 export const desktopMatterSchema = v.strictObject({
   id: v.pipe(v.string(), v.maxLength(200)),
@@ -299,10 +300,28 @@ export const desktopDayEntriesQuerySchema = v.strictObject({
   date: apiDateSchema,
 });
 
+/** How much of an entry's narrative the day's list shows, in characters. */
+export const DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH = 280;
+
+/** The start of a narrative, on one line, ending in an ellipsis where it was
+ * cut; never half of a surrogate pair. */
+export const dayEntryNarrativePreview = (narrative: string): string => {
+  const line = narrative.replaceAll(/\s+/gu, " ").trim();
+  const whole = truncateEntityName(
+    line,
+    DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH,
+  );
+  return whole.length === line.length
+    ? whole
+    : `${truncateEntityName(line, DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH - 1).trimEnd()}…`;
+};
+
 /**
- * The member's own client time entries on one work date: matter and minutes,
- * nothing about when in the day. The desktop tells the entries it created
- * from those made elsewhere by the entry ids it keeps for the day.
+ * The member's own client time entries on one work date, as the timesheet
+ * holds them now: matter, the start of the narrative, worked and billed
+ * minutes, nothing about when in the day. The desktop tells the entries it
+ * created from those made elsewhere by the entry ids it keeps for the day,
+ * and by `splitFrom`, the entry a split one replaced.
  */
 export const desktopDayEntriesResponseSchema = v.strictObject({
   entries: v.pipe(
@@ -310,7 +329,20 @@ export const desktopDayEntriesResponseSchema = v.strictObject({
       v.strictObject({
         id: v.pipe(v.string(), v.maxLength(200)),
         matterId: v.pipe(v.string(), v.maxLength(200)),
+        matterName: desktopMatterSchema.entries.name,
+        /** Every matter has one. */
+        matterReference: v.pipe(v.string(), v.maxLength(256)),
+        narrative: v.pipe(
+          v.string(),
+          v.maxLength(DESKTOP_DAY_ENTRY_NARRATIVE_PREVIEW_LENGTH),
+        ),
         durationMinutes: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        /** What the entry bills: none when it is not billable or carries no
+         * charge. */
+        billedMinutes: v.pipe(v.number(), v.integer(), v.minValue(0)),
+        /** The entry this one was split from, the first one when a part
+         * was split again; `null` for an entry never split. */
+        splitFrom: v.nullable(v.pipe(v.string(), v.maxLength(200))),
       }),
     ),
     v.maxLength(DESKTOP_DAY_ENTRIES_LIMIT),

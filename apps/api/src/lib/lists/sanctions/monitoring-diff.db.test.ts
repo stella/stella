@@ -1914,6 +1914,18 @@ test(
       createdAt: new Date(now.getTime() + Math.floor(index / 3) * 1000),
     }));
     await db.insert(sanctionsScreeningEvents).values(eligible);
+    // Events of one millisecond differ in the microseconds a Date cannot hold.
+    const microsecondsOf = new Map(
+      eligible.map(({ id }, index) => [id, index % 3 === 0 ? 900 : 100]),
+    );
+    for (const [id, microseconds] of microsecondsOf) {
+      await db
+        .update(sanctionsScreeningEvents)
+        .set({
+          createdAt: sql`${sanctionsScreeningEvents.createdAt} + ${microseconds} * interval '1 microsecond'`,
+        })
+        .where(eq(sanctionsScreeningEvents.id, id));
+    }
     await db.insert(sanctionsScreeningEvents).values([
       ...(["changed", "dismissed", "confirmed", "lapsed"] as const).map(
         (type) => ({
@@ -1942,6 +1954,7 @@ test(
       .toSorted(
         (a, b) =>
           a.createdAt.getTime() - b.createdAt.getTime() ||
+          (microsecondsOf.get(a.id) ?? 0) - (microsecondsOf.get(b.id) ?? 0) ||
           compareCodeUnit(a.id, b.id),
       )
       .map(({ id }) => id);

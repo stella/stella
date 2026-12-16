@@ -77,7 +77,7 @@ import type {
   RecordingAnalytics,
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -141,7 +141,7 @@ const requestScope = (
   organizationId: SafeId<"organization">,
   userId: SafeId<"user">,
 ): ScopedDb =>
-  asTestRaw<ScopedDb>(
+  driverScopedDb(
     createMembershipScopedDb(testDb, {
       organizationId,
       serverValidatedWorkspaceIds: [],

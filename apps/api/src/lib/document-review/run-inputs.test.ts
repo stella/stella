@@ -12,18 +12,16 @@ import { eq } from "drizzle-orm";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   documentReviewReferencePassages,
   entityVersions,
   fields,
   workspaceMembers,
 } from "@/api/db/schema";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveDocumentReviewRunInputs } from "@/api/lib/document-review/run-inputs";
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -89,7 +87,7 @@ const scopedDb = createRootMembershipScopedDb(
     organizationId: ids.orgA,
     userId: ids.userA1,
   },
-  asTestRaw<RlsDatabase<Transaction>>(testDb),
+  applicationRoleDatabase(testDb),
 );
 
 beforeAll(async () => {
@@ -198,7 +196,7 @@ describe("document review run inputs", () => {
         organizationId: ids.orgB,
         userId: ids.userB1,
       },
-      asTestRaw<RlsDatabase<Transaction>>(testDb),
+      applicationRoleDatabase(testDb),
     );
     const otherOrganizationInputs = {
       pins: [

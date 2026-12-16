@@ -85,6 +85,11 @@ export default {
         reason: "Transfers packed raw frames through the case-law transport.",
       },
       {
+        path: "apps/api/src/lib/legal-search/corpus-address-holds.ts",
+        reason:
+          "Reads a pack's member kinds before the pack may be deleted; returns no payload.",
+      },
+      {
         path: "apps/api/src/lib/legal-search/corpus-ast-cache.ts",
         reason: "Checks packed member denial before reusing a parsed AST.",
       },

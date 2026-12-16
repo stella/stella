@@ -10,6 +10,7 @@
     "caseLaw.backfillListingOnly",
     "caseLaw.backfillParsedInputState",
     "caseLaw.backfillProvisionState",
+    "caseLaw.backfillRedactionTombstonePages",
     "caseLaw.backfillRedactionTombstones",
     "caseLaw.censusRawObjects",
     "caseLaw.drainCitationHostReopens",

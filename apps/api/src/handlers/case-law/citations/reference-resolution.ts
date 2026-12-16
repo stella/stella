@@ -60,6 +60,13 @@ export type ReferenceHolder = {
   language: string;
   /** Language manifestations of one judgment share this key. */
   languageGroupKey: string | null;
+  /** Held with its text, not from a listing alone. */
+  isPublished: boolean;
+  /**
+   * The holder's group has two rows of one language, so it holds several
+   * rulings under one docket and no versions to choose between.
+   */
+  sharesGroupWithOtherRulings: boolean;
   /** The holder answers to the sheet the reference printed. */
   answersPrintedSheet: boolean;
   /** The holder sits at the court the reference printed. */
@@ -145,25 +152,35 @@ const compareManifestations =
 /**
  * One holder per judgment, the manifestation in the citing language where
  * there is one, and at most the scan cap of them. Which judgments the cap
- * keeps never changes an outcome: at the cap every rule is withheld.
+ * keeps never changes an outcome: at the cap every rule is withheld. Its
+ * facts are that manifestation's; its id is the one a link goes to, the first
+ * published manifestation in the same order where the judgment has one. A
+ * group of several rulings keeps the link with its facts.
  */
 const candidatesOf = (
   holders: readonly ReferenceHolder[],
   citingLanguage: string,
 ): ReferenceHolder[] => {
-  const judgments = new Map<string, ReferenceHolder>();
+  const judgments = Map.groupBy(holders, workKey);
   const compare = compareManifestations(citingLanguage);
-  for (const holder of holders) {
-    const key = workKey(holder);
-    const kept = judgments.get(key);
-    if (kept === undefined || compare(holder, kept) < 0) {
-      judgments.set(key, holder);
+  const compareLinks = (a: ReferenceHolder, b: ReferenceHolder): number => {
+    if (a.isPublished !== b.isPublished) {
+      return a.isPublished ? -1 : 1;
     }
-  }
+    return compare(a, b);
+  };
   return [...judgments]
     .toSorted(([a], [b]) => byCodeUnit(a, b))
     .slice(0, CITATION_CANDIDATE_SCAN_CAP)
-    .map(([, holder]) => holder);
+    .flatMap(([, members]) => {
+      const facts = members.toSorted(compare).at(0);
+      const link = facts?.sharesGroupWithOtherRulings
+        ? facts
+        : members.toSorted(compareLinks).at(0);
+      return facts === undefined || link === undefined
+        ? []
+        : [{ ...facts, decisionId: link.decisionId }];
+    });
 };
 
 const typeIn =

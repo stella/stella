@@ -28,6 +28,7 @@ import { createHttpApp } from "@/api/http/app";
 import { detached } from "@/api/lib/analytics/capture";
 import { getServerAnalytics } from "@/api/lib/analytics/client";
 import { realtimeAuthorizers } from "@/api/lib/auth";
+import { assertAuthenticationLogin } from "@/api/lib/auth/auth-adapter-transaction";
 import { demoAccountOtpLengthWarning } from "@/api/lib/auth/demo-account-otp-policy";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import { startManagedProviderChecks } from "@/api/lib/chat/managed-provider-checks";
@@ -247,6 +248,7 @@ const startServer = async (): Promise<void> => {
   // the database has not received, exit before serving any
   // request against a stale schema.
   await assertMigrationsApplied();
+  await assertAuthenticationLogin();
 
   // The OAuth resource backfill is deployment-owned rather than a committed
   // migration. Refuse readiness when it was skipped or only partially ran;

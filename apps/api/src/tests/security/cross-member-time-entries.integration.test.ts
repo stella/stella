@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import {
   afterAll,
   beforeAll,
@@ -13,7 +13,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { Temporal } from "@stll/time";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   auditLogs,
   BILLING_STATUS,
@@ -68,6 +68,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -236,7 +237,7 @@ const readEntry = async (id: SafeId<"timeEntry">) => {
 
 const readSplitSuccessors = async (id: SafeId<"timeEntry">) =>
   await testDb
-    .select({ userId: timeEntries.userId })
+    .select({ id: timeEntries.id, userId: timeEntries.userId })
     .from(timeEntries)
     .where(eq(timeEntries.splitGroupId, id));
 
@@ -504,6 +505,23 @@ describe("time entry changes between members of one organization", () => {
       expect(successor.userId).toBe(actors.timekeeper.userId);
     }
   });
+});
+
+test("split parts are named by the entry they replace, the first one when a part is split again", async () => {
+  const split =
+    entryOperations.find((operation) => operation.name === "split") ??
+    panic("Entry operations include split");
+  const id = await seedEntry({ owner: "owner" });
+
+  expect(statusOf(await split.run("owner", id))).toBeNull();
+  const parts = await readSplitSuccessors(id);
+  expect(parts).toHaveLength(2);
+  const part = parts.at(0) ?? panic("A split has parts");
+
+  expect(statusOf(await split.run("owner", part.id))).toBeNull();
+  const after = await readSplitSuccessors(id);
+  expect(after).toHaveLength(3);
+  expect(after.map((successor) => successor.id)).not.toContain(part.id);
 });
 
 test("concurrent splits that read the same original create only one successor group", async () => {
@@ -1404,7 +1422,7 @@ const mcpContextFor = async (
     safeDb: asTestRaw<SafeDb>(
       createSafeDb(testDb, workspaceIds, organizationId, actor.userId),
     ),
-    scopedDb: asTestRaw<ScopedDb>(
+    scopedDb: driverScopedDb(
       createScopedDb(testDb, workspaceIds, organizationId, actor.userId),
     ),
     userId: actor.userId,

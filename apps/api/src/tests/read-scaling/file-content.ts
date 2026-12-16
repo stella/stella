@@ -14,8 +14,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
-import type { CurrentMembershipScope, RlsDatabase } from "@/api/db/scoped";
-import type { Transaction } from "@/api/db/types";
+import type { CurrentMembershipScope } from "@/api/db/scoped";
 import { readFileContentEndpoint } from "@/api/handlers/files/read-content";
 import type { createReadFileContentEndpoint } from "@/api/handlers/files/read-content";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -33,6 +32,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import type { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { applicationRoleDatabase } from "@/api/tests/helpers/test-transaction";
 
 type FileContentMeasurementOptions = {
   size: number;
@@ -160,7 +160,7 @@ export const fileContentScalingScenario = {
         bytes,
         DOCX_MIME_TYPE,
       );
-      const database = asTestRaw<RlsDatabase<Transaction>>(markRlsDatabase(db));
+      const database = applicationRoleDatabase(markRlsDatabase(db));
       const endpoint = createEndpoint({
         database: (grantee) =>
           createScopedDb(

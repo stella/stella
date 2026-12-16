@@ -11,7 +11,6 @@ import { createTestState } from "@stll/test-state";
 
 import { SETTING_ORGANIZATION_ID, SETTING_USER_ID } from "@/api/db/rls";
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   createMembershipScopedDb,
   createScopedDb,
@@ -35,7 +34,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { ORGANIZATION_DELETION_FOR_TEST_SQL } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const clock = createTestClock();
@@ -146,9 +145,7 @@ describe.skipIf(!runPostgresTests)(
           const callerContext = {
             scopedDb: NO_DB,
             safeDb: safeDbFromScoped(
-              asTestRaw<ScopedDb>(
-                createScopedDb(scopedDatabase, [], orgA, userA),
-              ),
+              driverScopedDb(createScopedDb(scopedDatabase, [], orgA, userA)),
             ),
             session: { activeOrganizationId: orgA },
             user: { id: userA },
@@ -236,7 +233,7 @@ describe.skipIf(!runPostgresTests)(
                     audit: NO_AUDIT,
                     scopedDb: NO_DB,
                     safeDb: safeDbFromScoped(
-                      asTestRaw<ScopedDb>(
+                      driverScopedDb(
                         createScopedDb(scopedDatabase, [], orgId, userId),
                       ),
                     ),
@@ -429,7 +426,7 @@ describe.skipIf(!runPostgresTests)(
           const contextFor = (featureId: SelfServeFeatureId) => ({
             scopedDb: NO_DB,
             safeDb: safeDbFromScoped(
-              asTestRaw<ScopedDb>(
+              driverScopedDb(
                 createScopedDb(scopedDatabase, [], organizationId, userId),
               ),
             ),

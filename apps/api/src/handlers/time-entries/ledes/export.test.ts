@@ -5,7 +5,7 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import { BILLING_STATUS } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import { escapeLedesField, exportLedesHandler } from "./export";
 
@@ -35,7 +35,7 @@ const timeEntryRow = (overrides: Record<string, unknown> = {}) => ({
 // defensive in-loop billing guard.
 const scopedDbReturning = (rows: unknown[]): ScopedDb => {
   let call = 0;
-  return asTestRaw<ScopedDb>(async () => {
+  return scopedDbDouble(async () => {
     call += 1;
     return call === 1
       ? { rows, timeZone: "UTC" }
@@ -211,7 +211,7 @@ describe("exportLedesHandler billing integrity", () => {
 
   test("neutralizes delimiter injection in narrative and timekeeper name", async () => {
     let call = 0;
-    const scopedDb = asTestRaw<ScopedDb>(async () => {
+    const scopedDb = scopedDbDouble(async () => {
       call += 1;
       return call === 1
         ? {

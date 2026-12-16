@@ -12,7 +12,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { MATTER_REFERENCE_RETIRED_CODE } from "@stll/api-contract";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   contacts,
   documentReferenceCounters,
@@ -36,6 +36,7 @@ import { insertEntityVersions } from "@/api/lib/entity-versions/insert-entity-ve
 import { logger } from "@/api/lib/observability/logger";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -92,7 +93,7 @@ const scopeFor = (workspaceIds: SafeId<"workspace">[]) => ({
   safeDb: asTestRaw<SafeDb>(
     createSafeDb(testDb, workspaceIds, ids.orgA, ids.userA1),
   ),
-  scopedDb: asTestRaw<ScopedDb>(
+  scopedDb: driverScopedDb(
     createScopedDb(testDb, workspaceIds, ids.orgA, ids.userA1),
   ),
 });
@@ -271,7 +272,7 @@ describe("document stamp allocation across a matter reference", () => {
     const first = await createMatter(reference);
     const second = await createMatter(reference, ids.orgB);
     const a = await allocate(first, 2);
-    const dbB = asTestRaw<ScopedDb>(
+    const dbB = driverScopedDb(
       createScopedDb(testDb, [second], ids.orgB, ids.userB1),
     );
     const b = await dbB(

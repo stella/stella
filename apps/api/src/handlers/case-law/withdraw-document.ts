@@ -8,7 +8,9 @@ import { and, eq, isNull, sql } from "drizzle-orm";
  * included — steps over it. This takes only the document: the row keeps
  * its identity and metadata, and after a parse outcome a parser fix may
  * still turn its stored payload into a document again (`DOCUMENT_REMOVAL`).
- * The two share the object-deletion step and nothing else.
+ * So here the row gives its corpus objects up and the holds on them are
+ * recorded in one commit, and only then are they deleted: a row that takes a
+ * document again never names an object on its way out.
  */
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
@@ -16,35 +18,34 @@ import {
   CASE_LAW_CORPUS_MIRROR_STATUS,
   caseLawDecisions,
 } from "@/api/db/schema";
-import { eraseCorpusObjects } from "@/api/handlers/case-law/erasure";
-import type { CorpusObjectErasure } from "@/api/handlers/case-law/erasure";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
-import {
-  cancelCaseLawCorpusUploadIntents,
-  completeCaseLawCorpusUploadIntentCleanups,
-} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import { cancelCaseLawCorpusUploadIntents } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { removeDecisionFromIndex } from "@/api/lib/legal-search/case-law-search-index";
+import {
+  CorpusObjectNotDeletedError,
+  isHoldableCorpusAddress,
+  lockCorpusAddressesTx,
+  recordCorpusAddressHoldsTx,
+  sendRecordedCorpusDeletes,
+} from "@/api/lib/legal-search/corpus-address-holds";
 import { recordCorpusWithdrawalAuditEvent } from "@/api/lib/legal-search/corpus-index-job-audit";
 import {
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import {
-  deleteCorpusDocument,
-  TRIMMED_CORPUS_PAYLOAD_COLUMNS,
-} from "@/api/lib/legal-search/corpus-storage";
-import {
-  caseLawCorpusTombstoneWriter,
-  CORPUS_TOMBSTONE_REASON,
-} from "@/api/lib/legal-search/corpus-tombstones";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
+import { TRIMMED_CORPUS_PAYLOAD_COLUMNS } from "@/api/lib/legal-search/corpus-storage";
+import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
+import { LIMITS } from "@/api/lib/limits";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 /**
@@ -119,8 +120,8 @@ type WithdrawInput = {
    */
   reason: string;
   scopedDb: ScopedDb;
-  /** Test seam; production deletes through the corpus bucket client. */
-  deleteCorpus?: typeof deleteCorpusDocument;
+  /** Test seam; production asks the corpus bucket to delete them. */
+  sendDeletes?: typeof sendRecordedCorpusDeletes;
 };
 
 /**
@@ -144,33 +145,31 @@ type MarkRefused = { type: "refused" };
 
 export type WithdrawCaseLawDecisionDocumentOutcome =
   | { type: "not-found" }
-  /** The row keeps its identity and metadata; its document is gone. */
+  /**
+   * The row keeps its identity and metadata and names no document. A corpus
+   * object the store has not deleted yet is held until it is gone
+   * (`corpus-address-holds.ts`); nothing names it.
+   */
   | { type: "withdrawn" }
   /**
-   * A corpus object still holds the payload, so at most the withdrawal mark
-   * was written: the row keeps its document (shown to no reader after a
-   * withdrawal from publication, still served after a parse outcome), and
-   * the next run retries the whole removal rather than resuming a
-   * half-finished one.
+   * The row names an object no hold can take, so nothing may delete it and at
+   * most the withdrawal mark was written: the row keeps its document (shown
+   * to no reader after a withdrawal from publication, still served after a
+   * parse outcome).
    */
   | { type: "corpus-objects-remain"; error: unknown }
   /**
    * The row changed between the first step and the emptying: another
    * withdrawal, a write that ended this one, or a settlement that moved its
-   * corpus pointers. The emptying wrote nothing, since the objects it would
-   * stop naming are not the ones this attempt deleted; a caller that still
-   * wants the document gone starts again from the first step.
+   * corpus pointers. The emptying wrote nothing and nothing was deleted; a
+   * caller that still wants the document gone starts again from the first
+   * step.
    */
   | { type: "superseded" };
 
 /** What the writing transaction settled. */
 type WithdrawalWrite =
-  | {
-      type: "written";
-      cancelledIntents: Awaited<
-        ReturnType<typeof cancelCaseLawCorpusUploadIntents>
-      >;
-    }
+  | { type: "written" }
   /** No such row, or none the projection knows: nothing to withdraw. */
   | { type: "missing" }
   /** The row no longer carries what the first step read; nothing written. */
@@ -188,7 +187,7 @@ type CorpusPointers = {
  * What the first step read, and what the emptying requires the row to still
  * carry: the withdrawal it is under, as an exact token (the mark's own
  * instant for a withdrawal from publication, the one read for a parse
- * outcome), and the corpus pointers whose objects this attempt deletes.
+ * outcome), and the corpus pointers whose objects this attempt gives up.
  */
 type WithdrawalStart = {
   pointers: CorpusPointers;
@@ -201,15 +200,24 @@ const CORPUS_POINTER_FIELDS = [
   "astS3Key",
 ] as const satisfies readonly (keyof CorpusPointers)[];
 
+/** One after the other, each with the limit of one object. */
+const DELETES_TIMEOUT_MS =
+  CORPUS_POINTER_FIELDS.length * LIMITS.corpusObjectIoTimeoutMs;
+
 const sameCorpusPointers = (a: CorpusPointers, b: CorpusPointers): boolean =>
   CORPUS_POINTER_FIELDS.every((field) => a[field] === b[field]);
 
-const holdsCorpusObject = ({
-  textS3Key,
-  normalizedS3Key,
-  astS3Key,
-}: CorpusPointers): boolean =>
-  textS3Key !== null || normalizedS3Key !== null || astS3Key !== null;
+/**
+ * The whole objects among them. A packed member is denied instead: its pack
+ * holds other decisions' payloads.
+ */
+const standaloneKeys = (pointers: CorpusPointers): string[] =>
+  CORPUS_POINTER_FIELDS.flatMap((field) => {
+    const address = pointers[field];
+    return address !== null && parseCorpusLocation(address).type === "object"
+      ? [address]
+      : [];
+  });
 
 /**
  * Take back a decision's stored document, keeping the decision, for one of
@@ -236,16 +244,17 @@ const holdsCorpusObject = ({
  * from that moment, whatever later step stops. A parse outcome marks
  * nothing: its text is served until the row is emptied, as before.
  *
- * The corpus objects are deleted before the row stops naming them, and a
- * deletion that cannot be confirmed abandons the withdrawal with only the
- * mark written. The emptying then writes only over the row as the first step
- * read it, the same withdrawal and the same pointers, so a document or a
- * settlement that lands in between is never emptied unread (`superseded`). The alternative — empty the row first — reports a document
- * withdrawn while an object still serves it, and leaves nothing for a
- * later run to retry, since the row no longer looks withdrawable. The
- * cost of this order is a short window where the row names objects that
- * are already gone; a reader in that window is served no payload, which
- * is what the row is about to say anyway.
+ * The emptying writes only over the row as the first step read it, the same
+ * withdrawal and the same pointers, so a document or a settlement that lands
+ * in between is never emptied unread (`superseded`). A document that lands
+ * there gives up the copies it replaces itself
+ * (`giveUpWithdrawnCorpusCopyTx`), as the next attempt reads only what the
+ * row names by then. The emptying commit holds the objects the row stops
+ * naming and denies the packed ones, and the deletes are sent after it. A
+ * delete that fails, or that its sender never got to, is sent again from its
+ * hold, so it changes nothing about the outcome. Deleting first would leave a
+ * window where the row names objects that are gone, and a write that finds the
+ * same document again in that window keeps the row as it is.
  */
 /**
  * A withdrawal starts at its first mark, and a mark on a row that already
@@ -428,70 +437,33 @@ const readStart = async <Refused>(
   return Result.ok(read);
 };
 
-const withdrawDocument = async <Refused>(
-  {
-    decisionId,
-    removal,
-    recordMark,
-    reason,
-    scopedDb,
-    deleteCorpus = deleteCorpusDocument,
-  }: WithdrawInput,
-  admitMark: MarkAdmission<Refused>,
-): Promise<
-  Result<WithdrawCaseLawDecisionDocumentOutcome | Refused, DatabaseError>
-> => {
-  const read = await readStart(
-    { decisionId, removal, recordMark, scopedDb },
-    admitMark,
-  );
-  if (Result.isError(read)) {
-    return read;
-  }
-  if (read.value.type === "missing") {
-    return Result.ok({ type: "not-found" });
-  }
-  if (read.value.type === "refused") {
-    return Result.ok(read.value.refusal);
-  }
-  const { start } = read.value;
+type EmptyRowOptions = {
+  decisionId: SafeId<"caseLawDecision">;
+  /** The row's whole objects, which the same commit puts on hold. */
+  objects: readonly string[];
+  reason: string;
+  scopedDb: ScopedDb;
+  start: WithdrawalStart;
+};
+
+/**
+ * Empty the row over exactly what the first step read, and hold or deny every
+ * corpus address it stops naming. The addresses are locked first, as
+ * everything that removes one does (`CASE_LAW_CORPUS_LOCK_ORDER`).
+ */
+const emptyWithdrawnRow = async ({
+  decisionId,
+  objects,
+  reason,
+  scopedDb,
+  start,
+}: EmptyRowOptions): Promise<WithdrawalWrite> => {
   const { pointers } = start;
-
-  const tombstone = caseLawCorpusTombstoneWriter({
-    scopedDb,
-    reason: CORPUS_TOMBSTONE_REASON.WITHDRAWAL,
-  });
-  let corpusErasure: CorpusObjectErasure = { type: "deleted" };
-  if (holdsCorpusObject(pointers)) {
-    corpusErasure = await eraseCorpusObjects({
-      keys: {
-        textKey: pointers.textS3Key,
-        sectionsKey: pointers.normalizedS3Key,
-        astKey: pointers.astS3Key,
-      },
-      decisionId,
-      tombstone,
-      deleteCorpus,
-    });
-  }
-  if (corpusErasure.type === "incomplete") {
-    captureError(
-      corpusErasure.error,
-      handlerErrorContext(
-        "caselaw.withdrawCaseLawDecisionDocument.corpusErasure_error",
-        {
-          decisionId,
-          step: "withdrawCaseLawDecisionDocument.deleteCorpusDocument",
-        },
-      ),
-    );
-    return Result.ok({
-      type: "corpus-objects-remain",
-      error: corpusErasure.error,
-    });
-  }
-
-  const written = await scopedDb(async (tx): Promise<WithdrawalWrite> => {
+  const lockObjects = async (tx: WithdrawalTransaction) =>
+    await lockCorpusAddressesTx(tx, objects);
+  const emptyRowTx = async (
+    tx: WithdrawalTransaction,
+  ): Promise<WithdrawalWrite> => {
     const sourceLock = await Result.tryPromise({
       try: async () =>
         await lockActiveCorpusProjectionSourceTx(tx, {
@@ -548,10 +520,25 @@ const withdrawDocument = async <Refused>(
       .set(write.set)
       .where(and(write.setWhere, eq(caseLawDecisions.id, decisionId)));
     // A mirror write already in flight would otherwise settle the payload
-    // back onto the row it was just taken off.
+    // back onto the row it was just taken off. The upload cleanup removes what
+    // it has stored, once the transfer can no longer land.
     const cancelledIntents = await cancelCaseLawCorpusUploadIntents({
       decisionIds: [decisionId],
       tx,
+    });
+    await recordCorpusAddressHoldsTx(tx, objects);
+    await writeCaseLawWithdrawalTombstonesTx(tx, {
+      decisionId,
+      addresses: [
+        pointers.textS3Key,
+        pointers.normalizedS3Key,
+        pointers.astS3Key,
+        ...cancelledIntents.flatMap(({ textKey, sectionsKey, astKey }) => [
+          textKey,
+          sectionsKey,
+          astKey,
+        ]),
+      ],
     });
     if (sourceLock.value !== null) {
       await synchronizeLockedCorpusProjectionDesiredStateTx(tx, {
@@ -568,9 +555,68 @@ const withdrawDocument = async <Refused>(
       reason,
     });
     await runDecisionWriteExtension(tx, decisionId);
-    return { type: "written", cancelledIntents };
-  });
+    return { type: "written" };
+  };
+  return await runTransactionAfter(scopedDb, lockObjects, emptyRowTx);
+};
 
+const withdrawDocument = async <Refused>(
+  {
+    decisionId,
+    removal,
+    recordMark,
+    reason,
+    scopedDb,
+    sendDeletes = sendRecordedCorpusDeletes,
+  }: WithdrawInput,
+  admitMark: MarkAdmission<Refused>,
+): Promise<
+  Result<WithdrawCaseLawDecisionDocumentOutcome | Refused, DatabaseError>
+> => {
+  const read = await readStart(
+    { decisionId, removal, recordMark, scopedDb },
+    admitMark,
+  );
+  if (Result.isError(read)) {
+    return read;
+  }
+  if (read.value.type === "missing") {
+    return Result.ok({ type: "not-found" });
+  }
+  if (read.value.type === "refused") {
+    return Result.ok(read.value.refusal);
+  }
+  const { start } = read.value;
+  const objects = standaloneKeys(start.pointers);
+  const reportRemaining = (error: unknown) => {
+    captureError(
+      error,
+      handlerErrorContext(
+        "caselaw.withdrawCaseLawDecisionDocument.corpusErasure_error",
+        {
+          decisionId,
+          step: "withdrawCaseLawDecisionDocument.deleteCorpusDocument",
+        },
+      ),
+    );
+  };
+  const unholdable = objects.find((key) => !isHoldableCorpusAddress(key));
+  if (unholdable !== undefined) {
+    const error = new CorpusObjectNotDeletedError({
+      message: `${unholdable} is not the key of a corpus object`,
+      address: unholdable,
+    });
+    reportRemaining(error);
+    return Result.ok({ type: "corpus-objects-remain", error });
+  }
+
+  const written = await emptyWithdrawnRow({
+    decisionId,
+    objects,
+    reason,
+    scopedDb,
+    start,
+  });
   if (written.type === "lock-failed") {
     return Result.err(
       new DatabaseError({
@@ -588,54 +634,17 @@ const withdrawDocument = async <Refused>(
 
   await removeDecisionFromIndex(decisionId, scopedDb);
 
-  const cancelledCleanup = await Promise.all(
-    written.cancelledIntents.map(
-      async (intent) =>
-        await eraseCorpusObjects({
-          keys: {
-            textKey: intent.textKey,
-            sectionsKey: intent.sectionsKey,
-            astKey: intent.astKey,
-          },
-          decisionId,
-          tombstone,
-          deleteCorpus,
-        }).then((erasure) => ({ intentId: intent.id, erasure })),
-    ),
-  );
-  const cleanedIntentIds: SafeId<"caseLawCorpusUploadIntent">[] = [];
-  for (const { intentId, erasure } of cancelledCleanup) {
-    switch (erasure.type) {
-      case "deleted":
-      case "tombstoned":
-        // A tombstoned member is served to nobody, so the reservation that
-        // owned it has nothing left to retry.
-        cleanedIntentIds.push(intentId);
-        break;
-      case "incomplete":
-        captureError(
-          erasure.error,
-          handlerErrorContext(
-            "caselaw.withdrawCaseLawDecisionDocument.erasure_error",
-            {
-              decisionId,
-              step: "withdrawCaseLawDecisionDocument.deleteReservedCorpusUpload",
-            },
-          ),
-        );
-        break;
-      default:
-        erasure satisfies never;
-        return panic(`Unhandled erasure: ${String(erasure)}`);
+  // The row is done with them: what fails here is finished from the holds.
+  const deletes = await sendDeletes({
+    addresses: objects,
+    scopedDb,
+    signal: AbortSignal.timeout(DELETES_TIMEOUT_MS),
+  });
+  for (const { sent } of deletes) {
+    if (Result.isError(sent)) {
+      reportRemaining(sent.error);
     }
   }
-  // Only the intents whose payloads are beyond reach lose their row; the
-  // rest stay retry targets.
-  await completeCaseLawCorpusUploadIntentCleanups({
-    intentIds: cleanedIntentIds,
-    scopedDb,
-  });
-
   return Result.ok({ type: "withdrawn" });
 };
 

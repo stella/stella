@@ -5012,6 +5012,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "hex",
+ "iana-time-zone",
  "icns",
  "icu_casemap",
  "icu_normalizer",

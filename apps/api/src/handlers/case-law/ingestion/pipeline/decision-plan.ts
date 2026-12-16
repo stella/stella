@@ -41,7 +41,11 @@ import {
   storedDocumentQuality,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-projection";
 import type { CaseLawCorpusDependencies } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
-import { RECONCILE_CONTENTION } from "@/api/handlers/case-law/ingestion/pipeline/types";
+import {
+  RECONCILE_CONTENTION,
+  withdrawalEndFor,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
+import type { OwnWithdrawalEnd } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decisionTextShownSql } from "@/api/lib/case-law/decision-text-availability";
@@ -59,7 +63,11 @@ import {
   storedCorpusWrite,
   TRIMMED_CORPUS_PAYLOAD_COLUMNS,
 } from "@/api/lib/legal-search/corpus-storage";
-import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
+import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
+import {
+  corpusTombstoneReaderForTx,
+  packedAddresses,
+} from "@/api/lib/legal-search/corpus-tombstones";
 import { payloadCarriesDocument } from "@/api/lib/legal-search/decision-body-state";
 import { logger } from "@/api/lib/observability/logger";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
@@ -332,6 +340,44 @@ type PlanCorpusPayloadOptions = {
   corpus: CaseLawCorpusDependencies;
   preserveStoredDocument: boolean;
   pendingMirrorPayload: PendingMirrorPayload | null;
+  /** The write whose objects are known to be stored (`confirmedCorpusWrite`). */
+  confirmedWrite: WriteCorpusResult | null;
+};
+
+/**
+ * The corpus write whose objects the row proves are stored and served, or null
+ * for none. A write that ends the row's withdrawal has less proof: a
+ * withdrawal holds a row's objects when it empties the row, but rows were also
+ * withdrawn when it deleted or denied the copies first and could stop in
+ * between. So this write keeps packed members that are not denied, which no
+ * withdrawal deletes, and stores anything else again. Any other write of the
+ * same document leaves a withdrawn row's pointers as they are: they say what
+ * the withdrawal has left to remove. A write that moves them gives up what
+ * they named in the same commit (`giveUpWithdrawnCorpusCopyTx`).
+ */
+const confirmedCorpusWrite = async ({
+  existing,
+  endsWithdrawal,
+  scopedDb,
+}: Pick<
+  PlanDecisionWriteOptions,
+  "existing" | "endsWithdrawal" | "scopedDb"
+>): Promise<WriteCorpusResult | null> => {
+  const stored = existing === undefined ? null : storedCorpusWrite(existing);
+  if (
+    stored === null ||
+    withdrawalEndFor(endsWithdrawal, existing?.id).type === "none"
+  ) {
+    return stored;
+  }
+  const addresses = [stored.textKey, stored.sectionsKey, stored.astKey];
+  if (packedAddresses(addresses).length < addresses.length) {
+    return null;
+  }
+  const denied = await scopedDb(
+    async (tx) => await corpusTombstoneReaderForTx(tx)(addresses),
+  );
+  return denied.size === 0 ? stored : null;
 };
 
 /**
@@ -345,6 +391,7 @@ const planCorpusPayload = ({
   corpus,
   preserveStoredDocument,
   pendingMirrorPayload,
+  confirmedWrite,
 }: PlanCorpusPayloadOptions) => {
   // Corpus objects and every publisher alias now share the UUID reserved by
   // identity resolution before any external write.
@@ -387,7 +434,7 @@ const planCorpusPayload = ({
     corpusCarriesDocument(existing.contentHash) &&
     planCorpusDocumentWrite({
       ...corpusPayload,
-      stored: storedCorpusWrite(existing),
+      stored: confirmedWrite,
     }).type === "skipped-unchanged";
 
   const corpusPlan: CorpusWritePlan =
@@ -484,6 +531,7 @@ type PlanDecisionWriteOptions = {
   corpus: CaseLawCorpusDependencies;
   incomingCarriesDocument: boolean;
   polarityRules: RuleCache | undefined;
+  endsWithdrawal?: OwnWithdrawalEnd | undefined;
 };
 
 /** The scope envelope a refresh with no document keeps from the row. */
@@ -541,6 +589,7 @@ export const planDecisionWrite = async ({
   signal,
   s3Policy,
   languageIdentity,
+  endsWithdrawal,
 }: PlanDecisionWriteOptions) => {
   // A metadata-first source keeps refreshing a decision it has no
   // document for: the list endpoint's fields change, the hash moves, and
@@ -612,6 +661,11 @@ export const planDecisionWrite = async ({
     sections,
   } = projected.value;
 
+  const confirmedWrite = await confirmedCorpusWrite({
+    existing,
+    endsWithdrawal,
+    scopedDb,
+  });
   const payloadPlan = planDecisionPayload({
     result: preparedResult,
     existing,
@@ -619,6 +673,7 @@ export const planDecisionWrite = async ({
     corpus,
     preserveStoredDocument,
     pendingMirrorPayload,
+    confirmedWrite,
     sourceId,
   });
   if (payloadPlan.isErr()) {
@@ -658,6 +713,7 @@ export const planDecisionWrite = async ({
     preparedMetadata,
     preparedResult,
     reusedCitationScopeEnvelope,
+    confirmedWrite,
     corpusPayload,
     corpusPlan,
     identifierRows,

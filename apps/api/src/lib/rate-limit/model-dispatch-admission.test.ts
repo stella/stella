@@ -13,13 +13,12 @@ import {
 } from "@stll/scripts/src/syntax-tree";
 import { createTestState } from "@stll/test-state";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
 import { toSafeId } from "@/api/lib/branded-types";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   ACTION_KIND_COUNTED_BY,
@@ -494,7 +493,7 @@ describe("minted model tier", () => {
       organizationId: mintAuthProviderId<"organization">(),
       userId: null,
       actionKind: "chat.send",
-      organizationStateDb: asTestRaw<ScopedDb>(scopedDb),
+      organizationStateDb: scopedDbDouble(scopedDb),
       signal: new AbortController().signal,
       run: async (admission) => await Promise.resolve(admission.modelTier),
     });
@@ -514,7 +513,7 @@ describe("minted model tier", () => {
           organizationId: mintAuthProviderId<"organization">(),
           userId: null,
           actionKind: "chat.send",
-          organizationStateDb: asTestRaw<ScopedDb>(scopedDb),
+          organizationStateDb: scopedDbDouble(scopedDb),
           signal: new AbortController().signal,
           run: async (admission) => await Promise.resolve(admission),
         }),

@@ -3,7 +3,6 @@ import { and, eq } from "drizzle-orm";
 
 import { BUSINESS_REGISTRY_SLUGS } from "@stll/api-contract";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { businessRegistryCredentials } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import {
@@ -13,7 +12,7 @@ import {
 } from "@/api/handlers/organization-settings/business-registry-credentials";
 import { auditRecorderDouble } from "@/api/tests/helpers/audit-recorder-double";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -108,7 +107,7 @@ describe("business registry credential organization isolation", () => {
       [ids.orgA, ids.userA2, ["companies-house"]],
       [ids.orgB, ids.userB1, ["companies-house", "denue"]],
     ] as const) {
-      const scopedDb = asTestRaw<ScopedDb>(
+      const scopedDb = driverScopedDb(
         createScopedDb(testDb, [], organizationId, userId),
       );
       const result = await readBusinessRegistryCredentials.handler(

@@ -87,6 +87,14 @@ no row there.
 - `tests/window-capabilities.test.ts`: each window's capability grants what
   its page invokes.
 
+## Local MCP server (opt-in)
+
+When a member explicitly enables sharing in Desktop Settings (`AI and agents › Local MCP server`), the `stella-desktop mcp` headless `stdio` mode gives configured local MCP clients read-only access to the active linked account's retained Activity timeline and/or Transcribe history.
+
+- **Off by default, stored in Keychain.** Both toggles start disabled and are stored together with a random per-account `STELLA_LOCAL_MCP_TOKEN` directly in the OS Keychain (`local-mcp:consent:v1:<namespace>`), preventing on-disk ciphertext rollback. Turning both toggles off or disconnecting the account deletes the Keychain entry and revokes the token.
+- **Token and live-account verification.** Every tool call checks `STELLA_LOCAL_MCP_TOKEN` in constant time, verifies that the linked account credential is still live (`is_live_expiry`), and enforces managed policy (`DisableLocalMcp`, `DisableActivity`, `DisableActivityDetails`, `DisableActivityBrowserTitles`, `DisableDictation`).
+- **Privacy, retention, and downstream disclosure.** Activity queries apply `ActivitySettings` (retention window, `capture_details`, excluded apps, app-name-only apps, browser allowlist, and scoped exclusions), scrub segments, strip full local document paths to basenames, and omit client names. A day is returned as work sessions with the matter suggested for each (one the member assigned, or the matter a document was opened from) and whether an entry the desktop review created holds it; `local-mcp.md` walks through turning that into time entries with stella's hosted MCP. Transcribe queries fail closed on unreadable retention settings. Connected local AI clients may forward returned data to external AI providers; Settings warns the user before enabling.
+
 ## Calls
 
 While recording, the activity sampler also asks the system which apps capture

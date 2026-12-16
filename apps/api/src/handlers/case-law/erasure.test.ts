@@ -1,5 +1,7 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   eraseCancelledIntentObjects,
   eraseCorpusObjects,
@@ -23,6 +25,10 @@ const packedLocation: PackedCorpusLocation = {
 const packedAddress = formatCorpusLocation(packedLocation);
 const keys = { textKey: packedAddress, sectionsKey: objectKey, astKey: null };
 
+/** Only the held delete asks it, and every case here replaces the delete. */
+const scopedDb: ScopedDb = async () =>
+  panic("The erasure's outcome does not depend on the database");
+
 const recordingTombstone = () => {
   const written: CorpusTombstoneEntry[] = [];
   return {
@@ -45,6 +51,7 @@ describe("eraseCorpusObjects", () => {
       keys,
       decisionId,
       tombstone,
+      scopedDb,
       deleteCorpus: deleteReporting({
         type: "tombstoned",
         deletedKeys: [objectKey],
@@ -68,6 +75,7 @@ describe("eraseCorpusObjects", () => {
         keys,
         decisionId,
         tombstone,
+        scopedDb,
         deleteCorpus: deleteReporting({ type: "deleted", keys: [objectKey] }),
       }),
     ).toEqual({ type: "deleted" });
@@ -81,6 +89,7 @@ describe("eraseCorpusObjects", () => {
         keys,
         decisionId,
         tombstone,
+        scopedDb,
         deleteCorpus: async () => await Promise.reject(cause),
       }),
     ).toEqual({ type: "incomplete", error: cause });
@@ -124,6 +133,7 @@ describe("eraseCancelledIntentObjects", () => {
       cancelledIntents,
       decisionId,
       tombstone,
+      scopedDb,
       deleteCorpus,
     });
 
@@ -138,6 +148,7 @@ describe("eraseCancelledIntentObjects", () => {
       cancelledIntents,
       decisionId,
       tombstone,
+      scopedDb,
       deleteCorpus: async () => await Promise.reject(cause),
     });
 

@@ -218,11 +218,13 @@ export const ProvisionReferenceChip = ({
         </Tooltip>
       )}
       {count > 1 && (
-        <span
-          className="text-muted-foreground text-2xs tabular-nums"
-          aria-label={t("caseLaw.viewer.provisionMentionsLabel", { count })}
-        >
-          {t("caseLaw.viewer.provisionMentions", { count })}
+        <span className="text-muted-foreground text-2xs tabular-nums">
+          <span aria-hidden="true">
+            {t("caseLaw.viewer.provisionMentions", { count })}
+          </span>
+          <span className="sr-only">
+            {t("caseLaw.viewer.provisionMentionsLabel", { count })}
+          </span>
         </span>
       )}
     </ReferencePeek>

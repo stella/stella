@@ -15,7 +15,6 @@ import {
 } from "@stll/api-contract/chat-thread-state";
 import type { ChatActiveRun } from "@stll/api-contract/chat-thread-state";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { chatTurns, workspaces } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -25,6 +24,7 @@ import { WithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-proje
 import type { ChatTurnStatus } from "@/api/lib/chat/turn-status";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   ACTIVE_RUNS_PAGE,
   chatActiveRunsScalingScenario,
@@ -123,7 +123,7 @@ const requestPage = async ({
       request: new Request("http://localhost/v1/chat/runs/active"),
       route: "/v1/chat/runs/active" satisfies ApiRoutePath,
       safeDb: toSafeDbMock(
-        asTestRaw<ScopedDb>(
+        driverScopedDb(
           createScopedDb(testDb, workspaceIds, organizationId, userId),
         ),
       ),

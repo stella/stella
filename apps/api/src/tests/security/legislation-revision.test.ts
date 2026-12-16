@@ -49,7 +49,7 @@ test("revision writers reject separately assembled metadata and body", async () 
   const secondProjection = second.withoutCorpusWrite(classification);
   const mixedProjection = {
     sourceHash: firstProjection.sourceHash,
-    outcome: secondProjection.outcome,
+    write: secondProjection.write,
   };
   expectTypeOf(mixedProjection).not.toExtend<LegislationRevisionProjection>();
   expect(mixedProjection.sourceHash).not.toBe(secondProjection.sourceHash);
@@ -59,6 +59,7 @@ test("revision writers reject separately assembled metadata and body", async () 
     documentId: "revision-test",
     stored: null,
     classification,
+    askForUnheld: async (addresses) => ({ addresses, askedAtMs: 0 }),
     write: async (input) => {
       writeInputs.push(input.text ?? "");
       const plan = planCorpusDocumentWrite(input);

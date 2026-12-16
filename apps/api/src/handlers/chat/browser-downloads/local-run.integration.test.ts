@@ -18,7 +18,7 @@ import {
 import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db-types";
+import type { SafeDb } from "@/api/db/safe-db-types";
 import {
   desktopRunnerRuns,
   desktopRunners,
@@ -40,6 +40,7 @@ import { largeScannedPdf } from "@/api/tests/helpers/large-pdf";
 import { serveRoutesForTest } from "@/api/tests/helpers/serve-routes";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -200,7 +201,7 @@ beforeAll(async () => {
         safeDb: asTestRaw<SafeDb>(
           createSafeDb(testDb, workspaceIds, organizationId, userId),
         ),
-        scopedDb: asTestRaw<ScopedDb>(
+        scopedDb: driverScopedDb(
           createScopedDb(testDb, workspaceIds, organizationId, userId),
         ),
         recordAuditEvent: createAuditRecorder({

@@ -4,7 +4,10 @@ import type { BunSQLDatabase } from "drizzle-orm/bun-sql/postgres";
 import type { PgRemoteDatabase } from "drizzle-orm/pg-proxy";
 
 import type { Transaction } from "@/api/db/root";
+import { createScopedDb } from "@/api/db/scoped";
+import { toSafeId } from "@/api/lib/branded-types";
 import {
+  driverScopedDb,
   savepointDouble,
   scriptedProxyTransaction,
   testTransaction,
@@ -15,10 +18,18 @@ import type {
   TestDatabaseTransaction,
 } from "@/api/tests/security/test-utils";
 
+// One generic shape throughout, so only the handle's type tells them apart.
+type ScopeOn<THandle> = <TResult>(
+  run: (handle: THandle) => Promise<TResult>,
+) => Promise<TResult>;
+
 type Handles = {
   bunDatabase: BunSQLDatabase & { $client: SQL };
   bunTransaction: Transaction;
   database: TestDatabase;
+  onBareDatabase: ScopeOn<TestDatabase>;
+  onDriverTransaction: ScopeOn<TestDatabaseTransaction>;
+  onUnknownHandle: ScopeOn<unknown>;
   proxyDatabase: PgRemoteDatabase;
   transaction: TestDatabaseTransaction;
 };
@@ -29,11 +40,16 @@ const scriptedSavepoints = {
     await run(transactionDouble({})),
 };
 
+const organizationId = toSafeId<"organization">("organization");
+
 // Compile-only: this function is never invoked.
 export const transactionHelperMistakes = ({
   bunDatabase,
   bunTransaction,
   database,
+  onBareDatabase,
+  onDriverTransaction,
+  onUnknownHandle,
   proxyDatabase,
   transaction,
 }: Handles) => [
@@ -75,4 +91,13 @@ export const transactionHelperMistakes = ({
   scriptedProxyTransaction(bunDatabase),
   // @ts-expect-error A driver's transaction has a server's semantics.
   scriptedProxyTransaction(transaction),
+
+  driverScopedDb(createScopedDb(database, [], organizationId, null)),
+  // @ts-expect-error A database is not a scope on one.
+  driverScopedDb(database),
+  driverScopedDb(onDriverTransaction),
+  // @ts-expect-error A callback never gets the bare database.
+  driverScopedDb(onBareDatabase),
+  // @ts-expect-error A callback never gets a handle of unknown type.
+  driverScopedDb(onUnknownHandle),
 ];

@@ -11,7 +11,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import { libraryUsageEvents, templates } from "@/api/db/schema";
 import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import type { AuditRecorder } from "@/api/lib/audit-log";
@@ -28,6 +28,7 @@ import {
   reformatTemplateFixture,
 } from "@/api/tests/helpers/reformat-docx-fixtures";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -89,7 +90,7 @@ const memberContext = (): AuthorizedMcpRequestContext =>
     safeDb: asTestRaw<SafeDb>(
       createSafeDb(db, [ids.wsA1], ids.orgA, ids.userA1),
     ),
-    scopedDb: asTestRaw<ScopedDb>(
+    scopedDb: driverScopedDb(
       createScopedDb(db, [ids.wsA1], ids.orgA, ids.userA1),
     ),
     userId: ids.userA1,

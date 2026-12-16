@@ -67,6 +67,22 @@ export const bindingUnderOr = (): SQL =>
   // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a role binding as one side of an OR
   sql`SELECT 1 FROM ${caseLawDecisions} citing WHERE citing.id = c.citing_decision_id OR true`;
 
+export const groupedUnowned = (groupKey: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: a grouped read is a candidate read too
+  sql`SELECT ruling.id FROM ${caseLawDecisions} ruling WHERE ruling.language_group_key = ${groupKey} GROUP BY ruling.language, ruling.id`;
+
+export const aggregatedUnowned = (groupKey: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: ids gathered by an aggregate
+  sql`SELECT array_agg(ruling.id) FROM ${caseLawDecisions} ruling WHERE ruling.language_group_key = ${groupKey} GROUP BY ruling.language`;
+
+export const secondAliasUnowned = (groupKey: SQL): SQL =>
+  // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the owner on one alias does not cover another
+  sql`SELECT member.id FROM ${caseLawDecisions} ruling, ${caseLawDecisions} member WHERE ruling.language_group_key = ${groupKey} AND ${resolvableHolderSql(sql.raw("ruling"))}`;
+
+export const countedOwned = (groupKey: SQL): SQL =>
+  // expect-clean: citation-holder-read-owner/citation-holder-read-owner
+  sql`SELECT ruling.language, count(*) FROM ${caseLawDecisions} ruling WHERE ruling.language_group_key = ${groupKey} AND ${resolvableHolderSql(sql.raw("ruling"))} GROUP BY ruling.language`;
+
 // oxlint-disable-next-line citation-holder-read-owner/citation-holder-read-owner -- fixture: the table named in raw SQL text
 export const rawTable = sql.raw("SELECT id FROM case_law_decisions");
 

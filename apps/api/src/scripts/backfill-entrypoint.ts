@@ -77,7 +77,7 @@ export const backfillEntrypoints = {
     return withRuntime({
       name: `citation-authority:${asOf.toISOString()}:${after ?? "start"}`,
       tableName: "case_law_decisions",
-      initialSize: integer("batch", 5000),
+      initialSize: integer("batch", 100),
       after,
       asOf,
     });

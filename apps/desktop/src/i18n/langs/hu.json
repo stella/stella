@@ -119,6 +119,16 @@
     "copySummary": "Összegzés másolása",
     "creatingDrafts": "Piszkozatok létrehozása…",
     "dayActivity": "Tevékenység: {date}",
+    "dayLine": {
+      "billed": "Számlázva: {duration}",
+      "entered": "Bevezetve: {duration}",
+      "label": "A nap a munkaidő-nyilvántartással összevetve",
+      "missing": "Hiányzik: {duration}",
+      "recorded": "Rögzítve: {duration}",
+      "unassigned": "Hozzá nem rendelt: {duration}",
+      "unassignedWithSkipped": "Hozzá nem rendelt: {duration} (kihagyva: {skipped})",
+      "unknown": "ismeretlen"
+    },
     "dayNavigation": "Nap",
     "delete": "Törlés",
     "deleteAll": "Teljes tevékenység törlése",
@@ -306,6 +316,8 @@
     "retry": "Újrapróbálás",
     "review": {
       "addManually": "Idő kézi hozzáadása",
+      "allSkippedBody": "Helyezze vissza, amit még időbejegyzéssé szeretne alakítani.",
+      "allSkippedTitle": "Csak kihagyott munka maradt",
       "call": "Hívás: {app}",
       "caughtUpBody": "Nincs több időbejegyzéssé alakítandó munka.",
       "caughtUpTitle": "Mindennel végzett",
@@ -313,6 +325,8 @@
       "duration": "Időtartam",
       "durationValue": "Rögzítve: {recorded} · számlázva: {billed}",
       "emptyPastDay": "Ezen a napon nem rögzült tevékenység.",
+      "entryBilled": "{worked} · számlázva: {billed}",
+      "entryNotBilled": "{worked} · nem számlázott",
       "job": "Alakítsa a rögzített munkáját időbejegyzésekké.",
       "makeEntry": "Időbejegyzés készítése",
       "mattersUnavailable": "Az ügyek nem érhetők el",
@@ -335,12 +349,10 @@
       "stoppedTitle": "A Tevékenység nem rögzít",
       "suggestedMatter": "Javasolt ügy · {matter}",
       "time": "Időpont",
-      "timeEntriesCreated": "{count, plural, one {# időbejegyzés készült erről a napról.} other {# időbejegyzés készült erről a napról.}}",
-      "timeEntriesEmpty": "Erről a napról még nincs időbejegyzés.",
+      "timeEntriesEmpty": "Ezen a napon még nincs időbejegyzés.",
+      "timeEntriesUnread": "A munkaidő-nyilvántartás nem olvasható be.",
       "toReview": "Ellenőrizendő",
       "todayDate": "Ma, {date}",
-      "totals": "Rögzítve: {recorded} · ellenőrizendő: {toReview}",
-      "totalsReviewed": "Rögzítve: {recorded} · minden időbejegyzésben",
       "viewCalendar": "Naptár",
       "viewLabel": "Nézet",
       "viewReview": "Ellenőrzés"
@@ -369,6 +381,7 @@
     "searchingMatters": "Ügyek keresése…",
     "selectRange": "Időszak kijelölése",
     "settings": "Beállítások",
+    "skipFailed": "A módosítást nem sikerült menteni. Próbálja újra.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Ebben az időszakban még: {apps}, ügy nélkül",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Ezt a mappát nem sikerült beolvasni."
     },
     "title": "Csatolt mappák"
+  },
+  "localMcp": {
+    "activityDescription": "Engedélyezi a helyi MCP-klienseknek a rögzített Tevékenység-napok, tisztított címek és ügy-hozzárendelések olvasását.",
+    "activityTitle": "Tevékenység idővonal megosztása",
+    "configCopied": "Konfiguráció másolva",
+    "configDescription": "Add hozzá ezt a szervert a Claude Desktop, Claude Code, Codex vagy Cursor alkalmazáshoz az engedélyezett helyi adatok stdio-n keresztüli lekérdezéséhez.",
+    "configTitle": "Kliens konfiguráció",
+    "copyConfig": "Konfiguráció másolása",
+    "description": "A kiválasztott helyi adatok megosztása a beállított helyi MCP-kliensekkel stdio-n keresztül, helyi hozzáférési tokennel. Alapértelmezés szerint kikapcsolva; a csatlakoztatott AI-kliensek külső AI-szolgáltatóknak továbbíthatják az adatokat.",
+    "errorSave": "Nem sikerült menteni a helyi MCP-beállításokat. Próbáld újra.",
+    "managedOff": "A szervezeted kikapcsolta a helyi MCP-hozzáférést ezen a számítógépen.",
+    "rotateToken": "Token cseréje",
+    "signInRequired": "Jelentkezz be a stella alkalmazásba a helyi MCP-megosztás bekapcsolásához.",
+    "title": "Helyi MCP-szerver",
+    "transcribeDescription": "Engedélyezi a helyi MCP-klienseknek a mentett Átirat-előzmények listázását, keresését és olvasását.",
+    "transcribeTitle": "Átirat-előzmények megosztása"
   },
   "localSkills": {
     "add": "Mappa hozzáadása",

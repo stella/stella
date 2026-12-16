@@ -7,8 +7,6 @@ import { eq } from "drizzle-orm";
 import type { ChatTurnTiming } from "@stll/api-contract/chat";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -30,7 +28,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { buildWireSnapshot } from "@/api/tests/helpers/chat-fixtures";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
@@ -184,10 +182,7 @@ describe.skipIf(!enabled)("withdrawn replay timing (postgres)", () => {
       const withdrawn = await redactCaseLawDecision({
         reason: "takedown",
         decisionId,
-        scopedDb: asTestRaw<ScopedDb>(
-          async <T>(read: (tx: Transaction) => Promise<T>) =>
-            await db.transaction(async (tx) => await read(asTestRaw(tx))),
-        ),
+        scopedDb: transactionScopedDb(db),
         sweepRaw: async () => ({ type: "swept", legacy: "none" }),
         deleteCorpus: async (keys, deletionOptions) =>
           await deleteCorpusDocument(keys, {

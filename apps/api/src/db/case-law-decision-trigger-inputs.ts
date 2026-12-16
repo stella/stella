@@ -9,13 +9,24 @@
  * reads the table, holds every one to it, so renaming or dropping a column
  * fails to compile there. This module imports nothing, so the lint loads the
  * list without the schema. `read` says which part of the value matters: the
- * value, one JSON field of it, or only whether it is set.
+ * value, one JSON field of it, whether a nested JSON flag is true, or only
+ * whether it is set.
  */
 const CASE_LAW_DECISION_INPUT_PURPOSES = [
   /** Resolution reads it on the decision a citation may resolve to. */
   "resolution-holder",
+  /**
+   * Resolution reads it to pick which version of a judgment a link opens,
+   * and for nothing else: it decides no other judgment's links.
+   */
+  "resolution-version",
   /** Resolution reads it on the decision that cites. */
   "resolution-citing",
+  /**
+   * The citation statistics count by it, on the decision and its neighbours:
+   * the columns `case_law_citation_stats_decision_update` fires on.
+   */
+  "citation-statistics",
   /** The corpus projection reads it. */
   "projection",
 ] as const;
@@ -23,14 +34,23 @@ const CASE_LAW_DECISION_INPUT_PURPOSES = [
 export type CaseLawDecisionInputPurpose =
   (typeof CASE_LAW_DECISION_INPUT_PURPOSES)[number];
 
-type ResolutionPurpose = Extract<
+/**
+ * The purposes whose columns only `writeDecisionResolution` writes: all but
+ * the projection, which follows any write by its own trigger.
+ */
+type ResolutionWritePurpose = Exclude<
   CaseLawDecisionInputPurpose,
-  `resolution-${string}`
+  "projection"
 >;
+
+export const isResolutionWritePurpose = (
+  purpose: CaseLawDecisionInputPurpose,
+): purpose is ResolutionWritePurpose => purpose !== "projection";
 
 type CaseLawDecisionInputRead =
   | { kind: "value" }
   | { kind: "json-field"; field: string }
+  | { kind: "json-flag"; field: string; flag: string }
   | { kind: "presence" };
 
 type CaseLawDecisionInputEntry = {
@@ -41,6 +61,12 @@ type CaseLawDecisionInputEntry = {
 
 const VALUE = { kind: "value" } as const;
 const HOLDER = ["resolution-holder"] as const;
+const COUNTED_HOLDER = ["resolution-holder", "citation-statistics"] as const;
+const COUNTED_HOLDER_AND_CITING = [
+  "resolution-holder",
+  "resolution-citing",
+  "citation-statistics",
+] as const;
 const HOLDER_AND_CITING = ["resolution-holder", "resolution-citing"] as const;
 
 /**
@@ -49,21 +75,39 @@ const HOLDER_AND_CITING = ["resolution-holder", "resolution-citing"] as const;
  * retype list (`identifier-retypes.ts`) instead of diffing every re-parse.
  */
 export const CASE_LAW_DECISION_INPUTS = [
-  { column: "sourceId", read: VALUE, purposes: HOLDER },
+  { column: "sourceId", read: VALUE, purposes: COUNTED_HOLDER },
   { column: "citationKey", read: VALUE, purposes: HOLDER },
   { column: "docketFamilyKey", read: { kind: "presence" }, purposes: HOLDER },
   { column: "ecli", read: VALUE, purposes: HOLDER },
   { column: "court", read: VALUE, purposes: HOLDER },
   { column: "decisionType", read: VALUE, purposes: HOLDER },
   { column: "languageGroupKey", read: VALUE, purposes: HOLDER },
+  // A removed decision answers no citation (`resolvableHolderSql`) and leaves
+  // its group's rulings.
+  {
+    column: "redactedAt",
+    read: { kind: "presence" },
+    purposes: COUNTED_HOLDER,
+  },
   {
     column: "metadata",
     read: { kind: "json-field", field: "sheetNumber" },
     purposes: HOLDER,
   },
-  { column: "country", read: VALUE, purposes: HOLDER_AND_CITING },
+  // The listing-only marker: a version held with its text takes a judgment's
+  // links before one without (`publishedHolderSql`).
+  {
+    column: "metadata",
+    read: {
+      kind: "json-flag",
+      field: "_stellaPartialObservation",
+      flag: "isListingOnly",
+    },
+    purposes: ["resolution-version", "citation-statistics"],
+  },
+  { column: "country", read: VALUE, purposes: COUNTED_HOLDER_AND_CITING },
   { column: "language", read: VALUE, purposes: HOLDER_AND_CITING },
-  { column: "decisionDate", read: VALUE, purposes: HOLDER_AND_CITING },
+  { column: "decisionDate", read: VALUE, purposes: COUNTED_HOLDER_AND_CITING },
 ] as const satisfies readonly CaseLawDecisionInputEntry[];
 
 /** One listed input, its column one of the listed names. */
@@ -72,7 +116,7 @@ export type CaseLawDecisionInput = (typeof CASE_LAW_DECISION_INPUTS)[number];
 type ResolutionInput<Input> = Input extends {
   purposes: readonly (infer Purpose)[];
 }
-  ? Extract<Purpose, ResolutionPurpose> extends never
+  ? Extract<Purpose, ResolutionWritePurpose> extends never
     ? never
     : Input
   : never;

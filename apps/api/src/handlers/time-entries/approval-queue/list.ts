@@ -215,14 +215,13 @@ const readQueuePage = async (
   return {
     ...page,
     pendingCount,
-    items: page.items.map(({ approvedAt, returnedAt, ...entry }) =>
-      Object.assign(entry, {
-        timekeeperName:
-          entry.userId === null ? null : (nameById.get(entry.userId) ?? null),
-        approvedAt: approvedAt?.toISOString() ?? null,
-        returnedAt: returnedAt?.toISOString() ?? null,
-      }),
-    ),
+    items: page.items.map(({ approvedAt, returnedAt, ...entry }) => ({
+      ...entry,
+      timekeeperName:
+        entry.userId === null ? null : (nameById.get(entry.userId) ?? null),
+      approvedAt: approvedAt?.toISOString() ?? null,
+      returnedAt: returnedAt?.toISOString() ?? null,
+    })),
   };
 };
 

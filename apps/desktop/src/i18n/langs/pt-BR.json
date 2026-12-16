@@ -119,6 +119,16 @@
     "copySummary": "Copiar resumo",
     "creatingDrafts": "Criando rascunhos…",
     "dayActivity": "Atividade de {date}",
+    "dayLine": {
+      "billed": "Fatura {duration}",
+      "entered": "{duration} lançado",
+      "label": "O dia comparado à folha de horas",
+      "missing": "Faltando {duration}",
+      "recorded": "{duration} registrado",
+      "unassigned": "{duration} não atribuído",
+      "unassignedWithSkipped": "{duration} não atribuído ({skipped} pulado)",
+      "unknown": "desconhecido"
+    },
     "dayNavigation": "Dia",
     "delete": "Apagar",
     "deleteAll": "Apagar toda a atividade",
@@ -306,6 +316,8 @@
     "retry": "Tentar novamente",
     "review": {
       "addManually": "Adicionar tempo manualmente",
+      "allSkippedBody": "Restaure o que você ainda quer transformar em um lançamento de horas.",
+      "allSkippedTitle": "Resta só trabalho pulado",
       "call": "Chamada no {app}",
       "caughtUpBody": "Nada mais para transformar em lançamentos de horas.",
       "caughtUpTitle": "Tudo em dia",
@@ -313,6 +325,8 @@
       "duration": "Duração",
       "durationValue": "{recorded} registrado · fatura {billed}",
       "emptyPastDay": "Nenhuma atividade foi registrada neste dia.",
+      "entryBilled": "{worked} · fatura {billed}",
+      "entryNotBilled": "{worked} · não faturado",
       "job": "Transforme seu trabalho registrado em lançamentos de horas.",
       "makeEntry": "Criar lançamento de horas",
       "mattersUnavailable": "Casos indisponíveis",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Atividade não está registrando",
       "suggestedMatter": "Caso sugerido · {matter}",
       "time": "Horário",
-      "timeEntriesCreated": "{count, plural, one {# lançamento de horas criado deste dia.} other {# lançamentos de horas criados deste dia.}}",
-      "timeEntriesEmpty": "Ainda não há lançamentos de horas deste dia.",
+      "timeEntriesEmpty": "Ainda não há lançamentos de horas neste dia.",
+      "timeEntriesUnread": "Não foi possível ler a folha de horas.",
       "toReview": "Para revisar",
       "todayDate": "Hoje, {date}",
-      "totals": "{recorded} registrado · {toReview} para revisar",
-      "totalsReviewed": "{recorded} registrado · tudo em lançamentos de horas",
       "viewCalendar": "Calendário",
       "viewLabel": "Visualização",
       "viewReview": "Revisão"
@@ -369,6 +381,7 @@
     "searchingMatters": "Buscando casos…",
     "selectRange": "Selecionar um intervalo",
     "settings": "Configurações",
+    "skipFailed": "Não foi possível salvar a alteração. Tente novamente.",
     "sliverApp": "{duration} em {app}",
     "sliversNote": "Também neste intervalo: {apps}, sem caso",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Não foi possível ler esta pasta."
     },
     "title": "Pastas vinculadas"
+  },
+  "localMcp": {
+    "activityDescription": "Permitir que clientes MCP locais leiam dias de Atividade registrados, títulos limpos e atribuições de casos.",
+    "activityTitle": "Compartilhar linha do tempo de Atividade",
+    "configCopied": "Configuração copiada",
+    "configDescription": "Adicione este servidor no Claude Desktop, Claude Code, Codex ou Cursor para consultar os dados locais habilitados via stdio.",
+    "configTitle": "Configuração do cliente",
+    "copyConfig": "Copiar configuração",
+    "description": "Expor dados locais selecionados a clientes MCP locais configurados via stdio usando um token de acesso local. Desativado por padrão; clientes de IA conectados podem enviar esses dados a provedores externos de IA.",
+    "errorSave": "Não foi possível salvar as configurações do servidor MCP local. Tente novamente.",
+    "managedOff": "Sua organização desativou o acesso MCP local neste computador.",
+    "rotateToken": "Girar token",
+    "signInRequired": "Entre no aplicativo stella para ativar o compartilhamento MCP local.",
+    "title": "Servidor MCP local",
+    "transcribeDescription": "Permitir que clientes MCP locais listem, pesquisem e leiam seu histórico salvo de Transcrição.",
+    "transcribeTitle": "Compartilhar histórico de Transcrição"
   },
   "localSkills": {
     "add": "Adicionar pasta",

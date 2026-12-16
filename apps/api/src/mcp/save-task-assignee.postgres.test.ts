@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   matterCounters,
@@ -23,6 +23,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -108,9 +109,7 @@ describe.skipIf(!enabled)("save_task assignee updates", () => {
       serverValidatedWorkspaceIds: [],
       userId: ownerId,
     };
-    const scopedDb = asTestRaw<ScopedDb>(
-      createMembershipScopedDb(testDb, identity),
-    );
+    const scopedDb = driverScopedDb(createMembershipScopedDb(testDb, identity));
     const safeDb = asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity));
     const contextFor = (
       workspaceIds: readonly SafeId<"workspace">[],

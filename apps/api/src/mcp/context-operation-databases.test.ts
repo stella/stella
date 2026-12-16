@@ -8,12 +8,11 @@ import { createTestClock } from "@stll/test-kit";
 import { WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import type { Transaction } from "@/api/db/root";
 import { markRlsDatabase, TRANSACTION_DEADLINE } from "@/api/db/scoped";
-import type { RlsDatabase } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { logger } from "@/api/lib/observability/logger";
 import { createMcpOperationDatabases } from "@/api/mcp/context";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const dialect = new PgDialect();
 
@@ -34,20 +33,17 @@ describe("MCP operation databases", () => {
       };
       const database = markRlsDatabase({
         transaction: async <TResult>(
-          fn: (open: typeof tx) => Promise<TResult>,
-        ) => await fn(tx),
+          fn: (open: Transaction) => Promise<TResult>,
+        ) => await fn(transactionDouble(tx)),
       });
       const workspaceId = createSafeId<"workspace">();
-      const { safeDb, scopedDb } = createMcpOperationDatabases(
-        asTestRaw<RlsDatabase<Transaction>>(database),
-        {
-          deadline: { ...TRANSACTION_DEADLINE.request, clock },
-          organizationId: mintAuthProviderId<"organization">(),
-          serverValidatedWorkspaceIds: [],
-          tokenWorkspaceIds: [workspaceId],
-          userId: mintAuthProviderId<"user">(),
-        },
-      );
+      const { safeDb, scopedDb } = createMcpOperationDatabases(database, {
+        deadline: { ...TRANSACTION_DEADLINE.request, clock },
+        organizationId: mintAuthProviderId<"organization">(),
+        serverValidatedWorkspaceIds: [],
+        tokenWorkspaceIds: [workspaceId],
+        userId: mintAuthProviderId<"user">(),
+      });
       const overrun = async () => {
         await clock.advance(timeoutMs + 1);
       };

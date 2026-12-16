@@ -16,7 +16,6 @@ import {
 } from "@stll/api-contract/storage-link";
 import { Temporal } from "@stll/time";
 
-import type { ScopedDb } from "@/api/db/safe-db";
 import { entityVersions, fields } from "@/api/db/schema";
 import { createMembershipScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -27,6 +26,7 @@ import { createFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { MAX_PRESIGNED_DOWNLOAD_URL_TTL_SECONDS } from "@/api/lib/s3-presign";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   createTestIds,
@@ -81,7 +81,7 @@ beforeEach(async () => {
 });
 
 const memberScopedDb = () =>
-  asTestRaw<ScopedDb>(
+  driverScopedDb(
     createMembershipScopedDb(markRlsDatabase(database), {
       organizationId: ids.orgA,
       serverValidatedWorkspaceIds: [ids.wsA1],

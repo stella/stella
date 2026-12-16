@@ -350,7 +350,7 @@ const RegistrySearchResults = ({
 }) => {
   const t = useTranslations();
   return (
-    <div className="space-y-1" aria-label={entry.registry.name}>
+    <div className="space-y-1" aria-label={entry.registry.name} role="group">
       {entry.queryHint && (
         <p className="text-muted-foreground py-2 text-sm" role="status">
           {t(entry.queryHint)}

@@ -7,7 +7,7 @@ import { DESKTOP_RUNNER_PROTOCOL } from "@stll/api-contract/desktop-runner";
 import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   chatLocalRunStepContents,
   chatMessages,
@@ -55,6 +55,7 @@ import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 import {
   getRlsFixture,
@@ -130,7 +131,7 @@ const scopedFor = ({
   workspaceIds: SafeId<"workspace">[];
 }): SafeDb =>
   toSafeDbMock(
-    asTestRaw<ScopedDb>(
+    driverScopedDb(
       createScopedDb(testDb, workspaceIds, organizationId, userId),
     ),
   );

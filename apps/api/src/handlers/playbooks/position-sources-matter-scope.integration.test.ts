@@ -17,7 +17,7 @@ import {
  */
 import { eq, inArray } from "drizzle-orm";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { SafeDb } from "@/api/db/safe-db";
 import {
   entities,
   playbookDefinitions,
@@ -46,6 +46,7 @@ import { filterUsableMcpWorkspaces } from "@/api/mcp/workspace-session-scope";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -73,7 +74,7 @@ const membershipDbs = () => {
   };
   return {
     safeDb: asTestRaw<SafeDb>(createMembershipSafeDb(testDb, identity)),
-    scopedDb: asTestRaw<ScopedDb>(createMembershipScopedDb(testDb, identity)),
+    scopedDb: driverScopedDb(createMembershipScopedDb(testDb, identity)),
   };
 };
 

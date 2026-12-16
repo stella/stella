@@ -40,6 +40,7 @@ import type {
 import {
   describeRowUpdateTx,
   finishRefreshedRowTx,
+  lockRefreshedStatisticsTx,
   lostRowWriteStatus,
   readDocumentlessPayloadStateTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-update";
@@ -83,6 +84,7 @@ import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
   claimStagedCaseLawCorpusUploadsTx,
+  giveUpWithdrawnCorpusCopyTx,
   movedPackDecisionIds,
   packPointerChange,
   recordCorpusPackRefsTx,
@@ -325,7 +327,11 @@ const insertDecisionRowsTx = async (
 
 type RowUpdate = Pick<
   Awaited<ReturnType<typeof describeRowUpdateTx>>,
-  "set" | "where" | "staleDatePolicyBasis" | "endsWithdrawalAt"
+  | "set"
+  | "where"
+  | "staleDatePolicyBasis"
+  | "endsWithdrawalAt"
+  | "withdrawnCopy"
 >;
 
 /**
@@ -338,7 +344,13 @@ const refreshDecisionRowTx = async (
   write: DecisionRowWrite,
   {
     existing,
-    update: { set, where, staleDatePolicyBasis, endsWithdrawalAt },
+    update: {
+      set,
+      where,
+      staleDatePolicyBasis,
+      endsWithdrawalAt,
+      withdrawnCopy,
+    },
     payloadNeedsGuard,
     projectionLock,
   }: {
@@ -366,6 +378,12 @@ const refreshDecisionRowTx = async (
         .where(where)
         .returning(packPointerChange);
   await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
+  if (updated.length > 0 && withdrawnCopy.length > 0) {
+    await giveUpWithdrawnCorpusCopyTx(tx, {
+      decisionId: existing.id,
+      addresses: withdrawnCopy,
+    });
+  }
 
   await releaseEndedWithdrawalHolds(tx, {
     updated: updated.length > 0,
@@ -394,6 +412,7 @@ const refreshDecisionRowTx = async (
       payloadFenced:
         staleDatePolicyBasis ||
         storedPayloadUnchanged ||
+        endsWithdrawalAt !== null ||
         replacedBlockAnchors !== null ||
         inputProvenance.type !== "observation",
     });
@@ -708,6 +727,11 @@ const writeDecisionRow = async (
         return DECISION_ROW_WRITE_STATUS.SUPPLEMENTS_MOVED;
       }
     }
+    // Before any lock on the row itself. A new decision is only inserted: a
+    // row stored under its id meanwhile fails the insert, unchanged.
+    const countedInputs = existing
+      ? await lockRefreshedStatisticsTx(tx, write, existing.id)
+      : "kept";
     if (
       !(await lockRetainedFailureEvidenceForDecisionWrite(tx, {
         claim: write.retainedEvidenceClaim,
@@ -725,6 +749,7 @@ const writeDecisionRow = async (
         staleDatePolicyBasis,
         where,
         endsWithdrawalAt,
+        withdrawnCopy,
       } = await describeRowUpdateTx(tx, write, existing);
       if (!staleDatePolicyBasis && staleCitationScopePayload) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
@@ -738,12 +763,19 @@ const writeDecisionRow = async (
         async (rowTx) => ({
           value: await refreshDecisionRowTx(rowTx, write, {
             existing,
-            update: { set, where, staleDatePolicyBasis, endsWithdrawalAt },
+            update: {
+              set,
+              where,
+              staleDatePolicyBasis,
+              endsWithdrawalAt,
+              withdrawnCopy,
+            },
             payloadNeedsGuard,
             projectionLock,
           }),
           written: writtenDecisions([existing]),
         }),
+        { countedInputs },
       );
       if (ended !== null) {
         return ended;
@@ -785,6 +817,7 @@ const writeDecisionRow = async (
         );
         return { value: id, written: writtenDecisions([{ id }]) };
       },
+      { countedInputs },
     );
     await persistOwnCollectionPartTx(heldDecision, write, scopedDb);
     await clearOwnedUnreadDetail(tx, unread);

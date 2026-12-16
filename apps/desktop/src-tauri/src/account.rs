@@ -239,7 +239,49 @@ impl LinkedAccount {
     }
     hex::encode(hash.finalize())
   }
+}
 
+/// Result of reading the linked account for headless CLI modes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LinkedAccountNamespace {
+  Live(String),
+  Expired,
+  SignedOut,
+}
+
+/// Reads the linked account's local data namespace directly from Keychain
+/// without starting the Tauri runtime, enforcing credential liveness
+/// (`is_live_expiry`) so expired credentials cannot be used offline.
+pub(crate) fn linked_account_namespace_sync() -> Result<LinkedAccountNamespace, String>
+{
+  let Some(value) = crate::keychain::get_account_connection_sync()? else {
+    return Ok(LinkedAccountNamespace::SignedOut);
+  };
+  let account: LinkedAccount = serde_json::from_str(&value).map_err(
+    crate::logging::json_cause_logged("Desktop account connection is unreadable"),
+  )?;
+  if !is_live_expiry(&account.credential.expires_at) {
+    return Ok(LinkedAccountNamespace::Expired);
+  }
+  Ok(LinkedAccountNamespace::Live(account.local_data_namespace()))
+}
+
+/// The stored account's namespace regardless of expiry, for cleanup on
+/// disconnect. A Keychain that cannot be read fails the disconnect, so its
+/// local data is never left behind unseen; a stored value that is not an
+/// account names none.
+fn stored_account_namespace_for_cleanup() -> Result<Option<String>, String> {
+  let Some(value) = crate::keychain::get_account_connection_sync()? else {
+    return Ok(None);
+  };
+  Ok(
+    serde_json::from_str::<LinkedAccount>(&value)
+      .ok()
+      .map(|account| account.local_data_namespace()),
+  )
+}
+
+impl LinkedAccount {
   fn from_request(
     request: LinkAccountRequest,
     web_origin: &str,
@@ -1448,7 +1490,15 @@ pub async fn account_disconnect(
 ) -> Result<(), String> {
   require_account_window(&window)?;
   let _lease = lock_requests().await;
+  let cleanup_namespace = stored_account_namespace_for_cleanup()?;
   let account = load_account_to_disconnect(&state).await?;
+  if let Some(namespace) = account
+    .as_ref()
+    .map(LinkedAccount::local_data_namespace)
+    .or(cleanup_namespace)
+  {
+    crate::local_mcp_settings::erase_account(&namespace)?;
+  }
   end_link(&state, &sessions, account.as_ref()).await?;
   // Transcripts kept for the account leave with it.
   if let Some(account) = &account {
@@ -1465,6 +1515,8 @@ pub async fn account_disconnect(
     .lock()
     .map_err(with_cause_logged("Desktop connection is unavailable"))? = None;
   notify(&app);
+  // The Local MCP settings show the signed-in account's sources and token.
+  crate::local_mcp_settings::notify_changed(&app);
   Ok(())
 }
 

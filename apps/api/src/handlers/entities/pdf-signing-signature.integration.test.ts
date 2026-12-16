@@ -12,7 +12,6 @@ import { eq } from "drizzle-orm";
 import crypto from "node:crypto";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
-import type { ScopedDb } from "@/api/db/safe-db";
 import { entityVersions, pdfSigningSessions } from "@/api/db/schema";
 import { createScopedDb, createTenantlessDb } from "@/api/db/scoped";
 import { createSubmitPdfSigningSignatureHandler } from "@/api/handlers/entities/pdf-signing-signature";
@@ -38,7 +37,10 @@ import {
 import { createSelfSignedCertificate } from "@/api/tests/helpers/self-signed-certificate";
 import { settled } from "@/api/tests/helpers/settled";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -63,7 +65,7 @@ beforeAll(async () => {
   testDb = fixture.testDb;
   tokenDb = {
     scoped: ({ organizationId, userId, workspaceIds }) =>
-      asTestRaw<ScopedDb>(
+      driverScopedDb(
         createScopedDb(testDb, workspaceIds, organizationId, userId),
       ),
     tenantless: asTestRaw<TokenScopedDatabase["tenantless"]>(

@@ -119,6 +119,16 @@
     "copySummary": "Kopeeri kokkuvõte",
     "creatingDrafts": "Mustandite loomine…",
     "dayActivity": "Tegevus {date}",
+    "dayLine": {
+      "billed": "Arveldatakse {duration}",
+      "entered": "Sisestatud {duration}",
+      "label": "Päev võrrelduna tööajatabeliga",
+      "missing": "Puudu {duration}",
+      "recorded": "Salvestatud {duration}",
+      "unassigned": "Määramata {duration}",
+      "unassignedWithSkipped": "Määramata {duration} (vahele jäetud {skipped})",
+      "unknown": "teadmata"
+    },
     "dayNavigation": "Päev",
     "delete": "Kustuta",
     "deleteAll": "Kustuta kogu tegevus",
@@ -306,6 +316,8 @@
     "retry": "Proovi uuesti",
     "review": {
       "addManually": "Lisa aeg käsitsi",
+      "allSkippedBody": "Too tagasi kõik, mida soovid veel ajakandeks muuta.",
+      "allSkippedTitle": "Alles on ainult vahele jäetud töö",
       "call": "Kõne rakenduses {app}",
       "caughtUpBody": "Ajakanneteks muuta pole enam midagi.",
       "caughtUpTitle": "Kõik on tehtud",
@@ -313,6 +325,8 @@
       "duration": "Kestus",
       "durationValue": "Salvestatud {recorded} · arveldatakse {billed}",
       "emptyPastDay": "Sel päeval tegevust ei salvestatud.",
+      "entryBilled": "{worked} · arveldatakse {billed}",
+      "entryNotBilled": "{worked} · ei arveldata",
       "job": "Muutke salvestatud töö ajakanneteks.",
       "makeEntry": "Loo ajakanne",
       "mattersUnavailable": "Toimikud pole saadaval",
@@ -335,12 +349,10 @@
       "stoppedTitle": "Tegevus ei salvesta",
       "suggestedMatter": "Soovitatud toimik · {matter}",
       "time": "Aeg",
-      "timeEntriesCreated": "{count, plural, one {Sellest päevast loodi # ajakanne.} other {Sellest päevast loodi # ajakannet.}}",
-      "timeEntriesEmpty": "Sellest päevast pole veel ajakandeid.",
+      "timeEntriesEmpty": "Sellel päeval pole veel ajakandeid.",
+      "timeEntriesUnread": "Tööajatabelit ei õnnestunud lugeda.",
       "toReview": "Üle vaadata",
       "todayDate": "Täna, {date}",
-      "totals": "Salvestatud {recorded} · üle vaadata {toReview}",
-      "totalsReviewed": "Salvestatud {recorded} · kõik ajakannetes",
       "viewCalendar": "Kalender",
       "viewLabel": "Vaade",
       "viewReview": "Ülevaatus"
@@ -369,6 +381,7 @@
     "searchingMatters": "Toimikute otsimine…",
     "selectRange": "Vali ajavahemik",
     "settings": "Seaded",
+    "skipFailed": "Muudatust ei õnnestunud salvestada. Proovi uuesti.",
     "sliverApp": "{app}: {duration}",
     "sliversNote": "Samas vahemikus ka: {apps}, ilma toimikuta",
     "stopReason": {
@@ -1167,6 +1180,22 @@
       "unreadable": "Seda kausta ei õnnestunud lugeda."
     },
     "title": "Lingitud kaustad"
+  },
+  "localMcp": {
+    "activityDescription": "Lubage kohalikel MCP-klientidel lugeda salvestatud Tegevuse päevi, puhastatud pealkirju ja toimikute seoseid.",
+    "activityTitle": "Jaga Tegevuse ajajoont",
+    "configCopied": "Seadistus kopeeritud",
+    "configDescription": "Lisage see server Claude Desktopi, Claude Code'i, Codexisse või Cursorisse, et pärida lubatud kohalikke andmeid stdio kaudu.",
+    "configTitle": "Kliendi seadistus",
+    "copyConfig": "Kopeeri seadistus",
+    "description": "Tehke valitud seadmesisesed andmed kättesaadavaks seadistatud kohalikele MCP-klientidele stdio kaudu kohaliku juurdepääsutõendiga. Vaikimisi väljas; ühendatud tehisintellekti kliendid võivad neid andmeid saata välistele pakkujatele.",
+    "errorSave": "Kohaliku MCP-serveri seadete salvestamine ebaõnnestus. Proovige uuesti.",
+    "managedOff": "Teie organisatsioon on kohaliku MCP-juurdepääsu selles arvutis välja lülitanud.",
+    "rotateToken": "Vaheta tõend",
+    "signInRequired": "Kohaliku MCP-jagamise lubamiseks logige rakendusse stella sisse.",
+    "title": "Kohalik MCP-server",
+    "transcribeDescription": "Lubage kohalikel MCP-klientidel sirvida, otsida ja lugeda salvestatud transkriptsioonide ajalugu.",
+    "transcribeTitle": "Jaga transkriptsioonide ajalugu"
   },
   "localSkills": {
     "add": "Lisa kaust",

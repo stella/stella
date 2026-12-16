@@ -68,7 +68,7 @@ export const ContactRowActions = ({ contact }: ContactRowActionsProps) => {
       <Menu>
         <MenuTrigger
           aria-label={t("common.actions")}
-          className="opacity-0! transition-opacity group-hover:opacity-100! pointer-coarse:opacity-100!"
+          className="opacity-0! transition-opacity group-hover:opacity-100! focus-visible:opacity-100! data-popup-open:opacity-100! pointer-coarse:opacity-100!"
           render={<Button size="icon-xs" variant="ghost" />}
         >
           <EllipsisVerticalIcon />

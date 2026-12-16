@@ -2,7 +2,7 @@ import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import type { ReactElement, ReactNode } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { useFormatter, useLocale, useTranslations } from "use-intl";
 
 import { DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH } from "@stll/api-contract/desktop-time-entries";
@@ -522,8 +522,11 @@ const suggestionAcceptance = ({
       afterSaved(suggestion),
     );
   };
+  /** A saved entry takes its edits with it: time the row gains later is
+   * new work and starts from the template. */
   const afterSaved =
     (suggestion: ActivitySuggestion) => (items: readonly BatchItem[]) => {
+      narratives.forget(suggestion);
       onSaved(suggestion, items);
     };
   return { accept, acceptStructure };
@@ -557,13 +560,13 @@ export function useActivityDaySession({
     onDrafted: (drafted) =>
       setLocalDrafts((current) => [...current, ...drafted]),
   });
-  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
+  const skips = useSkippedRows(snapshot);
   /** Matters the member chose from search, whose billing default is read
    * for the day. */
   const [chosenMatterIds, setChosenMatterIds] = useState<readonly string[]>([]);
   const review = useDayReview({
     chosenMatterIds,
-    leftOut,
+    leftOut: skips.leftOut,
     localDrafts,
     nowMs,
     snapshot,
@@ -601,15 +604,18 @@ export function useActivityDaySession({
    * `restore` puts it back. A selected range has no place in the queue. */
   const skip = (suggestion: ActivitySuggestion) => {
     if (suggestion.type === "matched") {
-      setLeftOut((current) => new Set([...current, suggestion.id]));
+      skips.set(suggestion.id, true);
     }
   };
-  /** What the member already recorded on the day, on any device. */
-  const elsewhere = useRecordedElsewhere(snapshot, onOpenDayTime);
-  const restore = (id: string) =>
-    setLeftOut(
-      (current) => new Set([...current].filter((kept) => kept !== id)),
-    );
+  /** What the member already recorded on the day, on any device. An entry
+   * this computer created that the day no longer holds lets its recorded
+   * work be reviewed again. */
+  const elsewhere = useRecordedElsewhere(
+    snapshot,
+    onOpenDayTime,
+    setLocalDrafts,
+  );
+  const restore = (id: string) => skips.set(id, false);
   /** Files the entry under `matter`. Codes follow the matter's billing
    * format, so a new matter drops them until it is drafted again. Billing
    * follows the new matter's default unless the member chose it
@@ -638,7 +644,7 @@ export function useActivityDaySession({
     editable,
     editingDisabledReason,
     elsewhere,
-    errorMessage,
+    errorMessage: errorMessage ?? skips.failed,
     /** The day's matching still waits on the shortlist, the matters the day
      * names outside it, or this computer's learning: a row shown now would
      * change identity when they arrive, taking an edit or a skip with it. */
@@ -856,7 +862,7 @@ export const ActivityDayCalendar = ({
         errorMessage={errorMessage}
         onRetry={() => {
           if (submission.type === "retry") {
-            submitBatch(submission, () => undefined);
+            submitBatch(submission);
           }
         }}
       />
@@ -1941,30 +1947,14 @@ const draftAssistView = ({
   };
 };
 
-/**
- * Each suggestion's editable fields and its stella AI description. Nothing
- * about a suggestion leaves the window until the user has consented on the
- * server and then asks for a draft on that card, which lists what a draft
- * sends first; text the user typed meanwhile always wins over the draft. A
- * refinement is a proposal the user accepts or dismisses; the last applied
- * change can be undone.
- */
-function useSuggestionDrafts({
-  drafting,
-  date,
-  timeZone,
-  captureDetails,
-  billingDefault,
-}: SuggestionDraftsOptions) {
+/** A row's description before anyone wrote one, from what it recorded. */
+function useNarrativeTemplate() {
   const t = useTranslations("activity");
   const format = useFormatter();
-  const [edits, setEdits] = useState<Record<string, StoredSuggestionEdit>>({});
-  const [statuses, setStatuses] = useState<Record<string, DraftStatus>>({});
-
   // The template never exceeds what a time entry accepts. A card that starts
   // on no matter starts with no description: its time is not one matter's
   // work until the user says whose it is.
-  const template = (suggestion: ActivitySuggestion) => {
+  return (suggestion: ActivitySuggestion) => {
     if (suggestion.matter === null) {
       return "";
     }
@@ -1985,6 +1975,38 @@ function useSuggestionDrafts({
           });
     return text.slice(0, DESKTOP_TIME_ENTRY_NARRATIVE_MAX_LENGTH);
   };
+}
+
+/** The record without `id`'s entry. */
+const withoutKey =
+  (id: string) =>
+  <T,>(current: Record<string, T>): Record<string, T> => {
+    const { [id]: _dropped, ...rest } = current;
+    return rest;
+  };
+
+/**
+ * Each suggestion's editable fields and its stella AI description. Nothing
+ * about a suggestion leaves the window until the user has consented on the
+ * server and then asks for a draft on that card, which lists what a draft
+ * sends first; text the user typed meanwhile always wins over the draft. A
+ * refinement is a proposal the user accepts or dismisses; the last applied
+ * change can be undone.
+ */
+function useSuggestionDrafts({
+  drafting,
+  date,
+  timeZone,
+  captureDetails,
+  billingDefault,
+}: SuggestionDraftsOptions) {
+  const [edits, setEdits] = useState<Record<string, StoredSuggestionEdit>>({});
+  const [statuses, setStatuses] = useState<Record<string, DraftStatus>>({});
+  /** Each row's latest draft request; an answer to an older one, or to a
+   * row whose entry was saved meanwhile, changes nothing. */
+  const latestDraft = useRef(new Map<string, string>());
+
+  const template = useNarrativeTemplate();
   const storedFor = (suggestion: ActivitySuggestion): StoredSuggestionEdit =>
     edits[suggestion.id] ?? untouchedEdit(suggestion, template(suggestion));
   const shown = (edit: StoredSuggestionEdit) => shownEdit(edit, billingDefault);
@@ -2072,6 +2094,7 @@ function useSuggestionDrafts({
     }
     const request = crypto.randomUUID();
     const id = suggestion.id;
+    latestDraft.current.set(id, request);
     setStatus(id, { request, type: "writing" });
     void send(suggestion, matter.id).then((answer) => {
       switch (answer.type) {
@@ -2090,6 +2113,9 @@ function useSuggestionDrafts({
         default:
           answer satisfies never;
           return panic("Unhandled draft answer");
+      }
+      if (latestDraft.current.get(id) !== request) {
+        return undefined;
       }
       settle(id, request, {
         ...draftedFrom(answer.draft, answer.target),
@@ -2126,6 +2152,7 @@ function useSuggestionDrafts({
     }
     const request = crypto.randomUUID();
     const id = suggestion.id;
+    latestDraft.current.set(id, request);
     const drafted: Drafted = { ...status, refineFailure: null };
     setStatus(id, { drafted, request, type: "refining" });
     // A draft for another matter cannot be refined; a new matter is drafted
@@ -2164,6 +2191,12 @@ function useSuggestionDrafts({
 
   return {
     editFor,
+    /** Drops a row's edits, draft and any answer still on its way. */
+    forget: (suggestion: ActivitySuggestion) => {
+      latestDraft.current.delete(suggestion.id);
+      setEdits(withoutKey(suggestion.id));
+      setStatuses(withoutKey(suggestion.id));
+    },
     update: (
       suggestion: ActivitySuggestion,
       { billable, ...change }: SuggestionEditChange,
@@ -2291,15 +2324,27 @@ function useBatchSubmission({
   });
   const [errorMessage, setError] = useState<string | null>(null);
   const sending = useRef(false);
+  /** What the batch accepted in this window does once saved, so a retry
+   * that saves it does the same. One batch is out at a time: a new one
+   * replaces it, and one that can no longer be retried drops it. */
+  const afterSaving = useRef<{
+    key: string;
+    onSaved: (items: readonly BatchItem[]) => void;
+  } | null>(null);
 
+  /** Sends `pending`; `onSaved` runs once it is saved. A retry passes none
+   * and runs what its first attempt was given. */
   const submitBatch = (
     pending: PendingBatch,
-    onSaved: (items: readonly BatchItem[]) => void,
+    onSaved?: (items: readonly BatchItem[]) => void,
   ) => {
     if (sending.current) {
       return;
     }
     sending.current = true;
+    if (onSaved !== undefined) {
+      afterSaving.current = { key: pending.idempotencyKey, onSaved };
+    }
     setError(null);
     updateSubmission({
       type: "submitting",
@@ -2335,7 +2380,11 @@ function useBatchSubmission({
           return undefined;
         }
         updateSubmission({ type: "saved", count: entries.length });
-        onSaved(pending.items);
+        const saved = afterSaving.current;
+        afterSaving.current = null;
+        if (saved?.key === pending.idempotencyKey) {
+          saved.onSaved(pending.items);
+        }
         return undefined;
       })
       .catch((error: unknown) => {
@@ -2345,6 +2394,7 @@ function useBatchSubmission({
           "type" in error &&
           error.type === "rejected";
         if (rejected && pendingBatch === null) {
+          afterSaving.current = null;
           updateSubmission({ type: "editing" });
         } else {
           updateSubmission({
@@ -2760,15 +2810,95 @@ function useMatterCandidates(
 }
 
 /**
+ * The rows the member skipped on the day. The day file keeps them
+ * (`activity_set_skipped`), so a review opened again still has them. A
+ * change shows at once; one the day file could not keep is taken back, if
+ * it is still the row's latest, and said, so the row never looks kept when
+ * it is not.
+ */
+function useSkippedRows({
+  date,
+  skipped,
+}: Pick<ActivityDaySnapshot, "date" | "skipped">) {
+  const t = useTranslations("activity");
+  const [changes, setChanges] = useState<ReadonlyMap<string, boolean>>(
+    new Map(),
+  );
+  const [failed, setFailed] = useState<string | null>(null);
+  /** Each row's latest change, so an older answer neither takes anything
+   * back nor speaks. */
+  const attempts = useRef(new Map<string, number>());
+  /** What the day file last confirmed for each row this window changed,
+   * with the attempt it answered, so an older answer never overwrites it. */
+  const confirmed = useRef(
+    new Map<string, { attempt: number; skipped: boolean }>(),
+  );
+  const leftOut = new Set(skipped);
+  for (const [id, isSkipped] of changes) {
+    if (isSkipped) {
+      leftOut.add(id);
+    } else {
+      leftOut.delete(id);
+    }
+  }
+  const set = (id: string, isSkipped: boolean) => {
+    const attempt = (attempts.current.get(id) ?? 0) + 1;
+    attempts.current.set(id, attempt);
+    setChanges((current) => new Map([...current, [id, isSkipped]]));
+    const keep = async () => {
+      const kept = await Result.tryPromise(async () =>
+        invoke("activity_set_skipped", { date, id, skipped: isSkipped }),
+      );
+      if (
+        Result.isOk(kept) &&
+        attempt > (confirmed.current.get(id)?.attempt ?? 0)
+      ) {
+        confirmed.current.set(id, { attempt, skipped: isSkipped });
+      }
+      if (attempts.current.get(id) !== attempt) {
+        return;
+      }
+      if (Result.isOk(kept)) {
+        setFailed(null);
+        return;
+      }
+      setFailed(t("skipFailed"));
+      // Back to what the day file holds: its last confirmed answer, else
+      // the day's snapshot.
+      const held = confirmed.current.get(id)?.skipped;
+      setChanges((current) => {
+        const next = new Map(current);
+        if (held === undefined) {
+          next.delete(id);
+        } else {
+          next.set(id, held);
+        }
+        return next;
+      });
+    };
+    void keep();
+  };
+  return { failed, leftOut, set };
+}
+
+/** The day's entries, and the entries this computer created that the day
+ * no longer holds: deleted, or moved to another day. The native read has
+ * already forgotten their receipts. */
+type NativeDayEntries = DesktopDayEntriesResponse & {
+  forgotten: string[];
+};
+
+/**
  * The member's own entries on the day, from every device and the web, for a
  * card to say what is already recorded on its matter elsewhere. They are
  * read again whenever the window comes back to the front, as after time was
- * logged on another computer. The calendar is keyed by day, so a read never
- * outlives its date.
+ * logged on another computer or an entry was deleted on the web. The
+ * calendar is keyed by day, so a read never outlives its date.
  */
 function useRecordedElsewhere(
   { date, today }: Pick<ActivityDaySnapshot, "date" | "today">,
   onReview: () => void,
+  setLocalDrafts: (update: (current: DraftedEntries) => DraftedEntries) => void,
 ) {
   const [dayEntries, setDayEntries] = useState<DayEntriesRead>({
     type: "loading",
@@ -2777,8 +2907,14 @@ function useRecordedElsewhere(
   // oxlint-disable-next-line no-manual-memo/no-manual-memo -- react/exhaustive-deps cannot see compiler memoization, and this value is an effect dependency
   const refresh = useCallback(() => {
     const request = ++dayEntriesRequest.current;
-    invoke<DesktopDayEntriesResponse>("time_entry_day_entries", { date })
-      .then(({ entries }) => {
+    invoke<NativeDayEntries>("time_entry_day_entries", { date })
+      .then(({ entries, forgotten }) => {
+        if (forgotten.length > 0) {
+          const gone = new Set(forgotten);
+          setLocalDrafts((current) =>
+            current.filter(({ entryId }) => !gone.has(entryId)),
+          );
+        }
         if (request === dayEntriesRequest.current) {
           setDayEntries({ type: "ready", entries });
         }
@@ -2789,7 +2925,7 @@ function useRecordedElsewhere(
           setDayEntries({ type: "failed" });
         }
       });
-  }, [date]);
+  }, [date, setLocalDrafts]);
   useExternalSyncEffect(() => {
     refresh();
     window.addEventListener("focus", refresh);
