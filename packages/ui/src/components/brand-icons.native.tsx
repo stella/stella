@@ -6,8 +6,6 @@ import {
   MICROSOFT_TILES,
 } from "./brand-icons.shared";
 
-type BrandIconProps = { size: number; color: string };
-
 export const AppleIcon = ({ size, color }: BrandIconProps) => (
   <Svg accessible={false} height={size} width={size} viewBox="0 0 24 24">
     <Path d={APPLE_PATH} fill={color} />
@@ -29,3 +27,5 @@ export const MicrosoftIcon = ({ size }: BrandIconProps) => (
     ))}
   </Svg>
 );
+
+type BrandIconProps = { size: number; color: string };
