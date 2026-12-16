@@ -36,6 +36,7 @@ import {
 } from "@/api/handlers/case-law/decisions/latest";
 import { lookupDecisionsByIdentity } from "@/api/handlers/case-law/decisions/lookup-by-identity";
 import {
+  CASE_LAW_ANSWER_PARTS_NOT_DUE,
   caseLawSearchPlan,
   createCaseLawSearchAnswers,
   isCacheableCaseLawSearch,
@@ -1022,7 +1023,9 @@ const BOUNDED_READS = {
     return async (id) =>
       await answers.search({
         key: `bounded-delay-${id}`,
-        cacheable: isCacheableCaseLawSearch,
+        // This search asks for no counts and no facets.
+        cacheable: (answer) =>
+          isCacheableCaseLawSearch(answer, CASE_LAW_ANSWER_PARTS_NOT_DUE),
         run: async () => await engineSearch(id),
       });
   },

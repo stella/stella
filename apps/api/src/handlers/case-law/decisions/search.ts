@@ -533,9 +533,10 @@ type SearchDecisionsHandlerArgs = Omit<
 
 /**
  * Answers an API process keeps per search it has answered. The time to live is
- * a burst's length, so a revoked source or a withdrawn decision leaves the
- * cache as fast as it leaves a request already in flight; the byte bound holds
- * a storm of distinct queries to a few percent of the process heap.
+ * a burst's length, no longer than a request may still be answering from
+ * what it read before a source was revoked or a decision withdrawn; the byte
+ * bound holds a storm of distinct queries to a few percent of the process
+ * heap.
  */
 export const CASE_LAW_SEARCH_ANSWERS_TTL_MS = 30 * 1000;
 const CASE_LAW_SEARCH_ANSWERS_MAX_ENTRIES = 512;
@@ -603,17 +604,68 @@ export const caseLawSearchCoalescingKey = (
     }),
   );
 
+/** Why a part the request asked for besides its page is not in the answer. */
+const ANSWER_PART_GAP = {
+  /** Its sub-budget ran out first. */
+  budget: "budget_exhausted",
+  /** Its read failed. */
+  failed: "failed",
+  /** Its read, or the source policy it depends on, could not be read. */
+  unavailable: "unavailable",
+} as const;
+
+const ANSWER_PART_NOT_DUE = { state: "not_due" } as const;
+
 /**
- * Whether a search answer may be kept for the next caller. Only a page the
- * same search would give again: a non-200 answer, or a page cut short by the
- * moment (a skipped partial-match phase among them), must not outlive it.
- * Per-word counts that did not finish leave a null where they belong, which
- * is the same kind of answer.
+ * How a part of a search's answer besides its page ended: not asked for or
+ * never read by this search (`not_due`, which the same search repeats),
+ * read in full, or not counted, and why.
+ */
+type CaseLawAnswerPart =
+  | typeof ANSWER_PART_NOT_DUE
+  | { readonly state: "complete" }
+  | {
+      readonly state: "not_counted";
+      readonly reason: (typeof ANSWER_PART_GAP)[keyof typeof ANSWER_PART_GAP];
+    };
+
+/** The per-word decision counts as their read settled. */
+type SettledTermDecisionCounts =
+  | typeof ANSWER_PART_NOT_DUE
+  | { readonly state: "complete"; readonly counts: TermDecisionCounts }
+  | Extract<CaseLawAnswerPart, { state: "not_counted" }>;
+
+/**
+ * The parts besides its page a search's answer was asked for. Only the
+ * passage path reads them; any other answer has neither due.
+ */
+export type CaseLawAnswerParts = {
+  readonly termDecisionCounts: CaseLawAnswerPart;
+  readonly facets: CaseLawAnswerPart;
+};
+
+export const CASE_LAW_ANSWER_PARTS_NOT_DUE = {
+  termDecisionCounts: ANSWER_PART_NOT_DUE,
+  facets: ANSWER_PART_NOT_DUE,
+} as const satisfies CaseLawAnswerParts;
+
+/** Whether every part the request asked for besides its page was read. */
+export const everyAnswerPartRead = (parts: CaseLawAnswerParts): boolean =>
+  Object.values(parts).every(({ state }) => state !== "not_counted");
+
+/**
+ * Whether a search answer may be kept for the next caller. Only an answer
+ * the same search would give again: a non-200 answer, a page cut short by the
+ * moment (a skipped partial-match phase among them), or a part the request
+ * asked for that was not counted must not outlive it.
  */
 export const isCacheableCaseLawSearch = (
   answer: CorpusIndexCaseLawSearchAnswer,
+  parts: CaseLawAnswerParts,
 ): boolean =>
-  "hits" in answer && isRepeatableSearchOutcome(answer.paginationOutcome);
+  "hits" in answer &&
+  isRepeatableSearchOutcome(answer.paginationOutcome) &&
+  everyAnswerPartRead(parts);
 
 /**
  * A case-law search, answered with what the caller's projection reads
@@ -740,6 +792,9 @@ const answerDecisionsSearch = async ({
     const dependencies = {
       readServingTarget: async () => await Promise.resolve(servingTarget),
     };
+    // How this call's own search read the parts besides its page; read when
+    // its answer is offered to the cache, right after that search.
+    let answerParts: CaseLawAnswerParts = CASE_LAW_ANSWER_PARTS_NOT_DUE;
     const run = async (searchSignal?: AbortSignal) => {
       const { provision } = scopedBody;
       const provisionScope =
@@ -772,6 +827,9 @@ const answerDecisionsSearch = async ({
           signal: searchSignal,
           dependencies,
           callScope,
+          reportAnswerParts: (parts) => {
+            answerParts = parts;
+          },
         },
         trace,
       );
@@ -795,7 +853,7 @@ const answerDecisionsSearch = async ({
                 },
           ),
           signal,
-          cacheable: isCacheableCaseLawSearch,
+          cacheable: (answer) => isCacheableCaseLawSearch(answer, answerParts),
           run: ownRun,
         }),
       async () => await run(signal),
@@ -3551,6 +3609,54 @@ type CaseLawSearchFacetsRead = {
  * degrades to a page with no filter rail and an uncounted total rather than
  * to an error a reader sees instead of their results.
  */
+/** The facets' part of an answer, from how their read ended. */
+const facetsPart = (
+  outcome: Awaited<ReturnType<typeof readCaseLawSearchFacets>> | null,
+): CaseLawAnswerPart => {
+  if (outcome === null) {
+    return ANSWER_PART_NOT_DUE;
+  }
+  switch (outcome.status) {
+    case "available":
+      return outcome.part;
+    case "skipped":
+      return ANSWER_PART_NOT_DUE;
+    case "unavailable":
+      return { state: "not_counted", reason: ANSWER_PART_GAP.unavailable };
+    default:
+      outcome satisfies never;
+      return panic("Unhandled case-law facets outcome");
+  }
+};
+
+/** The facets and total of a description that was read, none otherwise. */
+const facetsRead = (
+  outcome: Awaited<ReturnType<typeof readCaseLawSearchFacets>> | null,
+) => (outcome?.status === "available" ? outcome.read : null);
+
+type SettleAnswerPartsOptions = {
+  counts: SettledTermDecisionCounts;
+  facets: Awaited<ReturnType<typeof readCaseLawSearchFacets>> | null;
+  report: ((parts: CaseLawAnswerParts) => void) | undefined;
+};
+
+/**
+ * Reports how the parts besides the page ended, and returns the per-word
+ * counts the answer carries: none unless they were read.
+ */
+const settleAnswerParts = ({
+  counts,
+  facets,
+  report,
+}: SettleAnswerPartsOptions): TermDecisionCounts | null => {
+  report?.({
+    termDecisionCounts:
+      counts.state === "complete" ? { state: "complete" } : counts,
+    facets: facetsPart(facets),
+  });
+  return counts.state === "complete" ? counts.counts : null;
+};
+
 const readCaseLawSearchFacets = async ({
   signal,
   observer,
@@ -3566,7 +3672,12 @@ const readCaseLawSearchFacets = async ({
   timeDbRead,
   totalQuery,
 }: ReadCaseLawSearchFacetsOptions): Promise<
-  | { status: "available"; read: CaseLawSearchFacetsRead }
+  | {
+      status: "available";
+      read: CaseLawSearchFacetsRead;
+      /** Not counted when an aggregation it asked for was unreadable. */
+      part: CaseLawAnswerPart;
+    }
   | { status: "skipped" }
   | { status: "unavailable" }
 > => {
@@ -3645,7 +3756,9 @@ const readCaseLawSearchFacets = async ({
     courtWeights,
     perTierLimit: LIMITS.caseLawFacetLimit,
   });
-  if (body.facets.includes("courtYear") && read.value.courtYear === null) {
+  const courtYearUnread =
+    body.facets.includes("courtYear") && read.value.courtYear === null;
+  if (courtYearUnread) {
     logger.warn("case_law.search_court_year.unavailable", {
       reason: "unreadable_aggregation",
     });
@@ -3679,6 +3792,9 @@ const readCaseLawSearchFacets = async ({
   });
   return {
     status: "available",
+    part: courtYearUnread
+      ? { state: "not_counted", reason: ANSWER_PART_GAP.failed }
+      : { state: "complete" },
     read: {
       facets:
         body.facets.length === 0
@@ -3940,6 +4056,8 @@ type SearchCorpusIndexDecisionsOptions = {
    * everything itself.
    */
   callScope?: CaseLawSearchCallScope | undefined;
+  /** Told how the parts besides the page ended, when the search read them. */
+  reportAnswerParts?: ((parts: CaseLawAnswerParts) => void) | undefined;
 };
 
 type ReportMissingSearchSnippetsOptions = {
@@ -4090,20 +4208,20 @@ const TERM_DECISION_COUNTS_SKIPPED_SINK = failureSink({
  */
 export const settledTermDecisionCounts = (
   outcome: RelaxedTopUpOutcome<TermDecisionCounts> | null,
-): TermDecisionCounts | null => {
+): SettledTermDecisionCounts => {
   if (outcome === null) {
-    return null;
+    return ANSWER_PART_NOT_DUE;
   }
   switch (outcome.type) {
     case "read":
-      return outcome.value;
+      return { state: "complete", counts: outcome.value };
     case "degraded":
       reportCaseLawIncompleteAnswer({
         surface: "search",
         reason: "term_decision_counts_skipped",
         count: 1,
       });
-      return null;
+      return { state: "not_counted", reason: ANSWER_PART_GAP.budget };
     case "skipped":
       observeFailure(outcome.error, {
         sink: TERM_DECISION_COUNTS_SKIPPED_SINK,
@@ -4113,7 +4231,7 @@ export const settledTermDecisionCounts = (
         reason: "term_decision_counts_skipped",
         count: 1,
       });
-      return null;
+      return { state: "not_counted", reason: ANSWER_PART_GAP.failed };
     default:
       outcome satisfies never;
       return panic("Unhandled term decision counts outcome");
@@ -4176,6 +4294,7 @@ export const searchCorpusIndexDecisions = async (
     // A search given no call's scope shares nothing: its own scope is empty,
     // so everything it needs is read by its own statements.
     callScope = createCaseLawSearchCallScope(),
+    reportAnswerParts,
   }: SearchCorpusIndexDecisionsOptions,
   trace: CaseLawSearchTrace = createCaseLawSearchTrace(body.country),
 ) => {
@@ -4865,7 +4984,7 @@ export const searchCorpusIndexDecisions = async (
 
   // Both reads start inside the stage, so every call they make is in it.
   trace.phase = "scan_and_facets";
-  const [searchPage, facetsAndTotal] = await stages.time(
+  const [searchPage, facetsOutcome] = await stages.time(
     CASE_LAW_SEARCH_STAGE.scanAndFacets,
     async () => {
       const concurrentStartedAt = performance.now();
@@ -4880,9 +4999,7 @@ export const searchCorpusIndexDecisions = async (
         return read;
       });
       const facetRead = readsResultSetDescription(body, isFirstPage)
-        ? readDescription(concurrentStartedAt).then((outcome) =>
-            outcome.status === "available" ? outcome.read : null,
-          )
+        ? readDescription(concurrentStartedAt)
         : null;
       return await Promise.all([pageRead, facetRead]);
     },
@@ -4890,6 +5007,7 @@ export const searchCorpusIndexDecisions = async (
 
   const { anchorIdById, passageCountById, revisionById, scan, snippetById } =
     searchPage;
+  const facetsAndTotal = facetsRead(facetsOutcome);
   const pageRanked = withPinnedDecisions({
     pinned,
     pinnedIds,
@@ -5336,7 +5454,11 @@ export const searchCorpusIndexDecisions = async (
       outcome: SEARCH_PAGINATION_COMPLETE,
     },
   );
-  const termDecisionCounts = settledTermDecisionCounts(countsOutcome);
+  const termDecisionCounts = settleAnswerParts({
+    counts: settledTermDecisionCounts(countsOutcome),
+    facets: facetsOutcome,
+    report: reportAnswerParts,
+  });
   const relaxedHits = relaxed.hits;
   const servedIds = new Set(page.hits.map((hit) => String(hit.decisionId)));
   const dispositions = hitDispositions.snapshot();

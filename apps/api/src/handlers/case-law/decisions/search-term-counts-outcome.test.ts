@@ -3,7 +3,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { FACET_COUNT_TYPE } from "@stll/api-contract/search";
 
-import { settledTermDecisionCounts } from "@/api/handlers/case-law/decisions/search";
+import {
+  type CaseLawAnswerParts,
+  everyAnswerPartRead,
+  settledTermDecisionCounts,
+} from "@/api/handlers/case-law/decisions/search";
 import { rankedCountsOutcome } from "@/api/handlers/case-law/decisions/search-ranked";
 import type { TermDecisionCounts } from "@/api/handlers/case-law/decisions/search-relaxed";
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
@@ -48,7 +52,7 @@ describe("per-word decision counts that did not finish", () => {
         type: "degraded",
         reason: "budget_exhausted",
       }),
-    ).toBeNull();
+    ).toEqual({ state: "not_counted", reason: "budget_exhausted" });
     expect(incomplete()).toEqual([
       { surface: "search", reason: "term_decision_counts_skipped", count: 1 },
     ]);
@@ -64,7 +68,7 @@ describe("per-word decision counts that did not finish", () => {
     const failed = new Error("engine answered without aggregations");
     expect(
       settledTermDecisionCounts({ type: "skipped", error: failed }),
-    ).toBeNull();
+    ).toEqual({ state: "not_counted", reason: "failed" });
     expect(messages()).toContain(
       "case_law.search_term_decision_counts.skipped",
     );
@@ -74,11 +78,49 @@ describe("per-word decision counts that did not finish", () => {
   });
 
   test("counts that were read are returned and report nothing", () => {
-    expect(settledTermDecisionCounts({ type: "read", value: counts })).toEqual(
+    expect(settledTermDecisionCounts({ type: "read", value: counts })).toEqual({
+      state: "complete",
       counts,
-    );
+    });
     expect(recording.records).toEqual([]);
   });
+});
+
+test("counts no search was due to read are not due, not missing", () => {
+  expect(settledTermDecisionCounts(null)).toEqual({ state: "not_due" });
+});
+
+test.each([
+  {
+    name: "every part read or not due",
+    parts: {
+      termDecisionCounts: { state: "complete" },
+      facets: { state: "not_due" },
+    },
+    kept: true,
+  },
+  {
+    name: "counts their budget cut",
+    parts: {
+      termDecisionCounts: { state: "not_counted", reason: "budget_exhausted" },
+      facets: { state: "complete" },
+    },
+    kept: false,
+  },
+  {
+    name: "facets that could not be read",
+    parts: {
+      termDecisionCounts: { state: "not_due" },
+      facets: { state: "not_counted", reason: "unavailable" },
+    },
+    kept: false,
+  },
+] as const satisfies readonly {
+  name: string;
+  parts: CaseLawAnswerParts;
+  kept: boolean;
+}[])("an answer with $name is kept: $kept", ({ parts, kept }) => {
+  expect(everyAnswerPartRead(parts)).toBe(kept);
 });
 
 describe("the ranked path's counts under their budget", () => {
