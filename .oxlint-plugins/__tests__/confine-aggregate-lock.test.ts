@@ -167,6 +167,90 @@ test("the owner states an order for every lock that may wait for several rows", 
   ).toEqual([...AGGREGATE_LOCK_OWNER_FILES].map(() => [1]));
 });
 
+test("a single-row lock repeated for each outer row takes the outer query's order", () => {
+  const lateral = ({
+    page = "SELECT id FROM picks ORDER BY id",
+    found = "i.id = page.id",
+    limit = "LIMIT 1",
+  }: {
+    page?: string;
+    found?: string;
+    limit?: string;
+  } = {}) =>
+    `await tx.execute(sql\`WITH page AS MATERIALIZED (${page}) SELECT held.id FROM page LEFT JOIN LATERAL (SELECT i.id FROM items i WHERE ${found} ${limit} FOR UPDATE) held ON true\`);`;
+  expect(
+    unorderedLines(
+      [
+        lateral(),
+        lateral({
+          page: "SELECT p.id, p.kind FROM picks p ORDER BY p.id, p.kind",
+        }),
+        lateral({ found: "i.id = page.id AND page.kind" }),
+      ].join("\n"),
+    ),
+  ).toEqual([]);
+  const unordered = [
+    lateral({ page: "SELECT id FROM picks" }),
+    // Neither a descending order nor an expression is one every lock shares.
+    lateral({ page: "SELECT id FROM picks ORDER BY id DESC" }),
+    lateral({ page: "SELECT id FROM picks ORDER BY lower(id)" }),
+    // The page is in order, but not by what the subquery finds its row by.
+    lateral({ page: "SELECT id, at FROM picks ORDER BY at, id" }),
+    lateral({ limit: "LIMIT 2" }),
+    "await tx.execute(sql`SELECT held.id FROM picks p CROSS JOIN LATERAL (SELECT i.id FROM items i WHERE i.id = p.id LIMIT 1 FOR UPDATE) held ORDER BY p.id`);",
+    'const held = tx.select().from(items).where(w).limit(1).for("update").as("held");',
+    'const last = tx.select().from(items).where(w).for("update").limit(1).as("last");',
+  ];
+  expect(unorderedLines(unordered.join("\n"))).toEqual(
+    unordered.map((_, index) => String(index + 1)),
+  );
+});
+
+test("the owner locks decisions and upload reservations in id order, by whatever name", () => {
+  for (const [table, names] of [
+    ["case_law_decisions", ["caseLawDecisions", "decisions"]],
+    [
+      "case_law_corpus_upload_intents",
+      ["caseLawCorpusUploadIntents", "intents"],
+    ],
+  ] as const) {
+    const elsewhere = [
+      ...names.flatMap((name) => [
+        `await tx.select().from(${name}).orderBy(asc(${name}.createdAt)).for("update");`,
+        `await tx.select().from(${name}).orderBy(${name}.createdAt, ${name}.id).for("share");`,
+        `await tx.select().from(${name}).orderBy(desc(${name}.id)).for("update");`,
+        `await tx.select().from(${name}).orderBy(...keys).for("update");`,
+        // Another table's id is another order.
+        `await tx.select().from(${name}).innerJoin(tags, on).orderBy(asc(tags.id)).for("update", { of: ${name} });`,
+      ]),
+      `await tx.execute(sql\`SELECT id FROM ${table} ORDER BY created_at FOR UPDATE\`);`,
+      `await tx.execute(sql\`SELECT id FROM ${table} ORDER BY id DESC FOR UPDATE\`);`,
+      `await tx.execute(sql\`SELECT parent_id AS id FROM ${table} ORDER BY id FOR UPDATE\`);`,
+      `await tx.execute(sql\`SELECT d.id FROM ${table} d JOIN tags t ON true ORDER BY t.id FOR UPDATE OF d\`);`,
+      `await tx.execute(sql\`WITH page AS (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.parent_id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
+    ];
+    expect(unorderedLines(elsewhere.join("\n"))).toEqual(
+      elsewhere.map((_, index) => String(index + 1)),
+    );
+    expect(
+      unorderedLines(
+        [
+          ...names.flatMap((name) => [
+            `await tx.select().from(${name}).orderBy(asc(${name}.id)).for("update");`,
+            `await tx.select().from(${name}).orderBy(${name}.id, ${name}.createdAt).for("share");`,
+            `await tx.select().from(${name}).orderBy(asc(${name}.createdAt)).for("update", { skipLocked: true });`,
+            `await tx.select().from(${name}).limit(1).for("update");`,
+          ]),
+          `await tx.execute(sql\`SELECT id FROM public.${table} ORDER BY id ASC FOR UPDATE\`);`,
+          `await tx.execute(sql\`SELECT d.id::text AS id FROM ${table} d ORDER BY d.id FOR UPDATE\`);`,
+          `await tx.execute(sql\`SELECT id FROM ${table} ORDER BY created_at FOR UPDATE SKIP LOCKED\`);`,
+          `await tx.execute(sql\`WITH page AS (SELECT id FROM tags ORDER BY id) SELECT held.id FROM page JOIN LATERAL (SELECT d.id FROM ${table} d WHERE d.id = page.id LIMIT 1 FOR UPDATE) held ON true\`);`,
+        ].join("\n"),
+      ),
+    ).toEqual([]);
+  }
+});
+
 test("permits the pure invoice-lock owner and rejects its neighboring modules", async () => {
   const source =
     "export const snapshot = sql`SELECT id FROM invoices ORDER BY id FOR UPDATE`;";

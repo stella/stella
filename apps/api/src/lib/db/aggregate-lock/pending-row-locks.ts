@@ -180,6 +180,6 @@ export const aliasedDecisionRetirementLockSql = ({
          ON alias.retired_decision_id = decision.id
       WHERE decision.id = ANY (ARRAY(SELECT chosen.id FROM chosen))
         AND decision.retired_at IS NULL
-      ORDER BY alias.retired_decision_id
+      ORDER BY decision.id
         FOR UPDATE OF decision${skipLocked ? " SKIP LOCKED" : ""}
         FOR KEY SHARE OF alias${skipLocked ? " SKIP LOCKED" : ""}`;

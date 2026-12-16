@@ -37,6 +37,13 @@ type RowLockTarget =
  * `unordered` when its site shows none of these.
  */
 type RowLockOrder = "ordered" | "single-row" | "skip-locked" | "unordered";
+/** A column an order sorts by first, with the relation name written before it. */
+type RowLockKey = { relation: string | null; column: string };
+type RowLockOrdering = {
+  order: RowLockOrder;
+  /** Absent when nothing is ordered, or not by a plain ascending column. */
+  key?: RowLockKey;
+};
 export type AggregateLockSite = {
   file: string;
   line: number;
@@ -46,6 +53,8 @@ export type AggregateLockSite = {
   rowLock?: RowLockTarget;
   /** Set with `rowLock`. */
   rowLockOrder?: RowLockOrder;
+  /** What an `ordered` row lock sorts by first; see `RowLockOrdering`. */
+  rowLockKey?: RowLockKey;
 };
 export type AggregateLockBaselineRow = {
   file: string;
@@ -130,6 +139,12 @@ type SqlRowLockOptions = {
   /** What each placeholder of the whole text stands for, in order. */
   expressions: readonly string[];
 };
+type SqlRowLock = {
+  target: RowLockTarget;
+  /** The other names the statement gives its relations, in lower case. */
+  aliases: ReadonlyMap<string, string>;
+};
+const UNREAD: SqlRowLock = { target: UNWRITTEN, aliases: new Map() };
 /**
  * The relations a SQL row-locking clause locks: its `OF` list, or else every
  * relation its statement reads FROM or JOINs before it, subqueries included,
@@ -141,7 +156,7 @@ const sqlRowLock = ({
   clause,
   after: textAfter,
   expressions,
-}: SqlRowLockOptions): RowLockTarget => {
+}: SqlRowLockOptions): SqlRowLock => {
   const clean = blankSqlTrivia(`${textBefore}${clause}${textAfter}`);
   const clauseStart = textBefore.length;
   const clauseEnd = clauseStart + clause.length;
@@ -174,12 +189,12 @@ const sqlRowLock = ({
     const token = match[1] ?? "";
     const relation = name(token, start + match.index + match[0].indexOf(token));
     if (relation === undefined) {
-      return UNWRITTEN;
+      return UNREAD;
     }
     const alias = match[2];
     // A comma-separated FROM list names relations this reading skips.
     if (/^\s*,/u.test(before.slice(match.index + match[0].length))) {
-      return UNWRITTEN;
+      return UNREAD;
     }
     if (ctes.has(relation.toLowerCase())) {
       continue;
@@ -199,13 +214,15 @@ const sqlRowLock = ({
     for (const item of of[1].matchAll(new RegExp(SQL_RELATION, "gu"))) {
       const relation = name(item[0], listStart + item.index);
       if (relation === undefined) {
-        return UNWRITTEN;
+        return UNREAD;
       }
       named.push(aliases.get(relation.toLowerCase()) ?? relation);
     }
-    return { type: "relations", relations: named };
+    return { target: { type: "relations", relations: named }, aliases };
   }
-  return relations.length === 0 ? UNWRITTEN : { type: "relations", relations };
+  return relations.length === 0
+    ? UNREAD
+    : { target: { type: "relations", relations }, aliases };
 };
 /**
  * The text on the nesting level a scan starts on, from the text's end
@@ -254,22 +271,134 @@ const SQL_DERIVED_RELATION = /\b(?:FROM|JOIN)\s+(?:LATERAL\s+)?\(\)/iu;
 const SQL_NAMES_LOCKED = /^\s*OF\s/iu;
 /** What stands before and after a locking clause. */
 type SqlClauseText = { before: string; after: string };
-const sqlRowLockOrder = ({ before, after }: SqlClauseText): RowLockOrder => {
-  const query = ownLevel(maskSqlLiteralsAndComments(before), "before");
+const SQL_ORDERS = /\bORDER\s+BY\b/iu;
+// A longer expression, a placeholder or a descending key is no plain column.
+const SQL_FIRST_ORDER_KEY =
+  /\bORDER\s+BY\s+(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)(?:\s+ASC)?\s*(?=$|,|(?:LIMIT|OFFSET|FETCH|FOR)\b)/iu;
+/** The order a query states on its own level, or null when it states none. */
+const sqlOrdering = (query: string): RowLockOrdering | null => {
+  if (!SQL_ORDERS.test(query)) {
+    return null;
+  }
+  const match = SQL_FIRST_ORDER_KEY.exec(query);
+  const column = match?.[2];
+  const relation = match?.[1] ?? null;
+  // `expression AS id ... ORDER BY id` sorts by the expression.
+  const isRenamed =
+    relation === null &&
+    column !== undefined &&
+    new RegExp(String.raw`\bAS\s+${column}\b`, "iu").test(query);
+  return column === undefined || isRenamed
+    ? { order: "ordered" }
+    : { order: "ordered", key: { relation, column } };
+};
+/** Where the group `text` ends inside of opens, or -1 outside any. */
+const openingOf = (text: string): number => {
+  let depth = 0;
+  for (let offset = text.length - 1; offset >= 0; offset -= 1) {
+    const character = text.charAt(offset);
+    if (character === ")") {
+      depth += 1;
+    } else if (character === "(") {
+      if (depth === 0) {
+        return offset;
+      }
+      depth -= 1;
+    }
+  }
+  return -1;
+};
+/**
+ * The order a LATERAL subquery that locks one row a time takes them in: that
+ * of the query it repeats for, which has to read a CTE with an order of its
+ * own. It is the locked relation's when the subquery finds its row by the
+ * CTE's key.
+ */
+const lateralRowLockOrdering = (
+  outer: string,
+  query: string,
+): RowLockOrdering => {
+  const from = new RegExp(
+    String.raw`\bFROM\s+([A-Za-z_]\w*)\b(?:\s+(?:AS\s+)?(${SQL_ALIAS}))?`,
+    "iu",
+  ).exec(ownLevel(outer, "before"));
+  const source = from?.[1];
+  const declared =
+    source === undefined
+      ? null
+      : new RegExp(
+          String.raw`\b${source}\s+AS\s+(?:(?:NOT\s+)?MATERIALIZED\s+)?\(`,
+          "iu",
+        ).exec(outer);
+  if (source === undefined || declared === null) {
+    return { order: "unordered" };
+  }
+  const repeated = sqlOrdering(
+    ownLevel(outer.slice(declared.index + declared[0].length), "after"),
+  );
+  if (repeated?.key === undefined) {
+    return { order: "unordered" };
+  }
+  const found = new RegExp(
+    String.raw`\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\s*=\s*${from?.[2] ?? source}\.${repeated.key.column}\b`,
+    "iu",
+  ).exec(query);
+  const relation = found?.[1];
+  const column = found?.[2];
+  return relation === undefined || column === undefined
+    ? { order: "unordered" }
+    : { order: "ordered", key: { relation, column } };
+};
+const sqlRowLockOrdering = ({
+  before,
+  after,
+}: SqlClauseText): RowLockOrdering => {
+  const masked = maskSqlLiteralsAndComments(before);
+  const query = ownLevel(masked, "before");
   const rest = ownLevel(maskSqlLiteralsAndComments(after), "after");
+  if (SQL_SKIPS_LOCKED.test(rest)) {
+    return { order: "skip-locked" };
+  }
   // PostgreSQL locks a subquery's rows as the subquery returns them, before
   // the outer query sorts or limits; an OF list names the relations instead.
   if (SQL_DERIVED_RELATION.test(query) && !SQL_NAMES_LOCKED.test(rest)) {
-    return SQL_SKIPS_LOCKED.test(rest) ? "skip-locked" : "unordered";
-  }
-  if (/\bORDER\s+BY\b/iu.test(query)) {
-    return "ordered";
+    return { order: "unordered" };
   }
   // PostgreSQL also accepts LIMIT after the locking clause.
-  if (SQL_SINGLE_ROW.test(query) || SQL_SINGLE_ROW.test(rest)) {
-    return "single-row";
+  const isSingleRow = SQL_SINGLE_ROW.test(query) || SQL_SINGLE_ROW.test(rest);
+  const opening = openingOf(masked);
+  const outer = opening === -1 ? "" : masked.slice(0, opening);
+  if (/\bLATERAL\s*$/iu.test(outer)) {
+    return isSingleRow
+      ? lateralRowLockOrdering(outer, query)
+      : { order: "unordered" };
   }
-  return SQL_SKIPS_LOCKED.test(rest) ? "skip-locked" : "unordered";
+  return (
+    sqlOrdering(query) ?? { order: isSingleRow ? "single-row" : "unordered" }
+  );
+};
+/** What a SQL row-locking clause locks, and in which order of which table. */
+const readSqlRowLock = (
+  options: SqlRowLockOptions,
+): { rowLock: RowLockTarget; rowLockOrdering: RowLockOrdering } => {
+  const { target, aliases } = sqlRowLock(options);
+  const { order, key } = sqlRowLockOrdering(options);
+  if (key === undefined) {
+    return { rowLock: target, rowLockOrdering: { order } };
+  }
+  // A bare column is the table's own only where the lock reads one table.
+  const sole =
+    target.type === "relations" && target.relations.length === 1
+      ? (target.relations[0] ?? null)
+      : null;
+  const relation =
+    key.relation === null
+      ? sole
+      : (aliases.get(key.relation.toLowerCase()) ?? key.relation);
+  return {
+    rowLock: target,
+    rowLockOrdering: { order, key: { relation, column: key.column } },
+  };
 };
 type SqlClauseContext = SqlClauseText & {
   /** The substitutions each side's placeholders stand for, in order. */
@@ -411,19 +540,38 @@ const isAliasedSubquery = (
       : relation;
   return query.type === "CallExpression" && memberName(query.callee) === "as";
 };
-type BuilderRowLockOrderOptions = {
-  call: Node;
-  ancestors: readonly Node[];
-  constants: BuilderRowLockOptions["constants"];
+/** The column `orderBy` sorts by first: `table.column`, plain or in `asc()`. */
+const builderOrderKey = (
+  argument: Node | undefined,
+  textOf: BuilderRowLockOptions["textOf"],
+): RowLockKey | null => {
+  const column =
+    argument?.type === "CallExpression" &&
+    argument.callee.type === "Identifier" &&
+    argument.callee.name === "asc"
+      ? argument.arguments.at(0)
+      : argument;
+  if (column?.type !== "MemberExpression") {
+    return null;
+  }
+  const name = memberName(column);
+  return name === undefined
+    ? null
+    : { relation: textOf(column.object), column: name };
 };
-const builderRowLockOrder = ({
+type BuilderRowLockOrderOptions = BuilderRowLockOptions & {
+  ancestors: readonly Node[];
+};
+const builderRowLockOrdering = ({
   call,
   ancestors,
+  textOf,
   constants,
-}: BuilderRowLockOrderOptions): RowLockOrder => {
+}: BuilderRowLockOrderOptions): RowLockOrdering => {
+  const continuation = builderContinuation(call, ancestors);
   const steps: readonly BuilderStep[] = [
     ...builderChain(call, constants),
-    ...builderContinuation(call, ancestors),
+    ...continuation,
   ];
   const config =
     call.type === "CallExpression" ? call.arguments.at(1) : undefined;
@@ -438,12 +586,13 @@ const builderRowLockOrder = ({
         )
       : undefined;
   const skipLocked = option("skipLocked");
-  const otherwise =
+  if (
     skipLocked?.type === "Property" &&
     skipLocked.value.type === "Literal" &&
     skipLocked.value.value === true
-      ? "skip-locked"
-      : "unordered";
+  ) {
+    return { order: "skip-locked" };
+  }
   // As in SQL: a subquery's rows are locked before the outer sort and limit.
   if (
     option("of") === undefined &&
@@ -455,19 +604,22 @@ const builderRowLockOrder = ({
         isAliasedSubquery(argument, constants),
     )
   ) {
-    return otherwise;
+    return { order: "unordered" };
   }
-  if (steps.some(({ method }) => method === "orderBy")) {
-    return "ordered";
+  const ordering = steps.find(({ method }) => method === "orderBy");
+  if (ordering !== undefined) {
+    const key = builderOrderKey(ordering.argument, textOf);
+    return key === null ? { order: "ordered" } : { order: "ordered", key };
   }
-  return steps.some(
+  const isSingleRow = steps.some(
     ({ method, argument }) =>
       method === "limit" &&
       argument?.type === "Literal" &&
       argument.value === 1,
-  )
-    ? "single-row"
-    : otherwise;
+  );
+  // A query given a name may be joined LATERAL, one row for each outer row.
+  const isNamed = continuation.some(({ method }) => method === "as");
+  return { order: isSingleRow && !isNamed ? "single-row" : "unordered" };
 };
 /**
  * The relations a Drizzle `.for(strength, { of })` locks: its `of`, or else
@@ -569,8 +721,15 @@ type AddAggregateLockSiteOptions = {
   text: string;
   offset: number;
   rowLock?: RowLockTarget;
-  rowLockOrder?: RowLockOrder;
+  rowLockOrdering?: RowLockOrdering;
 };
+const orderFields = ({
+  order,
+  key,
+}: RowLockOrdering): Pick<AggregateLockSite, "rowLockOrder" | "rowLockKey"> =>
+  key === undefined
+    ? { rowLockOrder: order }
+    : { rowLockOrder: order, rowLockKey: key };
 type SqlFragmentContextOptions = {
   ancestors: readonly Node[];
   source: string;
@@ -654,7 +813,7 @@ export const aggregateLockSites = (
     text,
     offset,
     rowLock,
-    rowLockOrder,
+    rowLockOrdering,
   }: AddAggregateLockSiteOptions) =>
     sites.push({
       file,
@@ -662,7 +821,7 @@ export const aggregateLockSites = (
       fingerprint: fingerprint(primitive, text),
       line: source.slice(0, offset).split("\n").length,
       ...(rowLock === undefined ? {} : { rowLock }),
-      ...(rowLockOrder === undefined ? {} : { rowLockOrder }),
+      ...(rowLockOrdering === undefined ? {} : orderFields(rowLockOrdering)),
     });
   const sqlSite = ({
     match,
@@ -683,7 +842,7 @@ export const aggregateLockSites = (
     const after = `${lockedText.slice(match.index + match[0].length)} ${enclosing.after}`;
     return {
       primitive,
-      rowLock: sqlRowLock({
+      ...readSqlRowLock({
         before,
         clause: match[0],
         after,
@@ -693,7 +852,6 @@ export const aggregateLockSites = (
           ...enclosing.expressionsAfter.map(textOf),
         ],
       }),
-      rowLockOrder: sqlRowLockOrder({ before, after }),
     };
   };
   if (file.endsWith(".sql")) {
@@ -740,7 +898,7 @@ export const aggregateLockSites = (
               text: textOf(node),
               offset: node.start,
               rowLock: UNWRITTEN,
-              rowLockOrder: sqlRowLockOrder({
+              rowLockOrdering: sqlRowLockOrdering({
                 before: `${enclosing.before} ${text.slice(0, fragment.index)}`,
                 after: `${text.slice(fragment.index + fragment[0].length)} ${enclosing.after}`,
               }),
@@ -779,9 +937,10 @@ export const aggregateLockSites = (
           text: textOf(node),
           offset: node.start,
           rowLock: builderRowLock({ call: node, textOf, constants }),
-          rowLockOrder: builderRowLockOrder({
+          rowLockOrdering: builderRowLockOrdering({
             call: node,
             ancestors,
+            textOf,
             constants,
           }),
         });
@@ -993,20 +1152,58 @@ const OWNER_ONLY_ROW_LOCK_SPELLINGS: ReadonlyMap<string, string> = new Map(
   ]),
 );
 /**
+ * Tables every waiting lock takes in id order, by each name the owner spells
+ * them with: the SQL name, the Drizzle export and the owner's parameter.
+ */
+const ID_ORDERED_ROW_LOCK_SPELLINGS: ReadonlyMap<string, string> = new Map([
+  ["case_law_corpus_upload_intents", "case_law_corpus_upload_intents"],
+  ["caseLawCorpusUploadIntents", "case_law_corpus_upload_intents"],
+  ["intents", "case_law_corpus_upload_intents"],
+  ["case_law_decisions", "case_law_decisions"],
+  ["caseLawDecisions", "case_law_decisions"],
+  ["decisions", "case_law_decisions"],
+]);
+/** The id-ordered tables a site locks in another order. */
+const tablesOutOfIdOrder = ({
+  rowLock,
+  rowLockOrder,
+  rowLockKey,
+}: AggregateLockSite): string[] => {
+  if (rowLock?.type !== "relations" || rowLockOrder !== "ordered") {
+    return [];
+  }
+  const sorted =
+    rowLockKey?.column === "id" && rowLockKey.relation !== null
+      ? ID_ORDERED_ROW_LOCK_SPELLINGS.get(rowLockKey.relation)
+      : undefined;
+  const locked = rowLock.relations.flatMap((relation) => {
+    const table = ID_ORDERED_ROW_LOCK_SPELLINGS.get(relation);
+    return table === undefined || table === sorted ? [] : [table];
+  });
+  return [...new Set(locked)];
+};
+/**
  * Row locks inside the owner that may take several rows, waiting for each, in
- * no stated order: two of them can each hold the row the other waits for.
+ * no stated order, or not in the one order their table has: two of them can
+ * each hold the row the other waits for.
  */
 export const unorderedOwnerRowLockProblems = (
   sites: readonly AggregateLockSite[],
 ) =>
-  sites.flatMap((site) =>
-    site.rowLockOrder === "unordered" &&
-    AGGREGATE_LOCK_OWNER_FILES.has(site.file)
-      ? [
-          `${site.file}:${site.line}: locks rows in no stated order; end the query with ORDER BY on the locked rows' key, LIMIT 1 for one row, or SKIP LOCKED`,
-        ]
-      : [],
-  );
+  sites.flatMap((site) => {
+    if (!AGGREGATE_LOCK_OWNER_FILES.has(site.file)) {
+      return [];
+    }
+    if (site.rowLockOrder === "unordered") {
+      return [
+        `${site.file}:${site.line}: locks rows in no stated order; end the query with ORDER BY on the locked rows' key, LIMIT 1 for one row, or SKIP LOCKED`,
+      ];
+    }
+    return tablesOutOfIdOrder(site).map(
+      (table) =>
+        `${site.file}:${site.line}: locks ${table} rows in another order than their id; sort by the table's id first`,
+    );
+  });
 /** Row locks outside the owner on a table only the owner may lock. */
 export const ownerOnlyRowLockProblems = (sites: readonly AggregateLockSite[]) =>
   sites.flatMap((site) => {
