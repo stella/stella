@@ -571,12 +571,6 @@
     "reason": "The scoped transaction runner opens the same transaction; it also passes on whether a service actor's settings statement holds the organization row, through the lock owner."
   },
   {
-    "file": "apps/api/src/db/scoped.ts",
-    "fingerprint": "e8d18a77ea2d98aea9b4c5557637b0bf1ee21320ad4f6c37488fa36f0b81f9a8",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/db/scoped.ts: Existing root transaction runner on database; opens the owning database transaction for this module."
-  },
-  {
     "file": "apps/api/src/handlers/case-law/ingestion/background-replay-store.ts",
     "fingerprint": "06c37b46640fba54e095bbff4e60a8194da3ffb0181f4305ac471d2cd8a76f98",
     "count": 1,

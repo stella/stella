@@ -18,7 +18,6 @@ import type { ModelOverrideGroup } from "@stll/ai-catalog";
 import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
 import { declareFingerprintFields } from "@stll/errors";
 
-import { readProviderKeySettings } from "@/api/env-content-encryption";
 import { normalizeOrgAIConfig, type OrgAIConfig } from "@/api/lib/ai-config";
 import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -28,8 +27,7 @@ import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
 
 let settingsCipher: ReturnType<typeof providerSettingsCipher> | undefined;
-const getSettingsCipher = () =>
-  (settingsCipher ??= providerSettingsCipher(readProviderKeySettings()));
+const getSettingsCipher = () => (settingsCipher ??= providerSettingsCipher());
 
 const decryptSettings = async (
   organizationId: SafeId<"organization">,

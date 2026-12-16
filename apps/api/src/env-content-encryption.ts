@@ -67,8 +67,17 @@ export const readProviderKeySettings = () => {
     schema: providerKeySchema,
     values: process.env,
   });
-  const parsed = v.safeParse(providerSettingsSchema, resolved.runtimeEnv);
-  if (resolved.violation !== null || !parsed.success) {
+  if (resolved.violation !== null) {
+    throw new ConfigurationError({
+      message: "Invalid provider settings key configuration",
+    });
+  }
+  return validateProviderKeySettings(resolved.runtimeEnv);
+};
+
+export const validateProviderKeySettings = (values: unknown) => {
+  const parsed = v.safeParse(providerSettingsSchema, values);
+  if (!parsed.success) {
     throw new ConfigurationError({
       message: "Invalid provider settings key configuration",
     });

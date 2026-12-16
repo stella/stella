@@ -15,7 +15,11 @@ import { hkdf } from "node:crypto";
 
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { getContentEncryptionMasterKey as getMasterKey } from "@/api/env-content-encryption";
+import {
+  getContentEncryptionMasterKey as getMasterKey,
+  readProviderKeySettings,
+  validateProviderKeySettings,
+} from "@/api/env-content-encryption";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 import { recordReadWork } from "@/api/lib/observability/request-work";
@@ -171,21 +175,27 @@ type ProviderSettingsKeys =
     }
   | { AI_CONFIG_WRITE_KEY: "provider"; AI_CONFIG_ENCRYPTION_KEY: string };
 
-export const providerSettingsCipher = (settings: ProviderSettingsKeys) => {
-  const hex = settings.AI_CONFIG_ENCRYPTION_KEY;
+export const providerSettingsCipher = (settings?: ProviderSettingsKeys) => {
+  // Snapshot both directions together, including for non-HTTP readers.
+  const validated =
+    settings === undefined
+      ? readProviderKeySettings()
+      : validateProviderKeySettings(settings);
+  const hex = validated.AI_CONFIG_ENCRYPTION_KEY;
   const key = hex === undefined ? null : Buffer.from(hex, "hex");
+  const writeKey = validated.AI_CONFIG_WRITE_KEY === "provider" ? key : null;
   return {
     encrypt: async (
       organizationId: SafeId<"organization">,
       plaintext: string,
     ) => {
-      if (settings.AI_CONFIG_WRITE_KEY === "content") {
+      if (writeKey === null) {
         return await encryptContent(organizationId, plaintext);
       }
       const { ciphertext, iv } = await encryptScopedContent(
         PROVIDER_SCOPE + organizationId,
         plaintext,
-        Buffer.from(settings.AI_CONFIG_ENCRYPTION_KEY, "hex"),
+        writeKey,
       );
       return {
         ciphertext,
