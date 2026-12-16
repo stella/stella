@@ -93,12 +93,13 @@ function ProfileField({
   const field = PROFILE_FIELDS[name];
   // Each field sends its own save at once: a save writes only its field, and
   // nothing waits behind another save while the signed-in account can change.
+  const saveField = createUserUpdateMutation({
+    queryClient,
+    owner: { userId: user.id, organizationId: user.activeOrganizationId },
+    input: (value: string) => ({ [name]: value }),
+  });
   const update = useMutation({
-    mutationFn: createUserUpdateMutation({
-      queryClient,
-      owner: { userId: user.id, organizationId: user.activeOrganizationId },
-      input: (value: string) => ({ [name]: value }),
-    }),
+    mutationFn: saveField,
     onSuccess: async (_data, value) => {
       // The confirmed value stands even if the session read below fails.
       queryClient.setQueryData(sessionOptions.queryKey, (current) =>
