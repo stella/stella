@@ -34,7 +34,6 @@
     "case_law_population_deltas_source_kind_idx",
     "case_law_population_projection_activity_idx",
     "case_law_population_projection_arrivals_idx",
-    "case_law_provision_citations_decision_work_subtree_idx",
     "case_law_provision_citations_eli_citing_idx",
     "case_law_provision_extractions_clock_seed_idx",
     "case_law_provision_extractions_jurisdiction_due_idx",
