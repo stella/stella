@@ -509,6 +509,9 @@ export const replaceSettledDecisions = async ({
       await replaceJudgesTx(rowTx, ordered);
       return { value: missed, written };
     },
+    // Settling a citation here could lock the decision it moves to, which the
+    // page's ordered lock does not hold; the walk decides them instead.
+    { holderReopen: "keep-links" },
   );
   if (moved.length > 0) {
     return { type: "rows-moved", decisionIds: moved };

@@ -44,6 +44,7 @@ import { courtListenerImport } from "@/api/handlers/case-law/ingestion/adapters/
 import type { BulkLoadWriteDoor } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
 import { judgeNameKey } from "@/api/handlers/case-law/judges/judge-name";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import { CITATION_RESOLUTION_STATUS } from "@/api/lib/case-law/citation-resolution-status";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -445,6 +446,68 @@ test("a replaced decision stores what an insert of its record would, and keeps i
     );
   }
   expect(await activeReservations()).toBe(0);
+});
+
+test("a replacement that changes what a decision answers to leaves its incoming citations to the walk", async () => {
+  await insertAll(corpusOf([1]));
+  const cited = await rowOf(1);
+  const citing = createSafeId<"caseLawDecision">();
+  // Deciding the citation again would move it here, outside the page.
+  const holder = createSafeId<"caseLawDecision">();
+  const number = {
+    type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    value: "23 Cdo 7/2019",
+    normalizedValue: "23cdo/7/2019",
+  };
+  await db.insert(caseLawDecisions).values(
+    [
+      { id: citing, caseNumber: "23 Cdo 1/2021", decisionDate: "2021-01-01" },
+      { id: holder, caseNumber: number.value, decisionDate: "2019-01-01" },
+    ].map((decision) => ({
+      ...decision,
+      sourceId: OTHER_SOURCE_ID,
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      fulltext: "text",
+      slug: `citing-${decision.id}`,
+      languageGroupKey: `citing-${decision.id}`,
+    })),
+  );
+  await db
+    .insert(caseLawDecisionIdentifiers)
+    .values({ decisionId: holder, ...number });
+  const citation = createSafeId<"caseLawCitation">();
+  await db.insert(caseLawCitations).values({
+    id: citation,
+    citingDecisionId: citing,
+    citedDecisionId: cited.id,
+    citationText: number.value,
+    citationKey: number.normalizedValue,
+    identifierType: number.type,
+    normalizedIdentifierValue: number.normalizedValue,
+    resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+    resolutionAttemptedAt: new Date("2026-12-01T00:00:00Z"),
+  });
+
+  const part = await transform(
+    new Map([[1, stated(1, { page: 501 })]]),
+    "run-replace",
+  );
+  expect(loadedSummary(await load(part, "replace"))).toMatchObject({
+    replaced: 1,
+  });
+  expect((await rowOf(1)).caseNumber).not.toBe(cited.caseNumber);
+
+  expect(
+    await db
+      .select({
+        to: caseLawCitations.citedDecisionId,
+        status: caseLawCitations.resolutionStatus,
+      })
+      .from(caseLawCitations)
+      .where(eq(caseLawCitations.id, citation)),
+  ).toEqual([{ to: cited.id, status: CITATION_RESOLUTION_STATUS.PENDING }]);
 });
 
 test("an anchor the new document renames still leads to its text", async () => {
