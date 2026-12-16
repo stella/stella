@@ -188,6 +188,55 @@ export const dropRetainedQueryPerfFixture = async ({
   });
 };
 
+type ProfileOptions<T> = Pick<
+  QueryPerfFixtureOptions<T>,
+  "databaseUrl" | "profileId" | "run"
+> & {
+  fixtureName: string;
+  deadline: QueryPerfDeadline;
+};
+
+/** Run inside an isolated database whose creator owns teardown. */
+export const runQueryPerfProfile = async <T>({
+  databaseUrl,
+  fixtureName,
+  profileId,
+  deadline,
+  run,
+}: ProfileOptions<T>) => {
+  const fixtureUrl = new URL(databaseUrl);
+  fixtureUrl.pathname = `/${fixtureName}`;
+  return await withGatedTestClients(
+    fixtureUrl.toString(),
+    async (fixture) => {
+      const { db, sql: client } = fixture.openClient({
+        connection: QUERY_PERF_CONNECTION_SETTINGS,
+      });
+      try {
+        await deadline.run(
+          "disable autovacuum",
+          async () => await disableAutovacuum(db),
+        );
+        return await deadline.run(
+          "profile",
+          async () => await run(db, deadline, fixture.openClient),
+        );
+      } catch (error) {
+        await dumpQueryPerfDiagnostics({
+          adminUrl: queryPerfAdminUrl(databaseUrl).toString(),
+          fixtureName,
+          profileId,
+        });
+        throw error;
+      } finally {
+        // Do not wait for a stalled driver promise after the deadline rejects.
+        await forceClosePool(client);
+      }
+    },
+    { closeMode: "force" },
+  );
+};
+
 /** Each profile owns a fresh migrated database, keeping ANALYZE statistics independent. */
 export const withQueryPerfFixture = async <T>({
   databaseUrl,
@@ -198,7 +247,6 @@ export const withQueryPerfFixture = async <T>({
   retainAs,
   run,
 }: QueryPerfFixtureOptions<T>) => {
-  const source = new URL(databaseUrl);
   const migratedTemplate = migratedTemplateOf(databaseUrl);
   if (migratedTemplate.length === 0) {
     return panic("Query perf requires a named migrated template database");
@@ -256,33 +304,13 @@ export const withQueryPerfFixture = async <T>({
           await diagnostics();
           throw error;
         }
-        const fixtureUrl = new URL(source);
-        fixtureUrl.pathname = `/${fixtureName}`;
-        return await withGatedTestClients(
-          fixtureUrl.toString(),
-          async (fixture) => {
-            const { db, sql: client } = fixture.openClient({
-              connection: QUERY_PERF_CONNECTION_SETTINGS,
-            });
-            try {
-              await deadline.run(
-                "disable autovacuum",
-                async () => await disableAutovacuum(db),
-              );
-              return await deadline.run(
-                "profile",
-                async () => await run(db, deadline, fixture.openClient),
-              );
-            } catch (error) {
-              await diagnostics();
-              throw error;
-            } finally {
-              // Do not wait for a stalled driver promise after the deadline rejects.
-              await forceClosePool(client);
-            }
-          },
-          { closeMode: "force" },
-        );
+        return await runQueryPerfProfile({
+          databaseUrl,
+          fixtureName,
+          profileId,
+          deadline,
+          run,
+        });
       })()
         .then((value) => ({ status: "fulfilled", value }) as const)
         .catch((error: unknown) => ({ status: "rejected", error }) as const);

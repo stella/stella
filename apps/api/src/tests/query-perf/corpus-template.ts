@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type {
   GatedTestClientScope,
   GatedTestDb,
@@ -8,7 +10,11 @@ import {
   seedCorpusReadBudgets,
 } from "./corpus-seed";
 import { createQueryPerfDeadline, type QueryPerfDeadline } from "./deadline";
-import { dropRetainedQueryPerfFixture, withQueryPerfFixture } from "./fixture";
+import {
+  dropRetainedQueryPerfFixture,
+  runQueryPerfProfile,
+  withQueryPerfFixture,
+} from "./fixture";
 import { migratedTemplateOf, queryPerfDatabaseName } from "./profiles";
 
 /** The kept seeded corpus of the checkout `databaseUrl` belongs to. */
@@ -16,7 +22,12 @@ const seededCorpusName = (databaseUrl: string) =>
   `${queryPerfDatabaseName("corpus", migratedTemplateOf(databaseUrl))}_seeded`;
 
 let seeded:
-  { databaseUrl: string; seed: Promise<CorpusReadBudgetSeed> } | undefined;
+  | {
+      databaseUrl: string;
+      seed: Promise<CorpusReadBudgetSeed>;
+      status: "available" | "shared" | "consumed";
+    }
+  | undefined;
 
 /**
  * The shared seed's hang guard. It is no test's budget: the seed writes about
@@ -28,6 +39,7 @@ export const CORPUS_SEED_HANG_GUARD_MS = 400_000;
 
 type SeededCorpusOptions<T> = {
   databaseUrl: string;
+  mode?: "clone" | "consume";
   /** The test's own budget, for the clone and its work; the seed is not part of it. */
   timeoutMs: number;
   run: (fixture: {
@@ -44,7 +56,11 @@ type SeededCorpusOptions<T> = {
  * pays for the seed, whichever test runs first.
  */
 export const seedCorpus = async (databaseUrl: string) => {
-  seeded ??= {
+  if (seeded) {
+    return panic("A corpus is already retained");
+  }
+  seeded = {
+    status: "available",
     databaseUrl,
     seed: withQueryPerfFixture({
       databaseUrl,
@@ -61,26 +77,39 @@ export const seedCorpus = async (databaseUrl: string) => {
   return await seeded.seed;
 };
 
-/**
- * A fresh clone of the seeded corpus. Each test measures its own copy of it,
- * so a test pays for its own measurements rather than for every phase another
- * test's measurements add. Its deadline starts once the seed is there.
- */
+/** Only a sole consumer may write to the seed. Teardown owns it in either mode. */
 export const withSeededCorpus = async <T>({
   databaseUrl,
   timeoutMs,
+  mode = "clone",
   run,
 }: SeededCorpusOptions<T>) => {
-  const seed = await seedCorpus(databaseUrl);
+  if (
+    !seeded ||
+    seeded.databaseUrl !== databaseUrl ||
+    seeded.status === "consumed" ||
+    (mode === "consume" && seeded.status === "shared")
+  ) {
+    return panic("The retained corpus is unavailable for this measurement");
+  }
+  seeded.status = mode === "consume" ? "consumed" : "shared";
+  const seed = await seeded.seed;
   const deadline = createQueryPerfDeadline({ profileId: "corpus", timeoutMs });
-  return await withQueryPerfFixture({
+  const name = seededCorpusName(databaseUrl);
+  const measure = async (
+    db: GatedTestDb,
+    phases: QueryPerfDeadline,
+    openClient: GatedTestClientScope["openClient"],
+  ) => await run({ db, deadline: phases, openClient, seed });
+  const profile = {
     databaseUrl,
     profileId: "corpus",
     deadline,
-    template: seededCorpusName(databaseUrl),
-    run: async (db, phases, openClient) =>
-      await run({ db, deadline: phases, openClient, seed }),
-  });
+    run: measure,
+  } as const;
+  return mode === "consume"
+    ? await runQueryPerfProfile({ ...profile, fixtureName: name })
+    : await withQueryPerfFixture({ ...profile, template: name });
 };
 
 /** Drops the seeded corpus once its tests have run; a no-op when none seeded it. */
