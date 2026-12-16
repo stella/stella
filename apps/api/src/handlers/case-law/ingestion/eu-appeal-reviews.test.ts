@@ -343,6 +343,22 @@ test("without a relation only a review by its form links, and only the single ru
   ]) {
     expect(reviewNotice({ codes: ["REEX"], title: title(text) })).toEqual([]);
   }
+  // The ECLI is the ruling's only where the title prints it with the docket.
+  for (const [text, key] of [
+    ["Review (T-134/25, EU:T:2026:35)", "ECLI:EU:T:2026:35"],
+    ["Review (T-134/25, ECLI:EU:T:2026:35)", "ECLI:EU:T:2026:35"],
+    ["Review (T-134/25, not published, EU:T:2026:35)", "ECLI:EU:T:2026:35"],
+    ["Review (T-134/25) following EU:T:2026:36", "t-134/25"],
+    ["Review (T-134/25)#Conflict with EU:T:2026:36", "t-134/25"],
+  ] as const) {
+    expect({
+      text,
+      plan: reviewNotice({ codes: ["REEX"], title: title(text) }),
+    }).toEqual({
+      text,
+      plan: [expect.objectContaining({ reviewedCitationKey: key })],
+    });
+  }
   // An appeal without a relation links nothing, whatever its title names.
   for (const celex of ["62026CJ0108", "62019CJ0362"]) {
     expect(
@@ -390,6 +406,46 @@ test("without a relation only a review by its form links, and only the single ru
       }),
     ).toEqual([]);
   }
+});
+
+test("only the act's own designation says which form of its docket it is", () => {
+  const read = (notice: Omit<Notice, "celex" | "relations">) =>
+    plan({
+      celex: "62019CJ0362",
+      relations: [["confirms", "62016TJ0865"]],
+      codes: ["PVOI=RF"],
+      ...notice,
+    });
+  const linked = [expect.objectContaining({ reviewedCaseNumber: "T-865/16" })];
+  const subject = "Judgment of the Court.#Costs taxed in C-362/19 P-DEP#";
+  // The subject cites the costs order; the act is the appeal itself.
+  expect(
+    read({
+      title: [`${subject}Case C-362/19 P.`],
+      caseIdentifier: ["C-362/19 P"],
+    }),
+  ).toEqual(linked);
+  expect(read({ title: [`${subject}Case C-362/19 P.`] })).toEqual(linked);
+  // The designation alone says it, with or without a case identifier.
+  for (const caseIdentifier of [[], ["C-362/19"]]) {
+    for (const end of ["", "#", "# "]) {
+      expect(
+        read({
+          title: [`Order of the Court.#Costs#Case C-362/19 P-DEP.${end}`],
+          caseIdentifier,
+        }),
+      ).toEqual([]);
+    }
+  }
+  // A subject citing a review on the docket makes the act no review.
+  expect(
+    plan({
+      celex: "62026CJ0108",
+      title: [
+        "Judgment.#After C-108/26 RX, T-134/25, EU:T:2026:35#Case C-108/26.",
+      ],
+    }),
+  ).toEqual([]);
 });
 
 test("only a whole, well-formed branch notice of this very work may state that it reviews nothing", () => {
@@ -469,6 +525,7 @@ const PROSE = [
   "EU:T:2020:1",
   "62019TJ0001",
   "Review of the judgment of the General Court",
+  "#",
 ];
 const prose = fc
   .array(fc.oneof(fc.constantFrom(...PROSE), fc.string()), { maxLength: 6 })
@@ -591,12 +648,16 @@ test("generated: the notice alone decides, no text moves an outcome, and every v
           }
         }
         // Only the case label of an order beside the appeal removes links;
-        // otherwise a relation's link and outcome survive any title.
+        // otherwise a relation's link and outcome survive any title. A title
+        // states the label after its last "#" that text follows.
         const ancillary = (read: Notice) =>
           read.celex === "62019CO0362" &&
-          [...(read.title ?? []), ...(read.caseIdentifier ?? [])].some((text) =>
-            text.includes("C-362/19 P-DEP"),
-          );
+          [
+            ...(read.title ?? []).map((text) =>
+              text.replace(/[#\s]+$/u, "").replace(/^.*#/su, ""),
+            ),
+            ...(read.caseIdentifier ?? []),
+          ].some((text) => text.includes("C-362/19 P-DEP"));
         const byRelation = (rows: typeof base) =>
           (rows ?? panic("A whole notice read as unread")).filter(
             ({ reviewedCaseNumber }) =>

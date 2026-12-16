@@ -258,13 +258,22 @@ const metadataDisplayTextCensus = (
 
 const additionalFieldFixtures = (key: SourceRegistrationKey) => {
   if (key === ADAPTER_KEYS.EU_ECJ) {
-    const workRelations = ["CONFIRMS", "DECLARES_VOID", "AMENDS"]
+    // Each relation names its own ruling, so a dropped or swapped one shows.
+    const related = [
+      ["CASE-LAW_CONFIRMS_RESOURCE_LEGAL", "62017TJ0814"],
+      ["CASE-LAW_DECLARES_VOID_RESOURCE_LEGAL", "62016TJ0865"],
+      ["CASE-LAW_AMENDS_RESOURCE_LEGAL", "62021TJ0227"],
+    ] as const;
+    const workRelations = related
       .map(
-        (relation) =>
-          `<CASE-LAW_${relation}_RESOURCE_LEGAL><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>62017TJ0814</IDENTIFIER></URI></SAMEAS></CASE-LAW_${relation}_RESOURCE_LEGAL>`,
+        ([tag, celex]) =>
+          `<${tag}><SAMEAS><URI><TYPE>celex</TYPE><IDENTIFIER>${celex}</IDENTIFIER></URI></SAMEAS></${tag}>`,
       )
       .join("");
-    return [() => euEcjFixture({ workRelations })];
+    const noticeFieldValues = Object.fromEntries(
+      related.map(([tag, celex]) => [`notice.WORK/${tag}`, [celex]]),
+    );
+    return [() => euEcjFixture({ workRelations, noticeFieldValues })];
   }
   if (key === ADAPTER_KEYS.HU_BHGY) {
     return [
