@@ -1010,7 +1010,7 @@ describe("chat tool schemas", () => {
       memoryEnabled: false,
     };
 
-    for (const invited of [false, true]) {
+    for (const deploymentEnabled of [false, true]) {
       const featureAccessSnapshot = createFeatureAccessSnapshot({
         organizationId,
         userId,
@@ -1023,14 +1023,9 @@ describe("chat tool schemas", () => {
               organizationId,
               userId,
               membership: true,
+              deploymentEnabled,
               user: { email: "member@example.test", emailVerified: true },
-              grants: invited
-                ? {
-                    [AI_MEMORY_FEATURE_ID]: [
-                      { type: "organization", organizationId },
-                    ],
-                  }
-                : {},
+              grants: {},
             }),
           ],
         ]),
@@ -1042,8 +1037,8 @@ describe("chat tool schemas", () => {
         pinServerValidatedWorkspaceId: () => true,
         registryDispatch: BUSINESS_REGISTRY_DISPATCH,
       });
-      expect(REMEMBER_TOOL_NAME in tools).toBe(invited);
-      expect(SEARCH_MEMORY_TOOL_NAME in tools).toBe(invited);
+      expect(REMEMBER_TOOL_NAME in tools).toBe(deploymentEnabled);
+      expect(SEARCH_MEMORY_TOOL_NAME in tools).toBe(deploymentEnabled);
     }
     const invitedSnapshot = createFeatureAccessSnapshot({
       organizationId,
