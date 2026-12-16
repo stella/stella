@@ -14,8 +14,7 @@ const {
   RowsSection,
   ShortcutRow,
   TextFieldRow,
-} =
-  await import("./index");
+} = await import("./index");
 
 afterEach(() => {
   cleanup();
