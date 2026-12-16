@@ -789,6 +789,9 @@ describe.skipIf(!enabled)("read budgets on PostgreSQL", () => {
       };
       await withSeededCorpus({
         databaseUrl,
+        // The scheduled jobs own the only corpus on shard 1. An unsharded
+        // run still needs the untouched seed for the other measurements.
+        mode: runsOnShard("2") ? "clone" : "consume",
         timeoutMs: SCHEDULED_JOB_PROFILE_TIMEOUT_MS,
         run: async ({ db, deadline, openClient }) => {
           const runMetrics = async (
