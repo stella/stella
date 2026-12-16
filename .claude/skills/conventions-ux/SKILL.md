@@ -51,6 +51,10 @@ rather than raw colour values.
 
 ## Core Beliefs
 
+**Every new feature should make stella feel more coherent, even as it
+becomes more capable. Complexity belongs in the implementation.
+Simplicity belongs in the experience.**
+
 Users notice the little things. Every interaction should feel smooth, good UX
 is invisible, and minimum clutter keeps users in the flow.
 
@@ -62,6 +66,24 @@ with the count and available actions while the rows stay put.
 Before someone shares work, changes data or spends credits, show who
 or what is affected and any cost. Use existing chat controls to show which
 sources are in scope and where the request will run.
+
+## Make the consistent choice easy
+
+- Start with a working example. The matter view picker shows the effect
+  of a choice, `FloatingSelectionBar` reveals actions in context, and
+  `DockedComposer` keeps chat beside its sources. Reuse the interaction
+  and its owner. Add a shared variant when a need recurs. [review]
+- Shared controls own type, icon size, internal spacing and states.
+  Screens arrange them. For example, use `numeric` on table headings
+  and cells for figures, and `align` for other alignment. [review]
+- Turn measurable promises into browser checks at the shared component.
+  Try long translations and both reading directions. Measure alignment,
+  movement on selection, overlay clearance and contrast on the surfaces
+  a control can actually cover. [review]
+- Use the existing design lint baseline to keep exceptions shrinking.
+  Block reproducible violations. Ask an independent reviewer to look at
+  the screenshots for harder questions. Can a first-time user predict
+  the next action? What can disappear without losing meaning? [review]
 
 ## Micro-interactions
 
