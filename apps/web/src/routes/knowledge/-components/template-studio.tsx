@@ -304,6 +304,7 @@ export const TemplateStudioPage = ({
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const editorRef = useRef<DocxEditorRef>(null);
   const editorViewRef = useRef<EditorView | null>(null);
+  const documentChangeRef = useRef<((doc: PMNode) => void) | null>(null);
 
   const init = useTemplateStudioStore((s) => s.init);
   const reset = useTemplateStudioStore((s) => s.reset);
@@ -516,6 +517,10 @@ export const TemplateStudioPage = ({
   );
 
   const handleEditorChange = useCallback(() => {
+    const view = editorViewRef.current;
+    if (view) {
+      documentChangeRef.current?.(view.state.doc);
+    }
     syncSelection();
     if (hasUnsavedEditorChanges(editorRef.current)) {
       markDirty();
@@ -618,7 +623,7 @@ export const TemplateStudioPage = ({
           if (structural || !/\p{L}/u.test(sourceText)) {
             return;
           }
-          upsertField(path, { aiAdapt: true });
+          useTemplateStudioStore.getState().adaptMirroredField(path);
         },
       },
     ]);
@@ -1847,11 +1852,13 @@ export const TemplateStudioPage = ({
         <TemplateStudioChat
           editorRef={editorRef}
           editorView={liveEditorView}
+          documentChangeRef={documentChangeRef}
           awaitView={awaitEditorView}
           ensureView={forceEditorView}
           fileName={fileName}
           getView={getEditorView}
           templateId={templateId}
+          write={write}
         />
       </div>
     </div>

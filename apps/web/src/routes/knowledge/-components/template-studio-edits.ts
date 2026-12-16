@@ -11,6 +11,11 @@ import {
 import { scanDirectives } from "@stll/folio-react";
 import type { DocxEditorRef } from "@stll/folio-react";
 
+import {
+  resolveStudioSuggestions,
+  type StudioSuggestion,
+} from "./template-studio-suggestions";
+
 // The decoration plugin is optional (including when the eye is off). Cache
 // by immutable document so caret motion never rescans an unchanged document.
 const scans = new WeakMap<
@@ -278,4 +283,36 @@ export const applyStudioChange = ({
     }
   }
   return true;
+};
+
+type SuggestionChange = {
+  edits: StudioEdit[];
+  applied: string[];
+  stale: string[];
+};
+
+// Folio's `applySuggestions` writes with a raw transaction, which the
+// editor refuses while the call still reports every suggestion as applied.
+export const suggestionChange = (
+  doc: EditorState["doc"],
+  suggestions: readonly StudioSuggestion[],
+): SuggestionChange => {
+  const change: SuggestionChange = { edits: [], applied: [], stale: [] };
+  const taken: Span[] = [];
+  const resolve = resolveStudioSuggestions(doc);
+  for (const suggestion of suggestions) {
+    const anchor = resolve(suggestion)?.range;
+    if (
+      !anchor ||
+      taken.some(({ from, to }) => anchor.from < to && anchor.to > from)
+    ) {
+      change.stale.push(suggestion.id);
+      continue;
+    }
+    const range = { from: anchor.from, to: anchor.to };
+    taken.push(range);
+    change.edits.push({ type: "text", range, text: suggestion.suggestedText });
+    change.applied.push(suggestion.id);
+  }
+  return change;
 };

@@ -20,6 +20,8 @@ export type StudioField = TemplateEditableField & {
   aiPrompt: string | undefined;
   /** Person fills a stub; AI rewords it per occurrence to fit the context. */
   aiAdapt: boolean;
+  /** Session-only. Undo and redo follow the marker count until an explicit choice. */
+  mirrorAdaptAt?: number | undefined;
   /** AI-only field opt-in: inject the document text into the generator
    *  prompt so the draft can reference the surrounding contract. */
   aiSeesDocument: boolean;
@@ -170,6 +172,20 @@ export type OutlineNode =
       children: OutlineNode[];
     };
 
+const fieldCounts = (outline: OutlineNode[]) => {
+  const counts = new Map<string, number>();
+  const pending = [...outline];
+  for (const node of pending) {
+    if (node.type === "group") {
+      pending.push(...node.children);
+    }
+    if (node.type === "field") {
+      counts.set(node.path, (counts.get(node.path) ?? 0) + 1);
+    }
+  }
+  return counts;
+};
+
 type TemplateStudioState = {
   /** Null until a template page mounts and seeds the session. */
   templateId: string | null;
@@ -221,6 +237,7 @@ type TemplateStudioState = {
   /** Document structure tree, rebuilt by the editor on every scan. */
   outline: OutlineNode[];
   setOutline: (outline: OutlineNode[]) => void;
+  adaptMirroredField: (path: string) => void;
   setSelected: (selected: DirectiveRange | null) => void;
   markDirty: () => void;
   markSaved: () => void;
@@ -230,11 +247,52 @@ type TemplateStudioState = {
   clearMirrorRequests: () => void;
 };
 
+const syncMirrorAdaptation = (
+  fields: StudioField[],
+  outline: OutlineNode[],
+) => {
+  if (!fields.some((field) => field.mirrorAdaptAt !== undefined)) {
+    return fields;
+  }
+  const counts = fieldCounts(outline);
+  const next = fields.map((field) => {
+    if (field.mirrorAdaptAt === undefined) {
+      return field;
+    }
+    const aiAdapt = (counts.get(field.path) ?? 0) >= field.mirrorAdaptAt;
+    return field.aiAdapt === aiAdapt ? field : { ...field, aiAdapt };
+  });
+  return next.some((field, index) => field !== fields[index]) ? next : fields;
+};
+
 export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
   templateId: null,
   fields: [],
   outline: [],
-  setOutline: (outline) => set({ outline }),
+  setOutline: (outline) =>
+    set((state) => {
+      const fields = syncMirrorAdaptation(state.fields, outline);
+      return fields !== state.fields
+        ? { outline, fields, isDirty: true }
+        : { outline };
+    }),
+  adaptMirroredField: (path) =>
+    set((state) => {
+      const target = state.fields.find((field) => field.path === path);
+      if (!target || target.aiAdapt) {
+        return state;
+      }
+      const mirrorAdaptAt = fieldCounts(state.outline).get(path) ?? 0;
+      if (mirrorAdaptAt < 2) {
+        return state;
+      }
+      return {
+        fields: state.fields.map((field) =>
+          field === target ? { ...field, aiAdapt: true, mirrorAdaptAt } : field,
+        ),
+        isDirty: true,
+      };
+    }),
   selected: null,
   isDirty: false,
   fillValues: null,
@@ -304,6 +362,9 @@ export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
           return field;
         }
         const next = { ...field, ...patch };
+        if (patch.aiAdapt !== undefined) {
+          next.mirrorAdaptAt = undefined;
+        }
         return {
           ...next,
           ...templateValueSourceTransition({
@@ -321,8 +382,11 @@ export const useTemplateStudioStore = create<TemplateStudioState>((set) => ({
     })),
   renameField: (oldPath, newPath) =>
     set((state) => ({
-      fields: state.fields.map((f) =>
-        f.path === oldPath ? { ...f, path: newPath } : f,
+      fields: syncMirrorAdaptation(
+        state.fields.map((f) =>
+          f.path === oldPath ? { ...f, path: newPath } : f,
+        ),
+        state.outline,
       ),
       isDirty: true,
     })),

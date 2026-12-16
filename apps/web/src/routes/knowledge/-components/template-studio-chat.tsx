@@ -44,13 +44,10 @@ import type {
   FolioDocumentOperationResult,
 } from "@stll/folio-core";
 import {
-  applySuggestions,
-  resolveSuggestionAnchor,
   setAISuggestionsMeta,
   setFocusedSuggestionMeta,
 } from "@stll/folio-react";
 import type {
-  AISuggestion,
   AISuggestionPreset,
   DocxEditorRef,
   FolioAIEditSnapshot,
@@ -130,6 +127,8 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
 import { inputTypeValueKind } from "@/lib/value-types";
+import { suggestionChange } from "@/routes/knowledge/-components/template-studio-edits";
+import type { StudioChange } from "@/routes/knowledge/-components/template-studio-edits";
 import { useTemplateStudioStore } from "@/routes/knowledge/-components/template-studio-store";
 import {
   buildOperationSpecs,
@@ -138,12 +137,14 @@ import {
   extractFieldMarkerPath,
   filledByForFieldMeta,
   operationFingerprint,
+  resolveStudioSuggestions,
   toTemplateEditOperation,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
 import type {
   BuildReplaceSpecArgs,
   DocxEditOperation,
   ReplacementSpec,
+  StudioSuggestion,
   SuggestedFieldMeta,
 } from "@/routes/knowledge/-components/template-studio-suggestions";
 
@@ -169,6 +170,9 @@ type TemplateStudioChatProps = {
   editorRef: RefObject<DocxEditorRef | null>;
   /** Reactive live PM view (Folio creates it lazily and re-reports). */
   editorView: EditorView | null;
+  documentChangeRef: RefObject<
+    ((doc: EditorView["state"]["doc"]) => void) | null
+  >;
   /** Read the page's live view ref — fresher than the reactive prop. */
   getView: () => EditorView | null;
   /** Force Folio's lazily created PM view (it defers until interaction). */
@@ -176,6 +180,8 @@ type TemplateStudioChatProps = {
   /** Ensure + await the lazily created PM view (resolves null if it never
    *  materialises within a few frames). */
   awaitView: () => Promise<EditorView | null>;
+  /** Write to the document as one operation batch; false when refused. */
+  write: (change: StudioChange) => boolean;
 };
 
 // The thread card docks in the composer's column; the stack ties them.
@@ -306,9 +312,11 @@ const TemplateStudioChatInner = ({
   fileName,
   editorRef,
   editorView,
+  documentChangeRef,
   getView,
   ensureView,
   awaitView,
+  write,
   chatThreadId,
   onNewThread,
   onScopedPresetSend,
@@ -317,14 +325,12 @@ const TemplateStudioChatInner = ({
 }: TemplateStudioChatInnerProps) => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
-  const author = user.preferredName ?? user.name ?? user.email;
   const queryClient = useQueryClient();
   const activeOrganizationId = useAuthenticatedUser().activeOrganizationId;
   const userContext = useChatUserContext();
   const getUserContext = useLatestCallback(() => userContext);
   const showToolCallDetails = false;
   const upsertField = useTemplateStudioStore((s) => s.upsertField);
-  const markDirty = useTemplateStudioStore((s) => s.markDirty);
 
   // ---- editor readiness gate ------------------------------------------------
   // Folio's PM view exists almost immediately, but there is a window
@@ -386,7 +392,41 @@ const TemplateStudioChatInner = ({
 
   // ---- in-document suggestions ----------------------------------------------
 
-  const [suggestions, setSuggestions] = useState<AISuggestion[]>([]);
+  const [suggestions, setSuggestions] = useState<StudioSuggestion[]>([]);
+  useMountEffect(() => {
+    documentChangeRef.current = (doc) => {
+      setSuggestions((previous) => {
+        if (!previous.some((item) => item.status === "pending")) {
+          return previous;
+        }
+        const resolve = resolveStudioSuggestions(doc);
+        const next = previous.map((item): StudioSuggestion => {
+          if (item.status !== "pending") {
+            return item;
+          }
+          const anchor = resolve(item);
+          if (!anchor) {
+            return { ...item, status: "stale" };
+          }
+          if (
+            anchor.sourceText === item.sourceText &&
+            anchor.offset === item.offset &&
+            anchor.range.from === item.range.from &&
+            anchor.range.to === item.range.to
+          ) {
+            return item;
+          }
+          return { ...item, ...anchor };
+        });
+        return next.some((item, index) => item !== previous[index])
+          ? next
+          : previous;
+      });
+    };
+    return () => {
+      documentChangeRef.current = null;
+    };
+  });
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   // Field metadata per suggestion id, consumed on accept (AISuggestion
@@ -467,7 +507,11 @@ const TemplateStudioChatInner = ({
     if (!editorView) {
       return;
     }
-    const meta = setAISuggestionsMeta(suggestions);
+    const meta = setAISuggestionsMeta(
+      suggestions.map(
+        ({ sourceText: _text, offset: _offset, ...item }) => item,
+      ),
+    );
     editorView.dispatch(editorView.state.tr.setMeta(meta.key, meta.payload));
   }, [editorView, suggestions]);
 
@@ -518,17 +562,16 @@ const TemplateStudioChatInner = ({
     );
   };
 
-  const applyTargets = (targets: AISuggestion[]) => {
+  const applyTargets = (targets: StudioSuggestion[]) => {
     const view = getView();
     if (!view || targets.length === 0) {
       return;
     }
-    const result = applySuggestions({
-      view,
-      suggestions: targets,
-      mode: "direct",
-      author,
-    });
+    const result = suggestionChange(view.state.doc, targets);
+    // A refused write leaves the suggestions pending; `write` reports it.
+    if (result.edits.length > 0 && !write({ edits: result.edits })) {
+      return;
+    }
     setSuggestions((prev) =>
       prev.map((s) => {
         if (result.applied.includes(s.id)) {
@@ -543,9 +586,6 @@ const TemplateStudioChatInner = ({
     for (const id of result.applied) {
       registerAcceptedField(id);
       mirrorAcceptHandlers.get(id)?.();
-    }
-    if (result.applied.length > 0) {
-      markDirty();
     }
   };
 
@@ -589,7 +629,7 @@ const TemplateStudioChatInner = ({
     if (!view || !target) {
       return;
     }
-    const anchor = resolveSuggestionAnchor(view.state.doc, target);
+    const anchor = resolveStudioSuggestions(view.state.doc)(target)?.range;
     if (anchor) {
       scrollEditorToPos(view, anchor.from);
     }

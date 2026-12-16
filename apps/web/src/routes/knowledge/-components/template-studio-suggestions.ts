@@ -4,12 +4,8 @@ import type { Node as PMNode } from "@tiptap/pm/model";
  *
  * Turns (literal -> replacement) specs — derived from
  * `suggest_changes` tool operations — into one AISuggestion per
- * occurrence of each literal. Occurrences and their context windows come
- * from the same positional-text model the staleness resolver searches
- * (`buildPositionalText`, blocks joined with "\n") — contexts built any
- * other way fail to re-anchor after the first edit and the suggestions
- * all go stale. One suggestion per span: first spec wins per occupied
- * range.
+ * occurrence of each literal. Context is for display. Only unchanged
+ * spans in the document projection may be accepted.
  */
 import { panic } from "better-result";
 
@@ -26,8 +22,7 @@ import { findSearchMatchKeyRanges } from "@stll/text-normalize/search-match-key"
 
 import { createUuid } from "@/lib/uuid";
 
-/** Chars of surrounding text recorded so suggestions survive document edits
- *  (the host re-anchors stale ranges via contextBefore/After). */
+/** Surrounding text shown alongside the proposed change. */
 const CONTEXT_CHARS = 24;
 
 export type ReplacementSpec = {
@@ -50,8 +45,54 @@ export type ReplacementSpec = {
   scopeText?: string;
 };
 
+export type StudioSuggestion = AISuggestion & {
+  sourceText: string;
+  offset: number;
+};
+
+// Canonical edits can recreate the entire paragraph, including its marks.
+// Compare the same text projection used for placement, once per source.
+// Overlapping prefix and suffix matches make repeated text ambiguous.
+export const resolveStudioSuggestions = (doc: PMNode) => {
+  const { text, pmRangeAt } = buildPositionalText(doc);
+  const windows = new Map<string, { prefix: number; suffix: number }>();
+  return ({ sourceText, offset, originalText }: StudioSuggestion) => {
+    let start = offset;
+    if (sourceText !== text) {
+      let unchanged = windows.get(sourceText);
+      if (!unchanged) {
+        const limit = Math.min(sourceText.length, text.length);
+        let prefix = 0;
+        let suffix = 0;
+        while (prefix < limit && sourceText[prefix] === text[prefix]) {
+          prefix++;
+        }
+        while (
+          suffix < limit &&
+          sourceText.at(-1 - suffix) === text.at(-1 - suffix)
+        ) {
+          suffix++;
+        }
+        unchanged = { prefix, suffix };
+        windows.set(sourceText, unchanged);
+      }
+      const { prefix, suffix } = unchanged;
+      const limit = Math.min(sourceText.length, text.length);
+      if (offset + originalText.length > Math.min(prefix, limit - suffix)) {
+        const distance = sourceText.length - offset;
+        if (distance > Math.min(suffix, limit - prefix)) {
+          return null;
+        }
+        start = text.length - distance;
+      }
+    }
+    const range = pmRangeAt(start, start + originalText.length);
+    return range ? { range, sourceText: text, offset: start } : null;
+  };
+};
+
 export type BuildReplacementSuggestionsResult = {
-  suggestions: AISuggestion[];
+  suggestions: StudioSuggestion[];
   /** Ids of specs that produced at least one in-document suggestion. */
   placedSpecIds: Set<string>;
 };
@@ -73,7 +114,7 @@ export const buildReplacementSuggestions = (
 ): BuildReplacementSuggestionsResult => {
   const positional = buildPositionalText(doc);
   const haystack = positional.text;
-  const suggestions: AISuggestion[] = [];
+  const suggestions: StudioSuggestion[] = [];
   const placedSpecIds = new Set<string>();
   const occupied: { from: number; to: number }[] = options?.occupiedRanges
     ? [...options.occupiedRanges]
@@ -109,7 +150,9 @@ export const buildReplacementSuggestions = (
         const id = createUuid();
         spec.registerMeta?.(id);
         placedSpecIds.add(spec.id);
-        const suggestion: AISuggestion = {
+        const suggestion: StudioSuggestion = {
+          sourceText: haystack,
+          offset: matchRange.start,
           id,
           topic: spec.topic,
           severity: "substantive",
