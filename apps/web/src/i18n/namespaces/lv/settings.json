@@ -116,7 +116,7 @@
         "needsValidation": "Vēlreiz ievadiet šī resursa galamērķi un izvietojumus un saglabājiet, lai tos pārbaudītu. Līdz tam AI pieprasījumi caur Azure neizdodas.",
         "noDeployments": "Vēl nav norādīts neviens izvietojums.",
         "removeDeployment": "Noņemt {deployment}",
-        "scope": "Katram izvietojumam izvēlieties, vai tas izmanto OpenAI modeli vai Claude modeli. Claude izvietojumi apkalpo arī PDF režīmu. Citi Foundry modeļi, piemēram, Mistral, Llama vai DeepSeek, netiek atbalstīti."
+        "scope": "Katram izvietojumam izvēlieties, vai tas izmanto OpenAI modeli vai Claude modeli. Citi Foundry modeļi, piemēram, Mistral, Llama vai DeepSeek, netiek atbalstīti."
       },
       "azureModelNotEnabled": "Pārbaudiet, vai modeļa izvietojums pastāv atlasītajā Azure resursā un reģionā un vai šai atslēgai ir piekļuve tam.",
       "baseUrl": "Bāzes URL",

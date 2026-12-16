@@ -134,9 +134,11 @@ const UNSUPPORTED_WHEN_UNKNOWN = {
  * What each Azure AI Foundry family runs, total over families and
  * capabilities.
  *
- * `openai`: Azure OpenAI deployments through the Responses API. PDF and
- * textual documents stay refused: the TanStack adapter would send them, but
- * Azure's acceptance of `input_file` per deployment is unverified.
+ * `openai`: Azure OpenAI deployments through the Responses API. A PDF goes as
+ * a base64 `input_file`, which Azure takes on models that read text and images,
+ * so a deployment of a catalogued model reads PDFs as that model does. Textual
+ * documents stay refused: the TanStack adapter throws on a `document` part that
+ * is not a PDF.
  *
  * `anthropic`: Claude deployments through the Messages API, at the feature
  * set of a deployment hosted on Azure (an API key cannot tell the hosting
@@ -154,7 +156,10 @@ export const AZURE_FOUNDRY_FAMILIES = {
       "streaming-tool-use": SUPPORTED,
       "structured-output": SUPPORTED,
       "image-input": { status: "per-model", unknownModel: UNKNOWN },
-      "pdf-input": { status: "unsupported", reason: "unverified-on-endpoint" },
+      "pdf-input": {
+        status: "per-model",
+        unknownModel: UNSUPPORTED_WHEN_UNKNOWN,
+      },
       "textual-document-input": {
         status: "unsupported",
         reason: "unverified-on-endpoint",
@@ -321,16 +326,15 @@ const declaredAnswer = ({
 };
 
 /**
- * What a role's task needs of its model, total over roles: the PDF role
- * reads PDFs and extracted documents, as its catalog models do
- * (`BYOK_DOCUMENT_INPUT_MODEL_OPTIONS`); the other roles need nothing a
- * deployment can lack.
+ * What a role's task needs of its model, total over roles: the PDF role's
+ * calls send a PDF as a `document` part and every other document as text, so
+ * it needs PDF input; the other roles need nothing a deployment can lack.
  */
 const ROLE_REQUIRED_CAPABILITIES = {
   fast: [],
   chat: [],
   reasoning: [],
-  pdf: ["pdf-input", "textual-document-input"],
+  pdf: ["pdf-input"],
   browse: [],
 } as const satisfies Record<ModelOverrideGroup, readonly RuntimeCapability[]>;
 

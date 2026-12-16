@@ -116,7 +116,7 @@
         "needsValidation": "Informe novamente o endpoint e as implantações deste recurso e salve para validá-los. Até lá, as solicitações de IA pelo Azure falham.",
         "noDeployments": "Nenhuma implantação listada ainda.",
         "removeDeployment": "Remover {deployment}",
-        "scope": "Escolha para cada implantação se ela executa um modelo da OpenAI ou um modelo Claude. As implantações do Claude também atendem ao modo PDF. Outros modelos do Foundry, como Mistral, Llama ou DeepSeek, não são compatíveis."
+        "scope": "Escolha para cada implantação se ela executa um modelo da OpenAI ou um modelo Claude. Outros modelos do Foundry, como Mistral, Llama ou DeepSeek, não são compatíveis."
       },
       "azureModelNotEnabled": "Confira se a implantação do modelo existe no recurso e na região do Azure selecionados e se esta chave pode acessá-la.",
       "baseUrl": "URL base",

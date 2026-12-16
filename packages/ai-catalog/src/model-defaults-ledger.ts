@@ -401,7 +401,7 @@ const PDF_DEFAULTS = {
     rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
   },
   // Which deployments read documents is their family's declaration
-  // (`AZURE_FOUNDRY_FAMILIES`): Claude deployments serve this task.
+  // (`AZURE_FOUNDRY_FAMILIES`).
   azure_foundry: { kind: "organization-deployment" },
   anthropic: {
     kind: "candidate",

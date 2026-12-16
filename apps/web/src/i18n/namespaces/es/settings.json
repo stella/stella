@@ -116,7 +116,7 @@
         "needsValidation": "Vuelve a indicar el punto de conexión y las implementaciones de este recurso y guarda para validarlos. Hasta entonces, las solicitudes de IA a través de Azure fallarán.",
         "noDeployments": "Todavía no hay implementaciones.",
         "removeDeployment": "Quitar {deployment}",
-        "scope": "Elija para cada implementación si ejecuta un modelo de OpenAI o un modelo de Claude. Las implementaciones de Claude también admiten el modo PDF. No se admiten otros modelos de Foundry, como Mistral, Llama o DeepSeek."
+        "scope": "Elija para cada implementación si ejecuta un modelo de OpenAI o un modelo de Claude. No se admiten otros modelos de Foundry, como Mistral, Llama o DeepSeek."
       },
       "azureModelNotEnabled": "Comprueba que la implementación del modelo existe en el recurso y la región de Azure seleccionados y que esta clave puede acceder a ella.",
       "baseUrl": "URL base",

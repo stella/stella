@@ -8,7 +8,11 @@ import {
   resolveAzureFoundryCapability,
   RUNTIME_CAPABILITIES,
 } from "./deployment-capabilities";
-import { getModelReasoningEfforts, MODEL_OVERRIDE_GROUPS } from "./index";
+import {
+  BYOK_DOCUMENT_INPUT_MODEL_OPTIONS,
+  getModelReasoningEfforts,
+  MODEL_OVERRIDE_GROUPS,
+} from "./index";
 
 describe("Azure AI Foundry family declarations", () => {
   test("every family decides every capability", () => {
@@ -76,15 +80,21 @@ describe("Azure AI Foundry family declarations", () => {
     expect(resolveAzureFoundryCapability(claude, "reasoning-replay")).toBe(
       "unsupported",
     );
+    // An OpenAI deployment reads PDFs as its catalog model
+    // does, and never takes a textual `document` part.
+    const gpt = { family: "openai", catalogModelId: "gpt-5.4-mini" } as const;
     expect(
-      resolveAzureFoundryCapability(
-        { family: "openai", catalogModelId: "gpt-5.4-mini" },
-        "pdf-input",
+      BYOK_DOCUMENT_INPUT_MODEL_OPTIONS.openai.some(
+        (modelId) => modelId === gpt.catalogModelId,
       ),
-    ).toBe("unsupported");
+    ).toBe(true);
+    expect(resolveAzureFoundryCapability(gpt, "pdf-input")).toBe("supported");
+    expect(resolveAzureFoundryCapability(gpt, "textual-document-input")).toBe(
+      "unsupported",
+    );
   });
 
-  test("only Claude deployments serve the PDF role; every deployment serves the others", () => {
+  test("Claude deployments and OpenAI deployments of a known model serve the PDF role; every deployment serves the others", () => {
     for (const role of MODEL_OVERRIDE_GROUPS) {
       expect(
         azureFoundryDeploymentServesRole(
@@ -92,9 +102,17 @@ describe("Azure AI Foundry family declarations", () => {
           role,
         ),
       ).toBe(true);
+      for (const modelId of BYOK_DOCUMENT_INPUT_MODEL_OPTIONS.openai) {
+        expect(
+          azureFoundryDeploymentServesRole(
+            { family: "openai", catalogModelId: modelId },
+            role,
+          ),
+        ).toBe(true);
+      }
       expect(
         azureFoundryDeploymentServesRole(
-          { family: "openai", catalogModelId: "gpt-5.4" },
+          { family: "openai", catalogModelId: undefined },
           role,
         ),
       ).toBe(role !== "pdf");
