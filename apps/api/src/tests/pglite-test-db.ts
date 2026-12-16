@@ -621,6 +621,7 @@ export const ROLE_GRANT_STATEMENTS = [
       "case_law_corpus_upload_intents",
       "case_law_corpus_pack_refs",
       "case_law_corpus_tombstones",
+      "corpus_address_holds",
       "case_law_decision_source_identities",
       "case_law_decision_fallback_identities",
       "case_law_decision_supplements",

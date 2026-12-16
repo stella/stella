@@ -266,6 +266,14 @@ test("a decision whose payload is unchanged contributes no member", async () => 
     .unwrap();
   unwrapOutcomes(await firstBatch.flush());
   const stored = settled.at(0)?.written ?? expect.unreachable();
+  await db
+    .update(caseLawDecisions)
+    .set({
+      textS3Key: stored.textKey,
+      normalizedS3Key: stored.sectionsKey,
+      astS3Key: stored.astKey,
+    })
+    .where(eq(caseLawDecisions.id, FIRST_DECISION_ID));
 
   const resettled: SettledWrite[] = [];
   const second = recordingTransfer();

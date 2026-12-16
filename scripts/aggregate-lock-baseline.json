@@ -2242,9 +2242,9 @@
   },
   {
     "file": "apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts",
-    "fingerprint": "8ca4fc85ecc9fd6680bfa676254a89b54d2aeaa022416c44c05eff9793b60fb7",
+    "fingerprint": "4f2708a06a1921a29dfbc05ee32e83c23212fbfacf99f6d45a1cea712596c765",
     "count": 1,
-    "reason": "builder-for in apps/api/src/lib/legal-search/case-law-corpus-upload-intents.ts: Existing transaction coordination; migrate this acquisition through the aggregate owner.",
+    "reason": "The reservation's decision row read also returns the row's corpus pointers; same rows, same order, same transaction boundary, no additional acquisition.",
     "holder": "stella_ingestion"
   },
   {

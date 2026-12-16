@@ -101,7 +101,10 @@ export type CorpusPackBatchEntry = {
 export type CorpusPackBatchOutcome =
   | { type: "settled" }
   | { type: "redacted-or-missing" }
-  /** Another writer holds this decision's reservation. */
+  /**
+   * Not now: another writer holds this decision's reservation, an address it
+   * needs is being removed, or its row moved since it was read.
+   */
   | { type: "busy" }
   | { type: "retry" }
   | { type: "failed"; error: unknown };
@@ -536,11 +539,12 @@ const stagePack = async ({
       decisionId,
       written,
       packKey,
+      origin: "transfer",
     })),
     scopedDb,
   });
-  // Every decision already had a row, or another writer's reservation:
-  // nothing to stage, and nothing failed.
+  // Every decision already had a row or another writer's reservation, or
+  // the pack's address is being removed: nothing to stage, and nothing failed.
   if (reserved.type === "none") {
     return Result.ok(landed);
   }
@@ -768,6 +772,7 @@ const reservationsFor = (
       decisionId: entry.entry.decisionId,
       written: entry.written ?? entry.reserved,
       packKey: entry.packKey,
+      origin: entry.members.length === 0 ? "row" : "transfer",
     }));
 
 export const openCorpusPackBatch = ({
@@ -1044,7 +1049,8 @@ export const openCorpusPackBatch = ({
         outcomes.set(entry.entry.decisionId, { type: "redacted-or-missing" });
         continue;
       }
-      if (reservation.type === "busy") {
+      if (reservation.type !== "reserved") {
+        reservation.type satisfies "busy" | "held" | "moved";
         outcomes.set(entry.entry.decisionId, { type: "busy" });
         continue;
       }

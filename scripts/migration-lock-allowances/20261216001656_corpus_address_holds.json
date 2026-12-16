@@ -1,0 +1,4 @@
+{
+  "create-policy": "The ingestion role's policy is installed on the new empty table before any other session can see it; its expression reads no relation. Bounded by 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "ENABLE and FORCE RLS apply only to the new empty table in the transaction that creates it, under a 1s lock_timeout."
+}

@@ -553,6 +553,7 @@ if (!databaseUrl || !enabled) {
               contentHash: written.contentHash,
               written,
               packKey: `legal-corpus/packs/fence-${decisionId}`,
+              origin: "transfer",
             },
           ],
         });

@@ -44,9 +44,14 @@ import {
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
+  lockCorpusAddressesTx,
+  readHeldCorpusAddressesTx,
+} from "@/api/lib/legal-search/corpus-address-holds";
+import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
 import {
   canStartCyclePage,
@@ -113,6 +118,11 @@ export type ProcessLegislationResult =
       type: "source-raw-write-failed";
     }
   | { type: "corpus-write-failed" }
+  /**
+   * A stored payload the row keeps is being removed, or moved while it was
+   * written. Nothing was written; the caller holds its cursor.
+   */
+  | { type: "corpus-address-busy" }
   | CountryRefreshRefused;
 
 /**
@@ -636,6 +646,79 @@ const lockStoredVersionTx = async (
 ): Promise<StoredVersion | undefined> =>
   (await storedVersionQuery(tx, where).for("update")).at(0);
 
+type KeptAddress = { address: string; packKey: string };
+
+/**
+ * The packed addresses a write keeps. A statute's own payloads are standalone
+ * objects, so a packed address can only come from an earlier read of its row.
+ */
+const keptPackedAddresses = (
+  { input }: LegislationRevision,
+  {
+    textS3Key,
+    normalizedS3Key,
+    astS3Key,
+  }: LegislationRevisionProjection["pointers"],
+  { sourceRawS3Key }: StoredSourceRaw,
+): KeptAddress[] =>
+  [
+    textS3Key,
+    normalizedS3Key,
+    astS3Key,
+    // Without a fetched original the locked row's own address is kept.
+    input.sourceRaw === undefined ? null : sourceRawS3Key,
+  ].flatMap((address) => {
+    const location = address === null ? null : parseCorpusLocation(address);
+    return address !== null && location?.type === "packed"
+      ? [{ address, packKey: location.packKey }]
+      : [];
+  });
+
+const rowHoldsAddress = (
+  row: StoredVersion | undefined,
+  address: string,
+): boolean =>
+  row !== undefined &&
+  (row.textS3Key === address ||
+    row.normalizedS3Key === address ||
+    row.astS3Key === address ||
+    row.sourceRawS3Key === address);
+
+type LostKeptAddressOptions = {
+  kept: readonly KeptAddress[];
+  row: StoredVersion | undefined;
+  input: LegislationDocumentInput;
+  sourceRaw: StoredSourceRaw;
+};
+
+/**
+ * Why a write may not keep its packed addresses, or null. Asked under their
+ * locks and the row's: a row that left the pack since it was read no longer
+ * kept it in storage.
+ */
+const lostKeptAddressTx = async (
+  tx: Transaction,
+  { kept, row, input, sourceRaw }: LostKeptAddressOptions,
+): Promise<"moved" | "corpus-address-held" | null> => {
+  // Without a fetched original the stored one is kept, and a row that is gone
+  // keeps nothing in storage. The next attempt starts from no stored original.
+  if (
+    row === undefined &&
+    input.sourceRaw === undefined &&
+    sourceRaw.sourceRawS3Key !== null
+  ) {
+    return "moved";
+  }
+  if (kept.some(({ address }) => !rowHoldsAddress(row, address))) {
+    return "moved";
+  }
+  const held = await readHeldCorpusAddressesTx(
+    tx,
+    kept.map(({ packKey }) => packKey),
+  );
+  return held.size > 0 ? "corpus-address-held" : null;
+};
+
 const samePointers = (
   row: StoredVersion,
   pointers: LegislationRevisionProjection["pointers"],
@@ -739,6 +822,13 @@ const commitLegislationVersion = async ({
     const { revision, pointers } = projection;
     const input = revision.input;
     await declareWriterContract(tx);
+    // Before any other lock, as everything that removes an address takes it
+    // (`CASE_LAW_CORPUS_LOCK_ORDER`).
+    const kept = keptPackedAddresses(revision, pointers, sourceRaw);
+    await lockCorpusAddressesTx(
+      tx,
+      kept.map(({ packKey }) => packKey),
+    );
     // Share the registered Work fence with amendment observations before
     // expression locks, including when no amendment snapshot was observed.
     await withAggregateLock({
@@ -767,6 +857,10 @@ const commitLegislationVersion = async ({
     // so finish this observation outside the locks under the durable identity.
     if (row !== undefined && row.id !== documentId) {
       return { type: "rebind", id: row.id, row } as const;
+    }
+    const lost = await lostKeptAddressTx(tx, { kept, row, input, sourceRaw });
+    if (lost !== null) {
+      return { type: lost, id: documentId, row } as const;
     }
     await syncLegislationAmendmentsTx(tx, {
       work: input,
@@ -1020,6 +1114,26 @@ export const allocateLegislationObservation = async (
     return new LegislationObservation(source);
   });
 
+const reportRejectedAmendments = ({
+  amendmentObservation,
+  input: { sourceId },
+}: LegislationRevision): void => {
+  if (amendmentObservation.type !== "rejected") {
+    return;
+  }
+  captureError(
+    amendmentObservation.error,
+    handlerErrorContext(
+      "legislation.processLegislationDocument.amendmentObservation",
+      {
+        reason: amendmentObservation.error.reason,
+        sourceId,
+        step: "processLegislationDocument.amendmentObservation",
+      },
+    ),
+  );
+};
+
 /**
  * Store + upsert one legislation document. Deduplicates by a source hash
  * over the corpus payload plus all persisted metadata: an unchanged
@@ -1065,19 +1179,7 @@ export const processLegislationDocument = async (
   });
   const revisionInput = revision.input;
   const amendmentObservation = revision.amendmentObservation;
-  if (amendmentObservation.type === "rejected") {
-    captureError(
-      amendmentObservation.error,
-      handlerErrorContext(
-        "legislation.processLegislationDocument.amendmentObservation",
-        {
-          reason: amendmentObservation.error.reason,
-          sourceId: revisionInput.sourceId,
-          step: "processLegislationDocument.amendmentObservation",
-        },
-      ),
-    );
-  }
+  reportRejectedAmendments(revision);
   const window = revision.window;
   const stated = statedClassification(revisionInput);
   const found = await scopedDb(
@@ -1107,7 +1209,10 @@ export const processLegislationDocument = async (
     return { type: "source-raw-write-failed" };
   }
 
-  const publish = async (existing: typeof found) => {
+  const publish = async (
+    existing: typeof found,
+    sourceRaw: StoredSourceRaw,
+  ) => {
     const documentId = existing?.id ?? createSafeId<"legislationDocument">();
     const classification = storedClassification(
       revisionInput,
@@ -1144,7 +1249,7 @@ export const processLegislationDocument = async (
       documentId,
       order: observation.order,
       stated,
-      sourceRaw: raw.value,
+      sourceRaw,
       projection: uploaded.value,
       scopedDb,
     });
@@ -1175,17 +1280,41 @@ export const processLegislationDocument = async (
     return written;
   };
 
-  const first = await publish(found);
-  // A concurrent first insert owns the expression: publish once more as it.
-  const written = first.type === "rebind" ? await publish(first.row) : first;
+  const publishAgain = async (first: Awaited<ReturnType<typeof publish>>) => {
+    // A concurrent first insert owns the expression: publish once more as it.
+    if (first.type === "rebind") {
+      return await publish(first.row, raw.value);
+    }
+    if (first.type !== "moved") {
+      return first;
+    }
+    const reread = await storeSourceRaw({
+      input: revisionInput,
+      existing: first.row,
+      writeSourceRaw,
+    });
+    return reread.status === "write-failed"
+      ? ({ type: "source-raw-write-failed" } as const)
+      : await publish(first.row, reread.value);
+  };
+
+  const first = await publish(found, raw.value);
+  const written = await publishAgain(first);
   switch (written.type) {
     case "corpus-write-failed":
     case "country-refresh-refused":
+    case "source-raw-write-failed":
       return written;
+    // Held, or moved twice: read it again on the next pass.
+    case "corpus-address-held":
+    case "moved":
+      return { type: "corpus-address-busy" };
     case "rebind":
-      return panic(
-        "Legislation expression changed identity twice during publication",
-      );
+      return first.type === "moved"
+        ? { type: "corpus-address-busy" }
+        : panic(
+            "Legislation expression changed identity twice during publication",
+          );
     case "published":
       await reportWindowJunctions({
         input: revisionInput,
@@ -1374,9 +1503,16 @@ export const runLegislationIngestion = async ({
         });
         continue;
       }
+      if (result.type === "corpus-address-busy") {
+        logger.warn("legislation.ingestion.corpus_address_busy", {
+          sourceId: source.id,
+          eli: document.eli,
+        });
+      }
       if (
         result.type === "source-raw-write-failed" ||
-        result.type === "corpus-write-failed"
+        result.type === "corpus-write-failed" ||
+        result.type === "corpus-address-busy"
       ) {
         uploadFailed = true;
         continue;
