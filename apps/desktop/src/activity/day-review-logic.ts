@@ -1137,7 +1137,8 @@ type DayLineOptions = {
 const coveredMs = (ranges: readonly { startMs: number; endMs: number }[]) => {
   let total = 0;
   let reachedMs = Number.NEGATIVE_INFINITY;
-  for (const { startMs, endMs } of ranges.toSorted(
+  // A copy sorted in place: older WebViews lack `toSorted`.
+  for (const { startMs, endMs } of [...ranges].sort(
     (left, right) => left.startMs - right.startMs,
   )) {
     const from = Math.max(startMs, reachedMs);

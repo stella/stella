@@ -1145,8 +1145,9 @@ const DayEntriesSection = ({
         dayEntries.entries.length === 0 ? (
           <RowsEmpty message={t("review.timeEntriesEmpty")} />
         ) : (
-          dayEntries.entries
-            .toSorted((left, right) =>
+          // A copy sorted in place: older WebViews lack `toSorted`.
+          [...dayEntries.entries]
+            .sort((left, right) =>
               left.matterName.localeCompare(right.matterName, locale),
             )
             .map((entry) => (
