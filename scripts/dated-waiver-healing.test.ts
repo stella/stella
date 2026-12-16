@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -32,6 +33,7 @@ import {
   HealingRunError,
   healingWriteNeeded,
   lapsedProbeSelection,
+  ProbeUnansweredError,
   readReport,
   redactProbeOutput,
   renderHealingFailureSignal,
@@ -578,6 +580,8 @@ test("lapsed entries are probed in a daily rotation that covers them all", () =>
   expect(lapsedProbeSelection(documentation, day(0), 6).size).toBe(0);
 });
 
+const noReopen = () => panic("No probe was cut off");
+
 test("every lapsed documentation entry is probed, so a shared date can renew", async () => {
   const owners = Array.from({ length: 20 }, (_, index) => ({
     ...entry,
@@ -586,6 +590,7 @@ test("every lapsed documentation entry is probed, so a shared date can renew", a
   }));
   const probed: string[] = [];
   const report = await collectProbeReport({
+    reopenBudget: noReopen,
     due: [...owners, entry],
     sha: "base",
     now: new Date("2026-11-30"),
@@ -2117,6 +2122,7 @@ test(PROBE_FAILURE_PROPERTY, async () => {
         }));
         const attempted: string[] = [];
         const report = await collectProbeReport({
+          reopenBudget: noReopen,
           due: owners,
           sha: "base",
           now: new Date("2026-10-12"),
@@ -2260,6 +2266,7 @@ test("an empty inventory completes the whole healing run with no writes and exit
   try {
     const completed = await runHealingBoundary(async () => {
       const report = await collectProbeReport({
+        reopenBudget: noReopen,
         due: dueWaivers(inventory, now),
         sha: evidence.sha,
         now,
@@ -2360,6 +2367,7 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
   const healthy = { ...entry, id: "healthy" };
   const attempted: string[] = [];
   const report = await collectProbeReport({
+    reopenBudget: noReopen,
     due: [expired, failed, healthy],
     sha: "base",
     now: new Date("2026-10-12"),
@@ -2391,6 +2399,101 @@ test("unavailable probe evidence retains its owner for safe retirement while sib
   expect(error).toMatchObject({
     failures: [{ key: waiverKey(failed), stage: "probe" }],
   });
+});
+
+type SharedProbeRun = {
+  /** Each owner's attempts and the time one of them takes. */
+  owners: readonly { id: string; attempts: number; neededMs: number }[];
+};
+
+/** Runs owners against one shared budget on a clock only their probes move. */
+const runSharedProbes = async ({ owners }: SharedProbeRun) => {
+  let clock = 0;
+  const attemptsOf = (probes: readonly { attempts: number }[]) => {
+    let count = 0;
+    for (const { attempts } of probes) {
+      count += attempts;
+    }
+    return count;
+  };
+  const budget = createProbeBudget({
+    attempts: attemptsOf(owners),
+    now: () => clock,
+  });
+  const probed: string[] = [];
+  const report = await collectProbeReport({
+    due: [
+      { ...entry, id: "document", kind: "no-llms-txt" as const },
+      ...owners.map(({ id, attempts }) => ({
+        ...entry,
+        id,
+        probe: { ...entry.probe, attempts },
+      })),
+    ],
+    sha: "base",
+    now: new Date("2026-10-12"),
+    reopenBudget: (cutOff) =>
+      budget.reopen(attemptsOf(cutOff.map(({ probe }) => probe))),
+    probe: async (owner) => {
+      probed.push(owner.id);
+      const neededMs = owners.find(({ id }) => id === owner.id)?.neededMs;
+      if (neededMs === undefined) {
+        throw new ProbeUnansweredError({ message: "Documentation phase over" });
+      }
+      const result = await runWaiverProbe(owner, {
+        run: async (command) =>
+          budget.run(command, async ({ timeoutMs }) => {
+            clock += Math.min(neededMs, timeoutMs);
+            return { passed: neededMs < timeoutMs, output: "" };
+          }),
+      });
+      if (result.status === "unanswered") {
+        throw new ProbeUnansweredError({ message: "Cut off" });
+      }
+      return result.status === "green"
+        ? green
+        : { status: "red", evidence, files: {}, baseFiles: {} };
+    },
+  });
+  return {
+    clock,
+    probed,
+    statuses: report.entries.map(({ outcome }) => outcome.status),
+  };
+};
+
+test("a probe cut off by its share gets one longer turn in the time the others left", async () => {
+  const { clock, probed, statuses } = await runSharedProbes({
+    owners: [
+      { id: "slow", attempts: 1, neededMs: 250_000 },
+      { id: "endless", attempts: 1, neededMs: PROBE_PHASE_BUDGET_MS },
+      { id: "quick", attempts: 12, neededMs: 1000 },
+    ],
+  });
+  // Documentation probes have their own phase, so no second turn.
+  expect(probed).toEqual([
+    "document",
+    "slow",
+    "endless",
+    "quick",
+    "slow",
+    "endless",
+  ]);
+  // The endless one outlasts the ceiling for one command: that is an answer.
+  expect(statuses).toEqual(["unavailable", "green", "red", "green"]);
+  expect(clock).toBeLessThanOrEqual(PROBE_PHASE_BUDGET_MS);
+});
+
+test("a probe gets no second turn when its share would be no longer", async () => {
+  const owners = Array.from({ length: 6 }, (_, index) => ({
+    id: `slow-${index}`,
+    attempts: 1,
+    neededMs: PROBE_PHASE_BUDGET_MS,
+  }));
+  const { clock, probed, statuses } = await runSharedProbes({ owners });
+  expect(probed).toEqual(["document", ...owners.map(({ id }) => id)]);
+  expect(new Set(statuses)).toEqual(new Set(["unavailable"]));
+  expect(clock).toBe(PROBE_PHASE_BUDGET_MS);
 });
 
 test("the job boundary emits every aggregate failure without private causes", async () => {

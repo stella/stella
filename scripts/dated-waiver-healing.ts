@@ -145,6 +145,11 @@ export type HealingFailure = {
   cause: unknown;
 };
 type HealingFailureSummary = Pick<HealingFailure, "key" | "stage">;
+/** A probe whose command never ran or was cut off by the time it shares. */
+export class ProbeUnansweredError extends TaggedError("ProbeUnansweredError")<{
+  message: string;
+}> {}
+
 export class HealingRunError extends TaggedError("HealingRunError")<{
   message: string;
   failures: HealingFailure[];
@@ -780,7 +785,7 @@ const probeEntry = async ({
         (isolated ? budget() : documentation).run(command, execute),
     });
     if (result.status === "unanswered") {
-      throw new HealingError({
+      throw new ProbeUnansweredError({
         message: "The probe gave no answer within its time.",
       });
     }
@@ -859,6 +864,11 @@ type CollectProbeOptions = {
   now: Date;
   /** Rejects when it could not answer for the entry. */
   probe: (entry: DatedWaiver) => Promise<HealingEntry["outcome"]>;
+  /**
+   * Shares the time the first round left among the entries it cut off. False
+   * when that gives them no longer a turn than before.
+   */
+  reopenBudget: (cutOff: readonly DatedWaiver[]) => boolean;
 };
 export const collectProbeReport = async ({
   due,
@@ -866,10 +876,11 @@ export const collectProbeReport = async ({
   sha,
   now,
   probe,
+  reopenBudget,
 }: CollectProbeOptions): Promise<HealingReport> => {
   const entries: HealingEntry[] = [];
   const failures: HealingFailureSummary[] = [];
-  for (const entry of due) {
+  const attempt = async (entry: DatedWaiver) => {
     const outcome = await Result.tryPromise(async () =>
       isLapsed(entry, now) &&
       entry.kind !== "no-llms-txt" &&
@@ -877,12 +888,37 @@ export const collectProbeReport = async ({
         ? { status: "expired" as const }
         : probe(entry),
     );
+    if (
+      Result.isError(outcome) &&
+      outcome.error.cause instanceof ProbeInterruptedError
+    ) {
+      throw outcome.error.cause;
+    }
+    return outcome;
+  };
+  const outcomes = new Map<DatedWaiver, Awaited<ReturnType<typeof attempt>>>();
+  for (const entry of due) {
+    outcomes.set(entry, await attempt(entry));
+  }
+  // The first round gives every attempt an equal share, which a whole-tree
+  // command outlasts while quick probes leave most of theirs. The commands it
+  // cut off share what is left. Documentation probes have their own phase.
+  const cutOff = [...outcomes].flatMap(([entry, outcome]) =>
+    entry.kind !== "no-llms-txt" &&
+    Result.isError(outcome) &&
+    outcome.error.cause instanceof ProbeUnansweredError
+      ? [entry]
+      : [],
+  );
+  if (cutOff.length > 0 && reopenBudget(cutOff)) {
+    for (const entry of cutOff) {
+      outcomes.set(entry, await attempt(entry));
+    }
+  }
+  for (const [entry, outcome] of outcomes) {
     if (Result.isOk(outcome)) {
       entries.push({ entry, outcome: outcome.value });
       continue;
-    }
-    if (outcome.error.cause instanceof ProbeInterruptedError) {
-      throw outcome.error.cause;
     }
     // A probe that could not answer is a failure of this run, reported by the
     // run. It is no evidence about the waiver, so it opens no task.
@@ -1200,15 +1236,17 @@ const main = async (): Promise<void> => {
     ];
     // The shared deadline starts with the first probe that spends it, after the
     // documentation probes.
+    const attemptsOf = (entries: readonly DatedWaiver[]) =>
+      entries.reduce((count, entry) => count + entry.probe.attempts, 0);
     let shared: ProbeBudget | undefined;
     const budget = (): ProbeBudget =>
       (shared ??= createProbeBudget({
-        attempts: costly
-          .filter(
+        attempts: attemptsOf(
+          costly.filter(
             (entry) =>
               !isLapsed(entry, now) || probeLapsed.has(waiverKey(entry)),
-          )
-          .reduce((count, entry) => count + entry.probe.attempts, 0),
+          ),
+        ),
       }));
     const documentation = createDocumentationPhase();
     const report = await collectProbeReport({
@@ -1217,6 +1255,7 @@ const main = async (): Promise<void> => {
       sha,
       now,
       probe: async (entry) => probeEntry({ entry, sha, budget, documentation }),
+      reopenBudget: (cutOff) => budget().reopen(attemptsOf(cutOff)),
     });
     // Discovery uses the read-only workflow token and the full inventory, even
     // when no entries are due. A failed discovery remains a recorded run failure.

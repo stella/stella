@@ -494,7 +494,16 @@ export const createProbeBudget = ({
   // One monotonic deadline includes preparation and every entry's probes.
   const deadline = now() + PROBE_PHASE_BUDGET_MS;
   let remainingAttempts = attempts;
+  let shortestCutOffMs = Number.POSITIVE_INFINITY;
   return {
+    /**
+     * Shares the time still left among attempts that were cut off. False when
+     * their new share is no longer than the one that was too short.
+     */
+    reopen: (cutOffAttempts: number): boolean => {
+      remainingAttempts = cutOffAttempts;
+      return (deadline - now()) / cutOffAttempts > shortestCutOffMs;
+    },
     run: async (
       command: readonly string[],
       execute: (options: ExecuteProbeOptions) => Promise<ProbeResult>,
@@ -519,6 +528,7 @@ export const createProbeBudget = ({
       }
       const result = await execute({ command, timeoutMs });
       if (now() >= Math.min(deadline, started + timeoutMs)) {
+        shortestCutOffMs = Math.min(shortestCutOffMs, timeoutMs);
         return timedOutSample(
           timeoutMs,
           `Probe timed out after ${timeoutMs}ms.\n${result.output}`,
