@@ -16,6 +16,7 @@ import { useTable } from "@tanstack/react-table";
 import type { RowSelectionState } from "@tanstack/react-table";
 import { useTranslations } from "use-intl";
 
+import { FloatingSelectionBar } from "@/components/floating-selection-bar";
 import { applyPublicLawSizingChange } from "@/components/public-law-table/public-law-table-layout.logic";
 import type {
   PublicLawTableLayout,
@@ -31,7 +32,6 @@ import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile
 import type { TableRowHost } from "@/components/workspaces/table/row-host";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
-import { TableSelectionToolbar } from "@/components/workspaces/table/table-selection-toolbar";
 import type {
   DecisionRowData,
   StatuteRowData,
@@ -51,9 +51,7 @@ export type PublicLawRowData = DecisionRowData | StatuteRowData;
  */
 type PublicLawTableSelection<TRow extends PublicLawRowData> = {
   actions: ReactNode;
-  clearLabel: string;
   getRowLabel: (row: TRow) => string;
-  label: string;
   selectedIds: readonly string[];
   selectAllLabel: string;
   onSelectedIdsChange: (ids: string[]) => void;
@@ -196,13 +194,13 @@ export const PublicLawTable = <
     <MobileTableOrientationGate view={PUBLIC_LAW_TABLE_VIEW}>
       <PublicLawTableFrame isRefreshing={isRefreshing}>
         <FindHighlightScope highlight={findHighlight}>
-          {selection !== undefined && selection.selectedIds.length > 0 && (
-            <TableSelectionToolbar
-              actions={selection.actions}
-              clearLabel={selection.clearLabel}
-              label={selection.label}
+          {selection !== undefined && (
+            <FloatingSelectionBar
+              count={selection.selectedIds.length}
               onClear={() => selection.onSelectedIdsChange([])}
-            />
+            >
+              {selection.actions}
+            </FloatingSelectionBar>
           )}
           <WorkspaceTable
             contentMode={layout.contentMode}

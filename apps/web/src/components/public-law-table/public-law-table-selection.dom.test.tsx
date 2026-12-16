@@ -85,10 +85,8 @@ const Fixture = () => {
         rows={rows}
         selection={{
           actions: null,
-          clearLabel: messages.common.clearSelection,
           getRowLabel: (row) =>
             t("common.selectRow", { label: row.statute.title }),
-          label: t("common.selectedCount", { count: selectedIds.length }),
           onSelectedIdsChange: setSelectedIds,
           selectedIds,
           selectAllLabel: messages.common.selectAllRows,

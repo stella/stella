@@ -110,12 +110,19 @@ export const AiColumnSelectionAction = ({
           disabledReason={disabledReason}
           onClick={onRun}
           size="sm"
+          tooltip={mode.placement === "floating" ? undefined : estimate}
           render={mode.placement === "floating" ? <PopoverClose /> : undefined}
           variant={mode.placement === "floating" ? "default" : "outline"}
           {...capabilityProps}
         >
-          {mode.placement !== "floating" && <PlayIcon />}
-          {label}
+          {mode.placement !== "floating" ? (
+            <>
+              <PlayIcon />
+              <span className="@max-xl/selection:sr-only">{label}</span>
+            </>
+          ) : (
+            label
+          )}
         </Button>
       )}
     </CapabilityAction>
@@ -124,9 +131,7 @@ export const AiColumnSelectionAction = ({
     return (
       <>
         {runButton}
-        <span className="text-muted-foreground text-xs tabular-nums">
-          {estimate}
-        </span>
+        <span className="sr-only">{estimate}</span>
       </>
     );
   }
