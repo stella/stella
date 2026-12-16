@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
-import { inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -18,6 +18,7 @@ import { createDatabase } from "@/api/db/sql-client";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution-sql";
+import { withDecisionCitationStatsLocks } from "@/api/lib/db/aggregate-lock";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -96,10 +97,10 @@ const compareFilteredSummary = async (client: SQL, ids: string[]) => {
       LEFT JOIN case_law_decisions d ON d.id = e.cited_decision_id
       LEFT JOIN case_law_sources source ON source.id = d.source_id
       WHERE e.kind = 'precedent' AND e.citing_decision_id = ANY($1::uuid[])
+        -- The subject prints it, so it counts whatever the far end's country.
         AND (e.cited_decision_id IS NULL OR (
           ${publishedCaseLawDecisionSqlFor("d")}
-          AND ${redistributableCaseLawSourceSqlFor("source")}
-          AND d.country = ANY($2::text[])))
+          AND ${redistributableCaseLawSourceSqlFor("source")}))
     ) SELECT decision_id, direction, year, polarity,
         count(*)::double precision AS count, false AS capped
       FROM visible_edges GROUP BY decision_id, direction, year, polarity
@@ -178,8 +179,8 @@ const withFixture = async (
             decisionDate: "2020-01-01",
             metadata: {},
           });
-          await client`SELECT refresh_decision_citation_stats(${id}::uuid)`;
         }
+        await refreshDecisionCitationStats({ tx: db, decisionIds: ids });
         await run({ client, ids, sources: sources.map(({ id }) => id) });
       } finally {
         // Includes trigger DDL: mutations must never escape the transaction.
@@ -815,6 +816,71 @@ if (!databaseUrl || !runPostgresTests) {
       });
     }, 20_000);
 
+    test("concurrent bulk refreshes take their stripes in one order", async () => {
+      if (!databaseUrl) {
+        return;
+      }
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db } = openClient();
+        const refreshers = [openClient(), openClient()] as const;
+        const source = caseLawSourceRow({
+          adapterKey: `citation-bulk-refresh-${Bun.randomUUIDv7()}`,
+        });
+        const batch = 32;
+        const ids = Array.from({ length: 2 * batch }, () =>
+          createSafeId<"caseLawDecision">(),
+        );
+        try {
+          await db.insert(caseLawSources).values(source);
+          await db.insert(caseLawDecisions).values(
+            ids.map((id) => ({
+              id,
+              sourceId: source.id,
+              country: "CZE" as const,
+              court: "Court",
+              language: "cs",
+              caseNumber: id,
+              decisionDate: "2020-01-01",
+              metadata: {},
+            })),
+          );
+          // Shared decisions meet on their rows; decisions of their own only
+          // on the stripes their ids happen to share.
+          for (const shared of [batch / 2, 0]) {
+            const batches = [
+              ids.slice(0, batch),
+              ids.slice(batch - shared, 2 * batch - shared).toReversed(),
+            ];
+            for (let round = 0; round < 10; round += 1) {
+              // db-await-in-loop: each round races one pair of refreshes
+              const outcomes = await Promise.allSettled(
+                refreshers.map(
+                  async (refresher, index) =>
+                    await refresher.db.transaction(async (tx) => {
+                      await refreshDecisionCitationStats({
+                        tx,
+                        decisionIds: batches[index] ?? panic("No batch"),
+                      });
+                    }),
+                ),
+              );
+              expect(outcomes.map(({ status }) => status)).toEqual([
+                "fulfilled",
+                "fulfilled",
+              ]);
+            }
+          }
+        } finally {
+          await db
+            .delete(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, source.id));
+          await db
+            .delete(caseLawSources)
+            .where(eq(caseLawSources.id, source.id));
+        }
+      });
+    }, 30_000); // timeout: twenty rounds of two concurrent refreshes of 32 decisions each
+
     test("visibility changes preserve exact projections across 2049 distinct citing decisions", async () => {
       if (!databaseUrl) {
         return;
@@ -838,6 +904,10 @@ if (!databaseUrl || !runPostgresTests) {
             await tx`INSERT INTO case_law_decisions (id, source_id, country, court, language, case_number, decision_date, metadata)
             SELECT id, ${source.id}::uuid, 'CZE', 'Court', 'cs', 'fan-in-' || id::text, '2020-01-01'::date, '{}'::jsonb
             FROM unnest(${tx.array(allIds, "TEXT")}::uuid[]) AS fixture(id)`;
+            await withDecisionCitationStatsLocks({
+              tx: createDatabase({ client: tx }),
+              decisionIds: allIds,
+            });
             await tx`SELECT refresh_decision_citation_stats(id) FROM case_law_decisions WHERE id = ANY(${tx.array(allIds, "TEXT")}::uuid[])`;
             await tx`INSERT INTO case_law_citations (id, citing_decision_id, cited_decision_id, citation_text, kind)
             SELECT gen_random_uuid(), id, ${target}::uuid, 'fan-in-' || id::text, 'precedent'

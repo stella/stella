@@ -54,6 +54,10 @@ import {
 } from "@/api/lib/case-law/citation-resolution-status";
 import type { CitationResolutionStatus } from "@/api/lib/case-law/citation-resolution-status";
 import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
+import {
+  PARTIAL_OBSERVATION_FIELD,
+  PARTIAL_OBSERVATION_KEY,
+} from "@/api/lib/legal-search/partial-observation-sql";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { readReferenceHolders } from "@/api/tests/helpers/citation-reference-holders";
@@ -167,6 +171,12 @@ const SLOVAK = { country: "SVK", language: "sk" } as const;
 const REFERENCE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_REFERENCE_NUMBER;
 const FILE_NUMBER = DECISION_IDENTIFIER_TYPES.AUTHORITY_DECISION_NUMBER;
 const [nalez, usneseni] = ["nález", "usnesení"];
+/** Stored metadata of a decision held without its text. */
+const LISTING_ONLY = {
+  [PARTIAL_OBSERVATION_KEY]: {
+    [PARTIAL_OBSERVATION_FIELD.IS_LISTING_ONLY]: true,
+  },
+};
 
 const cases: Case[] = [
   {
@@ -389,6 +399,101 @@ const cases: Case[] = [
       },
     ],
     expect: { status: "resolved", rule: "unique-key", target: "strasbourg" },
+  },
+  // A judgment published in French alone, beside the English listing row the
+  // publisher keeps for it: no citing language may land on the row without
+  // text, whether it prefers that row's language or sorts it first.
+  ...(["cs", "en", "de", "fr"] as const).map((language, index): Case => {
+    const normalizedValue = `ceechr202401${String(11 + index)}jud000003418`;
+    const version = {
+      country: "COE",
+      court: "European Court of Human Rights",
+      citationKey: null,
+      group: `french-only-${language}`,
+      identifiers: [{ type: "ecli" as const, normalizedValue }],
+    };
+    return {
+      name: `a judgment with text in French alone, cited from a decision in ${language}`,
+      citing: { language, decisionDate: "2025-01-01" },
+      reference: {
+        identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+        normalizedValue,
+      },
+      holders: [
+        { ...version, name: "listing", language: "en", metadata: LISTING_ONLY },
+        { ...version, name: "french", language: "fr" },
+      ],
+      expect: { status: "resolved", rule: "unique-key", target: "french" },
+    };
+  }),
+  {
+    name: "a decision held from a listing alone still answers",
+    holders: [{ name: "listing", metadata: LISTING_ONLY }],
+    expect: { status: "resolved", rule: "unique-key", target: "listing" },
+  },
+  {
+    name: "a competing judgment's published version does not contest a link by its type",
+    reference: {
+      hints: { decisionType: CITATION_DECISION_TYPE_HINT.JUDGMENT },
+    },
+    holders: [
+      { name: "linked", decisionType: "rozsudek" },
+      {
+        decisionType: usneseni,
+        group: "competing",
+        metadata: LISTING_ONLY,
+      },
+      { decisionType: "rozsudek", group: "competing", language: "sk" },
+    ],
+    expect: { status: "resolved", rule: "type-hint", target: "linked" },
+  },
+  {
+    name: "a judgment picked by its listing's type links to its published version",
+    reference: {
+      hints: { decisionType: CITATION_DECISION_TYPE_HINT.JUDGMENT },
+    },
+    holders: [
+      {
+        decisionType: "rozsudek",
+        group: "picked",
+        metadata: LISTING_ONLY,
+      },
+      { name: "published", group: "picked", language: "sk" },
+      { decisionType: usneseni },
+    ],
+    expect: { status: "resolved", rule: "type-hint", target: "published" },
+  },
+  {
+    name: "a docket's group of several rulings keeps the link where it was",
+    holders: [
+      { name: "ruling", group: "one-docket", metadata: LISTING_ONLY },
+      { group: "one-docket", language: "sk" },
+      { group: "one-docket", language: "sk" },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "ruling" },
+  },
+  {
+    name: "a docket's group shows its several rulings past the citing date",
+    holders: [
+      { name: "ruling", group: "later-ruling", metadata: LISTING_ONLY },
+      { group: "later-ruling", language: "sk" },
+      { group: "later-ruling", language: "sk", decisionDate: "2022-01-01" },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "ruling" },
+  },
+  {
+    name: "a judgment held in two languages from listings alone, in the citing language",
+    citing: { language: "sk" },
+    holders: [
+      { language: "cs", group: "listings-only", metadata: LISTING_ONLY },
+      {
+        name: "slovak",
+        language: "sk",
+        group: "listings-only",
+        metadata: LISTING_ONLY,
+      },
+    ],
+    expect: { status: "resolved", rule: "unique-key", target: "slovak" },
   },
   {
     name: "a number shaped like an application number does not reach the Court of Human Rights",
@@ -1157,7 +1262,9 @@ const writeCase = async (
       decisionType:
         holder.decisionType === undefined ? "rozsudek" : holder.decisionType,
       ecli: holder.ecli ?? null,
-      languageGroupKey: holder.group ?? id,
+      // A group is read whole, so no two cases may share one.
+      languageGroupKey:
+        holder.group === undefined ? id : `${holder.group}/${String(index)}`,
       ...(holder.removed === true
         ? { fulltext: null, redactedAt: new Date("2026-11-02T10:00:00.000Z") }
         : { fulltext: "text" }),

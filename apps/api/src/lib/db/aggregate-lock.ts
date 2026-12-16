@@ -3569,6 +3569,93 @@ export const lockCaseLawDecisionRows = async ({
   caseLawSourceLockState(tx).decisionRowsHeld = true;
 };
 
+/**
+ * Lock decisions about to be removed together with every decision their
+ * removal goes on to lock: their other versions, which their citations may
+ * move to, the decisions that cite any of these, and every version of the
+ * ones they cite, whose authority is counted again. Taken in one statement,
+ * in id order, under the citation graph, which keeps the set as read.
+ *
+ * Unpublishing a decision takes its neighbours' citation-stats stripes in a
+ * trigger, and deciding their citations again then locks the neighbours'
+ * rows. `withDecisionCitationStatsLocks` takes rows before stripes, so the
+ * rows come first here too. It locks them `FOR NO KEY UPDATE`, as the
+ * neighbours are here: a row that references one can still be inserted.
+ */
+export const lockCaseLawDecisionRowsForRemoval = async ({
+  tx,
+  decisionIds,
+}: {
+  tx: ExecuteTransaction;
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+}): Promise<void> => {
+  if (decisionIds.length === 0) {
+    return;
+  }
+  enterCaseLawCorpusLockStep(tx, { step: "decisionRows" }, "block");
+  await tx.execute(sql`
+    WITH removed AS MATERIALIZED (
+      SELECT unnest(string_to_array(${decisionIds.join(",")}, ',')::uuid[]) AS id
+    ),
+    versions AS MATERIALIZED (
+      SELECT id FROM removed
+      UNION
+      SELECT version.id
+        FROM removed
+        JOIN case_law_decisions decision ON decision.id = removed.id
+        JOIN case_law_decisions version
+          ON version.language_group_key = decision.language_group_key
+         AND version.language_group_key IS NOT NULL
+    ),
+    cited AS MATERIALIZED (
+      SELECT DISTINCT outgoing.cited_decision_id AS id
+        FROM removed
+        JOIN case_law_citations outgoing
+          ON outgoing.citing_decision_id = removed.id
+       WHERE outgoing.cited_decision_id IS NOT NULL
+    ),
+    touched AS MATERIALIZED (
+      SELECT id FROM versions
+      UNION
+      SELECT incoming.citing_decision_id
+        FROM versions
+        JOIN case_law_citations incoming
+          ON incoming.cited_decision_id = versions.id
+         AND incoming.cited_decision_id IS NOT NULL
+      UNION
+      SELECT id FROM cited
+      UNION
+      SELECT version.id
+        FROM cited
+        JOIN case_law_decisions decision ON decision.id = cited.id
+        JOIN case_law_decisions version
+          ON version.language_group_key = decision.language_group_key
+         AND version.language_group_key IS NOT NULL
+    ),
+    ordered AS MATERIALIZED (
+      SELECT touched.id,
+             touched.id IN (SELECT removed.id FROM removed) AS is_removed
+        FROM touched
+       ORDER BY touched.id
+    )
+    -- One row at a time in id order, each in its own mode: locking the
+    -- removed ones again in the stronger mode would wait with the rest held.
+    SELECT removed_row.id AS removed_id, neighbour_row.id AS neighbour_id
+      FROM ordered
+      LEFT JOIN LATERAL (
+        SELECT decision.id FROM case_law_decisions decision
+         WHERE decision.id = ordered.id AND ordered.is_removed
+           FOR UPDATE
+      ) removed_row ON true
+      LEFT JOIN LATERAL (
+        SELECT decision.id FROM case_law_decisions decision
+         WHERE decision.id = ordered.id AND NOT ordered.is_removed
+           FOR NO KEY UPDATE
+      ) neighbour_row ON true
+  `);
+  caseLawSourceLockState(tx).decisionRowsHeld = true;
+};
+
 /** Hold a decision against redaction while its raw sweep checks ownership. */
 export const shareCaseLawDecisionRawPointers = async ({
   tx,

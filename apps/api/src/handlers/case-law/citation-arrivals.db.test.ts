@@ -27,11 +27,16 @@ import {
   drainCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
+import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import {
   CASE_LAW_REMOVAL_STORES,
   removeCaseLawDerivedRowsTx,
 } from "@/api/handlers/case-law/removal-stores";
 import type { CaseLawRemovalTransaction } from "@/api/handlers/case-law/removal-stores";
+import {
+  DOCUMENT_REMOVAL,
+  withdrawCaseLawDecisionDocument,
+} from "@/api/handlers/case-law/withdraw-document";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -44,6 +49,8 @@ import {
   enqueueCitationArrivals,
 } from "@/api/lib/case-law/citation-arrival-queue";
 import type { CitationCourtCountry } from "@/api/lib/case-law/citation-court-country";
+import { CITATION_DECISION_TYPE_HINT } from "@/api/lib/case-law/citation-decision-type-hint";
+import type { CitationDecisionTypeHint } from "@/api/lib/case-law/citation-decision-type-hint";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
@@ -76,6 +83,7 @@ import {
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { IDENTIFIER_RETYPES } from "@/api/lib/case-law/identifier-retypes";
 import { executedRows } from "@/api/lib/db/executed-rows";
+import { metadataMarkedListingOnly } from "@/api/lib/legal-search/partial-observation-sql";
 import { isRecord } from "@/api/lib/type-guards";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
@@ -1163,21 +1171,19 @@ test("an arrival whose reopen keeps failing does not hold the arrivals behind it
 });
 
 /**
- * The erasure fence's tombstone, as `redactCaseLawDecision` writes it: the
- * row keeps its key, ECLI, court and date, and loses its text.
+ * The erasure up to a publisher removal's stores: the row keeps its key,
+ * ECLI, court and date as a tombstone, and loses its text.
  */
-const fence = async (decisionId: SafeId<"caseLawDecision">) =>
-  await db
-    .update(caseLawDecisions)
-    .set({
-      redactedAt: new Date("2026-11-02T10:00:00.000Z"),
-      fulltext: null,
-      sections: null,
-      documentAst: null,
-      contentHash: null,
-      sourceRaw: null,
-    })
-    .where(eq(caseLawDecisions.id, decisionId));
+const fence = async (decisionId: SafeId<"caseLawDecision">) => {
+  const outcome = await redactCaseLawDecision({
+    reason: "takedown",
+    decisionId,
+    scopedDb: transactionScopedDb(db),
+    sweepRaw: async () =>
+      await Promise.resolve({ type: "swept", legacy: "none" }),
+  });
+  expect(outcome.unwrap().type).toBe("redacted");
+};
 
 /**
  * The publisher removal after the fence, as `removePublisherDecision` runs
@@ -1505,14 +1511,17 @@ test("a removal answers its cited holder's citations up to the settle cap and le
   expect(await linkCounts()).toEqual({
     "resolved:removed": CITATION_ARRIVAL_SETTLE_CAP + past,
   });
-  await fence(removed);
-  await publisherRemoval(removed);
-  // The write answers the cap; the rows past it are pending, unlinked and
-  // keyed, which is what the walk reads.
-  expect(await linkCounts()).toEqual({
+  // The fence unlinks every row: those past the cap are pending, unlinked
+  // and keyed, which is what the walk reads, so none waits for a host queue.
+  const fenced = {
     "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP,
     "pending:null": past,
-  });
+  };
+  await fence(removed);
+  expect(await linkCounts()).toEqual(fenced);
+  expect(await db.$count(caseLawCitationHostReopens)).toBe(0);
+  await publisherRemoval(removed);
+  expect(await linkCounts()).toEqual(fenced);
   const unsettled = await db
     .select({ id: caseLawCitations.id })
     .from(caseLawCitations)
@@ -1529,6 +1538,42 @@ test("a removal answers its cited holder's citations up to the settle cap and le
     "resolved:remaining": CITATION_ARRIVAL_SETTLE_CAP + past,
   });
 });
+
+test.each([
+  { name: "without a key", country: "CZE", isKeyed: false },
+  // No policy declares the country, so no resolver answers its citations.
+  { name: "from an undeclared country", country: "XXX", isKeyed: true },
+])(
+  "a citation $name keeps no link to a removed decision",
+  async ({ country, isKeyed }) => {
+    const { arriving } = await queueCorpus();
+    const later = await citeLater();
+    await db
+      .update(caseLawDecisions)
+      .set({ country })
+      .where(eq(caseLawDecisions.id, later.citing));
+    await db
+      .update(caseLawCitations)
+      .set({
+        ...(isKeyed
+          ? {}
+          : {
+              citationKey: null,
+              identifierType: null,
+              normalizedIdentifierValue: null,
+            }),
+        citedDecisionId: arriving.id,
+        resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,
+      })
+      .where(eq(caseLawCitations.id, later.citation));
+    await fence(arriving.id);
+    expect(await outcomeOf(later.citation)).toEqual({
+      status: CITATION_RESOLUTION_STATUS.PENDING,
+      cited: null,
+    });
+    expect(await citationsToRemoved()).toBe(0);
+  },
+);
 
 test("another decision's citation drawn to a removed sole holder is kept and left unmatched", async () => {
   const { arriving } = await queueCorpus();
@@ -1833,6 +1878,624 @@ test("a holder write keeps the links its settle cap leaves to the host queue", a
       .from(caseLawCitationHostReopens),
   ).toEqual([{ host: holder.id }]);
 });
+
+test("a judgment's links follow the version held with its text", async () => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+      { jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: SHARED_KEY.citationKey,
+        identifier: SHARED_KEY.identifiers[0] ?? null,
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: 1,
+      },
+    ],
+  );
+  // One judgment in the citing decision's language and in another.
+  const holder = decisions[1] ?? fail("no holder");
+  const other = decisions[2] ?? fail("no other version");
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: "one-judgment" })
+    .where(inArray(caseLawDecisions.id, [holder.id, other.id]));
+  await db
+    .update(caseLawDecisions)
+    .set({ language: "fr" })
+    .where(eq(caseLawDecisions.id, other.id));
+  const holdText = async (held: boolean) => {
+    await resolutionWrite([holder.id], async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({
+          metadata: held
+            ? {}
+            : metadataMarkedListingOnly(caseLawDecisions.metadata),
+        })
+        .where(eq(caseLawDecisions.id, holder.id));
+    });
+    await drainCitationArrivals(db.transaction.bind(db));
+    return await linksOf(citationIds);
+  };
+  const linkedTo = (decision: StoredDecision) => [
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: decision.id },
+  ];
+  expect(await holdText(false)).toEqual(linkedTo(other));
+  expect(await holdText(true)).toEqual(linkedTo(holder));
+  expect(await holdText(false)).toEqual(linkedTo(other));
+});
+
+/** What a resolution write left for the drains. */
+const reopenQueues = async () => ({
+  arrivals: await queued(),
+  keys: await db.$count(caseLawCitationKeyReopens),
+  hosts: await db.$count(caseLawCitationHostReopens),
+});
+
+test("text arriving for decisions with no other version reopens nothing", async () => {
+  const count = 40;
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      ...Array.from({ length: count }, (_, index) => {
+        const key = `23cdo/${String(index + 10)}/2019`;
+        return {
+          jurisdiction: "CZE" as const,
+          caseNumber: key,
+          citationKey: key,
+          decisionDate: "2019-01-01",
+          identifiers: [
+            {
+              type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+              normalizedValue: key,
+            },
+          ],
+        };
+      }),
+    ],
+    Array.from({ length: count }, (_, index) => {
+      const key = `23cdo/${String(index + 10)}/2019`;
+      return {
+        citing: 0,
+        citationKey: key,
+        identifier: {
+          type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          normalizedValue: key,
+        },
+        status: CITATION_RESOLUTION_STATUS.RESOLVED,
+        cited: index + 1,
+      };
+    }),
+  );
+  const held = decisions.slice(1).map(({ id }) => id);
+  // A quarter carry no group key, and a quarter are rulings of one language
+  // grouped by their docket. The rest are each alone in a group, as ingestion
+  // stores a decision published in one language.
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: null })
+    .where(inArray(caseLawDecisions.id, held.slice(0, count / 4)));
+  await db
+    .update(caseLawDecisions)
+    .set({ languageGroupKey: "one-docket" })
+    .where(inArray(caseLawDecisions.id, held.slice(-count / 4)));
+  const citations = async () =>
+    await db
+      .select()
+      .from(caseLawCitations)
+      .where(inArray(caseLawCitations.id, citationIds))
+      .orderBy(caseLawCitations.id);
+  const untouched = await citations();
+  for (const metadata of [
+    metadataMarkedListingOnly(caseLawDecisions.metadata),
+    {},
+  ]) {
+    // db-await-in-loop: the text goes, then arrives, on the same rows
+    const written = await resolutionWrite(held, async (tx) => {
+      await tx
+        .update(caseLawDecisions)
+        .set({ metadata })
+        .where(inArray(caseLawDecisions.id, held));
+    });
+    expect(written.reopened).toEqual({
+      reopened: 0,
+      citationIds: [],
+      queuedHosts: 0,
+    });
+    expect(await reopenQueues()).toEqual({ arrivals: 0, keys: 0, hosts: 0 });
+    expect(await citations()).toEqual(untouched);
+  }
+});
+
+test("a changed decision announces each identifier it keeps once", async () => {
+  const { decisions } = await storeCorpus(
+    [{ jurisdiction: "CZE", decisionDate: "2019-01-01", ...SHARED_KEY }],
+    [],
+  );
+  const holder = decisions[0] ?? fail("no holder");
+  await resolutionWrite([holder.id], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ court: "Renamed Court" })
+      .where(eq(caseLawDecisions.id, holder.id));
+  });
+  expect(await queued()).toBe(SHARED_KEY.identifiers.length);
+});
+
+const versionsArbitrary = fc.record({
+  holders: fc.array(
+    fc.record({
+      // Mostly versions of one judgment, and mostly older than the citing
+      // decision: competing judgments leave the citation ambiguous, and a
+      // later one out of reach, so neither has a link to move.
+      judgment: fc.constantFrom("first", "first", "first", "second", null),
+      language: fc.constantFrom("cs", "sk", "fr"),
+      decisionDate: fc.constantFrom(
+        "2019-01-01",
+        "2019-01-01",
+        "2019-01-01",
+        "2022-01-01",
+      ),
+      decisionType: fc.constantFrom(null, "rozsudek", "usnesení", "nález"),
+      isListingOnly: fc.boolean(),
+    }),
+    { minLength: 2, maxLength: 6 },
+  ),
+  hints: fc.array(
+    fc.constantFrom(
+      null,
+      CITATION_DECISION_TYPE_HINT.JUDGMENT,
+      CITATION_DECISION_TYPE_HINT.ORDER,
+    ),
+    { minLength: 2, maxLength: 4 },
+  ),
+  flips: fc.array(fc.nat(), { minLength: 3, maxLength: 8 }),
+});
+
+const DECISION_TYPES = [null, "rozsudek", "usnesení", "nález"] as const;
+
+/**
+ * A judgment's versions, and rulings that join and leave its group or are
+ * removed. Those are mostly later than the citing decision: out of its reach,
+ * one moves a link only by what it makes of the group, where an earlier one
+ * also competes for the citation.
+ */
+const regroupingsArbitrary = fc.record({
+  versions: fc.uniqueArray(
+    fc.record({
+      judgment: fc.constant("first"),
+      language: fc.constantFrom("cs", "sk", "fr"),
+      decisionDate: fc.constant("2019-01-01"),
+      decisionType: fc.constantFrom(...DECISION_TYPES),
+      isListingOnly: fc.constantFrom(true, true, false),
+    }),
+    { minLength: 2, maxLength: 3, selector: ({ language }) => language },
+  ),
+  rulings: fc.array(
+    fc.record({
+      judgment: fc.constantFrom(null, "first", "first", "first"),
+      language: fc.constantFrom("cs", "sk", "fr"),
+      decisionDate: fc.constantFrom(
+        "2022-01-01",
+        "2022-01-01",
+        "2022-01-01",
+        "2022-01-01",
+        "2019-01-01",
+      ),
+      decisionType: fc.constantFrom(...DECISION_TYPES),
+      isListingOnly: fc.boolean(),
+    }),
+    { minLength: 1, maxLength: 4 },
+  ),
+  hints: fc.array(
+    fc.constantFrom(
+      null,
+      CITATION_DECISION_TYPE_HINT.JUDGMENT,
+      CITATION_DECISION_TYPE_HINT.ORDER,
+    ),
+    { minLength: 2, maxLength: 4 },
+  ),
+  steps: fc.array(
+    fc.record({
+      at: fc.nat(),
+      of: fc.constantFrom("rulings", "rulings", "rulings", "versions"),
+      judgment: fc.constantFrom(null, "first", "first", "second"),
+      isRemoval: fc.boolean(),
+    }),
+    { minLength: 3, maxLength: 6 },
+  ),
+});
+
+type StoredVersion = {
+  judgment: string | null;
+  language: string;
+  decisionDate: string;
+  decisionType: string | null;
+  isListingOnly: boolean;
+};
+
+/** The given holders, and one 2021 decision citing their shared docket. */
+const storeVersions = async ({
+  holders,
+  hints,
+}: {
+  holders: readonly StoredVersion[];
+  hints: readonly (CitationDecisionTypeHint | null)[];
+}) => {
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "CZE",
+        caseNumber: "23 Cdo 1/2021",
+        citationKey: "23cdo/1/2021",
+        decisionDate: "2021-01-01",
+        identifiers: [],
+      },
+      ...holders.map(({ decisionDate }) => ({
+        jurisdiction: "CZE" as const,
+        decisionDate,
+        ...SHARED_KEY,
+      })),
+    ],
+    hints.map(() => ({
+      citing: 0,
+      citationKey: SHARED_KEY.citationKey,
+      identifier: SHARED_KEY.identifiers[0] ?? null,
+      status: CITATION_RESOLUTION_STATUS.PENDING,
+      cited: 1,
+    })),
+  );
+  const held = decisions.slice(1);
+  for (const [index, holder] of holders.entries()) {
+    const { id } = held[index] ?? fail("no holder");
+    // db-await-in-loop: each version is described on its own
+    await db
+      .update(caseLawDecisions)
+      .set({
+        language: holder.language,
+        languageGroupKey: holder.judgment ?? id,
+        decisionType: holder.decisionType,
+        metadata: holder.isListingOnly
+          ? metadataMarkedListingOnly(caseLawDecisions.metadata)
+          : {},
+      })
+      .where(eq(caseLawDecisions.id, id));
+  }
+  for (const [index, citedDecisionTypeHint] of hints.entries()) {
+    // db-await-in-loop: each citation is described on its own
+    await db
+      .update(caseLawCitations)
+      .set({ citedDecisionTypeHint })
+      .where(
+        eq(caseLawCitations.id, citationIds[index] ?? fail("no citation")),
+      );
+  }
+  return { held, citationIds };
+};
+
+type StoredLinks = Awaited<ReturnType<typeof linksOf>>;
+
+/** The links the walk gives the citations with nothing decided before. */
+const freshLinksOf = async (
+  citationIds: readonly SafeId<"caseLawCitation">[],
+): Promise<StoredLinks> => {
+  await db
+    .update(caseLawCitations)
+    .set({
+      resolutionStatus: CITATION_RESOLUTION_STATUS.PENDING,
+      resolutionRuleId: null,
+      citedDecisionId: null,
+    })
+    .where(inArray(caseLawCitations.id, [...citationIds]));
+  await walk();
+  return await linksOf(citationIds);
+};
+
+const movedBetween = (before: StoredLinks, after: StoredLinks): number =>
+  after.filter((link, position) => link?.cited !== before[position]?.cited)
+    .length;
+
+// timeout: stores several generated corpora and resolves each after every flip.
+test(
+  "stored links follow every gain and loss of text as a fresh resolution would",
+  async () => {
+    let moved = 0;
+    for (const { value, label } of drawPropertySamples(versionsArbitrary, {
+      numRuns: 20,
+      seed: 20_261_215,
+    })) {
+      // db-await-in-loop: one corpus at a time, through its whole history
+      const { held, citationIds } = await storeVersions(value);
+      const listingOnly = value.holders.map(
+        ({ isListingOnly }) => isListingOnly,
+      );
+      let links = await freshLinksOf(citationIds);
+      for (const flip of value.flips) {
+        const index = flip % held.length;
+        const { id } = held[index] ?? fail("no holder");
+        const isListingOnly = !listingOnly[index];
+        listingOnly[index] = isListingOnly;
+        const judgment = value.holders[index]?.judgment ?? null;
+        const group = value.holders.flatMap((holder, position) =>
+          judgment !== null && holder.judgment === judgment
+            ? [{ position, language: holder.language }]
+            : [],
+        );
+        const others = group.filter(({ position }) => position !== index);
+        const holdsVersions =
+          others.length > 0 &&
+          new Set(group.map(({ language }) => language)).size === group.length;
+        // A version that lost its text may lose its own links; one that gained
+        // it may take the other versions'. No other link is decided again.
+        const mayMove = new Set<string | undefined>(
+          isListingOnly
+            ? [id]
+            : others.map(({ position }) => held[position]?.id),
+        );
+        const expectedReopened = holdsVersions
+          ? links.filter(
+              (link) =>
+                link?.cited !== null &&
+                link?.cited !== undefined &&
+                mayMove.has(link.cited),
+            ).length
+          : 0;
+        // db-await-in-loop: each step starts from the links the last one left
+        const written = await resolutionWrite([id], async (tx) => {
+          await tx
+            .update(caseLawDecisions)
+            .set({
+              metadata: isListingOnly
+                ? metadataMarkedListingOnly(caseLawDecisions.metadata)
+                : {},
+            })
+            .where(eq(caseLawDecisions.id, id));
+        });
+        expect(written.reopened.reopened, label).toBe(expectedReopened);
+        const stored = await linksOf(citationIds);
+        expect(await reopenQueues(), label).toEqual({
+          arrivals: 0,
+          keys: 0,
+          hosts: 0,
+        });
+        expect(stored, label).toEqual(await freshLinksOf(citationIds));
+        // Text decides no citation's status, only the version it opens.
+        expect(
+          stored.map((link) => link?.status),
+          label,
+        ).toEqual(links.map((link) => link?.status));
+        moved += movedBetween(links, stored);
+        links = stored;
+      }
+    }
+    // Not vacuous: the histories moved many links between versions.
+    expect(moved).toBeGreaterThan(10);
+  },
+  { timeout: 120_000 },
+);
+
+/** A resolution write that moves one decision to another language group. */
+const regroup = async (
+  id: SafeId<"caseLawDecision">,
+  languageGroupKey: string,
+) => {
+  const written = await resolutionWrite([id], async (tx) => {
+    await tx
+      .update(caseLawDecisions)
+      .set({ languageGroupKey })
+      .where(eq(caseLawDecisions.id, id));
+  });
+  return written.reopened.reopened;
+};
+
+test("a ruling joining or leaving a group decides its links again whatever its date", async () => {
+  const docket = "first";
+  const version = { judgment: docket, decisionType: null } as const;
+  const { held, citationIds } = await storeVersions({
+    holders: [
+      {
+        ...version,
+        language: "cs",
+        decisionDate: "2019-01-01",
+        isListingOnly: true,
+      },
+      {
+        ...version,
+        language: "fr",
+        decisionDate: "2019-01-01",
+        isListingOnly: false,
+      },
+      // After the citing decision, so no arrival of it reaches the citation.
+      {
+        ...version,
+        judgment: null,
+        language: "cs",
+        decisionDate: "2022-01-01",
+        isListingOnly: false,
+      },
+    ],
+    hints: [null],
+  });
+  const listed = held[0] ?? fail("no listed version");
+  const published = held[1] ?? fail("no published version");
+  const later = held[2] ?? fail("no later ruling");
+  const linkedTo = ({ id }: StoredDecision) => [
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: id },
+  ];
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(published));
+
+  // Two rulings of one language: the docket's group holds no versions.
+  expect(await regroup(later.id, docket)).toBe(1);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(listed));
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(listed));
+
+  expect(await regroup(later.id, later.id)).toBe(1);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(published));
+
+  // A removed ruling leaves the group with its row still there: what remains
+  // is one judgment in its versions, and its links open the published one.
+  await regroup(later.id, docket);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(listed));
+  await fence(later.id);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(published));
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(published));
+
+  // The row's later deletion finds the group as the removal left it.
+  await resolutionWrite([later.id], async (tx) => {
+    await tx
+      .delete(caseLawDecisionIdentifiers)
+      .where(eq(caseLawDecisionIdentifiers.decisionId, later.id));
+    await tx.delete(caseLawDecisions).where(eq(caseLawDecisions.id, later.id));
+  });
+  expect(await linksOf(citationIds)).toEqual(linkedTo(published));
+});
+
+test("a ruling whose text is withdrawn stays one of its group's rulings", async () => {
+  const version = {
+    judgment: "first",
+    decisionType: null,
+    decisionDate: "2019-01-01",
+  } as const;
+  const { held, citationIds } = await storeVersions({
+    holders: [
+      { ...version, language: "cs", isListingOnly: true },
+      { ...version, language: "cs", isListingOnly: false },
+      { ...version, language: "fr", isListingOnly: false },
+    ],
+    hints: [null],
+  });
+  const withdrawn = held[0] ?? fail("no withdrawn ruling");
+  const linked = [
+    { status: CITATION_RESOLUTION_STATUS.RESOLVED, cited: withdrawn.id },
+  ];
+  expect(await freshLinksOf(citationIds)).toEqual(linked);
+  const outcome = await withdrawCaseLawDecisionDocument({
+    decisionId: withdrawn.id,
+    removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
+    reason: "its text is withdrawn",
+    scopedDb: transactionScopedDb(db),
+  });
+  expect(outcome.unwrap()).toEqual({ type: "withdrawn" });
+  // It still answers its citations, so the other ruling's versions are none
+  // of its own and take no link from it.
+  expect(await linksOf(citationIds)).toEqual(linked);
+  expect(await freshLinksOf(citationIds)).toEqual(linked);
+});
+
+test("a removal decides again every citation the removed decision answered", async () => {
+  // One judgment in two published versions: the removal of the linked one
+  // leaves the other to open, whatever the group held before.
+  const version = {
+    judgment: "first",
+    decisionType: null,
+    decisionDate: "2019-01-01",
+    isListingOnly: false,
+  } as const;
+  const { held, citationIds } = await storeVersions({
+    holders: [
+      { ...version, language: "cs" },
+      { ...version, language: "fr" },
+    ],
+    hints: [null],
+  });
+  const [linked, other] = held;
+  const linkedTo = (decision: StoredDecision | undefined) => [
+    {
+      status: CITATION_RESOLUTION_STATUS.RESOLVED,
+      cited: (decision ?? fail("no version")).id,
+    },
+  ];
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(linked));
+  await fence((linked ?? fail("no version")).id);
+  expect(await linksOf(citationIds)).toEqual(linkedTo(other));
+  expect(await freshLinksOf(citationIds)).toEqual(linkedTo(other));
+});
+
+/**
+ * The links a step moved between two decisions it did not touch: only what
+ * the step made of the group decides those again. A link that came, went, or
+ * left the touched decision says nothing of the group.
+ */
+const movedPast = (
+  touched: SafeId<"caseLawDecision">,
+  before: StoredLinks,
+  after: StoredLinks,
+): number =>
+  after.filter((link, position) => {
+    const from = before[position]?.cited ?? null;
+    const to = link?.cited ?? null;
+    return (
+      from !== null &&
+      to !== null &&
+      from !== to &&
+      from !== touched &&
+      to !== touched
+    );
+  }).length;
+
+// timeout: stores several generated corpora and resolves each after every step.
+test(
+  "stored links follow every regrouping as a fresh resolution would",
+  async () => {
+    const moved = { regrouping: 0, removal: 0 };
+    for (const { value, label } of drawPropertySamples(regroupingsArbitrary, {
+      numRuns: 30,
+      seed: 20_261_216,
+    })) {
+      // db-await-in-loop: one corpus at a time, through its whole history
+      const { held, citationIds } = await storeVersions({
+        holders: [...value.versions, ...value.rulings],
+        hints: value.hints,
+      });
+      let links = await freshLinksOf(citationIds);
+      const touched = {
+        versions: held.slice(0, value.versions.length),
+        rulings: held.slice(value.versions.length),
+      };
+      for (const { at, of, judgment, isRemoval } of value.steps) {
+        const { id } =
+          touched[of][at % touched[of].length] ?? fail("no holder");
+        // db-await-in-loop: each step starts from the links the last one left
+        if (isRemoval) {
+          await fence(id);
+        } else {
+          await regroup(id, judgment ?? id);
+        }
+        await drainCitationArrivals(db.transaction.bind(db));
+        await drainTestCitationKeyReopens(db);
+        await walk();
+        const stored = await linksOf(citationIds);
+        expect(stored, label).toEqual(await freshLinksOf(citationIds));
+        moved[isRemoval ? "removal" : "regrouping"] += movedPast(
+          id,
+          links,
+          stored,
+        );
+        links = stored;
+      }
+    }
+    // Not vacuous: a ruling coming or going moved links between the others.
+    expect(moved.regrouping).toBeGreaterThan(4);
+    expect(moved.removal).toBeGreaterThan(4);
+  },
+  { timeout: 120_000 },
+);
 
 /** `count` resolved citations of one citing decision, each to `cited`. */
 const resolvedSeeds = (count: number, citing: number, cited: number) =>

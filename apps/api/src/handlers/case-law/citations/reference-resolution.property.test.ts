@@ -95,8 +95,9 @@ const holderArbitrary = fc.record({
     "Ústavný súd SR",
   ),
   decisionTypeKey: fc.constantFrom(null, "rozsudek", "nález", "usnesení"),
-  language: fc.constantFrom("cs", "sk"),
-  group: fc.constantFrom(null, "one-judgment"),
+  language: fc.constantFrom("cs", "sk", "de", "fr"),
+  group: fc.constantFrom(null, "one-judgment", "another-judgment"),
+  isPublished: fc.boolean(),
   answersPrintedSheet: fc.boolean(),
   sitsAtPrintedCourt: fc.boolean(),
   numbersAcrossKinds: fc.boolean(),
@@ -135,6 +136,18 @@ const holdersOf = ({ holders }: GeneratedCase): ReferenceHolder[] =>
       `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
     ),
     languageGroupKey: group,
+    sharesGroupWithOtherRulings:
+      group !== null &&
+      holders.some(
+        (other, position) =>
+          other.group === group &&
+          holders.some(
+            (twin, twinPosition) =>
+              twinPosition !== position &&
+              twin.group === group &&
+              twin.language === other.language,
+          ),
+      ),
   }));
 
 const resolve = (
@@ -198,6 +211,108 @@ const targetOf = (
   resolution?.status === CITATION_RESOLUTION_STATUS.RESOLVED
     ? holders.find(({ decisionId }) => decisionId === resolution.decisionId)
     : undefined;
+
+/** The judgment a link lands in, and how; the version it opens left out. */
+const judgmentOf = (
+  resolution: ReferenceResolution | null,
+  holders: readonly ReferenceHolder[],
+) => {
+  const target = targetOf(resolution, holders);
+  return {
+    status: resolution?.status,
+    rule:
+      resolution?.status === CITATION_RESOLUTION_STATUS.RESOLVED
+        ? resolution.rule
+        : null,
+    judgment: target?.languageGroupKey ?? target?.decisionId,
+  };
+};
+
+/**
+ * Holders through time: each flip gives one version its text or takes it
+ * back, as a load, an erasure or a re-read does. Every step is checked
+ * against the one before. Returns how many flips moved the link.
+ */
+const followFlips = (
+  generated: GeneratedCase,
+  flips: readonly number[],
+): number => {
+  let holders = holdersOf(generated);
+  let before = resolve(generated, null, holders);
+  let moved = 0;
+  for (const flip of holders.length === 0 ? [] : flips) {
+    const index = flip % holders.length;
+    const flipped = holders.at(index);
+    const linked = targetOf(before, holders);
+    holders = holders.map((holder, position) =>
+      position === index
+        ? { ...holder, isPublished: !holder.isPublished }
+        : holder,
+    );
+    const after = resolve(generated, null, holders);
+
+    // Text moves a link between versions and changes no answer: never to
+    // another judgment, never to ambiguous or unmatched.
+    expect(judgmentOf(after, holders)).toEqual(judgmentOf(before, holders));
+    // Only a version of the linked judgment can move its link, which is what
+    // the resolution write reopens.
+    if (
+      flipped?.languageGroupKey === null ||
+      flipped?.languageGroupKey !== linked?.languageGroupKey
+    ) {
+      expect(after).toEqual(before);
+    }
+    const target = targetOf(after, holders);
+    if (
+      target?.isPublished === false &&
+      target.languageGroupKey !== null &&
+      !target.sharesGroupWithOtherRulings
+    ) {
+      // A published version takes the link wherever the citation reaches one.
+      expect(
+        holders.filter(
+          (holder) =>
+            holder.languageGroupKey === target.languageGroupKey &&
+            holder.isPublished &&
+            holder.jurisdiction === target.jurisdiction &&
+            citableBy(generated, holder),
+        ),
+      ).toEqual([]);
+    }
+    if (target?.decisionId !== linked?.decisionId) {
+      // A ruling's text never moves a link to another ruling of its docket.
+      expect(linked?.sharesGroupWithOtherRulings).toBe(false);
+      moved += 1;
+    }
+    before = after;
+  }
+  return moved;
+};
+
+const flipsArbitrary = fc.array(fc.nat(), { minLength: 1, maxLength: 12 });
+
+describe("language versions of one judgment", () => {
+  test("a version gaining or losing its text moves links only within its judgment", () => {
+    assertProperty(
+      "a version gaining or losing its text moves links only within its judgment",
+      fc.property(caseArbitrary, flipsArbitrary, (generated, flips) => {
+        followFlips(generated, flips);
+      }),
+    );
+  });
+
+  test("the generated histories move links", () => {
+    // Not vacuous: some flip moves a link to another version.
+    let moved = 0;
+    for (const { value } of drawPropertySamples(
+      fc.record({ generated: caseArbitrary, flips: flipsArbitrary }),
+      { numRuns: 4000, seed: 20_261_215 },
+    )) {
+      moved += followFlips(value.generated, value.flips);
+    }
+    expect(moved).toBeGreaterThan(0);
+  });
+});
 
 describe("court-country markers", () => {
   test("an unmarked citation resolves as before markers were read", () => {

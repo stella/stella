@@ -19,11 +19,17 @@ import type { CaseLawErasureReason } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { captureError } from "@/api/lib/analytics/capture";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
+import {
+  writeDecisionResolution,
+  writtenDecisions,
+} from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { parkAttachmentsOfErasedDecisionTx } from "@/api/lib/case-law/held-attachment-erasure";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
-  lockCaseLawDecisionRows,
+  lockCaseLawDecisionRowsForRemoval,
   lockCaseLawRemovalSources,
   lockCaseLawRepublication,
 } from "@/api/lib/db/aggregate-lock";
@@ -596,8 +602,14 @@ const fenceErasedPayloadsTx = async (
   );
 };
 
+/**
+ * Fence the redaction group. Under the graph first, the order every writer
+ * takes: graph, republication, sources, decision rows. A removed decision
+ * answers no citation and leaves its language group, so the redaction is a
+ * resolution write.
+ */
 const fenceRedactionTx = async (
-  tx: Transaction,
+  tx: ExclusiveCitationGraphTransaction<Transaction>,
   {
     decisionId,
     lockSource,
@@ -659,7 +671,7 @@ const fenceRedactionTx = async (
     });
   }
   const lockedIds = lockedSubjects.map(({ subject }) => subject.entityId);
-  await lockCaseLawDecisionRows({ tx, decisionIds: lockedIds });
+  await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: lockedIds });
   const decisions = await tx
     .select({
       id: caseLawDecisions.id,
@@ -712,6 +724,38 @@ const fenceRedactionTx = async (
     ? { type: "external" }
     : await retainRedactionClaimTx(tx, { requested, evidence, retryItem });
 
+  const redactedIds = decisions.map(({ id }) => id);
+  await writeDecisionResolution(tx, redactedIds, async (rowTx) => {
+    const redaction = replayWrite(caseLawDecisions, {
+      // A decision redacted before keeps its time.
+      redactedAt: sql`COALESCE(${caseLawDecisions.redactedAt}, ${sql.param(new Date(), caseLawDecisions.redactedAt)})`,
+      corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
+      fulltext: null,
+      sections: null,
+      documentAst: null,
+      contentHash: null,
+      // The inline raw column predates object storage; nothing writes it
+      // any more, and a row that still holds it holds the publisher's text.
+      sourceRaw: null,
+    });
+    // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
+    await rowTx
+      .update(caseLawDecisions)
+      .set(redaction.set)
+      .where(
+        and(redaction.setWhere, inArray(caseLawDecisions.id, redactedIds)),
+      );
+    // A doctrine review quotes the citing decision's own text as evidence, so
+    // it goes with that text. Re-reviewing a redacted decision has no text to
+    // quote from, so nothing re-creates it.
+    await rowTx
+      .delete(caseLawCitationDoctrineReviews)
+      .where(
+        inArray(caseLawCitationDoctrineReviews.citingDecisionId, redactedIds),
+      );
+    return { value: undefined, written: writtenDecisions(decisions) };
+  });
+
   const pendingFenceResults = [];
   for (const decision of decisions) {
     const { sourceLock, subject } =
@@ -721,22 +765,6 @@ const fenceRedactionTx = async (
       panic(`Redaction fence read ${decision.id} without its projection lock`);
     pendingFenceResults.push(
       (async () => {
-        const redaction = replayWrite(caseLawDecisions, {
-          redactedAt: decision.redactedAt ?? new Date(),
-          corpusMirrorStatus: CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
-          fulltext: null,
-          sections: null,
-          documentAst: null,
-          contentHash: null,
-          // The inline raw column predates object storage; nothing writes it
-          // any more, and a row that still holds it holds the publisher's text.
-          sourceRaw: null,
-        });
-        // audit: skip — GDPR redaction; recorded in case_law_index_jobs below
-        await tx
-          .update(caseLawDecisions)
-          .set(redaction.set)
-          .where(and(redaction.setWhere, eq(caseLawDecisions.id, decision.id)));
         if (detachedCanonicalId !== null && decision.id === decisionId) {
           await withdrawRetiredIsirAliasTx(
             tx,
@@ -747,15 +775,6 @@ const fenceRedactionTx = async (
         }
 
         const supplementRawKeys = await fenceErasedPayloadsTx(tx, decision);
-        // A doctrine review quotes the citing decision's own text as evidence,
-        // so it goes with that text. Re-reviewing a redacted decision has no
-        // text to quote from, so nothing re-creates it. Covered by this fence's
-        // redaction exemption above, recorded in case_law_index_jobs below.
-        await tx
-          .delete(caseLawCitationDoctrineReviews)
-          .where(
-            eq(caseLawCitationDoctrineReviews.citingDecisionId, decision.id),
-          );
         // Another publisher's copy of this decision goes with the same
         // takedown. Covered by this fence's redaction exemption, recorded
         // in case_law_index_jobs below.
@@ -817,7 +836,8 @@ export const redactCaseLawDecision = async ({
 }: RedactInput): Promise<
   Result<RedactCaseLawDecisionOutcome, DatabaseError>
 > => {
-  const fenced = await scopedDb(
+  const fenced = await runExclusiveCitationGraphTransaction(
+    scopedDb,
     async (tx) =>
       await fenceRedactionTx(tx, {
         decisionId,

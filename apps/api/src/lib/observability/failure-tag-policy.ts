@@ -502,6 +502,7 @@ export const TAGGED_FAILURE_REASON = {
   ReconciliationRepeatedInternalFailure: "tagged_failure",
   RecordingReaderWorkerError: "tagged_failure",
   RecordingRefusedError: "request_invalid",
+  RedactionBackfillLockTimeout: "tagged_failure",
   RedirectChainError: "tagged_failure",
   RedisClientClosedError: "tagged_failure",
   RedisConfigurationError: "tagged_failure",

@@ -486,6 +486,7 @@ export const FAILURE_TAGS = [
   "ReconciliationRepeatedInternalFailure",
   "RecordingReaderWorkerError",
   "RecordingRefusedError",
+  "RedactionBackfillLockTimeout",
   "RedirectChainError",
   "RedisClientClosedError",
   "RedisConfigurationError",

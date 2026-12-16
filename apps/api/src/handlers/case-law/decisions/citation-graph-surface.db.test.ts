@@ -287,19 +287,31 @@ test("the reader's citation pages answer to the subject's surface", async () => 
       }
       return {
         outgoing: outgoing.items
-          .map((item) => item.citationText)
-          .toSorted(byCodeUnit),
+          .map(({ citationText, citedDecisionId }) => ({
+            citationText,
+            citedDecisionId,
+          }))
+          .toSorted((left, right) =>
+            byCodeUnit(left.citationText, right.citationText),
+          ),
         incoming: incoming.items
           .map((item) => item.citationText)
           .toSorted(byCodeUnit),
       };
     });
   expect(await read("pages")).toEqual({
-    outgoing: ["cites-admitted", "cites-pages-only"],
+    outgoing: [
+      { citationText: "cites-admitted", citedDecisionId: admittedRelatedId },
+      { citationText: "cites-pages-only", citedDecisionId: pagesOnlyRelatedId },
+    ],
     incoming: ["cited-by-admitted", "cited-by-pages-only"],
   });
+  // What the subject prints stays; the decision it names is not handed on.
   expect(await read("search")).toEqual({
-    outgoing: ["cites-admitted"],
+    outgoing: [
+      { citationText: "cites-admitted", citedDecisionId: admittedRelatedId },
+      { citationText: "cites-pages-only", citedDecisionId: null },
+    ],
     incoming: ["cited-by-admitted"],
   });
 });

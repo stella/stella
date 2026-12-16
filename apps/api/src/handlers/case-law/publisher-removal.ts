@@ -21,7 +21,7 @@ import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-ext
 import { invalidateCaseLawRemovalSnapshotsTx } from "@/api/lib/case-law/removal-snapshots";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
-  lockCaseLawDecisionRows,
+  lockCaseLawDecisionRowsForRemoval,
   lockCaseLawRemovalSource,
 } from "@/api/lib/db/aggregate-lock";
 import { corpusProjectionRemovalIsPendingTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
@@ -88,7 +88,7 @@ export const removePublisherDecision = async ({
       if (recovery !== undefined) {
         await lockCaseLawRemovalSource({ tx, sourceId: recovery.sourceId });
       }
-      await lockCaseLawDecisionRows({ tx, decisionIds: ids });
+      await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: ids });
       const rows = await tx
         .select({
           id: caseLawDecisions.id,

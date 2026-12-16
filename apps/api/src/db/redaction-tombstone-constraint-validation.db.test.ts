@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { createSafeId } from "@/api/lib/branded-types";
+import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
 import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -58,11 +59,15 @@ const insertRedactedWithPayload = async (client: PgliteClient) => {
 const setJob = async (client: PgliteClient, enabled: boolean) => {
   await client.query(
     `INSERT INTO scheduler_jobs (id, task, schedule, enabled, next_run_at, payload)
-     VALUES ($1, 'caseLaw.backfillRedactionTombstones',
+     VALUES ($1, $3,
              '{"type":"interval","everyMs":60000}'::jsonb, $2, now(),
              '{"cursor":null}'::jsonb)
      ON CONFLICT (id) DO UPDATE SET enabled = excluded.enabled`,
-    [REDACTION_TOMBSTONE_BACKFILL_JOB_ID, enabled],
+    [
+      REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
+      enabled,
+      BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
+    ],
   );
 };
 
@@ -134,6 +139,40 @@ test("validates only once the tombstone backfill reaches its fixed point, and re
         WHERE id = $1`,
       [decisionId],
     );
+    // A disabled job that parked a decision or stopped on locks left rows
+    // that may still hold their payload: pending, with what it stopped on.
+    const stopWith = async (progress: Record<string, unknown>) => {
+      await client.query(
+        "UPDATE scheduler_jobs SET payload = $2::text::jsonb WHERE id = $1",
+        [REDACTION_TOMBSTONE_BACKFILL_JOB_ID, JSON.stringify(progress)],
+      );
+    };
+    const parked = [{ decisionId, reason: "statement-timeout" }];
+    for (const { progress, reason } of [
+      { progress: { cursor: null, parked }, reason: "(statement-timeout)" },
+      {
+        progress: { cursor: null, carried: [decisionId] },
+        reason: "(statement-timeout)",
+      },
+      {
+        progress: { cursor: decisionId, parked: [], lockTimeouts: 5 },
+        reason: "(lock-timeout)",
+      },
+    ]) {
+      // db-await-in-loop: each state replaces the one before on the same job
+      await stopWith(progress);
+      expect(await repair.readCompletion(connection)).toMatchObject({
+        type: "pending",
+        cursor: progress.cursor,
+        reason: expect.stringContaining(reason),
+      });
+      expect(await repair.repair(connection, tables)).toEqual({
+        type: "complete",
+      });
+      expect(await readValidated(client)).toBe(false);
+    }
+    await stopWith({ cursor: decisionId, parked: [], lockTimeouts: 0 });
+
     expect(await repair.repair(connection, tables)).toEqual({
       type: "complete",
     });

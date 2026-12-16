@@ -1,4 +1,5 @@
 // parser-output-unchanged: [case-law-citations] the host drain pages linked citations through their index; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] hosts are queued through a lateral page per host; extracted citations are unchanged.
 /**
  * A citation's resolution lifecycle, owned by the transitions owner: the
  * resolver answers a pending row, and a change to what a decision is puts
@@ -234,10 +235,16 @@ export const reopenCitationsResolvedTo = async <
         caseLawCitationHostReopens.reason,
         caseLawCitationHostReopens.cursorCitationId,
       ],
+      // Joined, not EXISTS: the planner may turn that into one pass over every
+      // resolved citation, and a lateral page is always a probe per host.
       source: sql`
         SELECT ended.host_id, ${reason}, ended.cursor_id
           FROM ended
-         WHERE EXISTS (${hostPageSql(sql`ended.host_id`, sql`ended.cursor_id`, 1)})`,
+         CROSS JOIN LATERAL (${hostPageSql(
+           sql`ended.host_id`,
+           sql`ended.cursor_id`,
+           1,
+         )}) page`,
       target: [caseLawCitationHostReopens.hostDecisionId],
     },
     result: { kind: "rows", columns: sql`host_decision_id` },

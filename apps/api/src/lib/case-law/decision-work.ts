@@ -63,8 +63,10 @@ import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 /**
  * The judgment a row names by its stored grouping alone: its language group,
- * else the row itself. The resolver keeps one candidate per such key; reads
- * narrow it with the same-language guard in `decisionWorkMembersSql`.
+ * else the row itself. The resolver keeps one candidate per such key, and
+ * moves a link between its rows only where no two share a language
+ * (`groupHoldsSeveralRulingsSql`); reads narrow it with the same-language
+ * guard in `decisionWorkMembersSql`.
  */
 export const languageGroupWorkKey = ({
   decisionId,

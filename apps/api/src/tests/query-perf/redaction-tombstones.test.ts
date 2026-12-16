@@ -5,7 +5,10 @@ import { compareCodeUnit } from "@stll/collation";
 
 import { DEFAULT_STATEMENT_CEILING } from "@/api/lib/db/statement-ceiling";
 import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
-import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
+import {
+  REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
+  REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
+} from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 
 import { withQueryPerfFixture } from "./fixture";
 import {
@@ -48,6 +51,19 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
               jobId: REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
               task: BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
             });
+            // Printed first, so a page over its budget shows where it went.
+            console.info(
+              "redaction-tombstone-read-budget",
+              JSON.stringify({
+                cohort,
+                rows,
+                ...measured.metrics,
+                reads: measured.readMetrics,
+                writes: measured.writeMetrics,
+                writtenRows: measured.writtenRows,
+                statements: measured.statements,
+              }),
+            );
             expect(measured.planViolations).toEqual([]);
             // A writing job is held to its read and write limits separately.
             expect(
@@ -64,7 +80,7 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
               cohort === "repair"
                 ? REDACTION_ACTIVE_GENERATIONS.map(({ generation }) => ({
                     generation,
-                    erasures: 50,
+                    erasures: REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE,
                   })).toSorted((left, right) =>
                     compareCodeUnit(left.generation, right.generation),
                   )
@@ -82,18 +98,6 @@ describe.skipIf(!enabled)("redaction tombstone read budget (postgres)", () => {
               DEFAULT_STATEMENT_CEILING,
             );
             measurements.push(measured);
-            console.info(
-              "redaction-tombstone-read-budget",
-              JSON.stringify({
-                cohort,
-                rows,
-                ...measured.metrics,
-                reads: measured.readMetrics,
-                writes: measured.writeMetrics,
-                writtenRows: measured.writtenRows,
-                statements: measured.statements,
-              }),
-            );
           }
           const [size, double] = measurements;
           if (size === undefined || double === undefined) {

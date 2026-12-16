@@ -2,7 +2,10 @@ import { panic } from "better-result";
 import { eq, type SQL, sql } from "drizzle-orm";
 import * as v from "valibot";
 
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+
 import {
+  caseLawCitations,
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
   caseLawDecisions,
@@ -10,6 +13,7 @@ import {
   corpusIndexGenerations,
   schedulerJobs,
 } from "@/api/db/schema";
+import { citationReferenceIdentity } from "@/api/handlers/case-law/citations/decision-references";
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { PACK_MEMBER_POINTER } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
@@ -25,7 +29,10 @@ import {
   type PackMemberKind,
 } from "@/api/lib/legal-search/corpus-pack";
 import { BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
-import { REDACTION_TOMBSTONE_BACKFILL_JOB_ID } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
+import {
+  REDACTION_TOMBSTONE_BACKFILL_JOB_ID,
+  REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE as PAGE_SIZE,
+} from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
 import { withoutTriggers } from "./corpus-seed";
@@ -97,7 +104,7 @@ const populationIds = ({ rows, cohort }: RedactionTombstoneScenario) => {
       `01890000-00d5-7000-${group}-000000000001`,
     ),
     pageEnd: toSafeId<"caseLawDecision">(
-      `01890000-00d4-7000-${group}-000000000050`,
+      `01890000-00d4-7000-${group}-${String(PAGE_SIZE).padStart(12, "0")}`,
     ),
   };
 };
@@ -116,6 +123,44 @@ const packedLocation = (kind: PackMemberKind, decisionId: SQL) => {
     sha256: "a".repeat(64),
   });
   return sql`format(${pattern}, ${decisionId})`;
+};
+
+/** Keeps one insert's parameters under the protocol's limit of 65,535. */
+const CITATIONS_PER_INSERT = 5000;
+
+/** One citation by ECLI of each decision, from the one a page after it. */
+const seededCitations = ({
+  rows,
+  decisionPrefix,
+}: {
+  rows: number;
+  decisionPrefix: string;
+}): (typeof caseLawCitations.$inferInsert)[] => {
+  const suffix = (n: number) => String(n).padStart(12, "0");
+  return Array.from({ length: rows - PAGE_SIZE }, (_, index) => {
+    const citedId = `${decisionPrefix}${suffix(index + 1)}`;
+    const ecli = `ECLI:CZ:QP:2026:${citedId}`;
+    return {
+      id: toSafeId<"caseLawCitation">(`01890000-da${citedId.slice(11)}`),
+      citingDecisionId: toSafeId<"caseLawDecision">(
+        `${decisionPrefix}${suffix(index + 1 + PAGE_SIZE)}`,
+      ),
+      citedDecisionId: toSafeId<"caseLawDecision">(citedId),
+      citationText: ecli,
+      citationKey: citationReferenceIdentity({
+        citationText: ecli,
+        identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+        identifierValue: ecli,
+        citedCourtCountry: null,
+        citingJurisdiction: JURISDICTION,
+      }).citationKey,
+      identifierType: DECISION_IDENTIFIER_TYPES.ECLI,
+      // As the identifiers above are stored.
+      normalizedIdentifierValue: ecli,
+      resolutionStatus: "resolved",
+      resolutionAttemptedAt: new Date("2026-01-01T00:00:00.000Z"),
+    };
+  });
 };
 
 /** Times one seed step, so a slow reseed names the step that spends it. */
@@ -266,6 +311,12 @@ export const seedRedactionTombstoneScenario = async (
     (SELECT id FROM case_law_decisions WHERE source_id = ${SOURCE_ID})`),
   );
   await seedStep(
+    "delete citations",
+    async () =>
+      await database.execute(sql`DELETE FROM case_law_citations WHERE citing_decision_id IN
+    (SELECT id FROM case_law_decisions WHERE source_id = ${SOURCE_ID})`),
+  );
+  await seedStep(
     "delete source",
     async () =>
       await database.execute(
@@ -320,8 +371,8 @@ export const seedRedactionTombstoneScenario = async (
        ${sql.join(pointerColumns, sql`, `)}, redacted_at, projection_epoch)
       SELECT decision_id,
         ${SOURCE_ID}::uuid, 'Measurement ' || n, NULL, 'CZE', 'Measurement court', 'cs',
-        CASE WHEN n <= 50 AND ${cohort} = 'repair' THEN 'Rozhodnutí o náhradě nákladů.' ELSE NULL END,
-        CASE WHEN n <= 50 AND ${cohort} <> 'settled' THEN
+        CASE WHEN n <= ${PAGE_SIZE}::integer AND ${cohort} = 'repair' THEN 'Rozhodnutí o náhradě nákladů.' ELSE NULL END,
+        CASE WHEN n <= ${PAGE_SIZE}::integer AND ${cohort} <> 'settled' THEN
           (SELECT string_agg(md5(n::text || ':' || part::text), '') FROM generate_series(1, 128) part)
           ELSE NULL END,
         ${sql.join(pointers, sql`, `)},
@@ -397,6 +448,20 @@ export const seedRedactionTombstoneScenario = async (
         'section', 1, '/eli/cz/sb/2012/89', 's1', 0, 5, 'Citation', 1
       FROM case_law_decisions WHERE source_id = ${SOURCE_ID}`),
         );
+        // Every decision is cited once by its ECLI, the page's by decisions
+        // past the page: a tombstone decides the citations it answered again.
+        await seedStep("insert case_law_citations", async () => {
+          const citations = seededCitations({ rows, decisionPrefix });
+          for (
+            let start = 0;
+            start < citations.length;
+            start += CITATIONS_PER_INSERT
+          ) {
+            await tx
+              .insert(caseLawCitations)
+              .values(citations.slice(start, start + CITATIONS_PER_INSERT));
+          }
+        });
         await tx.execute(
           sql`ALTER TABLE case_law_decisions ADD CONSTRAINT case_law_decisions_redacted_payload_erased ${sql.raw(definition)} NOT VALID`,
         );
@@ -488,6 +553,7 @@ export const seedRedactionTombstoneScenario = async (
   }
   for (const table of [
     "case_law_decisions",
+    "case_law_citations",
     "case_law_index_jobs",
     "case_law_search_documents",
     "case_law_corpus_upload_intents",
@@ -547,7 +613,7 @@ export const redactionTombstonePageCompleted = async (
         .where(eq(schedulerJobs.id, REDACTION_TOMBSTONE_BACKFILL_JOB_ID))
     ).at(0) ?? panic("Missing measured redaction job");
   // The seeded population names its own ids: the control row by its case
-  // number, and the page as the first fifty audited decisions.
+  // number, and the page as the first audited decisions.
   const controlId =
     (
       await database
@@ -568,7 +634,7 @@ export const redactionTombstonePageCompleted = async (
         )
         .orderBy(caseLawDecisions.id)
         .limit(1)
-        .offset(49)
+        .offset(PAGE_SIZE - 1)
     ).at(0)?.id ?? panic("Missing redaction measurement page");
   const repaired = await database.$count(
     caseLawDecisions,

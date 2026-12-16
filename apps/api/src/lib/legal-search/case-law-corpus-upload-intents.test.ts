@@ -207,7 +207,10 @@ describe("case-law corpus upload intents", () => {
     expect(REDACTION_TOMBSTONE_BACKFILL_JOB_ID).toBe(
       "caseLaw.backfillRedactionTombstones.v3",
     );
-    expect(redactionBackfillTask).toContain(".limit(BACKFILL_LIMIT)");
+    expect(redactionBackfillTask).toContain(
+      "v.maxValue(REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE)",
+    );
+    expect(redactionBackfillTask).toContain(".limit(pageSize)");
     expect(redactionBackfillTask).not.toContain(
       "isNull(caseLawDecisions.fulltext)",
     );
@@ -228,9 +231,7 @@ describe("case-law corpus upload intents", () => {
     const cleanupOwnership = redactionBackfillTask.indexOf(
       "await enqueueStoredCaseLawCorpusKeyCleanupsTx(",
     );
-    const checkpoint = redactionBackfillTask.indexOf(
-      ".set({ payload: { cursor: lastDecisionId } })",
-    );
+    const checkpoint = redactionBackfillTask.indexOf("cursor: lastDecisionId,");
     expect(tombstoneUpdate).toBeGreaterThan(-1);
     expect(searchProjectionDelete).toBeGreaterThan(-1);
     expect(cleanupOwnership).toBeGreaterThan(-1);

@@ -36,6 +36,7 @@ import {
   BACKFILL_CASE_LAW_REDACTION_TOMBSTONES_TASK,
   backfillCaseLawRedactionTombstones,
 } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill";
+import { REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE } from "@/api/lib/scheduler/tasks/case-law-redaction-tombstone-backfill-job";
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -416,13 +417,14 @@ test("a full redaction tombstone page across two sources fits the scheduler's de
     adapterKey: "projectability-other",
     name: "Projectability other",
   });
-  // More audited decisions than one page holds, across two sources; the
-  // first source alone exceeds one projection batch.
-  const audited = Array.from({ length: 80 }, (_, index) => index + 1);
+  // More audited decisions than one page holds, and the first page takes
+  // some of each source.
+  const pageSize = REDACTION_TOMBSTONE_BACKFILL_PAGE_SIZE;
+  const audited = Array.from({ length: pageSize * 2 }, (_, index) => index + 1);
   await db.insert(caseLawDecisions).values(
     audited.map((n) => ({
       id: decisionId(n),
-      sourceId: n <= 40 ? CASE_LAW_SOURCE_ID : otherSourceId,
+      sourceId: n <= pageSize / 2 ? CASE_LAW_SOURCE_ID : otherSourceId,
       caseNumber: `${String(n)} As 1/2020`,
       court: "Nejvyšší správní soud",
       country: "CZE",
@@ -465,8 +467,9 @@ test("a full redaction tombstone page across two sources fits the scheduler's de
     .from(caseLawDecisions)
     .where(sql`${caseLawDecisions.redactedAt} IS NOT NULL`)
     .orderBy(caseLawDecisions.id);
-  expect(tombstoned.length).toBeGreaterThan(40);
-  expect(tombstoned.length).toBeLessThan(audited.length);
+  expect(tombstoned.map(({ id }) => id)).toEqual(
+    audited.slice(0, pageSize).map(decisionId),
+  );
   for (const { id } of tombstoned) {
     expect(await statesOf(id)).toEqual([
       { generation: "case_law_v5", action: "erase" },
