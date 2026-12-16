@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { STYLE_SET_EDITOR_LIMITS } from "@stll/api-contract/limits";
 import { paragraphNumberingReferenceId } from "@stll/docx-core/model";
 import {
   createDocx,
@@ -41,6 +42,36 @@ const previewContent = {
 } satisfies StyleSetPreviewContent;
 
 describe("style set visual editing", () => {
+  test("accepts the editor bounds and rejects values beyond them", () => {
+    const { settings } = createStellaStyleEditorPreset();
+    const { fontFamilyMaxLength, fontSizePt, layoutPt } =
+      STYLE_SET_EDITOR_LIMITS;
+    const validBody = (fields: Partial<typeof settings.body>) =>
+      v.is(styleSetEditorSettingsSchema, {
+        ...settings,
+        body: { ...settings.body, ...fields },
+      });
+
+    const family = "a".repeat(fontFamilyMaxLength);
+    expect(validBody({ fontFamily: family })).toBe(true);
+    expect(validBody({ fontFamily: `${family}a` })).toBe(false);
+    for (const edge of [fontSizePt.min, fontSizePt.max]) {
+      expect(validBody({ fontSizePt: edge })).toBe(true);
+    }
+    for (const edge of [
+      fontSizePt.min - fontSizePt.step,
+      fontSizePt.max + fontSizePt.step,
+    ]) {
+      expect(validBody({ fontSizePt: edge })).toBe(false);
+    }
+    for (const edge of [layoutPt.min, layoutPt.max]) {
+      expect(validBody({ spaceAfterPt: edge })).toBe(true);
+    }
+    for (const edge of [layoutPt.min - 1, layoutPt.max + 1]) {
+      expect(validBody({ spaceAfterPt: edge })).toBe(false);
+    }
+  });
+
   test("accepts only font sizes representable as OOXML half-points", () => {
     const { settings } = createStellaStyleEditorPreset();
 

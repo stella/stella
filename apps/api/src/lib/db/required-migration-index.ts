@@ -8,3 +8,20 @@ export type RequiredMigrationIndex = {
   name: string;
   tableName: string;
 };
+
+type IndexDefinition = Pick<
+  RequiredMigrationIndex,
+  "definitionBody" | "isUnique"
+>;
+
+/**
+ * Whether two indexes have one definition. The migration runner compares a
+ * declared index with the built one through this, so `definitionBody` is the
+ * spelling Postgres prints and needs no further normalization.
+ */
+export const isSameIndexDefinition = (
+  left: IndexDefinition,
+  right: IndexDefinition,
+): boolean =>
+  left.isUnique === right.isUnique &&
+  left.definitionBody === right.definitionBody;

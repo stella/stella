@@ -668,58 +668,6 @@
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::FontField::maxLength:128::1",
-    "reason": "Existing FontField UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::NumberingLevelSection::max:1440::1",
-    "reason": "Existing NumberingLevelSection UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::NumberingLevelSection::max:1440::2",
-    "reason": "Existing NumberingLevelSection UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::SpacingFields::max:1440::1",
-    "reason": "Existing SpacingFields UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::SpacingFields::max:1440::2",
-    "reason": "Existing SpacingFields UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::StyleSetEditorControls::max:1440::1",
-    "reason": "Existing StyleSetEditorControls UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::StyleSetEditorControls::max:1440::2",
-    "reason": "Existing StyleSetEditorControls UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::StyleSetEditorControls::max:1440::3",
-    "reason": "Existing StyleSetEditorControls UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::StyleSetEditorControls::max:1440::4",
-    "reason": "Existing StyleSetEditorControls UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::StyleSetEditorControls::max:1440::5",
-    "reason": "Existing StyleSetEditorControls UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::StyleSetEditorControls::max:400::1",
-    "reason": "Existing StyleSetEditorControls UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-controls.tsx::StyleSizeField::max:400::1",
-    "reason": "Existing StyleSizeField UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/features/style-sets/style-set-editor-dialog.tsx::LoadedStyleSetEditor::maxLength:256::1",
-    "reason": "Existing LoadedStyleSetEditor UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/features/time-timers/timer-error.test.tsx::<module>::domain:[\"en\",\"ar\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },

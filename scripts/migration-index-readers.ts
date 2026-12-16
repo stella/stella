@@ -8,14 +8,18 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { HIGH_VOLUME_TABLES } from "../apps/api/src/db/high-volume-tables";
+import { ONLINE_LIFECYCLE } from "../apps/api/src/db/online-migration-entry";
 import {
   ONLINE_MIGRATION_INDEX_CUTOVERS,
   ONLINE_MIGRATION_INDEXES,
 } from "../apps/api/src/db/online-migrations";
+import { onlineStepLifecycle } from "../apps/api/src/db/online-step-lifecycle";
 import * as schema from "../apps/api/src/db/schema";
 import type { RequiredMigrationIndex } from "../apps/api/src/lib/db/required-migration-index";
 import planContracts from "../apps/api/src/tests/query-plans/contracts.json" with { type: "json" };
+import releaseManifest from "../apps/landing/src/data/changelog-release-dates.json" with { type: "json" };
 import {
+  branchMergeBase,
   checkIndexReaders,
   formatIndexLedgerIssue,
   type IndexLedger,
@@ -23,7 +27,19 @@ import {
   parseIndexLedger,
   readBaseIndexLedger,
 } from "./check-migration-safety";
+import {
+  AWAITING_READER_FILE,
+  checkAwaitingReader,
+  parseAwaitingReader,
+  readAwaitingReaderAt,
+  readOnlineIndexesAt,
+  readScannedIndexesAt,
+  releasesAwaitingReader,
+  scannedIndexesOf,
+} from "./migration-index-awaiting-reader";
+import awaitingSource from "./migration-index-awaiting-reader.json" with { type: "json" };
 import ledgerSource from "./migration-index-ledger.json" with { type: "json" };
+import { readableReleaseTag } from "./release-tag";
 
 const highVolumeTables = new Set<string>(HIGH_VOLUME_TABLES);
 
@@ -79,7 +95,11 @@ export const currentIndexReaderInput = (
       .map((config) => [config.name, config]),
   );
   const indexes = [
-    ...ONLINE_MIGRATION_INDEXES,
+    ...ONLINE_MIGRATION_INDEXES.map((index) => ({
+      ...index,
+      pending:
+        onlineStepLifecycle("index", index.name) === ONLINE_LIFECYCLE.pending,
+    })),
     ...ONLINE_MIGRATION_INDEX_CUTOVERS.flatMap(({ staged, final }) => [
       // The migrator renames the staged index to the final name.
       { ...staged, readerName: final.name },
@@ -102,13 +122,8 @@ export const currentIndexReaderInput = (
           .map((column) => column.name),
       ]),
     ),
-    scannedIndexes: new Set(
-      Object.values(planContracts).flatMap(({ scans }) =>
-        scans.flatMap((scan) =>
-          "index" in scan && typeof scan.index === "string" ? [scan.index] : [],
-        ),
-      ),
-    ),
+    scannedIndexes: scannedIndexesOf(planContracts),
+    awaitingReader: parseAwaitingReader(awaitingSource, AWAITING_READER_FILE),
     ledger,
   };
 };
@@ -135,10 +150,38 @@ if (import.meta.main) {
     }
     process.exit(1);
   }
-  const problems = checkIndexReaders({
-    ...currentIndexReaderInput(head.ledger),
-    baseLedger: baseRef === undefined ? null : readBaseIndexLedger(baseRef),
-  });
+  const input = currentIndexReaderInput(head.ledger);
+  const mergeBase = baseRef === undefined ? null : branchMergeBase(baseRef);
+  const baseLedger = mergeBase === null ? null : readBaseIndexLedger(mergeBase);
+  const problems = [
+    ...checkIndexReaders({ ...input, baseLedger }),
+    ...checkAwaitingReader({
+      ...input,
+      base:
+        mergeBase === null
+          ? null
+          : {
+              awaitingReader: readAwaitingReaderAt(mergeBase),
+              onlineIndexes: readOnlineIndexesAt(mergeBase),
+              scannedIndexes: readScannedIndexesAt(mergeBase),
+              ledger: baseLedger,
+            },
+      // An empty list needs no release tag.
+      releases:
+        input.awaitingReader.length === 0
+          ? []
+          : releasesAwaitingReader({
+              manifest: releaseManifest,
+              readAt: (release) =>
+                readAwaitingReaderAt(
+                  readableReleaseTag(release).match({
+                    ok: (tag) => tag,
+                    err: panic,
+                  }),
+                ),
+            }),
+    }),
+  ];
   for (const problem of problems) {
     console.error(`ERROR: ${problem}`);
   }

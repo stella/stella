@@ -510,6 +510,10 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
 export const CHAT_TRANSPORT_ERROR_KEYS = {
   [CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal]:
     "chat.sendErrorAnonymizationBlocked",
+  [CHAT_TRANSPORT_ERROR_CODE.earlierAttachmentRefusal]:
+    "chat.sendErrorEarlierAttachment",
+  [CHAT_TRANSPORT_ERROR_CODE.connectorToolNameRefusal]:
+    "chat.sendErrorConnectorToolName",
   [CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal]:
     "chat.sendErrorAnonymizedToolMedia",
   [CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal]:

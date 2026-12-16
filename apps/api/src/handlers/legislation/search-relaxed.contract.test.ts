@@ -10,6 +10,7 @@ import {
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
 } from "@stll/api-contract/public-country-capability";
 import { assertProperty } from "@stll/property-testing";
+import { Temporal } from "@stll/time";
 
 import {
   corpusIndexGenerations,
@@ -174,9 +175,9 @@ const cappedStrictVersions = Array.from(
       tail: "2002/701",
       title: "Pravidla závazků",
       text: "Závazek pohledávka patří do právního vztahu.",
-      validFrom: new Date(Date.UTC(2002, 0, index + 1))
-        .toISOString()
-        .slice(0, 10),
+      validFrom: Temporal.PlainDate.from("2002-01-01")
+        .add({ days: index })
+        .toString(),
     }),
 );
 /**

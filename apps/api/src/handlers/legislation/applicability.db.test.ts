@@ -18,8 +18,6 @@ import type {
   LegislationWindowDisposition,
   LegislationWindowDispositionBasis,
 } from "@stll/api-contract/legislation-expression";
-import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
-import { todayFor } from "@stll/time";
 
 import {
   legislationDocuments,
@@ -68,6 +66,7 @@ import { LEGISLATION_TOOL_SET } from "@/api/mcp/legislation-tools";
 import { isMcpEgressPlan } from "@/api/mcp/tool-types";
 import { serializeToolResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+import { legalDayFromToday } from "@/api/tests/helpers/legal-day";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -111,12 +110,7 @@ const version = (seed: Seed): SafeId<"legislationDocument"> => {
   return id;
 };
 
-/** A calendar date `days` from today (UTC), as the date columns store it. */
-const daysFromToday = (days: number): string => {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
+const daysFromToday = (days: number): string => legalDayFromToday("CZE", days);
 
 // --- The two dated canaries ------------------------------------------------
 //
@@ -924,7 +918,7 @@ describe("a Work held only as promulgated", () => {
     for (const asOf of [undefined, "2015-01-01", "2020-06-01"]) {
       expect(await resolveEli(PROMULGATED_ONLY_ELI, asOf)).toEqual({
         type: "promulgated-only",
-        asOf: asOf ?? todayFor(legalDayTimeZone("CZE")).toString(),
+        asOf: asOf ?? daysFromToday(0),
         id: promulgatedOnly,
       });
       const byEli = await readEli(PROMULGATED_ONLY_ELI, asOf);
@@ -1350,7 +1344,7 @@ test("an implicit date travels with the selected wording", async () => {
     ),
   ).toMatchObject({
     type: "expression",
-    asOf: todayFor(legalDayTimeZone("CZE")).toString(),
+    asOf: daysFromToday(0),
   });
 });
 

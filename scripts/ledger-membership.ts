@@ -107,6 +107,40 @@ export const ledgerMergeBase = ({
   return result.stdout.toString().trim();
 };
 
+type ReadFileAtCommitOptions = {
+  repoRoot: string;
+  commit: string;
+  file: string;
+};
+
+/**
+ * A file as a commit holds it, or null when the commit has no such file: it
+ * predates the file. Any other failure must not pass as "nothing to compare".
+ */
+export const readFileAtCommit = ({
+  repoRoot,
+  commit,
+  file,
+}: ReadFileAtCommitOptions): string | null => {
+  const git = (args: string[]) =>
+    Bun.spawnSync(["git", ...args], {
+      cwd: repoRoot,
+      env: ledgerGitEnv(),
+      stderr: "pipe",
+      stdout: "pipe",
+    });
+  const shown = git(["show", `${commit}:${file}`]);
+  if (shown.exitCode === 0) {
+    return shown.stdout.toString();
+  }
+  const listed = git(["ls-tree", "--name-only", commit, "--", file]);
+  return listed.exitCode === 0 && listed.stdout.toString().trim() === ""
+    ? null
+    : panic(
+        `Cannot read ${file} at ${commit}: ${shown.stderr.toString().trim()}`,
+      );
+};
+
 type ReadBaseLedgerOptions = {
   baseRef: string;
   ledgerRel: string;

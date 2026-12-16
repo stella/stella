@@ -1,3 +1,4 @@
+import { toolDefinition } from "@tanstack/ai";
 import { panic, Result } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -472,6 +473,59 @@ describe("a turn's settlement count", () => {
     } finally {
       firstWriteMayFail.resolve(undefined);
       await lifecycle?.cleanup();
+      client.dispose();
+      await harness.close();
+    }
+  });
+
+  test("a connector tool name anonymizing would change refuses the turn with its own code", async () => {
+    const name = "mcp__crm__harbrook_records";
+    const harness = createApprovalHarness({
+      model: installScriptedProvider({ testState }),
+      boundaryAnonymizer: async ({ fields }) =>
+        await Promise.resolve(
+          Result.ok({
+            entityCount: 1,
+            fields: fields.map((field) =>
+              field.replaceAll("harbrook", "[ORGANIZATION_1]"),
+            ),
+            redactionMap: new Map([["[ORGANIZATION_1]", "harbrook"]]),
+          }),
+        ),
+      ids,
+      safeDb,
+      scopedDb,
+      sources: {
+        lazyExternalTools: {
+          [name]: toolDefinition({
+            name,
+            description: "Read a record.",
+          }).server(async () => await Promise.resolve("read")),
+        },
+      },
+      testDb,
+    });
+    const threadId = toSafeId<"chatThread">(Bun.randomUUIDv7());
+    seededThreadIds.push(threadId);
+    const client = await harness.openWebClient(threadId);
+    const exchanges = harness.recordThread(threadId);
+    try {
+      await client.sendUserMessage(Bun.randomUUIDv7(), "Hello", {
+        sendMode: CHAT_SEND_MODE.anonymized,
+      });
+      await client.settle();
+
+      const response =
+        exchanges.at(0)?.response ?? panic("Expected a refusal response");
+      expect(response.status).toBe(422);
+      expect(JSON.parse(response.body)).toEqual({
+        code: CHAT_TRANSPORT_ERROR_CODE.connectorToolNameRefusal,
+        message: expect.any(String),
+      });
+      expect(await turnStatusesOf(threadId)).toEqual([
+        { failureCode: "boundary-refusal", status: "failed" },
+      ]);
+    } finally {
       client.dispose();
       await harness.close();
     }

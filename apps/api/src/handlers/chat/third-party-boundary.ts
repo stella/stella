@@ -16,14 +16,10 @@ import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
-  CONNECTOR_TOOL_NAME_REFUSAL_CODE,
   refuseAnonymizedCrossing,
   TOOL_REQUIRES_ANONYMIZATION_CODE,
 } from "@/api/handlers/chat/anonymization-refusal";
-import type {
-  AnonymizationRefusalCode,
-  AnonymizationRefusalError,
-} from "@/api/handlers/chat/anonymization-refusal";
+import type { AnonymizationRefusalError } from "@/api/handlers/chat/anonymization-refusal";
 import { CHAT_MAX_FILE_BYTES } from "@/api/handlers/chat/attachment-validation";
 import type { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import {
@@ -35,6 +31,7 @@ import {
   isChatAttachmentPart,
   isProviderVisibleChatPart,
 } from "@/api/handlers/chat/chat-message-parts";
+import { stripLazyToolFlag } from "@/api/handlers/chat/tools/lazy-tool-flag";
 import { isRawModeOnlyChatTool } from "@/api/handlers/chat/tools/raw-mode-only-tools";
 import {
   CHAT_TOOL_POLICY_KIND,
@@ -767,11 +764,6 @@ const walkLenient = (value: unknown, replacer: LenientReplacer): unknown => {
 
 type BoundaryRefusal = AnonymizationRefusalError;
 
-/** Why a connector's tools were not prepared. */
-type ConnectorToolRefusal =
-  | BoundaryRefusal
-  | AnonymizationRefusalError<422, typeof CONNECTOR_TOOL_NAME_REFUSAL_CODE>;
-
 /**
  * Nothing reaches the provider when anonymization did not complete: the
  * anonymizer failed (`pipeline_error`), or the field structure it was given
@@ -790,9 +782,7 @@ const anonymizationFailure = (
     status: 500,
   });
 
-type TextReplacement<
-  TCode extends AnonymizationRefusalCode = ChatTransportErrorCode,
-> =
+type TextReplacement =
   | {
       type: "replace";
       text: string;
@@ -801,7 +791,7 @@ type TextReplacement<
   | {
       type: "reject-if-changed";
       text: string;
-      code: TCode;
+      code: ChatTransportErrorCode;
       message: string;
     };
 
@@ -980,19 +970,15 @@ const applyEarlierMappings = (
   };
 };
 
-const prepareTextBatchForThirdParty = async <
-  TCode extends AnonymizationRefusalCode = ChatTransportErrorCode,
->({
+const prepareTextBatchForThirdParty = async ({
   boundary,
   sourceAlreadyEncoded = false,
   replacements,
 }: {
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   sourceAlreadyEncoded?: boolean;
-  replacements: TextReplacement<TCode>[];
-}): Promise<
-  Result<void, BoundaryRefusal | AnonymizationRefusalError<422, TCode>>
-> => {
+  replacements: TextReplacement[];
+}): Promise<Result<void, BoundaryRefusal>> => {
   const fields = replacements.map((replacement) => replacement.text);
   if (fields.every((field) => field.length === 0)) {
     return Result.ok(undefined);
@@ -1063,15 +1049,15 @@ const queueTextReplacement = (
   replacements.push({ type: "replace", text, apply });
 };
 
-const queueOpaqueTextCheck = <TCode extends AnonymizationRefusalCode>({
+const queueOpaqueTextCheck = ({
   code,
   message,
   replacements,
   text,
 }: {
-  code: TCode;
+  code: ChatTransportErrorCode;
   message: string;
-  replacements: TextReplacement<TCode>[];
+  replacements: TextReplacement[];
   text: string;
 }) => {
   if (text.length === 0) {
@@ -1087,12 +1073,10 @@ const checkConnectorToolName = async ({
 }: {
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   name: string;
-}): Promise<Result<void, ConnectorToolRefusal>> => {
-  const replacements: TextReplacement<
-    typeof CONNECTOR_TOOL_NAME_REFUSAL_CODE
-  >[] = [];
+}): Promise<Result<void, BoundaryRefusal>> => {
+  const replacements: TextReplacement[] = [];
   queueOpaqueTextCheck({
-    code: CONNECTOR_TOOL_NAME_REFUSAL_CODE,
+    code: CHAT_TRANSPORT_ERROR_CODE.connectorToolNameRefusal,
     message:
       "MCP tool names that contain sensitive data cannot cross an anonymized third-party boundary.",
     replacements,
@@ -2050,32 +2034,32 @@ export const prepareToolsForThirdParty = ({
   return Object.fromEntries(wrapped);
 };
 
-export const prepareMcpToolSourceForThirdParty = ({
+/**
+ * The connectors' tools as they cross the boundary, prepared once for the
+ * turn. The caller prepares them before the run starts: inside it the MCP
+ * source contract can only reject the listing, which would end the turn
+ * without the refusal's own code.
+ */
+export const prepareMcpToolSourceForThirdParty = async ({
   boundary,
   source,
 }: {
   boundary: ChatThirdPartyBoundary;
   source: MCPToolSource;
-}): MCPToolSource => {
+}): Promise<Result<MCPToolSource, BoundaryRefusal>> => {
   if (boundary.type === "raw") {
-    return source;
+    return Result.ok(source);
   }
 
-  return {
+  const prepared = await prepareMcpServerToolsForThirdParty({
+    boundary,
+    tools: await source.tools({ lazy: true }),
+  });
+  return prepared.map((tools) => ({
     ...source,
-    tools: async (options) => {
-      const tools = await source.tools(options);
-      const prepared = await prepareMcpServerToolsForThirdParty({
-        boundary,
-        tools,
-      });
-      // The MCP source contract reports a failed listing by rejecting.
-      if (Result.isError(prepared)) {
-        throw prepared.error;
-      }
-      return prepared.value;
-    },
-  };
+    tools: async ({ lazy = true } = {}) =>
+      await Promise.resolve(lazy ? tools : tools.map(stripLazyToolFlag)),
+  }));
 };
 
 const MCP_PROVIDER_METADATA_FIELDS = [
@@ -2223,7 +2207,7 @@ const prepareMcpServerToolsForThirdParty = async ({
   index?: number;
   prepared?: AnyServerTool[];
   tools: AnyServerTool[];
-}): Promise<Result<AnyServerTool[], ConnectorToolRefusal>> => {
+}): Promise<Result<AnyServerTool[], BoundaryRefusal>> => {
   const tool = tools.at(index);
   if (tool === undefined) {
     return Result.ok(prepared);
@@ -2245,7 +2229,7 @@ const prepareMcpServerToolsForThirdParty = async ({
 const prepareMcpServerToolForThirdParty = async (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   tool: AnyServerTool,
-): Promise<Result<AnyServerTool, ConnectorToolRefusal>> => {
+): Promise<Result<AnyServerTool, BoundaryRefusal>> => {
   reserveThirdPartyBoundarySourcePlaceholders({ boundary, value: tool });
   const prepared = { ...tool };
   const providerName: unknown = Reflect.get(prepared, "name");

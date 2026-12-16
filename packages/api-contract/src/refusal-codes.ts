@@ -328,7 +328,6 @@ export type StructuralApiRefusalCode =
   | "company_not_found"
   | "contact_export_too_large"
   | "conflict"
-  | "connector_tool_name_refusal"
   | "corpus_maintenance"
   | "credit_note_released_work"
   | "credited_line_amount_fixed"
