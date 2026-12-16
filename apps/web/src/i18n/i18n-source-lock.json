@@ -2815,8 +2815,6 @@
   "common.empty": "Empty",
   "common.emptyScreen.letUsKnowAt": "Let us know at",
   "common.emptyScreen.needHelp": "Need help?",
-  "common.emptyScreen.orLetUsKnowAt": "or let us know at",
-  "common.emptyScreen.viewDocumentation": "View documentation",
   "common.enterConfirmationPhrase": "Type the confirmation phrase.",
   "common.enterContactMethod": "Enter the contact details.",
   "common.enterInstruction": "Enter an instruction.",

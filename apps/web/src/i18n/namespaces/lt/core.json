@@ -204,9 +204,7 @@
     "empty": "Tuščia",
     "emptyScreen": {
       "letUsKnowAt": "Parašykite mums adresu",
-      "needHelp": "Reikia pagalbos?",
-      "orLetUsKnowAt": "arba parašykite mums adresu",
-      "viewDocumentation": "Peržiūrėti dokumentaciją"
+      "needHelp": "Reikia pagalbos?"
     },
     "enterConfirmationPhrase": "Įveskite patvirtinimo frazę.",
     "enterContactMethod": "Įveskite kontaktinius duomenis.",
