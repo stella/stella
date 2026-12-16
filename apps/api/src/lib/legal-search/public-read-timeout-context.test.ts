@@ -2,13 +2,6 @@ import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 import { setImmediate } from "node:timers/promises";
 
-import { rejectionOf } from "@stll/property-testing/rejection";
-
-import {
-  findRequestBudgetExpiry,
-  requestBudgetExpiry,
-  runWithinRequestLatencyBudget,
-} from "@/api/lib/load/request-latency-budget";
 import {
   installRecordingAnalytics,
   installRecordingLogger,
@@ -16,10 +9,8 @@ import {
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
 
 import {
-  awaitSharedRead,
   runWithPublicReadScope,
   runWithPublicReadStatementTimeout,
-  startSharedRead,
   withPublicReadIo,
 } from "./public-read-timeout-context";
 
@@ -322,35 +313,3 @@ for (const cleanup of ["success", "failure"] as const) {
     }
   });
 }
-
-/** A failure that is the current request's own budget running out. */
-const ownBudgetExpiry = () =>
-  requestBudgetExpiry(new Error("the starter ran out of time"), {
-    clampedTimeout: true,
-  }) ?? panic("A budget expiry needs a request scope");
-
-test("a waiter reads again at most once after a read that ended on its starter's deadline", async () => {
-  const gate = Promise.withResolvers<undefined>();
-  let reads = 0;
-  // Every read ends on its own caller's deadline, the waiter's second one too.
-  const read = async () => {
-    reads += 1;
-    await gate.promise;
-    return await Promise.reject(ownBudgetExpiry());
-  };
-  const inScope = async <T>(fn: () => Promise<T>) =>
-    await runWithinRequestLatencyBudget(
-      { label: "search_case_law", budgetMs: 60_000 },
-      fn,
-    );
-  const shared = await inScope(
-    async () => await Promise.resolve(startSharedRead(read)),
-  );
-  const starter = shared.own;
-  const waiter = inScope(async () => await awaitSharedRead(shared, read));
-  gate.resolve(undefined);
-
-  expect(findRequestBudgetExpiry(await rejectionOf(starter))).toBeDefined();
-  expect(findRequestBudgetExpiry(await rejectionOf(waiter))).toBeDefined();
-  expect(reads).toBe(2);
-});

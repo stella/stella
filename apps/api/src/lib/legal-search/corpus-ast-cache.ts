@@ -11,11 +11,6 @@ import {
 import type { SizedCorpusAst } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { deepFreeze } from "@/api/lib/legal-search/deep-freeze";
-import {
-  awaitSharedRead,
-  type SharedRead,
-  startSharedRead,
-} from "@/api/lib/legal-search/public-read-timeout-context";
 import type { StoredAstReportContext } from "@/api/lib/legal-search/stored-ast-outcome";
 import { recordReadWork } from "@/api/lib/observability/request-work";
 
@@ -68,8 +63,7 @@ export type CorpusAstCacheReadOptions<Context> = {
  * payload is one zstd object, so every read decodes, parses and validates the
  * whole statute. A reader hovering citations or paging a provision's history
  * asks for the same consolidations again and again; this answers the repeats
- * from the parsed value and lets concurrent readers of one key share a single
- * read.
+ * from the parsed value.
  *
  * Keys name immutable payloads. Erasing a standalone object deletes it and
  * the row that points at it; every caller gates the live row before reading.
@@ -85,13 +79,19 @@ export const createCorpusAstCache = <Context = never>({
   read,
 }: CorpusAstCacheOptions<Context>): CorpusAstCache<Context> => {
   const entries = new Map<string, { ast: CachedAst; heapBytes: number }>();
-  const inFlight = new Map<string, SharedRead<CachedAst>>();
   let heldBytes = 0;
 
   const admit = (
     cacheKey: string,
     { ast, decodedLength }: CacheableCorpusAst,
   ) => {
+    // Two callers that missed together each store what they read: the later
+    // one replaces the earlier, whose bytes it no longer holds.
+    const prior = entries.get(cacheKey);
+    if (prior !== undefined) {
+      entries.delete(cacheKey);
+      heldBytes -= prior.heapBytes;
+    }
     const heapBytes = decodedLength * HEAP_BYTES_PER_DECODED_CHAR;
     // One payload past the whole budget would evict everything and still not
     // fit, so it is served without being kept.
@@ -122,23 +122,13 @@ export const createCorpusAstCache = <Context = never>({
       entries.set(cacheKey, hit);
       return hit.ast;
     }
-    // A failed read is not kept, so the next request retries it.
-    const load = async () => {
-      const { ast, decodedLength } = await read(storedKey, options);
-      const frozen = deepFreeze(ast);
-      admit(cacheKey, { ast: frozen, decodedLength });
-      return frozen;
-    };
-    const pending = inFlight.get(cacheKey);
-    if (pending !== undefined) {
-      recordReadWork("cacheHits");
-      return await awaitSharedRead(pending, load);
-    }
-    const loading = startSharedRead(load);
-    inFlight.set(cacheKey, loading);
-    return await loading.own.finally(() => {
-      inFlight.delete(cacheKey);
-    });
+    // Only a settled read is kept, never one in flight: a miss reads within
+    // its own caller's deadline and cancellation. A failed read is not kept,
+    // so the next request retries it.
+    const { ast, decodedLength } = await read(storedKey, options);
+    const frozen = deepFreeze(ast);
+    admit(cacheKey, { ast: frozen, decodedLength });
+    return frozen;
   };
 
   return {
