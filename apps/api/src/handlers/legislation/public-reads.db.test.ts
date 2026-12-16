@@ -8,11 +8,13 @@ import {
   PUBLIC_COUNTRY_UNAVAILABLE_STATUS,
   publicCountryUnavailable,
 } from "@stll/api-contract/public-country-capability";
+import { legalDayTimeZone } from "@stll/api-contract/public-country-legal-day";
 import type { Block, DocumentAst } from "@stll/legal-ast/document-ast";
 import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import type { EmptyAst } from "@stll/legal-ast/document-types";
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
+import { Temporal } from "@stll/time";
 
 import {
   LEGISLATION_TITLE_SORT_KEY_CHARS,
@@ -117,12 +119,13 @@ const shelfWithheldFuture = createSafeId<"legislationDocument">();
 
 const LEGISLATION_SHELF_WINDOW_DAYS = LIMITS.legislationShelfWindowDays;
 
-/** A calendar date `days` from today (UTC), as the date columns store it. */
-const daysFromToday = (days: number): string => {
-  const date = new Date();
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
+/**
+ * A calendar date `days` from today on the shelf jurisdiction's legal day,
+ * which is the day the shelf windows are measured from, as the date columns
+ * store it.
+ */
+const daysFromToday = (days: number): string =>
+  Temporal.Now.plainDateISO(legalDayTimeZone("CZE")).add({ days }).toString();
 
 /**
  * The default listing, newest consolidation first, ties broken by id
