@@ -1,8 +1,16 @@
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { panic } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { authenticationDatabaseUrl } from "@/api/db-url";
+import { databaseRelations } from "@/api/db/database-relations";
+import { sharedPoolConnectionSettings } from "@/api/db/shared-pool-connection-settings";
+import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import type { RootDatabase, Transaction } from "@/api/db/types";
+import { envBase } from "@/api/env-base";
+import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 
 const adapterTransaction = new AsyncLocalStorage<Transaction>();
 
@@ -39,3 +47,35 @@ export const withPublishedAdapterTransactions = (
       return transaction;
     },
   });
+
+const authenticationDb =
+  envBase.AUTH_DATABASE_PASSWORD === undefined
+    ? undefined
+    : createDatabase({
+        client: createSqlClient({
+          url: authenticationDatabaseUrl(
+            envBase.DATABASE_URL,
+            envBase.AUTH_DATABASE_PASSWORD,
+          ),
+          max: 2,
+          maxLifetime: envBase.DATABASE_POOL_MAX_LIFETIME_S,
+          idleTimeout: envBase.DATABASE_POOL_IDLE_TIMEOUT_S,
+          ...sharedPoolConnectionSettings("auth"),
+        }),
+        relations: databaseRelations,
+      });
+
+export const assertAuthenticationLogin = async () => {
+  if (envBase.AUTH_DATABASE_LOGIN !== undefined) {
+    await assertDatabaseLoginPosture(
+      authenticationDb ?? panic("Expected configured authentication database"),
+      envBase.AUTH_DATABASE_LOGIN,
+    );
+  }
+};
+
+export const createAuthenticationAdapter = (defaultDatabase: RootDatabase) =>
+  drizzleAdapter(
+    withPublishedAdapterTransactions(authenticationDb ?? defaultDatabase),
+    AUTH_DATABASE_ADAPTER_OPTIONS,
+  );

@@ -154,8 +154,8 @@ const DATABASE_POOLS = [
     admission: "pooled",
   },
   {
-    file: "src/db/root.ts",
-    constructor: 3,
+    file: "src/lib/auth/auth-adapter-transaction.ts",
+    constructor: 1,
     maximum: { type: "fixed", value: 2 },
     processes: ["api"],
     admission: "pooled",
