@@ -482,9 +482,7 @@ const injectPartialIndexShares = async (
     const name = textField(index, "relname", table);
     const covered = isRecord(index) ? index["reltuples"] : undefined;
     if (typeof covered !== "number" || seededRows < 1) {
-      return panic(
-        `Scale profile partial index statistics are malformed: ${name}`,
-      );
+      panic(`Scale profile partial index statistics are malformed: ${name}`);
     }
     restored(
       await db.execute(sql`
