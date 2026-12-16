@@ -1,10 +1,13 @@
+import { panic } from "better-result";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { type Node, parseSource, walk } from "./syntax-tree";
 
-const API_SOURCE = path.resolve(import.meta.dirname, "../../../apps/api/src");
+const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
+const API_SOURCE = path.join(REPO_ROOT, "apps/api/src");
+const API_MANIFEST = path.join(REPO_ROOT, "apps/api/package.json");
 
 /** The module that lists every store and is the only one to make one. */
 const REGISTRY = "lib/async-context/context-stores.ts";
@@ -14,17 +17,40 @@ const STORE_CLASS = "AsyncLocalStorage";
 const HOOKS_MODULES = new Set(["node:async_hooks", "async_hooks"]);
 /** Static helpers that read the current context but make no store. */
 const STATIC_HELPERS = new Set(["snapshot", "bind"]);
-const STORE_MENTION = /async_hooks|AsyncLocalStorage|contextStore/u;
+/** How a package, which cannot call the API's factory, names its store. */
+const PACKAGE_MARKER = /^ context-store: (?<id>[\w.-]+)$/u;
+/**
+ * A file the check must parse: one that names the class, its module or the
+ * factory, or loads a module it does not name.
+ */
+const STORE_MENTION =
+  /async_hooks|AsyncLocalStorage|contextStore|\b(?:import|require)\s*\(\s*(?:[^\s"'`]|`[^`]*\$\{)/u;
+/**
+ * Files that load a module by a computed name, which could be the hooks
+ * module: each is read here, and the check fails when one no longer does.
+ */
+const COMPUTED_LOADS: Readonly<Record<string, string>> = {};
 
-const isHooksSource = (node: Node): boolean =>
-  node.type === "Literal" &&
+/** Where a store's source is: the API makes one by `contextStore`, a package by a marked `new`. */
+const STORE_ORIGINS = { api: "api", package: "package" } as const;
+type StoreOrigin = (typeof STORE_ORIGINS)[keyof typeof STORE_ORIGINS];
+
+const isHooksSource = (node: Node | null): boolean =>
+  node?.type === "Literal" &&
   typeof node.value === "string" &&
   HOOKS_MODULES.has(node.value);
+
+/** A module name the source spells out, so the check can read it. */
+const isNamedSource = (node: Node | undefined): boolean =>
+  (node?.type === "Literal" && typeof node.value === "string") ||
+  (node?.type === "TemplateLiteral" && node.expressions.length === 0);
 
 type StoreFindings = {
   /** Lines that reach the store class other than by its static helpers. */
   readonly strays: readonly number[];
-  /** The id each `contextStore(...)` call names; `null` when not a literal. */
+  /** Lines that load a module by a computed name. */
+  readonly computedLoads: readonly number[];
+  /** The id each store made names; `null` when not a literal. */
   readonly ids: readonly (string | null)[];
 };
 
@@ -32,16 +58,61 @@ type StoreFindings = {
 export const storeFindings = (
   fileName: string,
   source: string,
+  origin: StoreOrigin,
 ): StoreFindings => {
   const parsed = parseSource(fileName, source);
   const strays: number[] = [];
+  const computedLoads: number[] = [];
   const ids: (string | null)[] = [];
+  const lineOf = (node: Node) => parsed.locate(node.start).line;
   const stray = (node: Node) => {
-    strays.push(parsed.locate(node.start).line);
+    strays.push(lineOf(node));
   };
+  const markers = new Map(
+    parsed.comments.flatMap((comment) => {
+      const id = PACKAGE_MARKER.exec(comment.value)?.groups?.["id"];
+      return comment.type === "Line" && id !== undefined
+        ? [[parsed.locate(comment.end).line + 1, id] as const]
+        : [];
+    }),
+  );
   walk(parsed.program, (node, ancestors) => {
     const parent = ancestors.at(-1);
-    if (node.type === "ImportDeclaration" && isHooksSource(node.source)) {
+    if (
+      (node.type === "ExportAllDeclaration" ||
+        node.type === "ExportNamedDeclaration") &&
+      isHooksSource(node.source)
+    ) {
+      stray(node);
+    } else if (
+      (node.type === "ImportExpression" && !isNamedSource(node.source)) ||
+      (node.type === "CallExpression" &&
+        node.callee.type === "Identifier" &&
+        node.callee.name === "require" &&
+        !isNamedSource(node.arguments.at(0)))
+    ) {
+      computedLoads.push(lineOf(node));
+    } else if (
+      origin === STORE_ORIGINS.package &&
+      node.type === "Identifier" &&
+      node.name === STORE_CLASS &&
+      parent?.type === "NewExpression" &&
+      parent.callee === node
+    ) {
+      // The marker sits on the line above the statement that makes the store.
+      const statement = ancestors.findLast(
+        (ancestor) => ancestor.type === "VariableDeclaration",
+      );
+      const id = markers.get(lineOf(statement ?? parent));
+      if (id === undefined) {
+        stray(node);
+      } else {
+        ids.push(id);
+      }
+    } else if (
+      node.type === "ImportDeclaration" &&
+      isHooksSource(node.source)
+    ) {
       for (const specifier of node.specifiers) {
         // Only the class under its own name, so every use below is visible.
         if (
@@ -88,7 +159,7 @@ export const storeFindings = (
       );
     }
   });
-  return { strays, ids };
+  return { strays, computedLoads, ids };
 };
 
 /** The ids `CONTEXT_STORES` lists, from the registry's source. */
@@ -113,25 +184,108 @@ const listedIds = (source: string): readonly string[] => {
   return ids;
 };
 
-test("every store in the API is made from the list, once under each id", () => {
-  const strays = new Map<string, readonly number[]>();
-  const made: (string | null)[] = [];
+/** The source directories of the workspace packages the API runs in-process. */
+const inProcessPackageDirs = (): readonly string[] => {
+  const manifests = new Map<string, { dir: string; deps: readonly string[] }>();
+  for (const file of new Bun.Glob("packages/*/package.json").scanSync({
+    cwd: REPO_ROOT,
+  })) {
+    const manifest = workspaceManifest(path.join(REPO_ROOT, file));
+    manifests.set(manifest.name, {
+      dir: path.dirname(file),
+      deps: manifest.deps,
+    });
+  }
+  const dirs = new Set<string>();
+  const pending = [...workspaceManifest(API_MANIFEST).deps];
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    const known = manifests.get(name);
+    // A workspace dependency with no package here would go unread.
+    expect({ name, known: known !== undefined }).toEqual({ name, known: true });
+    if (known !== undefined && !dirs.has(known.dir)) {
+      dirs.add(known.dir);
+      pending.push(...known.deps);
+    }
+  }
+  return [...dirs];
+};
+
+/** A manifest's name and the workspace packages it depends on at run time. */
+const workspaceManifest = (file: string) => {
+  const manifest: unknown = JSON.parse(readFileSync(file, "utf-8"));
+  if (
+    typeof manifest !== "object" ||
+    manifest === null ||
+    !("name" in manifest) ||
+    typeof manifest.name !== "string"
+  ) {
+    return panic(`${file} names no package`);
+  }
+  const dependencies =
+    "dependencies" in manifest &&
+    typeof manifest.dependencies === "object" &&
+    manifest.dependencies !== null
+      ? Object.entries(manifest.dependencies)
+      : [];
+  return {
+    name: manifest.name,
+    deps: dependencies.flatMap(([dep, version]) =>
+      typeof version === "string" && version.startsWith("workspace:")
+        ? [dep]
+        : [],
+    ),
+  };
+};
+
+/** Every source the API process runs, by its path from the repository root. */
+const runSources = function* (): Generator<{
+  file: string;
+  origin: StoreOrigin;
+}> {
   for (const file of new Bun.Glob("**/*.ts").scanSync({ cwd: API_SOURCE })) {
-    const source = readFileSync(path.join(API_SOURCE, file), "utf-8");
-    // Only a file that names the class, its module or the factory can reach
-    // a store; parsing the rest would find nothing.
-    if (file === REGISTRY || !STORE_MENTION.test(source)) {
+    yield { file: path.join("apps/api/src", file), origin: STORE_ORIGINS.api };
+  }
+  for (const dir of inProcessPackageDirs()) {
+    for (const file of new Bun.Glob("**/*.{ts,tsx,mts,cts}").scanSync({
+      cwd: path.join(REPO_ROOT, dir),
+    })) {
+      if (
+        !file.split(path.sep).includes("node_modules") &&
+        !file.includes(".test.")
+      ) {
+        yield { file: path.join(dir, file), origin: STORE_ORIGINS.package };
+      }
+    }
+  }
+};
+
+test("every store the API runs is made from the list, once under each id", () => {
+  const strays = new Map<string, readonly number[]>();
+  const computedLoads = new Map<string, readonly number[]>();
+  const made: (string | null)[] = [];
+  const registry = path.join("apps/api/src", REGISTRY);
+  for (const { file, origin } of runSources()) {
+    const source = readFileSync(path.join(REPO_ROOT, file), "utf-8");
+    // Only a file that names the class, its module or the factory, or loads a
+    // module it does not name, can reach a store; the rest would find nothing.
+    if (file === registry || !STORE_MENTION.test(source)) {
       continue;
     }
-    const findings = storeFindings(file, source);
+    const findings = storeFindings(file, source, origin);
     if (findings.strays.length > 0) {
       strays.set(file, findings.strays);
+    }
+    if (findings.computedLoads.length > 0) {
+      computedLoads.set(file, findings.computedLoads);
     }
     made.push(...findings.ids);
   }
   expect(Object.fromEntries(strays)).toEqual({});
+  expect([...computedLoads.keys()].toSorted()).toEqual(
+    Object.keys(COMPUTED_LOADS).toSorted(),
+  );
   const listed = listedIds(
-    readFileSync(path.join(API_SOURCE, REGISTRY), "utf-8"),
+    readFileSync(path.join(REPO_ROOT, registry), "utf-8"),
   );
   expect(listed.length).toBeGreaterThan(0);
   const byId = (left: string | null, right: string | null) =>
@@ -170,12 +324,70 @@ test.each([
     source: `import { AsyncLocalStorage } from "node:async_hooks";\nlet s: AsyncLocalStorage<number> | undefined;\nconst run = AsyncLocalStorage.snapshot();`,
     strays: [],
   },
+  {
+    name: "the module re-exported whole",
+    source: `export * from "node:async_hooks";`,
+    strays: [1],
+  },
+  {
+    name: "the class re-exported",
+    source: `export { AsyncLocalStorage as Store } from "async_hooks";`,
+    strays: [1],
+  },
 ])("$name", ({ source, strays }) => {
-  expect(storeFindings("probe.ts", source).strays).toEqual(strays);
+  expect(storeFindings("probe.ts", source, STORE_ORIGINS.api).strays).toEqual(
+    strays,
+  );
 });
 
 test("a store made under a computed id is not counted as listed", () => {
   expect(
-    storeFindings("probe.ts", `const s = contextStore(pick());`).ids,
+    storeFindings(
+      "probe.ts",
+      `const s = contextStore(pick());`,
+      STORE_ORIGINS.api,
+    ).ids,
   ).toEqual([null]);
+});
+
+test("a module loaded by a computed name is found, a named one is not", () => {
+  const source = [
+    `const named = await import("node:fs");`,
+    "const plain = await import(`./a.ts`);",
+    `const computed = await import(target);`,
+    `const built = await import(\`node:\${name}\`);`,
+    `const required = require(target);`,
+  ].join("\n");
+  expect(
+    storeFindings("probe.ts", source, STORE_ORIGINS.api).computedLoads,
+  ).toEqual([3, 4, 5]);
+});
+
+test.each([
+  {
+    name: "a marked store is made under its id",
+    source: `import { AsyncLocalStorage } from "node:async_hooks";\n// context-store: pkg.scope\nconst scope = new AsyncLocalStorage<number>();`,
+    origin: STORE_ORIGINS.package,
+    findings: { strays: [], computedLoads: [], ids: ["pkg.scope"] },
+  },
+  {
+    name: "an unmarked store in a package",
+    source: `import { AsyncLocalStorage } from "node:async_hooks";\nconst scope = new AsyncLocalStorage<number>();`,
+    origin: STORE_ORIGINS.package,
+    findings: { strays: [2], computedLoads: [], ids: [] },
+  },
+  {
+    name: "a marker two lines away",
+    source: `import { AsyncLocalStorage } from "node:async_hooks";\n// context-store: pkg.scope\n\nconst scope = new AsyncLocalStorage<number>();`,
+    origin: STORE_ORIGINS.package,
+    findings: { strays: [4], computedLoads: [], ids: [] },
+  },
+  {
+    name: "a marked store in the API, which makes stores by the factory",
+    source: `import { AsyncLocalStorage } from "node:async_hooks";\n// context-store: pkg.scope\nconst scope = new AsyncLocalStorage<number>();`,
+    origin: STORE_ORIGINS.api,
+    findings: { strays: [3], computedLoads: [], ids: [] },
+  },
+])("$name", ({ source, origin, findings }) => {
+  expect(storeFindings("probe.ts", source, origin)).toEqual(findings);
 });

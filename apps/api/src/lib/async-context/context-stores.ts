@@ -1,105 +1,79 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /**
- * Every `AsyncLocalStorage` in the API, by what its value belongs to. A store
- * is made only here (`contextStore`), under an id listed below, so work that
- * several requests share can start outside every one of them
- * (`runOutsideRequestContext`).
+ * Every `AsyncLocalStorage` the API runs, in its own code and in the
+ * workspace packages it runs in-process, by what its value belongs to. The
+ * API makes a store only here (`contextStore`), under an id listed below; a
+ * package marks its store's declaration with `// context-store: <id>`. The
+ * check in `packages/scripts/src/context-stores.test.ts` fails on a store
+ * made any other way, unmarked or unlisted.
  *
- * - `request`: what governs one request's work: who it is for, its budget,
- *   cancellation, admission and fairness, its transaction, policy and
- *   locale. Shared work never inherits it; it starts outside, and sets what
- *   it needs to its own values.
- * - `report`: where one request records what its work did (call records,
- *   counters, phase timings). Shared work keeps reporting to the request
- *   that started it: nothing in it limits, cancels or shapes the answer.
+ * - `request`: one request's own: who it is for, its budget, cancellation,
+ *   admission, transaction, policy, and what its work records. Work that
+ *   outlives the request or serves another one must not read it.
  * - `process`: belongs to no request (background pipelines, a fixture's
  *   dependencies).
  */
 const CONTEXT_STORE_SCOPES = {
   request: "request",
-  report: "report",
   process: "process",
 } as const;
 
 type ContextStoreScope =
   (typeof CONTEXT_STORE_SCOPES)[keyof typeof CONTEXT_STORE_SCOPES];
 
-const {
-  request: REQUEST,
-  report: REPORT,
-  process: PROCESS,
-} = CONTEXT_STORE_SCOPES;
+const { request: REQUEST, process: PROCESS } = CONTEXT_STORE_SCOPES;
 
 const CONTEXT_STORES = {
   "auth.adapter-transaction": REQUEST,
   "auth.organization-creation-transaction": REQUEST,
+  "case-law-ingestion.document-window": PROCESS,
+  "case-law-ingestion.publisher-limit": PROCESS,
   "case-law.held-publisher-part-source": PROCESS,
-  "case-law.search-call": REPORT,
-  "case-law.search-caller-slot-wait": REPORT,
-  "case-law.search-phrasing": REPORT,
-  "case-law.search-stage": REPORT,
-  "chat.step-call": REPORT,
+  "case-law.search-call": REQUEST,
+  "case-law.search-caller-slot-wait": REQUEST,
+  "case-law.search-phrasing": REQUEST,
+  "case-law.search-stage": REQUEST,
+  "chat.step-call": REQUEST,
   "corpus.admission-entry-sink": REQUEST,
-  "corpus.admission-wait-sink": REPORT,
-  "corpus.engine-request-kind": REPORT,
-  "corpus.engine-tally": REPORT,
+  "corpus.admission-wait-sink": REQUEST,
+  "corpus.engine-request-kind": REQUEST,
+  "corpus.engine-tally": REQUEST,
   "corpus.patient-reads": REQUEST,
   "corpus.search-caller": REQUEST,
   "corpus.search-lane": REQUEST,
   "db.organization-slug-update": REQUEST,
-  "db.query-counter": REPORT,
-  "db.query-origin": REPORT,
-  "db.statement-ceiling": REPORT,
+  "db.query-counter": REQUEST,
+  "db.query-origin": REQUEST,
+  "db.statement-ceiling": REQUEST,
+  "errors.capture-scope": REQUEST,
   "files.content-delivery": REQUEST,
   "idempotency.commit-effects": REQUEST,
   "load.request-latency": REQUEST,
-  "mcp.active-call": REPORT,
+  "mcp.active-call": REQUEST,
   "mcp.factory-state": REQUEST,
-  "mcp.request-metrics": REPORT,
+  "mcp.request-metrics": REQUEST,
   "mcp.response-disposition": REQUEST,
-  "mcp.tool-call-phases": REPORT,
+  "mcp.tool-call-phases": REQUEST,
   "observability.request-context": REQUEST,
-  "observability.request-work": REPORT,
-  "public-read.slot-wait-sink": REPORT,
+  "observability.request-work": REQUEST,
+  "public-read.slot-wait-sink": REQUEST,
   "public-read.timeout": REQUEST,
   "rate-limit.action-admission": REQUEST,
   "rate-limit.action-size-policy": REQUEST,
   "rate-limit.demo-action": REQUEST,
   "rate-limit.publisher-gate-fixture": PROCESS,
   "tests.agent-auth-transaction": REQUEST,
-  "tests.chat-harness-span": REPORT,
-  "tests.ingest-transaction-trace": REPORT,
-  "tests.pool-caller-context": REPORT,
-  "tests.root-pool-caller-context": REPORT,
-  "tests.search-timing-call": REPORT,
+  "tests.chat-harness-span": REQUEST,
+  "tests.ingest-transaction-trace": PROCESS,
+  "tests.pool-caller-context": REQUEST,
+  "tests.root-pool-caller-context": REQUEST,
+  "tests.search-timing-call": REQUEST,
   "usage.action-cost": REQUEST,
 } as const satisfies Record<string, ContextStoreScope>;
 
 type ContextStoreId = keyof typeof CONTEXT_STORES;
 
-// Only exited, so a store of any value type fits.
-const requestStores = new Set<Pick<AsyncLocalStorage<unknown>, "exit">>();
-
 /** A new store under its listed id; the one way the API makes one. */
-export const contextStore = <T>(id: ContextStoreId): AsyncLocalStorage<T> => {
-  const store = new AsyncLocalStorage<T>();
-  if (CONTEXT_STORES[id] === CONTEXT_STORE_SCOPES.request) {
-    requestStores.add(store);
-  }
-  return store;
-};
-
-/**
- * Run `fn` outside every request's context: no `request` store has a value
- * in it, whatever the caller had set. `report` and `process` stores keep
- * theirs.
- */
-export const runOutsideRequestContext = <T>(fn: () => T): T => {
-  let run = fn;
-  for (const store of requestStores) {
-    const inner = run;
-    run = () => store.exit(inner);
-  }
-  return run();
-};
+export const contextStore = <T>(_id: ContextStoreId): AsyncLocalStorage<T> =>
+  new AsyncLocalStorage<T>();
