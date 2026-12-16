@@ -141,16 +141,35 @@ test("a rollout past its deadline still enforces only changed lines", () => {
   expect(guardEnforcesLine({ ...options, line: 4 })).toBe(true);
 });
 
-test("the healing probe's full scope enforces unchanged lines", () => {
-  testState.setEnv("STELLA_GUARD_SCOPE", "all");
-  expect(
-    guardEnforcesLine({
-      guard: "fixture-guard",
-      file: "scripts/path.ts",
-      line: 3,
-      changedLines: new Map(),
-    }),
-  ).toBe(true);
+test("a full scope enforces unchanged lines of the guards it names only", () => {
+  const rollouts = ["first-guard", "second-guard"].map((id): GuardRollout => ({
+    id,
+    type: "changed-lines",
+    expiresAt: "2026-10-20T00:00:00.000Z",
+    check: ["bun", `scripts/check-${id}.ts`],
+  }));
+  const enforced = (scope: string) => {
+    testState.setEnv("STELLA_GUARD_SCOPE", scope);
+    return rollouts
+      .map(({ id }) => id)
+      .filter((guard) =>
+        productionGuardEnforcesLine({
+          guard,
+          rollouts,
+          file: "scripts/path.ts",
+          line: 3,
+          changedLines: new Map(),
+        }),
+      );
+  };
+  expect(enforced("all")).toEqual(["first-guard", "second-guard"]);
+  expect(enforced("first-guard")).toEqual(["first-guard"]);
+  expect(enforced("second-guard")).toEqual(["second-guard"]);
+  expect(enforced("")).toEqual([]);
+  // A scope that widens nothing must not read as a clean tree.
+  expect(() => enforced("frist-guard")).toThrow(
+    "STELLA_GUARD_SCOPE names no guard rollout: frist-guard",
+  );
 });
 
 const fullRollout = (id: string): GuardRollout => ({
