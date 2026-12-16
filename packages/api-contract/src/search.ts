@@ -306,7 +306,9 @@ export const SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET = {
  * The request read what one page may read, found nothing it can show, and has
  * a cursor for the rest. The only outcome an empty page with a cursor reports
  * (`searchPageOutcome`): what was read held no hit, which says nothing about
- * what the cursor goes on to.
+ * what the cursor goes on to. A page merged from parts keeps it when one part
+ * read empty, even beside another part's hits: how far that part read
+ * depended on the time it had.
  */
 export const SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE = {
   type: "truncated",
@@ -492,9 +494,13 @@ type SearchPageOutcomeOptions<TOutcome> = {
 
 /**
  * The outcome of a page, read from the page itself: an empty page with a
- * cursor never reads as `complete`, and a page with hits is not called empty
- * because one of its parts was. Every producer of a page passes its outcome
- * through here last, so no path can hand out an unexplained empty page.
+ * cursor never reads as `complete`, and a stop the reads behind the page met
+ * stays the page's whatever hits its other parts found. A part that read
+ * empty for want of time makes the whole page one of the moment: with more
+ * time it would have read on, so the page is never kept for the next caller.
+ * Every producer of a page, merged ones included, passes its outcome through
+ * here last, so no path can hand out an unexplained empty page or upgrade a
+ * stop.
  */
 export const searchPageOutcome = <
   TOutcome extends { readonly type: string; readonly reason?: string },
@@ -505,20 +511,11 @@ export const searchPageOutcome = <
 }: SearchPageOutcomeOptions<TOutcome>):
   | TOutcome
   | typeof SEARCH_PAGINATION_COMPLETE
-  | typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
-  | typeof SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET => {
-  const readEmpty =
-    outcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason;
-  if (!readEmpty && outcome.type !== SEARCH_PAGINATION_COMPLETE.type) {
+  | typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE => {
+  if (outcome.type !== SEARCH_PAGINATION_COMPLETE.type) {
     return outcome;
   }
-  if (nextCursor === null) {
-    // Without the cursor nothing reaches what the empty read left.
-    return readEmpty
-      ? SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
-      : SEARCH_PAGINATION_COMPLETE;
-  }
-  return hitCount === 0
+  return nextCursor !== null && hitCount === 0
     ? SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
     : SEARCH_PAGINATION_COMPLETE;
 };

@@ -912,8 +912,8 @@ export const mergedCaseLawPageEnd = ({
       : single.nextCursor;
   return {
     nextCursor,
-    // Over the merged hits: a phrasing with nothing to show yet does not make
-    // the page empty while another one filled it.
+    // Over the merged hits: a phrasing that read empty keeps its stop beside
+    // another one's hits, so the page is never kept as the whole answer.
     paginationOutcome: toolSearchOutcome(
       searchPageOutcome({
         hitCount,

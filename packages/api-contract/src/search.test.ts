@@ -169,12 +169,17 @@ describe("a page's own outcome, over every stop, hit count and cursor", () => {
     (page) => {
       const outcome = searchPageOutcome(page);
       const endless = page.hitCount === 0 && page.nextCursor !== null;
-      // An empty page with a cursor is never complete, and only such a page
-      // is called empty.
+      // An empty page with a cursor is never complete. A page is called
+      // empty only when it is one, or when a part of it read empty.
       if (endless) {
         expect(isComplete(outcome)).toBe(false);
-      } else {
+      } else if (page.outcome !== SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE) {
         expect(outcome).not.toEqual(SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE);
+      }
+      // The weakest stop is kept: hits another part found never turn a stop
+      // of the moment into an answer the next caller may be served.
+      if (!isRepeatableSearchOutcome(page.outcome)) {
+        expect(isRepeatableSearchOutcome(outcome)).toBe(false);
       }
       // A page whose reads left something behind that no cursor reaches is
       // not complete either.

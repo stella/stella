@@ -707,6 +707,40 @@ describe("compat search reaching the public corpus", () => {
     });
   });
 
+  test("compat search keeps an empty read's stop beside statutes that filled the page", async () => {
+    await withCorpus(async () => {
+      searchDecisionsHandlerMock.mockResolvedValue({
+        hits: [],
+        nextCursor: "next-window",
+        paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+      });
+      searchLegislationHandlerMock.mockResolvedValue({
+        items: [statuteHit],
+        nextCursor: null,
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      });
+      const payload = await run({
+        context: createContext(),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "contract" }, context: callContext }),
+      });
+      // The decisions read stopped for want of time: the page holds a
+      // statute, and is still not the whole answer.
+      expect(payload).toMatchObject({
+        results: expect.arrayContaining([
+          expect.objectContaining({ title: statuteHit.title }),
+        ]),
+        nextCursor: expect.any(String),
+        paginationOutcome: toolSearchOutcome(
+          SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+        ),
+      });
+    });
+  });
+
   test.each([
     SEARCH_PAGINATION_COMPLETE,
     SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,

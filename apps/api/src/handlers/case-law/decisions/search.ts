@@ -5196,9 +5196,8 @@ export const searchCorpusIndexDecisions = async (
     return Result.ok({
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
-      // The relaxed scan's own stop: a page cut at its exclusion budget is
-      // not the end of the partial matches. Its cursor goes no further than
-      // here, so a scan that found nothing in what it read is a stopped one.
+      // The relaxed scan's own stop: a page cut at its exclusion budget, or
+      // one that read empty, is not the end of the partial matches.
       outcome: searchPageOutcome({
         hitCount: relaxedHitsPage.hits.length,
         nextCursor: null,
