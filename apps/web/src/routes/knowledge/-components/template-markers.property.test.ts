@@ -17,10 +17,16 @@ import {
   rewriteFieldMarkerPath,
 } from "@/routes/knowledge/-components/template-markers";
 
-const PATH_SEGMENTS = ["buyer", "name", "fee_2", "sub-total", "díl"] as const;
+const pathSegment = fc.constantFrom(
+  "buyer",
+  "name",
+  "fee_2",
+  "sub-total",
+  "díl",
+);
 
 const path = fc
-  .array(fc.constantFrom(...PATH_SEGMENTS), { minLength: 1, maxLength: 3 })
+  .array(pathSegment, { minLength: 1, maxLength: 3 })
   .map((segments) => segments.join("."));
 
 const identifier = fc.constantFrom("item", "party", "row");
@@ -45,13 +51,13 @@ const FILTER_CHAINS = [
 
 const filters = fc.constantFrom(...FILTER_CHAINS);
 
-const CONDITIONS = [
+const condition = fc.constantFrom(
   "signed",
   'country == "PL"',
   "not signed",
   'rent > 1000 and "guarantor" in parties',
   "deposit is defined",
-] as const;
+);
 
 const metaOfKind = (kind: DirectiveKind): fc.Arbitrary<MarkerMeta> => {
   switch (kind) {
@@ -78,9 +84,7 @@ const metaOfKind = (kind: DirectiveKind): fc.Arbitrary<MarkerMeta> => {
       // A chain belongs to a tag that names ONE boolean; an expression the
       // author wrote carries none, which is the grammar's own restriction.
       return fc.oneof(
-        fc
-          .constantFrom(...CONDITIONS)
-          .map((expr) => ({ kind, expr, filters: [] })),
+        condition.map((expr) => ({ kind, expr, filters: [] })),
         fc.tuple(path, filters).map(([expr, chain]) => ({
           kind,
           expr,

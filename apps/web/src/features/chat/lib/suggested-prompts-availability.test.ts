@@ -64,8 +64,9 @@ describe("resolveSuggestedPromptsAvailability", () => {
     }
   });
 
-  test("keeps persisted cancellations quiet and ineligible", () => {
-    for (const reason of ["superseded", "user-stop"] as const) {
+  test.each(["superseded", "user-stop"])(
+    "keeps persisted %s cancellations quiet and ineligible",
+    (reason) => {
       expect(
         resolveSuggestedPromptsAvailability({
           ...ELIGIBLE_INPUT,
@@ -75,8 +76,8 @@ describe("resolveSuggestedPromptsAvailability", () => {
           },
         }),
       ).toEqual({ status: "blocked", reason: "terminal-outcome" });
-    }
-  });
+    },
+  );
 
   test("offers no follow-up on a turn paused on its budget", () => {
     expect(

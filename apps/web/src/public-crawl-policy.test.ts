@@ -95,8 +95,9 @@ describe("public crawl policy", () => {
     expect(isPublicCrawlPath("/law/coverage", options)).toBe(false);
   });
 
-  test("enumerates the published tool pages for both namespaces", () => {
-    for (const toolsBasePath of ["/tools", "/knowledge/tools"] as const) {
+  test.each(["/tools", "/knowledge/tools"])(
+    "enumerates the published tool pages under %s",
+    (toolsBasePath) => {
       const enabled = { ...options, toolsBasePath };
       const rules = createPublicCrawlRules(enabled).filter(({ path }) =>
         path.startsWith(toolsBasePath),
@@ -116,8 +117,8 @@ describe("public crawl policy", () => {
         expect(isPublicCrawlPath(path, enabled)).toBe(true);
         expect(isPublicCrawlPath(`${path}/download`, enabled)).toBe(false);
       }
-    }
-  });
+    },
+  );
 
   test("keeps an organization's own Knowledge pages out of the crawl", () => {
     expect(isPublicCrawlPath("/knowledge/tools/catalogue", options)).toBe(true);

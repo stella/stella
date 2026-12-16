@@ -470,7 +470,7 @@ describe("what each role may do to a question column", () => {
     run: roles[role].authorize({ caseLawResearch: ["run"] }).success,
   });
 
-  test.each(["owner", "admin", "member"] as const)(
+  test.each(["owner", "admin", "member"])(
     "%s authors, answers and removes",
     (role) => {
       const grants = grantsFor(role);
@@ -485,7 +485,7 @@ describe("what each role may do to a question column", () => {
     },
   );
 
-  test.each(["intern", "external"] as const)(
+  test.each(["intern", "external"])(
     "%s reads the answers and may only take a question off the search",
     (role) => {
       const grants = grantsFor(role);

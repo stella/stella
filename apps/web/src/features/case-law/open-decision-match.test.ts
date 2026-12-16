@@ -15,13 +15,14 @@ const first: Hit = { id: "first" };
 const second: Hit = { id: "second" };
 
 describe("decisionMatchToOpen", () => {
-  test("a unique match opens without a note", () => {
-    for (const basis of ["identifier", "selector", "docket"] as const) {
+  test.each(["identifier", "selector", "docket"])(
+    "a unique %s match opens without a note",
+    (basis) => {
       expect(
         decisionMatchToOpen<Hit>({ basis, decision: first, status: "unique" }),
       ).toEqual({ decision: first, fileMayHoldOthers: false });
-    }
-  });
+    },
+  );
 
   test("one decision found in a file that may hold more opens with the note", () => {
     expect(

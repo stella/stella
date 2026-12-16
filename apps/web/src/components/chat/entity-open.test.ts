@@ -63,18 +63,19 @@ describe("isFileActiveInMainRoute", () => {
   });
 });
 
-test("opening an email citation switches an existing tab to preview", () => {
-  const source = {
-    entityId: "entity-1",
-    entityName: "Message",
-    fieldId: "field-email",
-    fileName: "message.eml",
-    mimeType: "message/rfc822",
-    pdfFileId: null,
-    propertyId: "property-1",
-  };
+test.each(["attachments", "metadata", "versions"])(
+  "opening an email citation switches an existing tab from %s to preview",
+  (facet) => {
+    const source = {
+      entityId: "entity-1",
+      entityName: "Message",
+      fieldId: "field-email",
+      fileName: "message.eml",
+      mimeType: "message/rfc822",
+      pdfFileId: null,
+      propertyId: "property-1",
+    };
 
-  for (const facet of ["attachments", "metadata", "versions"] as const) {
     useInspectorTabsStore.setState({
       activeId: null,
       minimized: true,
@@ -108,8 +109,8 @@ test("opening an email citation switches an existing tab to preview", () => {
         .getState()
         .tabs.find((tab) => tab.id === source.fieldId),
     ).toMatchObject({ facet: "preview", type: "pdf" });
-  }
-});
+  },
+);
 
 test("an email citation the document page already shows opens on its metadata", () => {
   const source = {

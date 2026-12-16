@@ -600,7 +600,7 @@ describe("Knowledge for every visitor, on one live client", () => {
     view.unmount();
   });
 
-  test.each(["empty", "missing"] as const)(
+  test.each(["empty", "missing"])(
     "public template surfaces hide an %s catalogue",
     async (state) => {
       session = "anonymous";

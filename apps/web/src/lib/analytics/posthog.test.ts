@@ -1796,7 +1796,7 @@ describe("PostHog browser analytics adapter", () => {
 
   // A header whose message is frame-shaped is still a header: no engine
   // may read it as a frame, with or without frames beneath it.
-  test.each(["callsite", "v8"] as const)(
+  test.each(["callsite", "v8"])(
     "stack redaction drops a frame-shaped header under %s syntax",
     (syntax) => {
       expect(

@@ -15,19 +15,21 @@ describe("the visitor's analysis offer", () => {
     ).toBeUndefined();
   });
 
-  test("stands while the AI notes are shown and nothing has run", () => {
-    for (const notesFilter of ["all", "ai"] as const) {
+  test.each(["all", "ai"])(
+    "stands while %s notes are shown and nothing has run",
+    (notesFilter) => {
       expect(
         resolveVisitorOffer({ analysisStatus: "idle", notesFilter, onRequest }),
       ).toBe(onRequest);
-    }
-  });
+    },
+  );
 
-  test("gives way once an analysis exists or is under way", () => {
-    for (const analysisStatus of ["generating", "done", "error"] as const) {
+  test.each(["generating", "done", "error"])(
+    "gives way when analysis status is %s",
+    (analysisStatus) => {
       expect(
         resolveVisitorOffer({ analysisStatus, notesFilter: "all", onRequest }),
       ).toBeUndefined();
-    }
-  });
+    },
+  );
 });

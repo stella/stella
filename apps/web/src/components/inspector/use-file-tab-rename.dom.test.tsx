@@ -916,11 +916,12 @@ test("download errors preserve every admission refusal for all renditions", asyn
   }
 });
 
-test("original and PDF download refusals retain localized status reasons without raw server details", async () => {
-  const { APIError, toAPIError } = await import("@/lib/errors/api");
-  const { notifyUserError } = await import("@/lib/errors/user-toast");
-  const privateMessage = "Private storage account and object details";
-  for (const variant of ["original", "pdf"] as const) {
+test.each(["original", "pdf"])(
+  "%s download refusals retain localized status reasons without raw server details",
+  async (variant) => {
+    const { APIError, toAPIError } = await import("@/lib/errors/api");
+    const { notifyUserError } = await import("@/lib/errors/user-toast");
+    const privateMessage = "Private storage account and object details";
     for (const status of [403, 404, 409, 500]) {
       const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
         Response.json({ message: privateMessage }, { status }),
@@ -956,5 +957,5 @@ test("original and PDF download refusals retain localized status reasons without
         fetch.mockRestore();
       }
     }
-  }
-});
+  },
+);

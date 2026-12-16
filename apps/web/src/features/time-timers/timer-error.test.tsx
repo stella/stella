@@ -19,12 +19,12 @@ const renderError = (error: Error | null, locale: keyof typeof catalogs) =>
   );
 
 describe("timer inline refusal alerts", () => {
-  for (const locale of ["en", "ar"] as const) {
+  describe.each(["en", "ar"])("%s", (locale) => {
     for (const [code, messageKey] of [
       ["narrative_required", "narrativeRequired"],
       ["time_period_locked", "periodLocked"],
     ] as const) {
-      test(`${code} shows a localized actionable alert in ${locale}`, () => {
+      test(`${code} shows a localized actionable alert`, () => {
         const markup = renderError(
           new APIError({ code, status: 409, message: "Server refusal" }),
           locale,
@@ -37,7 +37,7 @@ describe("timer inline refusal alerts", () => {
         expect(markup).not.toContain("Server refusal");
       });
     }
-  }
+  });
 
   test("no error renders no alert", () => {
     expect(renderError(null, "en")).toBe("");

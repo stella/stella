@@ -54,13 +54,9 @@ describe("selectAppFrame", () => {
     expect(frameFor(APP_FRAME_SCOPE.knowledge)).toBe("none");
   });
 
-  test("signed-in routes ignore the session state", () => {
-    for (const audience of [
-      "checking",
-      "anonymous",
-      "unavailable",
-      "member",
-    ] as const) {
+  test.each(["checking", "anonymous", "unavailable", "member"])(
+    "signed-in routes ignore the %s session state",
+    (audience) => {
       expect(
         selectAppFrame({
           scope: APP_FRAME_SCOPE.member,
@@ -70,8 +66,8 @@ describe("selectAppFrame", () => {
           audience,
         }),
       ).toBe("member");
-    }
-  });
+    },
+  );
 
   test("with Knowledge behind sign-in it behaves like any signed-in route", () => {
     expect(

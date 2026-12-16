@@ -356,10 +356,6 @@
     "reason": "Existing MENU_NAVIGATION_KEYS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/components/chat/entity-open.test.ts::<module>::domain:[\"attachments\",\"metadata\",\"versions\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/components/chat/prompt-slash-list.logic.ts::SECTION_ORDER::domain:[\"private\",\"team\",\"built-in\",\"commands\"]::1",
     "reason": "Existing SECTION_ORDER domain; contract ownership pending migration."
   },
@@ -416,15 +412,7 @@
     "reason": "Existing InspectorGroupEditor UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/components/inspector/inspector-group-rail.test.tsx::<module>::domain:[\"en\",\"ar\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/components/inspector/inspector-route-boundary.test.ts::SHARED_INSPECTOR_MODULE_DIRS::domain:[\"components/inspector\",\"features/chat\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/components/inspector/inspector-tabs-slice.test.ts::entityIds::domain:[\"task-1\",\"file-1\",\"task-2\",\"file-2\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
@@ -442,10 +430,6 @@
   {
     "id": "apps/web/src/components/inspector/skill-history/skill-history.logic.ts::SKILL_PROPOSAL_STATUSES::domain:[\"draft\",\"proposed\",\"accepted\",\"rejected\"]::1",
     "reason": "Existing SKILL_PROPOSAL_STATUSES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/inspector/use-file-tab-rename.dom.test.tsx::<module>::domain:[\"original\",\"pdf\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/components/legal-reader/annotations/guest-annotation-store.logic.ts::guestAnnotationSchema::minLength:1::1",
@@ -588,23 +572,11 @@
     "reason": "Existing DECISION_FACT_KINDS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/case-law/components/case-viewer/decision-workspace.logic.test.ts::<module>::domain:[\"all\",\"ai\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/case-law/components/case-viewer/decision-workspace.logic.test.ts::<module>::domain:[\"generating\",\"done\",\"error\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/features/case-law/decision-find.logic.test.ts::<module>::domain:[\"caseNumber\",\"court\",\"headnote\",\"summary\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/features/case-law/decision-find.logic.test.ts::<module>::domain:[\"date\",\"citedBy\",\"language\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/case-law/open-decision-match.test.ts::<module>::domain:[\"identifier\",\"selector\",\"docket\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
@@ -616,23 +588,11 @@
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
-    "id": "apps/web/src/features/case-law/research/question-columns.logic.test.ts::<module>::domain:[\"intern\",\"external\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/case-law/research/question-columns.logic.test.ts::<module>::domain:[\"owner\",\"admin\",\"member\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/features/case-law/research/question-columns.logic.ts::QUESTION_COLUMN_ACTIONS::domain:[\"edit\",\"run\",\"remove\",\"delete\"]::1",
     "reason": "Existing QUESTION_COLUMN_ACTIONS domain; contract ownership pending migration."
   },
   {
     "id": "apps/web/src/features/chat/lib/suggested-prompts-availability.test.ts::<module>::domain:[\"client-disconnected\",\"timeout\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/chat/lib/suggested-prompts-availability.test.ts::<module>::domain:[\"superseded\",\"user-stop\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
@@ -642,10 +602,6 @@
   {
     "id": "apps/web/src/features/guides/guide-engine.ts::PRESERVED_TARGET_ATTRIBUTES::domain:[\"aria-controls\",\"aria-expanded\",\"aria-haspopup\"]::1",
     "reason": "Existing PRESERVED_TARGET_ATTRIBUTES domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/features/knowledge/knowledge-audience.dom.test.tsx::<module>::domain:[\"empty\",\"missing\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/features/knowledge/public/public-knowledge-keys.ts::publicKnowledgeKeys::domain:[\"knowledge\",\"public\"]::1",
@@ -664,14 +620,6 @@
     "reason": "Existing SKELETON_ROWS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/features/statutes/components/statute-search-results.test.tsx::<module>::domain:[\"strict\",\"relaxed\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/features/time-timers/timer-error.test.tsx::<module>::domain:[\"en\",\"ar\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/features/time-timers/timer-form.tsx::TimerForm::maxLength:10000::1",
     "reason": "Existing TimerForm UI validation or presentation bound; contract migration pending."
   },
@@ -682,10 +630,6 @@
   {
     "id": "apps/web/src/lib/analytics/posthog-ingestion.ts::INGESTION_REQUIRED_KEYS::domain:[\"token\",\"distinct_id\",\"$cookieless_mode\"]::1",
     "reason": "Existing INGESTION_REQUIRED_KEYS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/lib/analytics/posthog.test.ts::<module>::domain:[\"callsite\",\"v8\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/lib/analytics/posthog.ts::WEB_VITALS_CONTEXT_KEYS::domain:[\"$session_id\",\"$window_id\",\"$browser\",\"$browser_version\",\"$os\",\"$device_type\",\"$viewport_height\",\"$viewport_width\"]::1",
@@ -788,28 +732,12 @@
     "reason": "Existing MATTERS_SORT_KEYS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/public-crawl-policy.test.ts::<module>::domain:[\"/tools\",\"/knowledge/tools\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/-app-frame.logic.test.ts::<module>::domain:[\"checking\",\"anonymous\",\"unavailable\",\"member\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/routes/-app-frame.logic.test.ts::<module>::domain:[\"checking\",\"unresolved\",\"none\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/-protected-pending-skeleton.tsx::PINNED_ROW_KEYS::domain:[\"a\",\"b\",\"c\"]::1",
     "reason": "Existing PINNED_ROW_KEYS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/-session-activity.test.ts::<module>::domain:[\"abort\",\"dispose\",\"failure\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/-session-activity.test.ts::<module>::domain:[\"visible\",\"hidden\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/_protected.contacts/-components/contact-communication-editor.tsx::ContactCommunicationEditor::maxLength:7::1",
@@ -932,23 +860,7 @@
     "reason": "Existing NumberSeriesForm UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/seller-profile-refusal.test.tsx::<module>::domain:[\"en\",\"ar\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy-card.test.tsx::<module>::domain:[\"member\",\"intern\",\"external\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy-card.test.tsx::<module>::domain:[\"minimumUnit\",\"minimumUnitHelp\",\"editWindow\",\"editWindowHelp\",\"lockedThrough\",\"lockedThroughHelp\",\"narrativeRequired\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy-card.test.tsx::<module>::domain:[\"owner\",\"admin\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.settings/organization/-components/organization/time-policy-card.test.tsx::ROLES::domain:[\"owner\",\"admin\",\"member\",\"intern\",\"external\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
@@ -1002,10 +914,6 @@
   {
     "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-utils.ts::TASK_DATE_IDS::domain:[\"_due-date\",\"_start-date\"]::1",
     "reason": "Existing TASK_DATE_IDS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/correspondence-provenance.logic.test.ts::<module>::domain:[\"forwarded_inline\",\"forwarded_attachment\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-refusal.dom.test.tsx::<module>::domain:[\"docx\",\"pdf\"]::1",
@@ -1104,10 +1012,6 @@
     "reason": "Existing ClauseFormDialogBody UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/routes/knowledge/-components/clause-publication.dom.test.tsx::<module>::domain:[\"en\",\"ar\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/routes/knowledge/-components/flow-examples.ts::FLOW_EXAMPLE_KEYS::domain:[\"nda-intake\",\"due-diligence\",\"document-summary\"]::1",
     "reason": "Existing FLOW_EXAMPLE_KEYS domain; contract ownership pending migration."
   },
@@ -1130,14 +1034,6 @@
   {
     "id": "apps/web/src/routes/knowledge/-components/template-list.tsx::TemplateGuidanceDialogBody::maxLength:10000::2",
     "reason": "Existing TemplateGuidanceDialogBody UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::CONDITIONS::domain:[\"signed\",\"country == \\\"PL\\\"\",\"not signed\",\"rent > 1000 and \\\"guarantor\\\" in parties\",\"deposit is defined\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
-    "id": "apps/web/src/routes/knowledge/-components/template-markers.property.test.ts::PATH_SEGMENTS::domain:[\"buyer\",\"name\",\"fee_2\",\"sub-total\",\"díl\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/knowledge/-components/template-studio-inspector.tsx::STUDIO_FACETS::domain:[\"fields\",\"guidance\",\"history\",\"fill\"]::1",
@@ -1168,16 +1064,8 @@
     "reason": "Existing SCOPE_ORDER domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/law/-statutes-index.logic.test.ts::<module>::domain:[\"enter\",\"preload\",\"stay\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
-  },
-  {
     "id": "apps/web/src/routes/law/index.tsx::searchSchema::maxLength:3::1",
     "reason": "Existing searchSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/onboarding/-components/onboarding-layout-assets.test.ts::<module>::domain:[\"light\",\"dark\"]::1",
-    "reason": "Local test input domain or bound; retained for fixture coverage."
   },
   {
     "id": "apps/web/src/routes/onboarding/-components/steps/download-step.tsx::DOWNLOAD_TARGETS::domain:[\"desktop\",\"assistant\",\"browser\"]::1",

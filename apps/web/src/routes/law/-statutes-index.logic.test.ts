@@ -140,8 +140,9 @@ describe("a column order in the list address", () => {
 });
 
 describe("public statute full-text loader", () => {
-  for (const cause of ["enter", "preload", "stay"] as const) {
-    test(`${cause} returns the server shell without starting API queries`, async () => {
+  test.each(["enter", "preload", "stay"])(
+    "%s returns the server shell without starting API queries",
+    async (cause) => {
       const requests: string[] = [];
       const fetch = spyOn(globalThis, "fetch").mockImplementation(
         Object.assign(
@@ -171,6 +172,6 @@ describe("public statute full-text loader", () => {
         fetch.mockRestore();
         queryClient.clear();
       }
-    });
-  }
+    },
+  );
 });
