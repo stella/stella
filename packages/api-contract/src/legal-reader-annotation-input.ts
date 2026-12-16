@@ -3,13 +3,13 @@ import * as v from "valibot";
 import { READER_TEXT_QUOTE_CONTEXT_LENGTH } from "@stll/legal-ast/reader-text-quote";
 
 import {
+  READER_ANNOTATION_BLOCK_ANCHOR_MAX_LENGTH,
   READER_ANNOTATION_MAX_SPANS,
   READER_ANNOTATION_MIN_SPANS,
   READER_ANNOTATION_QUOTE_MAX_LENGTH,
 } from "./legal-reader-annotations";
 
 const READER_ANNOTATION_SPAN_LIMITS = {
-  blockAnchorIdMaxLength: 64,
   startOffsetMin: 0,
   endOffsetMin: 1,
 } as const;
@@ -28,7 +28,7 @@ const spanSchema = v.object({
   blockAnchorId: v.pipe(
     v.string(),
     v.minLength(1),
-    v.maxLength(READER_ANNOTATION_SPAN_LIMITS.blockAnchorIdMaxLength),
+    v.maxLength(READER_ANNOTATION_BLOCK_ANCHOR_MAX_LENGTH),
   ),
   startOffset: v.pipe(
     v.number(),

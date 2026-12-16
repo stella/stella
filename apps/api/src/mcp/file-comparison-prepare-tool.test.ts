@@ -237,6 +237,30 @@ describe("prepare_file_comparison", () => {
     );
   });
 
+  test("accepts the longest filename and smallest upload together", async () => {
+    const harness = createHarness();
+    const base = {
+      name: ".docx".padStart(255, "ř"),
+      size: 1,
+      sha256_hex: BASE_SHA,
+    };
+    dataOf(await harness.run(validArgs({ base })));
+    expect(harness.inserted).toHaveLength(1);
+  });
+
+  test("refuses oversized filenames and empty uploads before reserving either file", async () => {
+    const harness = createHarness();
+    for (const { name, size, field } of [
+      { name: ".docx".padStart(256, "ř"), size: 1, field: "base.name" },
+      { name: "Draft.docx", size: 0, field: "base.size" },
+    ]) {
+      const base = { name, size, sha256_hex: BASE_SHA };
+      const error = errorOf(await harness.run(validArgs({ base })));
+      expect(error.issues?.map(({ path }) => path)).toContain(field);
+    }
+    expect(harness.inserted).toHaveLength(0);
+  });
+
   test("refuses a size past the document limit, naming the field", async () => {
     const harness = createHarness();
 

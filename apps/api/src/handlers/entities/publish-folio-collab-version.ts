@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { folioCollabSnapshotCounterSchema } from "@stll/api-contract/folio-collab";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
@@ -73,7 +74,7 @@ export const isFolioCollabIdempotencyConstraintError = (error: unknown) =>
 
 const publishFolioCollabVersionBodySchema = v.object({
   description: v.exactOptional(v.pipe(v.string(), v.maxLength(1024))),
-  expectedGeneration: v.pipe(v.number(), v.integer(), v.minValue(0)),
+  expectedGeneration: folioCollabSnapshotCounterSchema,
   expectedSha256Hex: v.pipe(v.string(), v.minLength(64), v.maxLength(64)),
   idempotencyKey: v.pipe(v.string(), v.uuid()),
   label: v.exactOptional(v.pipe(v.string(), v.maxLength(128))),

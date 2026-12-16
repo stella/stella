@@ -1,5 +1,7 @@
 import * as v from "valibot";
 
+import { DOCUMENT_VERSION_ANNOTATION_LIMITS } from "@stll/api-contract/limits";
+
 import { updateVersionAnnotation } from "@/api/handlers/entities/version-annotation";
 import type { VersionAnnotationTarget } from "@/api/handlers/entities/version-annotation";
 import { entityVersionRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -13,7 +15,13 @@ const paramsSchema = workspaceParams({
 });
 
 const bodySchema = v.object({
-  description: v.union([v.pipe(v.string(), v.maxLength(1024)), v.null()]),
+  description: v.union([
+    v.pipe(
+      v.string(),
+      v.maxLength(DOCUMENT_VERSION_ANNOTATION_LIMITS.descriptionMaxLength),
+    ),
+    v.null(),
+  ]),
 });
 
 const config = {
@@ -21,7 +29,7 @@ const config = {
   contract: "patch",
   description:
     "Set or clear the free-text description on one version of a document, up " +
-    "to 1024 characters. An annotation only: no file and no field value " +
+    `to ${DOCUMENT_VERSION_ANNOTATION_LIMITS.descriptionMaxLength} characters. An annotation only: no file and no field value ` +
     "changes. A version tombstoned by entities.versions.delete is refused. " +
     "Use entities.versions.label.update for the short label instead.",
   permissions: { entity: ["update"] },

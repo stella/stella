@@ -245,6 +245,11 @@ export const READER_PAGE_MAX_CHARS = 60_000;
 export const READER_PROVISION_ANCHOR_MIN_CHARS = 1;
 export const READER_PROVISION_ANCHOR_MAX_CHARS = 256;
 
+export const DOCUMENT_VERSION_ANNOTATION_LIMITS = {
+  labelMaxLength: 128,
+  descriptionMaxLength: 1024,
+} as const;
+
 /**
  * Smallest file a presigned upload may declare, single or in a dropped folder.
  * An empty document is never a legitimate upload, so the API refuses it before

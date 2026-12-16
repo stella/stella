@@ -1,37 +1,5 @@
 [
   {
-    "id": "apps/api/src/mcp/document-tools.ts::saveDocumentArgsSchema::maxLength:1024::1",
-    "reason": "Existing saveDocumentArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/document-tools.ts::saveDocumentArgsSchema::maxLength:128::1",
-    "reason": "Existing saveDocumentArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/file-comparison-links-tool.ts::linkedFileSchema::maxLength:255::1",
-    "reason": "Existing linkedFileSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/file-comparison-prepare-tool.ts::comparisonFileSchema::maxLength:255::1",
-    "reason": "Existing comparisonFileSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/file-comparison-prepare-tool.ts::comparisonFileSchema::minValue:1::1",
-    "reason": "Existing comparisonFileSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/reader-annotation-tools.ts::passageSchema::maxLength:64::1",
-    "reason": "Existing passageSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/stella-tools.ts::readCaseLawDecisionArgsSchema::minValue:1::1",
-    "reason": "Existing readCaseLawDecisionArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
-    "id": "apps/api/src/mcp/template-tools.ts::saveFilledTemplateArgsSchema::maxLength:128::1",
-    "reason": "Existing saveFilledTemplateArgsSchema MCP input bound; shared LIMITS migration pending."
-  },
-  {
     "id": "apps/web/src/components/ai-config-role-models.logic.ts::PROVIDER_KEYS::domain:[\"google\",\"anthropic\",\"openai\",\"openrouter\",\"mistral\",\"bedrock\"]::1",
     "reason": "Existing PROVIDER_KEYS domain; contract ownership pending migration."
   },
@@ -100,18 +68,6 @@
     "reason": "Existing evidenceReferenceSchema UI validation or presentation bound; contract migration pending."
   },
   {
-    "id": "apps/web/src/components/docx/use-folio-collaboration-room.ts::flushResponseSchema::minValue:0::1",
-    "reason": "Existing flushResponseSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/docx/use-folio-collaboration-room.ts::joinResponseSchema::minValue:0::1",
-    "reason": "Existing joinResponseSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/components/docx/use-folio-collaboration-room.ts::refreshResponseSchema::minValue:0::1",
-    "reason": "Existing refreshResponseSchema UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/components/entity-views/types.ts::PROPOSAL_TYPES::domain:[\"task\",\"deadline\"]::1",
     "reason": "Existing PROPOSAL_TYPES domain; contract ownership pending migration."
   },
@@ -158,10 +114,6 @@
   {
     "id": "apps/web/src/components/pdf/versions-sidebar.tsx::MENU_OWNED_KEYS::domain:[\"Escape\",\"ArrowDown\",\"ArrowUp\"]::1",
     "reason": "Existing MENU_OWNED_KEYS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/components/pdf/versions-sidebar.tsx::VersionLabelInput::maxLength:128::1",
-    "reason": "Existing VersionLabelInput UI validation or presentation bound; contract migration pending."
   },
   {
     "id": "apps/web/src/components/registry-credential-setup.tsx::inputProps::maxLength:2000::1",

@@ -1,5 +1,8 @@
 import * as v from "valibot";
 
+/** A stored filename keeps at most this many UTF-16 code units, including its suffix. */
+export const MAX_FILENAME_LENGTH = 255;
+
 /**
  * Branded type for filenames that have been sanitized.
  *
@@ -22,7 +25,6 @@ export type SanitizedFileName = v.InferOutput<typeof sanitizedFileNameSchema>;
  */
 const UNSAFE_CHARS_RE = /["/\\<>\r\n\0|*?:]/gu;
 const PATH_TRAVERSAL_RE = /\.\./gu;
-const MAX_FILENAME_LENGTH = 255;
 
 /**
  * Every format character (`Cf`) except ZWNJ and ZWJ: those two select letter
@@ -80,7 +82,7 @@ export const sanitizeFilename = (name: string): SanitizedFileName => {
 
 /**
  * Sanitize a filename while preserving its extension. The base name is
- * truncated, not the extension, when the total exceeds 255 characters.
+ * truncated, not the extension, when the total exceeds the filename limit.
  */
 export const sanitizeFilenamePreservingExtension = (
   name: string,

@@ -18,6 +18,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { presignUploadUrl, putPresignedUpload } from "@/api/lib/s3-presign";
 import { parseSafeOutboundUrl } from "@/api/lib/safe-outbound-fetch";
+import { MAX_FILENAME_LENGTH } from "@/api/lib/sanitize-filename";
 import { hasEffectiveAuthority } from "@/api/mcp/effective-authority";
 import {
   FILE_COMPARISON_MAX_BYTES,
@@ -67,7 +68,7 @@ const linkedFileSchema = (side: ComparisonSide) =>
           v.string(),
           v.trim(),
           v.minLength(LIMITS.mcpNonEmptyMin),
-          v.maxLength(255),
+          v.maxLength(MAX_FILENAME_LENGTH),
           v.description(
             "File name to show the user, including the .docx suffix; " +
               "defaults to the last path segment of the link.",

@@ -20,25 +20,29 @@ export const FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME = {
   rematerializeFromDocx: "rematerialize-from-docx",
 } as const;
 
-const snapshotGenerationSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
+export const folioCollabSnapshotCounterSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(0),
+);
 
 export const folioCollabSnapshotLoadResponseSchema = v.variant("loadOutcome", [
   v.strictObject({
     loadOutcome: v.literal(FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME.loaded),
-    generation: snapshotGenerationSchema,
+    generation: folioCollabSnapshotCounterSchema,
     /** The DOCX the room was seeded from: its authority reads revision 0 from it. */
     seedDocxBase64: v.pipe(v.string(), v.minLength(1)),
     snapshotBase64: v.nullable(v.string()),
-    snapshotRevision: snapshotGenerationSchema,
+    snapshotRevision: folioCollabSnapshotCounterSchema,
   }),
   v.strictObject({
     loadOutcome: v.literal(
       FOLIO_COLLAB_SNAPSHOT_LOAD_OUTCOME.rematerializeFromDocx,
     ),
-    generation: snapshotGenerationSchema,
-    resetGeneration: snapshotGenerationSchema,
+    generation: folioCollabSnapshotCounterSchema,
+    resetGeneration: folioCollabSnapshotCounterSchema,
     snapshotBase64: v.null(),
-    snapshotRevision: snapshotGenerationSchema,
+    snapshotRevision: folioCollabSnapshotCounterSchema,
   }),
 ]);
 
@@ -51,11 +55,15 @@ export type FolioCollabFlushRequest = {
   type: typeof FOLIO_COLLAB_FLUSH_REQUEST_TYPE;
 };
 
-export type FolioCollabFlushResponse = {
-  requestId: string;
-  snapshotRevision: number;
-  type: typeof FOLIO_COLLAB_FLUSH_RESPONSE_TYPE;
-};
+export const folioCollabFlushResponseSchema = v.strictObject({
+  requestId: v.pipe(v.string(), v.uuid()),
+  snapshotRevision: folioCollabSnapshotCounterSchema,
+  type: v.literal(FOLIO_COLLAB_FLUSH_RESPONSE_TYPE),
+});
+
+export type FolioCollabFlushResponse = v.InferOutput<
+  typeof folioCollabFlushResponseSchema
+>;
 
 /**
  * Hocuspocus appends its document name to a static Redis prefix. Keeping the
