@@ -274,12 +274,18 @@ const REVIEWED_MODEL_EXCLUSIONS = {
     "2026-12-09: third-party relay; GLM model served through the Mistral platform, not a Mistral model",
   "openai:gpt-6-astra-healthcare":
     "2026-12-09: domain variant; healthcare variant of GPT-6 Astra, the offered general model",
+  "openai:gpt-6-luna-healthcare":
+    "2026-12-16: domain variant; healthcare variant of GPT-6 Luna, the offered general model",
   "openai:gpt-6.1-sol-healthcare":
     "2026-12-09: domain variant; healthcare variant of GPT-6.1 Sol, the offered general model",
+  "openai:gpt-6.1-terra-healthcare":
+    "2026-12-16: domain variant; healthcare variant of GPT-6.1 Terra, the offered general model",
   "openai:gpt-6.2-astra-healthcare":
     "2026-12-09: domain variant; healthcare variant of GPT-6.2 Astra, the offered general model",
   "openai:gpt-6.2-sol-healthcare":
     "2026-12-09: domain variant; healthcare variant of GPT-6.2 Sol, the offered general model",
+  "openai:gpt-6.3-astra-healthcare":
+    "2026-12-16: domain variant; healthcare variant of GPT-6.3 Astra, the offered general model",
   "openai:gpt-5.6-sol":
     "2026-08-28: duplicate alias; OpenAI's gpt-5.6 alias routes to Sol and is the offered picker ID",
   "openai:gpt-daybreak-blue-latest":

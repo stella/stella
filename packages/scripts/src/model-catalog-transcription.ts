@@ -33,6 +33,8 @@ export const REVIEWED_UNOFFERED_TRANSCRIPTION_MODELS: Readonly<
   Record<string, string>
 > = {
   "assemblyai/universal-3-5-pro": "2026-11-16: superseded by Universal-3.6 Pro",
+  "cohere/transcribe-2": "2026-12-16: not yet evaluated for dictation",
+  "cohere/transcribe-2-nano": "2026-12-16: not yet evaluated for dictation",
   "elevenlabs/scribe-v2-medical":
     "2026-11-16: medical vocabulary variant of Scribe v2",
   "fish-audio/transcribe-1": "2026-11-16: not yet evaluated for dictation",
