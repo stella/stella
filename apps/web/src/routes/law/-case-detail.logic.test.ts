@@ -594,18 +594,17 @@ describe("retired copy redirect", () => {
         ),
       },
     });
-    return await loadPublicCaseLawDecisionRoute({
-      hash,
-      params: {
-        country: "cze",
-        court: "synthetic-court",
-        slug: "synthetic-copy",
-      },
-      queryClient,
-      search: {},
-    }).then(
-      () => panic("Expected the retired copy to redirect."),
-      (error: unknown) => error,
+    return await rejectionOf(
+      loadPublicCaseLawDecisionRoute({
+        hash,
+        params: {
+          country: "cze",
+          court: "synthetic-court",
+          slug: "synthetic-copy",
+        },
+        queryClient,
+        search: {},
+      }),
     );
   };
 
