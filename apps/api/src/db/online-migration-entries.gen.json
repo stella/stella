@@ -60,6 +60,11 @@
     "type": "constraints"
   },
   {
+    "id": "constraints-case-law-reconciliation-items-status-values",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
     "id": "constraints-case-law-replay-blocked-reason-constraints",
     "lifecycle": "pending",
     "type": "constraints"
