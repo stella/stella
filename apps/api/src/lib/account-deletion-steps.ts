@@ -162,6 +162,7 @@ import {
   brandPersistedUserId,
   brandPersistedWorkspaceId,
 } from "@/api/lib/safe-id-boundaries";
+import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 import { fileComparisonObjectKey } from "@/api/lib/uploads/file-comparison/uploads";
 import { outsideRetainedMatters } from "@/api/lib/workspaces/legal-holds/retained-matters";
@@ -1154,7 +1155,12 @@ export const deleteDesktopEditSessionsAndHandoffs = async ({
           desktopEditSessions.workspaceId,
           retainedWorkspaceIds,
         ),
-        isNotNull(desktopEditSessions.checkpointUpdatedAt),
+        // An expired session's row no longer names its checkpoint, but the
+        // object is kept for the retention period.
+        or(
+          isNotNull(desktopEditSessions.checkpointUpdatedAt),
+          sql`${desktopEditSessions.closedAt} > now() - (${UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS} * interval '1 millisecond')`,
+        ),
       ),
     );
   s3KeysToDelete.push(

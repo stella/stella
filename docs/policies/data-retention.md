@@ -123,6 +123,7 @@ Handler: `apps/api/src/handlers/templates/delete.ts`
 | Data type                           | Retention                                                    |
 | ----------------------------------- | ------------------------------------------------------------ |
 | Workspace content (entities, files) | Until explicitly deleted by the user or workspace owner      |
+| Unpublished desktop edits           | 30 days after the session expires or is refused              |
 | User sessions                       | Managed by `better-auth`; sessions expire per configured TTL |
 | Application logs                    | Per hosting provider retention policy                        |
 
@@ -131,6 +132,11 @@ content. Deletion is immediate and irreversible upon request,
 except for a single document version: deleting one sets its
 `deletedAt` and keeps its row and objects with the document.
 Deleting the document removes all of its versions.
+
+A desktop edit that was saved to stella but became no document version is
+kept for recovery for 30 days after its session expires or is refused because
+the document changed. Account, workspace, and organization deletion remove it
+earlier.
 
 ## Enforcement
 

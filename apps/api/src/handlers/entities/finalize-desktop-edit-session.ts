@@ -9,6 +9,7 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
+  bufferObjectCleanupIntents,
   cellMetadata,
   desktopEditSessions,
   entities,
@@ -89,6 +90,7 @@ import {
 } from "@/api/lib/s3";
 import type { S3ObjectWriteCertainty } from "@/api/lib/s3";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
+import { buildDesktopEditCheckpointCleanupIntents } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import {
   processExtraction,
   requestNativeExtractionRun,
@@ -428,6 +430,7 @@ export const finalizeDesktopEditSessionHandler = async ({
       });
 
       if (entity.currentVersionId !== editSession.baseVersionId) {
+        const closedAt = new Date();
         const closed = await transition({
           tx,
           spec: TRANSITIONS.desktopEditSessions,
@@ -435,7 +438,7 @@ export const finalizeDesktopEditSessionHandler = async ({
           options: {
             from: ["open"],
             to: "cancelled",
-            set: { closedAt: new Date() },
+            set: { closedAt },
           },
           recordTransitionAuditEvent: async (auditTx) => {
             await recordAuditEvent(auditTx, {
@@ -459,7 +462,21 @@ export const finalizeDesktopEditSessionHandler = async ({
             return panic("Unhandled desktop edit session transition");
         }
 
-        checkpointKeyToDelete = checkpointKey;
+        // audit: skip - the audited transition above owns the delayed cleanup.
+        await tx.insert(bufferObjectCleanupIntents).values(
+          buildDesktopEditCheckpointCleanupIntents({
+            now: closedAt,
+            sessions: [
+              {
+                checkpointFileId: editSession.checkpointFileId,
+                checkpointSizeBytes: editSession.checkpointSizeBytes,
+                fileType: editSession.fileType,
+                organizationId: authorizedSession.value.organizationId,
+                workspaceId: authorizedSession.value.workspaceId,
+              },
+            ],
+          }),
+        );
 
         return {
           error: {

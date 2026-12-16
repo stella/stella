@@ -29,6 +29,7 @@ import { member, organization, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import {
   auditLogs,
+  BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
   bufferObjectCleanupIntents,
   desktopEditSessions,
   documentProcessingRuns,
@@ -57,6 +58,7 @@ import {
   createRedisClient,
 } from "@/api/lib/redis-client";
 import { OBJECT_READ_TIMEOUT_MS, S3ObjectBudgetError } from "@/api/lib/s3";
+import { UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS } from "@/api/lib/scheduler/tasks/desktop-edit-session-expiry-cleanup";
 import { requestNativeExtractionRun } from "@/api/lib/search/process-extraction";
 import { startSse, stopSse } from "@/api/lib/sse";
 import {
@@ -814,10 +816,27 @@ describe.skipIf(!enabled)("desktop close transition ownership", () => {
           kind === "finalized" ? "finalized" : "cancelled",
         );
         expect(state.session.closedAt).toEqual(new Date(clock.now()));
-        expect(state.intents).toEqual([]);
+        expect(state.intents).toEqual(
+          kind === "base_version_diverged"
+            ? [
+                expect.objectContaining({
+                  nextAttemptAt: new Date(
+                    clock.now() + UNLANDED_DESKTOP_CHECKPOINT_RETENTION_MS,
+                  ),
+                  objectKey: fixture.checkpointKey,
+                  status: BUFFER_OBJECT_CLEANUP_INTENT_STATUS.ORPHANED,
+                }),
+              ]
+            : [],
+        );
         if (kind === "released") {
           expect(result).toEqual({ released: true });
         } else if (kind === "base_version_diverged") {
+          expect(
+            fixture.store.objects.has(
+              `${envBase.S3_BUCKET}/${fixture.checkpointKey}`,
+            ),
+          ).toBe(true);
           expect(result).toBeInstanceOf(HttpStatusResponse);
           if (result instanceof HttpStatusResponse) {
             expect(result.code).toBe(409);
