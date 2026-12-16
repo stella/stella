@@ -8,11 +8,14 @@ import { chatMcpAppForTool } from "@/api/lib/chat/mcp-app-catalog";
 import { projectForChat } from "@/api/lib/chat/projection-schema";
 import type { ChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { containsRawUuid } from "@/api/lib/chat/uuid-mask";
+import {
+  ActionAdmissionError,
+  actionAdmissionRefusal,
+} from "@/api/lib/errors/action-admission-error";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
-import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import { mcpPublicReadCallerKey } from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import { BILLING_TOOL_HANDLERS } from "@/api/mcp/billing-tools";
 import { CAPABILITY_TOOL_HANDLERS } from "@/api/mcp/capability-tools";
@@ -45,6 +48,7 @@ import {
 import { STELLA_TOOL_HANDLERS } from "@/api/mcp/stella-tools";
 import { TEMPLATE_TOOL_HANDLERS } from "@/api/mcp/template-tools";
 import type { RequiresThirdPartyOutbound } from "@/api/mcp/third-party-outbound";
+import { runToolHandlerCall } from "@/api/mcp/tool-handler-call";
 import type {
   InternalToolResult,
   McpToolHandler,
@@ -52,7 +56,9 @@ import type {
   TypedHandlerDataByName,
 } from "@/api/mcp/tool-types";
 import {
+  internalFailureResult,
   serializeToolResult,
+  structuredErrorResult,
   validationErrorResult,
 } from "@/api/mcp/tool-utils";
 import { VERIFY_QUOTE_TOOL_HANDLERS } from "@/api/mcp/verify-quote-tools";
@@ -441,10 +447,17 @@ export const executeRegistryRead = async ({
   }
   const authorizedContext = authorization.context;
 
-  const invoke = async (invokeArgs: Record<string, unknown>) =>
-    await runAsCorpusSearchCaller(
-      mcpPublicReadCallerKey(authorizedContext),
-      async () =>
+  const invoke = async (invokeArgs: Record<string, unknown>) => {
+    const answered = await runToolHandlerCall({
+      toolName,
+      caller: authorizedContext,
+      // A chat turn outlives its request, so the read ends at the tool's
+      // deadline rather than with the request.
+      signal: undefined,
+      admit:
+        authorizedContext.testDependencies?.admitPublicRead ??
+        withMcpPublicReadAdmission,
+      run: async () =>
         handler === undefined
           ? await REGISTRY_READ_TOOL_HANDLERS[toolName]({
               args: invokeArgs,
@@ -456,7 +469,14 @@ export const executeRegistryRead = async ({
               toolName,
               handler,
             }),
-    );
+    });
+    if (Result.isOk(answered)) {
+      return answered.value;
+    }
+    return ActionAdmissionError.is(answered.error)
+      ? structuredErrorResult(actionAdmissionRefusal(answered.error))
+      : internalFailureResult(answered.error, `chat.${toolName}`);
+  };
   const response = await invoke(scoped.value);
   const finished = await finalizeToolEgress({
     outputSchema:

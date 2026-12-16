@@ -13,8 +13,6 @@ import { MCP_CAPABILITY_EXECUTORS } from "@stll/api-contract/mcp-capability-exec
 import { resolveDeprecatedInputAliases } from "@stll/api-contract/mcp-deprecated-aliases";
 import type { McpDeprecatedSingleRead } from "@stll/api-contract/mcp-deprecated-aliases";
 
-import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
-import { runWithSearchCallerSlotWait } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { captureError } from "@/api/lib/analytics/capture";
 import { runWithStatementCeiling } from "@/api/lib/db/statement-ceiling";
 import { resourcesAreVisible } from "@/api/lib/entities/resource-access";
@@ -22,9 +20,7 @@ import {
   ActionAdmissionError,
   actionAdmissionRefusal,
 } from "@/api/lib/errors/action-admission-error";
-import { runAsCorpusSearchCaller } from "@/api/lib/legal-search/corpus-index-admission";
 import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
-import { runWithPublicReadScope } from "@/api/lib/legal-search/public-read-timeout-context";
 import {
   isSearchIndexUnavailable,
   isSearchIndexUnavailableBody,
@@ -36,11 +32,7 @@ import {
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
-import {
-  mcpPublicReadCallerKey,
-  reportPublicReadSlotWait,
-  withMcpPublicReadAdmission,
-} from "@/api/lib/rate-limit/mcp-public-read-admission";
+import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { recordLibraryUsesAfterCommit } from "@/api/lib/templates/library-usage/record";
 import type { McpMode } from "@/api/mcp/constants";
 import {
@@ -79,16 +71,15 @@ import {
 import { matterRequiredResult } from "@/api/mcp/matter-requirement";
 import { observeMcpToolCall } from "@/api/mcp/observe-tool-call";
 import type { BoundaryTool } from "@/api/mcp/opaque-cursor-markers";
-import { requestSlotWait } from "@/api/mcp/public-read-request";
 import {
   getStaticMcpToolDefinition,
   getStaticMcpToolHandler,
-  MCP_PUBLIC_CORPUS_CLASS,
   type RegisteredMcpToolInput,
   type RegisteredMcpToolName,
   type UncheckedMcpToolName,
 } from "@/api/mcp/static-tool-definitions";
 import { scopeToolResultToSurface } from "@/api/mcp/surface-tool-mentions";
+import { runToolHandlerCall } from "@/api/mcp/tool-handler-call";
 import { runToolWithRealtime } from "@/api/mcp/tool-realtime";
 import type {
   InternalToolResult,
@@ -920,13 +911,6 @@ const internalErrorResult = ({
   );
 };
 
-const corpusBudgetByTool: ReadonlyMap<string, number> = new Map(
-  Object.entries(MCP_PUBLIC_CORPUS_CLASS).map(([name, corpusClass]) => [
-    name,
-    PUBLIC_READ_STATEMENT_TIMEOUT_MS[corpusClass],
-  ]),
-);
-
 const handleAnyMcpToolCall = async ({
   args,
   context,
@@ -1057,55 +1041,17 @@ const runAuthorizedMcpToolCall = async ({
   dependencies,
   run,
 }: AuthorizedMcpToolCallOptions): Promise<CallToolResult> => {
-  const budgetMs = corpusBudgetByTool.get(toolName);
-  if (budgetMs === undefined) {
-    return await run();
-  }
-  let waitedMs = 0;
-  const admitted = await (
-    dependencies?.admitPublicRead ??
-    context.testDependencies?.admitPublicRead ??
-    withMcpPublicReadAdmission
-  )({
+  const answered = await runToolHandlerCall({
+    toolName,
     caller: context,
     signal: context.request?.signal,
-    wait: requestSlotWait(),
-    onWaited: (ms) => {
-      waitedMs = ms;
-      reportPublicReadSlotWait(ms);
-    },
-    run: async (signal) =>
-      await runAsCorpusSearchCaller(
-        mcpPublicReadCallerKey(context),
-        async () =>
-          await runWithSearchCallerSlotWait(
-            waitedMs,
-            async () => await runWithPublicReadScope({ budgetMs, signal }, run),
-          ),
-      ),
+    admit:
+      dependencies?.admitPublicRead ??
+      context.testDependencies?.admitPublicRead ??
+      withMcpPublicReadAdmission,
+    run,
   });
-  if (Result.isOk(admitted)) {
-    const outcome = admitted.value;
-    switch (outcome.status) {
-      case "leased":
-      case "degraded":
-        return Result.isOk(outcome.value)
-          ? outcome.value.value
-          : internalErrorResult({
-              mode,
-              context,
-              toolName,
-              error: outcome.value.error,
-            });
-      default:
-        outcome satisfies never;
-        return panic("Unhandled public-read admission outcome");
-    }
-  }
-  return internalErrorResult({
-    mode,
-    context,
-    toolName,
-    error: admitted.error,
-  });
+  return Result.isOk(answered)
+    ? answered.value
+    : internalErrorResult({ mode, context, toolName, error: answered.error });
 };
