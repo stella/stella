@@ -524,7 +524,7 @@ export const resolveDeprecatedInputAliases = (
   if (aliases.length === 0 && (single === undefined || !(single.old in args))) {
     return { ok: true, value: args };
   }
-  const value: Record<string, unknown> = structuredClone(args);
+  let value: Record<string, unknown> = structuredClone(args);
   const issues: McpAliasIssue[] = [];
   let readOne: McpDeprecatedSingleRead | undefined;
   if (single !== undefined && single.old in value) {
@@ -542,10 +542,11 @@ export const resolveDeprecatedInputAliases = (
           message: `${single.old} is the deprecated way to read one record and disagrees with ${MCP_LIST_IDS_INPUT} or ${MCP_LIST_DETAIL_INPUT}; send ${MCP_LIST_IDS_INPUT} with ${MCP_LIST_DETAIL_INPUT} "full" only.`,
         });
       } else {
-        Object.assign(value, {
+        value = {
+          ...value,
           [MCP_LIST_IDS_INPUT]: [old],
           [MCP_LIST_DETAIL_INPUT]: "full",
-        });
+        };
         readOne = single;
       }
     }

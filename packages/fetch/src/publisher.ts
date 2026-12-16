@@ -848,7 +848,7 @@ const bindPublisherRuntimeToAbort = <Target extends PublisherTarget>(
   signal: AbortSignal | undefined,
 ): AbortBoundPublisherRuntime<Target> => {
   const onTelemetry = runtime.onTelemetry;
-  const bound = {
+  return {
     fetcher: async (...args: Parameters<PublisherRuntime<Target>["fetcher"]>) =>
       await raceAbort(runtime.fetcher(...args), signal),
     validateTarget: async (
@@ -867,12 +867,8 @@ const bindPublisherRuntimeToAbort = <Target extends PublisherTarget>(
           >
         ) => await raceAbort(onTelemetry(...args), signal)
       : undefined,
-  } satisfies {
-    [Key in keyof PublisherRuntime<Target>]: AbortBoundMember<
-      PublisherRuntime<Target>[Key]
-    >;
+    [abortBoundRuntimeBrand]: true,
   };
-  return Object.assign(bound, { [abortBoundRuntimeBrand]: true as const });
 };
 
 type WalkState = {

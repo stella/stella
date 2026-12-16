@@ -24,13 +24,7 @@ export type LoadedCatalogueEntry = CatalogueEntry & {
 export type NativeToolSlug = (typeof GENERATED_NATIVE_TOOL_SLUGS)[number];
 
 const loaded: readonly LoadedCatalogueEntry[] = GENERATED_ENTRIES.map(
-  ({ manifest, icon }) => {
-    const output: LoadedCatalogueEntry = Object.assign(
-      parseCatalogueEntry(manifest),
-      { icon },
-    );
-    return output;
-  },
+  ({ manifest, icon }) => ({ ...parseCatalogueEntry(manifest), icon }),
 );
 
 const parsedRecommended = (() => {

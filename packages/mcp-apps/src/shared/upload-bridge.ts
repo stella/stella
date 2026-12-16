@@ -70,7 +70,7 @@ export const bindUploadSdkErrors = ({
     onError(() => `${getLabel()}: ${message}`);
   };
   // SDK Protocol exposes an error callback, not a DOM error event.
-  Object.assign(app, { onerror: reportError } satisfies Pick<App, "onerror">);
+  Reflect.set(app, "onerror", reportError);
   return createDetached((error) => {
     onError(() => {
       const message = error instanceof Error ? error.message : getLabel();
