@@ -2164,11 +2164,6 @@
     "owner": "desktop",
     "reason": "pre-kit census; migrate to @stll/test-kit"
   },
-  "apps/web/e2e/collab/folio-collaboration.spec.ts": {
-    "count": 5,
-    "owner": "web",
-    "reason": "pre-kit census; migrate to @stll/test-kit"
-  },
   "apps/web/e2e/journeys/inspector-layout.spec.ts": {
     "count": 2,
     "owner": "web",

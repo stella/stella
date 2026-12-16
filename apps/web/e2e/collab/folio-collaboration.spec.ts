@@ -1,4 +1,4 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Page, WebSocketRoute } from "@playwright/test";
 import { panic } from "better-result";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -32,6 +32,36 @@ const WEB_BASE_URL = process.env["E2E_WEB_URL"] ?? "http://localhost:3000";
 
 const readDocumentText = async (page: Page) =>
   (await page.locator(".layout-run-text").allTextContents()).join("");
+
+const controlRoomTransport = async (page: Page) => {
+  const endpoint = new URL(
+    process.env["VITE_COLLAB_URL"] ?? "ws://localhost:3002",
+  );
+  const resume = Promise.withResolvers<undefined>();
+  let paused = false;
+  let current: { client: WebSocketRoute; server: WebSocketRoute } | undefined;
+  await page.routeWebSocket(
+    (url) => url.origin === endpoint.origin,
+    async (client) => {
+      if (paused) {
+        await resume.promise;
+      }
+      current = { client, server: client.connectToServer() };
+    },
+  );
+  return {
+    disconnect: async () => {
+      const live =
+        current ?? panic("The editor did not open a collaboration socket");
+      paused = true;
+      await Promise.all([
+        live.client.close({ code: 1012 }),
+        live.server.close({ code: 4000 }),
+      ]);
+    },
+    reconnect: () => resume.resolve(undefined),
+  };
+};
 
 const expectCollaborativeDocumentReady = async ({
   expectedText,
@@ -162,7 +192,7 @@ test.describe("lockless DOCX collaboration", () => {
       await collaboratorParagraph.click();
       await expect(page.locator("[data-peer]")).toHaveCount(1);
 
-      const firstToken = ` FIRST${String(Date.now())}`;
+      const firstToken = ` FIRST_EDIT`;
       await page.keyboard.type(firstToken);
       await expect
         .poll(async () => await readDocumentText(collaboratorPage))
@@ -170,8 +200,8 @@ test.describe("lockless DOCX collaboration", () => {
 
       await firstParagraph.click();
       await collaboratorParagraph.click();
-      const firstConcurrentToken = ` LEFT${String(Date.now())}`;
-      const secondConcurrentToken = ` RIGHT${String(Date.now())}`;
+      const firstConcurrentToken = ` LEFT_EDIT`;
+      const secondConcurrentToken = ` RIGHT_EDIT`;
       await Promise.all([
         page.keyboard.insertText(firstConcurrentToken),
         collaboratorPage.keyboard.insertText(secondConcurrentToken),
@@ -196,7 +226,7 @@ test.describe("lockless DOCX collaboration", () => {
           response.url().includes("/folio-collab-rooms/publish-version"),
         { timeout: 45_000 },
       );
-      const whilePublishingToken = ` OPEN${String(Date.now())}`;
+      const whilePublishingToken = ` OPEN_EDIT`;
       await collaboratorParagraph.click();
       await collaboratorPage.keyboard.press("Control+End");
       await Promise.all([
@@ -250,6 +280,7 @@ test.describe("lockless DOCX collaboration", () => {
       });
       const rejoinedPage = await collaboratorContext.newPage();
       stopTrackingCollaborator = browserErrors.trackPage(rejoinedPage);
+      const transport = await controlRoomTransport(rejoinedPage);
       await openCollaborativeDocument({
         entityId: uploaded.entityId,
         expectedText: whilePublishingToken,
@@ -259,13 +290,65 @@ test.describe("lockless DOCX collaboration", () => {
         workspaceId: testWorkspace.id,
       });
 
-      const secondToken = ` SECOND${String(Date.now())}`;
-      await rejoinedPage.locator(".layout-run-text").first().click();
-      await rejoinedPage.keyboard.press("Control+End");
-      await rejoinedPage.keyboard.insertText(secondToken);
-      await expect
-        .poll(async () => await readDocumentText(page))
-        .toContain(secondToken);
+      const secondToken = "RECOVERED_EDIT";
+      const onlineToken = "CONNECTED_EDIT";
+      await test.step("isolate one editor while both keep typing", async () => {
+        try {
+          await transport.disconnect();
+          await expect(
+            rejoinedPage
+              .getByRole("status")
+              .filter({ hasText: "Reconnecting" })
+              .first(),
+          ).toBeVisible();
+          await expect(
+            rejoinedPage
+              .getByRole("button", { exact: true, name: "Create version" })
+              .first(),
+          ).toBeDisabled();
+          await rejoinedPage.locator(".layout-run-text").first().click();
+          await rejoinedPage.keyboard.press("Control+End");
+          await rejoinedPage.keyboard.insertText(secondToken);
+          await page.locator(".layout-run-text").first().click();
+          await page.keyboard.press("Control+Home");
+          await page.keyboard.insertText(onlineToken);
+          await expect
+            .poll(async () => await readDocumentText(rejoinedPage))
+            .toContain(secondToken);
+          await expect
+            .poll(async () => await readDocumentText(page))
+            .toContain(onlineToken);
+          expect(await readDocumentText(page)).not.toContain(secondToken);
+          expect(await readDocumentText(rejoinedPage)).not.toContain(
+            onlineToken,
+          );
+        } finally {
+          transport.reconnect();
+        }
+      });
+      await test.step("reconnect and converge without reloading either editor", async () => {
+        await expectCollaborativeDocumentReady({
+          page: rejoinedPage,
+          expectedText: onlineToken,
+        });
+        await expectCollaborativeDocumentReady({
+          page,
+          expectedText: secondToken,
+        });
+        await expect
+          .poll(async () => {
+            const [left, right] = await Promise.all([
+              readDocumentText(page),
+              readDocumentText(rejoinedPage),
+            ]);
+            return (
+              left === right &&
+              left.split(onlineToken).length === 2 &&
+              left.split(secondToken).length === 2
+            );
+          })
+          .toBe(true);
+      });
 
       const secondPublishResponse = page.waitForResponse(
         (response) =>
@@ -291,7 +374,8 @@ test.describe("lockless DOCX collaboration", () => {
       expect(secondXml).toContain(secondConcurrentToken.trim());
       // The concurrent edit may race the first snapshot but must survive into the next.
       expect(secondXml).toContain(whilePublishingToken.trim());
-      expect(secondXml).toContain(secondToken.trim());
+      expect(secondXml.split(secondToken)).toHaveLength(2);
+      expect(secondXml.split(onlineToken)).toHaveLength(2);
     } finally {
       stopTrackingCollaborator();
     }
