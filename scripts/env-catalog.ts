@@ -1712,6 +1712,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "SCOPE_UNKNOWN",
   // CI image resolution and smoke tooling; product defaults remain upstream.
   "CI_IMAGE_MIRROR_ENABLED",
+  "CI_IMAGE_MIRROR_LOOKUP",
   "CI_IMAGE_PULL_WAIT_SCALE",
   "CI_MIRROR_MAX_NEW_BYTES",
   "CI_PLAYWRIGHT_IMAGE",
