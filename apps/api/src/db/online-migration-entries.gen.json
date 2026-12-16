@@ -1,0 +1,3368 @@
+[
+  {
+    "id": "constraints-account-audit-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-agent-skill-binding-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-billing-activity-hour-cap-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-billing-drafts-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-bulk-load-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-corpus-raw-pack-member",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-decision-source-redistribution",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-identifier-retry-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-index-job-removal-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-ingestion-events-pause-reason",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-matter-link-decision-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-parsed-source-constraint",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-replay-blocked-reason-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-replay-failure-code-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-source-record-reference-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-sources-reported-total-unreadable-pair",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-sources-stored-total-last-outcome",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-case-law-sources-stored-total-outcome-allowed",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-certified-email-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-content-v3-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-limit-reminder-on-reset-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-chat-turns-handed-over-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-citation-polarity-evidence-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-client-invoice-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-contact-vat-id-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-corpus-projection-append-request-cap-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-corpus-projection-cleanup-stall-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-corpus-projection-delete-receipt-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-corpus-projection-document-language-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-corpus-projection-offline-delivery-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-corpus-projection-offline-fault-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-data-box-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-decision-date-ceiling-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-desktop-ai-actions-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-desktop-runner-question-answers-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-document-derivative-run-ownership-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-document-processing-structure-kind-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-document-review-run-error-code-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-earlier-not-valid-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-email-undeliverable-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-feature-enrolment-local-agents-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-fields-owner-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-file-comparison-uploads-kind-check",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-file-lifecycle-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-file-object-reconciliation-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-folio-collab-checkpoint-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-import-provenance-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-invoice-correction-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-invoice-credited-line-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-invoice-language-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-legislation-matter-link-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-library-last-editor-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-library-usage-organization-keys",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-lifecycle-shape-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-list-claim-asserted-on-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-list-claim-qualifiers-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-list-generation-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-list-verification-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-list-verification-scope-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-local-run-approval-ceiling-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-local-run-network-policy-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-matter-time-expense-retention-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-matter-visibility-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-notification-task-assigned-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-organization-access-state-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-organization-ai-instructions-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-rate-card-owner-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-reader-annotation-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-reader-answer-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-redaction-tombstone-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sanctions-monitoring-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-search-history-country-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-seller-profile-invoice-layout-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-seller-profile-logo-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-session-sign-in-location-constraint",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sharepoint-access-policy-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sharepoint-connection-scope-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sharepoint-file-link-pull-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sharepoint-file-link-push-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sharepoint-file-link-sync-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sharepoint-file-write-policy-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-sharepoint-push-attempt-create-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-time-entry-submitted-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-usage-action-type-constraints",
+    "lifecycle": "finalized",
+    "type": "constraints"
+  },
+  {
+    "id": "constraints-user-locale-constraints",
+    "lifecycle": "pending",
+    "type": "constraints"
+  },
+  {
+    "id": "cutovers-case-law-decisions-updated-id-idx",
+    "lifecycle": "finalized",
+    "type": "cutovers",
+    "cutovers": [
+      {
+        "staged": {
+          "name": "case_law_decisions_updated_id_idx_replacement",
+          "tableName": "case_law_decisions",
+          "isUnique": false,
+          "definitionBody": "ON public.case_law_decisions USING btree (updated_at DESC, id DESC)"
+        },
+        "final": {
+          "name": "case_law_decisions_updated_id_idx",
+          "tableName": "case_law_decisions",
+          "isUnique": false,
+          "definitionBody": "ON public.case_law_decisions USING btree (updated_at DESC, id DESC)"
+        },
+        "legacy": {
+          "name": "case_law_decisions_updated_id_idx",
+          "tableName": "case_law_decisions",
+          "isUnique": false,
+          "definitionBody": "ON public.case_law_decisions USING btree (updated_at, id)"
+        }
+      }
+    ]
+  },
+  {
+    "id": "indexes-account-audit-logs-user-event-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "account_audit_logs_user_event_idx",
+        "tableName": "account_audit_logs",
+        "isUnique": false,
+        "definitionBody": "ON public.account_audit_logs USING btree (user_id, event_type)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-account-provider-account-id-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "account_provider_account_id_uidx",
+        "tableName": "account",
+        "isUnique": true,
+        "definitionBody": "ON public.account USING btree (provider_id, account_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-resources-original-s3-key-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_resources_original_s3_key_idx",
+        "tableName": "agent_skill_resources",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skill_resources USING btree (original_s3_key) WHERE (original_s3_key IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skill-resources-path-billing-trgm-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skill_resources_path_billing_trgm_idx",
+        "tableName": "agent_skill_resources",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skill_resources USING gin (path gin_trgm_ops)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skills-bound-client-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skills_bound_client_idx",
+        "tableName": "agent_skills",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skills USING btree (bound_client_id) WHERE (bound_client_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-agent-skills-bound-workspace-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skills_bound_workspace_idx",
+        "tableName": "agent_skills",
+        "isUnique": false,
+        "definitionBody": "ON public.agent_skills USING btree (bound_workspace_id) WHERE (bound_workspace_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-apikey-personal-owner-keyset-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "apikey_personal_owner_keyset_idx",
+        "tableName": "apikey",
+        "isUnique": false,
+        "definitionBody": "ON public.apikey USING btree ((((metadata)::jsonb ->> 'organizationId'::text)), reference_id, created_at DESC, id DESC) WHERE ((metadata IS NOT NULL) AND (((metadata)::jsonb ->> 'kind'::text) = 'personal'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-audit-logs-org-people-created-id-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "audit_logs_org_people_created_id_idx",
+        "tableName": "audit_logs",
+        "isUnique": false,
+        "definitionBody": "ON public.audit_logs USING btree (organization_id, created_at, id) WHERE (performer_type <> 'service'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-doctrine-cited-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_doctrine_cited_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (cited_decision_id) WHERE ((doctrinal_treatment)::text = ANY ((ARRAY['distinguishes'::character varying, 'limits'::character varying])::text[]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-identifier-backfill-match-key-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_identifier_backfill_match_key_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (COALESCE(identifier_type, 'case-number'::character varying), regexp_replace((COALESCE(normalized_identifier_value, citation_key))::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text)) WHERE (resolution_status <> 'pending'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-identifier-match-key-pending-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_identifier_match_key_pending_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (id) WHERE ((identifier_match_key IS NULL) AND (COALESCE(normalized_identifier_value, citation_key) IS NOT NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-polarity-pending-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_polarity_pending_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (id) WHERE ((polarity IS NULL) AND ((kind)::text = 'precedent'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-reopenable-identifier-match-key-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_reopenable_identifier_match_key_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (COALESCE(identifier_type, 'case-number'::character varying), regexp_replace((COALESCE(normalized_identifier_value, citation_key))::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text)) WHERE (resolution_status = ANY (ARRAY['unmatched'::text, 'ambiguous'::text]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-reopenable-match-key-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_reopenable_match_key_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (regexp_replace((citation_key)::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text)) WHERE (resolution_status = ANY (ARRAY['unmatched'::text, 'ambiguous'::text]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-reopenable-match-key-page-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_reopenable_match_key_page_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (regexp_replace((citation_key)::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text), id) WHERE (resolution_status = ANY (ARRAY['unmatched'::text, 'ambiguous'::text]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-citations-reopenable-stored-match-key-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_citations_reopenable_stored_match_key_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (COALESCE(identifier_type, 'case-number'::character varying), identifier_match_key) WHERE (resolution_status = ANY (ARRAY['unmatched'::text, 'ambiguous'::text]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-court-date-published-index",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_court_date_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, court, COALESCE(decision_date, '-infinity'::date), id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-coverage-index",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_source_decision_date_coverage_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      },
+      {
+        "name": "case_law_decisions_source_filing_date_coverage_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text) AND COALESCE((EXTRACT(year FROM decision_date) >= (((decision_docket_filing_year((case_number)::text, (country)::text) ->> 'year'::text))::integer)::numeric), true))"
+      },
+      {
+        "name": "case_law_decisions_source_court_coverage_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, court) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      },
+      {
+        "name": "case_law_browse_facet_counts_source_kind_idx",
+        "tableName": "case_law_browse_facet_counts",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_browse_facet_counts USING btree (source_id, kind, value, total)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decision-identifiers-match-key-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decision_identifiers_match_key_idx",
+        "tableName": "case_law_decision_identifiers",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decision_identifiers USING btree (type, regexp_replace((normalized_value)::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text), decision_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-absorbed-into-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_absorbed_into_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree ((((metadata -> '_stellaAbsorbedInto'::text) ->> 'decisionId'::text)), id) WHERE (((metadata -> '_stellaAbsorbedInto'::text) ->> 'decisionId'::text) IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-citation-candidate-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_citation_candidate_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (citation_key, country, decision_date, id) WHERE ((citation_key IS NOT NULL) AND ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-citation-match-key-all-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_citation_match_key_all_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (regexp_replace((citation_key)::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text), country, decision_date, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-citation-match-key-published-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_citation_match_key_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (regexp_replace((citation_key)::text, '/(?:19|20)([0-9]{2})(-[0-9]+)?$'::text, '/\\1\\2'::text), country, decision_date, id) WHERE ((citation_key IS NOT NULL) AND ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-country-date-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_date_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, COALESCE(decision_date, '-infinity'::date), id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-country-language-date-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_language_date_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language, COALESCE(decision_date, '-infinity'::date), id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-decision-type-listed-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_decision_type_date_listed_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, lower((decision_type)::text), COALESCE(decision_date, '-infinity'::date), id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text) AND ((source_redistribution)::text = 'allowed'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-docket-family-key-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_docket_family_key_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (docket_family_key) WHERE (docket_family_key IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-ecli-upper-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_ecli_upper_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (upper((ecli)::text)) WHERE (ecli IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-language-group-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_language_group_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language_group_key, id, language, source_id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-listed-date-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_date_listed_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, COALESCE(decision_date, '-infinity'::date), id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text) AND ((source_redistribution)::text = 'allowed'::text))"
+      },
+      {
+        "name": "case_law_decisions_country_court_date_listed_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, court, COALESCE(decision_date, '-infinity'::date), id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text) AND ((source_redistribution)::text = 'allowed'::text))"
+      },
+      {
+        "name": "case_law_decisions_country_language_date_listed_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language, COALESCE(decision_date, '-infinity'::date), id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text) AND ((source_redistribution)::text = 'allowed'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-live-legacy-raw-unpacked-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_live_legacy_raw_unpacked_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, id) WHERE ((redacted_at IS NULL) AND (source_raw_s3_key IS NOT NULL) AND ((source_raw_s3_key)::text !~~ (((('case-law/raw/'::text || (source_id)::text) || '/documents/'::text) || (id)::text) || '/%'::text)) AND (NOT starts_with((source_raw_s3_key)::text, 'pack:'::text)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-provision-scope-cursor-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_provision_scope_cursor_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, language, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-republished-ruling-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_republished_ruling_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, court, docket_family_key, id) WHERE (docket_family_key IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-search-candidate-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_search_candidate_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (id, country, source_id, court, decision_date, decision_type, language, citation_authority, language_group_key) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-shared-rule-epoch-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_shared_rule_epoch_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, COALESCE(shared_text_rule_epoch, 0), id) WHERE (redacted_at IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-sitemap-month-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_sitemap_month_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, decision_date, source_id, updated_at, id, language_group_key, language) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-sitemap-shard-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_sitemap_shard_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, decision_date, source_id, updated_at, id) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-source-arrivals-published-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_source_arrivals_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, created_at) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-source-content-changed-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_source_content_changed_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, content_changed_at, id) WHERE (content_changed_at IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-decisions-source-withheld-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_source_withheld_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, id) WHERE ((source_redistribution)::text = 'withheld'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-failure-evidence-retry-due-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_failure_evidence_retry_due_idx",
+        "tableName": "case_law_ingestion_failure_evidence",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_ingestion_failure_evidence USING btree (source_id, retry_class, retry_state, retry_at NULLS FIRST, observation_order)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-held-decision-attachments-declaring-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_held_decision_attachments_declaring_idx",
+        "tableName": "case_law_held_decision_attachments",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_held_decision_attachments USING btree (source_id, source_document_id) WHERE (declared_identifiers <> '[]'::jsonb)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-ingestion-events-source-attempt-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_ingestion_events_source_attempt_idx",
+        "tableName": "case_law_ingestion_events",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_ingestion_events USING btree (source_id, finished_at DESC, id DESC) WHERE ((status)::text <> 'paused'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-ingestion-events-source-completed-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_ingestion_events_source_completed_idx",
+        "tableName": "case_law_ingestion_events",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_ingestion_events USING btree (source_id, finished_at DESC, id DESC) WHERE ((status)::text = 'completed'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-ingestion-failures-source-record-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_ingestion_failures_source_record_uidx",
+        "tableName": "case_law_ingestion_failures",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_ingestion_failures USING btree (source_id, record_identity) WHERE (record_identity IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-legacy-refusal-unchecked-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_legacy_refusal_unchecked_idx",
+        "tableName": "case_law_ingestion_failure_evidence",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_ingestion_failure_evidence USING btree (source_id, record_identity, payload_hash, error_type) WHERE ((legacy_refusal_checked_at IS NULL) AND (refused_text_rule IS NULL) AND (retry_class = 'unclassified'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-parse-pending-index",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_parse_pending_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (id) WHERE ((parsed_source_raw_s3_key)::text IS DISTINCT FROM (source_raw_s3_key)::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-part-canaries",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_notice_canary_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, created_at, id) WHERE ((source_raw_part_presence ->> 'notice'::text) = 'present'::text)"
+      },
+      {
+        "name": "case_law_decisions_formex_canary_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, created_at, id) WHERE ((source_raw_part_presence ->> 'formex'::text) = 'present'::text)"
+      },
+      {
+        "name": "case_law_decisions_unknown_canary_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, created_at, id) WHERE ((source_raw_part_presence IS NULL) AND (fulltext IS NOT NULL) AND (redacted_at IS NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-population-counts-source-kind-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_population_counts_source_kind_idx",
+        "tableName": "case_law_population_counts",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_population_counts USING btree (source_id, kind, value, total)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-population-deltas-source-kind-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_population_deltas_source_kind_idx",
+        "tableName": "case_law_population_deltas",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_population_deltas USING btree (source_id, kind, value)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-population-projection-activity-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_population_projection_activity_idx",
+        "tableName": "case_law_population_projections",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_population_projections USING btree (country, court, updated_at DESC, source_id, created_at) WHERE (publication = 'published'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-population-projection-arrivals-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_population_projection_arrivals_idx",
+        "tableName": "case_law_population_projections",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_population_projections USING btree (country, court, created_at, source_id) WHERE (publication = 'published'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-provision-citations-decision-work-subtree-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_provision_citations_decision_work_subtree_idx",
+        "tableName": "case_law_provision_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_provision_citations USING btree (decision_id, jurisdiction, work_identifier, anchor COLLATE \"C\", span_start)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-provision-citations-eli-citing-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_provision_citations_eli_citing_idx",
+        "tableName": "case_law_provision_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_provision_citations USING btree (jurisdiction, work_eli, anchor COLLATE \"C\", decision_date, decision_id, span_start) WHERE (work_eli IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-provision-citations-work-citing-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_provision_citations_work_citing_idx",
+        "tableName": "case_law_provision_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_provision_citations USING btree (jurisdiction, work_identifier, anchor COLLATE \"C\", decision_date, decision_id, span_start)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-provision-extractions-clock-seed-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_provision_extractions_clock_seed_idx",
+        "tableName": "case_law_provision_extractions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_provision_extractions USING btree (decision_id) WHERE ((due_at IS NOT NULL) AND (pending_since IS NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-provision-extractions-jurisdiction-due-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_provision_extractions_jurisdiction_due_idx",
+        "tableName": "case_law_provision_extractions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_provision_extractions USING btree (jurisdiction, lane, due_at, decision_id) WHERE ((due_at IS NOT NULL) AND (work_status <> 'blocked'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-provision-extractions-pending-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_provision_extractions_pending_idx",
+        "tableName": "case_law_provision_extractions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_provision_extractions USING btree (jurisdiction, pending_since, decision_id) WHERE (pending_since IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-provision-search-index",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_country_authority_published_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (country, citation_authority DESC, id DESC) WHERE ((redacted_at IS NULL) AND (jsonb_extract_path_text(metadata, VARIADIC ARRAY['_stellaPartialObservation'::text, 'isListingOnly'::text]) IS DISTINCT FROM 'true'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-case-law-replay-pending-index",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_replay_pending_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, parser_version, parsed_input_state, id) WHERE ((source_raw_s3_key IS NOT NULL) AND (redacted_at IS NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-content-v3-pending",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_messages_content_v3_pending_idx",
+        "tableName": "chat_messages",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_messages USING btree (id) WHERE ((content -> 'version'::text) IS DISTINCT FROM '3'::jsonb)"
+      },
+      {
+        "name": "chat_message_revisions_content_v3_pending_idx",
+        "tableName": "chat_message_revisions",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_message_revisions USING btree (id) WHERE ((content -> 'version'::text) IS DISTINCT FROM '3'::jsonb)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-messages-id-thread-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_messages_id_thread_uidx",
+        "tableName": "chat_messages",
+        "isUnique": true,
+        "definitionBody": "ON public.chat_messages USING btree (id, thread_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-run-log-entries-message-snapshot-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_run_log_entries_message_snapshot_idx",
+        "tableName": "chat_run_log_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_run_log_entries USING btree (organization_id, run_id, seq) WHERE ((chunk ->> 'type'::text) = 'MESSAGES_SNAPSHOT'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-run-log-entries-text-boundary-id-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_run_log_entries_text_boundary_id_idx",
+        "tableName": "chat_run_log_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_run_log_entries USING btree (organization_id, run_id, md5((chunk ->> 'messageId'::text)), seq) WHERE (((chunk ->> 'type'::text) = 'TEXT_MESSAGE_START'::text) OR (((chunk ->> 'type'::text) = 'TEXT_MESSAGE_CHUNK'::text) AND (chunk ? 'role'::text)) OR ((chunk ->> 'type'::text) = 'TEXT_MESSAGE_END'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-run-log-entries-text-open-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_run_log_entries_text_open_idx",
+        "tableName": "chat_run_log_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_run_log_entries USING btree (organization_id, run_id, text_boundary_initialization, text_message_end_seq, seq) WHERE (((chunk ->> 'type'::text) = 'TEXT_MESSAGE_START'::text) OR (((chunk ->> 'type'::text) = 'TEXT_MESSAGE_CHUNK'::text) AND (chunk ? 'role'::text)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-run-log-entries-text-start-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_run_log_entries_text_start_idx",
+        "tableName": "chat_run_log_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_run_log_entries USING btree (organization_id, run_id, seq) WHERE (((chunk ->> 'type'::text) = 'TEXT_MESSAGE_START'::text) OR (((chunk ->> 'type'::text) = 'TEXT_MESSAGE_CHUNK'::text) AND (chunk ? 'role'::text)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-thread-compactions-memory-unmined-org-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_thread_compactions_memory_unmined_org_idx",
+        "tableName": "chat_thread_compactions",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_thread_compactions USING btree (memory_extraction_organization_id, memory_extraction_consent_at, memory_extraction_attempted_at NULLS FIRST, created_at, id) WHERE ((memory_extraction_organization_id IS NOT NULL) AND (memory_extraction_consent_at IS NOT NULL) AND (memory_extracted_at IS NULL) AND ((status)::text = 'active'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-threads-org-user-pinned-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_threads_org_user_pinned_idx",
+        "tableName": "chat_threads",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_threads USING btree (organization_id, user_id, updated_at, id) WHERE (pinned_at IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-turns-handed-over-indexes",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_turns_active_thread_v2_uidx",
+        "tableName": "chat_turns",
+        "isUnique": true,
+        "definitionBody": "ON public.chat_turns USING btree (thread_id) WHERE (status = ANY (ARRAY['accepted'::text, 'running'::text, 'awaiting-user'::text, 'handed-over'::text]))"
+      },
+      {
+        "name": "chat_turns_org_user_active_v2_idx",
+        "tableName": "chat_turns",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_turns USING btree (organization_id, user_id) WHERE (status = ANY (ARRAY['accepted'::text, 'running'::text, 'awaiting-user'::text, 'handed-over'::text]))"
+      },
+      {
+        "name": "chat_turns_org_active_lease_v2_idx",
+        "tableName": "chat_turns",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_turns USING btree (organization_id, status, lease_expires_at, id) WHERE (status = ANY (ARRAY['accepted'::text, 'running'::text, 'handed-over'::text]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-turns-org-run-id-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_turns_org_run_id_uidx",
+        "tableName": "chat_turns",
+        "isUnique": true,
+        "definitionBody": "ON public.chat_turns USING btree (organization_id, run_id) WHERE (run_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-turns-org-user-active-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_turns_org_user_active_idx",
+        "tableName": "chat_turns",
+        "isUnique": false,
+        "definitionBody": "ON public.chat_turns USING btree (organization_id, user_id) WHERE (status = ANY (ARRAY['accepted'::text, 'running'::text, 'awaiting-user'::text]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-chat-turns-thread-ordinal-uidx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "chat_turns_thread_ordinal_uidx",
+        "tableName": "chat_turns",
+        "isUnique": true,
+        "definitionBody": "ON public.chat_turns USING btree (thread_id, ordinal NULLS FIRST)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-client-invoice-unique-indexes",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_id_org_unique",
+        "tableName": "invoices",
+        "isUnique": true,
+        "definitionBody": "ON public.invoices USING btree (id, organization_id)"
+      },
+      {
+        "name": "invoices_client_number_uidx",
+        "tableName": "invoices",
+        "isUnique": true,
+        "definitionBody": "ON public.invoices USING btree (organization_id, client_id, invoice_number) WHERE (workspace_id IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-contacts-data-box-ids-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contacts_data_box_ids_idx",
+        "tableName": "contacts",
+        "isUnique": false,
+        "definitionBody": "ON public.contacts USING gin (((metadata -> 'dataBoxes'::text)) jsonb_path_ops)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-contacts-org-id-unique",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contacts_org_id_unique",
+        "tableName": "contacts",
+        "isUnique": true,
+        "definitionBody": "ON public.contacts USING btree (organization_id, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-index-projection-intents-proof-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_intents_proof_idx",
+        "tableName": "corpus_index_projection_intents",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_intents USING btree (family, generation, index_id, append_publish_barrier_at) WHERE (status = 'append_committed'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-index-projection-states-append-route-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_states_append_route_idx",
+        "tableName": "corpus_index_projection_states",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_states USING btree (family, generation, desired_index_id, COALESCE(retry_not_before, updated_at), entity_id) WHERE (((work_status = 'repair_scheduled'::text) OR ((work_status = ANY (ARRAY['eligible'::text, 'retry_scheduled'::text])) AND ((applied_action IS NULL) OR (applied_action IS DISTINCT FROM desired_action) OR (applied_epoch IS DISTINCT FROM desired_epoch) OR ((applied_fingerprint)::text IS DISTINCT FROM (desired_fingerprint)::text) OR ((applied_index_id)::text IS DISTINCT FROM (desired_index_id)::text)))) AND ((applied_revision IS NULL) OR applied_revision_settled))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-index-projection-states-created-seq-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_states_created_seq_idx",
+        "tableName": "corpus_index_projection_states",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_states USING btree (family, generation, created_seq, entity_id) WHERE (created_seq IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-projection-offline-request",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_intents_append_request_idx",
+        "tableName": "corpus_index_projection_intents",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_intents USING btree (append_request_id) WHERE (append_request_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-projection-offline-start",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_intents_offline_start_idx",
+        "tableName": "corpus_index_projection_intents",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_intents USING btree (family, generation, index_id, append_started_at) WHERE (append_delivery = 'offline_indexer'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-projection-route-in-flight",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_intents_route_in_flight_idx",
+        "tableName": "corpus_index_projection_intents",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_intents USING btree (family, generation, index_id) WHERE (status = ANY (ARRAY['append_started'::text, 'append_committed'::text]))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-projection-unknown-ingest",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_intents_unknown_ingest_idx",
+        "tableName": "corpus_index_projection_intents",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_intents USING btree (family, generation, index_id, append_publish_barrier_at, cleanup_not_before, id) WHERE ((status = 'cleanup_pending'::text) AND (append_delivery = 'ingest_api'::text) AND (append_committed_at IS NULL) AND (cleanup_attempts = 0))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-projection-unserved-gauge",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_intents_delete_unproven_idx",
+        "tableName": "corpus_index_projection_intents",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_intents USING btree (family, generation, COALESCE(cleanup_started_at, updated_at), id) WHERE ((status = ANY (ARRAY['cleanup_started'::text, 'cleanup_committed'::text, 'cleanup_stalled'::text])) OR ((status = 'cleanup_pending'::text) AND (cleanup_attempts > 0)))"
+      },
+      {
+        "name": "corpus_index_projection_states_absent_idx",
+        "tableName": "corpus_index_projection_states",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_states USING btree (family, generation, entity_id) WHERE ((desired_action = 'upsert'::text) AND ((applied_action = 'erase'::text) OR applied_revision_settled))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-corpus-projection-withdrawn-census",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "corpus_index_projection_intents_withdrawn_census_idx",
+        "tableName": "corpus_index_projection_intents",
+        "isUnique": false,
+        "definitionBody": "ON public.corpus_index_projection_intents USING btree (family, generation, index_id, id) WHERE (status = 'withdrawn'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-correspondence-attachments-ws-entity-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "correspondence_attachments_ws_entity_idx",
+        "tableName": "correspondence_attachments",
+        "isUnique": false,
+        "definitionBody": "ON public.correspondence_attachments USING btree (workspace_id, entity_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-correspondence-ws-source-entity-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "correspondence_ws_source_entity_uidx",
+        "tableName": "correspondence",
+        "isUnique": true,
+        "definitionBody": "ON public.correspondence USING btree (workspace_id, source_entity_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-document-open-outstanding-indexes",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_document_open_outstanding_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, id) WHERE ((redacted_at IS NULL) AND (text_withdrawn_at IS NULL) AND (fulltext IS NULL) AND (document_url IS NOT NULL) AND ((content_hash IS NULL) OR ((content_hash)::text = ANY ((ARRAY[('38c18e8567ab7eb43737fbcb0b460cc715edc003359f072526757949857ba315'::text)::character varying, ('c21295bcba9c492b8fa6894ee2fcd6ca93b825ea61fc4965d00f41ea611071e2'::text)::character varying, ('528e88ac1a9fa9e94fdb3d8125ed6f216fd880cb2281c81c7bec5fa05d051361'::text)::character varying, ('6d30417783c39f6b9d8712cc0ea90d17cf7286e2733ad9c21fc845838ae66469'::text)::character varying])::text[])) OR (document_ast IS NOT NULL)))"
+      },
+      {
+        "name": "case_law_decisions_document_open_outstanding_date_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, decision_date DESC NULLS LAST, id) WHERE ((redacted_at IS NULL) AND (text_withdrawn_at IS NULL) AND (fulltext IS NULL) AND (document_url IS NOT NULL) AND ((content_hash IS NULL) OR ((content_hash)::text = ANY ((ARRAY[('38c18e8567ab7eb43737fbcb0b460cc715edc003359f072526757949857ba315'::text)::character varying, ('c21295bcba9c492b8fa6894ee2fcd6ca93b825ea61fc4965d00f41ea611071e2'::text)::character varying, ('528e88ac1a9fa9e94fdb3d8125ed6f216fd880cb2281c81c7bec5fa05d051361'::text)::character varying, ('6d30417783c39f6b9d8712cc0ea90d17cf7286e2733ad9c21fc845838ae66469'::text)::character varying])::text[])) OR (document_ast IS NOT NULL)))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-entity-versions-entity-number-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "entity_versions_entity_number_uidx",
+        "tableName": "entity_versions",
+        "isUnique": true,
+        "definitionBody": "ON public.entity_versions USING btree (entity_id, version_number)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-entity-versions-id-entity-ws-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "entity_versions_id_entity_ws_uidx",
+        "tableName": "entity_versions",
+        "isUnique": true,
+        "definitionBody": "ON public.entity_versions USING btree (id, entity_id, workspace_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-fallback-decision-indexes",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_source_fallback_identity_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, fallback_identity_key) WHERE ((source_document_id IS NULL) AND (fallback_identity_key IS NOT NULL))"
+      },
+      {
+        "name": "case_law_decisions_source_fallback_content_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, fallback_content_hash) WHERE ((source_document_id IS NULL) AND (fallback_content_hash IS NOT NULL))"
+      },
+      {
+        "name": "case_law_decisions_source_fallback_cohort_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, fallback_cohort_key) WHERE (fallback_cohort_key IS NOT NULL)"
+      },
+      {
+        "name": "case_law_decisions_source_fallback_publication_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, fallback_publication_hash) WHERE (fallback_publication_hash IS NOT NULL)"
+      },
+      {
+        "name": "case_law_decisions_source_docket_cohort_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, language, case_number)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-fields-workspace-file-sha256-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "fields_workspace_file_sha256_idx",
+        "tableName": "fields",
+        "isUnique": false,
+        "definitionBody": "ON public.fields USING btree (workspace_id, ((content ->> 'sha256Hex'::text)), entity_version_id) WHERE ((content ->> 'type'::text) = 'file'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-file-comparison-uploads-org-user-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "file_comparison_uploads_org_user_idx",
+        "tableName": "file_comparison_uploads",
+        "isUnique": false,
+        "definitionBody": "ON public.file_comparison_uploads USING btree (organization_id, user_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-folio-collab-rooms-workspace-source-version-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "folio_collab_rooms_workspace_source_version_idx",
+        "tableName": "folio_collab_rooms",
+        "isUnique": false,
+        "definitionBody": "ON public.folio_collab_rooms USING btree (workspace_id, source_version_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-import-provenance-unique-indexes",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "contacts_org_external_uidx",
+        "tableName": "contacts",
+        "isUnique": true,
+        "definitionBody": "ON public.contacts USING btree (organization_id, external_source, external_id) WHERE (external_id IS NOT NULL)"
+      },
+      {
+        "name": "workspaces_org_external_uidx",
+        "tableName": "workspaces",
+        "isUnique": true,
+        "definitionBody": "ON public.workspaces USING btree (organization_id, external_source, external_id) WHERE (external_id IS NOT NULL)"
+      },
+      {
+        "name": "time_entries_org_external_uidx",
+        "tableName": "time_entries",
+        "isUnique": true,
+        "definitionBody": "ON public.time_entries USING btree (organization_id, external_source, external_id) WHERE (external_id IS NOT NULL)"
+      },
+      {
+        "name": "expenses_org_external_uidx",
+        "tableName": "expenses",
+        "isUnique": true,
+        "definitionBody": "ON public.expenses USING btree (organization_id, external_source, external_id) WHERE (external_id IS NOT NULL)"
+      },
+      {
+        "name": "invoices_org_external_uidx",
+        "tableName": "invoices",
+        "isUnique": true,
+        "definitionBody": "ON public.invoices USING btree (organization_id, external_source, external_id) WHERE (external_id IS NOT NULL)"
+      },
+      {
+        "name": "correspondence_org_external_uidx",
+        "tableName": "correspondence",
+        "isUnique": true,
+        "definitionBody": "ON public.correspondence USING btree (organization_id, external_source, external_id) WHERE (external_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoice-lines-credited-line-uidx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoice_lines_credited_line_uidx",
+        "tableName": "invoice_lines",
+        "isUnique": true,
+        "definitionBody": "ON public.invoice_lines USING btree (credited_line_id) WHERE (credited_line_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoice-lines-workspace-organization-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoice_lines_workspace_organization_idx",
+        "tableName": "invoice_lines",
+        "isUnique": false,
+        "definitionBody": "ON public.invoice_lines USING btree (workspace_id, organization_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-client-backfill-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_client_backfill_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (id) WHERE ((client_id IS NULL) AND (workspace_id IS NOT NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-corrects-invoice-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_corrects_invoice_idx",
+        "tableName": "invoices",
+        "isUnique": true,
+        "definitionBody": "ON public.invoices USING btree (corrects_invoice_id) WHERE (corrects_invoice_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-id-workspace-unique",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_id_workspace_unique",
+        "tableName": "invoices",
+        "isUnique": true,
+        "definitionBody": "ON public.invoices USING btree (id, workspace_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-org-client-created-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_org_client_created_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (organization_id, client_id, created_at, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-original-credit-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_original_credit_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (original_invoice_id, organization_id) WHERE (original_invoice_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-invoices-ws-original-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "invoices_ws_original_idx",
+        "tableName": "invoices",
+        "isUnique": false,
+        "definitionBody": "ON public.invoices USING btree (workspace_id, original_invoice_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-list-claims-asserted-on-pending-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_list_claims_asserted_on_pending_idx",
+        "tableName": "legal_list_claims",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_list_claims USING btree (id) WHERE (asserted_on_source = 'pending'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-list-generation-runs-stella-active-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_list_generation_runs_stella_active_idx",
+        "tableName": "legal_list_generation_runs",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_list_generation_runs USING btree (created_at, id) WHERE ((producer = 'stella'::text) AND (status = ANY (ARRAY['queued'::text, 'running'::text])))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-list-verification-runs-list-document-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_list_verification_runs_list_document_idx",
+        "tableName": "legal_list_verification_runs",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_list_verification_runs USING btree (workspace_id, ((evidence ->> 'listId'::text)), entity_id, file_field_id, created_at DESC, id DESC) WHERE (status = 'completed'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-lists-sample-workspace-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_lists_sample_workspace_uidx",
+        "tableName": "legal_lists",
+        "isUnique": true,
+        "definitionBody": "ON public.legal_lists USING btree (workspace_id) WHERE (sample_case IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-reader-annotations-library-section-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_reader_annotations_library_section_idx",
+        "tableName": "legal_reader_annotations",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_reader_annotations USING btree (organization_id, target_id, library_section_id, created_at, id) WHERE (library_section_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-reader-annotations-matter-document-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_reader_annotations_matter_document_idx",
+        "tableName": "legal_reader_annotations",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_reader_annotations USING btree (workspace_id, entity_id, created_at, id) WHERE (entity_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-reader-annotations-verification-claim-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_reader_annotations_verification_claim_idx",
+        "tableName": "legal_reader_annotations",
+        "isUnique": false,
+        "definitionBody": "ON public.legal_reader_annotations USING btree (workspace_id, verification_claim_id) WHERE (workspace_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legal-reader-answer-messages-answer-sequence-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legal_reader_answer_messages_answer_sequence_idx",
+        "tableName": "legal_reader_answer_messages",
+        "isUnique": true,
+        "definitionBody": "ON public.legal_reader_answer_messages USING btree (answer_id, sequence)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legislation-documents-country-slug-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legislation_documents_country_slug_idx",
+        "tableName": "legislation_documents",
+        "isUnique": false,
+        "definitionBody": "ON public.legislation_documents USING btree (country, slug) WHERE (slug IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legislation-documents-work-version-lang-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legislation_documents_work_version_lang_idx",
+        "tableName": "legislation_documents",
+        "isUnique": false,
+        "definitionBody": "ON public.legislation_documents USING btree (source_id, eli, version_valid_from, language) WHERE (version_valid_from IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-legislation-unique-indexes",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "legislation_documents_publisher_identity_idx",
+        "tableName": "legislation_documents",
+        "isUnique": true,
+        "definitionBody": "ON public.legislation_documents USING btree (source_id, eli, language, publisher_expression_id) WHERE ((identity_mode)::text = 'publisher-expression'::text)"
+      },
+      {
+        "name": "legislation_documents_legacy_version_lang_idx",
+        "tableName": "legislation_documents",
+        "isUnique": true,
+        "definitionBody": "ON public.legislation_documents USING btree (source_id, eli, version_valid_from, language) WHERE (((identity_mode)::text = 'legacy-window'::text) AND (version_valid_from IS NOT NULL))"
+      },
+      {
+        "name": "legislation_documents_legacy_current_lang_idx",
+        "tableName": "legislation_documents",
+        "isUnique": true,
+        "definitionBody": "ON public.legislation_documents USING btree (source_id, eli, language) WHERE (((identity_mode)::text = 'legacy-window'::text) AND (version_valid_from IS NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-library-item-organization-keys",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "agent_skills_id_org_uidx",
+        "tableName": "agent_skills",
+        "isUnique": true,
+        "definitionBody": "ON public.agent_skills USING btree (id, organization_id)"
+      },
+      {
+        "name": "style_sets_id_org_uidx",
+        "tableName": "style_sets",
+        "isUnique": true,
+        "definitionBody": "ON public.style_sets USING btree (id, organization_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-monitoring-session-indexes",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "session_monitoring_id_idx",
+        "tableName": "session",
+        "isUnique": false,
+        "definitionBody": "ON public.session USING btree (id) WHERE (id ~~ 'synthetic-session-%'::text)"
+      },
+      {
+        "name": "folio_collab_room_tokens_source_session_idx",
+        "tableName": "folio_collab_room_tokens",
+        "isUnique": false,
+        "definitionBody": "ON public.folio_collab_room_tokens USING btree (source_session_id) WHERE (source_session_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-number-series-allocations-invoice-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "number_series_allocations_invoice_idx",
+        "tableName": "number_series_allocations",
+        "isUnique": false,
+        "definitionBody": "ON public.number_series_allocations USING btree (invoice_id) WHERE (invoice_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-organization-file-objects-active-reconcile-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "organization_file_objects_active_reconcile_idx",
+        "tableName": "organization_file_objects",
+        "isUnique": false,
+        "definitionBody": "ON public.organization_file_objects USING btree (reconcile_after, object_key) WHERE ((write_id IS NOT NULL) AND (reconciliation_state = 'active'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-organization-file-objects-org-active-reconcile-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "organization_file_objects_org_active_reconcile_idx",
+        "tableName": "organization_file_objects",
+        "isUnique": false,
+        "definitionBody": "ON public.organization_file_objects USING btree (organization_id, reconcile_after, object_key) WHERE ((write_id IS NOT NULL) AND (reconciliation_state = 'active'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-organization-settings-memory-extraction-queue-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "organization_settings_memory_extraction_queue_idx",
+        "tableName": "organization_settings",
+        "isUnique": false,
+        "definitionBody": "ON public.organization_settings USING btree (memory_extraction_scheduled_at, organization_id) WHERE ((memory_extraction_enabled = true) AND (memory_extraction_scheduled_at IS NOT NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-playbook-definitions-org-starter-id-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "playbook_definitions_org_starter_id_uidx",
+        "tableName": "playbook_definitions",
+        "isUnique": true,
+        "definitionBody": "ON public.playbook_definitions USING btree (organization_id, starter_id) WHERE (starter_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-rate-card-owner-indexes",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "billing_codes_org_type_code_uidx",
+        "tableName": "billing_codes",
+        "isUnique": true,
+        "definitionBody": "ON public.billing_codes USING btree (organization_id, type, code) WHERE (workspace_id IS NULL)"
+      },
+      {
+        "name": "rate_tables_org_client_default_idx",
+        "tableName": "rate_tables",
+        "isUnique": false,
+        "definitionBody": "ON public.rate_tables USING btree (organization_id, client_id, is_default) WHERE (workspace_id IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-rate-entries-table-role-from-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "rate_entries_table_role_from_idx",
+        "tableName": "rate_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.rate_entries USING btree (rate_table_id, role, effective_from)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-report-exports-workspace-requester-created-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "report_exports_workspace_requester_created_idx",
+        "tableName": "report_exports",
+        "isUnique": false,
+        "definitionBody": "ON public.report_exports USING btree (workspace_id, requested_by, created_at, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-rewritten-migration-indexes",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_slug_uidx",
+        "tableName": "case_law_decisions",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_decisions USING btree (slug) WHERE (slug IS NOT NULL)"
+      },
+      {
+        "name": "fields_pending_workspace_idx",
+        "tableName": "fields",
+        "isUnique": false,
+        "definitionBody": "ON public.fields USING btree (workspace_id) WHERE ((content ->> 'type'::text) = 'pending'::text)"
+      },
+      {
+        "name": "contacts_display_name_arabic_norm_trgm_idx",
+        "tableName": "contacts",
+        "isUnique": false,
+        "definitionBody": "ON public.contacts USING gin (arabic_normalize((display_name)::text) gin_trgm_ops)"
+      },
+      {
+        "name": "contacts_first_name_arabic_norm_trgm_idx",
+        "tableName": "contacts",
+        "isUnique": false,
+        "definitionBody": "ON public.contacts USING gin (arabic_normalize((first_name)::text) gin_trgm_ops)"
+      },
+      {
+        "name": "contacts_last_name_arabic_norm_trgm_idx",
+        "tableName": "contacts",
+        "isUnique": false,
+        "definitionBody": "ON public.contacts USING gin (arabic_normalize((last_name)::text) gin_trgm_ops)"
+      },
+      {
+        "name": "contacts_organization_name_arabic_norm_trgm_idx",
+        "tableName": "contacts",
+        "isUnique": false,
+        "definitionBody": "ON public.contacts USING gin (arabic_normalize((organization_name)::text) gin_trgm_ops)"
+      },
+      {
+        "name": "properties_workspace_playbook_definition_idx",
+        "tableName": "properties",
+        "isUnique": false,
+        "definitionBody": "ON public.properties USING btree (workspace_id, playbook_definition_id)"
+      },
+      {
+        "name": "account_credential_singleton_uidx",
+        "tableName": "account",
+        "isUnique": true,
+        "definitionBody": "ON public.account USING btree (provider_id) WHERE (provider_id = 'credential'::text)"
+      },
+      {
+        "name": "properties_ws_document_type_classifier_unq",
+        "tableName": "properties",
+        "isUnique": true,
+        "definitionBody": "ON public.properties USING btree (workspace_id) WHERE (role = 'document-type-classifier'::text)"
+      },
+      {
+        "name": "usage_events_org_idempotency_key_uidx",
+        "tableName": "usage_events",
+        "isUnique": true,
+        "definitionBody": "ON public.usage_events USING btree (organization_id, idempotency_key) WHERE (idempotency_key IS NOT NULL)"
+      },
+      {
+        "name": "report_exports_pending_notification_idx",
+        "tableName": "report_exports",
+        "isUnique": false,
+        "definitionBody": "ON public.report_exports USING btree (created_at, id) WHERE ((notification_status = 'pending'::text) AND (status = ANY (ARRAY['completed'::text, 'failed'::text])))"
+      },
+      {
+        "name": "user_createdAt_idx",
+        "tableName": "user",
+        "isUnique": false,
+        "definitionBody": "ON public.\"user\" USING btree (created_at, id)"
+      },
+      {
+        "name": "apikey_metadata_organization_id_idx",
+        "tableName": "apikey",
+        "isUnique": false,
+        "definitionBody": "ON public.apikey USING btree ((((metadata)::jsonb ->> 'organizationId'::text))) WHERE (metadata IS NOT NULL)"
+      },
+      {
+        "name": "apikey_org_keyset_idx",
+        "tableName": "apikey",
+        "isUnique": false,
+        "definitionBody": "ON public.apikey USING btree ((((metadata)::jsonb ->> 'organizationId'::text)), created_at DESC, id DESC) WHERE (metadata IS NOT NULL)"
+      },
+      {
+        "name": "case_law_decisions_source_document_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": true,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, source_document_id) WHERE (source_document_id IS NOT NULL)"
+      },
+      {
+        "name": "case_law_citations_polarity_rule_idx",
+        "tableName": "case_law_citations",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_citations USING btree (polarity_rule_id) WHERE (polarity_rule_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-sanctions-contact-marks-organization-retry-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "sanctions_contact_marks_organization_retry_idx",
+        "tableName": "sanctions_contact_marks",
+        "isUnique": false,
+        "definitionBody": "ON public.sanctions_contact_marks USING btree (organization_id, next_attempt_at, scheduled_at, contact_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-sanctions-contact-marks-retry-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "sanctions_contact_marks_retry_idx",
+        "tableName": "sanctions_contact_marks",
+        "isUnique": false,
+        "definitionBody": "ON public.sanctions_contact_marks USING btree (next_attempt_at, scheduled_at, organization_id, contact_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-sanctions-contact-matches-org-open-cursor-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "sanctions_contact_matches_org_open_cursor_idx",
+        "tableName": "sanctions_contact_matches",
+        "isUnique": false,
+        "definitionBody": "ON public.sanctions_contact_matches USING btree (organization_id, state, disposition, contact_id, source_id, source_entry_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-sanctions-screening-events-org-cursor-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "sanctions_screening_events_org_cursor_idx",
+        "tableName": "sanctions_screening_events",
+        "isUnique": false,
+        "definitionBody": "ON public.sanctions_screening_events USING btree (organization_id, created_at, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-search-history-entries-legacy-documents-pending-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "search_history_entries_legacy_documents_pending_idx",
+        "tableName": "search_history_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.search_history_entries USING btree (id) WHERE ((country IS NULL) AND (kind <> 'search'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-search-history-entries-owner-country-recent-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "search_history_entries_owner_country_recent_idx",
+        "tableName": "search_history_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.search_history_entries USING btree (organization_id, user_id, country, last_used_at, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-search-history-entries-owner-read-identity-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "search_history_entries_owner_read_identity_idx",
+        "tableName": "search_history_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.search_history_entries USING btree (organization_id, user_id, kind, COALESCE(base_lookup_key, lookup_key), country, last_used_at, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-session-originconsentid-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "session_originConsentId_idx",
+        "tableName": "session",
+        "isUnique": false,
+        "definitionBody": "ON public.session USING btree (origin_consent_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-session-prior-token-hash-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "session_priorTokenHash_idx",
+        "tableName": "session",
+        "isUnique": true,
+        "definitionBody": "ON public.session USING btree (prior_token_hash)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-sharepoint-file-link-sync-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "sharepoint_file_links_sync_user_idx",
+        "tableName": "sharepoint_file_links",
+        "isUnique": false,
+        "definitionBody": "ON public.sharepoint_file_links USING btree (sync_user_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-sharepoint-file-link-sync-member-due-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "sharepoint_file_links_sync_member_due_idx",
+        "tableName": "sharepoint_file_links",
+        "isUnique": false,
+        "definitionBody": "ON public.sharepoint_file_links USING btree (organization_id, sync_user_id, next_check_at, id) WHERE ((mode = 'synced'::text) AND (sync_user_id IS NOT NULL))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-sharepoint-push-attempt-create-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "sharepoint_push_attempts_workspace_entity_idx",
+        "tableName": "sharepoint_push_attempts",
+        "isUnique": false,
+        "definitionBody": "ON public.sharepoint_push_attempts USING btree (workspace_id, entity_id)"
+      },
+      {
+        "name": "sharepoint_push_attempts_started_create_uidx",
+        "tableName": "sharepoint_push_attempts",
+        "isUnique": true,
+        "definitionBody": "ON public.sharepoint_push_attempts USING btree (workspace_id, entity_id) WHERE ((kind = 'create'::text) AND (status = 'started'::text))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-soft-law-search",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "soft_law_documents_title_search_idx",
+        "tableName": "soft_law_documents",
+        "isUnique": false,
+        "definitionBody": "ON public.soft_law_documents USING gin (to_tsvector('simple'::regconfig, search_fold(title)))"
+      },
+      {
+        "name": "soft_law_versions_body_search_idx",
+        "tableName": "soft_law_document_versions",
+        "isUnique": false,
+        "definitionBody": "ON public.soft_law_document_versions USING gin (to_tsvector('simple'::regconfig, search_fold(\"left\"(extracted_text, 200000)))) WHERE (observed_to IS NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-style-sets-deletion-cleanup-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "style_sets_deletion_cleanup_idx",
+        "tableName": "style_sets",
+        "isUnique": false,
+        "definitionBody": "ON public.style_sets USING btree (deletion_cleanup_attempt_count, deleted_at, id) WHERE (deleted_at IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-templates-org-pack-template-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "templates_org_pack_template_uidx",
+        "tableName": "templates",
+        "isUnique": true,
+        "definitionBody": "ON public.templates USING btree (organization_id, ((origin ->> 'packId'::text)), ((origin ->> 'slug'::text))) WHERE (origin_type = 'bundled-pack'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-time-entries-approval-queue-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "time_entries_approval_queue_idx",
+        "tableName": "time_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.time_entries USING btree (organization_id, approver_user_id, status, date_worked, id) WHERE (status = 'draft'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-time-entries-one-active-timer-per-user-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "time_entries_one_active_timer_per_user_idx",
+        "tableName": "time_entries",
+        "isUnique": true,
+        "definitionBody": "ON public.time_entries USING btree (user_id) WHERE (timer_started_at IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-time-entries-org-status-date-id-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "time_entries_org_status_date_id_idx",
+        "tableName": "time_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.time_entries USING btree (organization_id, status, date_worked, id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-time-entries-submitted-queue-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "time_entries_submitted_queue_idx",
+        "tableName": "time_entries",
+        "isUnique": false,
+        "definitionBody": "ON public.time_entries USING btree (organization_id, approver_user_id, date_worked, id) WHERE (status = 'submitted'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-time-timers-legacy-entry-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "time_timers_legacy_entry_uidx",
+        "tableName": "time_timers",
+        "isUnique": true,
+        "definitionBody": "ON public.time_timers USING btree (legacy_time_entry_id) WHERE (legacy_time_entry_id IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-time-timers-running-org-id-idx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "time_timers_running_org_id_idx",
+        "tableName": "time_timers",
+        "isUnique": false,
+        "definitionBody": "ON public.time_timers USING btree (organization_id, id) WHERE (state = 'running'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-user-email-lower-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "user_email_lower_idx",
+        "tableName": "user",
+        "isUnique": false,
+        "definitionBody": "ON public.\"user\" USING btree (lower(email))"
+      }
+    ]
+  },
+  {
+    "id": "indexes-withdrawn-decision-source-index",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_decisions_withdrawn_source_idx",
+        "tableName": "case_law_decisions",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_decisions USING btree (source_id, id) WHERE (text_withdrawn_at IS NOT NULL)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-workspace-views-correspondence-uidx",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "workspace_views_correspondence_uidx",
+        "tableName": "workspace_views",
+        "isUnique": true,
+        "definitionBody": "ON public.workspace_views USING btree (workspace_id) WHERE ((layout ->> 'type'::text) = 'correspondence'::text)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-workspaces-id-org-unq",
+    "lifecycle": "finalized",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "workspaces_id_org_unq",
+        "tableName": "workspaces",
+        "isUnique": true,
+        "definitionBody": "ON public.workspaces USING btree (id, organization_id)"
+      }
+    ]
+  },
+  {
+    "id": "indexes-workspaces-org-all-members-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "workspaces_org_all_members_idx",
+        "tableName": "workspaces",
+        "isUnique": false,
+        "definitionBody": "ON public.workspaces USING btree (organization_id) WHERE (visibility = 'all_members'::text)"
+      }
+    ]
+  },
+  {
+    "id": "maintenance-corpus-projection-revision-space",
+    "lifecycle": "pending",
+    "type": "maintenance"
+  },
+  {
+    "id": "maintenance-space-reclaim",
+    "lifecycle": "pending",
+    "type": "maintenance"
+  },
+  {
+    "id": "repairs-account-audit-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-agent-skill-binding-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-better-auth-oauth-resource-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-billing-activity-hour-cap-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-billing-drafts-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-bulk-load-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-citation-rule-state",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-corpus-raw-pack-member",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-decision-retirement-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-decision-source-redistribution-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-identifier-retry-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-index-job-removal-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-ingestion-events-pause-reason-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-matter-link-decision-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-parsed-source-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-population-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-replay-blocked-reason-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-replay-failure-code-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-sitemap-packing-enrollment",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-sitemap-range-enrollment",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-source-config-object-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-source-record-reference-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-sources-reported-total-unreadable-pair-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-sources-stored-total-last-outcome-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-sources-stored-total-outcome-allowed-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-case-law-uohs-instance-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-certified-email-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-content-v3-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-limit-reminder-on-reset-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-run-text-boundaries",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-turn-ordinal-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-chat-turns-handed-over-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-citation-identifier-match-key",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-citation-polarity-evidence",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-client-invoice-backfill",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-client-invoice-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-client-invoice-tenant-key",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-contact-vat-id-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-append-request-cap-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-applied-revision-settled",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-cleanup-stall-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-delete-receipt-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-delete-tasks",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-document-language-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-offline-delivery-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-corpus-projection-offline-fault-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-data-box-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-decision-date-ceiling-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-deleted-account-row-repair",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-desktop-ai-actions-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-desktop-runner-question-answers-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-document-derivative-run-ownership-repairs",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-document-processing-structure-kind-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-document-review-finding-decision-backfill",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-document-review-run-error-code-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-earlier-not-valid-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-email-undeliverable-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-entity-feature-gate-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-feature-enrolment-local-agents-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-fields-owner-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-file-comparison-uploads-kind-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-file-lifecycle-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-file-object-reconciliation-repair",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-folio-collab-checkpoint-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-function-dependent-index-reindexes",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-import-provenance-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-correction-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-credited-line-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-language-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-legacy-payment-backfill",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-invoice-sent-at-backfill",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-legal-graph-edge-backfill",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-legal-list-source-decision-backfill",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-legislation-matter-link-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-last-editor-backfills",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-last-editor-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-usage-all-time-carry",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-library-usage-organization-keys",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-lifecycle-shape-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-list-claim-asserted-date-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-list-claim-asserted-on-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-list-claim-qualifiers-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-list-generation-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-list-verification-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-list-verification-scope-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-local-run-approval-ceiling-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-local-run-network-policy-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-matter-time-expense-retention-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-matter-visibility-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-notification-task-assigned-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-number-allocation-owner-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-oauth-granting-session-backfill",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-organization-access-state-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-organization-ai-instructions-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-rate-card-owner-constraint-validations",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-reader-annotation-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-reader-answer-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-redaction-tombstone-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sanctions-monitoring-constraint-validations",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-search-history-country-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-search-history-country-repair",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-seller-profile-invoice-layout-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-seller-profile-logo-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-session-sign-in-location-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sharepoint-access-policy-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sharepoint-connection-scope-repair",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sharepoint-file-link-pull-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sharepoint-file-link-push-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sharepoint-file-link-sync-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sharepoint-file-write-policy-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-sharepoint-push-attempt-create-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-time-entry-submitted-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-usage-action-type-constraint-validation",
+    "lifecycle": "finalized",
+    "type": "repairs"
+  },
+  {
+    "id": "repairs-user-locale-constraint-validation",
+    "lifecycle": "pending",
+    "type": "repairs"
+  },
+  {
+    "id": "replacements-account-issuer-account-id-uidx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-citations-polarity-null-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-citation-match-key-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-country-date-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-document-outstanding-indexes",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-document-pending-date-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-live-legacy-raw-source-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-search-candidate-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-sitemap-shard-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-source-arrivals-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-decisions-source-case-lang-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-provision-citations-eli-anchor-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-provision-citations-eli-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-provision-citations-eli-subtree-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-provision-citations-work-anchor-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-provision-citations-work-subtree-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-case-law-unread-indexes",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-legal-reader-answer-messages-answer-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-legislation-documents-eli-current-lang-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-legislation-documents-eli-version-lang-idx",
+    "lifecycle": "finalized",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-organization-file-objects-org-pending-reconcile-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-organization-file-objects-pending-reconcile-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-previous-fallback-decision-index",
+    "lifecycle": "pending",
+    "type": "replacements"
+  },
+  {
+    "id": "replacements-sharepoint-file-link-sync-due-idx",
+    "lifecycle": "pending",
+    "type": "replacements"
+  }
+]

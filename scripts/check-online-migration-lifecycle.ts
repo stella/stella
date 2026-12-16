@@ -1,16 +1,25 @@
 #!/usr/bin/env bun
 // An online migration entry is `finalized` only once the promoted release
-// carries it unchanged (see online-migration-lifecycle.ts). Reads the entry
-// modules, the promoted release from the publication manifest, and that
-// release's tag from git.
+// carries it unchanged, and a finalized index never becomes pending again (see
+// online-migration-lifecycle.ts). Reads the entry modules, the promoted release
+// from the publication manifest, that release's tag from git and, with
+// `--base <ref>`, the entry registry here and where the branch left the base.
+// `generate-online-migration-entries.ts --check` proves the registry is fresh.
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { ledgerMergeBase, readFileAtCommit } from "./ledger-membership";
+import {
+  ENTRY_REGISTRY_FILE,
+  parseEntryRegistry,
+} from "./online-migration-entry-registry";
 import {
   lapsedExemptions,
   lifecycleFindings,
+  lifecycleRegressions,
 } from "./online-migration-lifecycle";
 import type { LifecycleEntry } from "./online-migration-lifecycle";
+import { readableReleaseTag } from "./release-tag";
 import { resolvePromotedRelease } from "./resolve-promoted-release";
 
 const ENTRY_DIRECTORY = "apps/api/src/db/online-migration-entries";
@@ -32,26 +41,10 @@ const release = resolvePromotedRelease(
   err: (error) => fail(error.message),
 });
 
-const tagRef = `refs/tags/${release}`;
-if (git(["rev-parse", "--verify", "--quiet", tagRef]).exitCode !== 0) {
-  // A shallow or tagless checkout fetches just this tag, retrying a
-  // transient network failure like every other CI fetch.
-  const fetched = Bun.spawnSync(
-    [
-      "bash",
-      "scripts/retry.sh",
-      "git",
-      "fetch",
-      "--no-tags",
-      "origin",
-      `+${tagRef}:${tagRef}`,
-    ],
-    { stdout: "pipe", stderr: "pipe" },
-  );
-  if (fetched.exitCode !== 0) {
-    fail(`could not read ${release}: ${fetched.stderr.toString().trim()}`);
-  }
-}
+const tagRef = readableReleaseTag(release).match({
+  ok: (ref) => ref,
+  err: fail,
+});
 
 const entries: LifecycleEntry[] = readdirSync(ENTRY_DIRECTORY)
   .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
@@ -104,14 +97,43 @@ const pruneLapsed = (all: Record<string, string>) => {
   return kept;
 };
 
-const findings = lifecycleFindings({
-  entries,
-  release,
-  exemptions: process.argv.includes("--write")
-    ? pruneLapsed(exemptions)
-    : exemptions,
-  readAtRelease,
-});
+const regressionsSince = (baseRef: string): string[] => {
+  const repoRoot = process.cwd();
+  const mergeBase = ledgerMergeBase({ repoRoot, baseRef });
+  const base = readFileAtCommit({
+    repoRoot,
+    commit: mergeBase,
+    file: ENTRY_REGISTRY_FILE,
+  });
+  // A merge base from before the registry recorded nothing to compare with.
+  return base === null
+    ? []
+    : lifecycleRegressions({
+        base: parseEntryRegistry(base, `${mergeBase}:${ENTRY_REGISTRY_FILE}`),
+        head: parseEntryRegistry(
+          readFileSync(ENTRY_REGISTRY_FILE, "utf-8"),
+          ENTRY_REGISTRY_FILE,
+        ),
+      });
+};
+
+const baseFlag = process.argv.indexOf("--base");
+const baseRef = baseFlag === -1 ? undefined : process.argv[baseFlag + 1];
+if (baseFlag !== -1 && baseRef === undefined) {
+  fail("--base takes a ref");
+}
+
+const findings = [
+  ...lifecycleFindings({
+    entries,
+    release,
+    exemptions: process.argv.includes("--write")
+      ? pruneLapsed(exemptions)
+      : exemptions,
+    readAtRelease,
+  }),
+  ...(baseRef === undefined ? [] : regressionsSince(baseRef)),
+];
 if (findings.length > 0) {
   fail(`\n  ${findings.join("\n  ")}`);
 }

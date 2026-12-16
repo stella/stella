@@ -16,12 +16,18 @@ export {
 type GeneratorCheck =
   | {
       check: readonly string[];
+      /**
+       * Why the check runs on every change rather than on a change to its
+       * inputs: the family reads modules no declared path can bound.
+       */
+      checkAlways?: string;
       checkedBy?: string;
       checkedWith?: never;
       unchecked?: never;
     }
   | {
       check: null;
+      checkAlways?: never;
       checkedBy: string;
       /**
        * The command the `checkedBy` step runs when it is neither `write` nor
@@ -30,7 +36,13 @@ type GeneratorCheck =
       checkedWith?: readonly string[];
       unchecked?: never;
     }
-  | { check: null; checkedBy?: never; checkedWith?: never; unchecked: string };
+  | {
+      check: null;
+      checkAlways?: never;
+      checkedBy?: never;
+      checkedWith?: never;
+      unchecked: string;
+    };
 
 export type Generator = {
   id: string;
@@ -1719,16 +1731,23 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "online-migration-entries",
     outputKind: "committed",
-    outputs: ["apps/api/src/db/online-migration-entries.gen.ts"],
+    outputs: [
+      "apps/api/src/db/online-migration-entries.gen.ts",
+      "apps/api/src/db/online-migration-entries.gen.json",
+    ],
     inputs: [
       "scripts/generate-online-migration-entries.ts",
+      "scripts/online-migration-entry-registry.ts",
       "scripts/online-migration-legacy-revisions.json",
       "scripts/online-migration-legacy-revisions.ts",
+      "apps/api/src/db/online-migration-entry.ts",
       "apps/api/src/db/online-migration-entries/*.ts",
       "apps/api/drizzle/*/migration.sql",
     ],
     write: ["bun", "scripts/generate-online-migration-entries.ts"],
     check: ["bun", "scripts/generate-online-migration-entries.ts", "--check"],
+    checkAlways:
+      "The registry states evaluated entries, which may import any module",
     autofix: true,
     after: [],
   },
@@ -1740,7 +1759,12 @@ const GENERATOR_DECLARATIONS = [
     outputs: ["scripts/online-migration-lifecycle-exemptions.json"],
     inputs: [
       "scripts/check-online-migration-lifecycle.ts",
+      "scripts/ledger-membership.ts",
+      "scripts/online-migration-entry-registry.ts",
       "scripts/online-migration-lifecycle.ts",
+      "apps/api/src/db/online-migration-entry.ts",
+      "apps/api/src/lib/db/required-migration-index.ts",
+      "scripts/release-tag.ts",
       "scripts/resolve-promoted-release.ts",
       "scripts/promoted-release-policy.ts",
       "scripts/offline-check-startup.ts",

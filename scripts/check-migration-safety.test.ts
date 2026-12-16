@@ -16,6 +16,16 @@ import {
   reviewedMigrationStatements,
 } from "./check-migration-safety";
 import {
+  AWAITING_READER_RELEASES,
+  type AwaitingReaderInput,
+  checkAwaitingReader,
+  parseAwaitingReader,
+  readAwaitingReaderAt,
+  readOnlineIndexesAt,
+  readScannedIndexesAt,
+  releasesAwaitingReader,
+} from "./migration-index-awaiting-reader";
+import {
   currentIndexReaderInput,
   headIndexLedger,
 } from "./migration-index-readers";
@@ -1550,6 +1560,235 @@ DO $$ BEGIN UPDATE probe SET title = 'updated'; DROP TABLE retired; END $$;`;
           }),
         ).toEqual(readBy);
       }
+    });
+
+    it("keeps a pending index to its plan and to its ledger entry", () => {
+      const pending = tree.indexes.filter((index) => index.pending === true);
+      const scanned = pending.filter(
+        ({ isUnique, name }) => !isUnique && tree.scannedIndexes.has(name),
+      );
+      const ledgered = pending.filter(({ name }) =>
+        tree.ledger.unproven.includes(name),
+      );
+      expect(scanned.map(({ name }) => name)).toContain(
+        "corpus_index_projection_states_created_seq_idx",
+      );
+      expect(ledgered.map(({ name }) => name)).toContain(
+        "case_law_citations_polarity_pending_idx",
+      );
+      for (const { name, tableName } of scanned) {
+        expect(
+          check({
+            scannedIndexes: new Set(
+              [...tree.scannedIndexes].filter((entry) => entry !== name),
+            ),
+          }),
+        ).toEqual([
+          expect.stringContaining(`${name} on ${tableName} names no reader`),
+        ]);
+      }
+      for (const { name, tableName } of ledgered) {
+        expect(
+          check({
+            ledger: {
+              ...tree.ledger,
+              unproven: without(tree.ledger.unproven, name),
+            },
+          }),
+        ).toEqual([
+          expect.stringContaining(`${name} on ${tableName} names no reader`),
+        ]);
+      }
+    });
+
+    describe("awaiting their reader", () => {
+      const awaited = {
+        definitionBody: "ON public.case_law_decisions USING btree (id)",
+        isUnique: false,
+        name: "case_law_decisions_awaited_idx",
+        pending: true,
+        tableName: "case_law_decisions",
+      };
+      const listed = {
+        indexes: [...tree.indexes, awaited],
+        awaitingReader: [awaited.name],
+      };
+      const list = (input: Partial<AwaitingReaderInput> = {}) =>
+        checkAwaitingReader({
+          ...tree,
+          ...listed,
+          base: null,
+          releases: [],
+          ...input,
+        });
+      const releases = (count: number) =>
+        Array.from({ length: count }, (_, at) => ({
+          ref: `v1.0.${count - at}`,
+          awaitingReader: [awaited.name],
+        }));
+
+      it("excuses only a listed index whose entry is pending", () => {
+        expect(check(listed)).toEqual([]);
+        expect(list()).toEqual([]);
+        const noReader = [
+          expect.stringContaining(
+            `${awaited.name} on ${awaited.tableName} names no reader`,
+          ),
+        ];
+        expect(check({ ...listed, awaitingReader: [] })).toEqual(noReader);
+        const finalized = [...tree.indexes, { ...awaited, pending: false }];
+        expect(check({ ...listed, indexes: finalized })).toEqual(noReader);
+        expect(list({ indexes: finalized })).toEqual([
+          expect.stringContaining("its entry is not pending"),
+        ]);
+      });
+
+      it("finalizes a listed index only with a plan that scans it", () => {
+        const indexes = [...tree.indexes, { ...awaited, pending: false }];
+        expect(check({ indexes, awaitingReader: [] })).toHaveLength(1);
+        expect(
+          check({
+            indexes,
+            awaitingReader: [],
+            scannedIndexes: new Set([...tree.scannedIndexes, awaited.name]),
+          }),
+        ).toEqual([]);
+      });
+
+      it("refuses a name that waits for nothing", () => {
+        const [ledgered] = tree.ledger.unproven;
+        if (ledgered === undefined) {
+          panic("The ledger lists no unproven index");
+        }
+        const refusals: readonly [Partial<AwaitingReaderInput>, string][] = [
+          [{ indexes: tree.indexes }, "no online index"],
+          [
+            { indexes: [...tree.indexes, { ...awaited, isUnique: true }] },
+            "a unique index needs no reader",
+          ],
+          [
+            { scannedIndexes: new Set([awaited.name]) },
+            "a query-plan contract scans it",
+          ],
+          [
+            {
+              ledger: {
+                ...tree.ledger,
+                unproven: [...tree.ledger.unproven, awaited.name],
+              },
+            },
+            "lists it",
+          ],
+        ];
+        for (const [input, reason] of refusals) {
+          expect(list(input)).toEqual([
+            expect.stringMatching(
+              new RegExp(`lists ${awaited.name}, but .*${reason}`, "u"),
+            ),
+          ]);
+        }
+      });
+
+      it("never lists an index the base held to a plan or to the ledger", () => {
+        const base = {
+          awaitingReader: [],
+          onlineIndexes: new Set<string>(),
+          scannedIndexes: new Set<string>(),
+          ledger: null,
+        };
+        expect(list({ base })).toEqual([]);
+        expect(list({ base: { ...base, onlineIndexes: null } })).toEqual([]);
+        const refused = [
+          expect.stringContaining(`gained ${awaited.name}, which the base`),
+        ];
+        const built = { ...base, onlineIndexes: new Set([awaited.name]) };
+        expect(list({ base: built })).toEqual(refused);
+        // An index the base already listed keeps its place.
+        expect(
+          list({ base: { ...built, awaitingReader: [awaited.name] } }),
+        ).toEqual([]);
+        expect(
+          list({ base: { ...base, scannedIndexes: new Set([awaited.name]) } }),
+        ).toEqual(refused);
+        for (const ledger of [
+          { unproven: [awaited.name] },
+          { schemaUnproven: [awaited.name] },
+        ]) {
+          expect(list({ base: { ...base, ledger } })).toEqual(refused);
+        }
+      });
+
+      it("reads the list at the newest promoted releases, newest first", () => {
+        // Release v1.0.N is promoted on day N; the newest is never promoted.
+        const promoted = AWAITING_READER_RELEASES + 2;
+        const manifest = Object.fromEntries([
+          ["_note", "Publication times."],
+          ...Array.from({ length: promoted }, (_, at) => [
+            `v1.0.${at + 1}`,
+            `2026-01-${String(at + 1).padStart(2, "0")}T00:00:00Z`,
+          ]),
+          [`v1.0.${promoted + 1}`, null],
+        ]);
+        const read: string[] = [];
+        const shipped = releasesAwaitingReader({
+          manifest,
+          readAt: (release) => {
+            read.push(release);
+            return [`${release}_idx`];
+          },
+        });
+        const newest = Array.from(
+          { length: AWAITING_READER_RELEASES },
+          (_, at) => `v1.0.${promoted - at}`,
+        );
+        // No older tag is read, so no checkout fetches one.
+        expect(read).toEqual(newest);
+        expect(shipped).toEqual(
+          newest.map((ref) => ({ ref, awaitingReader: [`${ref}_idx`] })),
+        );
+        expect(() =>
+          releasesAwaitingReader({ manifest: {}, readAt: () => [] }),
+        ).toThrow("no promoted release");
+      });
+
+      it("fails once the bound of promoted releases shipped it", () => {
+        expect(
+          list({ releases: releases(AWAITING_READER_RELEASES - 1) }),
+        ).toEqual([]);
+        expect(list({ releases: releases(AWAITING_READER_RELEASES) })).toEqual([
+          expect.stringContaining(
+            `${awaited.name} waits for its reader since v1.0.1, and ${AWAITING_READER_RELEASES} promoted releases`,
+          ),
+        ]);
+      });
+
+      it("reads the list as sorted index names, once each", () => {
+        expect(parseAwaitingReader(["a_idx", "b_idx"], "list")).toEqual([
+          "a_idx",
+          "b_idx",
+        ]);
+        for (const malformed of [
+          {},
+          [1],
+          [""],
+          ["a_idx", "a_idx"],
+          ["b_idx", "a_idx"],
+        ]) {
+          expect(() => parseAwaitingReader(malformed, "list")).toThrow("list");
+        }
+      });
+
+      it("reads a commit's list and plans, and none where the files are absent", () => {
+        // Git knows its empty tree in every checkout, a shallow one included.
+        const emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+        expect(readAwaitingReaderAt(emptyTree)).toEqual([]);
+        expect(readScannedIndexesAt(emptyTree).size).toBe(0);
+        expect(readOnlineIndexesAt(emptyTree)).toBeNull();
+        expect(readScannedIndexesAt("HEAD").size).toBeGreaterThan(0);
+        expect(() => readAwaitingReaderAt("no-such-commit")).toThrow(
+          "Cannot read",
+        );
+      });
     });
 
     it("reads a cutover's staged index under its final name", () => {

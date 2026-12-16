@@ -28,7 +28,8 @@ import { PR_GENERATORS } from "./pr-regeneration";
 const PURE_AUTOFIX = {
   // Converts the static manifest schema and shared version policy; no DB imports.
   "data-export-schema": "apps/api/scripts/generate-data-export-schema.ts",
-  // Emits export lines from committed entry filenames; values stay in their owners.
+  // Emits export lines from committed entry filenames, and the id, lifecycle and
+  // index definitions the entries evaluate to; importing them opens no database.
   "online-migration-entries": "scripts/generate-online-migration-entries.ts",
   // Compares committed entries with the release tag the committed manifest
   // names; a release tag never moves, and a tagless checkout fetches just it.
