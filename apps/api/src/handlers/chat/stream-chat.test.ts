@@ -5878,7 +5878,7 @@ describe("chat attempt terminal classification", () => {
     expect(capturedErrors).toEqual([]);
     const moderated = state.moderatedCompletion;
     if (moderated === null) {
-      return panic("A filtered empty finish recorded no moderated completion");
+      panic("A filtered empty finish recorded no moderated completion");
     }
     expect(classifyAIError(moderated)).toBe("output_moderated");
     expect(
