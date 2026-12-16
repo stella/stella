@@ -6,7 +6,11 @@ import path from "node:path";
 import { API_TEST_PRELOADS } from "./test-preloads";
 
 const apiRoot = path.resolve(import.meta.dirname, "..");
-const repoRoot = path.resolve(apiRoot, "../..");
+// A run started at the repository root reads this bunfig, whose preload is the
+// start guard: both are inputs of these tests.
+const rootBunfig = path.join(import.meta.dirname, "../../../bunfig.toml");
+const repoRoot = path.dirname(rootBunfig);
+const startGuard = path.join(repoRoot, "scripts/api-test-start-guard.ts");
 // Real tests that pass with or without the test environment, so only the
 // guard can fail them.
 const API_TEST = "src/lib/member-roles.test.ts";
@@ -46,6 +50,8 @@ test("an API test started at the repository root fails and names its command", a
   });
   expect(exitCode, output).not.toBe(0);
   expect(output).toContain(" 0 pass");
+  // Refused by the guard, not by another failure of the run.
+  expect(output).toContain(`${startGuard}:`);
   expect(output).toContain(`bun run --cwd apps/api test ${API_TEST}`);
   expect(output).toContain(`bun run --cwd apps/api test ${OTHER_API_TEST}`);
 });

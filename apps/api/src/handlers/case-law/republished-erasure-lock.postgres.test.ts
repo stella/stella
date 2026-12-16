@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { compareCodeUnit } from "@stll/collation";
 import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import type { ScopedDb } from "@/api/db/safe-db";
@@ -16,7 +17,6 @@ import {
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
 import { createSafeId } from "@/api/lib/branded-types";
 import { runExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
-import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
@@ -40,12 +40,15 @@ if (!databaseUrl || !enabled) {
         const eraser = openClient();
         const canonicalSource = createSafeId<"caseLawSource">();
         const republisherSource = createSafeId<"caseLawSource">();
-        const retiredId = brandPersistedCaseLawDecisionId(
-          "00000000-0000-4000-8000-000000000001",
-        );
-        const canonicalId = brandPersistedCaseLawDecisionId(
-          "ffffffff-ffff-4fff-bfff-ffffffffffff",
-        );
+        // Fresh ids: the erasure's audit rows outlive the test, and a fixed id
+        // would land in another suite's scan of the audits after its own.
+        const [retiredId, canonicalId] = [
+          createSafeId<"caseLawDecision">(),
+          createSafeId<"caseLawDecision">(),
+        ].toSorted(compareCodeUnit);
+        if (retiredId === undefined || canonicalId === undefined) {
+          panic("expected decision ids");
+        }
         const decisionIds = [retiredId, canonicalId];
         expect(retiredId < canonicalId).toBe(true);
         const candidate = {
