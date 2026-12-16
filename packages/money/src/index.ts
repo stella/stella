@@ -183,6 +183,32 @@ export const addCents = <A extends string, B extends A = A>(
   cents(a + b) as CurrencyCents<A>;
 
 /**
+ * Subtract `b` from `a`, both of the SAME currency, with the same
+ * compile-time guarantees as `addCents`: a different currency literal, a
+ * wide `CurrencyCents<string>` or a currency union is a compile error.
+ */
+export const subtractCents = <A extends string, B extends A = A>(
+  a: IsSingletonCurrency<A> extends never ? never : CurrencyCents<A>,
+  b: IsSingletonCurrency<B> extends never ? never : CurrencyCents<B>,
+): CurrencyCents<A> =>
+  // SAFETY: as in addCents, the currency brand is phantom-only and both
+  // operands were proved to share currency A.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  cents(a - b) as CurrencyCents<A>;
+
+/**
+ * The amount with its sign flipped, in the same currency. Zero stays
+ * positive zero (`0 - x`, not `-x`), so a negated zero never formats as
+ * "-0.00".
+ */
+export const negateCents = <C extends string>(
+  amount: IsSingletonCurrency<C> extends never ? never : CurrencyCents<C>,
+): CurrencyCents<C> =>
+  // SAFETY: the currency brand is phantom-only; flipping the sign keeps C.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
+  cents(0 - amount) as CurrencyCents<C>;
+
+/**
  * Per-currency accumulator for aggregating money across rows that may carry
  * different currencies (e.g. time entries across matters, expenses across
  * clients). There is deliberately no method that returns a single combined
@@ -255,5 +281,6 @@ export {
   toMajorUnitsText,
   toMinorUnits,
   type ToMinorUnitsParams,
+  tryToExactMinorUnits,
   tryToMinorUnits,
 } from "./format";
