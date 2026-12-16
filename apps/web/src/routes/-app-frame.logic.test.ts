@@ -143,12 +143,16 @@ describe("frameVisitor", () => {
     expect(frameVisitor("public", undefined)).toBe("anonymous");
   });
 
-  test("names nobody while the visitor is unknown or does not matter", () => {
+  test("names nobody before the member resolves", () => {
     expect(frameVisitor("member", undefined)).toBeNull();
-    for (const frame of ["checking", "unresolved", "none"] as const) {
-      expect(frameVisitor(frame, MEMBER_A)).toBeNull();
-    }
   });
+
+  test.each(["checking", "unresolved", "none"])(
+    "names nobody for a %s frame",
+    (frame) => {
+      expect(frameVisitor(frame, MEMBER_A)).toBeNull();
+    },
+  );
 });
 
 describe("visitorChanged", () => {

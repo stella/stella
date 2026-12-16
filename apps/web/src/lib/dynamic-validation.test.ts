@@ -2,17 +2,13 @@ import { FieldApi, FormApi } from "@tanstack/react-form";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
-import { schemaFormOptions } from "./schema";
+import { requiredTrimmedStringSchema, schemaFormOptions } from "./schema";
 
 const REQUIRED_MESSAGE = "Name is required";
 const INVALID_NAME = "   ";
 const VALID_NAME = "  Ada Lovelace  ";
 
-const nameSchema = v.pipe(
-  v.string(),
-  v.trim(),
-  v.minLength(1, REQUIRED_MESSAGE),
-);
+const nameSchema = requiredTrimmedStringSchema(REQUIRED_MESSAGE);
 const formSchema = v.object({ name: nameSchema });
 const asyncNameSchema = v.pipeAsync(
   v.string(),

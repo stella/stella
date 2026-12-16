@@ -18,19 +18,20 @@ const NOTHING_AVAILABLE = {
   hasPdfConversion: false,
   mimeType: DOCX_MIME_TYPE,
 };
-const METADATA_OPTIONS = ["keep", "strip"] as const;
-const REFERENCE_OPTIONS = ["omit", "include"] as const;
-
 describe("download renditions", () => {
-  test("maps independent options to every downloadable copy", () => {
-    expect(
-      METADATA_OPTIONS.flatMap((metadata) =>
-        REFERENCE_OPTIONS.map((reference) =>
-          getDownloadVariant({ metadata, primary: "original", reference }),
-        ),
-      ),
-    ).toEqual(["original", "reference", "scrubbed", "reference-scrubbed"]);
-  });
+  test.each([
+    ["keep", "omit", "original"],
+    ["keep", "include", "reference"],
+    ["strip", "omit", "scrubbed"],
+    ["strip", "include", "reference-scrubbed"],
+  ] as const)(
+    "%s metadata and %s the reference downloads %s",
+    (metadata, reference, expected) => {
+      expect(
+        getDownloadVariant({ metadata, primary: "original", reference }),
+      ).toBe(expected);
+    },
+  );
 
   test("hands over the plain Download when no option is chosen", () => {
     expect(

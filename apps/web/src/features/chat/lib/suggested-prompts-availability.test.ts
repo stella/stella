@@ -50,8 +50,11 @@ describe("resolveSuggestedPromptsAvailability", () => {
         },
       }),
     ).toEqual({ status: "blocked", reason: "terminal-outcome" });
+  });
 
-    for (const reason of ["client-disconnected", "timeout"] as const) {
+  test.each(["client-disconnected", "timeout"])(
+    "blocks persisted %s interruptions after reload",
+    (reason) => {
       expect(
         resolveSuggestedPromptsAvailability({
           ...ELIGIBLE_INPUT,
@@ -61,8 +64,8 @@ describe("resolveSuggestedPromptsAvailability", () => {
           },
         }),
       ).toEqual({ status: "blocked", reason: "terminal-outcome" });
-    }
-  });
+    },
+  );
 
   test.each(["superseded", "user-stop"])(
     "keeps persisted %s cancellations quiet and ineligible",

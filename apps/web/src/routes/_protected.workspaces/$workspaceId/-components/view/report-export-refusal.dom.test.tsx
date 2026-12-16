@@ -24,15 +24,16 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
-test("only a refused AI export offers an explicit fallback preserving request fields", () => {
-  const templateRefs = [
-    { type: "builtin", key: "report-example" },
-    { type: "stored", templateId: toSafeId<"template">("template-example") },
-  ] as const satisfies readonly ReportExportRequest["templateRef"][];
-  for (const [code, refusal] of Object.entries(ACTION_ADMISSION_REFUSALS)) {
-    for (const aiNarrative of [true, false, undefined]) {
-      for (const templateRef of templateRefs) {
-        for (const mode of ["download", "workspace"] as const) {
+test.each(["download", "workspace"])(
+  "only a refused AI export offers an explicit fallback preserving %s request fields",
+  (mode) => {
+    const templateRefs = [
+      { type: "builtin", key: "report-example" },
+      { type: "stored", templateId: toSafeId<"template">("template-example") },
+    ] as const satisfies readonly ReportExportRequest["templateRef"][];
+    for (const [code, refusal] of Object.entries(ACTION_ADMISSION_REFUSALS)) {
+      for (const aiNarrative of [true, false, undefined]) {
+        for (const templateRef of templateRefs) {
           for (const format of ["docx", "pdf"] as const) {
             const request = {
               templateRef,
@@ -76,5 +77,5 @@ test("only a refused AI export offers an explicit fallback preserving request fi
         }
       }
     }
-  }
-});
+  },
+);

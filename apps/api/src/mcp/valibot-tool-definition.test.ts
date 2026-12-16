@@ -12,6 +12,7 @@ import {
 import { blockSchema } from "@stll/legal-ast/document-ast";
 import { assertProperty } from "@stll/property-testing";
 
+import { LIMITS } from "@/api/lib/limits";
 import { nullAsAbsent } from "@/api/mcp/input-schemas";
 import type { McpToolHandler } from "@/api/mcp/tool-types";
 import { defineMcpToolSet } from "@/api/mcp/tool-types";
@@ -40,7 +41,11 @@ const leafSourceArbitrary: fc.Arbitrary<v.GenericSchema> = fc.oneof(
     .map(([min, extra]) =>
       v.pipe(v.string(), v.minLength(min), v.maxLength(min + extra)),
     ),
-  fc.constant(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(9))),
+  fc
+    .tuple(fc.integer({ min: -9, max: 0 }), fc.nat({ max: 9 }))
+    .map(([min, max]) =>
+      v.pipe(v.number(), v.integer(), v.minValue(min), v.maxValue(max)),
+    ),
   fc.constant(v.boolean()),
   fc
     .uniqueArray(fc.constantFrom("a", "b", "c", "d"), {
@@ -178,85 +183,91 @@ describe("Valibot-backed MCP tool definitions", () => {
     });
   });
 
-  test("merges literal alternatives of one type and nothing else", () => {
-    const contract = defineMcpToolOutput(
-      v.strictObject({
-        status: v.union([
-          v.literal("found"),
-          v.picklist(["pending", "found"]),
-          v.literal(1),
-          v.literal("missing"),
-          v.literal(2),
-        ]),
-        mixed: v.union([
-          v.literal("none"),
-          v.pipe(v.string(), v.minLength(3)),
-          v.literal("all"),
-        ]),
-      }),
-    );
+  test.each([1, 3, 5])(
+    "merges literal alternatives and preserves a minimum length of %i",
+    (minLength) => {
+      const contract = defineMcpToolOutput(
+        v.strictObject({
+          status: v.union([
+            v.literal("found"),
+            v.picklist(["pending", "found"]),
+            v.literal(1),
+            v.literal("missing"),
+            v.literal(2),
+          ]),
+          mixed: v.union([
+            v.literal("none"),
+            v.pipe(v.string(), v.minLength(minLength)),
+            v.literal("all"),
+          ]),
+        }),
+      );
 
-    expect(contract.outputSchema).toMatchObject({
-      properties: {
-        status: {
-          anyOf: [
-            { examples: ["found", "pending", "missing"], type: "string" },
-            { examples: [1, 2], type: "number" },
-          ],
-        },
-        mixed: {
-          anyOf: [
-            { examples: ["none", "all"], type: "string" },
-            { type: "string", minLength: 3 },
-          ],
-        },
-      },
-    });
-  });
-
-  test("writes a nullable value as a type array only where that is exact", () => {
-    const contract = defineMcpToolOutput(
-      v.strictObject({
-        label: v.nullable(v.pipe(v.string(), v.maxLength(8))),
-        tags: v.nullable(v.array(v.string())),
-        color: v.nullable(v.picklist(["red", "green"])),
-        either: v.nullable(v.union([v.string(), v.number()])),
-        merged: v.union([
-          v.strictObject({ note: v.nullable(v.array(v.string())) }),
-          v.strictObject({ note: v.null() }),
-        ]),
-      }),
-    );
-
-    expect(contract.outputSchema).toMatchObject({
-      properties: {
-        label: { type: ["string", "null"], maxLength: 8 },
-        tags: { type: ["array", "null"], items: { type: "string" } },
-        // `enum` would reject null beside a type array: the anyOf stays.
-        color: {
-          anyOf: [
-            { examples: ["red", "green"], type: "string" },
-            { type: "null" },
-          ],
-        },
-        either: {
-          anyOf: [
-            { anyOf: [{ type: "string" }, { type: "number" }] },
-            { type: "null" },
-          ],
-        },
-        // A branch that already admits null absorbs the null alternative.
-        merged: {
-          properties: {
-            note: { type: ["array", "null"], items: { type: "string" } },
+      expect(contract.outputSchema).toMatchObject({
+        properties: {
+          status: {
+            anyOf: [
+              { examples: ["found", "pending", "missing"], type: "string" },
+              { examples: [1, 2], type: "number" },
+            ],
+          },
+          mixed: {
+            anyOf: [
+              { examples: ["none", "all"], type: "string" },
+              { type: "string", minLength },
+            ],
           },
         },
-      },
-    });
-    expect(JSON.stringify(contract.outputSchema)).not.toContain(
-      '"note":{"anyOf"',
-    );
-  });
+      });
+    },
+  );
+
+  test.each([1, 8])(
+    "writes a nullable value as a type array only where exact with maximum length %i",
+    (maxLength) => {
+      const contract = defineMcpToolOutput(
+        v.strictObject({
+          label: v.nullable(v.pipe(v.string(), v.maxLength(maxLength))),
+          tags: v.nullable(v.array(v.string())),
+          color: v.nullable(v.picklist(["red", "green"])),
+          either: v.nullable(v.union([v.string(), v.number()])),
+          merged: v.union([
+            v.strictObject({ note: v.nullable(v.array(v.string())) }),
+            v.strictObject({ note: v.null() }),
+          ]),
+        }),
+      );
+
+      expect(contract.outputSchema).toMatchObject({
+        properties: {
+          label: { type: ["string", "null"], maxLength },
+          tags: { type: ["array", "null"], items: { type: "string" } },
+          // `enum` would reject null beside a type array: the anyOf stays.
+          color: {
+            anyOf: [
+              { examples: ["red", "green"], type: "string" },
+              { type: "null" },
+            ],
+          },
+          either: {
+            anyOf: [
+              { anyOf: [{ type: "string" }, { type: "number" }] },
+              { type: "null" },
+            ],
+          },
+          // A branch that already admits null absorbs the null alternative.
+          merged: {
+            properties: {
+              note: { type: ["array", "null"], items: { type: "string" } },
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(contract.outputSchema)).not.toContain(
+        '"note":{"anyOf"',
+      );
+    },
+  );
 
   test.each([
     {
@@ -405,8 +416,8 @@ describe("Valibot-backed MCP tool definitions", () => {
           v.pipe(
             v.number(),
             v.integer(),
-            v.minValue(1),
-            v.maxValue(100),
+            v.minValue(LIMITS.mcpListPageSizeMin),
+            v.maxValue(LIMITS.mcpListPageSizeMax),
             v.description("Maximum rows"),
           ),
         ),
@@ -458,8 +469,8 @@ describe("Valibot-backed MCP tool definitions", () => {
         // A bounded `limit` is a page size by convention: clamped, not refused.
         limit: {
           type: "integer",
-          minimum: 1,
-          maximum: 100,
+          minimum: LIMITS.mcpListPageSizeMin,
+          maximum: LIMITS.mcpListPageSizeMax,
           description:
             "Maximum rows. Use a JSON number; a value outside the range is clamped to it.",
           "x-stella-agent-input": { kind: "number", range: "clamp" },
