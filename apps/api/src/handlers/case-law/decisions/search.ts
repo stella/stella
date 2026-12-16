@@ -667,6 +667,45 @@ export const isCacheableCaseLawSearch = (
   isRepeatableSearchOutcome(answer.paginationOutcome) &&
   everyAnswerPartRead(parts);
 
+type AnswerCaseLawSearchOptions = {
+  answers: ReturnType<typeof createCaseLawSearchAnswers>;
+  key: string;
+  signal: AbortSignal | undefined;
+  /** This call's own search, which reports how it read each answer part. */
+  run: (
+    reportAnswerParts: (parts: CaseLawAnswerParts) => void,
+  ) => Promise<CorpusIndexCaseLawSearchAnswer>;
+};
+
+/**
+ * One case-law search, answered from the kept answers or by its own `run`.
+ * An answer is kept only when that run read every part it was asked for, so
+ * a search whose counts were not counted is read again by the next caller.
+ */
+export const answerCaseLawSearch = async ({
+  answers,
+  key,
+  signal,
+  run,
+}: AnswerCaseLawSearchOptions): Promise<CorpusIndexCaseLawSearchAnswer> => {
+  // Set by this call's own run, read when its answer is offered to the cache
+  // right after it.
+  let answerParts: CaseLawAnswerParts = CASE_LAW_ANSWER_PARTS_NOT_DUE;
+  return await searchCoalescedCaseLawPhrasing(
+    async (ownRun) =>
+      await answers.search({
+        key,
+        signal,
+        cacheable: (answer) => isCacheableCaseLawSearch(answer, answerParts),
+        run: ownRun,
+      }),
+    async () =>
+      await run((parts) => {
+        answerParts = parts;
+      }),
+  );
+};
+
 /**
  * A case-law search, answered with what the caller's projection reads
  * (`body.projection`; the public search names none and receives every field).
@@ -792,10 +831,10 @@ const answerDecisionsSearch = async ({
     const dependencies = {
       readServingTarget: async () => await Promise.resolve(servingTarget),
     };
-    // How this call's own search read the parts besides its page; read when
-    // its answer is offered to the cache, right after that search.
-    let answerParts: CaseLawAnswerParts = CASE_LAW_ANSWER_PARTS_NOT_DUE;
-    const run = async (searchSignal?: AbortSignal) => {
+    const run = async (
+      searchSignal?: AbortSignal,
+      reportAnswerParts?: (parts: CaseLawAnswerParts) => void,
+    ) => {
       const { provision } = scopedBody;
       const provisionScope =
         scopedBody.provisionScope ??
@@ -827,9 +866,7 @@ const answerDecisionsSearch = async ({
           signal: searchSignal,
           dependencies,
           callScope,
-          reportAnswerParts: (parts) => {
-            answerParts = parts;
-          },
+          reportAnswerParts,
         },
         trace,
       );
@@ -837,27 +874,23 @@ const answerDecisionsSearch = async ({
     if (Result.isError(servingTarget)) {
       return await run(signal);
     }
-    // A later revision reads no answer kept under an earlier one.
-    return await searchCoalescedCaseLawPhrasing(
-      async (ownRun) =>
-        await caseLawSearchAnswers.search({
-          key: caseLawSearchCoalescingKey(
-            scopedBody,
-            servingTarget.value.serving,
-            // HTTP uses its existing key until the V2 public-reader grant deploys.
-            caseLawVisibilityRevision === undefined
-              ? undefined
-              : {
-                  revision: caseLawVisibilityRevision,
-                  cursorTarget: servingTarget.value.cursorTarget,
-                },
-          ),
-          signal,
-          cacheable: (answer) => isCacheableCaseLawSearch(answer, answerParts),
-          run: ownRun,
-        }),
-      async () => await run(signal),
-    );
+    return await answerCaseLawSearch({
+      answers: caseLawSearchAnswers,
+      // A later revision reads no answer kept under an earlier one.
+      key: caseLawSearchCoalescingKey(
+        scopedBody,
+        servingTarget.value.serving,
+        // HTTP uses its existing key until the V2 public-reader grant deploys.
+        caseLawVisibilityRevision === undefined
+          ? undefined
+          : {
+              revision: caseLawVisibilityRevision,
+              cursorTarget: servingTarget.value.cursorTarget,
+            },
+      ),
+      signal,
+      run: async (reportAnswerParts) => await run(signal, reportAnswerParts),
+    });
   }
 
   const {

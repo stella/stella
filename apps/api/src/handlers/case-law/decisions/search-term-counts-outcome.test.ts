@@ -1,10 +1,17 @@
 import { Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import { FACET_COUNT_TYPE } from "@stll/api-contract/search";
+import {
+  FACET_COUNT_TYPE,
+  SEARCH_PAGE_REACH,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_TOTAL_NOT_COUNTED,
+} from "@stll/api-contract/search";
 
 import {
+  answerCaseLawSearch,
   type CaseLawAnswerParts,
+  createCaseLawSearchAnswers,
   everyAnswerPartRead,
   settledTermDecisionCounts,
 } from "@/api/handlers/case-law/decisions/search";
@@ -148,5 +155,60 @@ describe("the ranked path's counts under their budget", () => {
     expect(
       rankedCountsOutcome({ status: "complete", value: Result.err(budgetCut) }),
     ).toEqual({ type: "skipped", error: budgetCut });
+  });
+});
+
+describe("a search answer kept for the next caller", () => {
+  const page = {
+    hits: [],
+    facets: null,
+    total: SEARCH_TOTAL_NOT_COUNTED,
+    nextCursor: null,
+    paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+    pageReach: SEARCH_PAGE_REACH.REACHED,
+    queryUsed: "smlouva",
+    warnings: [],
+    hitOrder: "all_words_first" as const,
+    relaxedHitCount: 0,
+    termDecisionCounts: null,
+  };
+  const countsNotCounted = {
+    termDecisionCounts: { state: "not_counted", reason: "budget_exhausted" },
+    facets: { state: "not_due" },
+  } as const satisfies CaseLawAnswerParts;
+  const everyPartRead = {
+    termDecisionCounts: { state: "complete" },
+    facets: { state: "not_due" },
+  } as const satisfies CaseLawAnswerParts;
+
+  test.each([
+    {
+      name: "requested counts not counted are read again",
+      parts: countsNotCounted,
+      runs: 2,
+    },
+    {
+      name: "every requested part read is kept",
+      parts: everyPartRead,
+      runs: 1,
+    },
+  ])("$name", async ({ parts, runs }) => {
+    const answers = createCaseLawSearchAnswers(() => 0);
+    let ran = 0;
+    const search = async () =>
+      await answerCaseLawSearch({
+        answers,
+        key: "CZE:smlouva",
+        signal: undefined,
+        run: async (reportAnswerParts) => {
+          ran += 1;
+          reportAnswerParts(parts);
+          return await Promise.resolve(structuredClone(page));
+        },
+      });
+
+    expect(await search()).toEqual(page);
+    expect(await search()).toEqual(page);
+    expect(ran).toBe(runs);
   });
 });
