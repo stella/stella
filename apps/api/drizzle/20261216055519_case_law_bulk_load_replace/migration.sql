@@ -23,6 +23,6 @@ ALTER TABLE "case_law_corpus_upload_intents" ADD COLUMN "reserved_by" varchar(25
 
 -- What a replace load leaves as it is gets exception kinds of its own. No
 -- existing exception has them, so the widened check holds for every row.
--- stella-migration-safety: reviewed drop-constraint - replaced in this transaction by a check that admits every existing kind and adds five. A failed migration rolls back both statements.
+-- stella-migration-safety: reviewed drop-constraint - replaced in this transaction by a check that admits every existing kind and adds six. A failed migration rolls back both statements.
 ALTER TABLE "case_law_bulk_load_exceptions" DROP CONSTRAINT "case_law_bulk_load_exceptions_kind_values";--> statement-breakpoint
-ALTER TABLE "case_law_bulk_load_exceptions" ADD CONSTRAINT "case_law_bulk_load_exceptions_kind_values" CHECK ("kind" IN ('stored', 'redacted', 'identity-reserved', 'identity-retired', 'identity-legacy', 'slugs-exhausted', 'field-overlong', 'row-exists', 'identity-held', 'quarantined', 'not-stored', 'withdrawn', 'newer-stored', 'upload-pending', 'stored-unreadable')) NOT VALID;
+ALTER TABLE "case_law_bulk_load_exceptions" ADD CONSTRAINT "case_law_bulk_load_exceptions_kind_values" CHECK ("kind" IN ('stored', 'redacted', 'identity-reserved', 'identity-retired', 'identity-legacy', 'slugs-exhausted', 'field-overlong', 'row-exists', 'identity-held', 'quarantined', 'not-stored', 'withdrawn', 'newer-stored', 'upload-pending', 'stored-unreadable', 'upload-refused')) NOT VALID;

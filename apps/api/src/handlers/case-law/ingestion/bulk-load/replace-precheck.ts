@@ -33,8 +33,9 @@ import {
 } from "@/api/handlers/case-law/ingestion/bulk-load/stored-content";
 import type { BulkDecisionRecord } from "@/api/handlers/case-law/ingestion/bulk-transform/contract";
 import type { SafeId } from "@/api/lib/branded-types";
-import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
+import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 
 /** One decision line with its loosely carried fields read. */
 export type ReplaceChunkRecord = BulkChunkRecord & { writes: BulkRecordWrites };
@@ -68,7 +69,10 @@ export type PlannedReplacement = {
   change: "content" | "parser-version";
   /** The stored row's last modification, as the comparison read it. */
   generation: StoredRow["generation"];
-  /** The row's own files, where the record would store the same bytes. */
+  /**
+   * The row's own files, where the record would store the same bytes and
+   * readers serve them all.
+   */
   reusableFiles: StoredFiles | null;
   /** The content hash of the document the row holds now. */
   storedContentHash: string | null;
@@ -170,6 +174,34 @@ const readByOlderParser = (
   (stored.sharedTextRuleEpoch ?? SHARED_TEXT_RULE_BASELINE_EPOCH) <
     sharedTextRuleEpoch(parseProof.sharedTextRuleVersions);
 
+/**
+ * A replacement keeps no file readers refuse: its decision is staged anew.
+ * One question for the whole chunk, whose answer stands until commit under
+ * the decisions' row locks (`readCorpusCopyServiceTx` says why).
+ */
+const withoutRefusedFilesTx = async (
+  tx: Transaction,
+  replaceable: readonly PlannedReplacement[],
+): Promise<PlannedReplacement[]> => {
+  const addressesOf = ({ reusableFiles }: PlannedReplacement): string[] =>
+    reusableFiles === null
+      ? []
+      : [
+          reusableFiles.written.textKey,
+          reusableFiles.written.sectionsKey,
+          reusableFiles.written.astKey,
+          reusableFiles.sourceRawS3Key,
+        ];
+  const refused = await corpusTombstoneReaderForTx(tx)(
+    replaceable.flatMap(addressesOf),
+  );
+  return replaceable.map((plan) =>
+    addressesOf(plan).some((address) => refused.has(address))
+      ? { ...plan, reusableFiles: null }
+      : plan,
+  );
+};
+
 /** Why a record with no row under its own publisher id is left alone. */
 const unstoredKindOf = (
   exception: BulkPrecheck["exceptions"][number] | undefined,
@@ -208,7 +240,9 @@ const unstoredKindOf = (
  *
  * Read-only. The loader runs it before a chunk outside any lock and again in
  * the chunk's gate transaction with `lock`, which takes the decision rows
- * before it reads them, so its answer holds until commit.
+ * before it reads them, so its answer holds until commit. Their neighbours
+ * are taken with them: a replacement may change the country or date the
+ * citation statistics count a decision by.
  */
 export const precheckReplaceChunkTx = async (
   tx: Transaction,
@@ -256,7 +290,7 @@ export const precheckReplaceChunkTx = async (
       )
   ).map(({ id }) => id);
   if (lock) {
-    await lockCaseLawDecisionRows({ tx, decisionIds });
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds });
   }
   const stored = new Map(
     (await readStoredRowsTx(tx, decisionIds)).map((row) => [
@@ -328,5 +362,9 @@ export const precheckReplaceChunkTx = async (
         row.court !== record.row.court || row.country !== record.row.country,
     });
   }
-  return Result.ok({ replaceable, unchanged, exceptions });
+  return Result.ok({
+    replaceable: await withoutRefusedFilesTx(tx, replaceable),
+    unchanged,
+    exceptions,
+  });
 };

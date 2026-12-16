@@ -417,8 +417,9 @@ const recordProofsTx = async (
 
 /**
  * Replace stored decisions settled, in the caller's exclusive graph
- * transaction, which holds their row locks: the document and every column
- * its parser wrote, the identifiers and judges that differ, the anchors the
+ * transaction, which holds their rows with their neighbours'
+ * (`lockCaseLawDecisionRowsForRemoval`): the document and every column its
+ * parser wrote, the identifiers and judges that differ, the anchors the
  * old document held, the desired states and the parse proof. What others
  * hold on to stays: the row's id and slug, the citations and links into it,
  * and identifiers declared by anyone but this source.

@@ -725,7 +725,7 @@ export type StagedCorpusUploadClaim = {
 };
 
 /**
- * Take staged reservations for the row inserts that commit them: each intent
+ * Take staged reservations for the row writes that commit them: each intent
  * must still be active and name exactly its claim's addresses. Locked here,
  * so the cleanup worker (which claims with `SKIP LOCKED`) cannot reclaim a
  * pack between this check and the commit that deletes the intent and records
@@ -737,8 +737,8 @@ export const claimStagedCaseLawCorpusUploadsTx = async (
   tx: Transaction,
   claims: readonly StagedCorpusUploadClaim[],
 ): Promise<ReadonlySet<SafeId<"caseLawCorpusUploadIntent">>> => {
-  // No row of these decisions exists yet, so nothing can be refused between
-  // this and the commit that inserts them: a refusal needs the row's lock.
+  // A refusal needs the decision's row lock. The caller holds it, or inserts
+  // a row that does not exist yet, so nothing is refused from here to commit.
   const denied = await readDeniedReservationsTx(tx, claims);
   return await lockActiveCaseLawCorpusUploadIntents({
     tx,

@@ -273,8 +273,20 @@ export type FramedCorpusStageEntry = {
 type StagedDecisionRows =
   { type: "new" } | { type: "stored"; reservedBy: string };
 
+/** What one pack's stage came to. */
+type PackStage = {
+  landed: ReadonlyMap<SafeId<"caseLawDecision">, LandedStage>;
+  /**
+   * Stored decisions whose new files would lie at addresses readers refuse.
+   * The same members make the same pack, so staging them again answers the
+   * same. Never a new decision's: an address covers its decision's id.
+   */
+  refused: readonly SafeId<"caseLawDecision">[];
+};
+
 type FramedCorpusStage = {
   staged: Map<SafeId<"caseLawDecision">, LandedStage>;
+  refused: ReadonlySet<SafeId<"caseLawDecision">>;
   packFailures: readonly unknown[];
 };
 
@@ -289,9 +301,9 @@ type FramedCorpusStage = {
  * Every entry must carry its text, sections and ast frames, as a row's
  * corpus pointers name all three. A decision comes back with every address
  * its pack gave it (a raw member's among them) only once that pack landed
- * under its reservation; one reserved elsewhere, whose pack did not land or
- * whose row does not stand as `rows` says is absent, and the caller treats it
- * as not loaded.
+ * under its reservation; one whose addresses readers refuse is in `refused`,
+ * and one reserved elsewhere, whose pack did not land or whose row does not
+ * stand as `rows` says is absent, and the caller treats it as not loaded.
  */
 export const stageFramedCorpusPayloads = async ({
   scopedDb,
@@ -309,7 +321,11 @@ export const stageFramedCorpusPayloads = async ({
   entries: readonly FramedCorpusStageEntry[];
 }): Promise<FramedCorpusStage> => {
   if (signal?.aborted === true) {
-    return { staged: new Map(), packFailures: [signal.reason] };
+    return {
+      staged: new Map(),
+      refused: new Set(),
+      packFailures: [signal.reason],
+    };
   }
   if (
     new Set(entries.map(({ decisionId }) => decisionId)).size !== entries.length
@@ -366,34 +382,49 @@ export const stageFramedCorpusPayloads = async ({
 const reserveStagedRows = async (
   rows: StagedDecisionRows,
   options: Parameters<typeof reserveNewCaseLawCorpusUploadIntents>[0],
-): Promise<Result<StagedCorpusReservations, unknown>> => {
+): Promise<
+  Result<
+    { reserved: StagedCorpusReservations } & Pick<PackStage, "refused">,
+    unknown
+  >
+> => {
   switch (rows.type) {
     case "new":
-      return Result.ok(await reserveNewCaseLawCorpusUploadIntents(options));
+      return Result.ok({
+        reserved: await reserveNewCaseLawCorpusUploadIntents(options),
+        refused: [],
+      });
     case "stored":
       return (
         await reserveCaseLawCorpusUploadIntents({
           ...options,
           reservedBy: rows.reservedBy,
         })
-      ).map((outcomes): StagedCorpusReservations => {
+      ).map((outcomes) => {
         const reserved = [...outcomes].flatMap(([decisionId, outcome]) =>
           outcome.type === "reserved" ? [{ decisionId, ...outcome }] : [],
         );
+        const refused = [...outcomes].flatMap(([decisionId, outcome]) =>
+          outcome.type === "denied" ? [decisionId] : [],
+        );
         const [first] = reserved;
-        return first === undefined
-          ? { type: "none" }
-          : {
-              type: "reserved",
-              intents: new Map(
-                reserved.map(({ decisionId, intentId }) => [
-                  decisionId,
-                  intentId,
-                ]),
-              ),
-              // One reservation call gives every decision the same lease.
-              leaseExpiresAt: first.leaseExpiresAt,
-            };
+        return {
+          refused,
+          reserved:
+            first === undefined
+              ? { type: "none" }
+              : {
+                  type: "reserved",
+                  intents: new Map(
+                    reserved.map(({ decisionId, intentId }) => [
+                      decisionId,
+                      intentId,
+                    ]),
+                  ),
+                  // One reservation call gives every decision the same lease.
+                  leaseExpiresAt: first.leaseExpiresAt,
+                },
+        };
       });
     default:
       rows satisfies never;
@@ -422,6 +453,7 @@ const stagePlans = async ({
   planned: readonly StagedPlan[];
 }): Promise<FramedCorpusStage> => {
   const staged = new Map<SafeId<"caseLawDecision">, LandedStage>();
+  const refused = new Set<SafeId<"caseLawDecision">>();
   const packFailures: unknown[] = [];
   const byJurisdiction = new Map<string, StagedPlan[]>();
   for (const plan of planned) {
@@ -466,11 +498,14 @@ const stagePlans = async ({
       });
       continue;
     }
-    for (const [decisionId, landedStage] of pack.value) {
+    for (const [decisionId, landedStage] of pack.value.landed) {
       staged.set(decisionId, landedStage);
     }
+    for (const decisionId of pack.value.refused) {
+      refused.add(decisionId);
+    }
   }
-  return { staged, packFailures };
+  return { staged, refused, packFailures };
 };
 
 /**
@@ -569,12 +604,12 @@ const stagePack = async ({
   group: readonly StagedPlan[];
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
-}): Promise<Result<Map<SafeId<"caseLawDecision">, LandedStage>, unknown>> => {
+}): Promise<Result<PackStage, unknown>> => {
   const landed = new Map<SafeId<"caseLawDecision">, LandedStage>();
   // Aborted between packs: reserve nothing more; the decisions stop at
   // their own abort checks.
   if (signal?.aborted === true) {
-    return Result.ok(landed);
+    return Result.ok({ landed, refused: [] });
   }
   const packed = await planCorpusPacks({
     jurisdiction,
@@ -608,12 +643,12 @@ const stagePack = async ({
   if (Result.isError(reservation)) {
     return Result.err(reservation.error);
   }
-  const reserved = reservation.value;
+  const { reserved, refused } = reservation.value;
   // No decision's row stood as the stage was told, another writer holds each
-  // one's reservation, or the pack's address is being removed: nothing to
-  // stage, and nothing failed.
+  // one's reservation, readers refuse its addresses, or the pack's address is
+  // being removed: nothing to stage, and nothing failed.
   if (reserved.type === "none") {
-    return Result.ok(landed);
+    return Result.ok({ landed, refused });
   }
   const transferSignal = leaseTransferSignal({
     leases: [reserved.leaseExpiresAt],
@@ -641,7 +676,7 @@ const stagePack = async ({
       });
     }
   }
-  return Result.ok(landed);
+  return Result.ok({ landed, refused });
 };
 
 /**

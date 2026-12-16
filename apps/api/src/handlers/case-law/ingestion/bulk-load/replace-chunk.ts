@@ -106,6 +106,25 @@ const isUnreadable = (
   decisionId: DecisionId,
 ): boolean => anchorMoves.get(decisionId)?.type === "unreadable";
 
+/** What staging the planned replacements came to. */
+type ReplacementStage = {
+  staged: ReadonlyMap<DecisionId, LandedStage>;
+  /** Decisions whose new files would lie at addresses readers refuse. */
+  refused: ReadonlySet<DecisionId>;
+};
+
+/** Why a decision the comparison would replace is left alone, or null. */
+const leftAloneKindOf = (
+  plan: ReplacementPlan,
+  { refused }: ReplacementStage,
+  decisionId: DecisionId,
+) => {
+  if (isUnreadable(plan, decisionId)) {
+    return "stored-unreadable" as const;
+  }
+  return refused.has(decisionId) ? ("upload-refused" as const) : null;
+};
+
 /** Planned here, outside the graph: it reads both documents whole. */
 const anchorMoveOf = (
   decisionId: DecisionId,
@@ -264,13 +283,13 @@ const replaceInGate =
   ({
     options,
     plan,
-    staged,
+    stage,
     observation,
     clock,
   }: {
     options: LoadBulkChunkOptions;
     plan: ReplacementPlan;
-    staged: ReadonlyMap<DecisionId, LandedStage>;
+    stage: ReplacementStage;
     observation: Parameters<typeof settledRowOf>[2];
     clock: () => number;
   }): Parameters<typeof commitBulkChunk>[0]["work"] =>
@@ -292,7 +311,7 @@ const replaceInGate =
         before === undefined ||
         before.generation !== now.generation ||
         before.storedContentHash !== now.storedContentHash ||
-        // Not staged, because the row's files were the record's: they still are.
+        // Not staged, because the row's files served: they still must.
         (before.reusableFiles !== null && now.reusableFiles === null)
       );
     });
@@ -301,7 +320,7 @@ const replaceInGate =
     }
     const decisionAt = decisionsByLine(options);
     const writing = replaceable.filter(
-      ({ decisionId }) => !isUnreadable(plan, decisionId),
+      ({ decisionId }) => leftAloneKindOf(plan, stage, decisionId) === null,
     );
     const written = await replaceSettledDecisions({
       tx,
@@ -311,7 +330,7 @@ const replaceInGate =
         replacementOf({
           planned,
           decision: decisionAt(planned.line),
-          landed: staged.get(planned.decisionId),
+          landed: stage.staged.get(planned.decisionId),
           anchorMoves: plan.anchorMoves,
           observation,
         }),
@@ -341,7 +360,7 @@ const replaceInGate =
     const replaced = new Set(writing.map(({ decisionId }) => decisionId));
     await releaseCaseLawCorpusUploadIntentsTx(
       tx,
-      [...staged].flatMap(([decisionId, { write }]) =>
+      [...stage.staged].flatMap(([decisionId, { write }]) =>
         replaced.has(decisionId) ? [] : [write.intentId],
       ),
     );
@@ -357,11 +376,10 @@ const replaceInGate =
           sourceDocumentId,
           kind,
         })),
-        ...replaceable.flatMap(({ line, sourceDocumentId, decisionId }) =>
-          isUnreadable(plan, decisionId)
-            ? [{ line, sourceDocumentId, kind: "stored-unreadable" as const }]
-            : [],
-        ),
+        ...replaceable.flatMap(({ line, sourceDocumentId, decisionId }) => {
+          const kind = leftAloneKindOf(plan, stage, decisionId);
+          return kind === null ? [] : [{ line, sourceDocumentId, kind }];
+        }),
       ].toSorted((left, right) => left.line - right.line),
       phases: {
         precheckMs: compared - entered,
@@ -406,7 +424,7 @@ const releaseStaged = async (
 const commitReplacement = async (
   options: LoadBulkChunkOptions,
   plan: ReplacementPlan,
-  stage: { staged: ReadonlyMap<DecisionId, LandedStage>; stageMs: number },
+  stage: ReplacementStage & { stageMs: number },
 ): Promise<Result<LoadedBulkChunk, BulkLoadRefusedError>> => {
   const {
     scopedDb,
@@ -432,7 +450,7 @@ const commitReplacement = async (
     work: replaceInGate({
       options,
       plan,
-      staged: stage.staged,
+      stage,
       observation: { sourceId: key.sourceId, order, observedAt: new Date() },
       clock,
     }),
@@ -461,8 +479,10 @@ const stagedBy = ({
  * Outside the graph: the comparison; the stored documents new ones replace,
  * whose block anchors the write redirects (one the store cannot answer for
  * is the exception `stored-unreadable`); the stage, under the stored ids, of
- * every decision whose files the row does not hold already; and the chunk's
- * observation order. Then one exclusive graph transaction (`replaceInGate`).
+ * every decision whose row does not already hold the files, readable (one
+ * whose new addresses readers refuse is the exception `upload-refused`); and
+ * the chunk's observation order. Then one exclusive graph transaction
+ * (`replaceInGate`).
  * A chunk refused because the rows moved is tried again whole.
  */
 export const replaceBulkChunk = async (
@@ -499,7 +519,7 @@ export const replaceBulkChunk = async (
     return decisionId === undefined ? [] : [{ ...framed, decisionId }];
   });
   const started = clock();
-  const { staged, packFailures } = await stageFramedCorpusPayloads({
+  const { staged, refused, packFailures } = await stageFramedCorpusPayloads({
     scopedDb,
     putPacks,
     rows: { type: "stored", reservedBy: stagedBy(key) },
@@ -507,7 +527,7 @@ export const replaceBulkChunk = async (
     ...(signal === undefined ? {} : { signal }),
   });
   const stageMs = clock() - started;
-  const unstaged = entries.length - staged.size;
+  const unstaged = entries.length - staged.size - refused.size;
   const outcome = { committed: false };
   try {
     if (unstaged > 0) {
@@ -521,6 +541,7 @@ export const replaceBulkChunk = async (
     }
     const loaded = await commitReplacement(options, plan.value, {
       staged,
+      refused,
       stageMs,
     });
     outcome.committed = loaded.isOk();

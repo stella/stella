@@ -155,7 +155,8 @@ type ReplaceTally = {
  * Count what a replacement would do with one chunk. Reads a stored text only
  * where the sizes agree and the documents do not. A load reads each replaced
  * document's AST instead, so it can also hold a decision whose text reads
- * and whose AST does not.
+ * and whose AST does not, or one whose new files readers would refuse, which
+ * only packing them tells.
  */
 const surveyReplaceChunk = async (
   { read, ...source }: SurveyContext,

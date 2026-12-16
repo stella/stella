@@ -25,6 +25,7 @@ import {
   caseLawBulkLoadShards,
   caseLawCitations,
   caseLawCorpusPackRefs,
+  caseLawCorpusTombstones,
   caseLawCorpusUploadIntents,
   caseLawDecisionAliases,
   caseLawDecisionAnchorRedirects,
@@ -51,6 +52,7 @@ import { setCorpusIndexRouteModeTx } from "@/api/lib/legal-search/corpus-index-p
 import { parseCorpusLocation } from "@/api/lib/legal-search/corpus-location";
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
+import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { registerReplaceInterruptionCases } from "@/api/tests/helpers/case-law-replace-interruption-cases";
 import {
   clusterId,
@@ -118,6 +120,7 @@ const clear = async () => {
   await db.delete(caseLawBulkLoadShards).where(sql`true`);
   await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
   await db.delete(caseLawCorpusPackRefs).where(sql`true`);
+  await db.delete(caseLawCorpusTombstones).where(sql`true`);
   await db.delete(caseLawDecisionAliases).where(sql`true`);
   await db.delete(caseLawDecisionAnchorRedirects).where(sql`true`);
   await db.delete(caseLawDecisionIdentifiers).where(sql`true`);
@@ -721,10 +724,7 @@ const storedPuts = () =>
 test("a decision an older parser read alike keeps its stored files and uploads nothing", async () => {
   const corpus = corpusOf([1, 2]);
   await insertAll(corpus);
-  await db
-    .update(caseLawDecisions)
-    .set({ parserVersion: sql`${caseLawDecisions.parserVersion} - 1` })
-    .where(eq(caseLawDecisions.sourceId, SOURCE_ID));
+  await readAlikeByOlderParser();
   const before = await rowsByDocument();
   const refs = await db.select().from(caseLawCorpusPackRefs);
   const puts = storedPuts();
@@ -1043,6 +1043,121 @@ test("a row another writer changed while its replacement uploads is compared aga
   ).toMatchObject({ replaced: 2, excepted: 0 });
   expect(JSON.stringify(retries)).toContain("stored-moved");
   expect((await rowOf(1)).caseNumber).toBe(caseNumber);
+  expect(await activeReservations()).toBe(0);
+});
+
+const readAlikeByOlderParser = async () =>
+  await db
+    .update(caseLawDecisions)
+    .set({ parserVersion: sql`${caseLawDecisions.parserVersion} - 1` })
+    .where(eq(caseLawDecisions.sourceId, SOURCE_ID));
+
+const filesOf = ({
+  textS3Key,
+  normalizedS3Key,
+  astS3Key,
+  sourceRawS3Key,
+}: Awaited<ReturnType<typeof rowOf>>) => [
+  textS3Key,
+  normalizedS3Key,
+  astS3Key,
+  sourceRawS3Key,
+];
+
+/** Readers refuse every file the decision holds, while its row still stands. */
+const refuseFilesOf = async (n: number) => {
+  const row = await rowOf(n);
+  await scopedDb(
+    async (tx) =>
+      await writeCaseLawWithdrawalTombstonesTx(tx, {
+        decisionId: row.id,
+        addresses: filesOf(row),
+      }),
+  );
+  return row;
+};
+
+const servesEveryFile = async (n: number) => {
+  const files = filesOf(await rowOf(n)).map(
+    (address) => address ?? expect.unreachable(),
+  );
+  const refused = await db
+    .select()
+    .from(caseLawCorpusTombstones)
+    .where(inArray(caseLawCorpusTombstones.location, files));
+  return refused.length === 0;
+};
+
+test("a decision whose stored files readers refuse is stored anew, not kept at them", async () => {
+  const corpus = corpusOf([1, 2]);
+  await insertAll(corpus);
+  const content = await contentByDocument();
+  await readAlikeByOlderParser();
+  const refused = await refuseFilesOf(1);
+  const kept = await rowOf(2);
+
+  expect(
+    loadedSummary(
+      await load(await transform(corpus, "run-replace"), "replace"),
+    ),
+  ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
+
+  expect((await rowOf(1)).id).toBe(refused.id);
+  expect(await servesEveryFile(1)).toBe(true);
+  expect(filesOf(await rowOf(2))).toEqual(filesOf(kept));
+  // The same document and references as before, at addresses that serve.
+  expect(await contentByDocument()).toEqual(content);
+  expect(await activeReservations()).toBe(0);
+});
+
+test("a decision whose new files readers would refuse is left alone and named, and its shard goes on", async () => {
+  await insertAll(corpusOf([1]));
+  await readAlikeByOlderParser();
+  // The same files alone in their pack are the same pack, at the same address.
+  const before = await refuseFilesOf(1);
+  const puts = storedPuts();
+
+  expect(
+    loadedSummary(
+      await load(await transform(corpusOf([1, 2]), "run-replace"), "replace"),
+    ),
+  ).toEqual({ inserted: 0, replaced: 0, unchanged: 0, excepted: 2 });
+
+  expect(await exceptionKinds()).toEqual(
+    new Map([
+      [clusterId(1), "upload-refused"],
+      [clusterId(2), "not-stored"],
+    ]),
+  );
+  expect(await rowOf(1)).toEqual(before);
+  expect(storedPuts()).toBe(puts);
+  expect(await activeReservations()).toBe(0);
+});
+
+test("files readers come to refuse while the chunk uploads are not kept", async () => {
+  await insertAll(corpusOf([1, 2]));
+  await readAlikeByOlderParser();
+  const retries: unknown[] = [];
+  expect(
+    loadedSummary(
+      await load(
+        // The first is staged, the second keeps its files when planned.
+        await transform(
+          new Map([...editedCorpus([1]), ...corpusOf([2])]),
+          "run-replace",
+        ),
+        "replace",
+        {
+          putPacks: putAfter(async () => await refuseFilesOf(2)),
+          log: (event, fields) => {
+            retries.push([event, fields]);
+          },
+        },
+      ),
+    ),
+  ).toEqual({ inserted: 0, replaced: 2, unchanged: 0, excepted: 0 });
+  expect(JSON.stringify(retries)).toContain("stored-moved");
+  expect(await servesEveryFile(2)).toBe(true);
   expect(await activeReservations()).toBe(0);
 });
 

@@ -30,10 +30,11 @@ export type BulkShardVersions = {
  * hold; `row-exists` and `identity-held` are the settled writer's declines, met
  * when another write took the key between the pre-check and the chunk;
  * `quarantined` is the transform's own refusal, kept with its stage and
- * reason. The last five are a replace load's (`bulk-load/replace-precheck.ts`):
- * a decision it does not store, or a stored one it may not replace. A payload
- * whose upload reservation ran out is no exception: its chunk commits nothing
- * and is staged again.
+ * reason. The last six are a replace load's (`bulk-load/replace-chunk.ts`): a
+ * decision it does not store, a stored one it may not replace, or one whose
+ * new files would lie at addresses readers refuse (`upload-refused`). A
+ * payload whose upload reservation ran out is no exception: its chunk commits
+ * nothing and is staged again.
  */
 export const CASE_LAW_BULK_LOAD_EXCEPTION_KINDS = [
   "stored",
@@ -51,6 +52,7 @@ export const CASE_LAW_BULK_LOAD_EXCEPTION_KINDS = [
   "newer-stored",
   "upload-pending",
   "stored-unreadable",
+  "upload-refused",
 ] as const;
 export type CaseLawBulkLoadExceptionKind =
   (typeof CASE_LAW_BULK_LOAD_EXCEPTION_KINDS)[number];
