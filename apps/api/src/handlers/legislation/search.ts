@@ -138,6 +138,7 @@ import type {
 } from "@/api/lib/legal-search/legislation-work-names";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { publicLawCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
+import { runPublicRead } from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
@@ -174,6 +175,7 @@ import {
   TS_HEADLINE_CONFIG,
 } from "@/api/lib/search/highlight";
 import { isRecord } from "@/api/lib/type-guards";
+import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
 
 type LegislationHit = Parameters<typeof projectLegislationSearchHit>[0];
 
@@ -2302,22 +2304,27 @@ const config = {
   response: searchLegislationResponseSchema,
 } satisfies HandlerConfig;
 
-const searchLegislation = createSafeRootHandler(
-  config,
-  async function* ({ body, request }) {
+/** The member statute search; `search` is injectable for tests. */
+export const createCorpusStatuteSearch = (search = searchLegislationHandler) =>
+  createSafeRootHandler(config, async function* ({ body, request }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await searchLegislationHandler(
-            body,
-            legislationPublicReadDb,
-            "unobserved",
-            { signal: request.signal },
+          // The public statute search's work, under its budget.
+          await runPublicRead(
+            {
+              label: "POST /legislation/corpus/search",
+              corpusClass:
+                PUBLIC_CORPUS_ROUTE_POLICY["POST /law/statutes/search"],
+            },
+            async () =>
+              await search(body, legislationPublicReadDb, "unobserved", {
+                signal: request.signal,
+              }),
           ),
       ),
     );
     return Result.ok(response);
-  },
-);
+  });
 
-export default searchLegislation;
+export default createCorpusStatuteSearch();

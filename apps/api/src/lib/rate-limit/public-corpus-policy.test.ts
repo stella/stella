@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { STELLA_API_VERSION_PREFIX } from "@stll/api-contract";
 
@@ -15,6 +15,11 @@ import {
   runPublicReadRequest,
 } from "@/api/lib/legal-search/public-read-timeout";
 import { getPublicReadStatementTimeoutMs } from "@/api/lib/legal-search/public-read-timeout-context";
+import {
+  remainingRequestBudgetMs,
+  requestStartedAtMs,
+  runWithinRequestLatencyBudget,
+} from "@/api/lib/load/request-latency-budget";
 import { PG_ERROR } from "@/api/lib/pg-error";
 import {
   PUBLIC_CORPUS_ROUTE_POLICY,
@@ -55,6 +60,12 @@ const servedCorpusRoutes = (): RouteEntry[] => {
   return apiRoutes.filter(({ definition }) =>
     corpusDefinitions.has(definition),
   );
+};
+
+/** `performance.now()` held at 0 until the test ends. */
+const fixedClock = () => {
+  const performanceNow = spyOn(performance, "now").mockReturnValue(0);
+  return { [Symbol.dispose]: () => performanceNow.mockRestore() };
 };
 
 const fixture: RouteDefinition = {
@@ -165,10 +176,10 @@ describe("public corpus admission policy", () => {
     ).toEqual([]);
   });
 
-  test("each policy class sets its statement budget for the request", () => {
-    for (const [key, routeClass] of Object.entries(
-      PUBLIC_CORPUS_ROUTE_POLICY,
-    )) {
+  test.each(Object.entries(PUBLIC_CORPUS_ROUTE_POLICY))(
+    "%s reads under its class's statement budget and deadline",
+    (key, routeClass) => {
+      using _clock = fixedClock();
       const route = mountedRouteOf(key);
       const request = new Request(
         `http://localhost${route.path.replace(/:[^/]+/gu, "fixture")}`,
@@ -176,14 +187,44 @@ describe("public corpus admission policy", () => {
           method: route.method,
         },
       );
-      const budget = runPublicReadRequest(
+      const budgets = runPublicReadRequest(
         { request, route: route.path },
-        getPublicReadStatementTimeoutMs,
+        () => ({
+          statementMs: getPublicReadStatementTimeoutMs(),
+          deadlineMs: remainingRequestBudgetMs(),
+        }),
       );
-      expect(budget, key).toBe(PUBLIC_READ_STATEMENT_TIMEOUT_MS[routeClass]);
-      expect(budget, key).toBeGreaterThan(0);
-    }
-    expect(getPublicReadStatementTimeoutMs()).toBeUndefined();
+      const budgetMs = PUBLIC_READ_STATEMENT_TIMEOUT_MS[routeClass];
+      expect(budgetMs).toBeGreaterThan(0);
+      expect(budgets).toEqual({ statementMs: budgetMs, deadlineMs: budgetMs });
+      expect(getPublicReadStatementTimeoutMs()).toBeUndefined();
+      expect(remainingRequestBudgetMs()).toBeUndefined();
+    },
+  );
+
+  test("a public read never lengthens the envelope it runs in, and shortens a longer one", () => {
+    using _clock = fixedClock();
+    const route = mountedRouteOf("POST /law/statutes/search");
+    const request = new Request(`http://localhost${route.path}`, {
+      method: route.method,
+    });
+    const deadlineWithin = (budgetMs: number) =>
+      runWithinRequestLatencyBudget(
+        { label: "search_legislation", budgetMs, startedAtMs: -1000 },
+        () =>
+          runPublicReadRequest({ request, route: route.path }, () => ({
+            deadlineMs: remainingRequestBudgetMs(),
+            startedAtMs: requestStartedAtMs(),
+          })),
+      );
+    expect(deadlineWithin(20_000)).toEqual({
+      deadlineMs: 19_000,
+      startedAtMs: -1000,
+    });
+    expect(deadlineWithin(120_000)).toEqual({
+      deadlineMs: PUBLIC_READ_STATEMENT_TIMEOUT_MS.search,
+      startedAtMs: -1000,
+    });
   });
 
   test("the census rejects an unclassified route and a stale removed route", () => {

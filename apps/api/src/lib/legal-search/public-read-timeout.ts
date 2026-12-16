@@ -6,7 +6,10 @@ import {
   getPublicReadStatementTimeoutMs,
   runWithPublicReadStatementTimeout,
 } from "@/api/lib/legal-search/public-read-timeout-context";
-import { findRequestBudgetExpiry } from "@/api/lib/load/request-latency-budget";
+import {
+  findRequestBudgetExpiry,
+  runWithinRequestLatencyCap,
+} from "@/api/lib/load/request-latency-budget";
 import { readEvidence } from "@/api/lib/observability/failure-evidence";
 import {
   type AnswerCause,
@@ -19,7 +22,23 @@ import type { PublicCorpusClass } from "@/api/public-corpus-policy";
 
 export const PUBLIC_READ_TIMEOUT_CODE = "PUBLIC_READ_TIMEOUT";
 
-/** Carry the registered route's budget through every public-law transaction. */
+/**
+ * Run a public-law read under its class's budget: every statement it runs,
+ * and everything it waits on unless the request's envelope ends sooner.
+ */
+export const runPublicRead = <T>(
+  { label, corpusClass }: { label: string; corpusClass: PublicCorpusClass },
+  fn: () => T,
+): T => {
+  const budgetMs = (
+    PUBLIC_READ_STATEMENT_TIMEOUT_MS satisfies Record<PublicCorpusClass, number>
+  )[corpusClass];
+  return runWithPublicReadStatementTimeout({ budgetMs }, () =>
+    runWithinRequestLatencyCap({ label, budgetMs }, fn),
+  );
+};
+
+/** Carry the registered route's budget through every public-law read. */
 export const runPublicReadRequest = <T>(
   { request, route }: { request: Request; route: string },
   fn: () => T,
@@ -28,20 +47,12 @@ export const runPublicReadRequest = <T>(
     { method: request.method, path: route },
     new URL(request.url),
   );
-  if (routeClass === undefined) {
-    return fn();
-  }
-  return runWithPublicReadStatementTimeout(
-    {
-      budgetMs: (
-        PUBLIC_READ_STATEMENT_TIMEOUT_MS satisfies Record<
-          PublicCorpusClass,
-          number
-        >
-      )[routeClass],
-    },
-    fn,
-  );
+  return routeClass === undefined
+    ? fn()
+    : runPublicRead(
+        { label: `${request.method} ${route}`, corpusClass: routeClass },
+        fn,
+      );
 };
 
 const PUBLIC_READ_TIMEOUT_MESSAGE = "Public read timed out. Please try again.";

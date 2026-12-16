@@ -97,6 +97,34 @@ export const runWithinRequestLatencyBudget = <T>(
   );
 
 /**
+ * Run `fn` with at most `budgetMs` from now: under a scope of that budget, or
+ * under the open one when it ends sooner, so an entry that bounds its own work
+ * never lengthens the envelope it runs in. A scope it shortens keeps its start
+ * and answer deadline.
+ */
+export const runWithinRequestLatencyCap = <T>(
+  { label, budgetMs }: { label: string; budgetMs: number },
+  fn: () => T,
+): T => {
+  const scope = requestLatencyScope.getStore();
+  const deadlineAtMs = performance.now() + budgetMs;
+  if (scope === undefined) {
+    return runWithinRequestLatencyBudget({ label, budgetMs }, fn);
+  }
+  return scope.deadlineAtMs <= deadlineAtMs
+    ? fn()
+    : requestLatencyScope.run(
+        latencyScope({
+          ...scope,
+          label,
+          budgetMs: scope.budgetMs - (scope.deadlineAtMs - deadlineAtMs),
+          deadlineAtMs,
+        }),
+        fn,
+      );
+};
+
+/**
  * Run `fn` under a deadline `reserveMs` before the request's, so everything
  * it waits on gives up with time left to answer from what did finish. Its
  * reads keep the request's place in shared queues. Outside a scope, `fn` runs
