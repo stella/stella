@@ -162,6 +162,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "DEV_PUBLIC_LAW_CONNECT_COMMAND",
   "DOCUMENT_OCR_BATCH_INTERVAL_MINUTES",
   "DOCUMENT_OCR_MODEL_DIR",
+  "DOCUMENT_PROCESSING_CLAIM_MODE",
   "DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES",
   "E2E_DISABLE_AUTH_RATE_LIMIT",
   "SCHEDULED_JOBS_MODE",
@@ -524,6 +525,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Interval for releasing queued OCR requests, in minutes.",
   DOCUMENT_OCR_MODEL_DIR:
     "Directory holding the local OCR models; populate it with `bun run ocr:fetch-models`.",
+  DOCUMENT_PROCESSING_CLAIM_MODE:
+    "Document processing dispatch locks. Use direct (default) or leased with DATABASE_RUNTIME_LOGIN and the database assignment function.",
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES:
     "Batch mode: the document-processing worker exits once its queue has stayed empty this many minutes. Unset keeps it long-running.",
   EDGAR_USER_AGENT:
@@ -944,6 +947,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEV_PUBLIC_LAW_CONNECT_COMMAND: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_OCR_BATCH_INTERVAL_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_OCR_MODEL_DIR: ENV_CREDENTIAL_KIND.notCredential,
+  DOCUMENT_PROCESSING_CLAIM_MODE: ENV_CREDENTIAL_KIND.notCredential,
   DOCUMENT_PROCESSING_IDLE_EXIT_MINUTES: ENV_CREDENTIAL_KIND.notCredential,
   E2E_DISABLE_AUTH_RATE_LIMIT: ENV_CREDENTIAL_KIND.notCredential,
   SCHEDULED_JOBS_MODE: ENV_CREDENTIAL_KIND.notCredential,

@@ -35,6 +35,10 @@ export const envDocumentProcessingWorkerServerSchema = {
   FEATURE_INBOX_DOCUMENT_SCOUTS: featureFlagSchema,
   FEATURE_FILE_USAGE_LIMITS: featureFlagSchema,
   DOCUMENT_OCR_MODEL_DIR: v.optional(v.string()),
+  DOCUMENT_PROCESSING_CLAIM_MODE: v.optional(
+    v.picklist(["direct", "leased"]),
+    "direct",
+  ),
   /**
    * Batch mode: exit once the processing queue has been empty this many
    * minutes. Unset keeps the worker long-running.

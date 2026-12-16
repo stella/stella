@@ -30,6 +30,7 @@ import {
   lockCaseLawRepublication,
   lockCaseLawSourceRows,
   lockInvoiceInStatus,
+  lockLeasedDispatchSource,
   lockRequestReceiptPrincipalRows,
   withAggregateLock,
   withAutomatedFlowRunCapLock,
@@ -37,6 +38,35 @@ import {
   withSkipLockedBatch,
 } from "./aggregate-lock";
 import namespaceLedger from "./aggregate-lock-namespaces.json" with { type: "json" };
+
+test.each(["current", "superseded", "unassigned"] as const)(
+  "leased dispatch resolves one source by run ID (%s)",
+  async (state) => {
+    const runId = createSafeId<"documentProcessingRun">();
+    const context = {
+      organizationId: mintAuthProviderId<"organization">(),
+      workspaceId: createSafeId<"workspace">(),
+      entityId: createSafeId<"entity">(),
+    };
+    const source = {
+      status: "active",
+      versionCurrent: state === "current",
+    } as const;
+    const statements: ReturnType<PgDialect["sqlToQuery"]>[] = [];
+    const tx = transactionDouble({
+      execute: async (statement: SQL) => {
+        statements.push(new PgDialect().sqlToQuery(statement));
+        return state === "unassigned" ? [] : [source];
+      },
+    });
+    expect(await lockLeasedDispatchSource(tx, runId, context)).toEqual(
+      state === "unassigned" ? undefined : source,
+    );
+    expect(statements).toHaveLength(1);
+    expect(statements.at(0)?.params).toEqual([runId]);
+    expect(statements.at(0)?.sql).toContain("extraction_dispatch.lock_source");
+  },
+);
 
 test.each(["present", "missing"] as const)(
   "invoice matter batches retain only visible sorted row locks (%s)",

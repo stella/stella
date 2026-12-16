@@ -23,6 +23,14 @@ const envDocumentProcessingWorkerSpecific = createEnv({
   runtimeEnv: workerRuntimeEnv.runtimeEnv,
 });
 
+if (
+  envDocumentProcessingWorkerSpecific.DOCUMENT_PROCESSING_CLAIM_MODE ===
+    "leased" &&
+  envBase.DATABASE_RUNTIME_LOGIN === undefined
+) {
+  panic("Leased claims require DATABASE_RUNTIME_LOGIN.");
+}
+
 const invariantViolation = documentProcessingEnvInvariantViolation({
   contentEncryptionKey:
     envDocumentProcessingWorkerSpecific.CONTENT_ENCRYPTION_KEY,

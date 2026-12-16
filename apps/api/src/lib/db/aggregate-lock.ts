@@ -28,7 +28,10 @@ import type {
 } from "drizzle-orm/pg-core/query-builders/select.types";
 import * as v from "valibot";
 
-import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
+import {
+  WORKSPACE_STATUS,
+  WORKSPACE_STATUSES,
+} from "@stll/api-contract/workspace-status";
 import { compareCodeUnit } from "@stll/collation";
 import { sleep as sleepFor } from "@stll/concurrency/sleep";
 import { declareFingerprintFields } from "@stll/errors";
@@ -1632,6 +1635,65 @@ export const lockWorkspaceCreationStatus = async (
   }
   completeAcquisition(history);
   return rows.at(0)?.status;
+};
+
+const leasedDispatchRows = v.pipe(
+  v.array(
+    v.object({
+      status: v.picklist(WORKSPACE_STATUSES),
+      versionCurrent: v.boolean(),
+    }),
+  ),
+  v.maxLength(1),
+);
+
+/** The assignment function takes the same three locks as direct dispatch.
+ * A missing assignment ends the transaction without falling back to direct reads.
+ */
+export const lockLeasedDispatchSource = async (
+  tx: Transaction,
+  runId: SafeId<"documentProcessingRun">,
+  {
+    organizationId,
+    workspaceId,
+    entityId,
+  }: {
+    organizationId: SafeId<"organization">;
+    workspaceId: SafeId<"workspace">;
+    entityId: SafeId<"entity">;
+  },
+) => {
+  const history = lockHistory(tx);
+  assertAggregateLevelAvailable(history);
+  const locks = [
+    rowLock({ aggregate: "organization", id: organizationId }, "key share"),
+    rowLock(
+      { aggregate: "workspace", id: { id: workspaceId, organizationId } },
+      "no key update",
+    ),
+    rowLock(
+      { aggregate: "entity", id: { id: entityId, workspaceId } },
+      "update",
+    ),
+  ];
+  for (const lock of locks) {
+    assertLockOrder(history, lock, "block");
+  }
+  history.status = "acquiring";
+  const rows = executedRows(
+    await tx.execute(sql`
+      SELECT workspace_status AS status, version_current AS "versionCurrent"
+      FROM extraction_dispatch.lock_source(${runId}::uuid)
+    `),
+  );
+  const source = v.parse(leasedDispatchRows, rows).at(0);
+  if (source) {
+    for (const lock of locks) {
+      retainLock(history, lock);
+    }
+  }
+  completeAcquisition(history);
+  return source;
 };
 
 type AggregateEntityBatchOptions = {
