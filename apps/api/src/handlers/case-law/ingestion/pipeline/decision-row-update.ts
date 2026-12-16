@@ -67,6 +67,7 @@ import type { CountedInputsWrite } from "@/api/lib/case-law/decision-resolution-
 import { preserveStoredTextAfterParseFailure } from "@/api/lib/case-law/decision-text";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { decisionFallbackState } from "@/api/lib/case-law/fallback-decision-identity";
+import { withLastReadNotice } from "@/api/lib/case-law/notice-modified-at";
 import { publishedCaseLawDecisionFor } from "@/api/lib/case-law/published-decisions-sql";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import {
@@ -672,11 +673,14 @@ export const describeDecisionRow = ({
   };
   const metadata = preservesExistingDetail
     ? undefined
-    : preserveStoredTextAfterParseFailure({
-        incomingMetadata: scopeState.metadata,
-        storedMetadata: replacedState?.metadata ?? null,
-        textFields: result.textFields,
-      });
+    : withLastReadNotice(
+        preserveStoredTextAfterParseFailure({
+          incomingMetadata: scopeState.metadata,
+          storedMetadata: replacedState?.metadata ?? null,
+          textFields: result.textFields,
+        }),
+        replacedState?.metadata ?? null,
+      );
   const metadataSql: SQL =
     metadata === undefined
       ? sql`${caseLawDecisions.metadata}`

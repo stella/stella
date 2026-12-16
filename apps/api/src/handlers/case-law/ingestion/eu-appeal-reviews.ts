@@ -238,18 +238,34 @@ const ANCILLARY_FORM = new RegExp(
 );
 
 /**
+ * A title that is nothing but a designation: at most one word (`Case`, in any
+ * language), one docket and its form.
+ */
+const BARE_DESIGNATION = new RegExp(
+  String.raw`^\s*(?:[\p{L}.]+\s+)?C\s*${DASH}\s*\d+\/\d{2}(?:${ANCILLARY_FORM.source}|${REVIEW_FORM.source})[\s.]*$`,
+  "u",
+);
+
+/**
  * Where a notice prints the act's own designation: the case identifier, and
  * the last `#` part of a title record. The parts before it name the parties
- * and the subject, which may cite the same docket in another form.
+ * and the subject, which may cite the same docket in another form. A title
+ * without parts marks no end of its subject, so it is read only where it is
+ * a designation and nothing else.
  */
 const ownDesignations = ({
   caseIdentifier,
   noticeTitle,
 }: Pick<Notice, "caseIdentifier" | "noticeTitle">) => [
   ...caseIdentifier,
-  ...noticeTitle.flatMap(
-    (title) => title.split("#").findLast((part) => part.trim() !== "") ?? [],
-  ),
+  ...noticeTitle.flatMap((title) => {
+    const parts = title.split("#").filter((part) => part.trim() !== "");
+    const last = parts.at(-1);
+    return last !== undefined &&
+      (parts.length > 1 || BARE_DESIGNATION.test(last))
+      ? [last]
+      : [];
+  }),
 ];
 
 /**

@@ -86,6 +86,10 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { EVIDENCE_RETRY_CLASS } from "@/api/lib/case-law/failure-evidence-retry-values";
 import { INGESTION_PARK_KIND } from "@/api/lib/case-law/ingestion-failure-identity";
+import {
+  NOTICE_MODIFIED_AT_METADATA_KEY,
+  type NoticeDate,
+} from "@/api/lib/case-law/notice-modified-at";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
@@ -585,6 +589,42 @@ test("an older parser waits on a pending row a newer parser read; its partial ob
   const afterPartial = await onlyRow(sourceId);
   expect(afterPartial.sourceObservationOrder).toBe(BigInt(HOST_ORDER + 2));
   expect(afterPartial.parserVersion).toBe(23);
+});
+
+test("a row whose notice is no longer read keeps the date of the one it was read from, until the next is read", async () => {
+  const { id: sourceId } = await createSource("last-read-notice");
+  const sourceDocumentId = "last-read-notice";
+  const first = { type: "dated", at: "2026-03-01T00:00:00Z" } as const;
+  const next = { type: "dated", at: "2026-03-02T00:00:00Z" } as const;
+  const steps: { observed: NoticeDate; stored: NoticeDate }[] = [
+    {
+      observed: { type: "unread", reason: "pending" },
+      stored: { type: "unread", reason: "pending" },
+    },
+    { observed: first, stored: first },
+    {
+      observed: { type: "unread", reason: "absent" },
+      stored: { type: "unread", reason: "absent", lastRead: first },
+    },
+    {
+      observed: { type: "unread", reason: "damaged" },
+      stored: { type: "unread", reason: "damaged", lastRead: first },
+    },
+    { observed: next, stored: next },
+  ];
+  for (const [index, { observed, stored }] of steps.entries()) {
+    const order = HOST_ORDER + index;
+    const input = observation({
+      sourceDocumentId,
+      metadata: { [NOTICE_MODIFIED_AT_METADATA_KEY]: observed },
+    });
+    expect(await store({ sourceId, input, order })).toMatchObject({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+    });
+    const row = await onlyRow(sourceId);
+    expect(row.sourceObservationOrder).toBe(BigInt(order));
+    expect(row.metadata?.[NOTICE_MODIFIED_AT_METADATA_KEY]).toEqual(stored);
+  }
 });
 
 test("a newer publisher input holds the page when the worker cannot apply the stored rule epoch", async () => {

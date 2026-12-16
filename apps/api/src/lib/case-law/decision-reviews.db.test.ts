@@ -1,6 +1,6 @@
 import { panic } from "better-result";
 import { expect, test } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import * as v from "valibot";
 
@@ -35,6 +35,7 @@ import {
   type NoticeDate,
   type NoticeDatedMetadata,
   noticeDateOf,
+  withLastReadNotice,
 } from "@/api/lib/case-law/notice-modified-at";
 import { LIMITS } from "@/api/lib/limits";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
@@ -782,7 +783,8 @@ const NOTICE_INSTANTS = [
 /**
  * What a row records of its notice, as one word: nothing (not replayed since
  * the date is kept), a notice not read for this work, a read one without a
- * date, or one of the two moments.
+ * date, or one of the two moments. `unread after` is a notice not read beside
+ * the date of the one read before it.
  */
 const NOTICE_RECORDS = [
   "missing",
@@ -790,17 +792,35 @@ const NOTICE_RECORDS = [
   "undated",
   ...NOTICE_INSTANTS,
 ] as const;
-type NoticeRecord = (typeof NOTICE_RECORDS)[number];
+const [OLDER_INSTANT, NEWER_INSTANT] = NOTICE_INSTANTS;
+const UNREAD_AFTER = [
+  "unread after undated",
+  `unread after ${OLDER_INSTANT}`,
+  `unread after ${NEWER_INSTANT}`,
+] as const;
+type NoticeRecord =
+  (typeof NOTICE_RECORDS)[number] | (typeof UNREAD_AFTER)[number];
+/** The moment a record places its review at, `undated`, or undefined for none. */
+const keptRecord = (record: NoticeRecord) =>
+  ["undated", ...NOTICE_INSTANTS].find(
+    (kept) => record === kept || record === `unread after ${kept}`,
+  );
+const isUnread = (record: NoticeRecord) => record.startsWith("unread");
 const storedNoticeDate = (record: NoticeRecord): NoticeDate | undefined => {
   if (record === "missing") {
     return undefined;
   }
-  if (record === "unread") {
+  const kept = keptRecord(record);
+  if (kept === undefined) {
     return { type: "unread", reason: "absent" };
   }
-  return record === "undated"
-    ? { type: "undated" }
-    : { type: "dated", at: record };
+  const date =
+    kept === "undated"
+      ? ({ type: "undated" } as const)
+      : ({ type: "dated", at: kept } as const);
+  return isUnread(record)
+    ? { type: "unread", reason: "absent", lastRead: date }
+    : date;
 };
 /** One stored version: its result and what its row records of the notice. */
 type StoredVersion = readonly [...VersionResult, NoticeRecord];
@@ -877,9 +897,37 @@ const VERSION_MATRICES = [
     works: 50 + 216,
     multisets: 25 + 56,
   },
+  {
+    versions: "two versions, either no longer read",
+    sequences: sequencesOf(
+      2,
+      versionsOf(
+        [SET_ASIDE, UPHELD, NO_REVIEW],
+        [...UNREAD_AFTER, ...REPLAYED_RECORDS],
+      ),
+    ),
+    works: 441,
+    multisets: 231,
+  },
+  {
+    versions: "three versions, some no longer read",
+    sequences: sequencesOf(
+      3,
+      versionsOf(
+        [SET_ASIDE, UPHELD],
+        [
+          `unread after ${OLDER_INSTANT}`,
+          `unread after ${NEWER_INSTANT}`,
+          OLDER_INSTANT,
+        ],
+      ),
+    ),
+    works: 216,
+    multisets: 56,
+  },
 ] as const;
 
-// timeout: one PGlite schema boot and under 300 works of up to three versions.
+// timeout: one PGlite schema boot and under 450 works of up to three versions.
 test.each(VERSION_MATRICES)(
   "the newest notice answers, and versions that still disagree read as unknown, in any order: $versions",
   async ({ sequences, works: workCount, multisets }) => {
@@ -1010,16 +1058,30 @@ test.each(VERSION_MATRICES)(
         continue;
       }
       // The newest date decides, with the versions no date places in time.
-      const newest = NOTICE_INSTANTS.findLast((instant) =>
-        sequence.some((version) => version[2] === instant),
+      const newestOf = (versionsRead: readonly StoredVersion[]) =>
+        NOTICE_INSTANTS.findLast((instant) =>
+          versionsRead.some((version) => keptRecord(version[2]) === instant),
+        );
+      const newestRead = newestOf(
+        sequence.filter((version) => !isUnread(version[2])),
       );
-      // A version whose notice was not read cannot say that there is no
-      // review, but the one it holds may come from the newest notice.
-      const deciding = sequence.filter(([outcome, , record]) =>
-        record === "unread"
-          ? outcome !== "none"
-          : record === "undated" || record === newest,
+      const newestKept = newestOf(sequence);
+      const anyKept = sequence.some(
+        (version) => keptRecord(version[2]) !== undefined,
       );
+      const deciding = sequence.filter(([outcome, , record]) => {
+        const kept = keptRecord(record);
+        if (kept === undefined) {
+          // Of an unknown age: it yields to every date, and cannot say that
+          // there is no review.
+          return !anyKept && outcome !== "none";
+        }
+        // A version no longer read yields to any newer notice.
+        return (
+          kept === "undated" ||
+          kept === (isUnread(record) ? newestKept : newestRead)
+        );
+      });
       // They agree only when they store the same outcome; an unknown
       // version beside a known one is a disagreement too, and so is one
       // whose notice states no relation.
@@ -1140,9 +1202,13 @@ const appealCorpus = async (db: ReturnType<typeof drizzle>) => {
     code: string,
   ) => {
     const metadata = appealMetadata(xml, code);
+    const [stored] = await db
+      .select({ metadata: caseLawDecisions.metadata })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, id));
     await db
       .update(caseLawDecisions)
-      .set({ metadata })
+      .set({ metadata: withLastReadNotice(metadata, stored?.metadata ?? null) })
       .where(eq(caseLawDecisions.id, id));
     const reviews = planDecisionReviews({
       country: "EU",
@@ -1331,7 +1397,7 @@ test("a work shows no review until each of its versions is replayed, then the ne
   }
 });
 
-test("a newer notice without the relation ends an older version's review while that version's notice is read", async () => {
+test("a newer notice without the relation ends an older version's review, whatever that version reads later", async () => {
   await using client = await createTestPglite();
   const db = drizzle({ client });
   const { older, newer, readNotice, shown, unreplay } = await appealCorpus(db);
@@ -1362,11 +1428,18 @@ test("a newer notice without the relation ends an older version's review while t
     status: "unknown" as const,
     links: ["C-700/26 P:unknown:conflict"],
   };
-  // Its next notice is not read, so the version keeps the stored review, and
-  // nothing says any more that the review is the older one.
-  expect(await readNotice(older, null, "PVOI=RF")).toBeNull();
-  expect(await shown()).toEqual(conflict);
+  // Its next notice is not read, so the version keeps the stored review, which
+  // stays the older one however often that repeats.
+  for (let refresh = 0; refresh < 2; refresh += 1) {
+    expect(await readNotice(older, null, "PVOI=RF")).toBeNull();
+    expect(await shown()).toEqual(ended);
+  }
+  // The newest notice stated no relation. Once it is no longer read, the older
+  // one does not decide in its place, and reading it again settles the answer.
   await dated();
+  expect(await readNotice(newer, null, "PVOI=RF")).toBeNull();
+  expect(await shown()).toEqual(conflict);
+  await dropped();
   expect(await shown()).toEqual(ended);
 
   // Nothing places an undated notice in time, so a disagreement stays open.
@@ -1446,18 +1519,23 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
     appealNotice(APPEAL_CELEX, "2026-03-02", DECLARES_VOID),
     "PVOI=OB",
   );
-  // The stored review is of an unknown age now, so the two disagree.
+  const setAside = {
+    status: "set_aside_in_whole_or_part" as const,
+    links: [SET_ASIDE_LINK],
+  };
+  // The stored review keeps the date it was read of, so the newer one decides.
+  for (const xml of unreadNotices) {
+    expect(await readNotice(older, xml, "PVOI=RF")).toBeNull();
+    expect(await shown()).toEqual(setAside);
+  }
+
+  // The newest notice decides while it is read. Once it is no longer read the
+  // older one does not decide in its place: the answer is open until the
+  // newest is read again, or another version reads a newer one.
   const open = {
     status: "unknown" as const,
     links: ["C-700/26 P:unknown:conflict"],
   };
-  for (const xml of unreadNotices) {
-    expect(await readNotice(older, xml, "PVOI=RF")).toBeNull();
-    expect(await shown()).toEqual(open);
-  }
-
-  // The newest notice decides while it is read, and once it is damaged the
-  // older one does not decide in its place.
   const readOlder = async () =>
     await readNotice(
       older,
@@ -1470,10 +1548,6 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
       appealNotice(APPEAL_CELEX, "2026-03-02", DECLARES_VOID),
       "PVOI=OB",
     );
-  const setAside = {
-    status: "set_aside_in_whole_or_part" as const,
-    links: [SET_ASIDE_LINK],
-  };
   await readOlder();
   expect(await shown()).toEqual(setAside);
   for (const xml of unreadNotices) {
@@ -1481,6 +1555,87 @@ test("a later missing, damaged or foreign notice keeps a version's old review an
     expect(await shown()).toEqual(open);
     await readNewer();
     expect(await shown()).toEqual(setAside);
+  }
+  expect(await readNotice(newer, null, "PVOI=OB")).toBeNull();
+  expect(await shown()).toEqual(open);
+  await readNotice(
+    older,
+    appealNotice(APPEAL_CELEX, "2026-03-04", CONFIRMS),
+    "PVOI=RF",
+  );
+  expect(await shown()).toEqual(upheld);
+});
+
+test("a capped page keeps the overturning review first, however the planner joins its rows", async () => {
+  await using client = await createTestPglite();
+  const db = drizzle({ client });
+  const sourceId = createSafeId<"caseLawSource">();
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: "capped-order" }));
+  const reviewed = createSafeId<"caseLawDecision">();
+  const reviewers = Array.from(
+    { length: DECISION_REVIEW_LINK_LIMIT + 1 },
+    (_, index) =>
+      toSafeId<"caseLawDecision">(
+        `00000000-0000-7000-8000-${String(index + 1).padStart(12, "0")}`,
+      ),
+  );
+  const last = reviewers.at(-1) ?? panic("No reviewer");
+  await db.insert(caseLawDecisions).values(
+    [reviewed, ...reviewers].map((id) => ({
+      id,
+      sourceId,
+      country: "CZE",
+      court: "Nejvyšší správní soud",
+      caseNumber: `7 As 32/2025-${id}`,
+      language: "cs",
+    })),
+  );
+  await db.insert(caseLawDecisionReviews).values(
+    reviewers.map(
+      (reviewingDecisionId) =>
+        ({
+          reviewingDecisionId,
+          reviewedDecisionId: reviewed,
+          reviewedCaseNumber: "25 A 20/2024-35",
+          reviewedCitationKey: "25a20/2024",
+          reviewedDocketFamilyKey: "25a20/2024",
+          reviewedCourt: "Krajský soud v Ostravě",
+          outcome: reviewingDecisionId === last ? "overturned" : "upheld",
+          source: "opening",
+          evidenceClassification: "opening_only",
+          openingEvidence: [],
+          parserVersion: 1,
+        }) satisfies typeof caseLawDecisionReviews.$inferInsert,
+    ),
+  );
+  for (const nestedLoops of ["on", "off"]) {
+    const { reviewedBy, reviewedByTruncated } = await withPublicLawReaderRole(
+      db,
+      async (tx) => {
+        await tx.execute(sql.raw(`SET LOCAL enable_nestloop = ${nestedLoops}`));
+        return requireDecisionReviews(
+          await readDecisionReviewsWithin({
+            decisionIds: [reviewed],
+            countries: ["CZE"],
+            tx,
+          }),
+          reviewed,
+        );
+      },
+    );
+    expect({
+      nestedLoops,
+      reviewedByTruncated,
+      reviewers: reviewedBy.map(
+        ({ reviewingDecisionId }) => reviewingDecisionId,
+      ),
+    }).toEqual({
+      nestedLoops,
+      reviewedByTruncated: true,
+      reviewers: [last, ...reviewers.slice(0, DECISION_REVIEW_LINK_LIMIT - 1)],
+    });
   }
 });
 

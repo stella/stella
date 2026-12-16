@@ -437,6 +437,27 @@ test("only the act's own designation says which form of its docket it is", () =>
       ).toEqual([]);
     }
   }
+  // A title without parts marks no end of its subject, wherever that cites the
+  // costs order; it says the form only where it is a designation alone.
+  for (const title of [
+    "Judgment on the appeal after the costs order in Case C-362/19 P-DEP",
+    "Costs taxed in C-362/19 P-DEP.",
+    "C-362/19 P-DEP and the appeal in Case C-362/19 P.",
+    "#Costs taxed in C-362/19 P-DEP#",
+  ]) {
+    for (const caseIdentifier of [[], ["C-362/19 P"]]) {
+      expect({
+        title,
+        plan: read({ title: [title], caseIdentifier }),
+      }).toEqual({ title, plan: linked });
+    }
+  }
+  for (const title of ["Case C-362/19 P-DEP.", "C-362/19 P-DEP"]) {
+    expect({ title, plan: read({ title: [title] }) }).toEqual({
+      title,
+      plan: [],
+    });
+  }
   // A subject citing a review on the docket makes the act no review.
   expect(
     plan({
@@ -649,15 +670,21 @@ test("generated: the notice alone decides, no text moves an outcome, and every v
         }
         // Only the case label of an order beside the appeal removes links;
         // otherwise a relation's link and outcome survive any title. A title
-        // states the label after its last "#" that text follows.
+        // states the label in the last of its "#" parts, and one of a single
+        // part only where it is the label, behind at most one word.
+        const labels = (printed: string) => {
+          const parts = printed.split("#").filter((part) => part.trim() !== "");
+          const last = parts.at(-1) ?? "";
+          return parts.length > 1
+            ? last.includes("C-362/19 P-DEP")
+            : /^\s*(?:[\p{L}.]+\s+)?C-362\/19 P-DEP[\s.]*$/u.test(last);
+        };
         const ancillary = (read: Notice) =>
           read.celex === "62019CO0362" &&
-          [
-            ...(read.title ?? []).map((text) =>
-              text.replace(/[#\s]+$/u, "").replace(/^.*#/su, ""),
-            ),
-            ...(read.caseIdentifier ?? []),
-          ].some((text) => text.includes("C-362/19 P-DEP"));
+          ((read.title ?? []).some(labels) ||
+            (read.caseIdentifier ?? []).some((text) =>
+              text.includes("C-362/19 P-DEP"),
+            ));
         const byRelation = (rows: typeof base) =>
           (rows ?? panic("A whole notice read as unread")).filter(
             ({ reviewedCaseNumber }) =>
