@@ -1336,8 +1336,17 @@ const CONTENTS_ENTRY_CLASS = /^[CN]TOC(?<depth>\d+)$/u;
 /** The container the Court's older layout sets its table of contents in. */
 const CONTENTS_CONTAINER_CLASS = "toc";
 
+/**
+ * The one reading of a contents entry, by its class whatever holds it: what
+ * it names is walked as a contents line and proves the headings it lists.
+ */
+const contentsEntryDepth = (
+  $el: cheerio.Cheerio<AnyNode>,
+): ReturnType<typeof classDepth> =>
+  classDepth(classListOf($el), CONTENTS_ENTRY_CLASS);
+
 const isContentsEntry = ($el: cheerio.Cheerio<AnyNode>): boolean =>
-  classListOf($el).some((name) => CONTENTS_ENTRY_CLASS.test(name));
+  contentsEntryDepth($el) !== undefined;
 
 /**
  * Whether an element is a line of the Court's own table of contents. Its
@@ -1396,23 +1405,24 @@ type ContentsTitles = readonly string[];
 type ContentsEntry = { titles: ContentsTitles; level: HeadingLevel };
 
 /**
- * The entries of the older layout's table of contents, in the order printed.
- * An entry closes on its page number, but a heading may itself end in digits
- * where the contents print no pages, so both readings are kept.
+ * The entries of the document's own table of contents, in the order printed,
+ * with a container around them or without. An entry closes on its page number,
+ * but a heading may itself end in digits where the contents print no pages, so
+ * both readings are kept.
  */
 const contentsEntriesOf = (
   $: cheerio.CheerioAPI,
   $document: cheerio.Cheerio<AnyNode>,
 ): ContentsEntry[] =>
   $document
-    .find(`div.${CONTENTS_CONTAINER_CLASS} p`)
+    .find("[class*='TOC']")
     .toArray()
-    .flatMap((paragraph) => {
-      const depth = classDepth(classListOf($(paragraph)), CONTENTS_ENTRY_CLASS);
+    .flatMap((line) => {
+      const depth = contentsEntryDepth($(line));
       if (depth === undefined) {
         return [];
       }
-      const text = textOf($(paragraph));
+      const text = textOf($(line));
       return [
         {
           titles: [

@@ -1,9 +1,11 @@
-import { panic } from "better-result";
-import { existsSync } from "node:fs";
+import { panic, Result } from "better-result";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { STRUCTURE_FIDELITY_RULES } from "@stll/case-law-parsers/structure-fidelity";
+import { sha256Hex } from "@stll/sha256/bun";
 
 const STRUCTURE_FIDELITY_FINDING_KINDS = [
   ...Object.values(STRUCTURE_FIDELITY_RULES),
@@ -118,11 +120,64 @@ const RECORDED_DOCUMENT_LABEL =
 
 type NewFixtureOptions = { repositoryRoot: string; baseRevision: string };
 
+const GZIP_MAGIC = [0x1f, 0x8b] as const;
+
+/**
+ * The hash of what a fixture records: its bytes as served, whether or not the
+ * directory stores them compressed. A compressed file that does not open is
+ * hashed as it is.
+ */
+const contentHashOf = (bytes: Uint8Array<ArrayBuffer>): string => {
+  if (!GZIP_MAGIC.every((byte, index) => bytes[index] === byte)) {
+    return sha256Hex(bytes);
+  }
+  return sha256Hex(Result.try(() => Bun.gunzipSync(bytes)).unwrapOr(bytes));
+};
+
+type ReadBlobsOptions = {
+  repositoryRoot: string;
+  blobs: ReadonlySet<string>;
+};
+
+/** The content hash of every given blob, read through one git process. */
+const contentHashesOf = ({
+  repositoryRoot,
+  blobs,
+}: ReadBlobsOptions): ReadonlySet<string> => {
+  const result = Bun.spawnSync(["git", "cat-file", "--batch"], {
+    cwd: repositoryRoot,
+    stdin: new TextEncoder().encode([...blobs, ""].join("\n")),
+  });
+  if (result.exitCode !== 0) {
+    return panic(
+      `Cannot read structure-fidelity fixtures: ${result.stderr.toString()}`,
+    );
+  }
+  const output = new Uint8Array(result.stdout);
+  const hashes = new Set<string>();
+  let offset = 0;
+  // Each object is `<id> blob <size>`, a line break, its bytes, a line break.
+  for (const blob of blobs) {
+    const headerEnd = output.indexOf(0x0a, offset);
+    const header = new TextDecoder().decode(output.slice(offset, headerEnd));
+    const [id, type, length = ""] = header.split(" ");
+    const size = parseIntegerToken(length).unwrapOr(undefined);
+    if (id !== blob || type !== "blob" || size === undefined) {
+      return panic(`Cannot read structure-fidelity fixture ${blob}: ${header}`);
+    }
+    const start = headerEnd + 1;
+    hashes.add(contentHashOf(output.slice(start, start + size)));
+    offset = start + size + 1;
+  }
+  return hashes;
+};
+
 /**
  * Whether a census row reads a fixture file the base revision does not have.
- * A file counts as new only by a name and by bytes the base has nowhere among
- * its fixtures, so a page renamed, moved or recaptured under its name stays an
- * existing one. A row that names no single file is never new.
+ * A file counts as new only by a name and by a content the base has nowhere
+ * among its fixtures, so a page renamed, moved, compressed again or recaptured
+ * under its name stays an existing one. A row that names no single file is
+ * never new.
  */
 const newFixtureReader = ({
   repositoryRoot,
@@ -130,6 +185,7 @@ const newFixtureReader = ({
 }: NewFixtureOptions) => {
   const names = new Set<string>();
   const blobs = new Set<string>();
+  let contents: ReadonlySet<string> | undefined;
   const tree = git(repositoryRoot, [
     "ls-tree",
     "-r",
@@ -141,7 +197,7 @@ const newFixtureReader = ({
   for (const entry of tree.split("\0")) {
     const [meta = "", file] = entry.split("\t");
     const blob = meta.split(" ").at(2);
-    if (file !== undefined && blob !== undefined) {
+    if (file?.includes("/__fixtures__/") && blob !== undefined) {
       names.add(path.basename(file));
       blobs.add(blob);
     }
@@ -154,15 +210,13 @@ const newFixtureReader = ({
     const recorded = FIXTURE_ROOTS.map((root) =>
       path.join(repositoryRoot, root, file),
     ).filter((candidate) => existsSync(candidate));
-    return (
-      recorded.length === 1 &&
-      recorded.every(
-        (candidate) =>
-          !blobs.has(
-            git(repositoryRoot, ["hash-object", "--no-filters", candidate]),
-          ),
-      )
-    );
+    const [only] = recorded;
+    if (only === undefined || recorded.length > 1) {
+      return false;
+    }
+    // Read only where a page has a new name, and then once.
+    contents ??= contentHashesOf({ repositoryRoot, blobs });
+    return !contents.has(contentHashOf(new Uint8Array(readFileSync(only))));
   };
 };
 

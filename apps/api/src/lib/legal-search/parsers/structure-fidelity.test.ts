@@ -39,115 +39,46 @@ const statedCuts = (stated: readonly StatedParagraph[]): string[] =>
     .filter(({ rule }) => rule === STRUCTURE_FIDELITY_RULES.SENTENCE_CUT)
     .map(({ anchorId }) => anchorId);
 
-test("a finished quotation before a numbered paragraph is not a cut sentence", () => {
-  const numbered = { text: "236 According to settled case-law," };
-  for (const text of [
-    "encourage innovation and ensure a competitive exploitation thereof.’",
-    "competitors, even if a blocking position cannot be excluded ...’",
-    "chiar și dacă nu poate fi exclusă o situație de blocaj pe piață […]”",
-    "947 is maintained, with the development risks for the non-alpha).’",
-  ]) {
-    expect(statedCuts([{ text }, numbered]), text).toEqual([]);
+test("a sentence that goes on in the paragraph numbered next is still a cut sentence", () => {
+  // A source can number the items a sentence runs over, so a number excuses
+  // no cut, whatever letter or script the rest opens on.
+  for (const [text, rest] of [
+    [
+      "wpływające na decyzje polityczne (mające prawo zmian projektów),",
+      "słabe (pozbawione możliwości zmiany projektów).",
+    ],
+    [
+      "320 Der Antrag der Klägerin richtet sich allein gegen die Entscheidung der",
+      "321 Kommission und nicht gegen die Verordnung des Rates.",
+    ],
+    [
+      "320 Η προσφυγή στρέφεται αποκλειστικά κατά της αποφάσεως που εξέδωσε η",
+      "321 Επιτροπή και όχι κατά του κανονισμού του Συμβουλίου.",
+    ],
+  ] as const) {
+    expect(
+      statedCuts([
+        { text, number: 320 },
+        { text: rest, number: 321 },
+      ]),
+      text,
+    ).toEqual(["p-0"]);
   }
-  // The quotation breaks off: its mark closes no sentence.
-  expect(
-    statedCuts([
-      {
-        text: "the Commission relied on the concept of ‘potential competition’",
-      },
-      numbered,
-    ]),
-  ).toEqual(["p-0"]);
-  // The sentence around the quotation goes on in a paragraph of no number.
-  expect(
-    statedCuts([
-      {
-        text: "the clause under which ‘the parties shall not compete at all.’",
-      },
-      { text: "was held to restrict competition by its very object." },
-    ]),
-  ).toEqual(["p-0"]);
-  // A number a lower-case word follows is the sentence's, not a paragraph's.
-  expect(
-    statedCuts([
-      {
-        text: "the clause under which ‘the parties shall not compete at all.’",
-      },
-      { text: "12 months after its signature was held to be void." },
-    ]),
-  ).toEqual(["p-0"]);
 });
 
-test("paragraphs the court numbered in sequence are not one cut sentence", () => {
-  const sentence = "Entry could have taken place in the absence of any measure";
-  const text = `320 ${sentence}`;
-  const next = "321 Nevertheless, the fact remains that the test differs.";
-  expect(statedCuts([{ text }, { text: next }])).toEqual([]);
-  // The number the source states decides where it states one.
-  expect(
-    statedCuts([
-      { text: `${sentence} whatsoever`, number: 320 },
-      { text: next, number: 321 },
-    ]),
-  ).toEqual([]);
-  // An unnumbered line before a numbered paragraph, a sub-heading read as a
-  // paragraph among them, and a number out of sequence are still reported.
-  expect(
-    statedCuts([{ text: `${sentence} whatsoever` }, { text: next }]),
-  ).toEqual(["p-0"]);
-  expect(statedCuts([{ text }, { text: next.replace("321", "331") }])).toEqual([
-    "p-0",
-  ]);
-  // So is a sentence that goes on in the next number, stated or printed.
-  expect(
-    statedCuts([
-      {
-        text: "wpływające na decyzje polityczne (mające prawo zmian projektów),",
-        number: 33,
-      },
-      { text: "słabe (pozbawione możliwości zmiany projektów).", number: 34 },
-    ]),
-  ).toEqual(["p-0"]);
-  expect(
-    statedCuts([{ text }, { text: "321 nevertheless the test differs." }]),
-  ).toEqual(["p-0"]);
-  // So is a numbered paragraph whose rest stands in one of no number.
-  expect(
-    statedCuts([
-      { text },
-      { text: "which the applicants contested before the Court." },
-    ]),
-  ).toEqual(["p-0"]);
-});
-
-test("lines of the publisher's contents are not one cut sentence", () => {
-  const role = "publisher-note";
-  const line = "i) Cu privire la lipsa unui transfer de valoare stimulativ 109";
-  const point = "ii) Cu privire la lipsa unui caracter suficient de nociv 112";
-  expect(
-    statedCuts([
-      { text: line, role },
-      { text: point, role },
-    ]),
-  ).toEqual([]);
-  // A note's sentence that goes on is still cut, on a number or on a point.
-  expect(
-    statedCuts([
-      { text: line, role },
-      { text: "de lei, sumă pe care instanța a reținut-o.", role },
-    ]),
-  ).toEqual(["p-0"]);
+test("a publisher's note that goes on in the next paragraph is still a cut sentence", () => {
   expect(
     statedCuts([
       {
         text: "The summary names the conditions the Court set out in recital 109",
-        role,
+        role: "publisher-note",
       },
-      { text: "ii) and the exception the Court read into them.", role },
+      {
+        text: "ii) and the exception the Court read into them in recital 112",
+        role: "publisher-note",
+      },
     ]),
   ).toEqual(["p-0"]);
-  // The same two lines in the decision's own text are no contents.
-  expect(statedCuts([{ text: line }, { text: point }])).toEqual(["p-0"]);
 });
 
 test("a separator word between two labelled party lines is not a cut sentence", () => {

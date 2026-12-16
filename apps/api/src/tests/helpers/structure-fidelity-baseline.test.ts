@@ -170,7 +170,7 @@ test("only a page the base does not have brings first findings", () => {
     expect(result.exitCode, result.stderr.toString()).toBe(0);
   };
   const ingestion = "apps/api/src/handlers/case-law/ingestion";
-  const put = (file: string, content: string) => {
+  const put = (file: string, content: string | Uint8Array) => {
     const target = path.join(root, ingestion, file);
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, content);
@@ -205,6 +205,11 @@ test("only a page the base does not have brings first findings", () => {
     git("init", "--initial-branch=main");
     put("parsers/__fixtures__/court/old.html.gz", "the old page");
     put("parsers/__fixtures__/court/clean.html.gz", "a page with no finding");
+    const served = new TextEncoder().encode("a page as served ".repeat(200));
+    const stored = Bun.gzipSync(served, { level: 9 });
+    const storedAgain = Bun.gzipSync(served, { level: 1 });
+    expect(Buffer.from(storedAgain).equals(Buffer.from(stored))).toBe(false);
+    put("parsers/__fixtures__/court/stored.html.gz", stored);
     put(
       "parsers/structure-fidelity-baseline.json",
       JSON.stringify({ comment: "fixture", findings: before }),
@@ -215,6 +220,12 @@ test("only a page the base does not have brings first findings", () => {
     put("parsers/__fixtures__/court/new.html.gz", "a page recorded now");
     put("parsers/__fixtures__/court/renamed.html.gz", "the old page");
     put("adapters/__fixtures__/court/old.html.gz", "the old page, recaptured");
+    put("parsers/__fixtures__/court/regzipped.html.gz", storedAgain);
+    put("parsers/__fixtures__/court/unzipped.html", served);
+    put(
+      "parsers/__fixtures__/court/new-gzip.html.gz",
+      Bun.gzipSync(new TextEncoder().encode("a compressed page recorded now")),
+    );
     const added = label("court/new.html.gz");
 
     // Uncommitted and committed, a new page may bring its findings.
@@ -222,6 +233,9 @@ test("only a page the base does not have brings first findings", () => {
     commit();
     expect(
       check({ [old]: [finding], [added]: [finding, second] }),
+    ).not.toThrow();
+    expect(
+      check({ [label("court/new-gzip.html.gz")]: [finding] }),
     ).not.toThrow();
 
     // A page the base has only shrinks, beside a new page too, and a page
@@ -238,10 +252,13 @@ test("only a page the base does not have brings first findings", () => {
       refusal,
     );
 
-    // An old page under another name is the old page, and a row that names
-    // no recorded file is not a new page.
+    // An old page under another name is the old page, compressed again or
+    // stored as served too, and a row that names no recorded file is not a
+    // new page.
     for (const other of [
       label("court/renamed.html.gz"),
+      label("court/regzipped.html.gz"),
+      label("court/unzipped.html"),
       label("court/missing.html.gz"),
       "court/new.html.gz",
       "court/new.html.gz[0]",

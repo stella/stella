@@ -21,9 +21,17 @@ const row = (marker: string, text: string) =>
 const entry = (depth: number, title: string, page = " 2") =>
   `<p class="CTOC${depth}"><span>${title}</span><span>${page}</span></p>`;
 
-type CourtPage = { body: readonly string[]; contents?: readonly string[] };
+type CourtPage = {
+  body: readonly string[];
+  contents?: readonly string[];
+  container?: "div.toc" | "none";
+};
 
-const courtPage = ({ body, contents }: CourtPage): string =>
+const courtPage = ({
+  body,
+  contents,
+  container = "div.toc",
+}: CourtPage): string =>
   [
     "<html><body>",
     '<p class="C19Centre">JUDGMENT OF THE GENERAL COURT</p>',
@@ -39,10 +47,10 @@ const courtPage = ({ body, contents }: CourtPage): string =>
     ...(contents === undefined
       ? []
       : [
-          '<div class="toc">',
+          ...(container === "none" ? [] : ['<div class="toc">']),
           '<p class="C19Centre"><span>Table of contents</span></p>',
           ...contents,
-          "</div>",
+          ...(container === "none" ? [] : ["</div>"]),
         ]),
     "</body></html>",
   ].join("");
@@ -94,6 +102,32 @@ describe("a marked row the document's contents list", () => {
     );
     expect(subHeadingsOf(blocks).map(({ text }) => text)).toEqual(
       markers.map((marker, index) => `${marker} ${title(index)}`),
+    );
+  });
+
+  test("is a heading where the contents stand in no container", () => {
+    const page = {
+      body: [
+        row("I.", "Background"),
+        row("A.", "The applicants"),
+        row("II.", "A heading the contents do not list"),
+      ],
+      contents: [entry(1, "I. Background"), entry(2, "A. The applicants")],
+    };
+    const contained = blocksOf(courtPage(page));
+    const bare = blocksOf(courtPage({ ...page, container: "none" }));
+    expect(subHeadingsOf(bare)).toEqual([
+      { level: 1, text: "I. Background" },
+      { level: 2, text: "A. The applicants" },
+    ]);
+    // What lists the headings is what is read as the contents, either way.
+    expect(textsWithRole(bare, "publisher-note")).toEqual([
+      "Table of contents",
+      "I. Background 2",
+      "A. The applicants 2",
+    ]);
+    expect(bare.map(({ type, plainText }) => ({ type, plainText }))).toEqual(
+      contained.map(({ type, plainText }) => ({ type, plainText })),
     );
   });
 
