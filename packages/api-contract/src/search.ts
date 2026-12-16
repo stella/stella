@@ -302,10 +302,22 @@ export const SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET = {
   reason: "partial_matches_budget",
 } as const;
 
+/**
+ * The request read what one page may read, found nothing it can show, and has
+ * a cursor for the rest. The only outcome an empty page with a cursor reports
+ * (`searchPageOutcome`): what was read held no hit, which says nothing about
+ * what the cursor goes on to.
+ */
+export const SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE = {
+  type: "truncated",
+  reason: "empty_page",
+} as const;
+
 export type SearchPaginationOutcome =
   | typeof SEARCH_PAGINATION_COMPLETE
   | typeof SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET
-  | typeof SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET;
+  | typeof SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
+  | typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE;
 
 /** An outcome that says results may follow the page. */
 export type SearchScanTruncation = Exclude<
@@ -333,12 +345,14 @@ export const isRepeatableSearchOutcome = (
  * Which stop a merged answer reports when its parts stopped differently, the
  * one that asks the most of the caller first: partial matches another call
  * reads, then a stop only a narrower search passes, then the end of a cursor
- * chain. Total over every stop, so no merge drops a reason it does not know.
+ * chain, then a part the next page reads on. Total over every stop, so no
+ * merge drops a reason it does not know.
  */
 const MERGED_STOP_PRECEDENCE = {
-  [SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason]: 3,
-  [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason]: 2,
-  [SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason]: 1,
+  [SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason]: 4,
+  [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason]: 3,
+  [SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason]: 2,
+  [SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason]: 1,
 } as const satisfies Record<
   Exclude<
     CaseLawSearchPaginationOutcome,
@@ -433,19 +447,61 @@ export const caseLawPageOutcome = ({
   }
 };
 
+type SearchPageOutcomeOptions<TOutcome> = {
+  /** Hits on the page as it is answered, whichever phase or part found them. */
+  hitCount: number;
+  nextCursor: unknown;
+  /** How the reads behind the page ended. */
+  outcome: TOutcome;
+};
+
+/**
+ * The outcome of a page, read from the page itself: an empty page with a
+ * cursor never reads as `complete`, and a page with hits is not called empty
+ * because one of its parts was. Every producer of a page passes its outcome
+ * through here last, so no path can hand out an unexplained empty page.
+ */
+export const searchPageOutcome = <
+  TOutcome extends { readonly type: string; readonly reason?: string },
+>({
+  hitCount,
+  nextCursor,
+  outcome,
+}: SearchPageOutcomeOptions<TOutcome>):
+  | TOutcome
+  | typeof SEARCH_PAGINATION_COMPLETE
+  | typeof SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+  | typeof SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET => {
+  const readEmpty =
+    outcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason;
+  if (!readEmpty && outcome.type !== SEARCH_PAGINATION_COMPLETE.type) {
+    return outcome;
+  }
+  if (nextCursor === null) {
+    // Without the cursor nothing reaches what the empty read left.
+    return readEmpty
+      ? SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET
+      : SEARCH_PAGINATION_COMPLETE;
+  }
+  return hitCount === 0
+    ? SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+    : SEARCH_PAGINATION_COMPLETE;
+};
+
 /**
  * What follows a page of search results, read from everything the search
  * answered about it. The one place a client decides whether it has seen the
  * whole result set: `complete` only when no cursor follows, the search
  * reached the page, and its outcome is complete. A missing cursor alone
- * proves nothing, since a budget stop ends a scan without one.
+ * proves nothing, since a budget stop ends a scan without one; a cursor after
+ * an empty page proves nothing either, since no hit was read yet.
  */
 export const SEARCH_PAGE_END = {
-  /** A cursor follows: results remain. */
+  /** A cursor follows a page with hits: results remain. */
   MORE: "more",
   /** No cursor, the page was reached and nothing was truncated: the set ends here. */
   COMPLETE: "complete",
-  /** No cursor, but a budget or truncation stopped the scan: results may remain. */
+  /** A budget or truncation stopped the scan: results may remain. */
   STOPPED: "stopped",
 } as const;
 
@@ -455,7 +511,7 @@ export type SearchPageEnd =
 type SearchPageAnswer = {
   nextCursor: unknown;
   reach: SearchPageReach;
-  paginationOutcome: { readonly type: string };
+  paginationOutcome: { readonly type: string; readonly reason?: string };
 };
 
 export const searchPageEnd = ({
@@ -463,6 +519,11 @@ export const searchPageEnd = ({
   paginationOutcome,
   reach,
 }: SearchPageAnswer): SearchPageEnd => {
+  if (
+    paginationOutcome.reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason
+  ) {
+    return SEARCH_PAGE_END.STOPPED;
+  }
   if (nextCursor !== null) {
     return SEARCH_PAGE_END.MORE;
   }

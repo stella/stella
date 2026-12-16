@@ -8,6 +8,7 @@ import {
   isRepeatableSearchOutcome,
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_TOTAL_NOT_COUNTED,
+  searchPageOutcome,
   type SearchPaginationOutcome,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
@@ -1383,6 +1384,14 @@ type ReadCorpusPhaseOptions = {
   cursor: SearchCursor | null;
 };
 
+/** Where the relaxed phase starts behind a strict page: before every hit. */
+const RELAXED_PHASE_START: SearchCursor = {
+  score: Number.MAX_VALUE,
+  id: "00000000-0000-0000-0000-000000000000",
+  sort: DEFAULT_SEARCH_SORT,
+  windowStart: 0,
+};
+
 /** The Works the query names, read once per request for the strict phase. */
 const readRequestNamedWorks = async (
   legislationDb: LegislationReadDb,
@@ -1438,14 +1447,8 @@ const corpusIndexSearch = async ({
     if (query === null) {
       return null;
     }
-    const excludedWorkTokens = new Set(
-      active.type === "relaxed" ? active.strictWorkTokens : [],
-    );
-    if (cursor?.excludedGroups !== undefined) {
-      for (const token of cursor.excludedGroups) {
-        excludedWorkTokens.add(token);
-      }
-    }
+    const strictWorkTokens =
+      active.type === "relaxed" ? active.strictWorkTokens : [];
     const indexTiming = createIndexRecorder({ now, emit: recordIndexScan });
     const pending = reads.readPage({
       hitDispositions,
@@ -1477,7 +1480,12 @@ const corpusIndexSearch = async ({
       extractSnippet: extractCorpusSnippet,
       unseenScoreUpperBound:
         active.type === "strict" ? stableBlendUpperBound : (score) => score,
-      rankCandidates: async (candidates, { selectAppliedCandidates }) => {
+      // The scan names what earlier windows showed: a page may read past
+      // windows the request's own cursor never named.
+      rankCandidates: async (
+        candidates,
+        { excludedGroups, selectAppliedCandidates, shownHitId },
+      ) => {
         const resumeIndexTiming = indexTiming.pause(candidates.length);
         const pendingRanking = rehydrateLegislationCandidates({
           hitDispositions,
@@ -1486,9 +1494,9 @@ const corpusIndexSearch = async ({
           selectAppliedCandidates,
           generation,
           legislationDb,
-          cursorId: cursor?.id,
+          cursorId: shownHitId,
           namedWorks: active.type === "strict" ? namedWorks : [],
-          excludedWorkTokens: [...excludedWorkTokens],
+          excludedWorkTokens: [...strictWorkTokens, ...excludedGroups],
           ranking: active.type === "strict" ? "authority" : "lexical",
           observeStage,
           readCandidateRows: reads.readCandidateRows,
@@ -1578,16 +1586,10 @@ const corpusIndexSearch = async ({
     generation,
     strictWorkTokens,
   };
-  const boundary: SearchCursor = {
-    score: Number.MAX_VALUE,
-    id: "00000000-0000-0000-0000-000000000000",
-    sort: DEFAULT_SEARCH_SORT,
-    windowStart: 0,
-  };
   const extra = await readPhase({
     active: relaxed,
     pageLimit: limit - hits.length,
-    cursor: boundary,
+    cursor: RELAXED_PHASE_START,
   });
   if (extra === null) {
     return {
@@ -1596,10 +1598,16 @@ const corpusIndexSearch = async ({
       paginationOutcome: page.paginationOutcome,
     };
   }
+  const pageHits = [...hits, ...hitsOf(extra, relaxed)];
+  const nextCursor = cursorOf(extra, relaxed);
   return {
-    hits: [...hits, ...hitsOf(extra, relaxed)],
-    nextCursor: cursorOf(extra, relaxed),
-    paginationOutcome: extra.paginationOutcome,
+    hits: pageHits,
+    nextCursor,
+    paginationOutcome: searchPageOutcome({
+      hitCount: pageHits.length,
+      nextCursor,
+      outcome: extra.paginationOutcome,
+    }),
   };
 };
 

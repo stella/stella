@@ -68,6 +68,7 @@
               "examples": [
                 "exclusion_budget",
                 "scan_budget",
+                "empty_page",
                 "time_budget",
                 "partial_matches_budget"
               ],
@@ -725,6 +726,7 @@
               "examples": [
                 "exclusion_budget",
                 "scan_budget",
+                "empty_page",
                 "time_budget",
                 "partial_matches_budget"
               ],
@@ -3219,6 +3221,7 @@
               "examples": [
                 "exclusion_budget",
                 "scan_budget",
+                "empty_page",
                 "time_budget",
                 "partial_matches_budget"
               ],

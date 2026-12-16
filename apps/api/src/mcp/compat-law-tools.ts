@@ -1,6 +1,9 @@
 import * as v from "valibot";
 
-import { SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+  searchPageOutcome,
+} from "@stll/api-contract/search";
 
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -175,12 +178,17 @@ const handleLawCompatSearchTool: McpToolHandler<
   // The corpus results are public law, so the egress pipeline passes them
   // through as written; the plan still runs through it so both audiences
   // serialize the same way.
+  const nextCursor = hasMoreCorpusPages(corpus.cursors)
+    ? encodeCompatSearchCursor({ matter: null, corpus: corpus.cursors })
+    : null;
   return {
     egress: "compatSearch",
-    paginationOutcome: corpus.paginationOutcome,
-    nextCursor: hasMoreCorpusPages(corpus.cursors)
-      ? encodeCompatSearchCursor({ matter: null, corpus: corpus.cursors })
-      : null,
+    paginationOutcome: searchPageOutcome({
+      hitCount: corpus.results.length,
+      nextCursor,
+      outcome: corpus.paginationOutcome,
+    }),
+    nextCursor,
     results: corpus.results,
   };
 };

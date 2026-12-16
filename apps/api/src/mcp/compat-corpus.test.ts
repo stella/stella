@@ -12,6 +12,7 @@ import { PUBLIC_LEGISLATION_COUNTRIES } from "@stll/api-contract/legislation-pub
 import {
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
@@ -680,6 +681,36 @@ describe("compat search reaching the public corpus", () => {
       });
     },
   );
+
+  test("compat search with nothing to show yet says the search has not finished", async () => {
+    await withCorpus(async () => {
+      searchDecisionsHandlerMock.mockResolvedValue({
+        hits: [],
+        nextCursor: "next-window",
+        paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+      });
+      searchLegislationHandlerMock.mockResolvedValue({
+        items: [],
+        nextCursor: null,
+        paginationOutcome: SEARCH_PAGINATION_COMPLETE,
+      });
+      const payload = await run({
+        context: createContext(),
+        call: async (callContext) =>
+          await mcpToolHandler(
+            COMPAT_TOOL_SET,
+            "search",
+          )({ args: { query: "contract" }, context: callContext }),
+      });
+      expect(payload).toMatchObject({
+        results: [],
+        nextCursor: expect.any(String),
+        paginationOutcome: toolSearchOutcome(
+          SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+        ),
+      });
+    });
+  });
 
   test.each([
     SEARCH_PAGINATION_COMPLETE,

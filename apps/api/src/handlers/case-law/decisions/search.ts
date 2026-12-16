@@ -36,6 +36,7 @@ import {
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
   searchPageEnd,
+  searchPageOutcome,
   type SearchPaginationOutcome,
   type SearchPhaseCompletion,
   type SearchTotal,
@@ -5188,8 +5189,13 @@ export const searchCorpusIndexDecisions = async (
       hits: relaxedHitsPage.hits,
       scan: sumCorpusIndexScans(relaxedPage.scan, coverageScan),
       // The relaxed scan's own stop: a page cut at its exclusion budget is
-      // not the end of the partial matches.
-      outcome: relaxedPage.paginationOutcome,
+      // not the end of the partial matches. Its cursor goes no further than
+      // here, so a scan that found nothing in what it read is a stopped one.
+      outcome: searchPageOutcome({
+        hitCount: relaxedHitsPage.hits.length,
+        nextCursor: null,
+        outcome: relaxedPage.paginationOutcome,
+      }),
     });
   };
   // Which word is the rare one, said whenever fewer decisions than the page

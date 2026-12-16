@@ -10,6 +10,8 @@ import {
   DEFAULT_SEARCH_EXCERPT,
   DEFAULT_SEARCH_SORT,
   SEARCH_PAGE_END,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_TOTAL_NOT_COUNTED,
   searchPageEnd,
   type SearchPageReach,
@@ -2133,6 +2135,9 @@ test("a sparse broad provision walk resumes from its bounded examined candidates
       throw new Error("expected an empty bounded page with a continuation");
     }
     expect(first.hits).toEqual([]);
+    expect(first.paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    );
     const second = await list(first.nextCursor);
     if (!("hits" in second)) {
       throw new Error("expected the resumed page");
@@ -2572,6 +2577,12 @@ test("a filtered broad provision list spends its budget on examined rank rows an
       if (!("hits" in page)) {
         throw new Error("expected a filtered provision page");
       }
+      // An empty page that continues says so; every other page is whole.
+      expect(page.paginationOutcome).toEqual(
+        page.hits.length === 0 && page.nextCursor !== null
+          ? SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE
+          : SEARCH_PAGINATION_COMPLETE,
+      );
       pages.push({
         hits: page.hits.map(({ decisionId }) => decisionId),
         nextCursor: page.nextCursor,
@@ -3196,7 +3207,7 @@ test("the shared provider accounts for canonical eligibility with its existing b
     caseLawDb,
     hitDispositions,
     candidates: candidatesOf(czechId, closedId, queuedId, missingId),
-    excludedGroups: undefined,
+    excludedGroups: new Set(),
   });
   expect(result.ranked.map((row) => row.id)).toEqual([czechId]);
   expect([...result.context.displayById.keys()]).toEqual([czechId]);
@@ -3348,7 +3359,7 @@ test("provider scan counts retained omissions once as eligible candidates grow",
           caseLawDb,
           hitDispositions,
           candidates,
-          excludedGroups: undefined,
+          excludedGroups: new Set(),
           selectAppliedCandidates,
         });
         eligibleCounts.push(result.ranked.length);

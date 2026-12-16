@@ -6,13 +6,18 @@ import {
   countedSearchTotal,
   isRepeatableSearchOutcome,
   mergedScanOutcome,
+  SEARCH_PAGE_END,
+  SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
+  searchPageEnd,
+  searchPageOutcome,
   type SearchPaginationOutcome,
   type SearchPhaseCompletion,
 } from "./search";
@@ -45,6 +50,7 @@ const SCAN_STOPS = [
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
 ] as const;
 // Every member of the union is listed: a stop added to the type and not
 // here fails to compile rather than going untested.
@@ -128,6 +134,7 @@ test("a merged answer keeps one of its own stops, by one total order", () => {
     SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
     SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
     SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
     SEARCH_PAGINATION_COMPLETE,
   ];
   for (const first of PAGE_STOPS) {
@@ -148,6 +155,48 @@ test("a merged answer keeps one of its own stops, by one total order", () => {
   expect(mergedScanOutcome([])).toEqual(SEARCH_PAGINATION_COMPLETE);
 });
 
+describe("a page's own outcome, over every stop, hit count and cursor", () => {
+  const pages = PAGE_STOPS.flatMap((outcome) =>
+    [0, 1, 25].flatMap((hitCount) =>
+      [null, "cursor"].map((nextCursor) => ({ hitCount, nextCursor, outcome })),
+    ),
+  );
+
+  test.each(pages)(
+    "$outcome with $hitCount hits and cursor $nextCursor",
+    (page) => {
+      const outcome = searchPageOutcome(page);
+      const endless = page.hitCount === 0 && page.nextCursor !== null;
+      // An empty page with a cursor is never complete, and only such a page
+      // is called empty.
+      if (endless) {
+        expect(isComplete(outcome)).toBe(false);
+      } else {
+        expect(outcome).not.toEqual(SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE);
+      }
+      // A page whose reads left something behind that no cursor reaches is
+      // not complete either.
+      if (page.nextCursor === null && !isComplete(page.outcome)) {
+        expect(isComplete(outcome)).toBe(false);
+      }
+      // Settled once: deriving it again from the same page changes nothing.
+      expect(searchPageOutcome({ ...page, outcome })).toEqual(outcome);
+      // No client reads it as the end of the results, nor as a page with hits.
+      const end = searchPageEnd({
+        nextCursor: page.nextCursor,
+        paginationOutcome: outcome,
+        reach: SEARCH_PAGE_REACH.REACHED,
+      });
+      expect(end === SEARCH_PAGE_END.COMPLETE).toBe(
+        page.nextCursor === null && isComplete(outcome),
+      );
+      if (endless && isComplete(page.outcome)) {
+        expect(end).toBe(SEARCH_PAGE_END.STOPPED);
+      }
+    },
+  );
+});
+
 test("only a stop of the moment is kept from the next caller", () => {
   expect(isRepeatableSearchOutcome(SEARCH_PAGINATION_COMPLETE)).toBe(true);
   expect(
@@ -156,6 +205,7 @@ test("only a stop of the moment is kept from the next caller", () => {
   for (const outcome of [
     SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
     SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+    SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   ]) {
     expect(isRepeatableSearchOutcome(outcome)).toBe(false);
   }

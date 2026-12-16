@@ -24,6 +24,7 @@ export const CASE_LAW_INCOMPLETE_REASON = {
     "retrieved_passage_invalid",
   ],
   search: [
+    "empty_page_continued",
     "facets_unavailable",
     "highlight_missing",
     "identity_row_dropped",

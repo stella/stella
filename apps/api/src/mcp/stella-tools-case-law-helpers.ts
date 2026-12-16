@@ -13,6 +13,7 @@ import {
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   searchPageEnd,
+  searchPageOutcome,
 } from "@stll/api-contract/search";
 import {
   euProvisionAnchor,
@@ -222,7 +223,7 @@ export const mergeCaseLawSearchHits = (
 };
 
 /** A page whose partial-match phase was due and did not finish. */
-export const partialMatchesUnread = (outcome: {
+const partialMatchesUnread = (outcome: {
   type: string;
   reason?: string;
 }): boolean =>
@@ -838,7 +839,7 @@ export const caseLawSearchResults = async (
  * The merged page's continuation: null when every query is exhausted, which
  * makes the merged page the last one; otherwise each query's own cursor.
  */
-export const mergedCaseLawSearchCursor = (
+const mergedCaseLawSearchCursor = (
   pages: readonly CaseLawQueryOutcome[],
 ): string | null => {
   const subCursors = pages.map((outcome) => {
@@ -870,7 +871,7 @@ export const mergedCaseLawSearchCursor = (
  * timed out (the page's cursor runs it again), else the phrasings' own stops
  * merged by their precedence.
  */
-export const mergedCaseLawPaginationOutcome = (
+const mergedCaseLawPaginationOutcome = (
   pages: readonly CaseLawQueryOutcome[],
 ) => {
   if (pages.some(({ type }) => type === "timed_out")) {
@@ -881,6 +882,41 @@ export const mergedCaseLawPaginationOutcome = (
       outcome.type === "page" ? [outcome.page.paginationOutcome] : [],
     ),
   );
+};
+
+type MergedCaseLawPageEndOptions = {
+  pages: readonly CaseLawQueryOutcome[];
+  /** The page of a call that sent one phrasing. */
+  single: SearchCaseLawSuccess | undefined;
+  /** Hits on the merged page. */
+  hitCount: number;
+};
+
+/** How the page a call answers ends: its cursor, and what its reads left. */
+export const mergedCaseLawPageEnd = ({
+  pages,
+  single,
+  hitCount,
+}: MergedCaseLawPageEndOptions) => {
+  // A single phrasing pages on the engine's cursor, except a page whose
+  // partial matches went unread: only the envelope can say "run this first
+  // page again".
+  const nextCursor =
+    single === undefined || partialMatchesUnread(single.paginationOutcome)
+      ? mergedCaseLawSearchCursor(pages)
+      : single.nextCursor;
+  return {
+    nextCursor,
+    // Over the merged hits: a phrasing with nothing to show yet does not make
+    // the page empty while another one filled it.
+    paginationOutcome: toolSearchOutcome(
+      searchPageOutcome({
+        hitCount,
+        nextCursor,
+        outcome: mergedCaseLawPaginationOutcome(pages),
+      }),
+    ),
+  };
 };
 
 export type SearchProvisionArgRead =

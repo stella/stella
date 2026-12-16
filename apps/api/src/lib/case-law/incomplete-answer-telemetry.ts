@@ -3,6 +3,7 @@ import {
   caseLawPageOutcome,
   type CaseLawPagePhases,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
 } from "@stll/api-contract/search";
@@ -19,9 +20,10 @@ export const reportCaseLawIncompleteAnswer = (
 };
 
 /**
- * Counts a search page's budget stops, whichever phase met them, under two
- * reasons: one ends a cursor chain, the other a request. A skipped partial
- * pass is counted where it is skipped.
+ * Counts a search page's stops, whichever phase met them, under three
+ * reasons: one ends a cursor chain, one a request, and one leaves an empty
+ * page whose cursor reads on. A skipped partial pass is counted where it is
+ * skipped.
  */
 export const reportCaseLawSearchStops = (phases: CaseLawPagePhases): void => {
   const outcome = caseLawPageOutcome(phases);
@@ -37,5 +39,10 @@ export const reportCaseLawSearchStops = (phases: CaseLawPagePhases): void => {
     surface: "search",
     reason: "scan_budget_spent",
     count: reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason ? 1 : 0,
+  });
+  reportCaseLawIncompleteAnswer({
+    surface: "search",
+    reason: "empty_page_continued",
+    count: reason === SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason ? 1 : 0,
   });
 };

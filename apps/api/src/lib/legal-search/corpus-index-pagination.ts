@@ -5,6 +5,7 @@ import {
   SEARCH_PAGINATION_COMPLETE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  searchPageOutcome,
   type SearchPageReach,
   type SearchPaginationOutcome,
   type SearchScanTruncation,
@@ -56,7 +57,10 @@ import {
 import type { RankedHit, ScoredCandidate } from "@/api/lib/legal-search/rerank";
 import { corpusIndexReadRefusal } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
-import { requestBoundedTimeout } from "@/api/lib/load/request-latency-budget";
+import {
+  remainingRequestBudgetMs,
+  requestBoundedTimeout,
+} from "@/api/lib/load/request-latency-budget";
 import { logger } from "@/api/lib/observability/logger";
 
 /**
@@ -208,11 +212,17 @@ export type CorpusCandidateRankingInput =
  * What the ranker must leave out of a ranking: the groups earlier windows of
  * the chain already showed (`SearchCursor.excludedGroups`). Handed to the
  * ranker with every call rather than closed over from the request, because a
- * page addressed by offset walks windows the request's own cursor never
- * named.
+ * page may walk windows the request's own cursor never named: one addressed
+ * by offset, or one that read past windows holding nothing to show.
  */
 type CorpusIndexRankingScope = {
   excludedGroups: ReadonlySet<string>;
+  /**
+   * The hit the page before this one ended on, for a ranker that folds hits
+   * and must not show its group again. Undefined where the cursor names a
+   * window's edge: that id is the last passage scanned, not a hit shown.
+   */
+  shownHitId: string | undefined;
   /**
    * The one place an engine hit becomes servable: given the revision
    * Postgres records as applied for each candidate, the candidates ranked by
@@ -251,19 +261,48 @@ type CorpusIndexRankingScope = {
   demand?: CorpusRankingDemand | undefined;
 };
 
-const rankingScopeOf = (
-  cursor: SearchCursor | null,
+/**
+ * The score a cursor carries at the edge of the window starting at
+ * `windowStart`: above every blended score that window can hold, by the
+ * bound's own contract. Strictly above: equality would subject the first
+ * unread hit to the cursor's id tie-break and could discard it.
+ */
+const windowEdgeScore = (
+  windowStart: number,
+  unseenScoreUpperBound: (nextLexicalScore: number) => number,
+): number => {
+  const bound = unseenScoreUpperBound(corpusIndexLexicalScore(windowStart));
+  return bound + Math.max(1, Math.abs(bound)) * Number.EPSILON;
+};
+
+type RankingScopeOptions = {
+  cursor: SearchCursor | null;
   passages: Pick<
     ReturnType<typeof appliedPassages>,
     "selectCandidates" | "appliedProjections" | "upperScores"
-  >,
-  demand: CorpusRankingDemand | null = null,
-): CorpusIndexRankingScope => ({
+  >;
+  unseenScoreUpperBound: (nextLexicalScore: number) => number;
+};
+
+/** The scope of a whole ranking; a lazy one adds its `demand`. */
+const rankingScopeOf = ({
+  cursor,
+  passages,
+  unseenScoreUpperBound,
+}: RankingScopeOptions): CorpusIndexRankingScope => ({
   excludedGroups: new Set(cursor?.excludedGroups),
+  // No hit of a later window scores as high as its edge, so a cursor there
+  // with that score was cut at the edge.
+  shownHitId:
+    cursor === null ||
+    (cursor.windowStart > 0 &&
+      cursor.score ===
+        windowEdgeScore(cursor.windowStart, unseenScoreUpperBound))
+      ? undefined
+      : cursor.id,
   selectAppliedCandidates: passages.selectCandidates,
   appliedProjections: passages.appliedProjections,
   scannedUpperScores: passages.upperScores,
-  demand: demand ?? undefined,
 });
 
 /**
@@ -1176,19 +1215,11 @@ const resolveCorpusSearchCursor = ({
   if (excludedGroups === null) {
     return { type: "budget", budget: "exclusion" };
   }
-  const unseenScoreBound = unseenScoreUpperBound(
-    corpusIndexLexicalScore(startOffset),
-  );
   return {
     type: "continues",
     cursor: withGroups(
       {
-        // Above every blended score the next window can hold, by the bound's
-        // own contract. Strictly above: equality would subject the first
-        // unread hit to the cursor's id tie-break and could discard it.
-        score:
-          unseenScoreBound +
-          Math.max(1, Math.abs(unseenScoreBound)) * Number.EPSILON,
+        score: windowEdgeScore(startOffset, unseenScoreUpperBound),
         // This id is a scan boundary, not an emitted hit. Group tokens
         // exclude recurring results from earlier windows.
         id: boundaryId,
@@ -1593,8 +1624,12 @@ const readWindowPage = async <TContext>({
   const { candidates, passageClauseById, copyDayById, bestScoreById } =
     passages;
   const demand = admitLazily ? pageRankingDemand(limit, parsedCursor) : null;
-  const rankingScope = rankingScopeOf(parsedCursor, passages, demand);
-  const wholeScope = rankingScopeOf(parsedCursor, passages, null);
+  const wholeScope = rankingScopeOf({
+    cursor: parsedCursor,
+    passages,
+    unseenScoreUpperBound,
+  });
+  const rankingScope = { ...wholeScope, demand: demand ?? undefined };
   const scores = scanScoreRecorder(bestScoreById);
   let ranking: CorpusIndexRanking<TContext> | null = null;
   let windowed: RankedHit[] = [];
@@ -1784,14 +1819,15 @@ const readWindowPage = async <TContext>({
 };
 
 /**
- * Windows a page addressed by offset may walk. A window is what one cursor
- * page scans under the fixed round cap; the chain moves to the next window
- * once it has shown everything the previous one ranked. Sized so the depth
- * bound is reachable when a decision costs up to `PASSAGE_OVER_FETCH`
- * passages; a page past what these windows hold is reported as stopped on
- * its budget, never as the end of the results.
+ * Windows one page may walk: one addressed by offset, to reach its depth, or
+ * one by cursor whose windows hold nothing to show. A window is what one scan
+ * reads under the fixed round cap; the chain moves to the next window once it
+ * has shown everything the previous one ranked. Sized so the depth bound is
+ * reachable when a decision costs up to `PASSAGE_OVER_FETCH` passages; a page
+ * past what these windows hold is reported as stopped, never as the end of
+ * the results.
  */
-const OFFSET_PAGE_WINDOW_CAP = Math.ceil(
+export const CORPUS_INDEX_PAGE_WINDOW_CAP = Math.ceil(
   (LIMITS.caseLawResultDepthMax * PASSAGE_OVER_FETCH) /
     (LIMITS.corpusIndexSearchMaxRounds *
       LIMITS.corpusIndexSearchCandidateLimit),
@@ -1799,7 +1835,53 @@ const OFFSET_PAGE_WINDOW_CAP = Math.ceil(
 
 /** Engine round trips one page addressed by offset may spend scanning. */
 export const CORPUS_INDEX_OFFSET_PAGE_MAX_ROUNDS =
-  OFFSET_PAGE_WINDOW_CAP * LIMITS.corpusIndexSearchMaxRounds;
+  CORPUS_INDEX_PAGE_WINDOW_CAP * LIMITS.corpusIndexSearchMaxRounds;
+
+/**
+ * Whether the request has time for another window as slow as its slowest one,
+ * and to answer after it. Out of time, the page is answered with its cursor
+ * rather than lost to the request's deadline.
+ */
+const hasTimeForWindow = (slowestWindowMs: number): boolean => {
+  const remaining = remainingRequestBudgetMs();
+  return remaining === undefined || remaining > slowestWindowMs * 2;
+};
+
+/**
+ * A page of the cursor chain. A window whose every candidate was refused (a
+ * filter only Postgres can check, or copies it does not serve) has nothing to
+ * show, so the page reads on into the next one, exactly as a client following
+ * the cursor would, until a window shows a hit, the results end, or the page
+ * has spent its windows or the request's time. Only a spent page is empty
+ * with a cursor, and its outcome says so (`searchPageOutcome`).
+ */
+const readCursorChainPage = async <TContext>(
+  options: ObservedCorpusIndexSearchPageInput<TContext>,
+): Promise<ScanPage<TContext>> => {
+  let slowestWindowMs = 0;
+  const readWindow = async (
+    parsedCursor: SearchCursor | null,
+  ): Promise<ScanPage<TContext>> => {
+    const startedAt = performance.now();
+    const page = await readWindowPage({ ...options, parsedCursor });
+    slowestWindowMs = Math.max(slowestWindowMs, performance.now() - startedAt);
+    return page;
+  };
+  let page = await readWindow(options.parsedCursor);
+  for (
+    let windows = 1;
+    windows < CORPUS_INDEX_PAGE_WINDOW_CAP &&
+    page.pageRanked.length === 0 &&
+    page.stop.type === "continues" &&
+    hasTimeForWindow(slowestWindowMs);
+    windows += 1
+  ) {
+    // Each window starts where the one before it stopped.
+    const next = await readWindow(page.stop.cursor);
+    page = { ...next, scan: sumCorpusIndexScans(page.scan, next.scan) };
+  }
+  return page;
+};
 
 /**
  * A page addressed by offset: the cursor chain's own pages, replayed in one
@@ -1832,7 +1914,7 @@ const readOffsetChainPage = async <TContext>(
   let cursor: SearchCursor | null = null;
   for (
     let window = 0;
-    window < OFFSET_PAGE_WINDOW_CAP &&
+    window < CORPUS_INDEX_PAGE_WINDOW_CAP &&
     chain.length < reach &&
     (step === null || step.stop.type === "continues");
     window += 1
@@ -1923,7 +2005,7 @@ const readPositionSearchPage = async <TContext>(
 ): Promise<ScanPage<TContext>> =>
   (options.skip ?? 0) > 0
     ? await readOffsetChainPage(options)
-    : await readWindowPage(options);
+    : await readCursorChainPage(options);
 
 type ScoredPassage = CorpusIndexScoredSearchResponse["hits"][number];
 
@@ -2065,7 +2147,14 @@ const readBm25SearchPage = async <TContext>(
   });
   hitDispositions.record({ malformed });
   const ranking = passages.admit(
-    await rankCandidates(candidates, rankingScopeOf(parsedCursor, passages)),
+    await rankCandidates(
+      candidates,
+      rankingScopeOf({
+        cursor: parsedCursor,
+        passages,
+        unseenScoreUpperBound: options.unseenScoreUpperBound,
+      }),
+    ),
   );
   const windowed = windowAfterCursor(ranking.ranked, parsedCursor);
   const pageRanked = windowed.slice(skip, skip + limit);
@@ -2226,10 +2315,18 @@ export const scanPageEnd = (
 
 const settleScanPage = <TContext>(
   page: ScanPage<TContext>,
-): CorpusIndexSearchPageResult<TContext> => ({
-  ...page,
-  ...scanPageEnd(page.stop),
-});
+): CorpusIndexSearchPageResult<TContext> => {
+  const end = scanPageEnd(page.stop);
+  return {
+    ...page,
+    ...end,
+    paginationOutcome: searchPageOutcome({
+      hitCount: page.pageRanked.length,
+      nextCursor: end.nextCursor,
+      outcome: end.paginationOutcome,
+    }),
+  };
+};
 
 const readObservedCorpusIndexSearchPage = async <TContext>(
   options: ObservedCorpusIndexSearchPageInput<TContext>,
