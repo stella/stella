@@ -10,10 +10,7 @@ import {
   auditMutationLedgerMembers,
   parseAuditMutationLedger,
 } from "./audit-mutation-ledger-scope.ts";
-import {
-  relocateLedgerEntries,
-  runLedgerMembershipGuard,
-} from "./ledger-membership.ts";
+import { runLedgerMembershipGuard } from "./ledger-membership.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -47,8 +44,6 @@ export const checkAuditMutationMembership = ({
     ledgerRel: AUDIT_MUTATION_LEDGER_REL,
     repoRoot,
     parseLedger,
-    normalizeBaseEntries: (options) =>
-      relocateLedgerEntries({ ...options, repoRoot }),
     label: "audit-mutation",
     remediation:
       "record an audit event for the write (or a reasoned `// audit: skip`) instead of budgeting it",

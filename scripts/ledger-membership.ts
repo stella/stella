@@ -301,6 +301,12 @@ type RunLedgerMembershipGuardOptions = {
     | undefined;
 };
 
+/**
+ * A ledger keyed by file path follows the files the branch moves: a base entry
+ * for a moved file counts under its new path (`relocateLedgerEntries`), so a
+ * move is never new debt. A ledger whose path is not its first field passes
+ * its own `normalizeBaseEntries`.
+ */
 export const runLedgerMembershipGuard = ({
   ledgerRel,
   repoRoot,
@@ -333,7 +339,9 @@ export const runLedgerMembershipGuard = ({
     ledgerRel,
     repoRoot,
     parseLedger,
-    normalizeBaseEntries,
+    normalizeBaseEntries:
+      normalizeBaseEntries ??
+      ((options) => relocateLedgerEntries({ ...options, repoRoot })),
   });
   if (comparison.type === "unresolved-base") {
     error(

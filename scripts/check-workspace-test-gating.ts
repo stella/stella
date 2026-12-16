@@ -34,7 +34,6 @@ import { listApiTestPaths } from "../apps/api/scripts/api-test-plan";
 import { planTestRuns } from "../apps/web/scripts/test-run-plan";
 import {
   parseReasonedLedger,
-  relocateLedgerEntries,
   runLedgerMembershipGuard,
 } from "./ledger-membership";
 import ungated from "./ungated-workspace-tests-ledger.json" with { type: "json" };
@@ -426,8 +425,6 @@ export const checkUngatedLedgerMembership = ({
     ledgerRel: UNGATED_LEDGER,
     repoRoot,
     parseLedger: parseReasonedLedger,
-    normalizeBaseEntries: (options) =>
-      relocateLedgerEntries({ ...options, repoRoot }),
     label: "ungated-workspace-tests",
     remediation:
       "make the package's `test` script collect the file instead of listing it",
