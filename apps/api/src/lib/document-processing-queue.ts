@@ -90,6 +90,10 @@ import {
 } from "@/api/lib/document-processing-enqueue";
 import { documentProcessingFailureFields } from "@/api/lib/document-processing-failure-fields";
 import {
+  stageAssignedReading,
+  takeAssignedReading,
+} from "@/api/lib/document-processing-publication";
+import {
   DOCUMENT_PROCESSING_FAILURE_REPORT,
   documentProcessingFailureCode,
   documentProcessingFailureReport,
@@ -169,7 +173,9 @@ import {
 import { documentScoutsEnabled } from "@/api/lib/scouts/document-scout-config";
 import { upsertSearchDocument } from "@/api/lib/search/index-entity";
 import {
+  EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
   executeNativeExtraction,
+  readNativeExtraction,
   requiresDurableNativeExtraction,
 } from "@/api/lib/search/process-extraction";
 import { getSearchMaintenance } from "@/api/lib/search/provider";
@@ -1344,11 +1350,26 @@ export const processDocumentProcessingRun = async (
     executeStructureRun?: typeof executeStructureRun;
     recognizePdfText?: typeof recognizePdfTextLocally;
     writeMeteredDerivative?: OcrDerivativeStore;
+    /** A trusted dispatcher resumes a staged reading with its issued generation. */
+    publishGeneration?: string;
   } = {},
 ): Promise<void> => {
   lifecycleSignal.throwIfAborted();
   const claimToken = Bun.randomUUIDv7();
-  const run = await withAggregateTransaction(database, async (tx) => {
+  const leased =
+    envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased";
+  if (leased && dependencies.publishGeneration !== undefined) {
+    return panic("Assigned readers cannot publish");
+  }
+  const dispatch = await withAggregateTransaction(database, async (tx) => {
+    if (dependencies.publishGeneration !== undefined) {
+      return await takeAssignedReading(
+        tx,
+        runId,
+        dependencies.publishGeneration,
+        claimToken,
+      );
+    }
     const runRows = await tx
       .select({
         entityId: documentProcessingRuns.entityId,
@@ -1376,10 +1397,12 @@ export const processDocumentProcessingRun = async (
       return null;
     }
 
-    const workspace =
-      envDocumentProcessingWorker.DOCUMENT_PROCESSING_CLAIM_MODE === "leased"
-        ? await lockLeasedDispatchSource(tx, runId, runContext)
-        : await lockDirectDispatchSource(tx, runContext);
+    const assignment = leased
+      ? await lockLeasedDispatchSource(tx, runId, runContext)
+      : undefined;
+    const workspace = leased
+      ? assignment
+      : await lockDirectDispatchSource(tx, runContext);
     if (!workspace) {
       return null;
     }
@@ -1470,17 +1493,19 @@ export const processDocumentProcessingRun = async (
     }
 
     lifecycleSignal.throwIfAborted();
-    return await claimDocumentProcessingAttempt({
+    const claimed = await claimDocumentProcessingAttempt({
       database: tx,
       runId,
       claimToken,
       now: new Date(),
       kinds: DOCUMENT_PROCESSING_WORKER_KINDS,
     });
+    return claimed ? { run: claimed, assignment, reading: undefined } : null;
   });
-  if (!run) {
+  if (!dispatch) {
     return;
   }
+  const { run, assignment, reading } = dispatch;
 
   const heartbeat = startDocumentProcessingLeaseHeartbeat({
     claimToken,
@@ -1511,12 +1536,50 @@ export const processDocumentProcessingRun = async (
       }
       switch (run.kind) {
         case "native-extraction":
+          if (assignment) {
+            if (!isCurrentNativeExtractionSource(run, source)) {
+              await markRunCancelled(
+                database,
+                run.id,
+                claimToken,
+                "source_superseded",
+              );
+              return;
+            }
+            const { text } = await readNativeExtraction({
+              fileField: source.content,
+              lifecycleSignal: attemptSignal,
+              run,
+              codePage: async () => await Promise.resolve(assignment.zipPage),
+            });
+            await stageAssignedReading({
+              database,
+              run,
+              generation: assignment.generation,
+              claim: claimToken,
+              reading: { kind: "native-extraction", text },
+            });
+            return;
+          }
           await runNativeExtractionAttempt({
             attemptSignal,
             claimToken,
             database,
             executeExtraction:
-              dependencies.executeNativeExtraction ?? executeNativeExtraction,
+              reading?.kind === "native-extraction"
+                ? async (input) =>
+                    await executeNativeExtraction({
+                      ...input,
+                      dependencies: {
+                        ...EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
+                        extractText: async () =>
+                          await Promise.resolve(Result.ok(reading.text)),
+                        extractMailboxText: async () =>
+                          await Promise.resolve(Result.ok(reading.text)),
+                      },
+                    })
+                : (dependencies.executeNativeExtraction ??
+                  executeNativeExtraction),
             run,
             source,
           });
@@ -1564,16 +1627,17 @@ export const processDocumentProcessingRun = async (
         fileId: run.sourceFileId,
         mimeType: PDF_MIME_TYPE,
       });
-      const result = await (
-        dependencies.recognizePdfText ?? recognizePdfTextLocally
-      )({
-        scope: {
-          organizationId: run.organizationId,
-          workspaceId: run.workspaceId,
-        },
-        signal: attemptSignal,
-        sourceKey,
-      });
+      const result =
+        reading?.kind === "ocr"
+          ? Result.ok(reading.result)
+          : await (dependencies.recognizePdfText ?? recognizePdfTextLocally)({
+              scope: {
+                organizationId: run.organizationId,
+                workspaceId: run.workspaceId,
+              },
+              signal: attemptSignal,
+              sourceKey,
+            });
       if (Result.isError(result)) {
         throw new DocumentProcessingJobError({
           code: result.error.code,
@@ -1582,6 +1646,17 @@ export const processDocumentProcessingRun = async (
         });
       }
       attemptSignal.throwIfAborted();
+
+      if (assignment) {
+        await stageAssignedReading({
+          database,
+          run,
+          generation: assignment.generation,
+          claim: claimToken,
+          reading: { kind: "ocr", pages: result.value.payload.pages },
+        });
+        return;
+      }
 
       const [encrypted, encryptedPayload] = await Promise.all([
         encryptContent(run.organizationId, result.value.text),
