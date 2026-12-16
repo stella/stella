@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 
 import { TimeoutError } from "@stll/concurrency/with-timeout";
 import type { VerdictKind } from "@stll/db-load-gate/health";
+import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { CaseLawBulkLoadWrites } from "@/api/db/schema";
@@ -63,6 +64,7 @@ import type { PopulationFoldSummary } from "@/api/lib/case-law/population-fold";
 import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import type { RdsFreeStorageReading } from "@/api/lib/db/ebs-balance-reader";
 import { errorTag } from "@/api/lib/errors/error-tag";
+import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import {
   getPgErrorCode,
@@ -146,6 +148,7 @@ type BulkLoadRunStop =
 /** Why a chunk is tried again at the same position. */
 type ChunkRetry =
   | "payloads-unstaged"
+  | "upload-held"
   | "identity-raced"
   | "stored-moved"
   | "stored-unread"
@@ -234,6 +237,16 @@ export type BulkLoadRunOptions = {
 
 const RETRY_DELAY_MS = 1000;
 const RETRY_DELAY_CAP_MS = 30_000;
+
+/**
+ * How long another writer's upload reservation may still stand: the wait a
+ * lease bounds, so the next try takes a stopped writer's reservation over.
+ */
+const leaseRemainingMs = (until: Date): number =>
+  Math.min(
+    CORPUS_UPLOAD_INTENT_LEASE_MS,
+    Math.max(0, until.getTime() - Temporal.Now.instant().epochMilliseconds),
+  );
 
 const causes = (error: unknown): unknown[] => {
   const chain: unknown[] = [];
@@ -385,7 +398,8 @@ type ChunkAttempt =
     }
   | { type: "readmit"; sleepMs: number }
   | { type: "resize"; size: number }
-  | { type: "retry"; reason: ChunkRetry }
+  | { type: "retry"; reason: Exclude<ChunkRetry, "upload-held"> }
+  | { type: "retry"; reason: "upload-held"; until: Date }
   | { type: "overran" }
   | { type: "stopped"; stop: BulkLoadRunStop };
 
@@ -721,6 +735,8 @@ const attemptChunk = async (
     case "stored-moved":
     case "ledger-moved":
       return { type: "retry", reason: refusal.type };
+    case "upload-held":
+      return { type: "retry", reason: refusal.type, until: refusal.until };
     // A try again would meet the same refusal: stop with its reason.
     case "part-unloadable":
     case "source-mismatch":
@@ -955,7 +971,10 @@ const loadNextChunk = async (
     }
     await sleepUnlessStopped(
       governor.sleep,
-      Math.min(RETRY_DELAY_CAP_MS, RETRY_DELAY_MS * 2 ** (attempt - 1)),
+      Math.max(
+        Math.min(RETRY_DELAY_CAP_MS, RETRY_DELAY_MS * 2 ** (attempt - 1)),
+        tried.reason === "upload-held" ? leaseRemainingMs(tried.until) : 0,
+      ),
       context.signal,
     );
   }

@@ -213,6 +213,8 @@ export const loadedSummary = (outcome: LoadOutcome) =>
 export type ReplaceLoadScope = {
   scopedDb: ScopedDb;
   sourceId: SafeId<"caseLawSource">;
+  /** What happens while a load waits, for as long as it asks to. */
+  whileWaiting?: (milliseconds: number) => Promise<void>;
 };
 
 /** A write door that is always open, onto the given handle. */
@@ -232,7 +234,11 @@ export const openDoor =
   });
 
 /** Transform runs and loads over one source, as an operator would start them. */
-export const replaceLoader = ({ scopedDb, sourceId }: ReplaceLoadScope) => {
+export const replaceLoader = ({
+  scopedDb,
+  sourceId,
+  whileWaiting = async () => await Promise.resolve(),
+}: ReplaceLoadScope) => {
   /** A transform run over a corpus, in shards of three. */
   const transform = async (
     corpus: Corpus,
@@ -292,7 +298,7 @@ export const replaceLoader = ({ scopedDb, sourceId }: ReplaceLoadScope) => {
         clock: () => now,
         sleep: async (milliseconds) => {
           now += milliseconds;
-          await Promise.resolve();
+          await whileWaiting(milliseconds);
         },
       },
       chunking: { initial: 2, floor: 1, attempts: 2, leaseBudgetMs: 60_000 },

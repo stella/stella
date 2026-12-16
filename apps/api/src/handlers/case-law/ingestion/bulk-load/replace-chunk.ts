@@ -519,17 +519,31 @@ export const replaceBulkChunk = async (
     return decisionId === undefined ? [] : [{ ...framed, decisionId }];
   });
   const started = clock();
-  const { staged, refused, packFailures } = await stageFramedCorpusPayloads({
-    scopedDb,
-    putPacks,
-    rows: { type: "stored", reservedBy: stagedBy(key) },
-    entries,
-    ...(signal === undefined ? {} : { signal }),
-  });
+  const { staged, refused, heldUntil, packFailures } =
+    await stageFramedCorpusPayloads({
+      scopedDb,
+      putPacks,
+      rows: { type: "stored", reservedBy: stagedBy(key) },
+      entries,
+      ...(signal === undefined ? {} : { signal }),
+    });
   const stageMs = clock() - started;
   const unstaged = entries.length - staged.size - refused.size;
   const outcome = { committed: false };
   try {
+    // A failed transfer answers first: it may be a cancellation.
+    if (unstaged > 0 && heldUntil !== null && packFailures.length === 0) {
+      return Result.err(
+        new BulkLoadRefusedError({
+          refusal: {
+            type: "upload-held",
+            decisions: unstaged,
+            until: heldUntil,
+          },
+          message: `Another writer holds upload reservations of the chunk's decisions until ${heldUntil.toISOString()}`,
+        }),
+      );
+    }
     if (unstaged > 0) {
       return Result.err(
         new BulkLoadRefusedError({

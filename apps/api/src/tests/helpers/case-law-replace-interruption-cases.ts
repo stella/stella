@@ -5,7 +5,9 @@
  */
 import { panic, Result, TaggedError } from "better-result";
 import { expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+
+import { Temporal } from "@stll/time";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import {
@@ -17,6 +19,7 @@ import {
   caseLawDecisions,
 } from "@/api/db/schema";
 import type { BulkLoadRunOptions } from "@/api/handlers/case-law/ingestion/bulk-load/runner";
+import { CORPUS_UPLOAD_INTENT_LEASE_MS } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import {
   childCounts,
@@ -433,11 +436,59 @@ export const registerReplaceInterruptionCases = ({
 
         expect(await load(other, "replace")).toMatchObject({
           type: "stopped",
-          stop: { type: "attempts-exhausted", last: "payloads-unstaged" },
+          stop: { type: "attempts-exhausted", last: "upload-held" },
         });
 
         expect(await rowsByDocument()).toEqual(rows);
         expect(await reservations(scope.scopedDb)).toEqual(left);
+      });
+    },
+    timeoutMs,
+  );
+
+  test(
+    "a replacement waits out the lease of a reservation a stopped run left",
+    async () => {
+      await runIn(async (fresh) => {
+        const scope = await fresh();
+        const { left, transform } = await replacementCutOff(scope);
+        const other = await transform(editedCorpus([1, 2]), "run-other");
+        const leasesEnd = Math.max(
+          ...left.map(({ leaseExpiresAt }) => leaseExpiresAt.getTime()),
+        );
+        const started = Temporal.Now.instant().epochMilliseconds;
+        const waits: number[] = [];
+        // The leases end once the load has asked to wait for them.
+        const { load } = replaceLoader({
+          ...scope,
+          whileWaiting: async (milliseconds) => {
+            waits.push(milliseconds);
+            await scope.scopedDb(
+              async (tx) =>
+                await tx
+                  .update(caseLawCorpusUploadIntents)
+                  .set({ leaseExpiresAt: new Date(started - 1) })
+                  .where(
+                    inArray(
+                      caseLawCorpusUploadIntents.id,
+                      left.map(({ id }) => id),
+                    ),
+                  ),
+            );
+          },
+        });
+
+        expect(loadedSummary(await load(other, "replace"))).toEqual({
+          inserted: 0,
+          replaced: 2,
+          unchanged: 0,
+          excepted: 0,
+        });
+
+        const longest = Math.max(...waits);
+        expect(longest).toBeLessThanOrEqual(leasesEnd - started);
+        // Far past what the retries alone would have waited.
+        expect(longest).toBeGreaterThan(CORPUS_UPLOAD_INTENT_LEASE_MS / 2);
       });
     },
     timeoutMs,

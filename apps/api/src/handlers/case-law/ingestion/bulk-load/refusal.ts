@@ -37,6 +37,11 @@ export type BulkLoadRefusal =
   | { type: "raw-unpackable"; reason: "no-document" }
   /** Some payloads of the chunk did not land in a pack; load it again. */
   | { type: "payloads-unstaged"; decisions: number }
+  /**
+   * Another writer reserved an upload of some of the chunk's stored decisions;
+   * load it again once the last of those leases ends.
+   */
+  | { type: "upload-held"; decisions: number; until: Date }
   /** An online write reserved a publisher document the chunk was writing. */
   | { type: "identity-raced"; sourceDocumentIds: readonly string[] }
   /** A stored decision changed between its comparison and its replacement. */

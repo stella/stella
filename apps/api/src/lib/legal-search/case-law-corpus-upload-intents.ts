@@ -225,7 +225,11 @@ export type ReserveCaseLawCorpusUploadIntentResult =
       /** Its transfer must be over `CORPUS_UPLOAD_TRANSFER_MARGIN_MS` before this. */
       leaseExpiresAt: Date;
     }
-  | { type: "busy" }
+  /**
+   * Another writer holds the decision's reservation, until its lease ends at
+   * the latest; null where that writer settled while this one asked.
+   */
+  | { type: "busy"; leaseExpiresAt: Date | null }
   /** An address it would write is being removed (`corpus-address-holds.ts`). */
   | { type: "held" }
   /** The row has left the pack this write would keep it in; read it again. */
@@ -529,7 +533,10 @@ export const reserveCaseLawCorpusUploadIntents = async ({
             byDecision.get(row.decisionId) ?? panic("Reservation lost");
           const own = reservedBy !== undefined && row.reservedBy === reservedBy;
           if (!own && row.leaseExpiresAt.getTime() > now) {
-            outcomes.set(row.decisionId, { type: "busy" });
+            outcomes.set(row.decisionId, {
+              type: "busy",
+              leaseExpiresAt: row.leaseExpiresAt,
+            });
             continue;
           }
           const samePayload =
@@ -553,7 +560,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
           if (!outcomes.has(decisionId)) {
             // The row carries no active reservation any more: another writer
             // settled between the insert and the lock.
-            outcomes.set(decisionId, { type: "busy" });
+            outcomes.set(decisionId, { type: "busy", leaseExpiresAt: null });
           }
         }
 
