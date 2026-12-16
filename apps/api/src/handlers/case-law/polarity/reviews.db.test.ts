@@ -79,6 +79,7 @@ import {
 } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import type { ReviewedCitationLabelEntry } from "@/api/scripts/apply-reviewed-citation-labels-plan";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -106,6 +107,7 @@ const corpus: CaseLawCorpusDependencies = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError(
         "a postgres-only plan must not transfer corpus packs",

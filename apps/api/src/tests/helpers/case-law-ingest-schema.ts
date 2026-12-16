@@ -33,6 +33,7 @@ import { executedRows } from "@/api/lib/db/executed-rows";
 import { putCorpusPacks } from "@/api/lib/legal-search/corpus-pack-writer";
 import { isRecord } from "@/api/lib/type-guards";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 
 type Executor = Pick<GatedTestDb, "execute">;
 
@@ -379,6 +380,7 @@ export const objectStoreCorpus = (
     layout: "packs",
     putPacks: async (options) =>
       await put(async () => await putCorpusPacks(options)),
+    writeObjects: refuseObjectWrites,
   },
 });
 

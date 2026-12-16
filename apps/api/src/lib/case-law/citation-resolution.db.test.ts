@@ -24,7 +24,7 @@ import {
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
-import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
+import { recomputeDecisionCitationAuthority } from "@/api/lib/case-law/citation-authority";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import {
   claimNextHostReopen,
@@ -1846,10 +1846,8 @@ test("a host cited past the write's budget is hidden from readers until the drai
   // drain's own recount can restore it.
   await scopedDb(
     async (tx) =>
-      await recomputeCitationAuthorityBatch(tx, {
-        after: null,
-        limit: 1,
-        decisionIds: [host],
+      await recomputeDecisionCitationAuthority(tx, {
+        decisionId: host,
         now: { type: "database" },
         courtWeightEntries: [],
       }),

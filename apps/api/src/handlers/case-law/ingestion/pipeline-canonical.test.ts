@@ -60,6 +60,7 @@ import {
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { executeChangingNothing } from "@/api/tests/helpers/decision-resolution-snapshot-double";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -142,7 +143,11 @@ const settledDecisionRows = () =>
 
 const corpusDependencies = {
   mode: "canonical",
-  transfer: { layout: "packs", putPacks: putPacksMock },
+  transfer: {
+    layout: "packs",
+    putPacks: putPacksMock,
+    writeObjects: refuseObjectWrites,
+  },
 } satisfies CaseLawCorpusDependencies;
 
 const processDecision = async (

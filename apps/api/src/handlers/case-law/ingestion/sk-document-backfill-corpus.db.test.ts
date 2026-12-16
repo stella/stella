@@ -52,6 +52,7 @@ import {
   storeBackfilledDocument,
 } from "@/api/lib/legal-search/sk-document-backfill";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 
 /** A pack that does not decode fails the test rather than a case in it. */
 const unwrapPackFooter = (
@@ -110,6 +111,7 @@ const LEGACY_KEYS = {
  */
 const landingTransfer = {
   layout: "packs",
+  writeObjects: refuseObjectWrites,
   putPacks: async () => await Promise.resolve(Result.ok(undefined)),
 } as const satisfies CorpusTransfer;
 
@@ -315,6 +317,7 @@ if (!databaseUrl || !runPostgresTests) {
           scopedDb,
           transfer: {
             layout: "packs",
+            writeObjects: refuseObjectWrites,
             putPacks: async ({ packs }) => {
               for (const pack of packs) {
                 const footer = unwrapPackFooter(
@@ -706,6 +709,7 @@ if (!databaseUrl || !runPostgresTests) {
           scopedDb,
           transfer: {
             layout: "packs",
+            writeObjects: refuseObjectWrites,
             putPacks: async () =>
               await Promise.resolve(
                 Result.err(
@@ -850,6 +854,7 @@ if (!databaseUrl || !runPostgresTests) {
           scopedDb,
           transfer: {
             layout: "packs",
+            writeObjects: refuseObjectWrites,
             putPacks: async () => {
               transferred += 1;
               await db

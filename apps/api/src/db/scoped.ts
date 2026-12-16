@@ -24,6 +24,7 @@ import {
   holdOrganizationReference,
   organizationReferenceTransaction,
   withAggregateSavepoint,
+  withAggregateTransaction,
 } from "@/api/lib/db/aggregate-lock";
 import type { OrganizationReferenceTransaction } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -600,9 +601,17 @@ export const createTenantlessDb =
     database: RlsDatabase<TTransaction>,
   ) =>
   async <T>(fn: (tx: TTransaction) => Promise<T>): Promise<T> =>
-    await database.transaction(async (tx: TTransaction) => {
+    await withAggregateTransaction(database, async (tx: TTransaction) => {
       await tx.execute(
-        sql`SELECT set_config('role', '${sql.raw(stella.name)}', true)`,
+        // A pooled connection may carry session defaults. Shadow them for
+        // this transaction without opening an explicit workspace scope.
+        sql`SELECT
+          set_config('role', '${sql.raw(stella.name)}', true),
+          set_config('${sql.raw(SETTING_ORGANIZATION_ID)}', '', true),
+          set_config('${sql.raw(SETTING_USER_ID)}', '', true),
+          set_config('${sql.raw(SETTING_WORKSPACE_ACCESS_MODE)}', '', true),
+          set_config('${sql.raw(SETTING_WORKSPACE_IDS)}', '{}', true),
+          set_config('app.enabled_features', '[]', true)`,
       );
       return await fn(tx);
     });

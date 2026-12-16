@@ -29,6 +29,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { withRedistributableSubject } from "@/api/lib/case-law/public-subject";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -48,6 +49,7 @@ if (!databaseUrl || !runPostgresTests) {
       mode: "off",
       transfer: {
         layout: "packs",
+        writeObjects: refuseObjectWrites,
         putPacks: () => panic("Inline test must not transfer corpus packs"),
       },
     } satisfies CaseLawCorpusDependencies;

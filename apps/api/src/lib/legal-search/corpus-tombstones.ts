@@ -88,6 +88,39 @@ export const corpusTombstoneReaderForTx =
       : await selectCorpusTombstones(tx, packed);
   };
 
+/** Where a decision's document is stored, in the shape a corpus write records. */
+type CorpusCopyAddresses = Readonly<
+  Record<"textKey" | "sectionsKey" | "astKey", string>
+>;
+
+/** Whether readers serve every member of a decision's stored copy. */
+type CorpusCopyService =
+  { type: "served" } | { type: "refused"; refused: ReadonlySet<string> };
+
+/**
+ * The question every write asks before it keeps a row's packed payload
+ * pointers or gives the row new ones.
+ *
+ * A packed payload address belongs to one decision: the pack's key covers the
+ * document each member belongs to (`packKeyForMembers`), so two decisions in
+ * one pack never share an address, whatever their texts. Whoever refuses one
+ * holds that decision's row lock, or has redacted the row already, which no
+ * writer touches again. So under the same lock the answer stands until the
+ * caller commits. Without it, the caller asks again before it
+ * commits. Publisher originals are not payload and are not asked about here.
+ */
+export const readCorpusCopyServiceTx = async (
+  tx: CorpusTombstoneQueryTransaction,
+  { textKey, sectionsKey, astKey }: CorpusCopyAddresses,
+): Promise<CorpusCopyService> => {
+  const refused = await corpusTombstoneReaderForTx(tx)([
+    textKey,
+    sectionsKey,
+    astKey,
+  ]);
+  return refused.size === 0 ? { type: "served" } : { type: "refused", refused };
+};
+
 /**
  * How long one primed denial set may answer before it asks again.
  *

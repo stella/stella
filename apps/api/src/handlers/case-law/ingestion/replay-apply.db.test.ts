@@ -103,6 +103,7 @@ import type { CaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-la
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-storage";
+import { writeCaseLawWithdrawalTombstonesTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import {
   openRawSourceWriteWindow,
@@ -112,6 +113,7 @@ import {
 import { captureSkDocumentRaw } from "@/api/lib/legal-search/sk-document-raw";
 import { S3ObjectBudgetError } from "@/api/lib/s3";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
@@ -2483,6 +2485,7 @@ describe("a replay page writes its rows' payloads as one pack", () => {
       mode: "canonical",
       transfer: {
         layout: "packs",
+        writeObjects: refuseObjectWrites,
         putPacks: async ({ packs }) => await Promise.resolve(put(packs)),
       },
     }) satisfies CaseLawCorpusDependencies;
@@ -2551,6 +2554,42 @@ describe("a replay page writes its rows' payloads as one pack", () => {
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
       CASE_LAW_CORPUS_MIRROR_STATUS.SETTLED,
     ]);
+  });
+
+  test("a row whose stored copy readers refuse is written again by a parse that changed nothing", async () => {
+    const fixture = await twoStaleRows();
+    const transfers: (readonly EncodedPack[])[] = [];
+    const corpus = canonicalTransfer((packs) => {
+      transfers.push(packs);
+      return Result.ok(undefined);
+    });
+    const textKeyOf = async (id: SafeId<"caseLawDecision">) => {
+      const [row] = await db
+        .select({ textKey: caseLawDecisions.textS3Key })
+        .from(caseLawDecisions)
+        .where(eq(caseLawDecisions.id, id));
+      return row?.textKey ?? panic("Expected a stored text");
+    };
+    await replayWith(fixture, corpus);
+    const settled = await replayWith(fixture, corpus);
+    expect(settled.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED]).toBe(2);
+    expect(transfers).toHaveLength(1);
+    const refused = await textKeyOf(fixture.id);
+    const served = await textKeyOf(fixture.secondId);
+    await scopedDb(async (tx) => {
+      await writeCaseLawWithdrawalTombstonesTx(tx, {
+        decisionId: fixture.id,
+        addresses: [refused],
+      });
+    });
+
+    const report = await replayWith(fixture, corpus);
+
+    expect(report.outcomes[REPLAY_ROW_OUTCOME.APPLIED]).toBe(1);
+    expect(report.outcomes[REPLAY_ROW_OUTCOME.UNCHANGED]).toBe(1);
+    expect(transfers).toHaveLength(2);
+    expect(await textKeyOf(fixture.id)).not.toBe(refused);
+    expect(await textKeyOf(fixture.secondId)).toBe(served);
   });
 
   test("a pack that does not land holds the cursor, and the next run writes the page again", async () => {

@@ -201,6 +201,34 @@ describe("organization provider settings", () => {
     AI_CONFIG_ENCRYPTION_KEY: key,
   });
 
+  test("an initialized writer uses the same key for writes and reads", async () => {
+    const settings = {
+      AI_CONFIG_WRITE_KEY: "provider" as const,
+      AI_CONFIG_ENCRYPTION_KEY: key,
+    };
+    const active = providerSettingsCipher(settings);
+    settings.AI_CONFIG_ENCRYPTION_KEY = "29".repeat(32);
+    const saved = await active.encrypt(organizationId, plaintext);
+    for (const cipher of [active, reader]) {
+      expect(
+        (
+          await cipher.decrypt(organizationId, saved.ciphertext, saved.iv)
+        ).unwrap(),
+      ).toBe(plaintext);
+    }
+  });
+
+  test("invalid key material is rejected at initialization", () => {
+    for (const hex of ["", "aa".repeat(31), "z".repeat(64), "ab".repeat(33)]) {
+      expect(() =>
+        providerSettingsCipher({
+          AI_CONFIG_WRITE_KEY: "provider",
+          AI_CONFIG_ENCRYPTION_KEY: hex,
+        }),
+      ).toThrow("Invalid provider settings key configuration");
+    }
+  });
+
   test("reader rollout preserves existing settings and writes", async () => {
     const saved = await encryptContent(organizationId, plaintext);
     const during = await reader.encrypt(organizationId, plaintext);

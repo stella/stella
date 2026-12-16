@@ -47,6 +47,7 @@ import type {
   EncodedPack,
   PackFooterMember,
 } from "@/api/lib/legal-search/corpus-pack";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   createIngestionRoleScopedDb,
@@ -169,6 +170,7 @@ const transfer = (
       mode: "canonical",
       transfer: {
         layout: "packs",
+        writeObjects: refuseObjectWrites,
         putPacks: async ({ packs }) => {
           await before?.(packs);
           landed.push(...packs);
@@ -513,6 +515,7 @@ describe("a new decision in object-storage mode", () => {
       mode: "canonical",
       transfer: {
         layout: "packs",
+        writeObjects: refuseObjectWrites,
         putPacks: async () =>
           await Promise.resolve(
             Result.err(new CorpusPackError({ message: "bucket unreachable" })),

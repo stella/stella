@@ -55,6 +55,7 @@ import {
   quarantinePlanDigest,
   runQuarantineReplay,
 } from "@/api/scripts/eu-ecj-maintenance/quarantine";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -69,6 +70,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => panic("The fixture must not transfer corpus packs"),
   },
 } satisfies CaseLawCorpusDependencies;

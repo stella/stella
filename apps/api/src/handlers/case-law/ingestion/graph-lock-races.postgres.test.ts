@@ -70,6 +70,7 @@ import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   type InterleavingResult,
   type InterleavingToken,
@@ -110,6 +111,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => panic("Race fixture must not upload"),
   },
 } satisfies CaseLawCorpusDependencies;

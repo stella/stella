@@ -44,6 +44,7 @@ import {
   RAW_SOURCE_FAMILY,
   rawSourcePayloadKey,
 } from "@/api/lib/legal-search/raw-source-storage";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -62,6 +63,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("Offline fixture must not transfer corpus packs");
     },

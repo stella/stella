@@ -100,6 +100,7 @@ import {
 import { CorpusPackError } from "@/api/lib/legal-search/corpus-pack";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { plCourtsFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -150,6 +151,7 @@ const landingTransfer = (before?: PutPacks): Transfer => {
       mode: "canonical",
       transfer: {
         layout: "packs",
+        writeObjects: refuseObjectWrites,
         putPacks: async ({ packs }) => {
           await before?.(packs);
           landed.push(...packs);
@@ -164,6 +166,7 @@ const failingTransfer = (): CaseLawCorpusDependencies => ({
   mode: "canonical",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async () =>
       await Promise.resolve(
         Result.err(new CorpusPackError({ message: "bucket unreachable" })),

@@ -43,6 +43,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { RULE_SOURCE } from "@/api/lib/case-law/polarity/consts";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -91,6 +92,7 @@ const corpus: CaseLawCorpusDependencies = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError(
         "a postgres-only plan must not transfer corpus packs",
