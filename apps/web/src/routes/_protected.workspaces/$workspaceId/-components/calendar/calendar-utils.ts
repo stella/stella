@@ -7,6 +7,10 @@
  */
 
 import type { TaskStatus } from "@stll/api-contract";
+import {
+  CALENDAR_METADATA_DATE,
+  CALENDAR_TASK_DATE,
+} from "@stll/api-contract/entity-views";
 import { Temporal } from "@stll/time";
 
 import { getFirstWeekday } from "@/i18n/week";
@@ -181,7 +185,7 @@ export const appendToMapArray = <K, V>(map: Map<K, V[]>, key: K, value: V) => {
  * Internal date pseudo-properties (`_created-at`, `_updated-at`)
  * are read-only metadata; drag/resize/create should be disabled.
  */
-const INTERNAL_DATE_IDS = ["_created-at", "_updated-at"] as const;
+const INTERNAL_DATE_IDS = Object.values(CALENDAR_METADATA_DATE);
 
 export const isInternalDateProperty = (id: string) =>
   includesValue(INTERNAL_DATE_IDS, id);
@@ -192,7 +196,7 @@ export const isInternalDateProperty = (id: string) =>
  * `_start-date` maps to the agenda `startAt` field and falls back
  * to `occurredAt` for imported historical items.
  */
-export const TASK_DATE_IDS = ["_due-date", "_start-date"] as const;
+const TASK_DATE_IDS = Object.values(CALENDAR_TASK_DATE);
 
 export const isTaskDateProperty = (id: string) =>
   includesValue(TASK_DATE_IDS, id);

@@ -6,6 +6,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isTaskStatus } from "@stll/api-contract";
+import { CALENDAR_TASK_DATE } from "@stll/api-contract/entity-views";
 import { Temporal } from "@stll/time";
 import { Button } from "@stll/ui/button";
 import {
@@ -73,7 +74,6 @@ import {
   getWeekDays,
   isInternalDateProperty,
   isTaskDateProperty,
-  TASK_DATE_IDS,
   TASK_STATUS_DOT_COLORS,
 } from "./calendar-utils";
 import {
@@ -142,9 +142,10 @@ export const useCalendarCreateTask = ({
     // Use the dedicated tasks endpoint so status/priority
     // are set correctly (the generic createEntities handler
     // does not set task defaults).
-    const dueDate = datePropertyId === TASK_DATE_IDS[0] ? date : undefined;
+    const dueDate =
+      datePropertyId === CALENDAR_TASK_DATE.DUE ? date : undefined;
     const startAt =
-      datePropertyId === TASK_DATE_IDS[1]
+      datePropertyId === CALENDAR_TASK_DATE.START
         ? toDayStartDateTime(date)
         : undefined;
     const created = await Result.tryPromise(
@@ -504,7 +505,7 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
     if (!isEditable) {
       return;
     }
-    if (datePropertyId === TASK_DATE_IDS[0] && kind === "task") {
+    if (datePropertyId === CALENDAR_TASK_DATE.DUE && kind === "task") {
       detached(
         (async () => {
           const requested = await Result.tryPromise(async () =>
@@ -534,7 +535,7 @@ export const CalendarView = ({ view, workspaceId }: CalendarViewProps) => {
         })(),
         "calendar-view.patch",
       );
-    } else if (datePropertyId === TASK_DATE_IDS[1] && kind === "task") {
+    } else if (datePropertyId === CALENDAR_TASK_DATE.START && kind === "task") {
       detached(
         (async () => {
           const requested = await Result.tryPromise(async () =>

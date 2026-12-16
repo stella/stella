@@ -308,14 +308,6 @@
     "reason": "Existing ACTIVITY_SKELETON_WIDTHS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-utils.ts::INTERNAL_DATE_IDS::domain:[\"_created-at\",\"_updated-at\"]::1",
-    "reason": "Existing INTERNAL_DATE_IDS domain; contract ownership pending migration."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-utils.ts::TASK_DATE_IDS::domain:[\"_due-date\",\"_start-date\"]::1",
-    "reason": "Existing TASK_DATE_IDS domain; contract ownership pending migration."
-  },
-  {
     "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/view/report-export-refusal.dom.test.tsx::<module>::domain:[\"docx\",\"pdf\"]::1",
     "reason": "Local test input domain or bound; retained for fixture coverage."
   },
