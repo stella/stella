@@ -93,7 +93,11 @@ import {
 } from "./ActivityCaptureDetails";
 import type { CaptureDetailsCommand } from "./ActivityCaptureDetails";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
-import { ActivitySuggestionCard } from "./ActivitySuggestionCard";
+import {
+  ActivitySuggestionCard,
+  asEntered,
+  entryWorkedMinutes,
+} from "./ActivitySuggestionCard";
 import type {
   DraftAssistView,
   StoredSuggestionEdit,
@@ -465,7 +469,7 @@ const suggestionAcceptance = ({
       edit.matter === null ||
       typeof edit.billable !== "boolean" ||
       edit.narrative.trim().length === 0 ||
-      suggestion.workedMinutes === 0
+      entryWorkedMinutes(suggestion, edit) === 0
     ) {
       return;
     }
@@ -498,7 +502,7 @@ const suggestionAcceptance = ({
       structure === null ||
       edit.matter === null ||
       typeof edit.billable !== "boolean" ||
-      suggestion.workedMinutes === 0
+      entryWorkedMinutes(suggestion, edit) === 0
     ) {
       return;
     }
@@ -513,7 +517,7 @@ const suggestionAcceptance = ({
             billable: edit.billable,
             classification: edit.classification,
           },
-          durationMinutes: suggestion.workedMinutes,
+          durationMinutes: entryWorkedMinutes(suggestion, edit),
           ranges: suggestion.ranges,
           date,
           timezoneId: timeZone,
@@ -794,7 +798,12 @@ export const ActivityDayCalendar = ({
           session.chooseMatter(openSuggestion, matter)
         }
         editingDisabledReason={editingDisabledReason}
-        timeLabel={summaryLabel(suggestionSummary(openSuggestion))}
+        timeLabel={summaryLabel(
+          suggestionSummary(
+            openSuggestion,
+            narratives.editFor(openSuggestion).workedMinutes,
+          ),
+        )}
         sourceAppVisuals={snapshot.sourceAppVisuals}
         titlesNotice={titlesNotices.forSuggestion(openSuggestion)}
         assist={narratives.view(openSuggestion)}
@@ -823,7 +832,7 @@ export const ActivityDayCalendar = ({
           new Promise<boolean>((resolve) => {
             const edit = narratives.editFor(openSuggestion);
             onCopy(
-              `${edit.matter?.name ?? t("newEntry")} · ${format.dateTime(calendarDate(snapshot.date), { dateStyle: "medium" })} · ${minutesLabel(openSuggestion.workedMinutes)}: ${edit.narrative}`,
+              `${edit.matter?.name ?? t("newEntry")} · ${format.dateTime(calendarDate(snapshot.date), { dateStyle: "medium" })} · ${minutesLabel(entryWorkedMinutes(openSuggestion, edit))}: ${edit.narrative}`,
               resolve,
             );
           })
@@ -970,7 +979,7 @@ const cardEntryItem = ({
     matterId,
     dateWorked: date,
     timezoneId: timeZone,
-    durationMinutes: suggestion.workedMinutes,
+    durationMinutes: entryWorkedMinutes(suggestion, edit),
     narrative: edit.narrative,
     billable,
     ...(edit.classification === null
@@ -1225,6 +1234,7 @@ const emptyDayMessage = ({
 const ENTRY_TIME_MESSAGES = {
   matched: "entryTimeRecorded",
   manual: "entryTimeSelected",
+  set: "entryTimeSet",
 } as const satisfies Record<SuggestionSummary["source"], string>;
 
 /** What a suggestion card's header says about its time: its range or how
@@ -1798,6 +1808,7 @@ const untouchedEdit = (
   matter: suggestion.matter,
   narrative,
   written: 0,
+  workedMinutes: null,
   classification: null,
   undo: null,
 });
@@ -1874,10 +1885,12 @@ const draftForMatter = (status: DraftStatus, edit: SuggestionEdit) =>
 const draftStructure = (
   status: DraftStatus,
   edit: SuggestionEdit,
-  { workedMinutes }: Pick<ActivitySuggestion, "workedMinutes">,
+  suggestion: Pick<ActivitySuggestion, "workedMinutes">,
 ) => {
   const drafted = draftForMatter(status, edit);
-  return drafted?.durationMinutes === workedMinutes ? drafted.structure : null;
+  return drafted?.durationMinutes === entryWorkedMinutes(suggestion, edit)
+    ? drafted.structure
+    : null;
 };
 
 /** What a card's stella AI area shows. */
@@ -2050,10 +2063,11 @@ function useSuggestionDrafts({
     matterId: string,
     steering?: { steer: string; previousResult?: CardDraft["result"] },
   ): Promise<DraftAnswer> => {
+    const entered = asEntered(suggestion, storedFor(suggestion));
     const outcome = await drafting.consent.request({
       entries: [
         cardDraftEntry({
-          suggestion,
+          suggestion: entered,
           matterId,
           date,
           timezone: timeZone,
@@ -2080,7 +2094,7 @@ function useSuggestionDrafts({
       }
       return { kind, type: "failed" };
     }
-    const target = { matterId, durationMinutes: suggestion.workedMinutes };
+    const target = { matterId, durationMinutes: entered.workedMinutes };
     const draft = cardDraftFrom(outcome.response.value, target);
     return draft === null
       ? { kind: "failed", type: "failed" }

@@ -26,6 +26,14 @@ type RowMedia =
   /** An authentic mark: an app's own icon, a service's logo. */
   | { type: "image"; src: string; alt: string };
 
+/** Picks a row for an action on several at once: a labelled checkbox
+ *  before its media. The label names the row ("Select Brief.docx"). */
+type RowSelection = {
+  checked: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+};
+
 /** More about a row, opened on press (never on hover alone). */
 type RowHelp = { label: string; title: string; content: string };
 
@@ -152,6 +160,8 @@ type LinkRowProps = Omit<RowBaseProps, "help"> & {
 };
 
 type ItemRowProps = RowBaseProps & {
+  /** Offered when the section acts on several items at once. */
+  selection?: RowSelection | undefined;
   media?: RowMedia | undefined;
   /** What the thing is ("This device"). Neutral, never a status. */
   badge?: string | undefined;
@@ -185,6 +195,7 @@ export type {
   RowHelp,
   RowMedia,
   RowMenuItem,
+  RowSelection,
   RowsEmptyProps,
   RowsPageProps,
   RowsPanelProps,

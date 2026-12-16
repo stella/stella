@@ -73,6 +73,7 @@ import { DraftConsent } from "./DraftConsent";
 import { useMatchReasonLabel } from "./matter-rule-label";
 import { MatterPicker } from "./MatterPicker";
 import { useDurationLabel, useMinutesLabel } from "./use-duration-label";
+import { WorkedMinutesField } from "./WorkedMinutesField";
 
 /** The editable fields of one suggestion as the day keeps them. `written`
  * counts stella AI descriptions, so each new one fades in. Billing keeps who
@@ -82,6 +83,9 @@ export type StoredSuggestionEdit = {
   matter: DesktopMatter | null;
   narrative: string;
   written: number;
+  /** The minutes the member says were worked, `null` for what was
+   * recorded. */
+  workedMinutes: number | null;
   /** What a guided draft classified the entry as, for the chosen matter. */
   classification: DesktopTimeEntryClassification | null;
   /** What the last applied stella AI change replaced, for Undo. */
@@ -106,8 +110,27 @@ export type SuggestionEdit = Omit<StoredSuggestionEdit, "billable" | "undo"> &
 
 /** A change a card makes; billing set here is the member's own choice. */
 export type SuggestionEditChange = Partial<
-  Pick<StoredSuggestionEdit, "matter" | "narrative" | "classification">
+  Pick<
+    StoredSuggestionEdit,
+    "matter" | "narrative" | "classification" | "workedMinutes"
+  >
 > & { billable?: boolean };
+
+/** The minutes an entry claims: what the member set, else what was
+ * recorded. */
+export const entryWorkedMinutes = (
+  suggestion: Pick<ActivitySuggestion, "workedMinutes">,
+  edit: Pick<StoredSuggestionEdit, "workedMinutes">,
+) => edit.workedMinutes ?? suggestion.workedMinutes;
+
+/** The suggestion as its entry claims it, with the member's minutes. */
+export const asEntered = <S extends Pick<ActivitySuggestion, "workedMinutes">>(
+  suggestion: S,
+  edit: Pick<StoredSuggestionEdit, "workedMinutes">,
+): S => ({
+  ...suggestion,
+  workedMinutes: entryWorkedMinutes(suggestion, edit),
+});
 
 /** Why an entry cannot be created yet for its billing, or `undefined` once
  * its billing is known. */
@@ -283,6 +306,70 @@ const shouldHandleSuggestionShortcut = ({
   return !(inRefineForm && shortcut === "accept");
 };
 
+/** The minutes the card's entry claims. A selected range claims its own
+ * length; recorded work claims what the member says was worked. */
+const CardWorkedMinutes = ({
+  disabled,
+  edit,
+  onEdit,
+  suggestion,
+}: {
+  disabled: boolean;
+  edit: SuggestionEdit;
+  onEdit: (change: SuggestionEditChange) => void;
+  suggestion: ActivitySuggestion;
+}) => {
+  const t = useTranslations("activity");
+  return suggestion.type === "matched" ? (
+    <div className="flex flex-wrap items-center gap-2">
+      <span className="text-muted-foreground text-xs">
+        {t("review.duration")}
+      </span>
+      <WorkedMinutesField
+        disabled={disabled}
+        onChange={(workedMinutes) => onEdit({ workedMinutes })}
+        recordedMinutes={suggestion.workedMinutes}
+        workedMinutes={edit.workedMinutes}
+      />
+    </div>
+  ) : null;
+};
+
+/** Why the card's entry cannot be saved yet, or `undefined` when it can. */
+const cardAcceptBlockedReason = ({
+  assist,
+  edit,
+  editingDisabledReason,
+  suggestion,
+  t,
+}: {
+  assist: DraftAssistView;
+  edit: SuggestionEdit;
+  editingDisabledReason: string | undefined;
+  suggestion: ActivitySuggestion;
+  t: ReturnType<typeof useTranslations<"activity">>;
+}) => {
+  if (editingDisabledReason !== undefined) {
+    return editingDisabledReason;
+  }
+  if (edit.matter === null) {
+    return t("chooseMatterForEntry");
+  }
+  const billing = billingBlockedReason(edit.billable, t);
+  if (billing !== undefined) {
+    return billing;
+  }
+  if (refusesMatter(assist)) {
+    return t("aiDraftRefused");
+  }
+  if (edit.narrative.trim().length === 0) {
+    return t("writeDescription");
+  }
+  return entryWorkedMinutes(suggestion, edit) > 0
+    ? undefined
+    : t("entryNeedsDuration");
+};
+
 export const ActivitySuggestionCard = ({
   suggestion,
   times,
@@ -344,25 +431,13 @@ export const ActivitySuggestionCard = ({
     observer.observe(element);
     return () => observer.disconnect();
   });
-  const acceptDisabledReason = (() => {
-    if (editingDisabledReason !== undefined) {
-      return editingDisabledReason;
-    }
-    if (edit.matter === null) {
-      return t("chooseMatterForEntry");
-    }
-    const billing = billingBlockedReason(edit.billable, t);
-    if (billing !== undefined) {
-      return billing;
-    }
-    if (refusesMatter(assist)) {
-      return t("aiDraftRefused");
-    }
-    if (edit.narrative.trim().length === 0) {
-      return t("writeDescription");
-    }
-    return suggestion.workedMinutes > 0 ? undefined : t("entryNeedsDuration");
-  })();
+  const acceptDisabledReason = cardAcceptBlockedReason({
+    assist,
+    edit,
+    editingDisabledReason,
+    suggestion,
+    t,
+  });
   const acceptable = acceptDisabledReason === undefined;
   const shortcutLabel = (keys: ShortcutKeys) =>
     formatShortcut({ keys, layout: null, locale, platform: PLATFORM });
@@ -475,6 +550,12 @@ export const ActivitySuggestionCard = ({
               onChoose={onChooseMatter}
             />
           </div>
+          <CardWorkedMinutes
+            disabled={!editable}
+            edit={edit}
+            onEdit={onEdit}
+            suggestion={suggestion}
+          />
           {edit.matter === null ? (
             <RangeMatterNote suggestion={suggestion} />
           ) : null}

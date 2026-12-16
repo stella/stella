@@ -4355,6 +4355,198 @@ test("with drafts allowed, opening a row sends nothing until Draft is pressed", 
   expect(await draftInvocations(page)).toHaveLength(1);
 });
 
+test("the minutes an entry claims can be set apart from what was recorded, and taken back", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const lease = page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" });
+  await lease.getByRole("button", { name: review.makeEntry }).click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  const worked = editor.getByRole("spinbutton", {
+    name: enMessages.activity.entryWorked,
+  });
+  await expect(worked).toHaveValue("30");
+  await worked.fill("45");
+  await worked.blur();
+  const useRecorded = editor.getByRole("button", {
+    name: enMessages.activity.useRecordedMinutes,
+  });
+  await expect(useRecorded).toBeVisible();
+  await useRecorded.click();
+  await expect(worked).toHaveValue("30");
+  await expect(useRecorded).toHaveCount(0);
+  await worked.fill("45");
+  await worked.blur();
+  await editor.getByRole("button", { name: review.createEntry }).click();
+  await expect
+    .poll(async () => batchRequests(await tauriInvocations(page)))
+    .toEqual([
+      expect.objectContaining({
+        items: [
+          {
+            entry: expect.objectContaining({ durationMinutes: 45 }),
+            // The recorded work stays the evidence.
+            ranges: [
+              { start: "2026-10-07T09:00:00Z", end: "2026-10-07T09:30:00Z" },
+            ],
+          },
+        ],
+      }),
+    ]);
+});
+
+test("rows picked together become one entry on one matter, holding all their time", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const combine = page.getByRole("button", {
+    name: /^Combine 2 \(45 min\) into one entry$/u,
+  });
+  await page
+    .getByRole("checkbox", {
+      name: review.selectRow.replace("{title}", "Lease review.docx"),
+    })
+    .click();
+  // One row alone is not combined.
+  await expect(combine).toHaveCount(0);
+  await page
+    .getByRole("checkbox", {
+      name: review.selectRow.replace("{title}", "Client correspondence"),
+    })
+    .click();
+  await combine.click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  await expect(editor).toHaveCount(1);
+  await expect(page.locator("[data-activity-combined-parts]")).toHaveText(
+    "Lease review.docx and Client correspondence",
+  );
+  // The rows are on different matters, so the member chooses one.
+  await expect(
+    editor.getByRole("button", { name: review.createEntry }),
+  ).toBeDisabled();
+  await editor
+    .getByRole("button", { name: enMessages.activity.chooseMatter })
+    .click();
+  await chooseMatter(page, /Example matter/u);
+  // As for one row, time that started on no matter has no description yet.
+  await editor
+    .getByRole("textbox", { name: enMessages.activity.entryNarrative })
+    .fill("Lease review and client correspondence");
+  await expect(
+    editor.getByRole("spinbutton", { name: enMessages.activity.entryWorked }),
+  ).toHaveValue("45");
+  await editor.getByRole("button", { name: review.createEntry }).click();
+  await expect
+    .poll(async () => batchRequests(await tauriInvocations(page)))
+    .toEqual([
+      expect.objectContaining({
+        items: [
+          {
+            entry: expect.objectContaining({
+              matterId: "matter-1",
+              durationMinutes: 45,
+            }),
+            ranges: [
+              { start: "2026-10-07T09:00:00Z", end: "2026-10-07T09:30:00Z" },
+              { start: "2026-10-07T09:40:00Z", end: "2026-10-07T09:55:00Z" },
+            ],
+          },
+        ],
+      }),
+    ]);
+  // The one entry holds both rows' time, so neither is left to review.
+  await expect(editor).toHaveCount(0);
+  await expect(page.getByRole("checkbox", { name: /^Select /u })).toHaveCount(
+    0,
+  );
+});
+
+test("opening one row closes a combined entry, and a row skipped on its own comes back unpicked", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+  });
+  const pick = (title: string) =>
+    page.getByRole("checkbox", {
+      name: review.selectRow.replace("{title}", () => title),
+    });
+  await pick("Lease review.docx").click();
+  await pick("Client correspondence").click();
+  await page
+    .getByRole("button", { name: /^Combine 2 \(45 min\) into one entry$/u })
+    .click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  const parts = page.locator("[data-activity-combined-parts]");
+  await expect(parts).toHaveCount(1);
+  const mail = page
+    .getByRole("listitem")
+    .filter({ hasText: "Client correspondence" });
+  await mail.getByRole("button", { name: review.makeEntry }).click();
+  // One editor at a time: the row's own, without the combined one.
+  await expect(editor).toHaveCount(1);
+  await expect(parts).toHaveCount(0);
+  await editor
+    .getByRole("button", { name: enMessages.onboarding.skip })
+    .click();
+  await page.getByRole("button", { name: "1 skipped" }).click();
+  await page.getByRole("button", { name: review.putBack }).click();
+  await expect(pick("Client correspondence")).not.toBeChecked();
+  await expect(pick("Lease review.docx")).toBeChecked();
+  await expect(page.getByRole("button", { name: /^Combine /u })).toHaveCount(0);
+});
+
+test("short activities picked together combine with nothing else left to review", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: {
+      ...REVIEW_SNAPSHOT,
+      segments: [
+        {
+          appIdentifier: "com.example.mail",
+          appName: "Example Mail",
+          windowTitle: "Inbox",
+          start: "2026-10-07T09:57:00Z",
+          end: "2026-10-07T09:58:30Z",
+        },
+        {
+          appIdentifier: "com.example.editor",
+          appName: "Example Editor",
+          document: "/Matters/Notes.docx",
+          start: "2026-10-07T10:20:00Z",
+          end: "2026-10-07T10:21:30Z",
+        },
+      ],
+    },
+    windowView: "review",
+  });
+  await page.getByRole("button", { name: /^Short activities/u }).click();
+  const picks = page.getByRole("checkbox", { name: /^Select /u });
+  await expect(picks).toHaveCount(2);
+  await picks.nth(0).click();
+  await picks.nth(1).click();
+  await page
+    .getByRole("button", { name: /^Combine 2 \(3 min\) into one entry$/u })
+    .click();
+  await expect(page.locator("[data-activity-combined-parts]")).toHaveCount(1);
+  await expect(page.locator("[data-activity-entry-editor]")).toHaveCount(1);
+  await expect(page.getByText(review.noMatches)).toHaveCount(0);
+});
+
 test("a matter's billing default sets Billable, and a skipped row can be put back", async ({
   page,
 }) => {
@@ -4630,6 +4822,12 @@ test("adding time by hand starts clean each time", async ({ page }) => {
     .locator("[data-activity-entry-editor]")
     .getByRole("textbox", { name: enMessages.activity.entryNarrative });
   await addManually.click();
+  // A manual entry claims its range's length, never minutes set apart.
+  await expect(
+    page
+      .locator("[data-activity-entry-editor]")
+      .getByRole("spinbutton", { name: enMessages.activity.entryWorked }),
+  ).toHaveCount(0);
   await narrative.fill("Call with the other side");
   await page
     .locator("[data-activity-entry-editor]")

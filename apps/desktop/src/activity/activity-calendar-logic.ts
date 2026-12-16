@@ -582,6 +582,56 @@ export const toSuggestion = (group: DayReviewGroup): ActivitySuggestion => {
   };
 };
 
+/** The id of the one entry several rows combine into: the same rows, in
+ * any order, are the same entry. */
+export const combinedSuggestionId = (ids: readonly string[]) =>
+  // A copy sorted in place: older WebViews lack `toSorted`.
+  `combined:${[...ids].sort().join("+")}`;
+
+/**
+ * Several rows as the one entry they combine into: all their recorded time
+ * and its evidence, and the minutes each row claims, added up. It starts on
+ * a matter only when every row is on that matter; otherwise the member
+ * chooses one for all of them.
+ */
+export const combinedSuggestion = (
+  parts: readonly ActivitySuggestion[],
+): ActivitySuggestion => {
+  // `flatMap` gives a fresh array to sort in place: older WebViews lack
+  // `toSorted`.
+  const segments = parts
+    .flatMap((part) => part.segments)
+    .sort((left, right) => left.startMs - right.startMs);
+  const runs = contiguousRuns(segments);
+  const matter = parts.at(0)?.matter ?? null;
+  const shared =
+    matter !== null && parts.every((part) => part.matter?.id === matter.id);
+  return {
+    apps: appTotals(segments),
+    confidence: "manual",
+    durationMs: parts.reduce((sum, part) => sum + part.durationMs, 0),
+    endMs: Math.max(...parts.map((part) => part.endMs)),
+    evidence: appEvidence(segments),
+    id: combinedSuggestionId(parts.map((part) => part.id)),
+    matter: shared ? matter : null,
+    ranges: parts
+      .flatMap((part) => part.ranges)
+      .sort(
+        (left, right) =>
+          Temporal.Instant.from(left.start).epochMilliseconds -
+          Temporal.Instant.from(right.start).epochMilliseconds,
+      ),
+    reason: { type: "none" },
+    runs,
+    segments,
+    session: null,
+    slivers: [],
+    startMs: Math.min(...parts.map((part) => part.startMs)),
+    type: "matched",
+    workedMinutes: parts.reduce((sum, part) => sum + part.workedMinutes, 0),
+  };
+};
+
 /** One dashed piece of a suggestion in the Time entries column. */
 export type SuggestionPiece = DayCalendarRange & {
   /** The piece's own time in whole minutes. Pieces round together, so
@@ -625,9 +675,9 @@ export const suggestionPieces = (
 
 /** What a suggestion card's header says about its time: the range for a
  * suggestion in one piece, else how many pieces; with the minutes the entry
- * claims and whether they were recorded or selected. */
+ * claims and whether they were recorded, selected or set by the member. */
 export type SuggestionSummary = {
-  source: ActivitySuggestion["type"];
+  source: ActivitySuggestion["type"] | "set";
   workedMinutes: number;
 } & (
   | { endMs: number; startMs: number; type: "range" }
@@ -636,9 +686,11 @@ export type SuggestionSummary = {
 
 export const suggestionSummary = (
   suggestion: ActivitySuggestion,
+  /** The minutes the member set for the entry, `null` for none. */
+  setMinutes: number | null = null,
 ): SuggestionSummary => {
-  const { workedMinutes } = suggestion;
-  const source = suggestion.type;
+  const workedMinutes = setMinutes ?? suggestion.workedMinutes;
+  const source = setMinutes === null ? suggestion.type : "set";
   if (suggestion.runs.length > 1) {
     return {
       count: suggestion.runs.length,

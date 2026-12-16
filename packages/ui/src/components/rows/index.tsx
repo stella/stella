@@ -20,6 +20,7 @@ import { AnimatedCount } from "../animated-count";
 import { Avatar, AvatarFallback, AvatarImage } from "../avatar";
 import { Badge } from "../badge";
 import { Button } from "../button";
+import { Checkbox } from "../checkbox";
 import { DestructiveConfirmDialog } from "../destructive-confirm-dialog";
 import { DirectionalIcon } from "../directional-icon";
 import { Kbd } from "../kbd";
@@ -128,8 +129,10 @@ const RowsSection = ({
           )}
         </div>
       )}
+      {/* A section with no rows yet (only its action) draws no empty
+          surface. */}
       <ul
-        className="bg-card ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1"
+        className="bg-card ring-border divide-border flex flex-col divide-y overflow-hidden rounded-xl shadow-xs/5 ring-1 empty:hidden"
         data-slot="rows-surface"
       >
         {children}
@@ -762,6 +765,7 @@ const ItemRow = ({
   description,
   help,
   media,
+  selection,
   state = READY,
   status,
   title,
@@ -771,6 +775,15 @@ const ItemRow = ({
   return (
     <RowItem slot="item-row" state={state}>
       <div className={ROW_BOX_CLASS}>
+        {selection !== undefined && (
+          <Checkbox
+            aria-label={selection.label}
+            checked={selection.checked}
+            className="shrink-0"
+            disabled={state.type === "pending" || state.type === "disabled"}
+            onCheckedChange={(checked) => selection.onChange(checked)}
+          />
+        )}
         {media !== undefined && <Media media={media} />}
         <RowText
           badge={badge}

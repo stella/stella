@@ -105,6 +105,7 @@ const SelectedRangeCard = ({
         narrative: "Call with the landlord's counsel",
         undo: null,
         written: 0,
+        workedMinutes: null,
       }}
       flags={[]}
       recordedElsewhere={recordedElsewhere}
@@ -332,6 +333,7 @@ const ConsentCard = ({
       narrative: "Call with the landlord's counsel",
       undo: null,
       written: 0,
+      workedMinutes: null,
     }}
     flags={[]}
     recordedElsewhere={NOTHING_ELSEWHERE}
@@ -534,6 +536,7 @@ const renderAssist = async (
           narrative: "Call with the landlord's counsel",
           undo: null,
           written: 0,
+          workedMinutes: null,
         }}
         flags={[]}
         recordedElsewhere={NOTHING_ELSEWHERE}

@@ -28,7 +28,7 @@ import {
   PopoverTrigger,
 } from "@stll/ui/popover";
 import { ItemRow, RowsEmpty, RowsPanel, RowsSection } from "@stll/ui/rows";
-import type { RowMedia } from "@stll/ui/rows";
+import type { RowAction, RowMedia } from "@stll/ui/rows";
 import { SearchField } from "@stll/ui/search-field";
 import { Skeleton } from "@stll/ui/skeleton";
 import { Textarea } from "@stll/ui/textarea";
@@ -36,6 +36,7 @@ import { TimeField, TimeFieldGroup } from "@stll/ui/time-field";
 import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
 
 import {
+  combinedSuggestion,
   manualDefaultRange,
   manualSuggestion,
   wallClockTime,
@@ -57,6 +58,7 @@ import { ActivityRecordingControl } from "./ActivityRecordingControl";
 import {
   billingBlockedReason,
   DraftAssistStrip,
+  entryWorkedMinutes,
   RecordedElsewhereNote,
   refusesMatter,
 } from "./ActivitySuggestionCard";
@@ -73,6 +75,7 @@ import {
   useDurationLabel,
   useMinutesLabel,
 } from "./use-duration-label";
+import { WorkedMinutesField } from "./WorkedMinutesField";
 
 /** Rows past this many offer a search over them. */
 const SEARCH_FROM_ROWS = 7;
@@ -431,6 +434,12 @@ type EntryEditorProps = {
   suggestion: ActivitySuggestion;
   onCreate: () => void;
   onSkip: (() => void) | null;
+  /** What the left button says: Skip for a row, Cancel where nothing is
+   * skipped. */
+  skipLabel?: string | undefined;
+  /** Whether the entry can teach a rule for its document: never for rows
+   * combined, whose documents differ. */
+  offerRule?: boolean | undefined;
   /** The time fields of an entry added by hand, above the matter. */
   times?: React.ReactNode;
 };
@@ -446,12 +455,14 @@ const EntryEditor = ({
   suggestion,
   onCreate,
   onSkip,
+  skipLabel,
+  offerRule = true,
   times,
 }: EntryEditorProps) => {
   const t = useTranslations("activity");
   const tOnboarding = useTranslations("onboarding");
-  const minutes = useMinutesLabel();
   const billed = useBilledLabel();
+  const minutesLabel = useMinutesLabel();
   const { editingDisabledReason, narratives, review } = session;
   const edit = narratives.editFor(suggestion);
   const assist = narratives.view(suggestion);
@@ -460,19 +471,18 @@ const EntryEditor = ({
   // until then, or when it cannot be, the offer waits and the notice above
   // the list says why.
   const canRemember =
-    document !== null && review.learning.learningStore.state.type === "ready";
+    offerRule &&
+    document !== null &&
+    review.learning.learningStore.state.type === "ready";
   const [remember, setRemember] = useState(false);
+  const worked = entryWorkedMinutes(suggestion, edit);
   // Only a billable entry bills time.
-  const durationLabel =
+  const billedHint =
     session.billing.type === "known" && edit.billable === true
-      ? t("review.durationValue", {
-          billed: billed(
-            suggestion.workedMinutes,
-            session.billing.minimumUnitMinutes,
-          ),
-          recorded: minutes(suggestion.workedMinutes),
+      ? t("review.bills", {
+          billed: billed(worked, session.billing.minimumUnitMinutes),
         })
-      : minutes(suggestion.workedMinutes);
+      : null;
   const createDisabledReason = (() => {
     if (editingDisabledReason !== undefined) {
       return editingDisabledReason;
@@ -490,7 +500,7 @@ const EntryEditor = ({
     if (edit.narrative.trim().length === 0) {
       return t("writeDescription");
     }
-    return suggestion.workedMinutes > 0 ? undefined : t("entryNeedsDuration");
+    return worked > 0 ? undefined : t("entryNeedsDuration");
   })();
   const create = () => {
     if (remember && canRemember && edit.matter !== null) {
@@ -550,7 +560,27 @@ const EntryEditor = ({
           <span className="text-muted-foreground text-xs">
             {t("review.duration")}
           </span>
-          <span className="tabular-nums">{durationLabel}</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {/* A manual entry claims the length of its range; recorded work
+                claims what the member says was worked. */}
+            {suggestion.type === "matched" ? (
+              <WorkedMinutesField
+                disabled={editingDisabledReason !== undefined}
+                onChange={(workedMinutes) =>
+                  narratives.update(suggestion, { workedMinutes })
+                }
+                recordedMinutes={suggestion.workedMinutes}
+                workedMinutes={edit.workedMinutes}
+              />
+            ) : (
+              <span className="tabular-nums">{minutesLabel(worked)}</span>
+            )}
+            {billedHint === null ? null : (
+              <span className="text-muted-foreground text-xs tabular-nums">
+                {billedHint}
+              </span>
+            )}
+          </div>
           <span className="text-muted-foreground self-start pt-2 text-xs">
             {t("entryNarrative")}
           </span>
@@ -605,7 +635,7 @@ const EntryEditor = ({
               size="sm"
               variant="ghost"
             >
-              {tOnboarding("skip")}
+              {skipLabel ?? tOnboarding("skip")}
             </Button>
           )}
           <Button
@@ -627,6 +657,9 @@ type ReviewRowProps = {
   suggestion: ActivitySuggestion;
   sourceAppVisuals: ActivityDaySnapshot["sourceAppVisuals"];
   open: boolean;
+  /** Whether the row is picked to combine with others. */
+  selected: boolean;
+  onSelect: (selected: boolean) => void;
   onOpen: () => void;
   onCreate: () => void;
   onSkip: () => void;
@@ -638,6 +671,8 @@ const ReviewRow = ({
   suggestion,
   sourceAppVisuals,
   open,
+  selected,
+  onSelect,
   onOpen,
   onCreate,
   onSkip,
@@ -674,6 +709,11 @@ const ReviewRow = ({
         }
         description={description}
         media={face.media}
+        selection={{
+          checked: selected,
+          label: t("review.selectRow", { title: face.title }),
+          onChange: onSelect,
+        }}
         title={face.title}
         value={duration(suggestion.durationMs)}
       />
@@ -685,6 +725,108 @@ const ReviewRow = ({
           suggestion={suggestion}
         />
       ) : null}
+    </>
+  );
+};
+
+/** A section's row count, none when it lists no rows. */
+const rowCount = (count: number, format: ReturnType<typeof useFormatter>) =>
+  count > 0 ? format.number(count) : undefined;
+
+/**
+ * Rows picked to become one entry: picked by their checkboxes, then opened
+ * together as one entry that holds all their time. A row the day no longer
+ * offers counts as not picked; a row skipped or saved on its own is
+ * forgotten, so it never comes back picked.
+ */
+const useRowCombining = (session: ActivityDaySession) => {
+  const t = useTranslations("activity");
+  const duration = useDurationLabel();
+  const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
+  /** The rows the open entry holds, as picked when it opened. */
+  const [openIds, setOpenIds] = useState<readonly string[] | null>(null);
+  const { review } = session;
+  const selectable = [...review.reviewItems, ...review.shortItems];
+  const picked = selectable.filter(({ id }) => pickedIds.includes(id));
+  const parts =
+    openIds === null
+      ? []
+      : selectable
+          .filter(({ id }) => openIds.includes(id))
+          // `filter` gives a fresh array: older WebViews lack `toSorted`.
+          .sort((left, right) => left.startMs - right.startMs);
+  const open =
+    parts.length >= 2 ? { entry: combinedSuggestion(parts), parts } : null;
+  const { accept } = session.acceptance(() => {
+    setOpenIds(null);
+    setPickedIds([]);
+  });
+  return {
+    open,
+    /** Whether rows are picked to combine or open as one entry. */
+    active: open !== null || picked.length >= 2,
+    isSelected: ({ id }: ActivitySuggestion) => pickedIds.includes(id),
+    select: ({ id }: ActivitySuggestion, selected: boolean) =>
+      setPickedIds((current) =>
+        selected ? [...current, id] : current.filter((other) => other !== id),
+      ),
+    create: () => {
+      if (open !== null) {
+        accept(open.entry);
+      }
+    },
+    cancel: () => setOpenIds(null),
+    /** Drops a row skipped or saved on its own from the picks and from the
+     * open entry, which closes once it holds fewer than two rows. */
+    forget: ({ id }: ActivitySuggestion) => {
+      setPickedIds((current) => current.filter((other) => other !== id));
+      setOpenIds((current) => {
+        const rest = current?.filter((other) => other !== id) ?? null;
+        return rest === null || rest.length < 2 ? null : rest;
+      });
+    },
+    /** The section's action while two rows or more are picked; `onStart`
+     * closes whatever single row is open. */
+    action: (onStart: () => void): RowAction | undefined =>
+      open === null && picked.length >= 2
+        ? {
+            kind: "button",
+            label: t("review.combineSelected", {
+              count: picked.length,
+              duration: duration(
+                picked.reduce((sum, { durationMs }) => sum + durationMs, 0),
+              ),
+            }),
+            onPress: () => {
+              setOpenIds(picked.map(({ id }) => id));
+              onStart();
+            },
+          }
+        : undefined,
+  };
+};
+
+/** The rows a combined entry holds, named as the list names them. */
+const CombinedParts = ({
+  face,
+  parts,
+}: {
+  face: ReturnType<typeof useRowFace>;
+  parts: readonly ActivitySuggestion[];
+}) => {
+  const t = useTranslations("activity");
+  const format = useFormatter();
+  return (
+    <>
+      <span className="text-muted-foreground self-start text-xs">
+        {t("review.combines")}
+      </span>
+      <p className="text-sm" data-activity-combined-parts="">
+        {format.list(
+          parts.map((part) => face(part).title),
+          { type: "conjunction" },
+        )}
+      </p>
     </>
   );
 };
@@ -889,6 +1031,7 @@ export const ActivityReview = ({
   const face = useRowFace(snapshot.sourceAppVisuals);
   const { review } = session;
   const items = review.reviewItems;
+  const combining = useRowCombining(session);
   const line = reviewDayLine(session, snapshot);
   const today = snapshot.date === snapshot.today;
 
@@ -908,14 +1051,16 @@ export const ActivityReview = ({
   // inside the closed short activities.
   const queue = showShort ? [...shown, ...review.shortItems] : shown;
   const openNext = (after: ActivitySuggestion) => {
+    combining.forget(after);
     const index = queue.findIndex(({ id }) => id === after.id);
     const next = queue.slice(index + 1).find(({ id }) => id !== after.id);
     setOpenId(next?.id ?? null);
   };
   const { accept } = session.acceptance(openNext);
   // Opening a row never asks stella AI for anything: a draft waits for the
-  // card's own Draft action.
+  // card's own Draft action. One editor at a time: it closes a combined one.
   const open = (suggestion: ActivitySuggestion) => {
+    combining.cancel();
     setOpenId(suggestion.id);
   };
   const row = (suggestion: ActivitySuggestion) => (
@@ -927,7 +1072,9 @@ export const ActivityReview = ({
         session.skip(suggestion);
         openNext(suggestion);
       }}
+      onSelect={(picked) => combining.select(suggestion, picked)}
       open={openId === suggestion.id}
+      selected={combining.isSelected(suggestion)}
       session={session}
       sourceAppVisuals={snapshot.sourceAppVisuals}
       suggestion={suggestion}
@@ -990,6 +1137,22 @@ export const ActivityReview = ({
     0,
   );
   const firstToReview = shown.at(0);
+  // Two rows or more picked: the section's one action combines them.
+  let sectionAction: RowAction | undefined = combining.action(() =>
+    setOpenId(null),
+  );
+  if (
+    sectionAction === undefined &&
+    openId === null &&
+    combining.open === null &&
+    firstToReview !== undefined
+  ) {
+    sectionAction = {
+      kind: "button",
+      label: t("review.reviewNext"),
+      onPress: () => open(firstToReview),
+    };
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -1000,21 +1163,24 @@ export const ActivityReview = ({
         </RowsSection>
       )}
       {/* With only short activities left, they wait below with nothing
-          above them to review. */}
-      {emptyMessage === null && items.length > 0 ? (
+          above them to review, unless some are picked to combine. */}
+      {emptyMessage === null && (items.length > 0 || combining.active) ? (
         <RowsSection
-          action={
-            openId === null && firstToReview !== undefined
-              ? {
-                  kind: "button",
-                  label: t("review.reviewNext"),
-                  onPress: () => open(firstToReview),
-                }
-              : undefined
-          }
-          count={format.number(items.length)}
+          action={sectionAction}
+          count={rowCount(items.length, format)}
           title={t("review.toReview")}
         >
+          {combining.open === null ? null : (
+            <EntryEditor
+              offerRule={false}
+              onCreate={combining.create}
+              onSkip={combining.cancel}
+              session={session}
+              skipLabel={t("cancel")}
+              suggestion={combining.open.entry}
+              times={<CombinedParts face={face} parts={combining.open.parts} />}
+            />
+          )}
           {searching ? (
             <RowsPanel>
               <SearchField
@@ -1027,7 +1193,7 @@ export const ActivityReview = ({
             </RowsPanel>
           ) : null}
           {shown.map(row)}
-          {shown.length === 0 ? (
+          {items.length > 0 && shown.length === 0 ? (
             <RowsEmpty message={t("review.noMatches")} />
           ) : null}
         </RowsSection>
