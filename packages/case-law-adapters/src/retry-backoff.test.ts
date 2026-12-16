@@ -49,8 +49,9 @@ test.each([
         random: () => 0,
       },
     );
-    const refusal = await Promise.allSettled([pending]).then(([settlement]) =>
-      settlement.status === "fulfilled" ? undefined : settlement.reason,
+    const refusal = await Promise.allSettled([pending]).then(
+      ([settlement]): unknown =>
+        settlement.status === "fulfilled" ? undefined : settlement.reason,
     );
     expect(refusal).toMatchObject({
       stopKind: "publisher_refusal",
@@ -240,12 +241,12 @@ describe("publisher throttling and transient failures", () => {
           },
         );
         expect(
-          await Promise.allSettled([pending]).then(([settlement]) =>
+          await Promise.allSettled([pending]).then(([settlement]): unknown =>
             settlement.status === "fulfilled" ? "accepted" : settlement.reason,
           ),
         ).toBeInstanceOf(PublisherRateLimitRefusalError);
         expect(
-          await Promise.allSettled([pending]).then(([settlement]) =>
+          await Promise.allSettled([pending]).then(([settlement]): unknown =>
             settlement.status === "fulfilled" ? "accepted" : settlement.reason,
           ),
         ).toMatchObject({
