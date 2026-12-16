@@ -85,24 +85,6 @@ const waitForBackendExit = async (
   });
 };
 
-/** Resolves once backend `pid` waits on a lock. */
-const waitForLockWait = async (
-  observer: ReservedSQL,
-  pid: number,
-  description: string,
-) => {
-  await waitForExternalState({
-    description,
-    intervalMs: 5,
-    read: async () =>
-      (
-        await observer<
-          { waiting: boolean }[]
-        >`SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid = ${pid} AND wait_event_type = 'Lock') AS waiting`
-      ).at(0)?.waiting === true,
-  });
-};
-
 const waitForAbort = async (_milliseconds: number, signal: AbortSignal) => {
   if (signal.aborted) {
     return;
@@ -131,6 +113,50 @@ type Fixture = {
   };
   records: unknown[];
 };
+// A separate pg_stat_activity read can catch a transient lock edge. Give
+// the gate the exact progress rows that satisfied the barrier on both polls.
+const dropWatchdog = (fixture: Fixture) => {
+  let discardFirstProgress = true;
+  let polls = 0;
+  const observer: OnlineMigrationConnection = {
+    ...fixture.observation,
+    query: async (statement, parameters) => {
+      if (!statement.includes("pg_stat_progress_create_index")) {
+        return await fixture.observation.query(statement, parameters);
+      }
+      let progress: readonly unknown[] = [];
+      await waitForExternalState({
+        description: "the DROP monitor observes its lock barrier",
+        intervalMs: 5,
+        read: async () => {
+          progress = await fixture.observation.query(statement, parameters);
+          if (discardFirstProgress) {
+            discardFirstProgress = false;
+            return false;
+          }
+          return progress.some(
+            (row) =>
+              isRecord(row) &&
+              row["phase"] === "waiting for concurrent index lock",
+          );
+        },
+      });
+      return progress;
+    },
+  };
+  return {
+    observer,
+    clock: () =>
+      fixture.gate.clock() +
+      (polls === 2 ? fixture.gate.config.maxSnapshotWaitMs : 0),
+    wait: async () => {
+      polls++;
+      expect(polls).toBeLessThanOrEqual(2);
+    },
+    polls: () => polls,
+  };
+};
+
 const withFixture = async (work: (fixture: Fixture) => Promise<void>) => {
   if (databaseUrl === undefined) {
     throw new TypeError("DATABASE_URL required");
@@ -1098,50 +1124,22 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       );
       await fixture.blocker`BEGIN ISOLATION LEVEL REPEATABLE READ`;
       await fixture.blocker.unsafe(`SELECT * FROM public.${fixture.table}`);
-      let clock = fixture.gate.clock();
-      let polls = 0;
-      const clockAdvance: { atPoll: number | null } = { atPoll: null };
+      const watchdog = dropWatchdog(fixture);
       const gate = createOnlineIndexGate({
         connection: fixture.connection,
-        observer: fixture.observation,
+        observer: watchdog.observer,
         tableName: fixture.table,
         name: fixture.name,
         kind: "index_repair",
         ...fixture.gate,
-        clock: () => clock,
-        wait: async () => {
-          await waitForLockWait(
-            fixture.observer,
-            fixture.pid,
-            "the DROP reaches the reader lock barrier",
-          );
-          polls++;
-          // The first lock observation can precede the monitor's own progress
-          // observation. Advance only after the monitor has seen the wait.
-          if (
-            clockAdvance.atPoll === null &&
-            fixture.records.some((record) =>
-              JSON.stringify(record).includes(
-                "waiting for concurrent index lock",
-              ),
-            )
-          ) {
-            clock += fixture.gate.config.maxSnapshotWaitMs;
-            clockAdvance.atPoll = polls;
-          }
-        },
+        clock: watchdog.clock,
+        wait: watchdog.wait,
       });
       try {
         expect(
           await gate.attempt(`DROP INDEX CONCURRENTLY public.${fixture.name}`),
         ).toBe("retry");
-        const advancedAtPoll = clockAdvance.atPoll;
-        if (advancedAtPoll === null) {
-          throw new TypeError(
-            "Monitor wait milestone did not advance the clock",
-          );
-        }
-        expect(polls).toBe(advancedAtPoll);
+        expect(watchdog.polls()).toBe(2);
         expect(
           fixture.records
             .map((record) => JSON.stringify(record))
@@ -1355,69 +1353,28 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
           await fixture.connection.execute(statement, parameters);
         },
       };
-      let discardFirstProgress = true;
-      let clock = fixture.gate.clock();
-      let polls = 0;
-      const retire = async (
-        wait: NonNullable<OnlineIndexGateOptions["wait"]>,
-      ) =>
+      const retire = async (watchdog?: ReturnType<typeof dropWatchdog>) =>
         await retireOnlineIndex({
           connection,
           index: { name: fixture.name, tableName: fixture.table },
           reserveObserver: async () => ({
-            ...fixture.observation,
-            // The gate consumes the lock observation that releases its test barrier.
-            // A separate pg_stat_activity read can precede a transient wait-event edge.
-            query: async (statement, parameters) => {
-              if (!statement.includes("pg_stat_progress_create_index")) {
-                return await fixture.observation.query(statement, parameters);
-              }
-              let progress: readonly unknown[] = [];
-              await waitForExternalState({
-                description:
-                  "the DROP monitor observes its writer lock barrier",
-                intervalMs: 5,
-                read: async () => {
-                  progress = await fixture.observation.query(
-                    statement,
-                    parameters,
-                  );
-                  if (discardFirstProgress) {
-                    discardFirstProgress = false;
-                    return false;
-                  }
-                  return progress.some(
-                    (row) =>
-                      isRecord(row) &&
-                      row["phase"] === "waiting for concurrent index lock",
-                  );
-                },
-              });
-              return progress;
-            },
+            ...(watchdog?.observer ?? fixture.observation),
             release: () => undefined,
           }),
-          gate: { ...fixture.gate, clock: () => clock, wait },
+          gate: {
+            ...fixture.gate,
+            clock: watchdog?.clock ?? fixture.gate.clock,
+            wait: watchdog?.wait ?? waitForAbort,
+          },
         });
 
-      expect(
-        await retire(async () => {
-          await waitForLockWait(
-            fixture.observer,
-            fixture.pid,
-            "the DROP reaches the writer lock barrier",
-          );
-          polls++;
-          expect(polls).toBeLessThanOrEqual(2);
-          if (polls === 2) {
-            clock += fixture.gate.config.maxSnapshotWaitMs;
-          }
-        }),
-      ).toEqual({
+      const watchdog = dropWatchdog(fixture);
+      expect(await retire(watchdog)).toEqual({
         type: "deferred",
         step: fixture.name,
         retryAfterMs: fixture.gate.config.retryMs,
       });
+      expect(watchdog.polls()).toBe(2);
       expect(
         fixture.records
           .map((record) => JSON.stringify(record))
@@ -1432,14 +1389,12 @@ describe.skipIf(!enabled)("online index runner PostgreSQL 18 faults", () => {
       >`SELECT current_setting('lock_timeout') AS timeout`;
       expect(budget.at(0)?.timeout).toBe("1s");
 
-      // Later runs read health at the fixture's own time again.
-      clock = fixture.gate.clock();
       await fixture.blocker`COMMIT`;
-      expect(await retire(waitForAbort)).toEqual({ type: "complete" });
+      expect(await retire()).toEqual({ type: "complete" });
       expect(await indexState(fixture)).toBeUndefined();
       expect(drops).toHaveLength(2);
 
-      expect(await retire(waitForAbort)).toEqual({ type: "complete" });
+      expect(await retire()).toEqual({ type: "complete" });
       expect(drops).toHaveLength(2);
     });
   });
