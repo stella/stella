@@ -2012,6 +2012,47 @@ esac
   );
 
   test.each([true, false])(
+    "local mirror lookup uses only the staged digest after logout: %s",
+    (cached) => {
+      const image = mirrorImages.at(0);
+      if (!image) {
+        throw new TypeError("Image inventory is empty");
+      }
+      const mirror = mirrorImageReference(image);
+      const root = fixture({
+        "bin/docker": `#!/bin/bash
+echo "$*" >> "$LOOKUPS"
+exit ${cached ? "0" : "1"}
+`,
+      });
+      chmodSync(path.join(root, "bin/docker"), 0o755);
+      const log = path.join(root, "lookups");
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          "--image",
+          image.source,
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+            LOOKUPS: log,
+            CI_IMAGE_MIRROR_ENABLED: "true",
+            CI_IMAGE_MIRROR_LOOKUP: "local",
+          },
+        },
+      );
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString().trim()).toBe(
+        cached ? mirror : image.source,
+      );
+      expect(readFileSync(log, "utf-8").trim()).toBe(`image inspect ${mirror}`);
+    },
+  );
+
+  test.each([true, false])(
     "build CLI supplies pinned contexts only when the mirror is available: %s",
     (available) => {
       const image = mirrorImages.at(0);
@@ -2176,15 +2217,18 @@ esac
     expect(stdout).toBe(`${mirror}\n`);
   });
 
-  test("once the mirror lacks the digest, the remaining attempts go to the source", async () => {
-    const image = mirrorImages.at(0);
-    if (!image) {
-      throw new TypeError("Image inventory is empty");
-    }
-    const mirror = mirrorImageReference(image);
-    const root = fixture({
-      "bin/docker": `#!/bin/bash
+  test.each(["resolved", "pinned"])(
+    "%s image falls back to the source after a missing mirror digest",
+    async (input) => {
+      const image = mirrorImages.at(0);
+      if (!image) {
+        throw new TypeError("Image inventory is empty");
+      }
+      const mirror = mirrorImageReference(image);
+      const root = fixture({
+        "bin/docker": `#!/bin/bash
 case "$1 $2" in
+  'buildx imagetools') exit 0 ;;
   'image inspect') exit 1 ;;
   'pull --quiet')
     echo "$3" >> "$PULL_EVENTS"
@@ -2197,37 +2241,39 @@ case "$1 $2" in
   *) exit 2 ;;
 esac
 `,
-    });
-    chmodSync(path.join(root, "bin/docker"), 0o755);
-    const child = Bun.spawn(
-      [
-        process.execPath,
-        path.join(import.meta.dir, "ci-service-images.ts"),
-        "--pull-images",
-        mirror,
-      ],
-      {
-        cwd: root,
-        env: {
-          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-          PULL_EVENTS: path.join(root, "pulls"),
-          CI_IMAGE_PULL_WAIT_SCALE: "0",
+      });
+      chmodSync(path.join(root, "bin/docker"), 0o755);
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          "--pull-images",
+          input === "resolved" ? mirror : image.source,
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+            CI_IMAGE_MIRROR_ENABLED: "true",
+            PULL_EVENTS: path.join(root, "pulls"),
+            CI_IMAGE_PULL_WAIT_SCALE: "0",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
         },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
-    );
-    const [exit, stdout, diagnostic] = await Promise.all([
-      child.exited,
-      new Response(child.stdout).text(),
-      new Response(child.stderr).text(),
-    ]);
-    expect(exit, diagnostic).toBe(0);
-    expect(readFileSync(path.join(root, "pulls"), "utf-8")).toBe(
-      `${mirror}\n${image.source}\n${image.source}\n`,
-    );
-    expect(stdout).toBe(`${image.source}\n`);
-  });
+      );
+      const [exit, stdout, diagnostic] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(exit, diagnostic).toBe(0);
+      expect(readFileSync(path.join(root, "pulls"), "utf-8")).toBe(
+        `${mirror}\n${image.source}\n${image.source}\n`,
+      );
+      expect(stdout).toBe(`${image.source}\n`);
+    },
+  );
 
   test("the wait scale accepts only a fraction, so it cannot lengthen a schedule", async () => {
     const image = mirrorImages.at(0);

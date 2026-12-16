@@ -585,7 +585,7 @@ export const IMAGE_MODE_BUDGET_MS = {
   "--resolve": MIRROR_LOOKUP_DEADLINE_MS,
   "--pull": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
   "--pull-compose": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
-  "--pull-images": IMAGE_PULL_BUDGET_MS,
+  "--pull-images": MIRROR_LOOKUP_DEADLINE_MS + IMAGE_PULL_BUDGET_MS,
   "--pull-local-images": IMAGE_PULL_BUDGET_MS,
   "--pull-stage-images": IMAGE_PULL_BUDGET_MS,
   "--pull-large-image": LARGE_IMAGE_PULL_BUDGET_MS,
@@ -1234,13 +1234,24 @@ if (import.meta.main) {
     resolveImageReference({
       reference,
       enabled,
-      available: async (mirror) =>
-        mirrorAvailable(
+      available: async (mirror) => {
+        // Rehearsals drop the registry login before running the candidate.
+        // Only select the exact mirror digest staged during trusted setup.
+        if (process.env["CI_IMAGE_MIRROR_LOOKUP"] === "local") {
+          return (
+            await dockerCommand(
+              ["image", "inspect", mirror],
+              PULL_CACHE_CHECK_MS,
+            )
+          ).ok;
+        }
+        return mirrorAvailable(
           mirror,
           mode === "--pull-inventory" || mode === "--pull-large-inventory"
             ? SMOKE_MIRROR_LOOKUP_MS
             : undefined,
-        ),
+        );
+      },
       disabled: (mirror) => {
         logLookup(mirror, "disabled");
       },
@@ -1261,7 +1272,11 @@ if (import.meta.main) {
         [...new Set(images)].map(
           async (image): Promise<[string, string | null]> => [
             image,
-            await pullImage(image, sourceForMirror(image), { allowLocalTags }),
+            await pullImage(
+              enabled && !allowLocalTags ? await resolve(image) : image,
+              sourceForMirror(image),
+              { allowLocalTags },
+            ),
           ],
         ),
       ),

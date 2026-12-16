@@ -565,6 +565,7 @@
       "Drop the registry credential",
       "Install dependencies",
       "Login to GitHub Container Registry",
+      "Prepare pinned rehearsal images",
       "Pull the OCR models for the candidate build",
       "Pull the promoted release's API image",
       "Rehearse the upgrade from the promoted release at scale",

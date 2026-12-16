@@ -39,6 +39,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      packages: read
     steps:
       - name: Checkout tested revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,6 +63,7 @@ jobs:
           sparse-checkout: |
             .github/ci-test-services.yml
             scripts/ci/start-service-containers.sh
+            scripts/docker-login-action.ts
             scripts/ci-service-images.ts
             scripts/registry-retry.ts
             scripts/ci-service-images.json
@@ -69,12 +71,29 @@ jobs:
             packages/portable-path/src/index.ts
           sparse-checkout-cone-mode: false
 
+      - name: Log in to the test service registry
+        if: github.event.pull_request.head.repo.fork != true && github.token != ''
+        id: registry
+        continue-on-error: true
+        timeout-minutes: 2
+        env:
+          INPUT_REGISTRY: ghcr.io
+          INPUT_USERNAME: ${{ github.actor }}
+          INPUT_PASSWORD: ${{ github.token }}
+          INPUT_LOGOUT: "false"
+        run: bun .workflow-tooling/scripts/docker-login-action.ts
+
       - name: Start pinned test services
         id: test-services
         timeout-minutes: 6
         env:
+          CI_IMAGE_MIRROR_ENABLED: ${{ steps.registry.outcome == 'success' }}
           POSTGRES_IMAGE: docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         run: bash .workflow-tooling/scripts/ci/start-service-containers.sh
+
+      - name: Log out of the test service registry
+        if: always()
+        run: docker logout ghcr.io
 
       - name: Install dependencies
         timeout-minutes: 2
