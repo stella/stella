@@ -3801,11 +3801,13 @@ export const lockCaseLawDecisionRowsForRemoval = async ({
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
          WHERE decision.id = ordered.id AND ordered.is_removed
+         LIMIT 1
            FOR UPDATE
       ) removed_row ON true
       LEFT JOIN LATERAL (
         SELECT decision.id FROM case_law_decisions decision
          WHERE decision.id = ordered.id AND NOT ordered.is_removed
+         LIMIT 1
            FOR NO KEY UPDATE
       ) neighbour_row ON true
   `);

@@ -1,5 +1,5 @@
 {
   "metric": "audit-skip-directives",
-  "delta": 3,
-  "reason": "Replacing a chunk of stored decisions adds three set-based writes of public case-law data with no user action: the rows, their parse proofs and the roster links of judges whose decision changed court."
+  "delta": 2,
+  "reason": "Recording and ending a hold on a corpus object's address are background storage bookkeeping under the ingestion role; no user acts and no organization data is written."
 }

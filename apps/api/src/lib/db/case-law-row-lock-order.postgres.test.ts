@@ -121,6 +121,7 @@ if (!databaseUrl || !enabled) {
               contentHash: "0".repeat(64),
               packKey: null,
               written: { ...keysOf(n), contentHash: "0".repeat(64) },
+              origin: "transfer",
             })),
           })
         ).unwrap(),
