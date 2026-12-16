@@ -8,7 +8,11 @@ import {
   SubprocessError,
   type SubprocessTerminationReason,
 } from "@/api/lib/errors/tagged-errors";
-import type { ZIP_NAME_CODE_PAGE_ENV } from "@/api/lib/files/zip-name-code-page";
+import {
+  ZIP_NAME_CODE_PAGE_ENV,
+  zipNameCodePageFromEnv,
+} from "@/api/lib/files/zip-name-code-page";
+import type { ZipNameCodePage } from "@/api/lib/files/zip-name-code-page";
 
 /**
  * Writes a worker's answer to stdout and resolves once the pipe has taken all
@@ -67,8 +71,21 @@ export const drainStreamTail = async (
  * API's environment.
  */
 type WorkerEnv = Readonly<
-  Partial<Record<typeof ZIP_NAME_CODE_PAGE_ENV, string>>
+  Partial<Record<typeof ZIP_NAME_CODE_PAGE_ENV, ZipNameCodePage>>
 >;
+
+// A caller can pass a structurally compatible object with other fields.
+// Construct the child environment from the individual options it reads.
+const workerEnvironment = (env: WorkerEnv = {}) => {
+  const path = process.env["PATH"] ?? "";
+  const codePage = env[ZIP_NAME_CODE_PAGE_ENV];
+  return codePage === undefined
+    ? { PATH: path }
+    : {
+        PATH: path,
+        [ZIP_NAME_CODE_PAGE_ENV]: zipNameCodePageFromEnv(codePage),
+      };
+};
 
 type SpawnWorkerOptions = {
   workerPath: string;
@@ -267,6 +284,7 @@ const readProcStatusRss = async (pid: number): Promise<ProcessRss> => {
 const readPsRss = async (pid: number): Promise<ProcessRss> => {
   const answer = await Result.tryPromise(async () => {
     const ps = Bun.spawn(["ps", "-o", "rss=", "-p", String(pid)], {
+      env: workerEnvironment(),
       stdout: "pipe",
       stderr: "ignore",
     });
@@ -416,7 +434,7 @@ const spawn = ({ args, env, stdin, workerPath }: SpawnWorkerProcessOptions) =>
         stdin,
         stdout: "pipe",
         stderr: "pipe",
-        env: { ...env, PATH: process.env["PATH"] ?? "" },
+        env: workerEnvironment(env),
       }),
     catch: (cause) =>
       new SubprocessError({
