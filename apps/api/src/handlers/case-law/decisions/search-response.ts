@@ -7,6 +7,7 @@ import {
   CASE_LAW_SEARCH_WARNING_CODES,
   caseLawPageOutcome,
   type CaseLawPagePhases,
+  searchPageOutcome,
 } from "@stll/api-contract/search";
 import type { DecisionHeadnoteMaxChars } from "@stll/case-law-ingestion-core/decision-headnote";
 import { shownDecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
@@ -170,7 +171,8 @@ const projectBucket = (bucket: FacetBucket) => ({
  * A search answer before projection: everything the response carries except
  * its pagination outcome, which is derived here from every phase the search
  * ran. No producer states `complete` itself; a page is complete only when
- * `caseLawPageOutcome` says every phase let it be.
+ * `caseLawPageOutcome` says every phase let it be, and an empty page with a
+ * cursor never is (`searchPageOutcome`).
  */
 export type CaseLawSearchAnswer = Omit<
   SearchResponse,
@@ -241,7 +243,13 @@ export const projectCaseLawSearchResponse = (
     response.nextCursor,
     CORPUS_SEARCH_CURSOR_WITH_GROUPS_MAX_LENGTH,
   ),
-  paginationOutcome: caseLawPageOutcome(response.phases),
+  // Read off the page as it leaves: a row dropped after the scan can empty a
+  // page the scan filled.
+  paginationOutcome: searchPageOutcome({
+    hitCount: response.hits.length,
+    nextCursor: response.nextCursor,
+    outcome: caseLawPageOutcome(response.phases),
+  }),
   pageReach: response.pageReach,
   queryUsed: truncateTextBytes(response.queryUsed, bytes.queryUsed),
   warnings: response.warnings

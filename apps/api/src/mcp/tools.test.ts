@@ -46,6 +46,7 @@ import {
   LEGISLATION_SEARCH_MATCH_TYPES,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
@@ -3410,6 +3411,53 @@ describe("OpenAI-compatible MCP tools", () => {
         paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
         nextCursor: null,
       });
+    },
+  );
+
+  test.each([
+    { name: "one phrasing", queries: ["contract"] },
+    { name: "several phrasings", queries: ["contract", "damages"] },
+  ])(
+    "an empty page with a cursor says the search has not finished, over $name",
+    async ({ queries }) => {
+      const result = {
+        paginationOutcome: SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+        nextCursor: "next-window",
+        total: SEARCH_TOTAL_NOT_COUNTED,
+      };
+      searchDecisionsHandlerMock.mockResolvedValue({
+        ...result,
+        facets: null,
+        hits: [],
+        queryUsed: "contract",
+        warnings: [],
+      });
+      searchLegislationHandlerMock.mockResolvedValue({ ...result, items: [] });
+      const decisions = parseToolPayload(
+        await handleMcpToolCall({
+          args: { country: "CZE", queries },
+          context: createContext(),
+          toolName: "search_case_law",
+        }),
+      );
+      const statutes = parseToolPayload(
+        await handleMcpToolCall({
+          args: { country: "CZE", query: "contract" },
+          context: createContext(),
+          toolName: "search_legislation",
+        }),
+      );
+      for (const payload of [decisions, statutes]) {
+        expect(payload).toMatchObject({
+          results: [],
+          nextCursor: expect.any(String),
+          paginationOutcome: {
+            ...SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+            hint: expect.stringContaining("nextCursor"),
+          },
+        });
+      }
     },
   );
 

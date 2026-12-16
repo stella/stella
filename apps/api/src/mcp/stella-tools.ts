@@ -260,11 +260,9 @@ import {
   mcpCorpusQueryVariant,
   mergeCaseLawSearchHits,
   mergedCaseLawHitOrder,
-  mergedCaseLawPaginationOutcome,
-  mergedCaseLawSearchCursor,
+  mergedCaseLawPageEnd,
   mismatchedSearchCursorResult,
   PARTIAL_MATCH_WARNING_CODES,
-  partialMatchesUnread,
   phrasingProgressReporter,
   phrasingResultSet,
   readSearchProvision,
@@ -1665,12 +1663,14 @@ const withOnboardingNextStep = async (
   response: InternalToolResult<FinishedSearchCaseLawData>,
   context: AuthorizedMcpRequestContext,
 ): Promise<InternalToolResult<FinishedSearchCaseLawData>> => {
-  // A page empty only because a phrasing timed out is not an empty search,
-  // and its optional read must not replace the retry cursor with an error.
+  // A page empty only because a phrasing timed out, or because its scan has
+  // not come to a hit yet, is not an empty search, and its optional read must
+  // not replace the cursor with an error.
   if (
     response.status !== "success" ||
     !("results" in response.data) ||
     response.data.results.length > 0 ||
+    response.data.nextCursor !== null ||
     stoppedOnTimeBudget(response.data.paginationOutcome)
   ) {
     return response;
@@ -1957,7 +1957,6 @@ const searchCaseLawWork = async ({
   const first = pages.at(0) ?? panic("Case-law search ran no query");
   const single =
     queries.length === 1 && first.type === "page" ? first.page : undefined;
-  const mergedCursor = mergedCaseLawSearchCursor(pages);
   // One entry per query, in input order. Required words and warnings belong
   // to each phrasing independently of the first phrasing's facets.
   const searches = requests.map(
@@ -2024,14 +2023,7 @@ const searchCaseLawWork = async ({
     headnotes: "included",
     facets: first.type === "page" ? first.page.facets : null,
     searches: searchNotesForCall(searches, requests),
-    // A single phrasing pages on the engine's cursor, except a page whose
-    // partial matches went unread: only the envelope can say "run this
-    // first page again".
-    nextCursor:
-      single === undefined || partialMatchesUnread(single.paginationOutcome)
-        ? mergedCursor
-        : single.nextCursor,
-    paginationOutcome: toolSearchOutcome(mergedCaseLawPaginationOutcome(pages)),
+    ...mergedCaseLawPageEnd({ pages, single, hitCount: merged.length }),
     results: await caseLawSearchResults(merged, searchArgs, context),
     total: caseLawAgentSearchTotal(single?.total ?? SEARCH_TOTAL_NOT_COUNTED),
   });

@@ -127,6 +127,7 @@ const runTimedSearch = async (
           })),
           {
             excludedGroups: new Set(),
+            shownHitId: undefined,
             appliedProjections: () => new Map(),
             scannedUpperScores: () => new Map(),
             selectAppliedCandidates: () => {
@@ -156,6 +157,7 @@ const runTimedSearch = async (
           })),
           {
             excludedGroups: new Set(),
+            shownHitId: undefined,
             appliedProjections: () => new Map(),
             scannedUpperScores: () => new Map(),
             selectAppliedCandidates: () => {
@@ -304,6 +306,7 @@ test("a full-match scan that spent its budget is not followed by partial matches
           reads.push(options.query);
           const ranked = await options.rankCandidates([], {
             excludedGroups: new Set(),
+            shownHitId: undefined,
             appliedProjections: () => new Map(),
             scannedUpperScores: () => new Map(),
             selectAppliedCandidates: () =>

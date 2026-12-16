@@ -421,7 +421,7 @@ const providerSearch = async (id: SafeId<"caseLawDecision">) => {
     caseLawDb,
     generation: MANIFEST.generation,
     candidates: [{ id, score: 1 }],
-    excludedGroups: undefined,
+    excludedGroups: new Set(),
   });
   return corpusIndexProviderHits({
     anchorIdById: new Map([[id, ANCHOR]]),

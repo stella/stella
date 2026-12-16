@@ -1,7 +1,10 @@
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
-import { SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET } from "@stll/api-contract/search";
+import {
+  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+  searchPageOutcome,
+} from "@stll/api-contract/search";
 
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -541,16 +544,22 @@ const handleCompatSearchTool: McpToolHandler<
   // Return the full per-workspace results (title included); the egress pipeline
   // strips `workspaceId` in default mode and anonymizes matter titles in
   // anonymized mode. The handler never branches on mode.
+  const results = [...matter.results, ...corpus.results];
+  const nextCursor = exhausted
+    ? null
+    : encodeCompatSearchCursor({
+        matter: matterNext,
+        corpus: corpus.cursors,
+      });
   return {
     egress: "compatSearch",
-    paginationOutcome: corpus.paginationOutcome,
-    nextCursor: exhausted
-      ? null
-      : encodeCompatSearchCursor({
-          matter: matterNext,
-          corpus: corpus.cursors,
-        }),
-    results: [...matter.results, ...corpus.results],
+    paginationOutcome: searchPageOutcome({
+      hitCount: results.length,
+      nextCursor,
+      outcome: corpus.paginationOutcome,
+    }),
+    nextCursor,
+    results,
   };
 };
 

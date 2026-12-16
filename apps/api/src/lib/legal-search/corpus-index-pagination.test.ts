@@ -13,6 +13,8 @@ import fc from "fast-check";
 import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
+  SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   searchPageEnd,
 } from "@stll/api-contract/search";
@@ -28,6 +30,7 @@ import {
 import type { SearchCursor } from "@/api/lib/legal-search/corpus-index-pagination";
 import {
   CORPUS_INDEX_OFFSET_PAGE_MAX_ROUNDS,
+  CORPUS_INDEX_PAGE_WINDOW_CAP,
   corpusIndexLexicalScore,
   emptyCorpusIndexScan,
   NATIVE_SCAN_TRANSPORT,
@@ -107,6 +110,14 @@ let snippetResponseBody: unknown;
  * what a refusal does rather than what a result does.
  */
 let engineFailureStatus: number | null;
+/**
+ * What the fake engine does with every request past the first few: never
+ * answer one until its caller gives up, or refuse it with a status.
+ */
+let engineTrouble: {
+  afterRequests: number;
+  does: "hangs" | 400 | 503;
+} | null;
 let highlightInFlight: number;
 let peakHighlightInFlight: number;
 
@@ -117,6 +128,7 @@ beforeEach(() => {
   requestDelayMs = 0;
   snippetResponseBody = null;
   engineFailureStatus = null;
+  engineTrouble = null;
   highlightInFlight = 0;
   peakHighlightInFlight = 0;
   const stub = async (
@@ -144,6 +156,22 @@ beforeEach(() => {
       return new Response("engine refused the search", {
         status: engineFailureStatus,
       });
+    }
+    if (
+      engineTrouble !== null &&
+      requestBodies.length > engineTrouble.afterRequests
+    ) {
+      if (engineTrouble.does !== "hangs") {
+        return new Response("engine refused the search", {
+          status: engineTrouble.does,
+        });
+      }
+      const signal = init?.signal ?? panic("An engine read has no signal");
+      const givenUp = Promise.withResolvers<never>();
+      signal.addEventListener("abort", () => {
+        givenUp.reject(signal.reason);
+      });
+      return await givenUp.promise;
     }
     if (snippetResponseBody !== null && body["snippet_fields"] !== undefined) {
       return new Response(JSON.stringify(snippetResponseBody), { status: 200 });
@@ -860,9 +888,18 @@ describe("a passage flood does not strand the reader", () => {
 describe("residual filters preserve progress past empty scan windows", () => {
   const reachable =
     LIMITS.corpusIndexSearchMaxRounds * LIMITS.corpusIndexSearchCandidateLimit;
+  /** Windows of passages whose rows Postgres refuses, then two matches. */
+  const filteredThenMatches = (filteredWindows: number) => [
+    ...Array.from({ length: reachable * filteredWindows }, (_, index) => ({
+      document_id: `filtered-${String(index)}`,
+    })),
+    { document_id: "zz-match-a" },
+    { document_id: "zz-match-b" },
+  ];
   const readFilteredPage = async (
     parsedCursor: SearchCursor | null,
-    order: CorpusSearchOrder,
+    order: CorpusSearchOrder = RELEVANCE_ORDER,
+    limit = 10,
   ) =>
     await readCorpusIndexSearchPage({
       scanTransport: NATIVE_SCAN_TRANSPORT,
@@ -870,7 +907,7 @@ describe("residual filters preserve progress past empty scan windows", () => {
       cluster: "q09",
       indexId: "case_law_v5_cs_sk",
       query: "text:promlčení",
-      limit: 10,
+      limit,
       order,
       parsedCursor,
       snippetFields: [],
@@ -880,7 +917,10 @@ describe("residual filters preserve progress past empty scan windows", () => {
         typeof hit["document_id"] === "string" ? hit["document_id"] : null,
       extractSnippet: () => null,
       unseenScoreUpperBound: (score) => score,
-      rankCandidates: async (probes, { selectAppliedCandidates }) => {
+      rankCandidates: async (
+        probes,
+        { excludedGroups, selectAppliedCandidates },
+      ) => {
         const candidates = selectAppliedCandidates(
           testAppliedProjectionsFor(probes),
         );
@@ -896,9 +936,7 @@ describe("residual filters preserve progress past empty scan windows", () => {
             .filter(
               (candidate) =>
                 candidate.id.startsWith("zz-match-") &&
-                !parsedCursor?.excludedGroups?.includes(
-                  corpusSearchGroupToken(candidate.id),
-                ),
+                !excludedGroups.has(corpusSearchGroupToken(candidate.id)),
             )
             .map((candidate) => ({
               id: candidate.id,
@@ -914,41 +952,249 @@ describe("residual filters preserve progress past empty scan windows", () => {
     ["relevance", RELEVANCE_ORDER],
     ["newest", { type: "newest", timestampField: "decision_date_ts" }],
   ] as const)(
-    "%s paging reaches every match after consecutive empty windows",
+    "%s paging reads past empty windows to the first match",
     async (_sort, order) => {
-      for (const emptyWindows of [1, 2]) {
-        engineHits = [
-          ...Array.from({ length: reachable * emptyWindows }, (_, index) => ({
-            document_id: `filtered-${String(index)}`,
-          })),
-          { document_id: "zz-match-a" },
-          { document_id: "zz-match-b" },
-        ];
-        let cursor: SearchCursor | null = null;
-        for (let window = 0; window < emptyWindows; window += 1) {
-          requestBodies = [];
-          const page = await readFilteredPage(cursor, order);
-
-          expect(page.pageRanked).toEqual([]);
-          expect(page.scan.roundCapHit).toBe(true);
-          expect(page.scan.passagesScanned).toBe(reachable);
-          expect(scanRequestCount()).toBe(LIMITS.corpusIndexSearchMaxRounds);
-          expect(page.nextCursor?.windowStart).toBe(reachable * (window + 1));
-          expect(page.nextCursor?.sort).toBe(order.type);
-          cursor = page.nextCursor;
-        }
+      for (
+        let emptyWindows = 1;
+        emptyWindows < CORPUS_INDEX_PAGE_WINDOW_CAP;
+        emptyWindows += 1
+      ) {
+        engineHits = filteredThenMatches(emptyWindows);
         requestBodies = [];
-        const last = await readFilteredPage(cursor, order);
+        const page = await readFilteredPage(null, order);
 
-        expect(last.pageRanked.map((hit) => hit.id)).toEqual([
+        expect(page.pageRanked.map((hit) => hit.id)).toEqual([
           "zz-match-a",
           "zz-match-b",
         ]);
-        expect(last.nextCursor).toBeNull();
-        expect(scanRequestCount()).toBe(1);
+        expect(page.nextCursor).toBeNull();
+        expect(page.paginationOutcome).toEqual(SEARCH_PAGINATION_COMPLETE);
+        // The page reports every window it read, not the last one alone.
+        expect(page.scan.roundCapHit).toBe(true);
+        expect(page.scan.passagesScanned).toBe(reachable * emptyWindows + 2);
+        expect(scanRequestCount()).toBe(
+          LIMITS.corpusIndexSearchMaxRounds * emptyWindows + 1,
+        );
       }
     },
   );
+
+  test.each([
+    ["relevance", RELEVANCE_ORDER],
+    ["newest", { type: "newest", timestampField: "decision_date_ts" }],
+  ] as const)(
+    "a %s page that spent its windows says it is empty so far and reads on",
+    async (_sort, order) => {
+      engineHits = filteredThenMatches(CORPUS_INDEX_PAGE_WINDOW_CAP);
+      const empty = await readFilteredPage(null, order);
+
+      expect(empty.pageRanked).toEqual([]);
+      expect(empty.paginationOutcome).toEqual(
+        SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+      );
+      expect(empty.nextCursor?.windowStart).toBe(
+        reachable * CORPUS_INDEX_PAGE_WINDOW_CAP,
+      );
+      expect(empty.nextCursor?.sort).toBe(order.type);
+      expect(scanRequestCount()).toBe(
+        LIMITS.corpusIndexSearchMaxRounds * CORPUS_INDEX_PAGE_WINDOW_CAP,
+      );
+
+      const last = await readFilteredPage(empty.nextCursor, order);
+
+      expect(last.pageRanked.map((hit) => hit.id)).toEqual([
+        "zz-match-a",
+        "zz-match-b",
+      ]);
+      expect(last.nextCursor).toBeNull();
+      expect(last.paginationOutcome).toEqual(SEARCH_PAGINATION_COMPLETE);
+    },
+  );
+
+  test("a page without time for another window answers with its cursor", async () => {
+    engineHits = filteredThenMatches(1);
+    // One window takes three delays; what is left after it is less than
+    // another window and the answer need.
+    requestDelayMs = 200;
+    const page = await runWithinRequestLatencyBudget(
+      { label: "search_case_law", budgetMs: 1700 },
+      async () => await readFilteredPage(null),
+    );
+
+    expect(page.pageRanked).toEqual([]);
+    expect(page.paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    );
+    expect(page.nextCursor?.windowStart).toBe(reachable);
+  });
+
+  /** Every request a later window makes, by how many windows it follows. */
+  const LATER_WINDOW_REQUESTS = Array.from(
+    { length: CORPUS_INDEX_PAGE_WINDOW_CAP - 1 },
+    (_, index) => index + 1,
+  ).flatMap((windowsRead) =>
+    Array.from(
+      { length: LIMITS.corpusIndexSearchMaxRounds },
+      (_unused, round) => ({ windowsRead, round }),
+    ),
+  );
+
+  test.each(
+    (["hangs", 503] as const).flatMap((does) =>
+      LATER_WINDOW_REQUESTS.map((at) => ({ does, ...at })),
+    ),
+  )(
+    "a later window the engine $does on keeps the cursor of the $windowsRead before it (round $round)",
+    async ({ does, windowsRead, round }) => {
+      // The failing window is full, so it has every round to fail in.
+      engineHits = filteredThenMatches(windowsRead + 1);
+      engineTrouble = {
+        afterRequests: windowsRead * LIMITS.corpusIndexSearchMaxRounds + round,
+        does,
+      };
+      // A stopped clock: the hung read ends by the timer its caller's deadline
+      // set, long before the run's own minute or the engine's own timeout.
+      const clock = spyOn(performance, "now").mockReturnValue(10_000);
+      const page = await runWithinRequestLatencyBudget(
+        {
+          label: "search_case_law.continuation",
+          budgetMs: 60_000,
+          answerAtMs: 10_100,
+        },
+        async () => await readFilteredPage(null),
+      );
+      clock.mockRestore();
+
+      expect(page.pageRanked).toEqual([]);
+      expect(page.paginationOutcome).toEqual(
+        SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+      );
+      expect(page.nextCursor?.windowStart).toBe(reachable * windowsRead);
+
+      // The cursor reads what the failed window would have.
+      engineTrouble = null;
+      const next = await readFilteredPage(page.nextCursor);
+      expect(next.pageRanked.map((hit) => hit.id)).toEqual([
+        "zz-match-a",
+        "zz-match-b",
+      ]);
+    },
+  );
+
+  test("a later window the engine rejects as malformed still fails the page", async () => {
+    engineHits = filteredThenMatches(1);
+    engineTrouble = {
+      afterRequests: LIMITS.corpusIndexSearchMaxRounds,
+      does: 400,
+    };
+    const error = await rejectionOf(readFilteredPage(null));
+    expect(HandlerError.is(error)).toBe(true);
+    expect(isSearchIndexUnavailable(error)).toBe(false);
+  });
+
+  test("a slow run answers its caller's deadline, not its own budget", async () => {
+    engineHits = filteredThenMatches(CORPUS_INDEX_PAGE_WINDOW_CAP);
+    // Every engine request takes a second of the clock: one window leaves less
+    // than another one and the answer need.
+    const clock = spyOn(performance, "now").mockImplementation(
+      () => 10_000 + requestBodies.length * 1000,
+    );
+    const page = await runWithinRequestLatencyBudget(
+      {
+        label: "search_case_law.continuation",
+        budgetMs: 60_000,
+        answerAtMs: 10_000 + LIMITS.corpusIndexSearchMaxRounds * 3000 - 1,
+      },
+      async () => await readFilteredPage(null),
+    );
+    clock.mockRestore();
+
+    expect(page.paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    );
+    expect(page.nextCursor?.windowStart).toBe(reachable);
+  });
+
+  test("no page is empty and complete while its cursor leads to more", async () => {
+    await assertProperty(
+      "no page is empty and complete while its cursor leads to more",
+      fc.asyncProperty(
+        // What each scan window holds: the passages of matches, by position,
+        // among passages whose rows Postgres refuses. A match may recur in
+        // the same window or a later one.
+        fc.array(
+          fc.oneof(
+            { weight: 2, arbitrary: fc.constant([]) },
+            {
+              weight: 1,
+              arbitrary: fc.array(
+                fc.record({
+                  at: fc.oneof(
+                    fc.constantFrom(0, reachable - 1),
+                    fc.integer({ min: 0, max: reachable - 1 }),
+                  ),
+                  match: fc.integer({ min: 0, max: 15 }),
+                }),
+                { maxLength: 12 },
+              ),
+            },
+          ),
+          { minLength: 1, maxLength: CORPUS_INDEX_PAGE_WINDOW_CAP * 2 + 1 },
+        ),
+        fc.integer({ min: 0, max: reachable - 1 }),
+        fc.integer({ min: 1, max: 12 }),
+        async (windows, tail, limit) => {
+          const hits = Array.from(
+            { length: reachable * windows.length + tail },
+            (_, index) => ({ document_id: `filtered-${String(index)}` }),
+          );
+          for (const [window, matches] of windows.entries()) {
+            for (const { at, match } of matches) {
+              hits[window * reachable + at] = {
+                document_id: `zz-match-${String(match).padStart(2, "0")}`,
+              };
+            }
+          }
+          engineHits = hits;
+          const oracle = [
+            ...new Set(
+              hits.flatMap(({ document_id: id }) =>
+                id.startsWith("zz-match-") ? [id] : [],
+              ),
+            ),
+          ];
+
+          const seen: string[] = [];
+          let cursor: SearchCursor | null = null;
+          do {
+            const page: Awaited<ReturnType<typeof readFilteredPage>> =
+              await readFilteredPage(cursor, RELEVANCE_ORDER, limit);
+            const empty = page.pageRanked.length === 0;
+            if (page.nextCursor === null || !empty) {
+              expect(page.paginationOutcome).toEqual(
+                SEARCH_PAGINATION_COMPLETE,
+              );
+            } else {
+              // Empty with more behind it: only when the page read all that
+              // one page may read, and it says so.
+              expect(page.paginationOutcome).toEqual(
+                SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+              );
+              expect(page.scan.passagesScanned).toBe(
+                reachable * CORPUS_INDEX_PAGE_WINDOW_CAP,
+              );
+            }
+            seen.push(...page.pageRanked.map((hit) => hit.id));
+            cursor = page.nextCursor;
+          } while (cursor !== null);
+
+          // Nothing lost, repeated or moved by the windows read past.
+          expect(seen).toEqual(oracle);
+        },
+      ),
+      { numRuns: 40 },
+    );
+  });
 
   test("an empty window at engine exhaustion has no continuation", async () => {
     engineHits = Array.from({ length: reachable }, (_, index) => ({
@@ -2054,7 +2300,10 @@ describe("folded acts stay folded across capped windows", () => {
       extractSnippet: () => null,
       // No bound ever proves the page: only the round cap ends a scan.
       unseenScoreUpperBound: (score) => score + 1,
-      rankCandidates: async (probes, { selectAppliedCandidates }) => {
+      rankCandidates: async (
+        probes,
+        { excludedGroups, selectAppliedCandidates, shownHitId },
+      ) => {
         const candidates = selectAppliedCandidates(
           testAppliedProjectionsFor(probes),
         );
@@ -2063,9 +2312,7 @@ describe("folded acts stay folded across capped windows", () => {
           ranked: candidates
             .filter(
               (candidate) =>
-                !parsedCursor?.excludedGroups?.includes(
-                  corpusSearchGroupToken(candidate.id),
-                ),
+                !excludedGroups.has(corpusSearchGroupToken(candidate.id)),
             )
             .map((candidate) => ({
               id: candidate.id,
@@ -2077,8 +2324,8 @@ describe("folded acts stay folded across capped windows", () => {
           representatives: new Map(),
           namedWorks: [],
           namedScoreFloor: 10,
-          excludedWork: parsedCursor === null ? null : actOf(parsedCursor.id),
-          excludedWorkTokens: new Set(parsedCursor?.excludedGroups),
+          excludedWork: shownHitId === undefined ? null : actOf(shownHitId),
+          excludedWorkTokens: excludedGroups,
         });
         const recurringTokens = new Set(
           [...recurringFixtureIdentities(actOf)].map((work) =>
@@ -2092,8 +2339,8 @@ describe("folded acts stay folded across capped windows", () => {
           groups: collapsed.workTokens.filter(
             (token) =>
               recurringTokens.has(token) ||
-              (parsedCursor !== null &&
-                token === corpusSearchGroupToken(actOf(parsedCursor.id))),
+              (shownHitId !== undefined &&
+                token === corpusSearchGroupToken(actOf(shownHitId))),
           ),
         };
       },
@@ -2171,9 +2418,12 @@ describe("folded acts stay folded across capped windows", () => {
       ...Array.from({ length: reachable }, () => ({
         document_id: "act-a#2020",
       })),
-      ...Array.from({ length: reachable }, () => ({
-        document_id: "act-a#2014",
-      })),
+      ...Array.from(
+        { length: reachable * CORPUS_INDEX_PAGE_WINDOW_CAP },
+        () => ({
+          document_id: "act-a#2014",
+        }),
+      ),
       { document_id: "act-a#2010" },
       { document_id: "act-b#2020" },
     ];
@@ -2184,7 +2434,12 @@ describe("folded acts stay folded across capped windows", () => {
     expect(first.pageRanked.map((hit) => actOf(hit.id))).toEqual(["act-a"]);
     expect(first.nextCursor?.excludedGroups).toHaveLength(1);
     expect(empty.pageRanked).toEqual([]);
-    expect(empty.nextCursor?.windowStart).toBe(reachable * 2);
+    expect(empty.paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    );
+    expect(empty.nextCursor?.windowStart).toBe(
+      reachable * (CORPUS_INDEX_PAGE_WINDOW_CAP + 1),
+    );
     expect(empty.nextCursor?.excludedGroups).toEqual(
       first.nextCursor?.excludedGroups,
     );
@@ -2194,6 +2449,45 @@ describe("folded acts stay folded across capped windows", () => {
     expect(last.pageRanked.map((hit) => actOf(hit.id))).toEqual(["act-b"]);
     expect(last.nextCursor).toBeNull();
   });
+
+  test.each([
+    ["the next page", 0],
+    ["the same page, past an empty window", 1],
+  ])(
+    "an act at a window's edge that was never shown is shown by %s",
+    async (_reader, emptyWindows) => {
+      // The last passage of a window belongs to a copy that is not served, so
+      // its act is still to come; the cursor cut there names that passage.
+      const unservedEdge = {
+        document_id: "act-edge#1",
+        projection_revision: testRevisionOf("act-edge#1#other"),
+      };
+      engineHits = [
+        { document_id: "act-a#1" },
+        ...Array.from({ length: reachable - 2 }, () => ({
+          document_id: "act-a#2",
+        })),
+        unservedEdge,
+        ...Array.from({ length: emptyWindows }, () => [
+          ...Array.from({ length: reachable - 1 }, () => ({
+            document_id: "act-a#3",
+          })),
+          unservedEdge,
+        ]).flat(),
+        { document_id: "act-edge#1" },
+      ];
+
+      const first = await readActPage(10, null);
+      const second = await readActPage(10, first.nextCursor);
+
+      expect(first.pageRanked.map((hit) => actOf(hit.id))).toEqual(["act-a"]);
+      expect(first.nextCursor?.id).toBe("act-edge#1");
+      expect(second.pageRanked.map((hit) => actOf(hit.id))).toEqual([
+        "act-edge",
+      ]);
+      expect(second.nextCursor).toBeNull();
+    },
+  );
 
   test("a continuation that would carry too many acts reports truncation", async () => {
     engineHits = [
@@ -2894,7 +3188,7 @@ describe("copies Postgres does not record as applied never surface", () => {
 
   test("a window of other copies past the round cap continues the chain rather than ending it", async () => {
     // More stale copies than the scan reads in one page, ahead of every
-    // applied one: the first page holds nothing, and says so without ending.
+    // applied one: the first page reads on past them.
     const flood =
       LIMITS.corpusIndexSearchMaxRounds *
         LIMITS.corpusIndexSearchCandidateLimit +
@@ -2914,7 +3208,7 @@ describe("copies Postgres does not record as applied never surface", () => {
 
     const pages = await readChain(applied, 10);
 
-    expect(pages[0]?.ids).toEqual([]);
+    expect(pages[0]?.ids).toHaveLength(10);
     expect(pages[0]?.reach).toBe(SEARCH_PAGE_REACH.REACHED);
     expect(pages.flatMap(({ ids }) => ids)).toEqual(oracle(applied));
     expect(oracle(applied)).toHaveLength(30);

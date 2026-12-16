@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import {
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
   SEARCH_PHASE_NOT_DUE,
@@ -92,6 +93,14 @@ describe("case-law incomplete-answer telemetry", () => {
         partialMatches: finished(SEARCH_PAGINATION_COMPLETE),
       },
       reason: "pagination_truncated",
+    },
+    {
+      name: "a page that found nothing yet and reads on",
+      phases: {
+        scan: SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+        partialMatches: SEARCH_PHASE_NOT_DUE,
+      },
+      reason: "empty_page_continued",
     },
   ] as const)("counts the stop of $name once", ({ phases, reason }) => {
     reportCaseLawSearchStops(phases);

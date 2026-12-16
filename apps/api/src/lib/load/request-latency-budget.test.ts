@@ -7,10 +7,14 @@ import { withFakeTimers } from "@stll/test-kit";
 import { HandlerError, TimeoutError } from "@/api/lib/errors/tagged-errors";
 import {
   findRequestBudgetExpiry,
+  remainingAnswerTimeMs,
   remainingRequestBudgetMs,
   requestBoundedTimeout,
   requestBoundedTimeoutMs,
   requestBudgetExpiry,
+  requestStartedAtMs,
+  runBeforeAnswerDeadline,
+  runBeforeRequestDeadline,
   runBoundedRequestStep,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
@@ -208,6 +212,74 @@ describe("request budget expiry", () => {
           ),
         ).toBeUndefined();
         expect(findRequestBudgetExpiry(cause)).toBeUndefined();
+      },
+    );
+  });
+});
+
+describe("answer deadline", () => {
+  const cause = new Error("statement cancelled");
+
+  /** What the scope `runBeforeAnswerDeadline` opens holds, read at `now`. */
+  const answerScopeAt = (now: number) => {
+    const clock = spyOn(performance, "now").mockReturnValue(now);
+    try {
+      return runBeforeAnswerDeadline(() => ({
+        startedAtMs: requestStartedAtMs(),
+        budgetMs: requestBudgetExpiry(cause, { clampedTimeout: true })
+          ?.timeoutMs,
+        remainingMs: remainingRequestBudgetMs(),
+        answerMs: remainingAnswerTimeMs(),
+      }));
+    } finally {
+      clock.mockRestore();
+    }
+  };
+
+  test("cuts the budget at the answer deadline", () => {
+    runWithinRequestLatencyBudget(
+      {
+        label: "search_case_law.continuation",
+        budgetMs: 60_000,
+        startedAtMs: 1000,
+        answerAtMs: 6400,
+      },
+      () => {
+        expect(answerScopeAt(2000)).toEqual({
+          startedAtMs: 1000,
+          budgetMs: 5400,
+          remainingMs: 4400,
+          answerMs: 4400,
+        });
+      },
+    );
+  });
+
+  test("an answer due before the work began is due at its start, never a negative budget", () => {
+    // A run that starts after the call that asked for it already answered.
+    runWithinRequestLatencyBudget(
+      {
+        label: "search_case_law.continuation",
+        budgetMs: 60_000,
+        startedAtMs: 1000,
+        answerAtMs: 500,
+      },
+      () => {
+        expect(answerScopeAt(1200)).toEqual({
+          startedAtMs: 1000,
+          budgetMs: 0,
+          remainingMs: 0,
+          answerMs: 0,
+        });
+        // A reserve that moves the answer before the start does the same.
+        runBeforeRequestDeadline(
+          { label: "search_case_law.phrasing", reserveMs: 1000 },
+          () => {
+            const scope = answerScopeAt(1200);
+            expect(scope.startedAtMs).toBe(1000);
+            expect(scope.budgetMs).toBe(0);
+          },
+        );
       },
     );
   });

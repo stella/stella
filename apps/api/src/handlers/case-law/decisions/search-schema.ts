@@ -381,7 +381,9 @@ export const searchDecisionsSuccessResponseSchema = v.object({
   /**
    * `truncated` with `partial_matches_budget` when the phase for decisions
    * holding only some of the words was due and did not finish: the page is
-   * not the whole answer, and repeating the search reads them.
+   * not the whole answer, and repeating the search reads them. `truncated`
+   * with `empty_page` when the page read all it may without a hit to show:
+   * `nextCursor` reads on.
    */
   paginationOutcome: caseLawSearchPaginationOutcomeSchema,
   /**

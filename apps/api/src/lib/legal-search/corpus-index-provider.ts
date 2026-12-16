@@ -244,8 +244,8 @@ type RankCorpusIndexProviderCandidatesOptions = CorpusCandidateRankingInput & {
   caseLawDb?: CaseLawPublicReadDb | undefined;
   hitDispositions?: CorpusHitDispositionCounter | undefined;
   generation: string;
-  /** Groups earlier pages emitted (`SearchCursor.excludedGroups`). */
-  excludedGroups: readonly string[] | undefined;
+  /** Groups earlier windows showed, as the scan names them. */
+  excludedGroups: ReadonlySet<string>;
 };
 
 export const rankCorpusIndexProviderCandidates = async ({
@@ -286,7 +286,6 @@ export const rankCorpusIndexProviderCandidates = async ({
   // Drop candidates missing from Postgres (index/DB drift) so we never
   // surface a hit we cannot render. Only documents with later physical
   // passages need exclusions when the position window advances.
-  const excluded = new Set(excludedGroups);
   const rendered = (
     selectAppliedCandidates === undefined
       ? candidates
@@ -305,7 +304,8 @@ export const rankCorpusIndexProviderCandidates = async ({
     ),
     ranked: blendStableCitationAuthority({
       candidates: rendered.filter(
-        (candidate) => !excluded.has(corpusSearchGroupToken(candidate.id)),
+        (candidate) =>
+          !excludedGroups.has(corpusSearchGroupToken(candidate.id)),
       ),
       authorityById,
     }),
@@ -543,13 +543,16 @@ const searchResult = async (
     // no unseen candidate could out-blend the page cursor. Saturated
     // authority is bounded by 1, so the bound reads nothing from the corpus.
     unseenScoreUpperBound: stableBlendUpperBound,
-    rankCandidates: async (candidates, { selectAppliedCandidates }) =>
+    rankCandidates: async (
+      candidates,
+      { excludedGroups, selectAppliedCandidates },
+    ) =>
       await rankCorpusIndexProviderCandidates({
         hitDispositions,
         generation,
         candidates,
         selectAppliedCandidates,
-        excludedGroups: parsedCursor?.excludedGroups,
+        excludedGroups,
       }),
   });
 
