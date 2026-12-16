@@ -50,7 +50,8 @@ export const searchIndexUnavailableError = (
  * - `budget_expired`: the request ran out of time, the public read timeout;
  * - `unreachable`, `index_missing`: the index is unavailable;
  * - `caller_aborted`: the caller went away, so nothing is wrong with the index;
- * - `answered`: whatever the caller makes of an engine that did answer.
+ * - `answered`, `listing_changed`: whatever the caller makes of an engine that
+ *   did answer.
  */
 export const corpusIndexReadRefusal = <TStatus extends HandlerErrorStatusCode>(
   error: CorpusIndexError,
@@ -65,6 +66,7 @@ export const corpusIndexReadRefusal = <TStatus extends HandlerErrorStatusCode>(
     case "caller_aborted":
       return callerAbortRefusal(error);
     case "answered":
+    case "listing_changed":
       return answered(error);
     default:
       error.reach satisfies never;
