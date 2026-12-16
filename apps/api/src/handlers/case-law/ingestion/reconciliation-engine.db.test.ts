@@ -8225,10 +8225,8 @@ test("a sweep marks and expires in one transaction: when its expiry fails, its m
   // expire.
   let markedInSweep: Date | null | undefined;
   const failure = new Error("the expiry read fails");
-  const rejection = await sweepWithReads(
-    governor,
-    clock.at,
-    async (tx, read) => {
+  const rejection = await rejectionOf(
+    sweepWithReads(governor, clock.at, async (tx, read) => {
       if (read !== 2) {
         return;
       }
@@ -8240,10 +8238,7 @@ test("a sweep marks and expires in one transaction: when its expiry fails, its m
           .limit(1)
       ).at(0)?.heldAt;
       throw failure;
-    },
-  ).then(
-    () => null,
-    (error: unknown) => error,
+    }),
   );
   expect(rejection).toBe(failure);
   expect(markedInSweep?.getTime()).toBe(clock.at.getTime());
