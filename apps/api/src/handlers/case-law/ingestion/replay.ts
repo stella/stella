@@ -177,6 +177,7 @@ import type {
 import {
   corpusContentHash,
   corpusReadFailureIsPermanent,
+  storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusPayload } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
@@ -2004,11 +2005,10 @@ const withdrawRejectedRow = async ({
     case "withdrawn":
       return { ...rejected, outcome: REPLAY_ROW_OUTCOME.WITHDRAWN };
     case "corpus-objects-remain":
-      // Nothing was written: an object the delete did not confirm still
-      // serves the payload, so the row keeps its document and a later run
-      // retries the whole withdrawal. Reported rather than held, because
-      // the walk only moves forward and one undeletable object must not
-      // stop every row behind it from being visited.
+      // Nothing was written: the row names an object that cannot be deleted,
+      // so it keeps its document. Reported rather than held, because the walk
+      // only moves forward and one undeletable object must not stop every row
+      // behind it from being visited.
       return {
         ...rejected,
         outcome: REPLAY_ROW_OUTCOME.WITHDRAW_INCOMPLETE,
@@ -2549,6 +2549,7 @@ const readReplayRowChange = async ({
     corpus,
     preserveStoredDocument,
     pendingMirrorPayload,
+    confirmedWrite: storedCorpusWrite(existing),
     sourceId,
   });
   if (planned.isErr()) {

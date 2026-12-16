@@ -244,20 +244,36 @@ const writeCorpusTombstonesTx = async (
   );
 };
 
+type DeniedCaseLawAddresses = {
+  decisionId: SafeId<"caseLawDecision">;
+  /** Whatever the row names; only the packed addresses among them are denied. */
+  addresses: Iterable<string | null | undefined>;
+};
+
 /** Record denial for the packed addresses named by the redacted rows. */
 export const writeCaseLawRedactionTombstonesTx = async (
   tx: Transaction,
-  {
-    decisionId,
-    addresses,
-  }: {
-    decisionId: SafeId<"caseLawDecision">;
-    addresses: Iterable<string | null | undefined>;
-  },
+  denied: DeniedCaseLawAddresses,
+): Promise<void> => {
+  await denyCaseLawAddressesTx(tx, CORPUS_TOMBSTONE_REASON.REDACTION, denied);
+};
+
+/** Record denial for the packed addresses a withdrawn row stops naming. */
+export const writeCaseLawWithdrawalTombstonesTx = async (
+  tx: Transaction,
+  denied: DeniedCaseLawAddresses,
+): Promise<void> => {
+  await denyCaseLawAddressesTx(tx, CORPUS_TOMBSTONE_REASON.WITHDRAWAL, denied);
+};
+
+const denyCaseLawAddressesTx = async (
+  tx: Transaction,
+  reason: CorpusTombstoneReason,
+  { decisionId, addresses }: DeniedCaseLawAddresses,
 ): Promise<void> => {
   await writeCorpusTombstonesTx(
     tx,
-    CORPUS_TOMBSTONE_REASON.REDACTION,
+    reason,
     [...new Set(addresses)].flatMap((address) => {
       if (address === null || address === undefined) {
         return [];

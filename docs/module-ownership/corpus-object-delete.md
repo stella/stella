@@ -1,0 +1,7 @@
+# Deleting an object from the corpus bucket
+
+Generated from `scripts/ownership/corpus-object-delete.ts`. See [Module ownership](../module-ownership.md).
+
+| Capability                                                         | Owner                                                   | Enforcement                                                                 | Summary                                                                                                                                                                                                                          |
+| ------------------------------------------------------------------ | ------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `corpus-object-delete` — Deleting an object from the corpus bucket | `apps/api/src/lib/legal-search/corpus-address-holds.ts` | import `deleteCorpusS3ObjectOnce` from `@/api/lib/s3` (plus 1 allowed file) | A corpus object is deleted only while its address is held, so no writer relies on an object whose delete can still be applied. The owner records the hold, sends the one request and ends the hold; packs with raw members stay. |

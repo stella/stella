@@ -38,6 +38,7 @@ import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import {
   cancelCaseLawCorpusUploadIntents,
   completeCaseLawCorpusUploadIntentCleanups,
+  isCorpusObjectInUseTx,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import type { CancelledCaseLawCorpusUploadIntent } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
@@ -47,6 +48,7 @@ import {
 } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import type { CaseLawRawSweepOutcome } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { removeDecisionFromIndex } from "@/api/lib/legal-search/case-law-search-index";
+import { deleteHeldCorpusObject } from "@/api/lib/legal-search/corpus-address-holds";
 import {
   CorpusIndexProjectionSubjectMissingError,
   lockActiveCorpusProjectionSourceTx,
@@ -117,6 +119,7 @@ type EraseCancelledIntentObjectsOptions = {
   cancelledIntents: readonly CancelledCaseLawCorpusUploadIntent[];
   decisionId: SafeId<"caseLawDecision">;
   tombstone: CorpusTombstoneWriter;
+  scopedDb: ScopedDb;
   deleteCorpus?: typeof deleteCorpusDocument;
 };
 
@@ -140,6 +143,7 @@ export const eraseCancelledIntentObjects = async ({
   cancelledIntents,
   decisionId,
   tombstone,
+  scopedDb,
   deleteCorpus = deleteCorpusDocument,
 }: EraseCancelledIntentObjectsOptions): Promise<CancelledIntentErasure> => {
   const erasures = await Promise.all(
@@ -153,6 +157,7 @@ export const eraseCancelledIntentObjects = async ({
         },
         decisionId,
         tombstone,
+        scopedDb,
         deleteCorpus,
       }),
     })),
@@ -202,7 +207,7 @@ type RedactInput = {
   evidence?: RemovalEvidence | undefined;
   decisionId: SafeId<"caseLawDecision">;
   scopedDb: ScopedDb;
-  /** Test seam; production deletes through the corpus bucket client. */
+  /** Test seam; production holds each object while it deletes it. */
   deleteCorpus?: typeof deleteCorpusDocument;
   /** Test seam; production sweeps through the documents bucket client. */
   sweepRaw?: typeof sweepCaseLawRawDecision;
@@ -248,14 +253,8 @@ export type RedactCaseLawDecisionOutcome =
    */
   | { type: "corpus-objects-remain"; error: unknown };
 
-/**
- * Whether every corpus payload a decision pointed at is beyond reach.
- *
- * Exported because the withdrawal path erases the same payloads and must
- * report the same outcomes; one definition keeps the two from disagreeing
- * about what "still there" means.
- */
-export type CorpusObjectErasure =
+/** Whether every corpus payload a decision pointed at is beyond reach. */
+type CorpusObjectErasure =
   | { type: "deleted" }
   /**
    * At least one payload was a member of a pack the erasure cannot delete
@@ -274,6 +273,7 @@ type EraseCorpusObjectsOptions = {
   keys: Parameters<typeof deleteCorpusDocument>[0];
   decisionId: SafeId<"caseLawDecision">;
   tombstone: CorpusTombstoneWriter;
+  scopedDb: ScopedDb;
   deleteCorpus?: typeof deleteCorpusDocument;
 };
 
@@ -282,10 +282,19 @@ export const eraseCorpusObjects = async ({
   keys,
   decisionId,
   tombstone,
+  scopedDb,
   deleteCorpus = deleteCorpusDocument,
 }: EraseCorpusObjectsOptions): Promise<CorpusObjectErasure> => {
   const outcome = await Result.tryPromise({
-    try: async () => await deleteCorpus(keys, { decisionId, tombstone }),
+    try: async () =>
+      await deleteCorpus(keys, {
+        decisionId,
+        tombstone,
+        deleteObject: deleteHeldCorpusObject({
+          isInUse: isCorpusObjectInUseTx,
+          scopedDb,
+        }),
+      }),
     // The cause travels unchanged into the audit row and telemetry.
     catch: (cause) => cause,
   });
@@ -1019,6 +1028,7 @@ const eraseFencedDecision = async ({
       },
       decisionId,
       tombstone,
+      scopedDb,
       deleteCorpus,
     });
     if (corpusErasure.type === "incomplete") {
@@ -1052,6 +1062,7 @@ const eraseFencedDecision = async ({
     cancelledIntents,
     decisionId,
     tombstone,
+    scopedDb,
     deleteCorpus,
   });
   for (const { error } of incomplete) {

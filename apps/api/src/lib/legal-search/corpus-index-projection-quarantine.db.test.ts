@@ -115,6 +115,7 @@ import {
   reserveCorpusProjectionIntentsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { projectCaseLawDecisionsTx } from "@/api/lib/legal-search/corpus-projectability-write";
+import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import { logger } from "@/api/lib/observability/logger";
 import {
   runCorpusGenerationCommand,
@@ -231,7 +232,11 @@ const reset = async (): Promise<void> => {
       language: "cs",
       decisionDate: "2020-01-01",
       contentHash: String(index + 1).repeat(64),
-      textS3Key: `case-law/projection-quarantine-${String(index + 1)}.txt`,
+      textS3Key: corpusKeys({
+        documentId: id,
+        jurisdiction: "CZE",
+        contentHash: String(index + 1).repeat(64),
+      }).textKey,
     })),
   );
   await db.insert(corpusIndexGenerations).values({

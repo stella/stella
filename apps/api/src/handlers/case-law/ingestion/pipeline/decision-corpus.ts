@@ -29,7 +29,6 @@ import { synchronizeLockedCorpusProjectionDesiredStateTx } from "@/api/lib/legal
 import { openCorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
-import { storedCorpusWrite } from "@/api/lib/legal-search/corpus-storage";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
@@ -204,7 +203,7 @@ export const enqueueCorpusMirror = async ({
         // to pending, but a settled record in that snapshot still proves
         // those payloads were confirmed, so an identical one need not be
         // written again.
-        stored: existing === undefined ? null : storedCorpusWrite(existing),
+        stored: write.plan.confirmedWrite,
         settle: async ({ intentId, written }) => {
           const upload = await settleReservedCaseLawCorpusUpload({
             apply: async ({ projectionLock, tx, written: settled }) => {

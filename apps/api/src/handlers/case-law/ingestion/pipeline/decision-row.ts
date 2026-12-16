@@ -83,6 +83,7 @@ import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import {
   cancelCaseLawCorpusUploadIntents,
   claimStagedCaseLawCorpusUploadsTx,
+  giveUpWithdrawnCorpusCopyTx,
   movedPackDecisionIds,
   packPointerChange,
   recordCorpusPackRefsTx,
@@ -325,7 +326,11 @@ const insertDecisionRowsTx = async (
 
 type RowUpdate = Pick<
   Awaited<ReturnType<typeof describeRowUpdateTx>>,
-  "set" | "where" | "staleDatePolicyBasis" | "endsWithdrawalAt"
+  | "set"
+  | "where"
+  | "staleDatePolicyBasis"
+  | "endsWithdrawalAt"
+  | "withdrawnCopy"
 >;
 
 /**
@@ -338,7 +343,13 @@ const refreshDecisionRowTx = async (
   write: DecisionRowWrite,
   {
     existing,
-    update: { set, where, staleDatePolicyBasis, endsWithdrawalAt },
+    update: {
+      set,
+      where,
+      staleDatePolicyBasis,
+      endsWithdrawalAt,
+      withdrawnCopy,
+    },
     payloadNeedsGuard,
     projectionLock,
   }: {
@@ -366,6 +377,12 @@ const refreshDecisionRowTx = async (
         .where(where)
         .returning(packPointerChange);
   await recordCorpusPackRefsTx(tx, movedPackDecisionIds(updated));
+  if (updated.length > 0 && withdrawnCopy.length > 0) {
+    await giveUpWithdrawnCorpusCopyTx(tx, {
+      decisionId: existing.id,
+      addresses: withdrawnCopy,
+    });
+  }
 
   await releaseEndedWithdrawalHolds(tx, {
     updated: updated.length > 0,
@@ -394,6 +411,7 @@ const refreshDecisionRowTx = async (
       payloadFenced:
         staleDatePolicyBasis ||
         storedPayloadUnchanged ||
+        endsWithdrawalAt !== null ||
         replacedBlockAnchors !== null ||
         inputProvenance.type !== "observation",
     });
@@ -725,6 +743,7 @@ const writeDecisionRow = async (
         staleDatePolicyBasis,
         where,
         endsWithdrawalAt,
+        withdrawnCopy,
       } = await describeRowUpdateTx(tx, write, existing);
       if (!staleDatePolicyBasis && staleCitationScopePayload) {
         return DECISION_ROW_WRITE_STATUS.STALE_PAYLOAD;
@@ -738,7 +757,13 @@ const writeDecisionRow = async (
         async (rowTx) => ({
           value: await refreshDecisionRowTx(rowTx, write, {
             existing,
-            update: { set, where, staleDatePolicyBasis, endsWithdrawalAt },
+            update: {
+              set,
+              where,
+              staleDatePolicyBasis,
+              endsWithdrawalAt,
+              withdrawnCopy,
+            },
             payloadNeedsGuard,
             projectionLock,
           }),

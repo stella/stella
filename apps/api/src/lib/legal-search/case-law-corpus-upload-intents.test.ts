@@ -162,21 +162,18 @@ describe("case-law corpus upload intents", () => {
     // A settle records its pack reference and drops its reservation in one
     // commit. Two reads could fall either side of it and each miss the pack,
     // which cleanup would then delete under a committed row.
-    const reconcile = source.slice(
-      source.indexOf("export const reconcileCaseLawCorpusUploadIntents"),
-    );
-    const liveness = reconcile.slice(
-      reconcile.indexOf("const referencedPackKeys"),
-      reconcile.indexOf("const currentKeys"),
+    const liveness = source.slice(
+      source.indexOf("const referencedPackKeysTx"),
+      source.indexOf("export const isCorpusObjectInUseTx"),
     );
     expect(liveness).toMatch(
       /await unionAll\(\s*tx\s*\.select\(\{ packKey: caseLawCorpusPackRefs\.packKey \}\)/u,
     );
     expect(liveness).toContain("CASE_LAW_CORPUS_UPLOAD_INTENT_STATUS.ACTIVE");
     expect(liveness.match(/await /gu)).toHaveLength(1);
-    expect(reconcile.match(/\.from\(caseLawCorpusPackRefs\)/gu)).toHaveLength(
-      1,
-    );
+    // The cleanup and the holds ask it, and nobody asks the table alone.
+    expect(source.match(/await referencedPackKeysTx\(/gu)).toHaveLength(2);
+    expect(source.match(/\.from\(caseLawCorpusPackRefs\)/gu)).toHaveLength(1);
   });
 
   test("keeps rollout tombstones synchronous and historical repair bounded", () => {
@@ -271,13 +268,12 @@ describe("case-law corpus upload intents", () => {
         ...unreferenced,
         currentKeys,
       });
-      expect(plan.type).toBe("release");
-      if (plan.type !== "release") {
-        continue;
-      }
-      for (const key of Object.values(plan.keys)) {
-        expect(key === null || !currentKeys.has(key)).toBe(true);
-      }
+      expect(plan).toEqual({
+        type: "release",
+        addresses: [keys.textKey, keys.sectionsKey, keys.astKey].filter(
+          (key) => !currentKeys.has(key),
+        ),
+      });
     }
 
     for (const activeKey of keyList) {
@@ -308,20 +304,17 @@ describe("case-law corpus upload intents", () => {
     // decision of the same batch still reaches into this pack, so the object
     // stays. The row goes either way: a reservation with nothing to reclaim
     // that kept its row would be retried for ever.
-    const pinned = planCorpusUploadIntentCleanup(intent, liveness);
-    expect(pinned.type).toBe("release");
-    if (pinned.type === "release") {
-      expect([...pinned.releasablePackKeys]).toEqual([]);
-    }
-    const unreferenced = planCorpusUploadIntentCleanup(intent, {
-      ...liveness,
-      referencedPackKeys: new Set(),
+    expect(planCorpusUploadIntentCleanup(intent, liveness)).toEqual({
+      type: "release",
+      addresses: [],
     });
-    expect(unreferenced.type).toBe("release");
-    if (unreferenced.type === "release") {
-      // Nothing reaches into the pack any more, so the object is this
-      // reservation's to delete.
-      expect([...unreferenced.releasablePackKeys]).toEqual([packKey]);
-    }
+    // Nothing reaches into the pack any more, so the object is this
+    // reservation's to delete.
+    expect(
+      planCorpusUploadIntentCleanup(intent, {
+        ...liveness,
+        referencedPackKeys: new Set(),
+      }),
+    ).toEqual({ type: "release", addresses: [packKey] });
   });
 });

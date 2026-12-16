@@ -4,12 +4,12 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## corpus_address_holds · `corpusAddressHolds` · corpus-address-holds.ts:18 · rls
+## corpus_address_holds · `corpusAddressHolds` · corpus-address-holds.ts:29 · rls
 
-Corpus packs whose removal has started and is not yet known to be over.
+Corpus objects whose removal has started and is not yet known to be over.
 
 ```text
-corpus_address_holds.address       varchar      pk,not null       corpus-address-holds.ts:22  The pack's key.
-corpus_address_holds.attempted_at  timestamptz  not null          corpus-address-holds.ts:24  Set before the latest delete request is sent.
-corpus_address_holds.created_at    timestamptz  default,not null  corpus-address-holds.ts:25
+corpus_address_holds.address       varchar      pk,not null       corpus-address-holds.ts:33  The key of a pack or of a standalone object.
+corpus_address_holds.attempted_at  timestamptz  not null          corpus-address-holds.ts:35  Set before the latest delete request is sent.
+corpus_address_holds.created_at    timestamptz  default,not null  corpus-address-holds.ts:36
 ```

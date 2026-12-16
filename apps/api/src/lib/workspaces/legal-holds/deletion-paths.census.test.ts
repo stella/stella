@@ -48,7 +48,6 @@ const STORAGE_DELETIONS = new Set([
   "deleteS3Keys",
   "deleteS3Objects",
   "deleteS3ObjectWithSignal",
-  "deleteCorpusS3ObjectWithSignal",
   "deleteCorpusS3ObjectOnce",
   "deleteObject",
   "deleteObjects",

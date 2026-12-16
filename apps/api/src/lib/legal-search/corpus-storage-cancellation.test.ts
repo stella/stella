@@ -12,6 +12,7 @@ import {
   writeCorpusDocument,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { CorpusTombstoneEntry } from "@/api/lib/legal-search/corpus-tombstones";
+import { deleteCorpusS3ObjectOnce } from "@/api/lib/s3";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type {
   FakeS3,
@@ -86,6 +87,12 @@ const erasure = {
   ): Promise<void> => {
     expect(entries).toEqual([]);
     await Promise.resolve();
+  },
+  deleteObject: async (key: string, signal: AbortSignal): Promise<void> => {
+    await deleteCorpusS3ObjectOnce(key, {
+      signal,
+      refuse: async () => await Promise.resolve(null),
+    });
   },
 };
 

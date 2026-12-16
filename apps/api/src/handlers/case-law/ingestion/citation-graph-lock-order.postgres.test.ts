@@ -545,11 +545,8 @@ if (!databaseUrl || !enabled) {
                             withdraw: async (input) =>
                               await withdrawCaseLawDecisionDocument({
                                 ...input,
-                                deleteCorpus: async () =>
-                                  await Promise.resolve({
-                                    type: "deleted" as const,
-                                    keys: [],
-                                  }),
+                                sendDeletes: async () =>
+                                  await Promise.resolve([]),
                               }),
                             eraseRaw: async () => Result.ok(undefined),
                           });

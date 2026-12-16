@@ -113,3 +113,21 @@ export const transactionScopedDb =
     await database.transaction(
       async (tx) => await callback(testTransaction(tx)),
     );
+
+/**
+ * The same database, with `between` run once before its `nth` transaction
+ * opens: what another writer commits between two steps of the code under test.
+ */
+export const interruptedScopedDb = (
+  scopedDb: ScopedDb,
+  { nth, between }: { nth: number; between: () => Promise<void> },
+): ScopedDb => {
+  let opened = 0;
+  return async (callback) => {
+    opened += 1;
+    if (opened === nth) {
+      await between();
+    }
+    return await scopedDb(callback);
+  };
+};

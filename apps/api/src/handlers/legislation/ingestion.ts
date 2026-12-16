@@ -44,7 +44,10 @@ import {
   INGESTION_CHECKPOINT_STATUS,
 } from "@/api/lib/corpus-ingestion-checkpoint";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
+import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
+import { isCorpusObjectInUseTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
+  deleteHeldCorpusObject,
   lockCorpusAddressesTx,
   readHeldCorpusAddressesTx,
 } from "@/api/lib/legal-search/corpus-address-holds";
@@ -815,18 +818,19 @@ const commitLegislationVersion = async ({
   sourceRaw,
   projection,
   scopedDb,
-}: CommitLegislationVersionOptions) =>
-  await scopedDb(async (tx) => {
-    const { revision, pointers } = projection;
-    const input = revision.input;
-    await declareWriterContract(tx);
-    // Before any other lock, as everything that removes an address takes it
-    // (`CASE_LAW_CORPUS_LOCK_ORDER`).
-    const kept = keptPackedAddresses(revision, pointers, sourceRaw);
+}: CommitLegislationVersionOptions) => {
+  const { revision, pointers } = projection;
+  const input = revision.input;
+  const kept = keptPackedAddresses(revision, pointers, sourceRaw);
+  // Before any other lock, the caller's own fence included, as everything that
+  // removes an address takes it (`CASE_LAW_CORPUS_LOCK_ORDER`).
+  const lockKept = async (tx: Transaction) =>
     await lockCorpusAddressesTx(
       tx,
       kept.map(({ packKey }) => packKey),
     );
+  return await runTransactionAfter(scopedDb, lockKept, async (tx) => {
+    await declareWriterContract(tx);
     // Share the registered Work fence with amendment observations before
     // expression locks, including when no amendment snapshot was observed.
     await withAggregateLock({
@@ -947,6 +951,7 @@ const commitLegislationVersion = async ({
       classification: decided,
     } as const;
   });
+};
 
 const byPublisherId = (
   input: LegislationDocumentInput,
@@ -1260,7 +1265,10 @@ export const processLegislationDocument = async (
           async () =>
             await reclaim({
               keys: outcome.written,
-              releasablePackKeys: new Set(),
+              deleteObject: deleteHeldCorpusObject({
+                isInUse: isCorpusObjectInUseTx,
+                scopedDb,
+              }),
             }),
         );
         if (released.isErr()) {

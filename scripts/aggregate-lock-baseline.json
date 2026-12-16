@@ -2850,12 +2850,6 @@
     "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/buffer-intent-reconciliation.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
   },
   {
-    "file": "apps/api/src/lib/scheduler/tasks/case-law-corpus-upload-cleanup.ts",
-    "fingerprint": "44f1fb952028447234455f0ddbcbda8fdf6d440e162d2d41ca17e494f4cac2d1",
-    "count": 1,
-    "reason": "transaction-boundary in apps/api/src/lib/scheduler/tasks/case-law-corpus-upload-cleanup.ts: Existing root transaction runner on db; opens the owning database transaction for this module."
-  },
-  {
     "file": "apps/api/src/lib/scheduler/tasks/case-law-raw-storage.ts",
     "fingerprint": "c43cf8af90a40f2ac5c837fa43b6d9b4952a656c22f94e45699a025ca9c6ee49",
     "count": 1,
