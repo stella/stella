@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { parseAssignedReading } from "@/api/lib/document-processing-publication";
+import { parseAssignedReading } from "@/api/lib/document-understanding/assigned-reading";
 
 const context = { claim: "claim", generation: "generation", runId: "run" };
 const native = { ...context, kind: "native-extraction" } as const;

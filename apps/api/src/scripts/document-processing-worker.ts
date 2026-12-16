@@ -11,7 +11,6 @@ import {
   IDLE_EXIT_REASON,
 } from "@/api/lib/document-processing-idle-exit";
 import type { IdleExitReason } from "@/api/lib/document-processing-idle-exit";
-import { nextAssignedReading } from "@/api/lib/document-processing-publication";
 import {
   documentProcessingReconciliationGeneration,
   documentProcessingUnfinishedReconciliationPhases,
@@ -20,6 +19,7 @@ import {
   isDocumentProcessingReconciliationInFlight,
   processDocumentProcessingRun,
 } from "@/api/lib/document-processing-queue";
+import { nextAssignedReading } from "@/api/lib/document-understanding/assigned-reading";
 import { errorTag } from "@/api/lib/errors/utils";
 import { logger } from "@/api/lib/observability/logger";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";

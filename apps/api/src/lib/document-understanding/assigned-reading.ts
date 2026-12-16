@@ -2,8 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
-import type { rootDb } from "@/api/db/root";
 import { documentProcessingRuns } from "@/api/db/schema";
+import type { RootDatabase, Transaction } from "@/api/db/types";
 import { getContentEncryptionMasterKey } from "@/api/env-content-encryption";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
@@ -85,7 +85,7 @@ export const stageAssignedReading = async ({
   claim,
   reading,
 }: {
-  database: typeof rootDb;
+  database: Pick<RootDatabase, "execute">;
   run: Run;
   generation: string;
   claim: string;
@@ -119,7 +119,7 @@ const transfers = v.pipe(
 /** Transfer ownership and retire the generation in one short transaction.
  * Any decoding failure rolls the transfer back. */
 export const takeAssignedReading = async (
-  tx: Parameters<Parameters<typeof rootDb.transaction>[0]>[0],
+  tx: Transaction,
   runId: SafeId<"documentProcessingRun">,
   generation: string,
   claim: string,
@@ -179,7 +179,9 @@ export const takeAssignedReading = async (
 
 /** The trusted dispatcher bounds each pass to one live assignment. Selection
  * is advisory. Only the atomic transfer can award a publication claim. */
-export const nextAssignedReading = async (database: typeof rootDb) =>
+export const nextAssignedReading = async (
+  database: Pick<RootDatabase, "select">,
+) =>
   (
     await database
       .select({

@@ -90,10 +90,6 @@ import {
 } from "@/api/lib/document-processing-enqueue";
 import { documentProcessingFailureFields } from "@/api/lib/document-processing-failure-fields";
 import {
-  stageAssignedReading,
-  takeAssignedReading,
-} from "@/api/lib/document-processing-publication";
-import {
   DOCUMENT_PROCESSING_FAILURE_REPORT,
   documentProcessingFailureCode,
   documentProcessingFailureReport,
@@ -126,6 +122,10 @@ import {
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
+import {
+  stageAssignedReading,
+  takeAssignedReading,
+} from "@/api/lib/document-understanding/assigned-reading";
 import { censusDocumentDescriptionPage } from "@/api/lib/document-understanding/description-census";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
@@ -1226,12 +1226,30 @@ const admitOcrRunUnderPolicy = async ({
     : "stop";
 };
 
+// The publisher still needs the file for structure and language. Reuse
+// the assigned text for both the streamed and whole-file paths.
+const publishNativeReading = (
+  text: string | null,
+): typeof executeNativeExtraction => {
+  const extracted = async () => await Promise.resolve(Result.ok(text));
+  return async (input) =>
+    await executeNativeExtraction({
+      ...input,
+      dependencies: {
+        ...EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
+        extractText: extracted,
+        extractMailboxText: extracted,
+      },
+    });
+};
+
 /**
  * One native-extraction attempt: extract and store the file's text and
  * structure, index it and complete the run, or cancel the run when its
  * source was superseded before or during the attempt.
  */
 const runNativeExtractionAttempt = async ({
+  assignment,
   attemptSignal,
   claimToken,
   database,
@@ -1239,6 +1257,7 @@ const runNativeExtractionAttempt = async ({
   run,
   source,
 }: {
+  assignment: Awaited<ReturnType<typeof lockLeasedDispatchSource>>;
   attemptSignal: AbortSignal;
   claimToken: string;
   database: typeof rootDb;
@@ -1248,6 +1267,22 @@ const runNativeExtractionAttempt = async ({
 }): Promise<void> => {
   if (!isCurrentNativeExtractionSource(run, source)) {
     await markRunCancelled(database, run.id, claimToken, "source_superseded");
+    return;
+  }
+  if (assignment) {
+    const { text } = await readNativeExtraction({
+      fileField: source.content,
+      lifecycleSignal: attemptSignal,
+      run,
+      codePage: async () => await Promise.resolve(assignment.zipPage),
+    });
+    await stageAssignedReading({
+      database,
+      run,
+      generation: assignment.generation,
+      claim: claimToken,
+      reading: { kind: "native-extraction", text },
+    });
     return;
   }
   const extractionOutcome = await executeExtraction({
@@ -1536,48 +1571,14 @@ export const processDocumentProcessingRun = async (
       }
       switch (run.kind) {
         case "native-extraction":
-          if (assignment) {
-            if (!isCurrentNativeExtractionSource(run, source)) {
-              await markRunCancelled(
-                database,
-                run.id,
-                claimToken,
-                "source_superseded",
-              );
-              return;
-            }
-            const { text } = await readNativeExtraction({
-              fileField: source.content,
-              lifecycleSignal: attemptSignal,
-              run,
-              codePage: async () => await Promise.resolve(assignment.zipPage),
-            });
-            await stageAssignedReading({
-              database,
-              run,
-              generation: assignment.generation,
-              claim: claimToken,
-              reading: { kind: "native-extraction", text },
-            });
-            return;
-          }
           await runNativeExtractionAttempt({
+            assignment,
             attemptSignal,
             claimToken,
             database,
             executeExtraction:
               reading?.kind === "native-extraction"
-                ? async (input) =>
-                    await executeNativeExtraction({
-                      ...input,
-                      dependencies: {
-                        ...EXECUTE_NATIVE_EXTRACTION_DEPENDENCIES,
-                        extractText: async () =>
-                          await Promise.resolve(Result.ok(reading.text)),
-                        extractMailboxText: async () =>
-                          await Promise.resolve(Result.ok(reading.text)),
-                      },
-                    })
+                ? publishNativeReading(reading.text)
                 : (dependencies.executeNativeExtraction ??
                   executeNativeExtraction),
             run,

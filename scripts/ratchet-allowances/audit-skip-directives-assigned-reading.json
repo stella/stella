@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 1,
+  "reason": "An assigned reader stages one temporary encrypted result for a running background job. It has no user actor or audit-table access. Transfer or lease cleanup removes the temporary row. Publication stays on the existing document path."
+}
