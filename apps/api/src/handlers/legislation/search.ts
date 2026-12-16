@@ -187,7 +187,7 @@ type CorpusLegislationReadDependencies = {
 
 type SearchLegislationDependencies = {
   provider?: typeof envBase.LEGAL_SEARCH_PROVIDER;
-  loadSearchConfigs: () => Promise<readonly FtsSearchConfig[]>;
+  loadSearchConfigs?: () => Promise<readonly FtsSearchConfig[]>;
   countryAdmission?: {
     unavailable: typeof publicLawCountryUnavailable;
     isAdmitted: typeof isPublicLegislationCountry;
@@ -197,7 +197,10 @@ type SearchLegislationDependencies = {
   servingGeneration?: Awaited<
     ReturnType<typeof readLegislationServingGeneration>
   >;
-  /** A shared search's own cancellation, for the engine reads it makes. */
+  /**
+   * The call's cancellation: its engine reads stop on it, and a caller
+   * waiting on a shared search leaves it, which runs on its own.
+   */
   signal?: AbortSignal;
   now?: () => number;
   emitStage?: typeof emitRequestStage;
@@ -215,10 +218,6 @@ type ObserveLegislationStage = <T>(
     resultCount?: number;
   },
 ) => Promise<T>;
-
-const defaultSearchLegislationDependencies: SearchLegislationDependencies = {
-  loadSearchConfigs: loadPublicFtsSearchConfigs,
-};
 
 const toNullableString = (x: unknown): string | null => {
   if (x === null || x === undefined) {
@@ -1219,7 +1218,9 @@ const pgSearch = async (
   const limit = normalizeTenantPageLimit(
     body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
   );
-  const configs = await dependencies.loadSearchConfigs();
+  const configs = await (
+    dependencies.loadSearchConfigs ?? loadPublicFtsSearchConfigs
+  )();
   const requestFilters = legislationRequestFilters(body);
   const read = await legislationDb(async (tx) => {
     const named = await readNamedLegislationWorks(tx, {
@@ -2017,7 +2018,7 @@ export const searchLegislationHandler = async <
   body: SearchLegislationRequest & { projection?: Projection },
   legislationDb: LegislationReadDb,
   observer: RegistryRequestObservation,
-  dependencies = defaultSearchLegislationDependencies,
+  dependencies: SearchLegislationDependencies = {},
 ): Promise<LegislationSearchHandlerAnswer<Projection>> => {
   const answer = await answerLegislationSearch(
     body,
@@ -2080,6 +2081,7 @@ const answerLegislationSearch = async (
   }
   return await legislationSearchCoalescer.search({
     key: legislationSearchCoalescingKey(body, servingRead.value),
+    signal: dependencies.signal,
     cacheable: (answer) =>
       "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
     run: async (signal) =>
@@ -2310,7 +2312,7 @@ const config = {
 
 const searchLegislation = createSafeRootHandler(
   config,
-  async function* ({ body }) {
+  async function* ({ body, request }) {
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
@@ -2318,6 +2320,7 @@ const searchLegislation = createSafeRootHandler(
             body,
             legislationPublicReadDb,
             "unobserved",
+            { signal: request.signal },
           ),
       ),
     );
