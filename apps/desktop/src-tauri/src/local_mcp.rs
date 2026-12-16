@@ -792,7 +792,8 @@ fn tool_ok_in_parts(args: &Value, payload: Value) -> Value {
     return tool_ok(payload);
   }
   let start = cursor.unwrap_or(0);
-  if start > text.len() || !text.is_char_boundary(start) {
+  // A record's JSON is never empty, and no part ends where none begins.
+  if start >= text.len() || !text.is_char_boundary(start) {
     return invalid();
   }
   // The part travels escaped inside the response's own JSON text, which
@@ -2118,6 +2119,12 @@ mod tests {
       &backend,
     );
     assert_eq!(invalid["isError"], true);
+    let past_end = dispatch_tool(
+      "get_transcript",
+      &json!({ "id": "tr-1", "cursor": parts.len().to_string() }),
+      &backend,
+    );
+    assert_eq!(past_end["isError"], true);
   }
 
   #[test]
