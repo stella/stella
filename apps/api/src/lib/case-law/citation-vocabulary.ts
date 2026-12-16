@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] adds read-side SERVED_CITED_PARTS vocabulary; stored CITED_PARTS values are unchanged.
 /**
  * The closed vocabularies the citation graph is read in.
  *

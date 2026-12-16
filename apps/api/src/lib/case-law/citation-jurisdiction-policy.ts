@@ -1,4 +1,5 @@
 // parser-output-unchanged: [case-law-citations] adds the reach of a key change several decisions share, read by the reopen drain only; extracted citations are unchanged.
+// parser-output-unchanged: [case-law-citations] adds read-side helpers naming jurisdictions whose cross-border citations remain unresolved; resolution policy is unchanged.
 /**
  * Which decisions a citation written in one jurisdiction is allowed to reach.
  *

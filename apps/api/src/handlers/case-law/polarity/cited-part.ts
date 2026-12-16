@@ -1,3 +1,4 @@
+// parser-output-unchanged: [case-law-citations] servedCitedPart is a read-side projection helper; classifyCitedPart and its rules are unchanged.
 import { ownEntry } from "@stll/api-contract/own-key";
 import { escapeRegExp, normalizeUnicode } from "@stll/text-normalize";
 

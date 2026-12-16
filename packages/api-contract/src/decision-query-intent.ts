@@ -2,6 +2,7 @@
 // parser-output-unchanged: the USA docket prefix is stripped during exact read-side matching only.
 // parser-output-unchanged: [case-law-citations] a file is narrowed by kind only for hits that carry one or a citation that states one, and the ingestion read passes neither.
 // parser-output-unchanged: [case-law-citations] a kind outside the named ones leaves a hit open only while a citation is matched to decisions found; the ingestion read passes no kind.
+// parser-output-unchanged: [case-law-citations] decisionIdentityAnswer is a read-side helper; citation extraction and docket parsing are unchanged.
 import { panic } from "better-result";
 
 import { normalizeUsDocketKeys } from "@stll/legal-ast/decision-docket-list";
