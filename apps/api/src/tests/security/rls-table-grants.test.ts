@@ -447,6 +447,9 @@ const POST_BOOTSTRAP_DENY_STELLA_TABLES = new Set([
   // Which decision owns which member of a corpus pack: ingestion bookkeeping
   // beside the upload intents, never read through the request role.
   "case_law_corpus_pack_refs",
+  // Object-store addresses being removed: ingestion bookkeeping beside the
+  // upload intents, never read through the request role.
+  "corpus_address_holds",
   // Raw prefixes owed a sweep: keys of erased decisions, recorded by
   // ingestion and erasure and drained by the root scheduler.
   "case_law_raw_sweeps",

@@ -49,6 +49,7 @@ const STORAGE_DELETIONS = new Set([
   "deleteS3Objects",
   "deleteS3ObjectWithSignal",
   "deleteCorpusS3ObjectWithSignal",
+  "deleteCorpusS3ObjectOnce",
   "deleteObject",
   "deleteObjects",
 ]);
@@ -143,6 +144,10 @@ const EXCEPTIONS = new Map([
   [
     "lib/legal-search/corpus-storage.ts",
     "Deletes public legal-corpus objects, which have no tenant matter or entity ownership.",
+  ],
+  [
+    "lib/legal-search/corpus-address-holds.ts",
+    "Deletes public legal-corpus packs, which have no tenant matter or entity ownership.",
   ],
   [
     "lib/legal-search/raw-source-storage.ts",

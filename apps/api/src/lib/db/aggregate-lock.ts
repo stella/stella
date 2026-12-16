@@ -3430,10 +3430,12 @@ export const lockCaseLawCitationHostReopen = async ({
  * runner that fences its source takes the gate first (`fenceTransactions`).
  *
  * The owners of the first four record them per transaction and refuse to
- * wait for one after a later one (`enterCaseLawCorpusLockStep`); asking for
- * the gate in a mode it is already held in, or taking a lock without
- * waiting, is no wait. A savepoint is its own transaction object here, so a
- * lock its parent holds is not seen from it.
+ * wait for one after a later one (`enterCaseLawCorpusLockStep`), or for
+ * another address once they hold one: a transaction names all of them in one
+ * call, which sorts them. Asking for the gate in a mode it is already held
+ * in or for addresses already held, or taking a lock without waiting, is no
+ * wait. A savepoint is its own transaction object here, so a lock its parent
+ * holds is not seen from it.
  *
  * Reservations are written only by their owner module, each after its
  * decision rows, with one exception: a new row's insert takes its
@@ -3454,6 +3456,8 @@ type CaseLawCorpusLockStep = (typeof CASE_LAW_CORPUS_LOCK_ORDER)[number];
 
 type CaseLawCorpusLockState = {
   steps: Set<CaseLawCorpusLockStep>;
+  /** The addresses held, as their keys were asked for. */
+  addresses: Set<string>;
   /** The strongest mode the gate is held in, if it is. */
   graphMode: "shared" | "exclusive" | null;
 };
@@ -3461,12 +3465,14 @@ type CaseLawCorpusLockState = {
 const caseLawCorpusLockStates = new WeakMap<object, CaseLawCorpusLockState>();
 
 type CaseLawCorpusLockRequest =
-  | { step: Exclude<CaseLawCorpusLockStep, "citationGraph"> }
+  | { step: Exclude<CaseLawCorpusLockStep, "corpusAddress" | "citationGraph"> }
+  | { step: "corpusAddress"; keys: readonly string[] }
   | { step: "citationGraph"; mode: "shared" | "exclusive" };
 
 const caseLawCorpusLockState = (tx: object): CaseLawCorpusLockState => {
   const state = caseLawCorpusLockStates.get(tx) ?? {
     steps: new Set(),
+    addresses: new Set(),
     graphMode: null,
   };
   caseLawCorpusLockStates.set(tx, state);
@@ -3482,11 +3488,14 @@ const checkCaseLawCorpusLockStep = (
   const { step } = request;
   // The gate is one lock: asking again in a mode it is held in is no wait,
   // but upgrading shared to exclusive waits for every other holder. The
-  // other steps lock sets of keys or rows, so another call may wait.
+  // other steps lock sets of keys or rows, so another call may wait, unless
+  // every address it names is held.
   const reentry =
-    request.step === "citationGraph" &&
-    (state.graphMode === "exclusive" ||
-      (state.graphMode === "shared" && request.mode === "shared"));
+    (request.step === "citationGraph" &&
+      (state.graphMode === "exclusive" ||
+        (state.graphMode === "shared" && request.mode === "shared"))) ||
+    (request.step === "corpusAddress" &&
+      request.keys.every((key) => state.addresses.has(key)));
   if (reentry) {
     return;
   }
@@ -3501,6 +3510,10 @@ const checkCaseLawCorpusLockStep = (
   if (later !== undefined) {
     panic(`Take the ${step} lock before the ${later} lock`);
   }
+  // One call sorts its addresses; two calls wait in their callers' order.
+  if (request.step === "corpusAddress" && state.addresses.size > 0) {
+    panic("Take every corpusAddress lock of a transaction in one call");
+  }
 };
 
 /** Record a step as held, for the requests after it. */
@@ -3510,6 +3523,11 @@ const recordCaseLawCorpusLockStep = (
 ): void => {
   const state = caseLawCorpusLockState(tx);
   state.steps.add(request.step);
+  if (request.step === "corpusAddress") {
+    for (const key of request.keys) {
+      state.addresses.add(key);
+    }
+  }
   if (request.step === "citationGraph" && state.graphMode !== "exclusive") {
     state.graphMode = request.mode;
   }
@@ -5597,7 +5615,7 @@ export const lockCaseLawKeys = async ({
     return;
   }
   if (namespace === "corpusAddress") {
-    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "block");
+    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress", keys }, "block");
   }
   // The volatile lock call runs after the sort: Postgres evaluates volatile
   // output expressions above ORDER BY.
@@ -5632,7 +5650,11 @@ export const tryLockCaseLawKey = async ({
   ).at(0);
   const locked = isRecord(row) && row["locked"] === true;
   if (locked && namespace === "corpusAddress") {
-    enterCaseLawCorpusLockStep(tx, { step: "corpusAddress" }, "nowait");
+    enterCaseLawCorpusLockStep(
+      tx,
+      { step: "corpusAddress", keys: [key] },
+      "nowait",
+    );
   }
   return locked;
 };

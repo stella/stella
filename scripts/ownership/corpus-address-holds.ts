@@ -1,0 +1,43 @@
+import type { OwnershipEntry } from "../ownership-types.ts";
+
+export default {
+  id: "corpus-address-holds",
+  capability: "Holding a corpus pack's address while the pack is being removed",
+  owner: ["apps/api/src/lib/legal-search/corpus-address-holds.ts"],
+  summary:
+    "A delete request can be applied after its sender gave up on it, so a pack is held from before the first request until " +
+    "none can still land and the object is confirmed absent. Every writer asks the owner under the address lock before it " +
+    "uploads a pack or points a row into one. Raw addresses are copied without asking, so a remover leaves a pack with " +
+    "raw members alone.",
+  enforcement: {
+    kind: "import",
+    specifiers: ["@/api/db/schema", "@/api/db/schema/corpus-address-holds"],
+    names: ["corpusAddressHolds"],
+    allowed: [
+      {
+        path: "apps/api/src/db/entity-feature-gate-repair.ts",
+        reason:
+          "Full-schema policy introspection: renders the entity feature policies the online cutover installs; reads no rows.",
+      },
+      {
+        path: "apps/api/src/lib/legal-search/corpus-address-holds.db.test.ts",
+        reason: "Tests the owner, and ages its holds as the test's clock.",
+      },
+      {
+        path: "apps/api/src/lib/legal-search/corpus-address-holds.postgres.test.ts",
+        reason:
+          "Tests the owner on two connections, and ages its holds as the test's clock.",
+      },
+      {
+        path: "apps/api/src/handlers/legislation/ingestion.test.ts",
+        reason:
+          "Ends a hold to prove the statute page it kept back is stored on the next pass.",
+      },
+      {
+        path: "apps/api/src/handlers/legislation/ingestion-projection.db.test.ts",
+        reason:
+          "Ends a hold to prove the statute it kept back is stored on the next pass.",
+      },
+    ],
+  },
+} as const satisfies OwnershipEntry;

@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 2,
+  "reason": "Recording and ending a hold on a corpus object's address are background storage bookkeeping under the ingestion role; no user acts and no organization data is written."
+}
