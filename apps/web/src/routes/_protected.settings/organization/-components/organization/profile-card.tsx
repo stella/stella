@@ -101,7 +101,7 @@ export const OrganizationProfileCard = () => {
     if (logo) {
       updateMutation.mutate({ organizationId, fields: { logo } });
     } else {
-      notifyUserProblem(t("settings.organization.logoInvalid"));
+      notifyUserProblem("expected", t("settings.organization.logoInvalid"));
     }
   };
 

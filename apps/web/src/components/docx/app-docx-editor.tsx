@@ -3,6 +3,8 @@ import type { Ref } from "react";
 import { DocxEditor as FolioDocxEditor } from "@stll/folio-react";
 import type { DocxEditorProps, DocxEditorRef } from "@stll/folio-react";
 
+import { reportActionFailure } from "@/lib/analytics/action-failure";
+import { isCancellation } from "@/lib/errors/api";
 import { folioUIComponents } from "@/lib/folio-ui-components";
 
 import { useDocxOutlineDepth } from "./use-docx-outline-depth";
@@ -32,6 +34,12 @@ export const DocxEditor = (
   return (
     <FolioDocxEditor
       {...props}
+      onError={(error) => {
+        if (!isCancellation(error)) {
+          reportActionFailure("docx-editor");
+        }
+        props.onError?.(error);
+      }}
       outlineDepth={props.outlineDepth ?? depth}
       onOutlineDepthChange={props.onOutlineDepthChange ?? setDepth}
       components={{ ...folioUIComponents, ...props.components }}

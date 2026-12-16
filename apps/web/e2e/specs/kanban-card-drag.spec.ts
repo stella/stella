@@ -1,7 +1,10 @@
 import type { APIRequestContext } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
+import { TASK_STATUS } from "@stll/api-contract/entity-options";
+
 import { apiGet, apiPut, apiStatus } from "../helpers/api";
+import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import {
   PLAYWRIGHT_EXPECT_TIMEOUT_10_SECONDS_MS,
@@ -26,7 +29,7 @@ type ViewSummary = {
   layout: { type: string };
 };
 
-type CreatedTask = { entityId: string };
+type CreatedTask = ApiOk<"v1/tasks/:workspaceId", "put">;
 
 const findKanbanViewId = async (
   request: APIRequestContext,
@@ -66,9 +69,13 @@ test.describe("kanban card drag", () => {
 
     const kanbanViewId = await findKanbanViewId(request, testWorkspace.id);
     const cardName = `kanban-drag-${randomUUID().slice(0, 8)}`;
-    await apiPut<CreatedTask>(request, `/tasks/${testWorkspace.id}`, {
-      name: cardName,
-    });
+    const task = await apiPut<CreatedTask>(
+      request,
+      `/tasks/${testWorkspace.id}`,
+      {
+        name: cardName,
+      },
+    );
 
     const { cookies } = await request.storageState();
     await page.context().addCookies(cookies);
@@ -162,5 +169,13 @@ test.describe("kanban card drag", () => {
     expect(populatedButton.y).toBeGreaterThan(
       populatedCard.y + populatedCard.height,
     );
+    await expect
+      .poll(async () => {
+        const saved = await apiGet<
+          ApiOk<"v1/tasks/:workspaceId/:taskId", "get">
+        >(request, `/tasks/${testWorkspace.id}/${task.entityId}`);
+        return saved.status;
+      })
+      .toBe(TASK_STATUS.IN_PROGRESS);
   });
 });

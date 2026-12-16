@@ -105,6 +105,10 @@ export const DocumentVerifications = ({
   // Until the statuses load, a row cannot tell "never verified" from
   // "running", so it offers no verdict and no Verify.
   const statusLoad: StatusLoad = latestLoadState({ isPending, isError });
+  const sourceKindLoad: StatusLoad = latestLoadState({
+    isPending: kindsView.type === "pending",
+    isError: kindsView.type === "error",
+  });
 
   return (
     <>
@@ -148,6 +152,7 @@ export const DocumentVerifications = ({
               setKind.mutate({ documentId: file.entityId, sourceKind })
             }
             sourceKind={kindOf(file.entityId)}
+            sourceKindLoad={sourceKindLoad}
             // One change per document at a time, so two clicks cannot race
             // to the server and land out of order.
             sourceKindPending={pendingKinds.has(file.entityId)}
@@ -223,6 +228,7 @@ type DocumentRowProps = {
   /** Undefined until the list's kinds have loaded; a failed read is
    *  reported once and leaves the switches disabled. */
   sourceKind: SourceKind | undefined;
+  sourceKindLoad: StatusLoad;
   sourceKindPending: boolean;
   onSourceKindChange: (sourceKind: SourceKind) => void;
   statusLoad: StatusLoad;
@@ -271,10 +277,41 @@ const verificationDisabledReason = ({
   return t("common.verifying");
 };
 
+type TestimonyDisabledReasonOptions = {
+  canVerify: boolean;
+  sourceKindLoad: StatusLoad;
+  sourceKindPending: boolean;
+  t: (
+    key:
+      | "avt.documents.permissionRequired"
+      | "common.loadFailed"
+      | "common.loading"
+      | "common.saving",
+  ) => string;
+};
+
+const testimonyDisabledReason = ({
+  canVerify,
+  sourceKindLoad,
+  sourceKindPending,
+  t,
+}: TestimonyDisabledReasonOptions) => {
+  if (!canVerify) {
+    return t("avt.documents.permissionRequired");
+  }
+  if (sourceKindPending) {
+    return t("common.saving");
+  }
+  return sourceKindLoad === "failed"
+    ? t("common.loadFailed")
+    : t("common.loading");
+};
+
 const DocumentRow = ({
   latest,
   explainsTestimony,
   sourceKind,
+  sourceKindLoad,
   sourceKindPending,
   onSourceKindChange,
   statusLoad,
@@ -344,6 +381,12 @@ const DocumentRow = ({
             disabled={
               !canVerify || sourceKind === undefined || sourceKindPending
             }
+            disabledReason={testimonyDisabledReason({
+              canVerify,
+              sourceKindLoad,
+              sourceKindPending,
+              t,
+            })}
             onCheckedChange={(checked) =>
               onSourceKindChange(checked ? "testimony" : "document")
             }

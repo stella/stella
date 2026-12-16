@@ -18,6 +18,8 @@
 import { PDF } from "@libpdf/core";
 import { panic, Result } from "better-result";
 
+import { classifyFailure } from "@stll/errors";
+
 import type { SafeId } from "@/api/lib/branded-types";
 import { WorkflowIntegrationError } from "@/api/lib/errors/tagged-errors";
 import type { WorkflowDataOutput } from "@/api/lib/workflow/ai-generate-batch";
@@ -30,6 +32,7 @@ import {
   isSystemOneAnswerable,
   SYSTEM_ONE_SOURCE_BUDGET_CHARS,
 } from "@/api/lib/workflow/decisions/answer-questions";
+import { graverUndecided } from "@/api/lib/workflow/decisions/decide";
 import type {
   PreparedInputFile,
   PreparedPdfFile,
@@ -252,9 +255,14 @@ export type SystemOneOutcomeResult = {
   refusedPropertyIds: SafeId<"property">[];
 };
 
+type DecisionFailure = Extract<AnswerOutcome, { reason: "failed" }> & {
+  propertyId: SafeId<"property">;
+};
+
 /**
  * Planned decisions are terminal. A genuine refusal is a null answer;
- * operational failures propagate so the batch cannot silently succeed.
+ * operational failures propagate so the batch cannot silently succeed. The
+ * batch fails with the grade of the decision that failed, a defect first.
  */
 export const outputFromSystemOneOutcomes = ({
   properties,
@@ -267,6 +275,7 @@ export const outputFromSystemOneOutcomes = ({
   const outputEntries: [string, WorkflowDataOutput[string]][] = [];
   const fallbackPropertyIds: SafeId<"property">[] = [];
   const refusedPropertyIds: SafeId<"property">[] = [];
+  let failure: DecisionFailure | null = null;
   for (const property of properties) {
     const outcome = outcomes.get(property.id);
     if (outcome === undefined) {
@@ -280,21 +289,13 @@ export const outputFromSystemOneOutcomes = ({
             refusedPropertyIds.push(property.id);
             break;
           case "failed":
-          case "no-backend":
-          case "below-floor":
-            return Result.err(
-              new WorkflowIntegrationError({
-                message: "Workflow typed decision could not be completed",
-                cause: {
-                  propertyId: property.id,
-                  reason: outcome.reason,
-                  source: outcome.source,
-                  model: outcome.model,
-                },
-              }),
-            );
+            failure = graverUndecided(failure, {
+              ...outcome,
+              propertyId: property.id,
+            });
+            break;
           default:
-            outcome.reason satisfies never;
+            outcome satisfies never;
             panic("Unhandled workflow decision reason");
         }
         break;
@@ -319,6 +320,22 @@ export const outputFromSystemOneOutcomes = ({
         panic("Unhandled System One outcome state");
     }
     outputEntries.push([property.id, { answer: null, justification: [] }]);
+  }
+  if (failure !== null) {
+    return Result.err(
+      classifyFailure(
+        new WorkflowIntegrationError({
+          message: "Workflow typed decision could not be completed",
+          cause: {
+            propertyId: failure.propertyId,
+            failureReason: failure.failureReason,
+            source: failure.source,
+            model: failure.model,
+          },
+        }),
+        failure.failureReason,
+      ),
+    );
   }
   return Result.ok({
     output: Object.fromEntries(outputEntries),

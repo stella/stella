@@ -16,16 +16,24 @@ import type {
   QueryExecuteOptions,
   QueryKey,
 } from "@tanstack/react-query";
-import { Result, TaggedError } from "better-result";
+import { isTaggedError, Result, TaggedError } from "better-result";
 
+import { PUBLIC_COUNTRY_UNAVAILABLE_CODE } from "@stll/api-contract/public-country-capability";
+
+import { reportActionFailure } from "@/lib/analytics/action-failure";
 import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
+import { actionAdmissionOutcome } from "@/lib/errors/action-admission";
 import {
+  APIError,
   apiRetryDelayMs,
+  isCancellation,
   serverApiRetryDelayMs,
   shouldRetryAPIRequest,
 } from "@/lib/errors/api";
+import { AuthClientError } from "@/lib/errors/auth";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
+import { reportUserVisibleError } from "@/lib/errors/user-toast";
 import { endReadsWithRequest } from "@/ssr-read-lifetime";
 
 /**
@@ -379,24 +387,47 @@ export const ensureRouteInfiniteQueryData = async <
 export const shouldDehydrateServerQuery = (query: Query): boolean =>
   defaultShouldDehydrateQuery(query);
 
+// Cache callbacks run once after retries, including when a view handles its
+// own error state. Never include a query key or mutation variables in reports.
+const handleCacheError = (error: unknown, feature: "query" | "mutation") => {
+  if (
+    typeof window === "undefined" ||
+    error instanceof CancelledError ||
+    isCancellation(error) ||
+    notifySessionExpired(error) ||
+    actionAdmissionOutcome(error) !== undefined
+  ) {
+    return;
+  }
+  if (APIError.is(error) || AuthClientError.is(error)) {
+    if (
+      (error.status >= 400 && error.status < 500) ||
+      error.code === PUBLIC_COUNTRY_UNAVAILABLE_CODE
+    ) {
+      return;
+    }
+  } else if (isTaggedError(error)) {
+    // The disabled corpus is an expected refusal. Other tagged errors include
+    // operational failures, whose payloads (including query keys) stay local.
+    if (error._tag !== "PublicLawUnavailableError") {
+      reportActionFailure(feature);
+    }
+    return;
+  }
+  reportUserVisibleError(error, feature, undefined);
+};
+
 /**
  * The app's query cache, with the defaults every read shares. On the server
  * each client serves one request, and its reads end with that request.
  */
 export const createAppQueryClient = () => {
   const queryClient = new QueryClient({
-    // Covers every mutation, also those that show no failure of their own.
     mutationCache: new MutationCache({
-      onError: (error) => {
-        notifySessionExpired(error);
-      },
+      onError: (error) => handleCacheError(error, "mutation"),
     }),
-    // A page that only reads learns of an ended session the same way: each
-    // view shows its own failure, and none of them says to sign in.
     queryCache: new QueryCache({
-      onError: (error) => {
-        notifySessionExpired(error);
-      },
+      onError: (error) => handleCacheError(error, "query"),
     }),
     defaultOptions: {
       queries: {

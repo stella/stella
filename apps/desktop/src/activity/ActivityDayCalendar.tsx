@@ -104,6 +104,7 @@ import type {
 import {
   cardDraftEntry,
   cardDraftFrom,
+  draftSends,
   restoredEdit,
   revertActions,
   structureItems,
@@ -112,6 +113,7 @@ import type {
   CardDraft,
   CardDraftTarget,
   DraftFailureKind,
+  DraftSends,
 } from "./billing-draft-logic";
 import { useBillingDraftSettings } from "./billing-draft-settings";
 import type {
@@ -721,9 +723,10 @@ export const ActivityDayCalendar = ({
     });
   const openSuggestion = cardSuggestion(openCard, suggestions, rangeSuggestion);
 
-  const open = (next: OpenCard, suggestion: ActivitySuggestion) => {
+  // Opening a card never asks stella AI for anything: a draft waits for
+  // the card's own Draft action.
+  const open = (next: OpenCard) => {
     setOpenCard(next);
-    narratives.opened(suggestion);
   };
   const openNext = (after: ActivitySuggestion) => {
     const next = nextSuggestion(suggestions, {
@@ -734,7 +737,7 @@ export const ActivityDayCalendar = ({
       setOpenCard({ type: "closed" });
       return;
     }
-    open({ id: next.id, type: "suggestion" }, next);
+    open({ id: next.id, type: "suggestion" });
   };
   const { accept, acceptStructure } = session.acceptance(openNext);
   const reject = (suggestion: ActivitySuggestion) => {
@@ -758,8 +761,7 @@ export const ActivityDayCalendar = ({
     draftedEntries: review.draftedEntries,
     suggestions,
     narrativeFor: (suggestion) => narratives.editFor(suggestion).narrative,
-    onActivate: (suggestion) =>
-      open({ id: suggestion.id, type: "suggestion" }, suggestion),
+    onActivate: (suggestion) => open({ id: suggestion.id, type: "suggestion" }),
     titlesNoticeFor: titlesNotices.forApps,
     calendarColumn: calendar.column,
     calendarEvents: calendar.lane.timed,
@@ -796,7 +798,7 @@ export const ActivityDayCalendar = ({
         structure={narratives.structure(openSuggestion)}
         onAcceptStructure={() => acceptStructure(openSuggestion)}
         onDraft={() => narratives.draft(openSuggestion)}
-        onAllow={() => narratives.allow(openSuggestion)}
+        onAllow={narratives.allow}
         onRefine={(steer, remember) =>
           narratives.refine(openSuggestion, steer, remember)
         }
@@ -873,8 +875,7 @@ export const ActivityDayCalendar = ({
           nowMs={nowMs}
           onSelectRange={(columnId, range) => {
             if (columnId === ENTRIES_COLUMN_ID) {
-              const selected = rangeCard(range);
-              open(selected, rangeSuggestion(selected));
+              open(rangeCard(range));
             }
           }}
           selection={
@@ -897,7 +898,7 @@ export const ActivityDayCalendar = ({
         editingDisabledReason={editingDisabledReason}
         onAdd={(touch) => {
           const added = review.additions.addTouch(touch);
-          open({ id: added.id, type: "suggestion" }, added);
+          open({ id: added.id, type: "suggestion" });
         }}
       />
       <p className="text-muted-foreground text-xs">{t("calendarHint")}</p>
@@ -1879,11 +1880,14 @@ const draftAssistView = ({
   status,
   edit,
   template,
+  sends,
 }: {
   settings: BillingDraftSettings;
   status: DraftStatus;
   edit: SuggestionEdit;
   template: string;
+  /** What a draft for the matter would send from this computer. */
+  sends: (matterId: string) => DraftSends;
 }): DraftAssistView => {
   if (settings.type !== "ready") {
     return { type: "hidden" };
@@ -1932,6 +1936,7 @@ const draftAssistView = ({
       status.type === "drafted" && status.matterId === edit.matter.id
         ? status.refineFailure
         : null,
+    sends: sends(edit.matter.id),
     type: "ready",
   };
 };
@@ -1939,9 +1944,10 @@ const draftAssistView = ({
 /**
  * Each suggestion's editable fields and its stella AI description. Nothing
  * about a suggestion leaves the window until the user has consented on the
- * server; then a card with a matter is drafted as it opens, and text the user
- * typed meanwhile always wins over the draft. A refinement is a proposal the
- * user accepts or dismisses; the last applied change can be undone.
+ * server and then asks for a draft on that card, which lists what a draft
+ * sends first; text the user typed meanwhile always wins over the draft. A
+ * refinement is a proposal the user accepts or dismisses; the last applied
+ * change can be undone.
  */
 function useSuggestionDrafts({
   drafting,
@@ -2000,7 +2006,6 @@ function useSuggestionDrafts({
     });
   const { settings } = drafting;
   const available = settings.type === "ready" && settings.mode !== "off";
-  const consented = settings.type === "ready" && settings.consent === "granted";
 
   /** Applies AI text to a card, keeping what it replaces for Undo; `when`
    * decides against the card as it is when the change lands. */
@@ -2173,26 +2178,12 @@ function useSuggestionDrafts({
             : { billable: { billable, by: "member" } }),
         },
       })),
-    /** With consent, a card the user has not touched is drafted as it opens. */
-    opened: (suggestion: ActivitySuggestion) => {
-      if (
-        consented &&
-        edits[suggestion.id] === undefined &&
-        statusFor(suggestion).type === "template"
-      ) {
-        draft(suggestion);
-      }
-    },
     draft,
     refine,
-    /** Consent is granted on the server; the card drafts once it is. */
-    allow: (suggestion: ActivitySuggestion) => {
-      void drafting.setConsent("granted").then((granted) => {
-        if (granted) {
-          draft(suggestion);
-        }
-        return undefined;
-      });
+    /** Consent is granted on the server. Nothing is drafted until the user
+     * asks on a card, which then lists what a draft sends. */
+    allow: () => {
+      void drafting.setConsent("granted");
     },
     acceptProposal: (suggestion: ActivitySuggestion) => {
       const status = statusFor(suggestion);
@@ -2264,6 +2255,16 @@ function useSuggestionDrafts({
         status: statusFor(suggestion),
         edit: editFor(suggestion),
         template: template(suggestion),
+        sends: (matterId) =>
+          draftSends(
+            cardDraftEntry({
+              suggestion,
+              matterId,
+              date,
+              timezone: timeZone,
+              captureDetails,
+            }),
+          ),
       }),
   };
 }

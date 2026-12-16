@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import type {
   DesktopDayEntriesResponse,
@@ -3460,12 +3460,19 @@ test("a range a matter holds most of starts on it, described by that matter's ti
   await expect(narrative).not.toHaveValue(/Training invite/u);
 });
 
+/** Asks stella AI for a draft on an open card: nothing drafts on its own. */
+const askForDraft = async (card: Locator) => {
+  await card
+    .getByRole("button", { name: enMessages.activity.aiDraftWrite })
+    .click();
+};
+
 const draftInvocations = async (page: Page) =>
   (await tauriInvocations(page)).filter(
     ({ command }) => command === "billing_draft_create_confirmed",
   );
 
-test("a card asks for consent once, then drafts its description and shows the earlier entry it follows", async ({
+test("a card asks for consent once, names what a draft sends, drafts only when asked and shows the earlier entry it follows", async ({
   page,
 }) => {
   await installNativeBoundary({ page, snapshot: TRIAGE_SNAPSHOT });
@@ -3483,9 +3490,19 @@ test("a card asks for consent once, then drafts its description and shows the ea
   await card
     .getByRole("button", { name: enMessages.activity.aiDraftAllow })
     .click();
-  await expect(
-    card.getByRole("textbox", { name: enMessages.activity.entryNarrative }),
-  ).toHaveValue(GENERATED_NARRATIVE);
+  // Allowing drafts nothing: the card names what a draft would send, and
+  // waits to be asked.
+  const sends = card.locator("[data-activity-draft-sends]");
+  await expect(sends).toContainText(enMessages.activity.aiDraftSends);
+  await expect(sends).toContainText("Example Editor");
+  await expect(sends).toContainText("Lease draft.docx");
+  const narrative = card.getByRole("textbox", {
+    name: enMessages.activity.entryNarrative,
+  });
+  await expect(narrative).not.toHaveValue(GENERATED_NARRATIVE);
+  expect(await draftInvocations(page)).toEqual([]);
+  await askForDraft(card);
+  await expect(narrative).toHaveValue(GENERATED_NARRATIVE);
   expect(await tauriInvocations(page)).toContainEqual({
     command: "billing_draft_grant_consent",
     args: {
@@ -3515,15 +3532,19 @@ test("a card asks for consent once, then drafts its description and shows the ea
   // The English plural for one earlier entry.
   await card.getByRole("button", { name: "Follows 1 earlier entry" }).click();
   await expect(card.getByText(EARLIER_ENTRY.narrative)).toBeVisible();
-  // The next card drafts as it opens: consent is asked once.
+  // The next card opens on its template: consent is asked once, and a draft
+  // still waits to be asked for.
   await pressCardShortcut(page, "Backspace");
   const next = suggestionCard(page, "Second matter");
   await expect(next).toBeFocused();
   await expect(
+    next.getByRole("button", { name: enMessages.activity.aiDraftWrite }),
+  ).toBeVisible();
+  await expect(
     next.getByRole("textbox", { name: enMessages.activity.entryNarrative }),
-  ).toHaveValue(GENERATED_NARRATIVE);
+  ).not.toHaveValue(GENERATED_NARRATIVE);
   await expect(page.getByText(AI_DRAFT_CONSENT_TEXT)).toHaveCount(0);
-  expect(await draftInvocations(page)).toHaveLength(2);
+  expect(await draftInvocations(page)).toHaveLength(1);
 });
 
 test("a long card keeps its actions in view in the activity window, its details scrolling inside", async ({
@@ -3553,6 +3574,7 @@ test("a long card keeps its actions in view in the activity window, its details 
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(card.getByText("List each task separately.")).toBeAttached();
   const body = card.locator(
     '[data-activity-card-body] [data-slot="scroll-area-viewport"]',
@@ -3593,6 +3615,7 @@ test("an accepted drafted entry carries the drafted description", async ({
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(
     card.getByRole("textbox", { name: enMessages.activity.entryNarrative }),
   ).toHaveValue(GENERATED_NARRATIVE);
@@ -3619,6 +3642,7 @@ test("text typed while a draft is written is kept over the draft", async ({
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(
     card.getByText(enMessages.activity.aiDraftWriting),
   ).toBeVisible();
@@ -3659,6 +3683,7 @@ test("a billing choice made while a draft is written is kept over the draft's", 
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(
     card.getByText(enMessages.activity.aiDraftWriting),
   ).toBeVisible();
@@ -3690,6 +3715,7 @@ test("Undo takes back a draft but keeps the billing choice made after it", async
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   const narrative = card.getByRole("textbox", {
     name: enMessages.activity.entryNarrative,
   });
@@ -3722,6 +3748,7 @@ test("a guided draft shows its codes and guideline notes, and the accepted entry
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(card.getByText("Task L120 · Activity A104")).toBeVisible();
   const notes = card.getByRole("region", {
     name: enMessages.activity.aiDraftFlags,
@@ -3778,6 +3805,7 @@ test("a guided split creates its parts as entries, each over its own share of th
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   const proposal = card.getByRole("region", {
     name: "stella AI suggests splitting this into 2 entries",
   });
@@ -3848,6 +3876,7 @@ test("a guided move of part of the time keeps the rest on the card's matter", as
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   const proposal = card.getByRole("region", {
     name: /Other client matter/u,
   });
@@ -3920,6 +3949,7 @@ test("a split proposed for one matter is not offered once the card's matter chan
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   const proposal = card.getByRole("region", {
     name: "stella AI suggests splitting this into 2 entries",
   });
@@ -3939,6 +3969,7 @@ test("choosing another matter drops a guided draft's codes", async ({
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(card.getByText("Task L120 · Activity A104")).toBeVisible();
   await card.getByRole("button", { name: "Example matter" }).click();
   await chooseMatter(page, /Second matter/u);
@@ -3955,6 +3986,7 @@ test("refining a draft proposes the change, accepting applies it and Undo restor
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   const narrative = card.getByRole("textbox", {
     name: enMessages.activity.entryNarrative,
   });
@@ -4015,6 +4047,7 @@ test("dismissing a proposal keeps the draft, and Use original brings back the te
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   const narrative = card.getByRole("textbox", {
     name: enMessages.activity.entryNarrative,
   });
@@ -4046,6 +4079,7 @@ test("an instruction remembered while refining becomes the drafting preference",
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(
     card.getByRole("textbox", { name: enMessages.activity.entryNarrative }),
   ).toHaveValue(GENERATED_NARRATIVE);
@@ -4116,6 +4150,7 @@ test("a failed draft keeps the template and offers to try again", async ({
   });
   await openSuggestion(page, "Example matter");
   const card = suggestionCard(page, "Example matter");
+  await askForDraft(card);
   await expect(card.getByText(enMessages.activity.aiDraftFailed)).toBeVisible();
   await expect(
     card.getByRole("textbox", { name: enMessages.activity.entryNarrative }),
@@ -4267,6 +4302,34 @@ test("Review saves a row as the entry it shows, through the confirmed batch", as
         ],
       }),
     ]);
+});
+
+test("with drafts allowed, opening a row sends nothing until Draft is pressed", async ({
+  page,
+}) => {
+  await installNativeBoundary({
+    page,
+    snapshot: REVIEW_SNAPSHOT,
+    windowView: "review",
+    drafting: { ...DRAFTING, consent: "granted" },
+  });
+  const lease = page
+    .getByRole("listitem")
+    .filter({ hasText: "Lease review.docx" });
+  await lease.getByRole("button", { name: review.makeEntry }).click();
+  const editor = page.locator("[data-activity-entry-editor]");
+  // The row names what a draft sends, and sends nothing on its own.
+  await expect(editor.locator("[data-activity-draft-sends]")).toContainText(
+    "Lease review.docx",
+  );
+  const narrative = editor.getByRole("textbox", {
+    name: enMessages.activity.entryNarrative,
+  });
+  await expect(narrative).not.toHaveValue(GENERATED_NARRATIVE);
+  expect(await draftInvocations(page)).toEqual([]);
+  await askForDraft(editor);
+  await expect(narrative).toHaveValue(GENERATED_NARRATIVE);
+  expect(await draftInvocations(page)).toHaveLength(1);
 });
 
 test("a matter's billing default sets Billable, and a skipped row can be put back", async ({

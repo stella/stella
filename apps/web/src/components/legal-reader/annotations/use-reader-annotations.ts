@@ -284,6 +284,7 @@ export const useReaderAnnotations = (
       const before = currentGuestStore();
       if (before.items.length >= GUEST_ANNOTATIONS_MAX_ITEMS) {
         notifyUserProblem(
+          "expected",
           t("legalReader.annotations.guestLimitReached", {
             count: GUEST_ANNOTATIONS_MAX_ITEMS,
           }),
@@ -423,7 +424,7 @@ function persistGuestAnnotationStore({
   unavailableMessage,
 }: PersistGuestAnnotationStoreOptions): Result<void, Error> {
   if (storage === null) {
-    notifyUserProblem(unavailableMessage);
+    notifyUserProblem("reader-annotations", unavailableMessage);
     return Result.err(
       new ClientOperationError({
         action: `${action}-guest-reader-annotation`,

@@ -17,6 +17,7 @@ import {
 } from "@/api/lib/chat/thread-name-kinds";
 import { TelemetryError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 // A chat thread's name ledger: the names one request minted that every later
@@ -56,15 +57,41 @@ export const EMPTY_CHAT_THREAD_NAMES_READ: ChatThreadNamesRead = {
   toolCallIds: [],
 };
 
-const LEDGER_DEFECT_SINK = failureSink({
-  event: "chat.thread_names.ledger_defect",
+// The ways a thread's names can contradict each other, each its own event.
+const REF_BOUND_TWICE = failureSink({
+  event: "chat.thread_names.ref_bound_twice",
+  expected: [],
+});
+const STORED_BINDING_INVALID = failureSink({
+  event: "chat.thread_names.stored_binding_invalid",
+  expected: [],
+});
+const HELD_SPELLING_REBOUND = failureSink({
+  event: "chat.thread_names.held_spelling_rebound",
   expected: [],
 });
 
-const reportLedgerDefect = (message: string): void => {
-  observeFailure(new TelemetryError({ message }), {
-    sink: LEDGER_DEFECT_SINK,
-  });
+/** What a binding names, independent of its spelling and key order. */
+const refTargetKey = (binding: ChatRefBinding): string => {
+  switch (binding.kind) {
+    case "contact":
+      return JSON.stringify([binding.kind, binding.contact.id]);
+    case "entity":
+      return JSON.stringify([
+        binding.kind,
+        binding.workspace.id,
+        binding.entity.id,
+      ]);
+    case "matter":
+      return JSON.stringify([binding.kind, binding.workspace.id]);
+    case "property":
+      return JSON.stringify([binding.kind, binding.property.id]);
+    case "source":
+      return JSON.stringify([binding.kind, binding.href]);
+    default:
+      binding satisfies never;
+      return panic("Unhandled chat ref binding");
+  }
 };
 
 /**
@@ -119,7 +146,7 @@ const deriveChatThreadNames = async ({
     for (const binding of bindings) {
       const targets =
         targetsByRef.get(binding.ref) ?? new Map<string, ChatRefBinding>();
-      targets.set(JSON.stringify({ ...binding, ref: undefined }), binding);
+      targets.set(refTargetKey(binding), binding);
       targetsByRef.set(binding.ref, targets);
     }
   }
@@ -132,19 +159,29 @@ const deriveChatThreadNames = async ({
     ),
   );
   const refBindings: ChatRefBinding[] = [];
-  const conflicted: string[] = [];
+  const boundTwice: string[] = [];
   for (const [ref, targets] of targetsByRef) {
     const only = targets.size === 1 ? [...targets.values()].at(0) : undefined;
-    if (only === undefined || legacyRefs.has(ref)) {
-      conflicted.push(ref);
-    } else {
+    if (only === undefined) {
+      boundTwice.push(ref);
+    } else if (!legacyRefs.has(ref)) {
       refBindings.push(only);
     }
   }
-  const retiredRefs = [...new Set([...conflicted, ...legacyRefs])];
-  if (retiredRefs.length > 0) {
-    reportLedgerDefect("A chat thread retired refs its history cannot bind");
+  if (boundTwice.length > 0) {
+    observeFailure(
+      new TelemetryError({
+        message: "A chat thread's messages bind one ref to two targets",
+      }),
+      { sink: REF_BOUND_TWICE },
+    );
   }
+  if (legacyRefs.size > 0) {
+    logger.info("chat.thread_names.legacy_refs_retired", {
+      "chat.legacy_ref_count": legacyRefs.size,
+    });
+  }
+  const retiredRefs = [...new Set([...boundTwice, ...legacyRefs])];
   const toolCallIds = [
     ...new Set(
       rows.flatMap(({ toolCallIds: ids }) =>
@@ -196,7 +233,12 @@ export const readChatThreadNames = async ({
           read.refBindings.push(target);
         } else {
           // A binding that no longer parses names nothing it can prove.
-          reportLedgerDefect("A stored chat ref binding is invalid");
+          observeFailure(
+            new TelemetryError({
+              message: "A stored chat ref binding is invalid",
+            }),
+            { sink: STORED_BINDING_INVALID },
+          );
           read.retiredRefs.push(name);
         }
         break;
@@ -217,29 +259,6 @@ export const readChatThreadNames = async ({
   const retired = new Set(read.retiredRefs);
   read.refBindings = read.refBindings.filter(({ ref }) => !retired.has(ref));
   return read;
-};
-
-/** What a binding names, independent of its spelling and key order. */
-const refTargetKey = (binding: ChatRefBinding): string => {
-  switch (binding.kind) {
-    case "contact":
-      return JSON.stringify([binding.kind, binding.contact.id]);
-    case "entity":
-      return JSON.stringify([
-        binding.kind,
-        binding.workspace.id,
-        binding.entity.id,
-      ]);
-    case "matter":
-      return JSON.stringify([binding.kind, binding.workspace.id]);
-    case "property":
-      return JSON.stringify([binding.kind, binding.property.id]);
-    case "source":
-      return JSON.stringify([binding.kind, binding.href]);
-    default:
-      binding satisfies never;
-      return panic("Unhandled chat ref binding");
-  }
 };
 
 /**
@@ -360,7 +379,12 @@ export const recordChatThreadNamesOnTx = async ({
   if (conflicting.length > 0) {
     // Storing the message would show the model a spelling that already
     // names something else in this thread; fail the write instead.
-    reportLedgerDefect("A chat ref spelling was bound to a second target");
+    observeFailure(
+      new TelemetryError({
+        message: "A chat ref spelling was bound to a second target",
+      }),
+      { sink: HELD_SPELLING_REBOUND },
+    );
     return panic("A chat ref spelling was bound to a second target");
   }
   // The ledger records names shown by messages whose write is audited in the

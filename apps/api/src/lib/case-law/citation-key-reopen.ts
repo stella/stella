@@ -26,7 +26,7 @@ export const enqueueCitationKeyReopens = async (
   holders: readonly CitationKeyReopen[],
 ): Promise<void> => {
   const keys = holders.flatMap((holder) =>
-    graphCitationReachFor(holder) === null
+    graphCitationReachFor({ ...holder, identifierType: null }) === null
       ? []
       : [
           {

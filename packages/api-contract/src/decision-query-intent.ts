@@ -133,6 +133,9 @@ const ECLI_RE = /^ecli:[a-z]{2}:[a-z0-9]{1,12}:\d{4}:[a-z0-9.]{1,64}$/iu;
  */
 const CJEU_SHORT_ECLI_RE = /^eu:[ctf]:\d{4}:\d{1,6}$/iu;
 
+/** The same spelling of the European Court of Human Rights' ECLIs. */
+const ECHR_SHORT_ECLI_RE = /^ce:echr:\d{4}:[a-z0-9.]{1,64}$/iu;
+
 type ParseDecisionQueryOptions = {
   readonly grammar?: DecisionDocketGrammar | null | undefined;
   /**
@@ -172,7 +175,7 @@ const ecliIntentOf = (
   if (ECLI_RE.test(folded)) {
     return { type: "identifier", kind: "ecli", value: folded };
   }
-  return CJEU_SHORT_ECLI_RE.test(folded)
+  return CJEU_SHORT_ECLI_RE.test(folded) || ECHR_SHORT_ECLI_RE.test(folded)
     ? { type: "identifier", kind: "ecli", value: `ECLI:${folded}` }
     : null;
 };

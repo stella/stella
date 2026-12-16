@@ -3,7 +3,7 @@ import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import { buildVersionedApiUrl } from "@stll/api-contract";
+import { fileDeliveryLink } from "@stll/api-contract/storage-link";
 import { sha256Base64Url } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
@@ -100,10 +100,6 @@ const storageExpiry = (url: URL): number => {
 };
 
 const deliveryBaseUrl = (): string => env.PUBLIC_URL ?? env.BETTER_AUTH_URL;
-
-/** The link for one grant token. */
-export const fileDeliveryLink = (baseUrl: string, token: string): string =>
-  buildVersionedApiUrl(baseUrl, `/file-content/delivery/${token}`);
 
 const seal = (slot: string, grant: FileDeliveryGrant): string => {
   const iv = randomBytes(IV_LENGTH);

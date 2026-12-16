@@ -281,7 +281,7 @@ const ImportSkillDialogBody = ({
   const uploadFiles = (files: readonly File[]) => {
     const pack = pickSkillPackFile(files);
     if (pack === null) {
-      notifyUserProblem(tSkills("uploadHelp"));
+      notifyUserProblem("expected", tSkills("uploadHelp"));
       return;
     }
     setSkippedFiles([]);

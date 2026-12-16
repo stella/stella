@@ -217,6 +217,9 @@ const FlowRow = ({
         }
         checked={flow.enabled}
         disabled={!canToggle || toggling}
+        disabledReason={
+          canToggle ? t("common.saving") : t("errors.apiCodes.forbidden")
+        }
         onCheckedChange={onToggleEnabled}
       />
     </li>

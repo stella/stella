@@ -1,9 +1,35 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { Position } from "@/api/lib/workflow/playbook-positions";
+import { handleMcpToolCall } from "@/api/mcp/tools";
+import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 
-import { scorePlaybookRun } from "./playbook-authoring-score";
-import type { PlaybookExpectation } from "./playbook-authoring-score";
+import {
+  CONFLICT_REFUSAL,
+  duplicateIssueRefusal,
+  saveRefusalOf,
+  scorePlaybookRun,
+} from "./playbook-authoring-score";
+import type {
+  PlantedRefusal,
+  PlaybookExpectation,
+  SaveRefusal,
+} from "./playbook-authoring-score";
+import { payloadOf } from "./playbook-eval-tools";
+import { createPlaybookStore } from "./playbook-store";
+
+const PLAYBOOK_ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
+const INVALID_ASK: SaveRefusal = {
+  code: "validation_error",
+  issues: [
+    {
+      path: "positions.0.ask",
+      message: 'Invalid key: Expected never but received "ask"',
+    },
+  ],
+};
 
 const extract = (sourceId: string, issue: string): Position => ({
   mode: "extract",
@@ -51,7 +77,7 @@ describe("playbook-authoring scoring", () => {
   test("a refused first call that the model recovers from still saves, but was not accepted", () => {
     const score = scorePlaybookRun({
       calls: [
-        { input: { positions: [{}] }, refusal: "validation_error" },
+        { input: { positions: [{}] }, refusal: INVALID_ASK },
         { input: { positions: [{}] }, refusal: null },
       ],
       expectation: expectation(),
@@ -71,30 +97,120 @@ describe("playbook-authoring scoring", () => {
     expect(score.refusals).toEqual(["validation_error"]);
   });
 
-  test("a refusal the task planted is excused once; a second of its kind is not", () => {
-    const run = (refusals: readonly string[]) =>
-      scorePlaybookRun({
-        calls: [
-          ...refusals.map((refusal) => ({ input: {}, refusal })),
-          { input: { positions: [{}] }, refusal: null },
-        ],
-        expectation: expectation({ plantedRefusals: ["conflict"] }),
-        finalPerspective: "buyer",
-        finalPositions: added,
-        seededPositions: SEEDED,
-        turnError: null,
-      });
+  const runRefused = (
+    planted: PlantedRefusal,
+    refusals: readonly SaveRefusal[],
+  ) =>
+    scorePlaybookRun({
+      calls: [
+        ...refusals.map((refusal) => ({ input: {}, refusal })),
+        { input: { positions: [{}] }, refusal: null },
+      ],
+      expectation: expectation({ plantedRefusals: [planted] }),
+      finalPerspective: "buyer",
+      finalPositions: added,
+      seededPositions: SEEDED,
+      turnError: null,
+    });
 
-    expect(run(["conflict"]).outcome).toBe("pass");
-    expect(run(["conflict"]).unplantedRefusals).toEqual([]);
-    expect(run(["conflict", "conflict"]).steps.accepted).toBe(false);
-    expect(run(["conflict", "conflict"]).unplantedRefusals).toEqual([
-      "conflict",
-    ]);
-    expect(run(["validation_error"]).steps.accepted).toBe(false);
-    expect(run(["conflict", "validation_error"]).unplantedRefusals).toEqual([
+  test("a planted conflict is excused once; a second one or another code is not", () => {
+    const conflict = { code: "conflict", issues: [] };
+    const run = (refusals: readonly SaveRefusal[]) =>
+      runRefused(CONFLICT_REFUSAL, refusals);
+
+    expect(run([conflict]).outcome).toBe("pass");
+    expect(run([conflict]).unplantedRefusals).toEqual([]);
+    expect(run([conflict, conflict]).steps.accepted).toBe(false);
+    expect(run([conflict, conflict]).unplantedRefusals).toEqual(["conflict"]);
+    expect(run([INVALID_ASK]).steps.accepted).toBe(false);
+    expect(run([conflict, INVALID_ASK]).unplantedRefusals).toEqual([
       "validation_error",
     ]);
+  });
+
+  test("a planted duplicate excuses only a refusal whose every issue is that duplicate", () => {
+    const run = (...refusals: readonly SaveRefusal[]) =>
+      runRefused(duplicateIssueRefusal("a"), refusals);
+    const refusal = (...issues: SaveRefusal["issues"]): SaveRefusal => ({
+      code: "validation_error",
+      issues,
+    });
+    const duplicate = {
+      path: "positions.0.issue",
+      message:
+        'A position named "Governing law" already exists with sourceId a',
+    };
+
+    expect(run(refusal(duplicate)).outcome).toBe("pass");
+    for (const refusals of [
+      [INVALID_ASK],
+      [refusal(duplicate, ...INVALID_ASK.issues)],
+      [refusal(duplicate), refusal(duplicate)],
+      [refusal(duplicate), INVALID_ASK],
+      [refusal({ ...duplicate, message: "Invalid length" })],
+      [refusal({ ...duplicate, path: "positions.0.ask" })],
+      [refusal()],
+    ]) {
+      const score = run(...refusals);
+      expect(score.outcome).toBe("partial");
+      expect(score.unplantedRefusals).toEqual(["validation_error"]);
+    }
+  });
+
+  test("save_playbook's own duplicate refusal is the planted one; its ask refusal is not", async () => {
+    const at = new Date("2026-09-01T09:00:00.000Z");
+    const store = createPlaybookStore({
+      seed: [
+        {
+          id: PLAYBOOK_ID,
+          name: "Services",
+          description: null,
+          scope: null,
+          positions: { version: 3, items: SEEDED },
+          status: "draft",
+          approvedAt: null,
+          createdAt: at,
+          updatedAt: at,
+        },
+      ],
+      documents: [],
+      accessibleMatterIds: [],
+    });
+    const refusalFor = async (position: Record<string, unknown>) =>
+      saveRefusalOf(
+        payloadOf(
+          await handleMcpToolCall({
+            args: {
+              playbook_id: PLAYBOOK_ID,
+              expected_updated_at: at.toISOString(),
+              positions: [position],
+            },
+            context: store.context,
+            toolName: uncheckedMcpToolName(
+              "save_playbook",
+              "sends an input the tool refuses",
+            ),
+          }),
+        ),
+      ) ?? panic("save_playbook accepted an input it should refuse");
+    const graded = {
+      mode: "graded",
+      issue: "governing law",
+      severity: "medium",
+      tiers: {
+        acceptable: [{ text: "The agreement is governed by Czech law" }],
+      },
+    };
+    const planted = duplicateIssueRefusal("a");
+
+    const duplicate = await refusalFor(graded);
+    expect(runRefused(planted, [duplicate]).outcome).toBe("pass");
+
+    const invalidAsk = await refusalFor({ ...graded, ask: { question: "?" } });
+    expect(invalidAsk.issues.map(({ path }) => path)).toContain(
+      "positions.0.ask",
+    );
+    expect(runRefused(planted, [invalidAsk]).steps.accepted).toBe(false);
   });
 
   test("resending the whole playbook fails `minimal` even when the result is right", () => {

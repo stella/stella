@@ -9,7 +9,10 @@ import {
 import { planTableChart } from "@/api/handlers/chat/table-chart-plan";
 import type { TableChartDecisionCaller } from "@/api/handlers/chat/table-chart-plan";
 import { toSafeId } from "@/api/lib/branded-types";
-import type { Decision } from "@/api/lib/workflow/decisions/decide";
+import type {
+  Decision,
+  GenerativeUndecidedReason,
+} from "@/api/lib/workflow/decisions/decide";
 import {
   DEFAULT_SYSTEM_ONE_MODEL,
   serializeSystemOneRequest,
@@ -34,7 +37,9 @@ const table = {
     ["2025", "18"],
   ],
 };
-const confident = (selected: string): Decision<ChoiceAnswer> => ({
+type ChartDecision = Decision<ChoiceAnswer, GenerativeUndecidedReason>;
+
+const confident = (selected: string): ChartDecision => ({
   source: "decision-model",
   model: null,
   state: "decided",
@@ -56,7 +61,7 @@ const decisions = () => ({
   column_1: confident("y"),
 });
 const askWith =
-  (answers: Record<string, Decision<ChoiceAnswer>>): TableChartDecisionCaller =>
+  (answers: Record<string, ChartDecision>): TableChartDecisionCaller =>
   async () =>
     await Promise.resolve({ decisions: answers, model: "test" });
 
@@ -117,15 +122,18 @@ describe("table chart decisions", () => {
   });
 
   test("abstaining and unavailable answers preserve the table", async () => {
-    for (const reason of ["below-floor", "no-backend", "failed"] as const) {
+    for (const open of [
+      { reason: "refusal" },
+      { reason: "failed", failureReason: "network_timeout" },
+    ] as const) {
       for (const key of Object.keys(decisions())) {
         const unavailable = {
           source: "decision-model",
           model: null,
           state: "undecided",
-          reason,
+          ...open,
           confidence: null,
-        } as const satisfies Decision<ChoiceAnswer>;
+        } as const satisfies ChartDecision;
         const answers = Object.fromEntries(
           Object.entries(decisions()).map(
             ([id, decision]) =>

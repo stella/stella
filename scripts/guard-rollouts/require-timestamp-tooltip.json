@@ -1,8 +1,7 @@
 {
   "id": "require-timestamp-tooltip",
   "rules": ["require-timestamp-tooltip/require-timestamp-tooltip"],
-  "type": "changed-lines",
-  "expiresAt": "2026-12-01T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--bun",

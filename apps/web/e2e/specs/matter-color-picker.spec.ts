@@ -1,3 +1,5 @@
+import { apiGet } from "../helpers/api";
+import type { ApiOk } from "../helpers/route-mock";
 import { expect, test } from "../helpers/test";
 import { PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS } from "../helpers/wait-budgets";
 import { createTestWorkspace, deleteTestWorkspace } from "../helpers/workspace";
@@ -54,6 +56,11 @@ test("sidebar color picker stays open when custom colors are expanded", async ({
     await customColorInput.fill("12AB34");
     const colorUpdateResponse = await colorUpdate;
     expect(colorUpdateResponse.ok()).toBe(true);
+    const saved = await apiGet<ApiOk<"v1/workspaces/:workspaceId", "get">>(
+      request,
+      `/workspaces/${workspace.id}`,
+    );
+    expect(saved.color).toBe("#12AB34");
 
     await expect(customColorInput).toHaveValue("12AB34");
     await expect(customColorInput).toBeVisible();

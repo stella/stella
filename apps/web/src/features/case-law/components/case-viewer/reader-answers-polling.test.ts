@@ -1,4 +1,3 @@
-/* oxlint-disable require-contract-domains/require-contract-domains -- Nonempty generator sizes bound test workload, not an API limit; the claim window comes from the shared contract. */
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 

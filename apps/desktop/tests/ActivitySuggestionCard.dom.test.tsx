@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { panic } from "better-result";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 
+import type { DraftSends } from "../src/activity/billing-draft-logic";
 import type { DraftConsentStatus } from "../src/activity/billing-draft-transport";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
@@ -635,12 +637,83 @@ describe("a failed draft", () => {
   });
 });
 
+const SENDS: DraftSends = {
+  appNames: ["Example Editor", "Example Mail"],
+  documentNames: ["Lease draft.docx"],
+  windowTitles: [],
+  browserHosts: ["registry.example"],
+};
+
+describe("what a draft sends", () => {
+  const ready = (
+    draft: { narrativeLanguage: string } | null,
+    sends: typeof SENDS = SENDS,
+  ): CardProps["assist"] => ({
+    canRestoreTemplate: false,
+    canUndo: false,
+    draft,
+    refineFailure: null,
+    sends,
+    type: "ready",
+  });
+  /** The text of the sends list, `null` while it is collapsed. */
+  const sendsList = () => {
+    const list = document.querySelector("[data-activity-draft-sends] p");
+    const shown = list?.closest("[hidden]") === null;
+    return shown ? (list.parentElement?.textContent ?? "") : null;
+  };
+
+  test("before the first draft, the card names every recorded name it would send, and nothing it would not", async () => {
+    await renderAssist(ready(null));
+    const text = sendsList() ?? panic("The list is in sight");
+    expect(text).toContain(messages.aiDraftSends);
+    expect(text).toContain("Example Editor");
+    expect(text).toContain("Example Mail");
+    expect(text).toContain("Lease draft.docx");
+    expect(text).toContain("registry.example");
+    // No window titles are sent, so none are named.
+    expect(text).not.toContain(
+      messages.aiDraftSendsTitles.replace("{names}", ""),
+    );
+    expect(
+      testing.screen.getByRole("button", { name: messages.aiDraftWrite }),
+    ).toBeDefined();
+  });
+
+  test("a range with nothing recorded says no recorded names are sent, with no empty list", async () => {
+    await renderAssist(
+      ready(null, {
+        appNames: [],
+        documentNames: [],
+        windowTitles: [],
+        browserHosts: [],
+      }),
+    );
+    expect(sendsList()).toBe(messages.aiDraftSendsNothingRecorded);
+    expect(document.querySelector("[data-activity-draft-sends] ul")).toBeNull();
+  });
+
+  test("after a draft, the same list is a click away", async () => {
+    await renderAssist(ready({ narrativeLanguage: "en-GB" }));
+    expect(sendsList()).toBeNull();
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", {
+          name: messages.aiDraftWhatIsSent,
+        }),
+      );
+    });
+    expect(sendsList()).toContain("Lease draft.docx");
+  });
+});
+
 describe("a draft in place", () => {
   const ready = (narrativeLanguage: string): CardProps["assist"] => ({
     canRestoreTemplate: true,
     canUndo: false,
     draft: { narrativeLanguage },
     refineFailure: null,
+    sends: SENDS,
     type: "ready",
   });
 

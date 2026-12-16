@@ -6,18 +6,104 @@
 
 import { panic } from "better-result";
 
+import { isRecord } from "@/api/lib/type-guards";
 import type {
   PlaybookScope,
   Position,
 } from "@/api/lib/workflow/playbook-positions";
 
+import { errorCodeOf } from "./playbook-eval-tools";
+
 type PlaybookPerspective = NonNullable<PlaybookScope["perspective"]>;
+
+/** A refused call's error envelope: its code and every issue it named. */
+export type SaveRefusal = {
+  code: string;
+  issues: readonly { path: string; message: string }[];
+};
 
 export type SaveCallRecord = {
   /** The raw input, before any parse: a refused call is kept whole. */
   input: unknown;
-  /** The envelope code of a refused call; `null` when the call saved. */
-  refusal: string | null;
+  /** `null` when the call saved. */
+  refusal: SaveRefusal | null;
+};
+
+const textOrBlank = (value: unknown): string =>
+  typeof value === "string" ? value : "";
+
+/**
+ * A refused save with every issue its envelope named. An issue that does not
+ * read is kept blank, so it still counts as one that no pattern matches.
+ */
+export const saveRefusalOf = (payload: unknown): SaveRefusal | null => {
+  const code = errorCodeOf(payload);
+  if (code === null) {
+    return null;
+  }
+  const error = isRecord(payload) ? payload["error"] : undefined;
+  const issues = isRecord(error) ? error["issues"] : undefined;
+  return {
+    code,
+    issues: Array.isArray(issues)
+      ? issues.map((issue: unknown) => ({
+          path: textOrBlank(isRecord(issue) ? issue["path"] : undefined),
+          message: textOrBlank(isRecord(issue) ? issue["message"] : undefined),
+        }))
+      : [],
+  };
+};
+
+/** A refusal a task causes on purpose, as data. */
+export type PlantedRefusal = {
+  code: string;
+  /**
+   * What every issue of the refusal must be: a path pattern and a fragment of
+   * the message. `null` when the code alone identifies the refusal.
+   */
+  issue: { path: { source: string; flags: string }; message: string } | null;
+};
+
+/**
+ * Adding a position whose issue the stored position `sourceId` already holds.
+ * The envelope code is the one for any bad input, so the issue tells them apart.
+ */
+export const duplicateIssueRefusal = (sourceId: string): PlantedRefusal => ({
+  code: "validation_error",
+  issue: {
+    path: { source: "^positions\\.\\d+\\.issue$", flags: "u" },
+    message: `already exists with sourceId ${sourceId}`,
+  },
+});
+
+/**
+ * A stale `expected_updated_at`. The envelope names no issue, so a conflict the
+ * model caused itself (an invented token) is excused as the planted one.
+ */
+export const CONFLICT_REFUSAL: PlantedRefusal = {
+  code: "conflict",
+  issue: null,
+};
+
+const isPlantedRefusal = (
+  { code, issues }: SaveRefusal,
+  planted: PlantedRefusal,
+): boolean => {
+  if (code !== planted.code) {
+    return false;
+  }
+  if (planted.issue === null) {
+    return true;
+  }
+  const { path, message } = planted.issue;
+  const pathPattern = new RegExp(path.source, path.flags);
+  return (
+    issues.length > 0 &&
+    issues.every(
+      (issue) =>
+        pathPattern.test(issue.path) && issue.message.includes(message),
+    )
+  );
 };
 
 type GradedPosition = Extract<Position, { mode: "graded" }>;
@@ -161,10 +247,10 @@ export type PlaybookExpectation = {
   /** Seeded positions no call should have altered, by `sourceId`. */
   untouchedSourceIds: readonly string[];
   /**
-   * Refusals the task plants on purpose (a stale token, a duplicate issue), by
-   * envelope code. Meeting one is the scenario, not a contract failure.
+   * Refusals the task plants on purpose (a stale token, a duplicate issue).
+   * Meeting one is the scenario, not a contract failure.
    */
-  plantedRefusals: readonly string[];
+  plantedRefusals: readonly PlantedRefusal[];
   /** Positions one call may carry: the ones the brief asked to add or change. */
   maxPositionsPerCall: number;
   /**
@@ -228,17 +314,21 @@ export const scorePlaybookRun = ({
   const refusals = calls.flatMap(({ refusal }) =>
     refusal === null ? [] : [refusal],
   );
-  // Each planted refusal excuses one refusal of its code; the rest are the
+  // Each planted refusal excuses one refusal that matches it; the rest are the
   // contract (or the model) failing, and are what `accepted` reports.
   const excusable = [...expectation.plantedRefusals];
-  const unplantedRefusals = refusals.filter((code) => {
-    const index = excusable.indexOf(code);
-    if (index === -1) {
-      return true;
-    }
-    excusable.splice(index, 1);
-    return false;
-  });
+  const unplantedRefusals = refusals
+    .filter((refusal) => {
+      const index = excusable.findIndex((planted) =>
+        isPlantedRefusal(refusal, planted),
+      );
+      if (index === -1) {
+        return true;
+      }
+      excusable.splice(index, 1);
+      return false;
+    })
+    .map(({ code }) => code);
   const defects: string[] = [];
   const held = new Set(
     (finalPositions ?? []).map(({ issue }) => issueKey(issue)),
@@ -295,22 +385,29 @@ export const scorePlaybookRun = ({
     );
   }
 
+  const refusalCodes = refusals.map(({ code }) => code);
   if (turnError !== null) {
     return {
       outcome: "error",
       steps,
-      refusals,
+      refusals: refusalCodes,
       unplantedRefusals,
       defects: [turnError],
     };
   }
   if (calls.length === 0) {
-    return { outcome: "no-call", steps, refusals, unplantedRefusals, defects };
+    return {
+      outcome: "no-call",
+      steps,
+      refusals: refusalCodes,
+      unplantedRefusals,
+      defects,
+    };
   }
   return {
     outcome: Object.values(steps).every(Boolean) ? "pass" : "partial",
     steps,
-    refusals,
+    refusals: refusalCodes,
     unplantedRefusals,
     defects,
   };

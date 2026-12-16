@@ -1681,6 +1681,7 @@ export const installPgliteServiceClientCredentialCascade = async (
 const CASE_LAW_COVERAGE_SUMMARY_MIGRATIONS = [
   "20261027160000_case_law_coverage_summary",
   "20261029141500_case_law_coverage_snapshot_freshness",
+  "20261215190100_case_law_coverage_summary_v1_contract",
 ] as const;
 
 /** Install the summary reader and its privileges from the committed migrations, in order. */
@@ -1697,6 +1698,7 @@ export const installPgliteCaseLawCoverageSummary = async (
       source.startsWith("CREATE FUNCTION") ||
       source.startsWith("REVOKE ALL ON FUNCTION") ||
       source.startsWith("GRANT EXECUTE ON FUNCTION") ||
+      source.startsWith("DROP FUNCTION") ||
       source.startsWith('ALTER TABLE "case_law_coverage_summaries" FORCE')
     );
   });

@@ -3,14 +3,27 @@ import { panic, Result } from "better-result";
 
 import { createPipelineContext, deanonymise } from "@stll/anonymize";
 import type { PipelineContext } from "@stll/anonymize";
-import { CHAT_SEND_MODE } from "@stll/anonymize-chat";
-import type { ChatSendMode } from "@stll/anonymize-chat";
+import {
+  CHAT_SEND_MODE,
+  CHAT_TRANSPORT_ERROR_CODE,
+} from "@stll/anonymize-chat";
+import type {
+  ChatSendMode,
+  ChatTransportErrorCode,
+} from "@stll/anonymize-chat";
 import { PLAIN_TEXT_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 
 import type { ScopedDb } from "@/api/db/safe-db-types";
-import { refuseAnonymizedCrossing } from "@/api/handlers/chat/anonymization-refusal";
-import type { AnonymizationRefusal } from "@/api/handlers/chat/anonymization-refusal";
+import {
+  CONNECTOR_TOOL_NAME_REFUSAL_CODE,
+  refuseAnonymizedCrossing,
+  TOOL_REQUIRES_ANONYMIZATION_CODE,
+} from "@/api/handlers/chat/anonymization-refusal";
+import type {
+  AnonymizationRefusalCode,
+  AnonymizationRefusalError,
+} from "@/api/handlers/chat/anonymization-refusal";
 import { CHAT_MAX_FILE_BYTES } from "@/api/handlers/chat/attachment-validation";
 import type { chatMessageFromPersisted } from "@/api/handlers/chat/chat-message-parts";
 import {
@@ -752,7 +765,12 @@ const walkLenient = (value: unknown, replacer: LenientReplacer): unknown => {
   return Object.fromEntries(entries);
 };
 
-type BoundaryRefusal = AnonymizationRefusal;
+type BoundaryRefusal = AnonymizationRefusalError;
+
+/** Why a connector's tools were not prepared. */
+type ConnectorToolRefusal =
+  | BoundaryRefusal
+  | AnonymizationRefusalError<422, typeof CONNECTOR_TOOL_NAME_REFUSAL_CODE>;
 
 /**
  * Nothing reaches the provider when anonymization did not complete: the
@@ -766,13 +784,15 @@ const anonymizationFailure = (
   refuseAnonymizedCrossing({
     cause,
     message: "Failed to anonymize content before sending it to the AI.",
-    offerRawRetry: false,
+    code: CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed,
     reason,
     site: "text_batch",
     status: 500,
   });
 
-type TextReplacement =
+type TextReplacement<
+  TCode extends AnonymizationRefusalCode = ChatTransportErrorCode,
+> =
   | {
       type: "replace";
       text: string;
@@ -781,6 +801,7 @@ type TextReplacement =
   | {
       type: "reject-if-changed";
       text: string;
+      code: TCode;
       message: string;
     };
 
@@ -959,15 +980,19 @@ const applyEarlierMappings = (
   };
 };
 
-const prepareTextBatchForThirdParty = async ({
+const prepareTextBatchForThirdParty = async <
+  TCode extends AnonymizationRefusalCode = ChatTransportErrorCode,
+>({
   boundary,
   sourceAlreadyEncoded = false,
   replacements,
 }: {
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
   sourceAlreadyEncoded?: boolean;
-  replacements: TextReplacement[];
-}): Promise<Result<void, BoundaryRefusal>> => {
+  replacements: TextReplacement<TCode>[];
+}): Promise<
+  Result<void, BoundaryRefusal | AnonymizationRefusalError<422, TCode>>
+> => {
   const fields = replacements.map((replacement) => replacement.text);
   if (fields.every((field) => field.length === 0)) {
     return Result.ok(undefined);
@@ -1003,7 +1028,7 @@ const prepareTextBatchForThirdParty = async ({
       return Result.err(
         refuseAnonymizedCrossing({
           message: replacement.message,
-          offerRawRetry: true,
+          code: replacement.code,
           reason: "field_boundary",
           site: "text_batch",
           status: 422,
@@ -1038,33 +1063,41 @@ const queueTextReplacement = (
   replacements.push({ type: "replace", text, apply });
 };
 
-const queueOpaqueTextCheck = ({
+const queueOpaqueTextCheck = <TCode extends AnonymizationRefusalCode>({
+  code,
   message,
   replacements,
   text,
 }: {
+  code: TCode;
   message: string;
-  replacements: TextReplacement[];
+  replacements: TextReplacement<TCode>[];
   text: string;
 }) => {
   if (text.length === 0) {
     return;
   }
 
-  replacements.push({ type: "reject-if-changed", text, message });
+  replacements.push({ type: "reject-if-changed", text, code, message });
 };
 
-const validateOpaqueTextForThirdParty = async ({
+const checkConnectorToolName = async ({
   boundary,
-  message,
-  text,
+  name,
 }: {
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>;
-  message: string;
-  text: string;
-}): Promise<Result<void, BoundaryRefusal>> => {
-  const replacements: TextReplacement[] = [];
-  queueOpaqueTextCheck({ message, replacements, text });
+  name: string;
+}): Promise<Result<void, ConnectorToolRefusal>> => {
+  const replacements: TextReplacement<
+    typeof CONNECTOR_TOOL_NAME_REFUSAL_CODE
+  >[] = [];
+  queueOpaqueTextCheck({
+    code: CONNECTOR_TOOL_NAME_REFUSAL_CODE,
+    message:
+      "MCP tool names that contain sensitive data cannot cross an anonymized third-party boundary.",
+    replacements,
+    text: name,
+  });
   return await prepareTextBatchForThirdParty({ boundary, replacements });
 };
 
@@ -1080,7 +1113,7 @@ const anonymizePlainTextFile = ({
       refuseAnonymizedCrossing({
         message:
           "Cannot send this attachment to the AI in anonymized mode because stella cannot extract and anonymize it safely.",
-        offerRawRetry: true,
+        code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
         reason: "unsupported_content",
         site: "attachment",
         status: 422,
@@ -1100,7 +1133,7 @@ const anonymizePlainTextFile = ({
         cause: parsed.error,
         message:
           "Cannot send this attachment to the AI in anonymized mode because stella cannot read it as text.",
-        offerRawRetry: true,
+        code: CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal,
         reason: "unsupported_content",
         site: "attachment",
         status: 422,
@@ -1198,7 +1231,7 @@ const refuseUnpreparedPart = (
   Result.err(
     refuseAnonymizedCrossing({
       message: `Cannot send a stored ${partType} part to the AI in anonymized mode.`,
-      offerRawRetry: true,
+      code: CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
       reason: "unsupported_content",
       site: "stored_part",
       status: 422,
@@ -1751,7 +1784,7 @@ const anonymizeToolResultContent = ({
       refuseAnonymizedCrossing({
         message:
           "Inline rich-media data cannot cross an anonymized third-party boundary.",
-        offerRawRetry: false,
+        code: CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
         reason: "unsupported_content",
         site: "rich_media",
         status: 422,
@@ -1770,6 +1803,7 @@ const anonymizeToolResultContent = ({
     }
 
     queueOpaqueTextCheck({
+      code: CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal,
       message:
         "Rich-media URLs that contain sensitive data cannot cross an anonymized third-party boundary.",
       replacements,
@@ -1967,7 +2001,7 @@ export const prepareToolsForThirdParty = ({
             throw refuseAnonymizedCrossing({
               message:
                 "External chat tools require anonymized mode before stella can call them.",
-              offerRawRetry: false,
+              code: TOOL_REQUIRES_ANONYMIZATION_CODE,
               reason: "mode_policy",
               site: "external_tool",
               status: 422,
@@ -2189,7 +2223,7 @@ const prepareMcpServerToolsForThirdParty = async ({
   index?: number;
   prepared?: AnyServerTool[];
   tools: AnyServerTool[];
-}): Promise<Result<AnyServerTool[], BoundaryRefusal>> => {
+}): Promise<Result<AnyServerTool[], ConnectorToolRefusal>> => {
   const tool = tools.at(index);
   if (tool === undefined) {
     return Result.ok(prepared);
@@ -2211,16 +2245,14 @@ const prepareMcpServerToolsForThirdParty = async ({
 const prepareMcpServerToolForThirdParty = async (
   boundary: Extract<ChatThirdPartyBoundary, { type: "anonymized" }>,
   tool: AnyServerTool,
-): Promise<Result<AnyServerTool, BoundaryRefusal>> => {
+): Promise<Result<AnyServerTool, ConnectorToolRefusal>> => {
   reserveThirdPartyBoundarySourcePlaceholders({ boundary, value: tool });
   const prepared = { ...tool };
   const providerName: unknown = Reflect.get(prepared, "name");
   if (typeof providerName === "string") {
-    const nameCheck = await validateOpaqueTextForThirdParty({
+    const nameCheck = await checkConnectorToolName({
       boundary,
-      message:
-        "MCP tool names that contain sensitive data cannot cross an anonymized third-party boundary.",
-      text: providerName,
+      name: providerName,
     });
     if (Result.isError(nameCheck)) {
       return Result.err(nameCheck.error);

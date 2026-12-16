@@ -7,10 +7,8 @@ import {
 import { panic } from "better-result";
 
 import { RESOURCE_TYPE } from "@stll/api-contract";
-import { fetchWithTimeout } from "@stll/fetch";
 
 import { api } from "@/lib/api";
-import { toBrowserApiUrl } from "@/lib/api-origins";
 import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import { STALE_TIME } from "@/lib/consts";
 import {
@@ -19,6 +17,7 @@ import {
   toAPIError,
   unwrapApiResponse,
 } from "@/lib/errors/api";
+import { fetchStorageArrayBuffer } from "@/lib/files/storage-fetch";
 import { memberKnowledgeKeys } from "@/lib/knowledge/knowledge-cache";
 import {
   chatSkillAvailabilityKey,
@@ -448,21 +447,12 @@ export const templateDocxBufferOptions = (
   // oxlint-disable-next-line @tanstack/query/exhaustive-deps -- the delivery URL rotates; keep the cache keyed on the stable template id.
   queryOptions({
     queryKey: knowledgeKeys.templates.docxBuffer(organizationId, templateId),
-    queryFn: async ({ signal }) => {
-      const response = await fetchWithTimeout(toBrowserApiUrl(downloadUrl), {
+    queryFn: async ({ signal }) =>
+      await fetchStorageArrayBuffer(downloadUrl, {
         signal,
-        timeoutMs: 15_000,
-      });
-
-      if (!response.ok) {
-        throw new APIError({
-          status: response.status,
-          message: "Failed to fetch template document from storage",
-        });
-      }
-
-      return response.arrayBuffer();
-    },
+        purpose: "display",
+        deadlineMs: 15_000,
+      }),
     staleTime: STALE_TIME.FIVE.MINUTES,
   });
 

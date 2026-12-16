@@ -1626,6 +1626,110 @@ describe("extractCitations", () => {
     expect(citations[0]?.citationText).toBe("ECLI:EU:C:2020:123");
   });
 
+  test("extracts the short ECLI a judgment cites the Court of Human Rights by", () => {
+    const ecli = "CE:ECHR:2018:0405JUD004016012";
+    const citations = extractCitations([
+      {
+        index: 0,
+        text: `ECtHR, 5 April 2018, Zubac v. Croatia, ${ecli}, § 78, and ${ecli}.`,
+      },
+    ]);
+    expect(
+      citations.map(({ citationText, identifierType }) => ({
+        citationText,
+        identifierType,
+      })),
+    ).toEqual([
+      { citationText: ecli, identifierType: DECISION_IDENTIFIER_TYPES.ECLI },
+    ]);
+  });
+
+  describe("a short Court of Human Rights ECLI", () => {
+    const shortEclisIn = (text: string) =>
+      extractCitations([{ index: 0, text }]).flatMap(({ citationText }) =>
+        citationText.startsWith("CE:") ? [citationText] : [],
+      );
+
+    test.each([
+      "CE:ECHR:2018:0405JUD004016012",
+      "CE:ECHR:1998:0112DEC002648295",
+      "CE:ECHR:1999:1027REP002267693",
+    ])("is read for each document type that has one: %s", (ecli) => {
+      for (const text of [
+        ecli,
+        `(${ecli})`,
+        `„${ecli}“`,
+        `viz ${ecli}, § 78`,
+      ]) {
+        expect(shortEclisIn(text), text).toEqual([ecli]);
+      }
+    });
+
+    test.each([
+      ["a wrapped ordinal", "CE:ECHR:2018:0405JUD 004016012"],
+      ["a short application number", "CE:ECHR:2018:0405JUD00401601"],
+      ["a long application number", "CE:ECHR:2018:0405JUD0040160123"],
+      ["a year before the Court", "CE:ECHR:1918:0405JUD004016012"],
+      ["no such month", "CE:ECHR:2018:1305JUD004016012"],
+      ["no such day", "CE:ECHR:2018:0432JUD004016012"],
+      ["no such document type", "CE:ECHR:2018:0405XYZ004016012"],
+    ])("is not read from %s", (_, text) => {
+      expect(shortEclisIn(`see ${text} there`)).toEqual([]);
+    });
+
+    test.each([
+      "https://example.org/CE:ECHR:2018:0405JUD004016012",
+      "https://example.org/?ecli=CE:ECHR:2018:0405JUD004016012",
+      "https://example.org/?a=1&CE:ECHR:2018:0405JUD004016012",
+      'https://example.org/#{"ecli":["CE:ECHR:2018:0405JUD004016012"]}',
+      "example.org/law?ecli=CE:ECHR:2018:0405JUD004016012",
+    ])("is not read inside an address: %s", (address) => {
+      expect(shortEclisIn(`dostupné na ${address}`)).toEqual([]);
+    });
+
+    test("is read in the prose after an address", () => {
+      expect(
+        shortEclisIn(
+          "https://example.org/a CE:ECHR:2018:0405JUD004016012, § 78",
+        ),
+      ).toEqual(["CE:ECHR:2018:0405JUD004016012"]);
+    });
+
+    test("keeps its printed place beside addresses", () => {
+      const ecli = "CE:ECHR:2018:0405JUD004016012";
+      const address = `https://example.org/😀/é?a=(${ecli})`;
+      const text = `${address} viz ${ecli} a ${address}`;
+      const [citation] = extractCitations([{ index: 0, text }]);
+      expect(citation?.citationText).toBe(ecli);
+      expect(shortEclisIn(text)).toEqual([ecli]);
+      expect(shortEclisIn(`${address} a ${address}`)).toEqual([]);
+    });
+
+    test("ends where the full form ends, whatever follows it", () => {
+      const short = "CE:ECHR:2018:0405JUD004016012";
+      for (const tail of ["", ".", ", § 78", ")", ".A", ".A further", ".1."]) {
+        const [full] = extractCitations([
+          { index: 0, text: `see ECLI:${short}${tail}` },
+        ]);
+        const [bare] = extractCitations([
+          { index: 0, text: `see ${short}${tail}` },
+        ]);
+        expect(`ECLI:${bare?.citationText ?? ""}`, tail).toBe(
+          full?.citationText ?? "",
+        );
+      }
+    });
+  });
+
+  test("reads a Court of Human Rights ECLI once, under one key in either spelling", () => {
+    const short = "CE:ECHR:2018:0405JUD004016012";
+    const citations = extractCitations([
+      { index: 0, text: `rozsudek ECLI:${short}, dále jen ${short}` },
+    ]);
+    expect(citations).toHaveLength(1);
+    expect(citations[0]?.citationText).toBe(`ECLI:${short}`);
+  });
+
   test("extracts an ECLI whose court code carries a court number", () => {
     // Verbatim from a prod Slovak decision header, minus the judge field.
     // Slovak cities with several courts of one kind number them, and the

@@ -734,7 +734,7 @@ const useFlowEditorDraft = ({
     }
     const problem = flowDraftProblem(draft);
     if (problem !== null) {
-      notifyUserProblem(t(problem));
+      notifyUserProblem("expected", t(problem));
       return;
     }
 

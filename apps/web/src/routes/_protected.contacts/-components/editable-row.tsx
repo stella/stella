@@ -81,7 +81,7 @@ export const EditableRow = ({
         policy.maxLength !== null &&
         trimmed.length > policy.maxLength
       ) {
-        notifyUserProblem(t("errors.actionFailed"));
+        notifyUserProblem("contact-edit", t("errors.actionFailed"));
         return;
       }
 
@@ -102,7 +102,7 @@ export const EditableRow = ({
         });
         if (result.status === "invalid") {
           const message = t("errors.actionFailed");
-          notifyUserProblem(message);
+          notifyUserProblem("expected", message);
           setError(message);
           return;
         }
@@ -111,14 +111,14 @@ export const EditableRow = ({
         const result = buildNumericContactPayload(field, trimmed);
         if (result.status === "invalid") {
           const message = t("errors.actionFailed");
-          notifyUserProblem(message);
+          notifyUserProblem("expected", message);
           setError(message);
           return;
         }
         payload = result.payload;
       } else {
         if (field === "displayName" && !trimmed) {
-          notifyUserProblem(t("errors.actionFailed"));
+          notifyUserProblem("contact-edit", t("errors.actionFailed"));
           return;
         }
         payload = buildTextContactPayload(field, trimmed);

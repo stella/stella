@@ -2,6 +2,7 @@ import { isTaggedError, panic, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat/transport-error";
+import type { ChatTransportErrorCode } from "@stll/anonymize-chat/transport-error";
 import {
   ACTION_ADMISSION_REFUSALS,
   isActionAdmissionCode,
@@ -505,6 +506,20 @@ const SSO_SETTINGS_REFUSAL_ERROR_KEYS = {
     "errors.apiCodes.scimOperationFailed",
 } as const satisfies Record<SsoSettingsRefusalCode, TranslationKey>;
 
+/** What each refusal at the anonymized boundary tells the member. */
+export const CHAT_TRANSPORT_ERROR_KEYS = {
+  [CHAT_TRANSPORT_ERROR_CODE.thirdPartyBoundaryRefusal]:
+    "chat.sendErrorAnonymizationBlocked",
+  [CHAT_TRANSPORT_ERROR_CODE.anonymizedToolMediaRefusal]:
+    "chat.sendErrorAnonymizedToolMedia",
+  [CHAT_TRANSPORT_ERROR_CODE.agentRunAnonymizedRefusal]:
+    "errors.apiCodes.agentRunAnonymizedRefusal",
+  [CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal]:
+    "errors.apiCodes.localRunAnonymizedRefusal",
+  [CHAT_TRANSPORT_ERROR_CODE.anonymizationFailed]:
+    "chat.sendErrorAnonymizationFailed",
+} as const satisfies Record<ChatTransportErrorCode, TranslationKey>;
+
 const CODE_ERROR_KEYS = {
   [TIME_ENTRY_RATE_REQUIRED_CODE]: "billing.rates.effectiveRateRequired",
   [IDEMPOTENCY_IN_PROGRESS_CODE]: "errors.apiCodes.idempotencyInProgress",
@@ -512,6 +527,7 @@ const CODE_ERROR_KEYS = {
   ...AI_FAILURE_ERROR_KEYS,
   ...CHAT_LOCAL_RUN_REFUSAL_ERROR_KEYS,
   ...CHAT_INPUT_REFUSAL_ERROR_KEYS,
+  ...CHAT_TRANSPORT_ERROR_KEYS,
   ...MODEL_RUN_CAP_ERROR_KEYS,
   ...INVOICE_ISSUE_ERROR_KEYS,
   ...SHAREPOINT_REFUSAL_ERROR_KEYS,
@@ -578,8 +594,6 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.legalSourceEntityLimitReached",
   legal_source_file_property_missing:
     "errors.apiCodes.legalSourceFilePropertyMissing",
-  [CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal]:
-    "errors.apiCodes.localRunAnonymizedRefusal",
   mcp_oauth_binding_invalid: "errors.apiCodes.mcpAuthorizationApprovalRequired",
   mcp_authorization_approval_required:
     "errors.apiCodes.mcpAuthorizationApprovalRequired",
@@ -598,7 +612,6 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillFromChatWithdrawn",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "session.sso.signInRequiredDescription",
-  third_party_boundary_refusal: "errors.apiCodes.thirdPartyBoundaryRefusal",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,
   [API_VERSION_CONFLICT_ERROR_CODE]: "errors.apiCodes.versionConflict",

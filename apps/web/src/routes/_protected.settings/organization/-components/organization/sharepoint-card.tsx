@@ -135,6 +135,11 @@ const SharepointEnablement = ({
           <Switch
             checked={enabled}
             disabled={!canEdit || mutation.isPending}
+            disabledReason={
+              canEdit
+                ? t("common.saving")
+                : t("settings.organization.desktopAIActions.adminOnly")
+            }
             id={switchId}
             onCheckedChange={(next) => {
               if (next) {

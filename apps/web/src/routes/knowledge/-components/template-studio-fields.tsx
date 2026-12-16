@@ -1127,7 +1127,7 @@ const FieldConditionSection = ({
           className="self-start"
           onClick={() => {
             if (actions?.wrapFieldInCondition(field.path) !== true) {
-              notifyUserProblem(t("errors.actionFailed"));
+              notifyUserProblem("template-edit", t("errors.actionFailed"));
             }
           }}
           size="sm"
@@ -1164,7 +1164,7 @@ const FieldConditionSection = ({
         disabledReason={t("templates.studio.removeConditionBlocked")}
         onClick={() => {
           if (actions?.unwrapFieldCondition(field.path) !== true) {
-            notifyUserProblem(t("errors.actionFailed"));
+            notifyUserProblem("template-edit", t("errors.actionFailed"));
           }
         }}
         size="sm"
@@ -1249,7 +1249,7 @@ export const FieldFace = ({
     const applied = actions?.setFieldRepeatable(field.path, next) ?? false;
     if (!applied) {
       pendingFieldFaceScrollTop = null;
-      notifyUserProblem(t("errors.actionFailed"));
+      notifyUserProblem("template-edit", t("errors.actionFailed"));
     }
   };
 
@@ -1730,7 +1730,7 @@ const ClauseSlotEditor = ({
       setEditing(false);
       return;
     }
-    notifyUserProblem(t("clauses.renameSlotInvalid"));
+    notifyUserProblem("expected", t("clauses.renameSlotInvalid"));
   };
 
   if (!editing) {
@@ -1800,7 +1800,7 @@ const FieldPathEditor = ({
       setEditing(false);
       return;
     }
-    notifyUserProblem(t("templates.studio.renameFieldInvalid"));
+    notifyUserProblem("expected", t("templates.studio.renameFieldInvalid"));
   };
 
   if (!editing) {

@@ -24,7 +24,7 @@ export const notifyNewThreadHandoffError = (
 ): void => {
   const t = getTranslator();
   if (findChatRequestError(error)?.kind === "not_started") {
-    notifyUserProblem(t("chat.sendErrorNotStarted"));
+    notifyUserProblem("expected", t("chat.sendErrorNotStarted"));
     return;
   }
   notifyUserError(error, t("chat.sendErrorMessageEmpty"));

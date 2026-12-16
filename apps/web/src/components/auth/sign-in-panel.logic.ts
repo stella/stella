@@ -58,12 +58,9 @@ export type SignInEntryMethod =
   (typeof SIGN_IN_ENTRY_METHOD)[keyof typeof SIGN_IN_ENTRY_METHOD];
 
 /**
- * Whether the password form for the one password account stands in for the
- * email step. The page shows one or the other, never both: two forms that
- * each ask for an address read as one broken form.
+ * The email and password forms share the address but never appear together.
  */
-export type PasswordEntry =
-  { type: "closed" } | { type: "open"; email: string };
+export type PasswordEntry = { type: "closed" | "open"; email: string };
 
 export const initialPasswordEntry = ({
   entryMethod,
@@ -76,7 +73,7 @@ export const initialPasswordEntry = ({
   // Asked for by link, or the only way to type an address on this page.
   (entryMethod === SIGN_IN_ENTRY_METHOD.password || !options.showEmailOtp)
     ? { type: "open", email: "" }
-    : { type: "closed" };
+    : { type: "closed", email: "" };
 
 /**
  * Sign-in methods as better-auth's last-login-method plugin names them in

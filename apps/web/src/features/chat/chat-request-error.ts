@@ -1,10 +1,11 @@
 import { TaggedError } from "better-result";
 
 import {
-  CHAT_TRANSPORT_ERROR_CODE,
-  isThirdPartyBoundaryRefusalError,
+  CHAT_TRANSPORT_ERROR_CODES,
+  CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND,
   parseChatTransportErrorMessage,
 } from "@stll/anonymize-chat";
+import type { ChatTransportErrorCode } from "@stll/anonymize-chat";
 import { AI_FAILURE_CODES } from "@stll/api-contract";
 
 import type { TranslationKey } from "@/i18n/types";
@@ -13,6 +14,7 @@ import {
   aiErrorKindFromMessage,
 } from "@/lib/errors/ai-failure";
 import type { AIFailureTranslationKey } from "@/lib/errors/ai-failure";
+import { CHAT_TRANSPORT_ERROR_KEYS, chatRefusal } from "@/lib/errors/api";
 
 export class ChatRequestError extends TaggedError("ChatRequestError")<{
   kind:
@@ -66,10 +68,29 @@ export const normalizeChatStreamError = (error: Error): Error => {
   return error;
 };
 
+/**
+ * The anonymized-boundary refusal an error carries: the code of the refused
+ * request, or the one a stored turn's failure spells in its message.
+ */
+const chatTransportErrorCode = (
+  error: Error,
+): ChatTransportErrorCode | undefined => {
+  const refused = chatRefusal(error)?.code;
+  return (
+    CHAT_TRANSPORT_ERROR_CODES.find((code) => code === refused) ??
+    parseChatTransportErrorMessage(error.message)?.code
+  );
+};
+
+/** Whether the member can send the refused message without anonymization. */
+export const offersSendWithoutAnonymization = (error: Error): boolean => {
+  const code = chatTransportErrorCode(error);
+  return code !== undefined && CHAT_TRANSPORT_ERROR_OFFERS_RAW_SEND[code];
+};
+
 type ChatErrorTranslationKey =
   | AIFailureTranslationKey
-  | "chat.sendErrorAnonymizationBlocked"
-  | "errors.apiCodes.localRunAnonymizedRefusal"
+  | (typeof CHAT_TRANSPORT_ERROR_KEYS)[ChatTransportErrorCode]
   | "chat.sendError"
   | (typeof CHAT_REQUEST_ERROR_TRANSLATION_KEYS)[ChatRequestError["kind"]];
 
@@ -83,14 +104,9 @@ export const chatErrorTranslationKey = (
   if (requestError !== undefined) {
     return CHAT_REQUEST_ERROR_TRANSLATION_KEYS[requestError.kind];
   }
-  if (
-    parseChatTransportErrorMessage(error.message)?.code ===
-    CHAT_TRANSPORT_ERROR_CODE.localRunAnonymizedRefusal
-  ) {
-    return "errors.apiCodes.localRunAnonymizedRefusal";
-  }
-  if (isThirdPartyBoundaryRefusalError(error)) {
-    return "chat.sendErrorAnonymizationBlocked";
+  const transportCode = chatTransportErrorCode(error);
+  if (transportCode !== undefined) {
+    return CHAT_TRANSPORT_ERROR_KEYS[transportCode];
   }
   // An unknown kind keeps the chat's own copy, which points to support.
   const kind = aiErrorKindFromMessage(error.message);
