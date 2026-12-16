@@ -29,8 +29,9 @@ export type DockedChatHost = {
 
 const SOURCE_ROOT = path.resolve(import.meta.dirname, "../../src");
 const APP_FRAME_SCOPE_BY_NAME = new Map(Object.entries(APP_FRAME_SCOPE));
-const PROVIDER_SURFACES = new Map<string, DockedChatSurface>([
+const PROVIDER_SURFACES = new Map<string, DockedChatSurface | "playground">([
   ["components/ai-suggestions/file-viewer-with-ai.tsx", "reader"],
+  ["routes/dev/-components/pdf-fit-width-playground.tsx", "playground"],
   ["routes/knowledge/-components/template-studio-chat.tsx", "template"],
 ]);
 
@@ -443,7 +444,8 @@ const scanDockedChatHosts = (): DockedChatCensus => {
     }
     visiting.add(file);
     const provider = PROVIDER_SURFACES.get(repoRelativePath(SOURCE_ROOT, file));
-    if (provider !== undefined) {
+    // Playground fixtures mount only for a specific visual query.
+    if (provider !== undefined && provider !== "playground") {
       surfaces.add(provider);
     }
     let children = importGraph.get(file);

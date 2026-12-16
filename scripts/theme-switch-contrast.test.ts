@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { contrastRatio, THEME_SCHEMES, themeColorOf } from "./theme-contrast";
+import { contrastRatio } from "./contrast-ratio";
+import { THEME_SCHEMES, themeColorOf } from "./theme-contrast";
 
 // A switch says "on" by its track's colour as much as by its thumb's side,
 // so each track must stand out from the surfaces a switch sits on: WCAG's
