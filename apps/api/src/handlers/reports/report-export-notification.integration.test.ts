@@ -20,9 +20,12 @@ import { notifyReportExportStatus } from "@/api/handlers/reports/report-export-n
 import type { ReportExportNotificationEmail } from "@/api/handlers/reports/report-export-notification";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { membershipScopedDb } from "@/api/tests/helpers/application-role-db";
+import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  applicationRoleDatabase,
+  driverScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -531,7 +534,10 @@ const setMemberEmailVerified = async (verified: boolean) => {
 
 /** Reads under the user's membership as it stands, like a queued run's. */
 const detailsDbFor = (userId: SafeId<"user">) =>
-  membershipScopedDb(testDb, { organizationId: ids.orgA, userId });
+  createRootMembershipScopedDb(
+    { organizationId: ids.orgA, userId },
+    applicationRoleDatabase(testDb),
+  );
 
 /** The organization-wide choice to keep details out of emails and alerts. */
 const setDetailsHidden = async (hidden: boolean) => {

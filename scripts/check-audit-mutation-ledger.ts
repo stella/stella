@@ -1,6 +1,7 @@
 // The audit-mutation ledger may only lose members: an owner, or a write
 // within an owner, that the base branch does not budget cannot be added in
 // place of a removed one, and every row must still name a file in the tree.
+// A file the branch moves takes its rows with it.
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -9,7 +10,10 @@ import {
   auditMutationLedgerMembers,
   parseAuditMutationLedger,
 } from "./audit-mutation-ledger-scope.ts";
-import { runLedgerMembershipGuard } from "./ledger-membership.ts";
+import {
+  relocateLedgerEntries,
+  runLedgerMembershipGuard,
+} from "./ledger-membership.ts";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 
@@ -28,15 +32,30 @@ const missingFiles = (): string[] => {
   ].filter((file) => !existsSync(path.join(REPO_ROOT, file)));
 };
 
-if (import.meta.main) {
-  const status = runLedgerMembershipGuard({
+type AuditMutationMembershipOptions = Pick<
+  Parameters<typeof runLedgerMembershipGuard>[0],
+  "args" | "log" | "error"
+> & { repoRoot: string };
+
+/** The shrink-only membership check, with moved files carrying their rows. */
+export const checkAuditMutationMembership = ({
+  repoRoot,
+  ...io
+}: AuditMutationMembershipOptions) =>
+  runLedgerMembershipGuard({
+    ...io,
     ledgerRel: AUDIT_MUTATION_LEDGER_REL,
-    repoRoot: REPO_ROOT,
+    repoRoot,
     parseLedger,
+    normalizeBaseEntries: (options) =>
+      relocateLedgerEntries({ ...options, repoRoot }),
     label: "audit-mutation",
     remediation:
       "record an audit event for the write (or a reasoned `// audit: skip`) instead of budgeting it",
   });
+
+if (import.meta.main) {
+  const status = checkAuditMutationMembership({ repoRoot: REPO_ROOT });
   if (status !== 0 || process.argv.includes("--self-test")) {
     process.exit(status);
   }

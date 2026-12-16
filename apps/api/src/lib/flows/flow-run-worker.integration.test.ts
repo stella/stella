@@ -84,6 +84,7 @@ import { prepareFlowStepFailure } from "@/api/lib/flows/flow-run-worker";
 import type { FlowStep, FlowTrigger } from "@/api/lib/flows/flow-types";
 import { decideGateForTask } from "@/api/lib/flows/review-gate-task";
 import { startFlowRun } from "@/api/lib/flows/start-flow-run";
+import type { NotificationPing } from "@/api/lib/notifications/notifications";
 import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import { generateTanStackTextForTask } from "@/api/lib/tanstack-ai-generate";
 import { updateTaskHandler } from "@/api/lib/tasks/update-task";
@@ -2080,6 +2081,9 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           throw new TypeError("The fixture has an error outcome");
         }
         expect(error.kind).toBe(cassette.expect.errorKind);
+        // The failure notice is filed in the run's write; its delivery
+        // (realtime, push, email) is recorded here instead of queued.
+        const pinged: NotificationPing[] = [];
         const dependencies = {
           database:
             asTestRaw<Parameters<typeof failFlowRunFromWorker>[2]["database"]>(
@@ -2087,6 +2091,9 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
             ),
           makeScopedDb,
           broadcastUpdate,
+          pingRecipients: (pings: readonly NotificationPing[]) => {
+            pinged.push(...pings);
+          },
         };
         expect(
           prepareFlowStepFailure({ job: undefined, error, dependencies }),
@@ -2139,6 +2146,7 @@ describe("flow run worker pipeline (ai -> review-gate -> create-document)", () =
           status: "failed",
           error: PROVIDER_CALL_ERROR_MESSAGE,
         });
+        expect(pinged.map((ping) => ping.userId)).toEqual([userId]);
         expect(replay.requests().length).toBeGreaterThan(0);
         expect(replay.takeFindings()).toEqual({
           unconsumed: [],

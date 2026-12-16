@@ -1329,11 +1329,14 @@ export const failFlowRunFromWorker = async (
     database,
     makeScopedDb,
     broadcastUpdate = broadcastFlowRunUpdate,
+    pingRecipients = pingNotificationRecipients,
   }: {
     /** The worker's connection: the run and scope reads, and the write when the run has no actor left. */
     database: Pick<typeof rootDb, "query" | "transaction">;
     makeScopedDb: MakeFlowScopedDb;
     broadcastUpdate?: typeof broadcastFlowRunUpdate | undefined;
+    /** Delivers the failure notification once the write has committed. */
+    pingRecipients?: typeof pingNotificationRecipients | undefined;
   },
 ): Promise<void> => {
   const runId = brandPersistedFlowRunId(rawRunId);
@@ -1412,7 +1415,7 @@ export const failFlowRunFromWorker = async (
   }
   const { payload, pings } = failed;
   broadcastUpdate(run.workspaceId, payload);
-  pingNotificationRecipients(pings);
+  pingRecipients(pings);
 };
 
 // ── Request-time services (handler side) ────────────────

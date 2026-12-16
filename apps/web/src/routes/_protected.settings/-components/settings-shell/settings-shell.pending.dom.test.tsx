@@ -206,7 +206,7 @@ describe("the account pages' pending views", () => {
         </SettingsChromeScope>,
       ),
     );
-    const text = view.container.textContent ?? "";
+    const text = view.container.textContent;
     expect(NOTIFICATION_KIND_ORDER.toSorted()).toEqual(
       NOTIFICATION_KINDS.toSorted(),
     );

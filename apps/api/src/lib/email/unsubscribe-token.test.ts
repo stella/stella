@@ -108,7 +108,7 @@ describe("email unsubscribe tokens", () => {
       "changing any character of a token makes it invalid",
       fc.asyncProperty(
         fc.nat({ max: token.length - 1 }),
-        fc.constantFrom(...alphabet),
+        fc.constantFrom(...Array.from(alphabet)),
         async (index, replacement) => {
           fc.pre(token[index] !== replacement);
           const tampered = `${token.slice(0, index)}${replacement}${token.slice(index + 1)}`;
