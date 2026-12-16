@@ -25,6 +25,7 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { isRecord } from "@/api/lib/type-guards";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
@@ -99,6 +100,7 @@ test.each(["served", "refused"] as const)(
             mode: "off",
             transfer: {
               layout: "packs",
+              writeObjects: refuseObjectWrites,
               putPacks: async () => await Promise.resolve(Result.ok(undefined)),
             },
           },

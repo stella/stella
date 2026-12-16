@@ -41,6 +41,7 @@ import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -54,6 +55,7 @@ const packedCorpus = {
   mode: "canonical",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async ({ packs: written }) => {
       packs.push(...written);
       return await Promise.resolve(Result.ok(undefined));
@@ -74,6 +76,7 @@ const inlineCorpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("Inline mode must not transfer packs");
     },

@@ -13,6 +13,7 @@ import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -30,6 +31,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("inline test must not transfer");
     },

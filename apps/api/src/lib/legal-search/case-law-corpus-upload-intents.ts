@@ -59,6 +59,7 @@ import {
 import type { PackMemberKind } from "@/api/lib/legal-search/corpus-pack";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import {
+  corpusTombstoneReaderForTx,
   selectCorpusTombstones,
   writeCaseLawWithdrawalTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
@@ -221,6 +222,8 @@ export type ReserveCaseLawCorpusUploadIntentResult =
   | { type: "held" }
   /** The row has left the pack this write would keep it in; read it again. */
   | { type: "moved" }
+  /** Readers refuse a pack member it would point at; store it elsewhere. */
+  | { type: "denied" }
   | { type: "redacted" };
 
 type ReserveCaseLawCorpusUploadIntentsOptions = {
@@ -296,6 +299,30 @@ const readHeldReservationsTx = async (
   );
 };
 
+/**
+ * The decisions that would point at a pack member readers refuse. A member's
+ * address follows from its pack's content, so the same batch stored again gets
+ * the addresses of the first one, denials included. A denial is written under
+ * the decision's row lock; the caller holds that lock, or knows there is no row.
+ */
+const readDeniedReservationsTx = async (
+  tx: Transaction,
+  reservations: readonly CaseLawCorpusUploadReservationInput[],
+): Promise<ReadonlySet<SafeId<"caseLawDecision">>> => {
+  const denied = await corpusTombstoneReaderForTx(tx)(
+    reservations.flatMap(({ written }) =>
+      Object.values(corpusUploadKeys(written)),
+    ),
+  );
+  return new Set(
+    reservations
+      .filter(({ written }) =>
+        Object.values(corpusUploadKeys(written)).some((key) => denied.has(key)),
+      )
+      .map(({ decisionId }) => decisionId),
+  );
+};
+
 export type CaseLawCorpusUploadReservations = Map<
   SafeId<"caseLawDecision">,
   ReserveCaseLawCorpusUploadIntentResult
@@ -313,7 +340,8 @@ type UnreservableDecisionsOptions = {
 /**
  * Lock the batch's decisions and say which of them may not be reserved:
  * redacted or missing ones, ones whose row left the pack the write would keep,
- * and ones whose addresses are being removed.
+ * ones whose addresses readers refuse, and ones whose addresses are being
+ * removed.
  */
 const readUnreservableDecisionsTx = async (
   tx: Transaction,
@@ -343,6 +371,7 @@ const readUnreservableDecisionsTx = async (
   }
 
   const held = await readHeldReservationsTx(tx, [...byDecision.values()]);
+  const denied = await readDeniedReservationsTx(tx, [...byDecision.values()]);
   for (const row of decisions) {
     if (!live.has(row.id)) {
       continue;
@@ -350,6 +379,9 @@ const readUnreservableDecisionsTx = async (
     const reservation = byDecision.get(row.id) ?? panic("Reservation lost");
     if (leftItsPack(reservation, row)) {
       outcomes.set(row.id, { type: "moved" });
+    } else if (denied.has(row.id)) {
+      // Before the hold: what it needs is another address, not this one later.
+      outcomes.set(row.id, { type: "denied" });
     } else if (held.has(row.id)) {
       outcomes.set(row.id, { type: "held" });
     }
@@ -573,7 +605,7 @@ export const reserveCaseLawCorpusUploadIntents = async ({
  * gone in the same commit (`claimStagedCaseLawCorpusUploadsTx`). A decision
  * whose row turns out to exist after all is left unreserved here, so it takes
  * the path that fences an existing row. So is one another writer holds a
- * reservation for, or whose address is being removed: the caller writes it
+ * reservation for, or whose address is denied or being removed: the caller writes it
  * the way it would have without this stage.
  */
 export type StagedCorpusReservations =
@@ -623,8 +655,12 @@ export const reserveNewCaseLawCorpusUploadIntents = async ({
         ).map(({ id }) => id),
       );
       const held = await readHeldReservationsTx(tx, reservations);
+      const denied = await readDeniedReservationsTx(tx, reservations);
       const fresh = decisionIds.filter(
-        (decisionId) => !stored.has(decisionId) && !held.has(decisionId),
+        (decisionId) =>
+          !stored.has(decisionId) &&
+          !held.has(decisionId) &&
+          !denied.has(decisionId),
       );
       if (fresh.length === 0) {
         return { type: "none" } as const;

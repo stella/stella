@@ -41,6 +41,7 @@ import {
   WITHDRAWAL_HOLD_STATE,
 } from "@/api/lib/legal-search/withdrawal-hold-state";
 import { recordWithdrawalHoldTx } from "@/api/lib/legal-search/withdrawal-hold-store";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { interruptedScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -68,6 +69,7 @@ const corpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("inline test must not transfer");
     },
@@ -300,6 +302,7 @@ const confirmedInCorpus = async (documentId: string) => {
     mode: "canonical",
     transfer: {
       layout: "packs",
+      writeObjects: refuseObjectWrites,
       putPacks: async () => {
         transfers += 1;
         return await Promise.resolve(Result.ok(undefined));

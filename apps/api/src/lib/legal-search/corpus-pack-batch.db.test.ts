@@ -27,6 +27,7 @@ import {
   CORPUS_UPLOAD_TRANSFER_MARGIN_MS,
   isCorpusObjectInUseTx,
   reconcileCaseLawCorpusUploadIntents,
+  settleReservedCaseLawCorpusUpload,
 } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import {
   CORPUS_ADDRESS_HOLD_SETTLE_MS,
@@ -65,9 +66,17 @@ import {
   storedCorpusWrite,
 } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
+import {
+  CORPUS_TOMBSTONE_REASON,
+  writeCaseLawWithdrawalTombstonesTx,
+} from "@/api/lib/legal-search/corpus-tombstones";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -217,6 +226,7 @@ const recordingTransfer = () => {
   const reservedAtTransfer: string[] = [];
   const transfer = {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async ({ packs }) => {
       transferred.push(...packs);
       const rows = await db
@@ -582,6 +592,7 @@ test("a batch transfer that throws leaves its reservations to cleanup", async ()
     scopedDb,
     transfer: {
       layout: "packs",
+      writeObjects: refuseObjectWrites,
       putPacks: async () =>
         await Promise.reject(
           new CorpusPackError({ message: "connection reset mid-transfer" }),
@@ -616,6 +627,7 @@ test("a failed transfer is reclaimed without denying the addresses its retry reu
     scopedDb,
     transfer: {
       layout: "packs",
+      writeObjects: refuseObjectWrites,
       putPacks: async () =>
         await Promise.resolve(
           Result.err(new CorpusPackError({ message: "bucket unreachable" })),
@@ -731,6 +743,7 @@ test("a reservation withdrawn while its transfer runs is cleaned once that trans
     scopedDb,
     transfer: {
       layout: "packs",
+      writeObjects: refuseObjectWrites,
       putPacks: async (transfer) => {
         // The decision is withdrawn while its pack is on the wire: the
         // withdrawal cancels the reservation, deletes what it names, and
@@ -847,6 +860,7 @@ test("a transfer runs under its reservations' deadline, before their lease ends"
     scopedDb,
     transfer: {
       layout: "packs",
+      writeObjects: refuseObjectWrites,
       putPacks: async ({ signal }) => {
         seen.push(signal);
         return await Promise.resolve(Result.ok(undefined));
@@ -963,6 +977,291 @@ test("the object layout writes one object per payload and settles the same rows"
   for (const { written: addresses } of settled) {
     expect(parseCorpusLocation(addresses?.textKey ?? "").type).toBe("object");
   }
+});
+
+/** A packed transfer that records the decisions it stores as objects too. */
+const recordingBothLayouts = () => {
+  const { transferred, transfer } = recordingTransfer();
+  const objectsFor: string[] = [];
+  return {
+    transferred,
+    objectsFor,
+    transfer: {
+      ...transfer,
+      writeObjects: async (input) => {
+        objectsFor.push(input.documentId);
+        const planned = planCorpusDocumentWrite(input);
+        return await Promise.resolve(
+          Result.ok(
+            planned.type === "put"
+              ? { type: "written" as const, written: planned.written }
+              : planned,
+          ),
+        );
+      },
+    } as const satisfies CorpusTransfer,
+  };
+};
+
+type StoreBatchOptions = {
+  texts: readonly (readonly [SafeId<"caseLawDecision">, string])[];
+  stored?: WriteCorpusResult;
+};
+
+/** Store these documents in one batch and say where each one settled. */
+const storeBatch = async ({ texts, stored }: StoreBatchOptions) => {
+  const settled: SettledWrite[] = [];
+  const { transferred, objectsFor, transfer } = recordingBothLayouts();
+  const batch = openCorpusPackBatch({ scopedDb, transfer });
+  for (const [decisionId, text] of texts) {
+    batch
+      .enqueue({
+        ...entryFor(decisionId, text, settled),
+        stored: stored ?? null,
+      })
+      .unwrap();
+  }
+  const outcomes = unwrapOutcomes(await batch.flush());
+  return {
+    outcomes,
+    transferred,
+    objectsFor,
+    writtenFor: (decisionId: SafeId<"caseLawDecision">): WriteCorpusResult =>
+      settled.find((write) => write.decisionId === decisionId)?.written ??
+      expect.unreachable(),
+  };
+};
+
+const memberAddresses = ({
+  textKey,
+  sectionsKey,
+  astKey,
+}: WriteCorpusResult): string[] => [textKey, sectionsKey, astKey];
+
+/** Readers refuse these members from now on, as after a removal. */
+const denyMembers = async (
+  decisionId: SafeId<"caseLawDecision">,
+  written: WriteCorpusResult,
+) => {
+  await db.insert(caseLawCorpusTombstones).values(
+    memberAddresses(written).map((location) => {
+      const parsed = parseCorpusLocation(location);
+      return {
+        location,
+        packKey:
+          parsed.type === "packed" ? parsed.packKey : expect.unreachable(),
+        decisionId,
+        reason: CORPUS_TOMBSTONE_REASON.REDACTION,
+      };
+    }),
+  );
+};
+
+const refusedAddresses = async (
+  written: readonly WriteCorpusResult[],
+): Promise<string[]> => [
+  ...(await tombstonesFrom(db)(written.flatMap(memberAddresses))),
+];
+
+const PAGE = DECISION_IDS.map(
+  (decisionId, index) => [decisionId, `Rozsudek ${index}.`] as const,
+);
+
+test.each([
+  { name: "one decision", denied: [FIRST_DECISION_ID] },
+  { name: "two decisions", denied: [FIRST_DECISION_ID, THIRD_DECISION_ID] },
+  { name: "every decision", denied: DECISION_IDS },
+])(
+  "the same page stored again never settles on a refused address: $name",
+  async ({ denied }) => {
+    const first = await storeBatch({ texts: PAGE });
+    for (const decisionId of denied) {
+      // db-await-in-loop: at most three fixture rows, one decision each
+      await denyMembers(decisionId, first.writtenFor(decisionId));
+    }
+
+    const second = await storeBatch({ texts: PAGE });
+
+    expect([...second.outcomes.values()]).toEqual(
+      DECISION_IDS.map(() => ({ type: "settled" })),
+    );
+    expect(await refusedAddresses(DECISION_IDS.map(second.writtenFor))).toEqual(
+      [],
+    );
+    // Only the refused ones leave the pack; the rest keep its addresses.
+    expect(second.objectsFor).toHaveLength(denied.length);
+    expect(new Set(second.objectsFor)).toEqual(new Set(denied));
+    for (const decisionId of DECISION_IDS) {
+      const isDenied = denied.includes(decisionId);
+      const { textKey } = second.writtenFor(decisionId);
+      expect(parseCorpusLocation(textKey).type).toBe(
+        isDenied ? "object" : "packed",
+      );
+      expect(textKey === first.writtenFor(decisionId).textKey).toBe(!isDenied);
+    }
+    // No pack is sent for a page none of whose decisions it would serve.
+    expect(second.transferred).toHaveLength(
+      denied.length === DECISION_IDS.length ? 0 : 1,
+    );
+    // Nothing is left reserved at either address.
+    expect(
+      await db
+        .select({ id: caseLawCorpusUploadIntents.id })
+        .from(caseLawCorpusUploadIntents),
+    ).toEqual([]);
+  },
+);
+
+test("a text that returns after its pack was refused is stored as objects", async () => {
+  const firstText = [[FIRST_DECISION_ID, "První znění."]] as const;
+  const first = await storeBatch({ texts: firstText });
+  await denyMembers(FIRST_DECISION_ID, first.writtenFor(FIRST_DECISION_ID));
+
+  const other = await storeBatch({
+    texts: [[FIRST_DECISION_ID, "Druhé znění."]],
+  });
+  const again = await storeBatch({ texts: firstText });
+
+  // Other words are other addresses, which nobody refuses.
+  expect(other.objectsFor).toEqual([]);
+  expect(again.objectsFor).toEqual([FIRST_DECISION_ID]);
+  expect(
+    await refusedAddresses([
+      other.writtenFor(FIRST_DECISION_ID),
+      again.writtenFor(FIRST_DECISION_ID),
+    ]),
+  ).toEqual([]);
+});
+
+test("a row still naming refused members is stored again, not kept as unchanged", async () => {
+  const texts = [[FIRST_DECISION_ID, "Rozsudek."]] as const;
+  const first = await storeBatch({ texts });
+  const stored = first.writtenFor(FIRST_DECISION_ID);
+  await denyMembers(FIRST_DECISION_ID, stored);
+  await db
+    .update(caseLawDecisions)
+    .set({
+      textS3Key: stored.textKey,
+      normalizedS3Key: stored.sectionsKey,
+      astS3Key: stored.astKey,
+    })
+    .where(eq(caseLawDecisions.id, FIRST_DECISION_ID));
+
+  const second = await storeBatch({ texts, stored });
+
+  expect(second.outcomes.get(FIRST_DECISION_ID)).toEqual({ type: "settled" });
+  expect(second.objectsFor).toEqual([FIRST_DECISION_ID]);
+  expect(
+    await refusedAddresses([second.writtenFor(FIRST_DECISION_ID)]),
+  ).toEqual([]);
+});
+
+test("a copy refused while it is transferred never reaches its row, and the next write does", async () => {
+  const settle: CorpusPackBatchEntry["settle"] = async ({
+    intentId,
+    written,
+  }) => {
+    const { type } = await settleReservedCaseLawCorpusUpload({
+      apply: async ({ tx, written: applied }) => {
+        await tx
+          .update(caseLawDecisions)
+          .set({
+            textS3Key: applied?.textKey ?? null,
+            normalizedS3Key: applied?.sectionsKey ?? null,
+            astS3Key: applied?.astKey ?? null,
+          })
+          .where(eq(caseLawDecisions.id, FIRST_DECISION_ID));
+        return { type: "applied" };
+      },
+      decisionId: FIRST_DECISION_ID,
+      intentId,
+      preflight: async () => await Promise.resolve(true),
+      scopedDb,
+      written,
+    });
+    return type === "applied" ? { type: "settled" } : { type: "retry" };
+  };
+  const { objectsFor, transfer } = recordingBothLayouts();
+  const store = async (during: () => Promise<void>) => {
+    const batch = openCorpusPackBatch({
+      scopedDb,
+      transfer: {
+        ...transfer,
+        putPacks: async (transferring) => {
+          await during();
+          return await transfer.putPacks(transferring);
+        },
+      },
+    });
+    batch
+      .enqueue(entryFor(FIRST_DECISION_ID, "Rozsudek.", [], settle))
+      .unwrap();
+    const outcome = unwrapOutcomes(await batch.flush()).get(FIRST_DECISION_ID);
+    const [row] = await db
+      .select({ textKey: caseLawDecisions.textS3Key })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, FIRST_DECISION_ID));
+    return { outcome, textKey: row?.textKey };
+  };
+
+  const raced = await store(async () => {
+    // As a withdrawal does: the reservation goes, and what it names is
+    // refused, in one transaction.
+    await db.transaction(async (tx) => {
+      const cancelled = await cancelCaseLawCorpusUploadIntents({
+        decisionIds: [FIRST_DECISION_ID],
+        tx: testTransaction(tx),
+      });
+      await writeCaseLawWithdrawalTombstonesTx(testTransaction(tx), {
+        decisionId: FIRST_DECISION_ID,
+        addresses: cancelled.flatMap(({ textKey, sectionsKey, astKey }) => [
+          textKey,
+          sectionsKey,
+          astKey,
+        ]),
+      });
+    });
+  });
+  expect(raced).toEqual({ outcome: { type: "retry" }, textKey: null });
+  expect(objectsFor).toEqual([]);
+
+  const next = await store(async () => await Promise.resolve());
+  expect(next.outcome).toEqual({ type: "settled" });
+  expect(objectsFor).toEqual([FIRST_DECISION_ID]);
+  expect(parseCorpusLocation(next.textKey ?? expect.unreachable()).type).toBe(
+    "object",
+  );
+});
+
+test("a new decision is not staged at addresses readers refuse", async () => {
+  const fresh = toSafeId<"caseLawDecision">(
+    "0198e331-e578-7000-8000-0000000003c1",
+  );
+  const text = "Nový rozsudek.";
+  const entries: CorpusPackStageEntry[] = [
+    {
+      decisionId: fresh,
+      jurisdiction: "CZE",
+      payload: {
+        text,
+        sections: [{ index: 0, type: "ruling", title: null, text }],
+        ast: null,
+      },
+    },
+  ];
+  const { transferred, transfer } = recordingTransfer();
+  const stage = async () =>
+    await stageNewCorpusPayloads({
+      scopedDb,
+      putPacks: transfer.putPacks,
+      entries,
+    });
+  const landed = (await stage()).get(fresh) ?? expect.unreachable();
+  await db.delete(caseLawCorpusUploadIntents).where(sql`true`);
+  await denyMembers(fresh, landed.written);
+
+  expect((await stage()).size).toBe(0);
+  expect(transferred).toHaveLength(1);
 });
 
 test("in the object layout one failed write costs only its own decision", async () => {

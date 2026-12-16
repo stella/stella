@@ -75,6 +75,7 @@ import type {
 } from "@/api/lib/legal-search/corpus-pack-batch";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   testTransaction,
   transactionScopedDb,
@@ -583,6 +584,7 @@ const INLINE_CORPUS = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("an inline decision must not transfer packs");
     },

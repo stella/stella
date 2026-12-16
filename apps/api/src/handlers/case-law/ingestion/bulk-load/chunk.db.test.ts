@@ -66,6 +66,7 @@ import {
   writeCaseLawRedactionTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { createStoredRawS3Reader } from "@/api/lib/legal-search/stored-raw";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -450,7 +451,11 @@ test("a raw envelope keeps its pack alive after its decision's payloads move to 
     };
     const batch = openCorpusPackBatch({
       scopedDb,
-      transfer: { layout: "packs", putPacks: putCorpusPacks },
+      transfer: {
+        layout: "packs",
+        putPacks: putCorpusPacks,
+        writeObjects: refuseObjectWrites,
+      },
     });
     for (const { decisionId } of loadedDecisions) {
       batch.enqueue(repoint(decisionId)).unwrap();

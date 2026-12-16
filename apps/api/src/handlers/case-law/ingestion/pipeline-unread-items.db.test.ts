@@ -158,6 +158,7 @@ import {
   controlledSourceRowFields,
   fixtureProceedingCheck,
 } from "@/api/tests/helpers/controlled-source-row";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import {
   CZ_ISIR_FIXTURE_CURSOR,
   czIsirFixtureDocuments,
@@ -275,6 +276,7 @@ const corpus: CaseLawCorpusDependencies = {
   mode: "canonical",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async ({ packs }) => {
       transferred.push(...packs);
       return await Promise.resolve(Result.ok(undefined));
@@ -307,6 +309,7 @@ const postgresOnly: CaseLawCorpusDependencies = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("a postgres-only write must not transfer packs");
     },
@@ -318,6 +321,7 @@ const unsettledUpload: CaseLawCorpusDependencies = {
   ...corpus,
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async () =>
       await Promise.resolve(
         Result.err(new CorpusPackError({ message: "Fixture upload refused" })),

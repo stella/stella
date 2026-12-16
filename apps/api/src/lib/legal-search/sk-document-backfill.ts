@@ -1265,6 +1265,10 @@ const storeBackfilledDocumentOwned = async ({
               await fence.beforeRemoteEffect(
                 async () => await transfer.putPacks(...args),
               ),
+            writeObjects: async (...args) =>
+              await fence.beforeRemoteEffect(
+                async () => await transfer.writeObjects(...args),
+              ),
           }
         : {
             layout: "objects",

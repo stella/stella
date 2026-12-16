@@ -631,10 +631,10 @@ export const corpusPayloadDisposition = ({
  *
  * Legislation ingests one document per call, with no batch to share a pack
  * with, so it keeps writing objects. Case law writes its payloads as members
- * of one pack per ingestion batch (corpus-pack-batch.ts); the one case-law
- * caller left here is the atlas runner's storage backfill, which cannot reach
- * the batch until that batch has a package owner the runner may import. The
- * planning rule above is shared by every one of them.
+ * of one pack per ingestion batch (corpus-pack-batch.ts), and through here the
+ * decisions that batch stores as objects: every one of them in the objects
+ * layout, and in the packs layout those whose packed addresses are refused.
+ * The planning rule above is shared by every one of them.
  */
 export const writeCorpusDocument = async (
   uncheckedInput: WriteCorpusInput,

@@ -112,6 +112,7 @@ import {
 import { captureSkDocumentRaw } from "@/api/lib/legal-search/sk-document-raw";
 import { S3ObjectBudgetError } from "@/api/lib/s3";
 import { storeIngestedProjection } from "@/api/tests/helpers/case-law-ingested-row";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { memorySkDocumentRawStorage } from "@/api/tests/helpers/sk-document-raw-storage";
@@ -2483,6 +2484,7 @@ describe("a replay page writes its rows' payloads as one pack", () => {
       mode: "canonical",
       transfer: {
         layout: "packs",
+        writeObjects: refuseObjectWrites,
         putPacks: async ({ packs }) => await Promise.resolve(put(packs)),
       },
     }) satisfies CaseLawCorpusDependencies;

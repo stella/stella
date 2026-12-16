@@ -56,6 +56,7 @@ import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import type { WriteCorpusResult } from "@/api/lib/legal-search/corpus-storage";
 import { LIMITS } from "@/api/lib/limits";
 import { logger } from "@/api/lib/observability/logger";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -181,7 +182,11 @@ const writePage = async ({
   };
   const batch = openCorpusPackBatch({
     scopedDb,
-    transfer: { layout: "packs", putPacks: putCorpusPacks },
+    transfer: {
+      layout: "packs",
+      putPacks: putCorpusPacks,
+      writeObjects: refuseObjectWrites,
+    },
   });
   batch
     .enqueue({

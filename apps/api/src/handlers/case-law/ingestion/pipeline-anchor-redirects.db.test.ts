@@ -39,6 +39,7 @@ import {
 } from "@/api/lib/case-law/decision-text";
 import { zstdDecompressToStringBounded } from "@/api/lib/compression";
 import type { EncodedPack } from "@/api/lib/legal-search/corpus-pack";
+import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -52,6 +53,7 @@ const inlineCorpus = {
   mode: "off",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: () => {
       throw new TypeError("Inline mode must not transfer packs");
     },
@@ -62,6 +64,7 @@ const packedCorpus = {
   mode: "canonical",
   transfer: {
     layout: "packs",
+    writeObjects: refuseObjectWrites,
     putPacks: async ({ packs: written }) => {
       packs.push(...written);
       return await Promise.resolve(Result.ok(undefined));
