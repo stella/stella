@@ -2388,6 +2388,9 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/run-tear.ts",
         "$TURBO_ROOT$/scripts/prepare-mcp-apps.ts",
+        // A run started at the repository root, in scripts/test-start-guards.test.ts.
+        "$TURBO_ROOT$/bunfig.toml",
+        "$TURBO_ROOT$/scripts/api-test-start-guard.ts",
         "$TURBO_ROOT$/scripts/shared-test-postgres.sh",
         "$TURBO_ROOT$/packages/scripts/src/shared-test-postgres.ts",
         "$TURBO_ROOT$/packages/scripts/src/dev-postgres-lock.ts",
