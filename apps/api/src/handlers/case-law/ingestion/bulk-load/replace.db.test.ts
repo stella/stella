@@ -70,6 +70,7 @@ import {
   type Stated,
   stated,
 } from "@/api/tests/helpers/case-law-replace-load";
+import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import {
   testTransaction,
@@ -483,7 +484,7 @@ test("a replacement that changes what a decision answers to leaves its incoming 
     citingDecisionId: citing,
     citedDecisionId: cited.id,
     citationText: number.value,
-    citationKey: number.normalizedValue,
+    citationKey: citationFixtureKeyOf(number.normalizedValue),
     identifierType: number.type,
     normalizedIdentifierValue: number.normalizedValue,
     resolutionStatus: CITATION_RESOLUTION_STATUS.RESOLVED,

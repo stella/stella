@@ -397,34 +397,46 @@ const findEcliIdentityCandidatesTx = async (
   if (ecli === undefined || decisionDate === undefined) {
     return { type: "none" };
   }
+  // One row past the adoptable ones is locked too: a re-key that holds it may
+  // leave a single match.
   const matching = async () =>
-    await tx
-      .select({ id: caseLawDecisions.id })
-      .from(caseLawDecisions)
-      .where(
-        and(
-          eq(caseLawDecisions.ecli, ecli),
-          eq(caseLawDecisions.sourceId, sourceId),
-          eq(caseLawDecisions.caseNumber, caseNumber),
-          eq(caseLawDecisions.decisionDate, decisionDate),
-          eq(caseLawDecisions.language, language),
-          isNotNull(caseLawDecisions.sourceDocumentId),
-          notInArray(
-            caseLawDecisions.sourceDocumentId,
-            exactSourceIdentityCandidates,
+    await readBounded(
+      tx
+        .select({ id: caseLawDecisions.id })
+        .from(caseLawDecisions)
+        .where(
+          and(
+            eq(caseLawDecisions.ecli, ecli),
+            eq(caseLawDecisions.sourceId, sourceId),
+            eq(caseLawDecisions.caseNumber, caseNumber),
+            eq(caseLawDecisions.decisionDate, decisionDate),
+            eq(caseLawDecisions.language, language),
+            isNotNull(caseLawDecisions.sourceDocumentId),
+            notInArray(
+              caseLawDecisions.sourceDocumentId,
+              exactSourceIdentityCandidates,
+            ),
           ),
-        ),
-      )
-      .orderBy(caseLawDecisions.id)
-      .limit(ECLI_IDENTITY_ADOPTABLE_ROWS + 1);
-  const found = (await matching()).map(({ id }) => id);
+        )
+        .orderBy(caseLawDecisions.id),
+      ECLI_IDENTITY_ADOPTABLE_ROWS + 1,
+    );
+  const before = await matching();
+  if (before.type === "overflow") {
+    return { type: "several" };
+  }
+  const found = before.rows.map(({ id }) => id);
   if (found.length === 0) {
     return { type: "none" };
   }
   await lockCaseLawDecisionRows({ tx, decisionIds: found });
   // A re-key that held one of them has committed: match again as they are now.
   // A row only this reading finds is not locked, so it is not adopted either.
-  const rows = await matching();
+  const now = await matching();
+  if (now.type === "overflow") {
+    return { type: "several" };
+  }
+  const { rows } = now;
   if (
     rows.length > ECLI_IDENTITY_ADOPTABLE_ROWS ||
     rows.some(({ id }) => !found.includes(id))

@@ -207,13 +207,13 @@ test("a single-row lock repeated for each outer row takes the outer query's orde
 });
 
 test("the owner locks decisions and upload reservations in id order, by whatever name", () => {
-  for (const [table, names] of [
-    ["case_law_decisions", ["caseLawDecisions", "decisions"]],
-    [
-      "case_law_corpus_upload_intents",
-      ["caseLawCorpusUploadIntents", "intents"],
-    ],
-  ] as const) {
+  for (const { table, names } of [
+    { table: "case_law_decisions", names: ["caseLawDecisions", "decisions"] },
+    {
+      table: "case_law_corpus_upload_intents",
+      names: ["caseLawCorpusUploadIntents", "intents"],
+    },
+  ]) {
     const elsewhere = [
       ...names.flatMap((name) => [
         `await tx.select().from(${name}).orderBy(asc(${name}.createdAt)).for("update");`,
