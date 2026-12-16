@@ -2012,15 +2012,14 @@ describe("legislation writer identity", () => {
       }),
     ).toMatchObject({ id: first.id, skipped: true });
     // A name of nothing else names no act, so the contract refuses it.
-    const refusal = await store({
-      ...asPublished,
-      wordingPublication: {
-        ...asPublished.wordingPublication,
-        act: "\u0000",
-      },
-    }).then(
-      () => null,
-      (error: unknown) => error,
+    const refusal = await rejectionOf(
+      store({
+        ...asPublished,
+        wordingPublication: {
+          ...asPublished.wordingPublication,
+          act: "\u0000",
+        },
+      }),
     );
     expect(String(refusal)).toContain("is not valid evidence");
     expect(await evidence()).toEqual([asPublished.wordingPublication]);
@@ -2054,10 +2053,7 @@ describe("legislation writer identity", () => {
         expression: { publisherId, kind: "consolidation" },
       },
     ] as const satisfies readonly LegislationDocumentInput[]) {
-      const refusal = await store(contradicted).then(
-        () => null,
-        (error: unknown) => error,
-      );
+      const refusal = await rejectionOf(store(contradicted));
       expect(String(refusal)).toContain("contradicts its window");
     }
     expect(await rowsOf(act)).toEqual([]);
