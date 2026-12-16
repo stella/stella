@@ -62,7 +62,7 @@ test("pending and disabled actions remove link targets and block opening a confi
   expect(opened).toBe(1);
 });
 
-test("image help requests its preview on demand", async () => {
+test("image help requests its preview on demand and names its popup", async () => {
   const changes: boolean[] = [];
   const view = render(
     <RowsSection>
@@ -87,6 +87,47 @@ test("image help requests its preview on demand", async () => {
   });
   expect(changes).toEqual([true]);
   expect(await view.findByText("Approximate")).toBeTruthy();
+  expect(view.getByRole("dialog", { name: "Location" })).toBeTruthy();
+});
+
+test("text help names its popup by its title", async () => {
+  const view = render(
+    <RowsSection>
+      <ItemRow
+        title="Retention"
+        help={{
+          title: "Retention period",
+          label: "Why",
+          content: "Kept 7 years",
+        }}
+      />
+    </RowsSection>,
+  );
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: "Why" }));
+  });
+  expect(
+    await view.findByRole("dialog", { name: "Retention period" }),
+  ).toBeTruthy();
+});
+
+test("a row action keeps focus when its label changes", () => {
+  const row = (label: string) => (
+    <RowsSection>
+      <ItemRow
+        title="Command"
+        actions={[
+          { id: "copy", kind: "button", label, onPress: () => undefined },
+        ]}
+      />
+    </RowsSection>
+  );
+  const view = render(row("Copy"));
+  const button = view.getByRole("button", { name: "Copy" });
+  button.focus();
+  view.rerender(row("Copied"));
+  expect(view.getByRole("button", { name: "Copied" })).toBe(button);
+  expect(document.activeElement).toBe(button);
 });
 
 const PENDING = { type: "pending" } as const satisfies State;

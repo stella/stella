@@ -65,7 +65,12 @@ type RowMenuItem = { label: string; onSelect: () => void };
 
 /** Every action in the language. Emphasis is chosen by where it sits, not by
  *  the caller, except the one `primary` a screen may have. */
-type RowAction =
+type RowAction = {
+  /** The action's identity when its label changes while shown ("Copy",
+   *  then "Copied"), so the control under focus stays mounted. Defaults to
+   *  the label. */
+  id?: string | undefined;
+} & (
   | (RowLink & {
       kind: "link";
       label: string;
@@ -102,7 +107,8 @@ type RowAction =
       label: string;
       confirm: RowConfirmation;
       onConfirm: () => unknown;
-    };
+    }
+);
 
 /** A row's interaction state. A disabled row says why, an error says what to
  *  do next; both inline, never behind hover. */

@@ -25,7 +25,12 @@ import { DirectionalIcon } from "../directional-icon";
 import { Input } from "../input";
 import { Kbd } from "../kbd";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../menu";
-import { Popover, PopoverPopup, PopoverTrigger } from "../popover";
+import {
+  Popover,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverTrigger,
+} from "../popover";
 import {
   Select,
   SelectItem,
@@ -309,10 +314,16 @@ const RowText = ({
               >
                 {help.label}
               </PopoverTrigger>
-              <PopoverPopup className="w-80">
+              <PopoverPopup
+                // An image help shows no heading; its title names the popup.
+                aria-label={help.type === "image" ? help.title : undefined}
+                className="w-80"
+              >
                 <span className="flex flex-col gap-1.5">
                   {help.type !== "image" && (
-                    <span className="text-sm font-semibold">{help.title}</span>
+                    <PopoverTitle render={<span />} size="sm">
+                      {help.title}
+                    </PopoverTitle>
                   )}
                   {help.type === "image" && help.src === undefined && (
                     <span className="bg-muted aspect-2/1 rounded-lg" />
@@ -940,7 +951,7 @@ const ItemRow = ({
                 action={action}
                 pending={state.type === "pending"}
                 disabledReason={rowDisabledReason(state)}
-                key={action.label}
+                key={action.id ?? action.label}
                 placement="row"
               />
             ))}

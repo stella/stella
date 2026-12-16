@@ -98,7 +98,13 @@ function ProfileField({
       owner: { userId: user.id, organizationId: user.activeOrganizationId },
       input: (value: string) => ({ [name]: value }),
     }),
-    onSuccess: async () => {
+    onSuccess: async (_data, value) => {
+      // The confirmed value stands even if the session read below fails.
+      queryClient.setQueryData(sessionOptions.queryKey, (current) =>
+        current?.user.id === user.id
+          ? { ...current, user: { ...current.user, [name]: value } }
+          : current,
+      );
       await queryClient.invalidateQueries({
         queryKey: sessionOptions.queryKey,
       });

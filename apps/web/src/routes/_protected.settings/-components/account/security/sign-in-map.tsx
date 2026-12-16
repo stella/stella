@@ -16,14 +16,19 @@ type SignInMapProps = {
 };
 
 /**
- * The map of where a session signed in. It is read only once this mounts
- * (a popover that opens, a review card), and a failed read leaves the
- * placeholder: the place's name beside the map still says where.
+ * The map of where a session signed in. It is read only while shown (a
+ * popover that is open, a review card); a closed popover stops observing the
+ * read, so the cache lets it go like any unused query. A failed read leaves
+ * the placeholder: the place's name beside the map still says where.
  */
 export const useSignInMap = (sessionId: string, enabled: boolean) => {
   const { id: userId } = useAuthenticatedUser();
   const view = queryView(
-    useQuery({ ...sessionSignInMapOptions({ userId, sessionId }), enabled }),
+    useQuery({
+      ...sessionSignInMapOptions({ userId, sessionId }),
+      enabled,
+      subscribed: enabled,
+    }),
   );
   useQueryViewError(view, "SignInMap:read");
   return useObjectUrl(

@@ -136,6 +136,7 @@ const SetupItem = ({ row }: { row: SetupRow }) => {
       }
       actions={[
         {
+          id: "copy",
           kind: "button",
           label,
           icon: control.copied ? CheckIcon : undefined,
