@@ -1776,15 +1776,23 @@ const config = defineConfig({
       { allowConstantLoopConditions: "only-allowed-literals" },
     ],
     "typescript/consistent-type-definitions": ["error", "type"],
+    "no-redeclare": ["error", { ignoreDeclarationMerge: false }],
     // NonNullable<unknown> deliberately admits every defined handler payload;
     // Record<never, never> models empty adapter options and negative type tests.
     // This rule rejects both contracts, including unresolved Drizzle generics.
     "typescript/no-generated-empty-object-type": "off",
     "typescript/no-misused-promises": [
       "error",
-      { checksVoidReturn: { attributes: false } },
+      {
+        checksConditionals: { flagUnions: "strict" },
+        checksVoidReturn: { attributes: false },
+      },
     ],
     "typescript/no-unsafe-enum-assignment": "error",
+    // Test matchers compare structurally; nominal proof classes already rely on
+    // private members, which the compiler checks; other hits are generic
+    // library types.
+    "typescript/no-unsafe-class-instance-assignment": "off",
     "typescript/strict-boolean-expressions": [
       "error",
       { allowNullableString: true, allowNullableBoolean: true },
