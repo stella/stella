@@ -391,7 +391,7 @@ const scenarioArbitrary: fc.Arbitrary<PropertyScenario> = fc
     return fc.record({
       // Often empty, so the relaxed round makes the whole first page.
       strict: fc.oneof(
-        fc.constant([]),
+        fc.constant<number[]>([]),
         fc.array(versionArbitrary, { maxLength: 40 }),
       ),
       relaxed: fc.oneof(
