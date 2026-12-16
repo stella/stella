@@ -14,6 +14,7 @@ import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { ENCRYPTED_CONTENT_MESSAGE } from "@/api/lib/files/detect-file-encryption";
 import { probeEncryptedOoxml } from "@/api/lib/files/encrypted-ooxml";
+import { LIMITS } from "@/api/lib/limits";
 import { projectionPayload } from "@/api/lib/projection-totality";
 import { presignUploadUrl, putPresignedUpload } from "@/api/lib/s3-presign";
 import { parseSafeOutboundUrl } from "@/api/lib/safe-outbound-fetch";
@@ -65,7 +66,7 @@ const linkedFileSchema = (side: ComparisonSide) =>
         v.pipe(
           v.string(),
           v.trim(),
-          v.minLength(1),
+          v.minLength(LIMITS.mcpNonEmptyMin),
           v.maxLength(255),
           v.description(
             "File name to show the user, including the .docx suffix; " +
