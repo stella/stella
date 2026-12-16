@@ -163,3 +163,47 @@ export const resolveMaintenanceDatabase = (
   }
   return { url, ebs: { type: "enabled", instanceIdentifier } as const };
 };
+
+export const AUTH_LOGIN = "stella_auth_runtime";
+
+export const authenticationPoolSettings = ({
+  AUTH_DATABASE_LOGIN: login,
+  AUTH_DATABASE_PASSWORD: password,
+  DATABASE_ROOT_POOL_MAX: total,
+}: {
+  AUTH_DATABASE_LOGIN?: string | undefined;
+  AUTH_DATABASE_PASSWORD?: string | undefined;
+  DATABASE_ROOT_POOL_MAX?: string | undefined;
+}) => {
+  if (login === undefined && password === undefined) {
+    return {};
+  }
+  if (login !== AUTH_LOGIN || !password?.trim()) {
+    return panic(
+      "Authentication database settings must be configured together",
+    );
+  }
+  if (
+    !total ||
+    !/^[1-9]\d*$/u.test(total) ||
+    !Number.isSafeInteger(Number(total)) ||
+    Number(total) < 6
+  ) {
+    return panic(
+      "Authentication database requires a root pool budget of at least six",
+    );
+  }
+  return { DATABASE_ROOT_POOL_MAX: String(Number(total) - 2) };
+};
+
+export const authenticationDatabaseUrl = (base: string, password: string) => {
+  const url = new URL(base);
+  for (const name of url.searchParams.keys()) {
+    if (name !== "sslmode") {
+      return panic("Unexpected authentication database connection option");
+    }
+  }
+  url.username = AUTH_LOGIN;
+  url.password = encodeURIComponent(password);
+  return url.href;
+};

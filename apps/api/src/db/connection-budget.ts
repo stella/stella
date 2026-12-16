@@ -31,7 +31,7 @@ type ProcessAssumption = {
 const DATABASE_PROCESS_ASSUMPTIONS = {
   api: {
     maxReplicas: 8,
-    pools: { ...DATABASE_POOL_DEFAULTS, DATABASE_ROOT_POOL_MAX: 12 },
+    pools: { ...DATABASE_POOL_DEFAULTS, DATABASE_ROOT_POOL_MAX: 10 },
     publicPool: "shared",
   },
   documentWorker: {
@@ -151,6 +151,13 @@ const DATABASE_POOLS = [
     constructor: 2,
     maximum: { type: "configured", key: "DATABASE_RLS_POOL_MAX" },
     processes: SHARED_POOL_PROCESSES,
+    admission: "pooled",
+  },
+  {
+    file: "src/db/root.ts",
+    constructor: 3,
+    maximum: { type: "fixed", value: 2 },
+    processes: ["api"],
     admission: "pooled",
   },
   {

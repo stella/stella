@@ -68,6 +68,7 @@ import {
 import {
   bindOwnerSyntheticSessionAuthorityReader,
   bindOwnerSyntheticSessionAuthorizer,
+  createAuthenticationAdapter,
   endOrgMemberAiClientsAfterRoleChange,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
@@ -149,7 +150,6 @@ import {
   createAppleProviderOptions,
 } from "@/api/lib/auth/apple-sign-in";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
-import { withPublishedAdapterTransactions } from "@/api/lib/auth/auth-adapter-transaction";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
 import {
   AUTH_API_PATH,
@@ -1978,10 +1978,7 @@ export const createAuth = (
     }
   };
 
-  const rawAuthAdapter = drizzleAdapter(
-    withPublishedAdapterTransactions(rootDb),
-    AUTH_DATABASE_ADAPTER_OPTIONS,
-  );
+  const rawAuthAdapter = createAuthenticationAdapter();
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.

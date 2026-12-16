@@ -8,6 +8,7 @@ import * as v from "valibot";
 import { createOpaqueOrganizationSlug } from "@stll/auth-model";
 import { classifyFailure, declareFailureClass } from "@stll/errors";
 
+import { AUTH_LOGIN, authenticationDatabaseUrl } from "@/api/db-url";
 import { agentRegistration } from "@/api/db/agent-auth-schema";
 import { member, organization, user } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
@@ -21,6 +22,7 @@ import { sharedPoolConnectionSettings } from "@/api/db/shared-pool-connection-se
 import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import { envBase } from "@/api/env-base";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
+import { withPublishedAdapterTransactions } from "@/api/lib/auth/auth-adapter-transaction";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -40,6 +42,7 @@ import {
   setMemberAiClientAccess,
   updateOrganizationAiClientMode,
 } from "@/api/lib/db/ai-client-policy";
+import { assertDatabaseLoginPosture } from "@/api/lib/db/assert-database-login-posture";
 import {
   AUDIT_ACTION,
   AUDIT_RESOURCE_TYPE,
@@ -228,6 +231,35 @@ export const rootDb = createDatabase({
   relations: databaseRelations,
   logger: queryLogger,
 });
+
+const authenticationDb =
+  envBase.AUTH_DATABASE_PASSWORD === undefined
+    ? rootDb
+    : createDatabase({
+        client: createSqlClient({
+          url: authenticationDatabaseUrl(
+            envBase.DATABASE_URL,
+            envBase.AUTH_DATABASE_PASSWORD,
+          ),
+          max: 2,
+          ...poolRecycling,
+          ...sharedPoolConnectionSettings("auth"),
+        }),
+        relations: databaseRelations,
+        logger: queryLogger,
+      });
+
+export const assertAuthenticationLogin = async () => {
+  if (authenticationDb !== rootDb) {
+    await assertDatabaseLoginPosture(authenticationDb, AUTH_LOGIN);
+  }
+};
+
+export const createAuthenticationAdapter = () =>
+  drizzleAdapter(
+    withPublishedAdapterTransactions(authenticationDb),
+    AUTH_DATABASE_ADAPTER_OPTIONS,
+  );
 
 const rawRlsDb = createDatabase({
   client: rlsClient,

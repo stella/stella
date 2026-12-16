@@ -13,7 +13,7 @@ import { panic } from "better-result";
 
 import { secretExampleInvariantViolation } from "@stll/runtime-mode";
 
-import { resolveDatabaseUrl } from "@/api/db-url";
+import { authenticationPoolSettings, resolveDatabaseUrl } from "@/api/db-url";
 import {
   envBaseInvariantViolation,
   envBaseServerSchema,
@@ -45,6 +45,7 @@ export const envBase = createEnv({
   emptyStringAsUndefined: true,
   runtimeEnv: {
     ...baseRuntimeEnv.runtimeEnv,
+    ...authenticationPoolSettings(baseRuntimeEnv.runtimeEnv),
     DATABASE_URL: resolveDatabaseUrl(baseRuntimeEnv.runtimeEnv),
   },
 });

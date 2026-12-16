@@ -6,7 +6,7 @@ import { redisConnectionConfig } from "@stll/redis-config";
 import { initApiBackgroundWorkers } from "@/api/api-background-workers";
 import { apiPipeline } from "@/api/api-pipeline";
 import { apiRoutes } from "@/api/api-routes";
-import { readRootPoolReport } from "@/api/db/root";
+import { assertAuthenticationLogin, readRootPoolReport } from "@/api/db/root";
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
 import { startFeatureAccessGrantsRefresh } from "@/api/env-feature-access";
@@ -247,6 +247,7 @@ const startServer = async (): Promise<void> => {
   // the database has not received, exit before serving any
   // request against a stale schema.
   await assertMigrationsApplied();
+  await assertAuthenticationLogin();
 
   // The OAuth resource backfill is deployment-owned rather than a committed
   // migration. Refuse readiness when it was skipped or only partially ran;

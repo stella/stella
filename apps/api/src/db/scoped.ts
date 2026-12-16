@@ -259,6 +259,15 @@ export const runScopedWorkInTransaction = async <T>({
   if (previous === undefined) {
     return panic("Aggregate transaction has no role context");
   }
+  if (
+    (previous.organizationId !== "" &&
+      previous.organizationId !== organizationId) ||
+    (previous.userId !== "" && previous.userId !== userId) ||
+    (previous.role === stella.name &&
+      (previous.organizationId === "" || previous.userId === ""))
+  ) {
+    return panic("Nested work must preserve the active organization and user");
+  }
   // A failed statement rolls back the savepoint and its settings together;
   // restoring on an aborted connection would hide the original error.
   const value = await withAggregateSavepoint(tx, async (scopedTx) => {

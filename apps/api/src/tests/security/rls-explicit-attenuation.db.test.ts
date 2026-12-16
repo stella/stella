@@ -576,6 +576,45 @@ describe("transaction rollback, connection reuse, and nested scope restoration",
     });
   });
 
+  test("nested aggregate work preserves the outer identity", async () => {
+    const outer = createMembershipScopedDb(testDb, {
+      organizationId: ids.orgA,
+      serverValidatedWorkspaceIds: [],
+      userId: ids.userAdmin,
+    });
+    await outer(async (tx) => {
+      const before = await readSessionSettings(tx);
+      let calls = 0;
+      const recordCall = async () => {
+        calls += 1;
+      };
+      for (const identity of [
+        { organizationId: ids.orgB, userId: ids.userAdmin },
+        { organizationId: ids.orgA, userId: ids.userA1 },
+      ]) {
+        let rejected = false;
+        try {
+          await runScopedWorkInTransaction({
+            ...identity,
+            tx: testTransaction(tx),
+            workspaceScope: {
+              type: WORKSPACE_ACCESS_MODE.explicit,
+              workspaceIds: [],
+            },
+            fn: recordCall,
+          });
+        } catch (error) {
+          rejected =
+            error instanceof Error &&
+            error.message.includes("preserve the active organization and user");
+        }
+        expect(rejected).toBe(true);
+        expect(await readSessionSettings(tx)).toEqual(before);
+      }
+      expect(calls).toBe(0);
+    });
+  });
+
   test("nested runScopedWorkInTransaction restores outer mode and workspace IDs on success and on savepoint rollback", async () => {
     const outerMembership = createMembershipScopedDb(testDb, {
       organizationId: ids.orgA,
