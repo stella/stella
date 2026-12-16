@@ -20,8 +20,12 @@ import {
   PL_COURTS_STANDALONE_REASONS_DECISION_TYPE,
   plCourtsAdapter,
 } from "@stll/case-law-adapters/pl-courts";
+import { DECISION_SUPPLEMENT_KIND } from "@stll/case-law-ingestion-core/decision-supplement-kind";
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
-import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  EMPTY_AST,
+  PUBLISHER_REQUEST,
+} from "@stll/case-law-ingestion-core/ingestion-types";
 import type {
   DecisionSupplement,
   IngestionResult,
@@ -51,6 +55,11 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
+import {
+  settlesWithinRounds,
+  STANDING_SUPPLEMENTS_PER_DECISION_MAX,
+  SUPPLEMENT_DOCKET_READS_MAX,
+} from "@/api/handlers/case-law/ingestion/absorption-row-locks";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
@@ -4186,5 +4195,103 @@ describe("an absorption stopped part way", () => {
     await expectPendingHold(fixture.sourceId, standalone.id, ruling.id);
     expect(await retry()).toEqual({ type: "absorbed" });
     await expectAbsorbed(fixture.sourceId, standalone.id, ruling.id);
+  });
+});
+
+describe("the docket locks' rounds", () => {
+  test("stop at the cap when every round still finds a docket", async () => {
+    let rounds = 0;
+    const settled = await settlesWithinRounds(async () => {
+      rounds += 1;
+      return await Promise.resolve("moved" as const);
+    });
+    expect(settled).toBe(false);
+    expect(rounds).toBe(SUPPLEMENT_DOCKET_READS_MAX);
+  });
+
+  test("settle on the first round that finds no docket", async () => {
+    let rounds = 0;
+    const settled = await settlesWithinRounds(async () => {
+      rounds += 1;
+      return await Promise.resolve(rounds < 2 ? "moved" : "settled");
+    });
+    expect(settled).toBe(true);
+    expect(rounds).toBe(2);
+  });
+});
+
+describe("a redaction past the standing supplements it withholds", () => {
+  test("fails before it writes, and leaves every row as it stood", async () => {
+    const fixture = await newSource();
+    await ingestDecision(fixture, decisionOf(RULING));
+    const ruling = await decisionBy(fixture.sourceId, "339002");
+    const docket =
+      (
+        await db
+          .select({
+            court: caseLawDecisions.court,
+            caseNumber: caseLawDecisions.caseNumber,
+            language: caseLawDecisions.language,
+            country: caseLawDecisions.country,
+          })
+          .from(caseLawDecisions)
+          .where(eq(caseLawDecisions.id, ruling.id))
+      ).at(0) ?? panic(`no decision ${ruling.id}`);
+    const sourceDocumentIds = Array.from(
+      { length: STANDING_SUPPLEMENTS_PER_DECISION_MAX + 1 },
+      (_, index) => `standing-${index}`,
+    );
+    // Each supplement's own row stands, published, beside the ruling.
+    await db.insert(caseLawDecisions).values(
+      sourceDocumentIds.map((sourceDocumentId) => ({
+        id: createSafeId<"caseLawDecision">(),
+        sourceId: fixture.sourceId,
+        sourceDocumentId,
+        ...docket,
+        metadata: {},
+      })),
+    );
+    await db.insert(caseLawDecisionSupplements).values(
+      sourceDocumentIds.map((sourceDocumentId) => ({
+        sourceId: fixture.sourceId,
+        sourceDocumentId,
+        court: docket.court,
+        caseNumber: docket.caseNumber,
+        language: docket.language,
+        kind: DECISION_SUPPLEMENT_KIND.REASONS,
+        judgmentDecisionTypes: [],
+        documentAst: EMPTY_AST,
+        sourceHash: "standing-supplement",
+        metadata: {},
+        decisionId: ruling.id,
+        mergedSourceHash: "standing-supplement",
+        observedAt: new Date("2026-01-01T00:00:00.000Z"),
+      })),
+    );
+    const published = new Set(await publishedIds(fixture.sourceId));
+    expect(published.size).toBe(STANDING_SUPPLEMENTS_PER_DECISION_MAX + 2);
+
+    expect(
+      await rejectionOf(
+        redactCaseLawDecision({
+          reason: "takedown",
+          decisionId: ruling.id,
+          scopedDb,
+        }),
+      ),
+    ).toMatchObject({
+      message:
+        "A redaction reaches more standing supplements than it withholds",
+    });
+
+    // The ruling is not taken down with a supplement left public beside it:
+    // every row, the ruling's own included, stands as it did.
+    expect(new Set(await publishedIds(fixture.sourceId))).toEqual(published);
+    expect(
+      await db
+        .select({ decisionId: caseLawWithdrawalHolds.decisionId })
+        .from(caseLawWithdrawalHolds)
+        .where(eq(caseLawWithdrawalHolds.ownerDecisionId, ruling.id)),
+    ).toEqual([]);
   });
 });

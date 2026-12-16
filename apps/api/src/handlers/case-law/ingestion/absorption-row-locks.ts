@@ -14,12 +14,10 @@ import { panic } from "better-result";
 import { and, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 
-import { compareCodeUnit } from "@stll/collation";
-
 import { caseLawDecisions, caseLawDecisionSupplements } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { observationStillOwns } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
-import { lockSupplementTarget } from "@/api/handlers/case-law/ingestion/supplement-composition";
+import { lockSupplementTargets } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SupplementTargetKey } from "@/api/handlers/case-law/ingestion/supplement-composition";
 import type { SafeId } from "@/api/lib/branded-types";
 import type { ExclusiveCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
@@ -145,7 +143,14 @@ const worksSql = (
 const SUPPLEMENT_DOCKETS_MAX = 2 * DECISION_ABSORBED_ROWS_MAX;
 
 /** How often the dockets are read again when a read finds one more. */
-const SUPPLEMENT_DOCKET_READS_MAX = 4;
+export const SUPPLEMENT_DOCKET_READS_MAX = 4;
+
+/**
+ * The most standing supplements one redaction withholds for each decision it
+ * takes down. A read past it fails the redaction before anything is written,
+ * so no supplement is left public beside a decision taken down.
+ */
+export const STANDING_SUPPLEMENTS_PER_DECISION_MAX = 1000;
 
 const docketKeyText = ({
   sourceId,
@@ -197,7 +202,7 @@ const supplementDocketsOf = async (
 };
 
 /**
- * Take the docket lock (`lockSupplementTarget`) of every supplement these
+ * Take the docket lock (`lockSupplementTargets`) of every supplement these
  * decisions hold, and of every row that goes into one of them, before the
  * supplements are read: a placement moves a supplement only under its
  * docket's lock, so what is read after this stays as read until the
@@ -211,21 +216,32 @@ export const lockSupplementDocketsTx = async (
   decisionIds: readonly SafeId<"caseLawDecision">[],
 ): Promise<boolean> => {
   const held = new Set<string>();
+  return await settlesWithinRounds(async () => {
+    const fresh = (await supplementDocketsOf(tx, decisionIds)).filter(
+      (docket) => !held.has(docketKeyText(docket)),
+    );
+    if (fresh.length === 0) {
+      return "settled";
+    }
+    await lockSupplementTargets(tx, fresh);
+    for (const docket of fresh) {
+      held.add(docketKeyText(docket));
+    }
+    return "moved";
+  });
+};
+
+/**
+ * Runs `round` until one reports `settled`: true then, false once
+ * `SUPPLEMENT_DOCKET_READS_MAX` rounds have all moved, without a further one.
+ */
+export const settlesWithinRounds = async (
+  round: () => Promise<"settled" | "moved">,
+): Promise<boolean> => {
   for (let read = 0; read < SUPPLEMENT_DOCKET_READS_MAX; read += 1) {
     // db-await-in-loop: each read follows the locks the one before it took
-    const dockets = await supplementDocketsOf(tx, decisionIds);
-    const fresh = dockets
-      .filter((docket) => !held.has(docketKeyText(docket)))
-      .toSorted((left, right) =>
-        compareCodeUnit(docketKeyText(left), docketKeyText(right)),
-      );
-    if (fresh.length === 0) {
+    if ((await round()) === "settled") {
       return true;
-    }
-    for (const docket of fresh) {
-      // db-await-in-loop: one docket at a time, in key order
-      await lockSupplementTarget(tx, docket);
-      held.add(docketKeyText(docket));
     }
   }
   return false;
@@ -242,33 +258,37 @@ export const standingSupplementsOf = async (
   tx: ExclusiveCitationGraphTransaction<Transaction>,
   decisionIds: readonly SafeId<"caseLawDecision">[],
 ): Promise<readonly StandingSupplement[]> => {
-  const rows = await tx
-    .select({
-      rowId: sql<string>`standing.row_id`,
-      judgmentId: sql<string>`standing.judgment_id`,
-    })
-    .from(
-      sql`(
-        ${worksSql(decisionIds)}
-        SELECT ${caseLawDecisions.id} AS row_id, works.id AS judgment_id
-          FROM works
-          JOIN ${caseLawDecisionSupplements}
-            ON ${caseLawDecisionSupplements.decisionId} = works.id
-          JOIN ${caseLawDecisions}
-            ON ${caseLawDecisions.sourceId} = ${caseLawDecisionSupplements.sourceId}
-           AND ${caseLawDecisions.sourceDocumentId} = ${caseLawDecisionSupplements.sourceDocumentId}
-         WHERE ${caseLawDecisions.redactedAt} IS NULL
-           AND ${caseLawDecisions.id} NOT IN (SELECT works.id FROM works)
-      ) AS standing`,
-    )
-    // SAFETY: the supplements one docket's rulings hold; a limit would leave
-    // one of them public beside the decision taken down.
-    // oxlint-disable-next-line require-query-limit/require-query-limit -- bounded by one docket's supplements, and every row is needed; see SAFETY above
-    .orderBy(sql`standing.row_id, standing.judgment_id`);
-  return rows.map(({ rowId, judgmentId }) => ({
-    rowId: brandPersistedCaseLawDecisionId(rowId),
-    judgmentId: brandPersistedCaseLawDecisionId(judgmentId),
-  }));
+  // Every standing supplement is needed: one left out would stay public
+  // beside the decision taken down, so a read past the cap fails instead.
+  const read = await readBounded(
+    tx
+      .select({
+        rowId: sql<string>`standing.row_id`,
+        judgmentId: sql<string>`standing.judgment_id`,
+      })
+      .from(
+        sql`(
+          ${worksSql(decisionIds)}
+          SELECT ${caseLawDecisions.id} AS row_id, works.id AS judgment_id
+            FROM works
+            JOIN ${caseLawDecisionSupplements}
+              ON ${caseLawDecisionSupplements.decisionId} = works.id
+            JOIN ${caseLawDecisions}
+              ON ${caseLawDecisions.sourceId} = ${caseLawDecisionSupplements.sourceId}
+             AND ${caseLawDecisions.sourceDocumentId} = ${caseLawDecisionSupplements.sourceDocumentId}
+           WHERE ${caseLawDecisions.redactedAt} IS NULL
+             AND ${caseLawDecisions.id} NOT IN (SELECT works.id FROM works)
+        ) AS standing`,
+      )
+      .orderBy(sql`standing.row_id, standing.judgment_id`),
+    STANDING_SUPPLEMENTS_PER_DECISION_MAX * decisionIds.length,
+  );
+  return read.type === "overflow"
+    ? panic("A redaction reaches more standing supplements than it withholds")
+    : read.rows.map(({ rowId, judgmentId }) => ({
+        rowId: brandPersistedCaseLawDecisionId(rowId),
+        judgmentId: brandPersistedCaseLawDecisionId(judgmentId),
+      }));
 };
 
 /** Whether two reads of `standingSupplementsOf` found the same supplements. */

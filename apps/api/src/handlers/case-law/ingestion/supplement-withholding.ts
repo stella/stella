@@ -149,7 +149,7 @@ export const withholdStandingSupplementsTx = async (
     if (sourceLock === undefined) {
       continue;
     }
-    // db-await-in-loop: one resolution write at a time on a transaction
+    // db-await-in-loop: one row's withholding writes at a time on a transaction, bounded by STANDING_SUPPLEMENTS_PER_DECISION_MAX
     await withholdSupplementRowTx(tx, {
       rowId,
       judgmentId,

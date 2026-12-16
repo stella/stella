@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/ingestion/absorption-row-locks.ts",
+  "delta": 1,
+  "reason": "The docket locks are a fixed point: each read of the dockets follows the locks the one before it took, so a docket a placement moved in meanwhile is locked too. At most SUPPLEMENT_DOCKET_READS_MAX rounds; past it the redaction fails before it writes."
+}

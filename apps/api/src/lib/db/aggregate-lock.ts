@@ -5955,6 +5955,38 @@ export const lockCaseLawKeys = async ({
   `);
 };
 
+/**
+ * The two-integer address of each supplement docket key, in one statement:
+ * each distinct address once, in the order of the lock it takes, as
+ * `lockCaseLawKeys` does. Taken before the dockets' `decisionSupplement`
+ * keys, the same order everywhere, until no running release locks only that
+ * address.
+ */
+export const lockSupplementDocketAddresses = async ({
+  tx,
+  keys,
+}: {
+  tx: ExecuteTransaction;
+  keys: readonly string[];
+}): Promise<void> => {
+  if (keys.length === 0) {
+    return;
+  }
+  // The volatile lock call runs after the sort, as in `lockCaseLawKeys`.
+  await tx.execute(sql`
+    WITH encoded AS MATERIALIZED (
+      SELECT DISTINCT hashtext(dockets.key) AS lock_key
+      FROM unnest(ARRAY[${sql.join(
+        keys.map((key) => sql`${key}`),
+        sql`, `,
+      )}]::text[]) AS dockets(key)
+    )
+    SELECT pg_advisory_xact_lock(hashtext('case_law_decision_supplement'), encoded.lock_key)
+    FROM encoded
+    ORDER BY encoded.lock_key
+  `);
+};
+
 /** Take one key of a scheme without waiting: false when another holds it. */
 export const tryLockCaseLawKey = async ({
   tx,
