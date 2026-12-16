@@ -1,10 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import {
-  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
-} from "@stll/api-contract/search";
+import { isMomentarySearchStop } from "@stll/api-contract/search";
 import { sleep } from "@stll/concurrency/sleep";
 import { sha256Hex } from "@stll/sha256/bun";
 
@@ -97,6 +94,11 @@ import {
 export const PUBLIC_READ_RESPONSE_DEADLINE_MS = 6000;
 /** What a call keeps of its latency budget to shape and write the response. */
 const RESPONSE_RESERVE_MS = 1500;
+/**
+ * The share of a call's wait its run may spend reading further for more to
+ * show; the rest finishes the page before the call answers "running".
+ */
+const READ_ON_SHARE_OF_RESPONSE_WAIT = 0.9;
 /**
  * How long a read waits for one of its caller's slots, and never into the last
  * of the time until the response deadline, so a waited read still answers no
@@ -212,16 +214,11 @@ const judgeToolResponse = <TData>(
     : { type: "complete" };
 };
 
-/** Reasons a page stopped on a budget of the moment, not on its results. */
-const LOAD_SHAPED_REASONS: ReadonlySet<unknown> = new Set([
-  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason,
-  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason,
-]);
-
+/** A page that stopped on a budget of the moment, not on its results. */
 const isShapedByLoad = (data: unknown): boolean =>
   isRecord(data) &&
   isRecord(data["paginationOutcome"]) &&
-  LOAD_SHAPED_REASONS.has(data["paginationOutcome"]["reason"]);
+  isMomentarySearchStop(data["paginationOutcome"]["reason"]);
 
 /** Every continuable tool answers an object; anything else is a stale store. */
 const isToolResponse = <TData>(
@@ -592,6 +589,8 @@ type ContinuedWorkOptions<TArgs, TData, P> = {
   scope: string;
   args: TArgs;
   context: UnderFleetCallerSlotOptions<unknown>["context"];
+  /** `performance.now()` by which the call that starts the run answers. */
+  answerAtMs: number;
   execute: RunContinuablePublicReadOptions<TArgs, TData, P>["execute"];
 };
 
@@ -602,6 +601,7 @@ const continuedWork = <TArgs, TData, P>({
   scope,
   args,
   context,
+  answerAtMs,
   execute,
 }: ContinuedWorkOptions<TArgs, TData, P>): ContinuationWork<
   TArgs,
@@ -634,6 +634,7 @@ const continuedWork = <TArgs, TData, P>({
                 {
                   label: `${toolName}.continuation`,
                   budgetMs: PUBLIC_READ_RUN_BUDGET_MS,
+                  answerAtMs,
                 },
                 async () =>
                   await runAsCorpusSearchCaller(
@@ -755,16 +756,17 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
     }
   }
   const caller = mcpPublicReadCallerKey(context);
+  const responseDeadlineMs = Math.min(
+    context.testDependencies?.publicReadResponseDeadlineMs ?? responseWaitMs,
+    Math.max(
+      0,
+      (remainingRequestBudgetMs() ?? Number.POSITIVE_INFINITY) -
+        RESPONSE_RESERVE_MS,
+    ),
+  );
   const outcome = await continuation.attach({
     via,
-    responseDeadlineMs: Math.min(
-      context.testDependencies?.publicReadResponseDeadlineMs ?? responseWaitMs,
-      Math.max(
-        0,
-        (remainingRequestBudgetMs() ?? Number.POSITIVE_INFINITY) -
-          RESPONSE_RESERVE_MS,
-      ),
-    ),
+    responseDeadlineMs,
     work: continuedWork({
       toolName,
       workId: continuationToken ?? callerWorkId,
@@ -772,6 +774,8 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
       scope,
       args: workArgs,
       context,
+      answerAtMs:
+        performance.now() + responseDeadlineMs * READ_ON_SHARE_OF_RESPONSE_WAIT,
       execute,
     }),
   });

@@ -110,6 +110,14 @@ let snippetResponseBody: unknown;
  * what a refusal does rather than what a result does.
  */
 let engineFailureStatus: number | null;
+/**
+ * What the fake engine does with every request past the first few: never
+ * answer one until its caller gives up, or refuse it with a status.
+ */
+let engineTrouble: {
+  afterRequests: number;
+  does: "hangs" | 400 | 503;
+} | null;
 let highlightInFlight: number;
 let peakHighlightInFlight: number;
 
@@ -120,6 +128,7 @@ beforeEach(() => {
   requestDelayMs = 0;
   snippetResponseBody = null;
   engineFailureStatus = null;
+  engineTrouble = null;
   highlightInFlight = 0;
   peakHighlightInFlight = 0;
   const stub = async (
@@ -147,6 +156,22 @@ beforeEach(() => {
       return new Response("engine refused the search", {
         status: engineFailureStatus,
       });
+    }
+    if (
+      engineTrouble !== null &&
+      requestBodies.length > engineTrouble.afterRequests
+    ) {
+      if (engineTrouble.does !== "hangs") {
+        return new Response("engine refused the search", {
+          status: engineTrouble.does,
+        });
+      }
+      const signal = init?.signal ?? panic("An engine read has no signal");
+      const givenUp = Promise.withResolvers<never>();
+      signal.addEventListener("abort", () => {
+        givenUp.reject(signal.reason);
+      });
+      return await givenUp.promise;
     }
     if (snippetResponseBody !== null && body["snippet_fields"] !== undefined) {
       return new Response(JSON.stringify(snippetResponseBody), { status: 200 });
@@ -997,6 +1022,93 @@ describe("residual filters preserve progress past empty scan windows", () => {
     );
 
     expect(page.pageRanked).toEqual([]);
+    expect(page.paginationOutcome).toEqual(
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+    );
+    expect(page.nextCursor?.windowStart).toBe(reachable);
+  });
+
+  /** Every request a later window makes, by how many windows it follows. */
+  const LATER_WINDOW_REQUESTS = Array.from(
+    { length: CORPUS_INDEX_PAGE_WINDOW_CAP - 1 },
+    (_, index) => index + 1,
+  ).flatMap((windowsRead) =>
+    Array.from(
+      { length: LIMITS.corpusIndexSearchMaxRounds },
+      (_unused, round) => ({ windowsRead, round }),
+    ),
+  );
+
+  test.each(
+    (["hangs", 503] as const).flatMap((does) =>
+      LATER_WINDOW_REQUESTS.map((at) => ({ does, ...at })),
+    ),
+  )(
+    "a later window the engine $does on keeps the cursor of the $windowsRead before it (round $round)",
+    async ({ does, windowsRead, round }) => {
+      // The failing window is full, so it has every round to fail in.
+      engineHits = filteredThenMatches(windowsRead + 1);
+      engineTrouble = {
+        afterRequests: windowsRead * LIMITS.corpusIndexSearchMaxRounds + round,
+        does,
+      };
+      // A stopped clock: the hung read ends by the timer its caller's deadline
+      // set, long before the run's own minute or the engine's own timeout.
+      const clock = spyOn(performance, "now").mockReturnValue(10_000);
+      const page = await runWithinRequestLatencyBudget(
+        {
+          label: "search_case_law.continuation",
+          budgetMs: 60_000,
+          answerAtMs: 10_100,
+        },
+        async () => await readFilteredPage(null),
+      );
+      clock.mockRestore();
+
+      expect(page.pageRanked).toEqual([]);
+      expect(page.paginationOutcome).toEqual(
+        SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+      );
+      expect(page.nextCursor?.windowStart).toBe(reachable * windowsRead);
+
+      // The cursor reads what the failed window would have.
+      engineTrouble = null;
+      const next = await readFilteredPage(page.nextCursor);
+      expect(next.pageRanked.map((hit) => hit.id)).toEqual([
+        "zz-match-a",
+        "zz-match-b",
+      ]);
+    },
+  );
+
+  test("a later window the engine rejects as malformed still fails the page", async () => {
+    engineHits = filteredThenMatches(1);
+    engineTrouble = {
+      afterRequests: LIMITS.corpusIndexSearchMaxRounds,
+      does: 400,
+    };
+    const error = await rejectionOf(readFilteredPage(null));
+    expect(HandlerError.is(error)).toBe(true);
+    expect(isSearchIndexUnavailable(error)).toBe(false);
+  });
+
+  test("a slow run answers its caller's deadline, not its own budget", async () => {
+    engineHits = filteredThenMatches(CORPUS_INDEX_PAGE_WINDOW_CAP);
+    // Every engine request takes a second of the clock: one window leaves less
+    // than another one and the answer need.
+    const clock = spyOn(performance, "now").mockImplementation(
+      () => 10_000 + requestBodies.length * 1000,
+    );
+    const page = await runWithinRequestLatencyBudget(
+      {
+        label: "search_case_law.continuation",
+        budgetMs: 60_000,
+        answerAtMs: 10_000 + LIMITS.corpusIndexSearchMaxRounds * 3000 - 1,
+      },
+      async () => await readFilteredPage(null),
+    );
+    clock.mockRestore();
+
     expect(page.paginationOutcome).toEqual(
       SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
     );

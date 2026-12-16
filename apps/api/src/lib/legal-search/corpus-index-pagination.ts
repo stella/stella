@@ -54,14 +54,21 @@ import {
   type CorpusSearchOrder,
   type SearchSort,
 } from "@/api/lib/legal-search/corpus-search-order";
+import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
 import type { RankedHit, ScoredCandidate } from "@/api/lib/legal-search/rerank";
-import { corpusIndexReadRefusal } from "@/api/lib/legal-search/search-index-unavailable";
+import {
+  corpusIndexReadRefusal,
+  isSearchIndexUnavailable,
+} from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
 import {
-  remainingRequestBudgetMs,
+  remainingAnswerTimeMs,
   requestBoundedTimeout,
+  runBeforeAnswerDeadline,
 } from "@/api/lib/load/request-latency-budget";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 /**
  * The client answers a failed search with a typed `CorpusIndexError` so its
@@ -1843,17 +1850,34 @@ export const CORPUS_INDEX_OFFSET_PAGE_MAX_ROUNDS =
  * rather than lost to the request's deadline.
  */
 const hasTimeForWindow = (slowestWindowMs: number): boolean => {
-  const remaining = remainingRequestBudgetMs();
+  const remaining = remainingAnswerTimeMs();
   return remaining === undefined || remaining > slowestWindowMs * 2;
 };
+
+const LATER_WINDOW_UNREAD_SINK = failureSink({
+  event: "legal_search.later_window_unread",
+  expected: [],
+});
+
+/**
+ * Whether a window failed for want of time or of the engine, which says
+ * nothing about the windows already read. Anything else is a defect or the
+ * caller leaving, and ends the page.
+ */
+const isWindowUnread = (error: unknown): boolean =>
+  publicReadTimeoutError(error) !== null || isSearchIndexUnavailable(error);
 
 /**
  * A page of the cursor chain. A window whose every candidate was refused (a
  * filter only Postgres can check, or copies it does not serve) has nothing to
  * show, so the page reads on into the next one, exactly as a client following
  * the cursor would, until a window shows a hit, the results end, or the page
- * has spent its windows or the request's time. Only a spent page is empty
+ * has spent its windows or its caller's time. Only a spent page is empty
  * with a cursor, and its outcome says so (`searchPageOutcome`).
+ *
+ * A further window is extra: it ends at the time the caller wants its answer,
+ * and one that could not be read leaves the page as the last window read it,
+ * with the cursor that starts at the window that failed.
  */
 const readCursorChainPage = async <TContext>(
   options: ObservedCorpusIndexSearchPageInput<TContext>,
@@ -1877,7 +1901,22 @@ const readCursorChainPage = async <TContext>(
     windows += 1
   ) {
     // Each window starts where the one before it stopped.
-    const next = await readWindow(page.stop.cursor);
+    const { cursor } = page.stop;
+    const pending = runBeforeAnswerDeadline(
+      async () => await readWindow(cursor),
+    );
+    const read = await Result.tryPromise({
+      try: async () => await pending,
+      catch: (error: unknown) => error,
+    });
+    if (Result.isError(read) && isWindowUnread(read.error)) {
+      observeFailure(read.error, {
+        sink: LATER_WINDOW_UNREAD_SINK,
+        ctx: { source: "corpus_index_pagination", operation: "read_window" },
+      });
+      return page;
+    }
+    const next = await pending;
     page = { ...next, scan: sumCorpusIndexScans(page.scan, next.scan) };
   }
   return page;

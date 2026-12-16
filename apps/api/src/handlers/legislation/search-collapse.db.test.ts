@@ -1150,3 +1150,97 @@ test("legislation corpus-index scan rounds read ids and scores, never stored sta
     engineSearch.mockRestore();
   }
 });
+
+test.each([
+  ["the next page", 0],
+  ["the same page, past a window that shows nothing", 1],
+])(
+  "an act at a scan window's edge that no page showed is shown by %s",
+  async (_reader, emptyWindows) => {
+    const reachable =
+      LIMITS.corpusIndexSearchMaxRounds *
+      LIMITS.corpusIndexSearchCandidateLimit;
+    const applied = new Map(
+      (
+        await db
+          .select({
+            id: corpusIndexProjectionStates.entityId,
+            revision: corpusIndexProjectionStates.appliedRevision,
+          })
+          .from(corpusIndexProjectionStates)
+      ).map(({ id, revision }) => [id, revision]),
+    );
+    const passageOf = (seed: VersionSeed) => ({
+      document_id: String(seed.id),
+      projection_revision:
+        applied.get(String(seed.id)) ?? panic("The version is not applied"),
+    });
+    // The window's last passage belongs to a copy the index no longer serves,
+    // so its act is still to come; the cursor cut there names that version.
+    const unservedEdge = {
+      ...passageOf(codeCurrent),
+      projection_revision: createSafeId<"corpusIndexProjectionIntent">(),
+    };
+    const window = [
+      // An act indexed as several passages, so a later window may hold more.
+      ...Array.from({ length: reachable - 1 }, () => passageOf(vat)),
+      unservedEdge,
+    ];
+    const passages = [
+      ...Array.from({ length: emptyWindows + 1 }, () => window).flat(),
+      passageOf(codeCurrent),
+    ];
+    const engineScan = spyOn(
+      getCorpusIndexClient("q09"),
+      "scoredSearch",
+    ).mockImplementation(async ({ from, size }) =>
+      Result.ok({
+        numHits: passages.length,
+        hits: passages
+          .slice(from, from + size)
+          .map((fields) => ({ fields, score: 1 })),
+      }),
+    );
+    const readPage = async (cursor?: string) => {
+      const response = await searchLegislationHandler(
+        {
+          query: "smlouva",
+          jurisdiction: "CZE",
+          limit: 10,
+          projection: "citation",
+          ...(cursor === undefined ? {} : { cursor }),
+        },
+        legislationDb,
+        "unobserved",
+        {
+          provider: "corpus-index",
+          loadSearchConfigs: async () => [],
+          readServingGeneration: async () =>
+            Result.ok({
+              family: "legislation",
+              generation: GENERATION,
+              cluster: "q09",
+            }),
+        },
+      );
+      return "items" in response
+        ? response
+        : panic("window edge fixture search was refused");
+    };
+    try {
+      const first = await readPage();
+      expect(first.items.map(({ documentId }) => documentId)).toEqual([
+        String(vat.id),
+      ]);
+      const second = await readPage(
+        first.nextCursor ?? panic("the first page has no cursor"),
+      );
+      expect(second.items.map(({ documentId }) => documentId)).toEqual([
+        String(codeCurrent.id),
+      ]);
+      expect(second.nextCursor).toBeNull();
+    } finally {
+      engineScan.mockRestore();
+    }
+  },
+);

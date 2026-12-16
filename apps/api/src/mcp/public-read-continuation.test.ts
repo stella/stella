@@ -1,11 +1,25 @@
 import { Result } from "better-result";
 import { SQL } from "bun";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import * as v from "valibot";
+
+import {
+  SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+  SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+} from "@stll/api-contract/search";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { createCorpusSearchAdmission } from "@/api/lib/legal-search/corpus-index-admission";
+import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  readCorpusIndexSearchPage,
+  SCORED_SCAN_TRANSPORT,
+} from "@/api/lib/legal-search/corpus-index-pagination";
+import { RELEVANCE_ORDER } from "@/api/lib/legal-search/corpus-search-order";
 import type { PublicReadContinuationLimits } from "@/api/lib/legal-search/public-read-continuation";
+import { LIMITS } from "@/api/lib/limits";
 import {
   flushFailureObservations,
   resetFailureObservationsForTesting,
@@ -14,11 +28,13 @@ import { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read
 import { isRecord } from "@/api/lib/type-guards";
 import {
   createToolContinuation,
+  PUBLIC_READ_RESPONSE_DEADLINE_MS,
   runContinuablePublicRead,
 } from "@/api/mcp/public-read-continuation";
 import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult, toolDataResult } from "@/api/mcp/tool-utils";
+import { testAppliedProjectionsFor } from "@/api/tests/helpers/corpus-projection-revisions";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import {
   createFakePublicReadSlots,
@@ -133,16 +149,15 @@ const collected = async ({ call, release }: ReturnType<typeof harness>) => {
 
 describe("public read continuation over MCP", () => {
   test.each([
-    {
-      name: "a page whose partial-match top-up was skipped",
-      answer: () =>
-        toolDataResult<Data, Data>({
-          paginationOutcome: {
-            type: "truncated",
-            reason: "partial_matches_budget",
-          },
-        }),
-    },
+    ...[
+      SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+      SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
+      SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
+      SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+    ].map((paginationOutcome) => ({
+      name: `a page that stopped on ${paginationOutcome.reason}`,
+      answer: () => toolDataResult<Data, Data>({ paginationOutcome }),
+    })),
     {
       name: "an internal failure",
       answer: () =>
@@ -180,6 +195,77 @@ describe("public read continuation over MCP", () => {
     await collected(run);
     await run.call(2000);
     expect(run.runs()).toBe(1);
+  });
+
+  test("a search whose windows hold nothing to show answers its call with a cursor, not as running", async () => {
+    const rounds = LIMITS.corpusIndexSearchMaxRounds;
+    const client = getCorpusIndexClient("q09");
+    const scan = spyOn(client, "scoredSearch").mockImplementation(
+      async ({ from, size }) =>
+        await Promise.resolve(
+          Result.ok({
+            numHits: LIMITS.corpusIndexSearchScanLimit,
+            hits: Array.from({ length: size }, (_, index) => ({
+              fields: { document_id: `refused-${String(from + index)}` },
+              score: 1,
+            })),
+          }),
+        ),
+    );
+    // Every scan round takes a second of the clock: one window leaves less of
+    // the call's six seconds than another one and the answer need.
+    const clock = spyOn(performance, "now").mockImplementation(
+      () => 10_000 + scan.mock.calls.length * 1000,
+    );
+    try {
+      const run = harness(async () => {
+        const page = await readCorpusIndexSearchPage({
+          scanTransport: SCORED_SCAN_TRANSPORT,
+          observer: "unobserved",
+          cluster: "q09",
+          indexId: "legislation_v2_cze",
+          query: "text:smlouva",
+          limit: 10,
+          order: RELEVANCE_ORDER,
+          parsedCursor: null,
+          snippetFields: [],
+          projectionRevisionField: "projection_revision",
+          hitSplitFields: null,
+          extractId: (hit) =>
+            typeof hit["document_id"] === "string" ? hit["document_id"] : null,
+          extractSnippet: () => null,
+          unseenScoreUpperBound: (score) => score,
+          // Every candidate is refused, as by a filter only Postgres checks.
+          rankCandidates: async (probes, { selectAppliedCandidates }) => {
+            selectAppliedCandidates(testAppliedProjectionsFor(probes));
+            return await Promise.resolve({
+              context: null,
+              groups: [],
+              revisionById: new Map(),
+              ranked: [],
+            });
+          },
+        });
+        return toolDataResult<Data, Data>({
+          paginationOutcome: page.paginationOutcome,
+          windowStart: page.nextCursor?.windowStart,
+        });
+      });
+      run.release();
+      const response = await run.call(PUBLIC_READ_RESPONSE_DEADLINE_MS);
+      const data = fieldOf(response, "data");
+      expect(fieldOf(data, "status")).toBeUndefined();
+      expect(fieldOf(data, "paginationOutcome")).toEqual(
+        SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
+      );
+      expect(fieldOf(data, "windowStart")).toBe(
+        rounds * LIMITS.corpusIndexSearchCandidateLimit,
+      );
+      expect(scan).toHaveBeenCalledTimes(rounds);
+    } finally {
+      clock.mockRestore();
+      scan.mockRestore();
+    }
   });
 
   test("a stored internal failure still reads as one when collected", async () => {

@@ -4,6 +4,7 @@ import {
   caseLawPageOutcome,
   type CaseLawSearchPaginationOutcome,
   countedSearchTotal,
+  isMomentarySearchStop,
   isRepeatableSearchOutcome,
   mergedScanOutcome,
   SEARCH_PAGE_END,
@@ -13,6 +14,7 @@ import {
   SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET,
   SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET,
+  SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
   SEARCH_PHASE_NOT_DUE,
   SEARCH_TOTAL_NOT_COUNTED,
   SEARCH_TOTAL_TYPE,
@@ -208,5 +210,14 @@ test("only a stop of the moment is kept from the next caller", () => {
     SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE,
   ]) {
     expect(isRepeatableSearchOutcome(outcome)).toBe(false);
+    expect(isMomentarySearchStop(outcome.reason)).toBe(true);
   }
+  expect(
+    isMomentarySearchStop(SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason),
+  ).toBe(true);
+  expect(
+    isMomentarySearchStop(SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason),
+  ).toBe(false);
+  // A complete answer carries no reason at all.
+  expect(isMomentarySearchStop(undefined)).toBe(false);
 });

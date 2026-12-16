@@ -330,6 +330,41 @@ export type CaseLawSearchPaginationOutcome =
   | SearchPaginationOutcome
   | typeof SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET;
 
+/** Why any search surface may report a page that stopped early. */
+export type SearchStopReason =
+  | Exclude<
+      CaseLawSearchPaginationOutcome,
+      typeof SEARCH_PAGINATION_COMPLETE
+    >["reason"]
+  | typeof SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason;
+
+/**
+ * Whether the same search always stops in the same place, for every reason.
+ * The one list of them: a new reason does not compile until it says here
+ * whether an answer that stopped for it may be kept.
+ */
+const SEARCH_STOP_REPEATS = {
+  [SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason]: true,
+  [SEARCH_PAGINATION_TRUNCATED_EXCLUSION_BUDGET.reason]: false,
+  [SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason]: false,
+  [SEARCH_PAGINATION_TRUNCATED_PARTIAL_MATCHES_BUDGET.reason]: false,
+  [SEARCH_PAGINATION_TRUNCATED_EMPTY_PAGE.reason]: false,
+} as const satisfies Record<SearchStopReason, boolean>;
+
+const MOMENTARY_STOP_REASONS: ReadonlySet<unknown> = new Set(
+  Object.entries(SEARCH_STOP_REPEATS).flatMap(([reason, repeats]) =>
+    repeats ? [] : [reason],
+  ),
+);
+
+/**
+ * Whether a page's stop says something about the moment, so an answer that
+ * carries it must not be kept for the next caller. Takes the reason as any
+ * value, for a reader that holds an answer it has not typed.
+ */
+export const isMomentarySearchStop = (reason: unknown): boolean =>
+  MOMENTARY_STOP_REASONS.has(reason);
+
 /**
  * Whether an answer may be kept for the next caller: a search that read
  * everything, or one that stopped where the same search always stops. Any
@@ -339,7 +374,7 @@ export const isRepeatableSearchOutcome = (
   outcome: CaseLawSearchPaginationOutcome,
 ): boolean =>
   outcome.type === SEARCH_PAGINATION_COMPLETE.type ||
-  outcome.reason === SEARCH_PAGINATION_TRUNCATED_SCAN_BUDGET.reason;
+  !isMomentarySearchStop(outcome.reason);
 
 /**
  * Which stop a merged answer reports when its parts stopped differently, the
