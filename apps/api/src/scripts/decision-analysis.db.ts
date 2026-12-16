@@ -11,6 +11,7 @@
  * more fails loudly instead of silently needing a wider login.
  */
 
+import { panic } from "better-result";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { SQL as SqlFragment } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
@@ -224,7 +225,9 @@ export const listCandidateRows = async (
     id: row.id,
     court: row.court,
     country: row.country,
-    citationCount: row.citationCount,
+    citationCount:
+      row.citationCount ??
+      panic("A count the filter compared is stored on the row"),
     citationAuthority: row.citationAuthority,
     reportedInCollection: row.publisherSummary !== null,
     analysis: row.analysis,

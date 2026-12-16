@@ -1908,21 +1908,25 @@ describe("online migrations", () => {
         expect(onlineStepLifecycle("index", absorbedIndex)).toBe(
           ONLINE_SCOPE.finalized,
         );
-        const [skillKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
-        if (skillKey === undefined) {
-          throw new TypeError("Expected a library item key repair");
+        const [skillKey, styleSetKey] = LIBRARY_USAGE_ORGANIZATION_KEY_REPAIRS;
+        if (skillKey === undefined || styleSetKey === undefined) {
+          throw new TypeError("Expected two library item key repairs");
         }
-        const absorbed = observed(CASE_LAW_ABSORBED_COUNTS_REPAIR);
+        // The runner takes pending repairs only, and the one that walks this
+        // index is finalized: its walk, under a pending repair's identity.
+        const { name, introducedBy } = styleSetKey;
+        expect(onlineStepLifecycle("repair", name)).toBe(ONLINE_SCOPE.pending);
+        const absorbed = observed({
+          ...CASE_LAW_ABSORBED_COUNTS_REPAIR,
+          name,
+          introducedBy,
+        });
         const later = observed(skillKey);
         const repairs = [absorbed.counting, later.counting];
         const harness = createHarness({
           indexStates: { [absorbedIndex]: [read] },
         });
-        const step = {
-          kind: "repair",
-          name: CASE_LAW_ABSORBED_COUNTS_REPAIR.name,
-          introducedBy: CASE_LAW_ABSORBED_COUNTS_REPAIR.introducedBy,
-        } as const;
+        const step = { kind: "repair", name, introducedBy } as const;
         expect(await runRepairs(harness, repairs)).toEqual({
           type: "ran",
           step,

@@ -32,7 +32,10 @@ export const anchorAfterResolution = ({
   anchorId,
 }: AnchorAfterResolutionOptions): string | undefined => {
   switch (resolution.type) {
+    // The anchors of another publisher's row of the same document name the
+    // decision's own blocks.
     case DECISION_READ_RESOLUTION.DIRECT:
+    case DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT:
       return anchorId;
     case DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT: {
       const ast = parseDocumentAst(documentAst);

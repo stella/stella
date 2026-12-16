@@ -407,6 +407,20 @@ test("a decision reader leaves omission fields out of ordinary reads", () => {
   expect(schemaIssues(projected)).toEqual([]);
 });
 
+test("a decision reader sends a same-document resolution without an anchor prefix", () => {
+  const resolution = {
+    type: DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT,
+    absorbedDecisionId: decisionId,
+  } as const;
+  const projected = projectDecisionReader({
+    ...decisionWithText("text"),
+    resolution,
+  });
+
+  expect(projected.resolution).toEqual(resolution);
+  expect(schemaIssues(projected)).toEqual([]);
+});
+
 test("a decision reader lists the shown identifiers and counts the rest", () => {
   const caseNumber = (index: number) => ({
     type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,

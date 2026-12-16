@@ -56,6 +56,8 @@ const fixtureRow = fc.record({
     COUNT_BASE + 1,
     COUNT_BASE + 1,
     COUNT_BASE + 2,
+    // Not counted yet: no count to compare, so never a candidate.
+    null,
   ),
   redacted: fc.constantFrom(false, false, false, true),
   court: fc.constantFrom(...COURTS),
@@ -168,6 +170,7 @@ describe("analysis candidate paging", () => {
                 .filter(
                   (row) =>
                     row.redactedAt === null &&
+                    row.citationCount !== null &&
                     row.citationCount >= MIN_CITATIONS &&
                     (courts === undefined || courts.includes(row.court)),
                 )

@@ -914,10 +914,11 @@ export const invalidateRemovedCitationAuthorityTx = async (
 ): Promise<void> => {
   // audit: skip — derived ranking invalidation belongs to the canonical removal audit.
   // Counts are per work, so every version of the removed decision's work and
-  // of each work it cites holds its contribution.
+  // of each work it cites holds its contribution. Their counts are unknown
+  // until the sweep counts them again, which zero would not say.
   await tx.execute(sql`
     UPDATE case_law_decisions
-    SET citation_authority = 0, citation_count = 0
+    SET citation_authority = 0, citation_count = NULL
     WHERE id IN (
       SELECT unnest(${decisionWorkIdArraySql(sql`touched.id`)})
         FROM (

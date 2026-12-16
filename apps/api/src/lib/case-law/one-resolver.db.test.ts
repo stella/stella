@@ -42,6 +42,7 @@ import type { CitationDirection } from "@/api/lib/case-law/citation-vocabulary";
 import { readCitedDecisions } from "@/api/lib/case-law/cited-decision-reads";
 import {
   DECISION_ABSORBED_ROWS_MAX,
+  DECISION_ABSORPTION_KIND,
   isDecisionAbsorptionSql,
   metadataWithDecisionAbsorption,
   readDecisionAbsorption,
@@ -807,7 +808,14 @@ describe("counts", () => {
     const MISSING = Symbol("missing");
     const values = {
       decisionId: [holderId, MISSING, null, 5],
-      kind: [DECISION_SUPPLEMENT_KIND.REASONS, MISSING, null, "unknown", ["x"]],
+      kind: [
+        DECISION_SUPPLEMENT_KIND.REASONS,
+        DECISION_ABSORPTION_KIND.SAME_DOCUMENT,
+        MISSING,
+        null,
+        "unknown",
+        ["x"],
+      ],
       sourceDocumentId: ["syn", MISSING, 1],
       outerAnchorPrefix: [MISSING, "reasons-1-", null, 3],
     };
@@ -840,6 +848,27 @@ describe("counts", () => {
     );
     expect(answers.rows.map(({ valid }) => valid)).toEqual(expected);
     expect(new Set(expected).size).toBe(2);
+  });
+
+  test("a decision is not counted until the sweep has passed it, and then at zero too", async () => {
+    await cite();
+    await testDb
+      .update(caseLawDecisions)
+      .set({ citationCount: null })
+      .where(eq(caseLawDecisions.id, holderId));
+    const pageCount = async () =>
+      (
+        await withSubject(
+          holderId,
+          async (subject) =>
+            await summarizeDecisionCitationsHandler({ subject }),
+        )
+      ).incomingCount;
+    expect((await searchHitOf(holderId)).citation_count).toBeNull();
+    expect(await pageCount()).toBe("not_counted");
+    expect((await sweptFiguresOf(holderId)).citation_count).toBe(0);
+    expect((await searchHitOf(holderId)).citation_count).toBe(0);
+    expect(await pageCount()).toBe(0);
   });
 
   test("a search hit carries the stored count and ranking signal, whatever they count", async () => {

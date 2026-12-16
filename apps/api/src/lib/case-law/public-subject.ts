@@ -306,7 +306,10 @@ export type AbsorbedDecisionHop = {
   absorbedId: SafeId<"caseLawDecision">;
   /** The decision it went into, as the record names it. */
   decisionId: SafeId<"caseLawDecision">;
-  /** The prefix an anchor into the absorbed row takes in that decision. */
+  /**
+   * The prefix an anchor into the absorbed row takes in that decision; empty
+   * where the two are one document.
+   */
   anchorPrefix: string;
 };
 
@@ -340,13 +343,25 @@ const hopsOf = (rows: readonly AbsorbedRow[]): AbsorbedDecisionHop[] =>
     return hop === null ? [] : [hop];
   });
 
+/**
+ * A row of the decision's own document resolves as one, without a prefix: an
+ * empty prefix would read as a supplement whose blocks are every block. The
+ * prefix decides, not the kind the row was absorbed by: a copy of a document
+ * that is now a part of the decision is a part of it too.
+ */
 const absorbedResolution = (
   hop: AbsorbedDecisionHop,
-): DecisionSubjectResolution => ({
-  type: DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT,
-  absorbedDecisionId: hop.absorbedId,
-  anchorPrefix: hop.anchorPrefix,
-});
+): DecisionSubjectResolution =>
+  hop.anchorPrefix === ""
+    ? {
+        type: DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT,
+        absorbedDecisionId: hop.absorbedId,
+      }
+    : {
+        type: DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT,
+        absorbedDecisionId: hop.absorbedId,
+        anchorPrefix: hop.anchorPrefix,
+      };
 
 /** Whether the row is public under its own id; a retired copy never is. */
 const isPublic = (row: LocatedRow, countries: readonly string[]): boolean => {
@@ -457,21 +472,32 @@ export const openedThroughOf = ({
 }: Pick<
   RedistributableDecisionSubject,
   "resolution"
->): SavedDecisionAddress | null =>
-  resolution.type === DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
-    ? {
+>): SavedDecisionAddress | null => {
+  switch (resolution.type) {
+    // A retired copy's document is its own: its anchors name nothing here.
+    case DECISION_READ_RESOLUTION.DIRECT:
+    case DECISION_READ_RESOLUTION.RETIRED_COPY:
+      return null;
+    case DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT:
+      return {
         id: resolution.absorbedDecisionId,
         anchorPrefix: resolution.anchorPrefix,
-      }
-    : null;
+      };
+    // The same document numbers its blocks as the decision does.
+    case DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT:
+      return { id: resolution.absorbedDecisionId, anchorPrefix: "" };
+    default: {
+      resolution satisfies never;
+      return panic(`Unhandled decision resolution: ${String(resolution)}`);
+    }
+  }
+};
 
 /** The id a request named for a subject: the absorbed row's, after a hop. */
 export const requestedIdOf = (
   subject: RedistributableDecisionSubject,
 ): SafeId<"caseLawDecision"> =>
-  subject.resolution.type === DECISION_READ_RESOLUTION.ABSORBED_SUPPLEMENT
-    ? subject.resolution.absorbedDecisionId
-    : decisionIdOf(subject.id);
+  openedThroughOf(subject)?.id ?? decisionIdOf(subject.id);
 
 /**
  * Gate many decisions, named by id, and read them in the same snapshot.

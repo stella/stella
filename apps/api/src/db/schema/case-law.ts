@@ -1389,7 +1389,12 @@ export const caseLawDecisions = p.pgTable(
       .doublePrecision("citation_authority")
       .default(0)
       .notNull(),
-    citationCount: p.integer("citation_count").default(0).notNull(),
+    /**
+     * The decisions citing this one, counted by the same pass. Null until the
+     * pass first reaches the row, so zero always says that none was found.
+     * Read it through `storedCitationCountOf`.
+     */
+    citationCount: p.integer("citation_count"),
     /**
      * Retired: the sweep no longer stamps rows it recomputes. Kept for one
      * release so a task from the previous one can still write it.

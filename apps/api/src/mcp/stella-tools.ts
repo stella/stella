@@ -2500,6 +2500,8 @@ const movedDecisionMessage = ({
       return `This id named written reasons that are now part of decision ${id}, returned here. Cite ${id} from now on.`;
     case DECISION_READ_RESOLUTION.RETIRED_COPY:
       return `This id named another copy of decision ${id}, returned here. Cite ${id} from now on; an anchor read under the old id can name another passage here.`;
+    case DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT:
+      return `This id named another publisher's copy of decision ${id}, returned here. Cite ${id} from now on.`;
     default:
       resolution satisfies never;
       return panic(`Unhandled decision resolution: ${String(resolution)}`);

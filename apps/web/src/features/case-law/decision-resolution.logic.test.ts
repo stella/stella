@@ -53,6 +53,23 @@ describe("anchorAfterResolution", () => {
     ).toBeUndefined();
   });
 
+  test("another publisher's row of the same document keeps its anchor, unprefixed", () => {
+    // The anchor names the decision's own block, whether or not the read
+    // holds it; no block of the judgment is taken for reasons.
+    for (const anchorId of ["p-1", `${PREFIX}p-4`, undefined]) {
+      expect(
+        anchorAfterResolution({
+          resolution: {
+            type: DECISION_READ_RESOLUTION.ABSORBED_SAME_DOCUMENT,
+            absorbedDecisionId: "00000000-0000-4000-8000-000000000004",
+          },
+          documentAst: JUDGMENT_AST,
+          anchorId,
+        }),
+      ).toBe(anchorId);
+    }
+  });
+
   test("an anchor into the absorbed reasons lands on the same block", () => {
     expect(
       anchorAfterResolution({
