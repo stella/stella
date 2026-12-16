@@ -1234,13 +1234,24 @@ if (import.meta.main) {
     resolveImageReference({
       reference,
       enabled,
-      available: async (mirror) =>
-        mirrorAvailable(
+      available: async (mirror) => {
+        // Rehearsals drop the registry login before running the candidate.
+        // Only select the exact mirror digest staged during trusted setup.
+        if (process.env["CI_IMAGE_MIRROR_LOOKUP"] === "local") {
+          return (
+            await dockerCommand(
+              ["image", "inspect", mirror],
+              PULL_CACHE_CHECK_MS,
+            )
+          ).ok;
+        }
+        return mirrorAvailable(
           mirror,
           mode === "--pull-inventory" || mode === "--pull-large-inventory"
             ? SMOKE_MIRROR_LOOKUP_MS
             : undefined,
-        ),
+        );
+      },
       disabled: (mirror) => {
         logLookup(mirror, "disabled");
       },

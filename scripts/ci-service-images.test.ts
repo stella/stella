@@ -2012,6 +2012,47 @@ esac
   );
 
   test.each([true, false])(
+    "local mirror lookup uses only the staged digest after logout: %s",
+    (cached) => {
+      const image = mirrorImages.at(0);
+      if (!image) {
+        throw new TypeError("Image inventory is empty");
+      }
+      const mirror = mirrorImageReference(image);
+      const root = fixture({
+        "bin/docker": `#!/bin/bash
+echo "$*" >> "$LOOKUPS"
+exit ${cached ? "0" : "1"}
+`,
+      });
+      chmodSync(path.join(root, "bin/docker"), 0o755);
+      const log = path.join(root, "lookups");
+      const result = Bun.spawnSync(
+        [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          "--image",
+          image.source,
+        ],
+        {
+          cwd: root,
+          env: {
+            PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+            LOOKUPS: log,
+            CI_IMAGE_MIRROR_ENABLED: "true",
+            CI_IMAGE_MIRROR_LOOKUP: "local",
+          },
+        },
+      );
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString().trim()).toBe(
+        cached ? mirror : image.source,
+      );
+      expect(readFileSync(log, "utf-8").trim()).toBe(`image inspect ${mirror}`);
+    },
+  );
+
+  test.each([true, false])(
     "build CLI supplies pinned contexts only when the mirror is available: %s",
     (available) => {
       const image = mirrorImages.at(0);
