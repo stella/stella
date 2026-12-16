@@ -59,3 +59,44 @@ for (const state of Object.keys(sortableHeadBenches)) {
     }
   });
 }
+
+test("the numeric column aligns its heading and figures at the reading end", async ({
+  page,
+}) => {
+  await page.goto("/dev?visual=sortable-head", {
+    waitUntil: "domcontentloaded",
+  });
+  const section = page.locator(
+    '[data-playground-section="sortable-head:end-aligned"]',
+  );
+  const cell = section.getByRole("cell", { name: "12.5" });
+  await expect(cell).toBeVisible();
+  await waitForStableGeometry(page, section);
+  await expect(cell).toHaveCSS("font-variant-numeric", /tabular-nums/u);
+  const gap = await cell.evaluate((amount) => {
+    const table = amount.closest("table");
+    const label = table?.querySelector(
+      "th:last-child [data-slot=truncated-text]",
+    );
+    if (!label || !table) {
+      throw new TypeError("Missing numeric heading or amount");
+    }
+    const edge = getComputedStyle(table).direction === "rtl" ? "left" : "right";
+    const textEdge = (node: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect()[edge];
+    };
+    const style = getComputedStyle(amount);
+    const inset =
+      Number.parseFloat(style.paddingInlineEnd) +
+      Number.parseFloat(style.borderInlineEndWidth);
+    const end =
+      amount.getBoundingClientRect()[edge] + (edge === "left" ? inset : -inset);
+    return Math.max(
+      Math.abs(textEdge(label) - end),
+      Math.abs(textEdge(amount) - end),
+    );
+  });
+  expect(gap).toBeLessThanOrEqual(EPSILON_PX);
+});
