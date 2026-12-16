@@ -84,27 +84,38 @@ const workOf = (
   decision: DecisionColumns<"country" | "ecli" | "id" | "metadata">,
 ) => sql<string>`COALESCE(${euWorkOf(decision)}, ${decision.id}::text)`;
 
-/** A version's stored {@link NoticeDate}: its type, and its instant. */
-const noticeDateType = sql`(${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'type')`;
-const noticeInstant = sql`(CASE WHEN ${noticeDateType} = ${"dated" satisfies NoticeDate["type"]}
-  THEN (${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text->>'at')::timestamptz END)`;
+/** Whether a stored {@link NoticeDate} is one of a notice that was read. */
 // Fails closed: a missing or unfamiliar type is a notice that was not read.
-const noticeRead = sql`COALESCE(${noticeDateType} IN (${"dated" satisfies NoticeDate["type"]}, ${"undated" satisfies NoticeDate["type"]}), false)`;
+const isReadDate = (date: SQL) =>
+  sql`COALESCE(${date}->>'type' IN (${"dated" satisfies NoticeDate["type"]}, ${"undated" satisfies NoticeDate["type"]}), false)`;
+const noticeDate = sql`(${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text)`;
+const noticeRead = isReadDate(noticeDate);
+/** The date of the notice the version's stored reviews were read from. */
+const sourceDate = sql`(CASE WHEN ${noticeRead} THEN ${noticeDate}
+  ELSE ${noticeDate}->${"lastRead" satisfies keyof Extract<NoticeDate, { type: "unread" }>}::text END)`;
+const sourceDateKept = isReadDate(sourceDate);
+const sourceInstant = sql`(CASE WHEN ${sourceDate}->>'type' = ${"dated" satisfies NoticeDate["type"]}
+  THEN (${sourceDate}->>'at')::timestamptz END)`;
 
 /**
- * Whether a version takes part in its proceeding's answer. The newest notice
- * does, and so does one that states no date, which nothing places in time.
- * So does a version whose last notice was not read and that holds a review:
- * the review may come from a newer notice than any that was read, so one that
- * differs leaves the answer open.
+ * Whether a version takes part in its proceeding's answer, by the notice its
+ * reviews were read from:
+ * - its notice was read: it does as the newest of those read, or where it
+ *   states no date, since nothing places it in time;
+ * - its last notice was not read: a newer notice of another version
+ *   supersedes it, read or not. As the newest of all it takes part beside the
+ *   newest one read, so a difference leaves the answer open until it is read;
+ * - it never kept a date: it answers only where no version keeps one.
  *
- * A version without a review of the proceeding's target counts where its
- * notice was read: that notice states that there is none.
+ * A version without a review of the proceeding's target takes part too where
+ * it keeps a date: that notice states that there is none.
  */
 const isCurrentVersion = (ofProceeding: SQL) =>
   sql<boolean>`(CASE WHEN ${noticeRead}
-  THEN ${noticeInstant} IS NULL OR ${noticeInstant} = max(${noticeInstant}) ${ofProceeding}
-  ELSE ${versionReview.reviewingDecisionId} IS NOT NULL END)`;
+  THEN ${sourceInstant} IS NULL OR ${sourceInstant} = max(${sourceInstant}) FILTER (WHERE ${noticeRead}) ${ofProceeding}
+  WHEN ${sourceDateKept}
+  THEN ${sourceInstant} IS NULL OR ${sourceInstant} = max(${sourceInstant}) ${ofProceeding}
+  ELSE ${versionReview.reviewingDecisionId} IS NOT NULL AND NOT bool_or(${sourceDateKept}) ${ofProceeding} END)`;
 
 /** A version not yet replayed may hold the newest notice of its work. */
 const isAwaitingReplay = sql<boolean>`(${workVersion.country} = 'EU' AND ${workVersion.metadata}->${NOTICE_MODIFIED_AT_METADATA_KEY}::text IS NULL)`;
