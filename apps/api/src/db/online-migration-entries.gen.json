@@ -1261,6 +1261,19 @@
     ]
   },
   {
+    "id": "indexes-case-law-reconciliation-items-open-due-idx",
+    "lifecycle": "pending",
+    "type": "indexes",
+    "indexes": [
+      {
+        "name": "case_law_reconciliation_items_open_due_idx",
+        "tableName": "case_law_reconciliation_items",
+        "isUnique": false,
+        "definitionBody": "ON public.case_law_reconciliation_items USING btree (source_id, next_attempt_at) WHERE ((status)::text = ANY ((ARRAY['parked'::character varying, 'owed'::character varying])::text[]))"
+      }
+    ]
+  },
+  {
     "id": "indexes-case-law-replay-pending-index",
     "lifecycle": "finalized",
     "type": "indexes",
