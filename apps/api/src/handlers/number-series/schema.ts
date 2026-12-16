@@ -1,15 +1,31 @@
 import * as v from "valibot";
 
+import {
+  NUMBER_SERIES_DOCUMENT_TYPES,
+  NUMBER_SERIES_LIMITS,
+} from "@stll/api-contract/billing";
+
 import { displayNameSchema, resourceIdSchema } from "@/api/lib/custom-schema";
 
 export const numberSeriesParams = v.object({
   numberSeriesId: resourceIdSchema("numberSeries"),
 });
 
-const documentType = v.picklist(["invoice", "advance", "credit_note"]);
-const name = displayNameSchema({ maxLength: 128 });
-const pattern = v.pipe(v.string(), v.minLength(5), v.maxLength(128));
-const padding = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(6));
+const documentType = v.picklist(NUMBER_SERIES_DOCUMENT_TYPES);
+const name = displayNameSchema({
+  maxLength: NUMBER_SERIES_LIMITS.nameMaxLength,
+});
+const pattern = v.pipe(
+  v.string(),
+  v.minLength(NUMBER_SERIES_LIMITS.patternMinLength),
+  v.maxLength(NUMBER_SERIES_LIMITS.patternMaxLength),
+);
+const padding = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(NUMBER_SERIES_LIMITS.paddingMin),
+  v.maxValue(NUMBER_SERIES_LIMITS.paddingMax),
+);
 
 export const createNumberSeriesBody = v.object({
   documentType,

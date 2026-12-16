@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract/billing";
+
 import type { NumberSeries } from "@/lib/organization/number-series";
 import { toSafeId } from "@/lib/safe-id";
 
 import {
   DEFAULT_NUMBER_SERIES_PATTERN,
+  NUMBER_SERIES_PADDING_OPTIONS,
   numberSeriesFormSchema,
   numberSeriesPatch,
 } from "./number-series-form.logic";
@@ -68,12 +71,16 @@ describe("number series form", () => {
   });
 
   test("enforces only API field bounds and document types", () => {
+    expect(
+      v.is(schema, { ...raw, name: "Ř".repeat(128), pattern: "Ř".repeat(128) }),
+    ).toBe(true);
     for (const padding of [0, 7, 1.5]) {
       expect(() => v.parse(schema, { ...raw, padding })).toThrow(
         "Invalid field",
       );
     }
-    for (const padding of [1, 6]) {
+    expect(NUMBER_SERIES_PADDING_OPTIONS).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const padding of NUMBER_SERIES_PADDING_OPTIONS) {
       expect(v.parse(schema, { ...raw, padding }).padding).toBe(padding);
     }
     expect(() => v.parse(schema, { ...raw, name: "  " })).toThrow("Required");
@@ -85,7 +92,7 @@ describe("number series form", () => {
         "Invalid field",
       );
     }
-    for (const documentType of ["invoice", "advance", "credit_note"] as const) {
+    for (const documentType of NUMBER_SERIES_DOCUMENT_TYPES) {
       expect(v.parse(schema, { ...raw, documentType }).documentType).toBe(
         documentType,
       );

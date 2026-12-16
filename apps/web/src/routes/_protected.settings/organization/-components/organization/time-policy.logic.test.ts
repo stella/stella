@@ -203,8 +203,14 @@ describe("time policy form normalization", () => {
     });
   });
 
-  test("rejects minimum units that do not divide an hour", () => {
-    for (const unit of [7, 11, 13, 59]) {
+  test("accepts positive integer divisors including units outside the presets", () => {
+    for (const unit of [1, 2, 60]) {
+      expect(
+        v.parse(schema, { ...raw, timeMinimumUnitMinutes: unit })
+          .timeMinimumUnitMinutes,
+      ).toBe(unit);
+    }
+    for (const unit of [-1, 0, 1.5, 7, 11, 13, 59, 61]) {
       expect(() =>
         v.parse(schema, { ...raw, timeMinimumUnitMinutes: unit }),
       ).toThrow(messages.minimumUnit);

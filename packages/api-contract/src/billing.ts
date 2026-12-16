@@ -154,6 +154,25 @@ type MissingTimeEntrySuggestionStatus = Exclude<
 
 true satisfies MissingTimeEntrySuggestionStatus extends never ? true : never;
 
+const MINUTES_PER_HOUR = 60;
+export const TIME_MINIMUM_UNIT_MINUTES = {
+  min: 1,
+  max: MINUTES_PER_HOUR,
+} as const;
+
+export const isValidTimeMinimumUnit = (minutes: number) =>
+  Number.isInteger(minutes) &&
+  minutes >= TIME_MINIMUM_UNIT_MINUTES.min &&
+  MINUTES_PER_HOUR % minutes === 0;
+
+export const NUMBER_SERIES_LIMITS = {
+  nameMaxLength: 128,
+  patternMinLength: 5,
+  patternMaxLength: 128,
+  paddingMin: 1,
+  paddingMax: 6,
+} as const;
+
 export const NUMBER_SERIES_DOCUMENT_TYPES = [
   "invoice",
   "advance",
