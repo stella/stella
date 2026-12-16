@@ -447,6 +447,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `ReviewSeverityDot` `level`: `critical`, `high`, `low`, `medium`, `none`
 - `ReviewStatusBadge`, `ReviewStatusDot` `tone`: `destructive`, `highlight`, `neutral`, `success`, `warning`
 - `ReviewStatusBadge` `variant`: `outline`, `solid`, `strong`
+- `RowsSkeleton` `control`: `button`, `select`, `toggle`
 - `RunStateMark` `size`: `badge`, `row`
 - `RunStateMark` `state`: `needs-you`, `working`
 - `ScrollArea` `axis`: `both`, `vertical`
@@ -479,6 +480,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TableHeader` `surface`: `muted`, `plain`
 - `TabsList` `variant`: `default`, `underline`
 - `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `meta`, `rowTitle`, `section`, `title`
+- `TextFieldRow` `dir`: `auto`, `ltr`
 - `TextMark` `state`: `active`, `matched`, `rest`
 - `TextMark` `tone`: `destructive`, `muted`, `option-green`, `option-purple`, `option-red`, `option-sky`, `option-violet`, `option-yellow`, `success`, `warning`
 - `TextMark` `variant`: `dotted`, `fill`, `strike`, `tint`, `underline`, `wavy`
