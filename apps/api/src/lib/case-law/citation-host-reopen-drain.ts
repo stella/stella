@@ -20,7 +20,7 @@ import { sql } from "drizzle-orm";
 import { caseLawCitationHostReopens } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
+import { recomputeDecisionCitationAuthority } from "@/api/lib/case-law/citation-authority";
 import { queueCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { CitationHostReopenFailure } from "@/api/lib/case-law/citation-host-reopen-consts";
 import {
@@ -194,10 +194,8 @@ export const drainHostReopenPage = async (
           await graphTx.execute(sql`
           DELETE FROM ${caseLawCitationHostReopens} WHERE id = ${claim.id}::bigint
         `);
-          await recomputeCitationAuthorityBatch(graphTx, {
-            after: null,
-            limit: 1,
-            decisionIds: [claim.host],
+          await recomputeDecisionCitationAuthority(graphTx, {
+            decisionId: claim.host,
             now: { type: "database" },
             courtWeightEntries,
           });

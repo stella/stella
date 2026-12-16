@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import type { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, type SQL as SQLChunk, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import fc from "fast-check";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -18,6 +19,7 @@ import { createDatabase } from "@/api/db/sql-client";
 import type { Transaction } from "@/api/db/types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { recomputeCitationAuthorityBatch } from "@/api/lib/case-law/citation-authority";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { publishedCaseLawDecisionSqlFor } from "@/api/lib/case-law/published-decisions-sql";
 import { redistributableCaseLawSourceSqlFor } from "@/api/lib/case-law/redistribution-sql";
@@ -243,6 +245,24 @@ const crossingDecisionIds = async (client: SQL): Promise<CrossingIds> => {
   };
 };
 
+/** The citation count stored on each of the crossing's decisions. */
+const storedCounts = async (
+  db: ReturnType<typeof createDatabase>,
+  ids: CrossingIds,
+): Promise<Record<keyof CrossingIds, number | undefined>> => {
+  const rows = await db
+    .select({ id: caseLawDecisions.id, count: caseLawDecisions.citationCount })
+    .from(caseLawDecisions)
+    .where(inArray(caseLawDecisions.id, Object.values(ids)));
+  const countOf = (id: string) => rows.find((row) => row.id === id)?.count;
+  return {
+    low: countOf(ids.low),
+    middle: countOf(ids.middle),
+    twin: countOf(ids.twin),
+    high: countOf(ids.high),
+  };
+};
+
 type CrossingStep = {
   name: string;
   run: (tx: Transaction) => Promise<unknown>;
@@ -252,8 +272,31 @@ type LockCrossing = {
   a: CrossingStep[];
   b: CrossingStep[];
   schedule: InterleavingToken[];
+  /** The stored citation counts a sweep among the steps leaves. */
+  authorityCounts?: Record<"low" | "middle" | "high", number>;
 };
 
+const SWEEP_INSTANT = new Date("2026-06-05T00:00:00.000Z");
+/** One authority batch over the crossing's decisions and no earlier one. */
+const sweepBatch = async (
+  tx: Parameters<typeof recomputeCitationAuthorityBatch>[0],
+  { low }: Pick<CrossingIds, "low">,
+) =>
+  await recomputeCitationAuthorityBatch(tx, {
+    // The ids lead with their millisecond; this is the least one of `low`'s.
+    after: `${low.slice(0, 13)}-0000-0000-000000000000`,
+    limit: 4,
+    now: { type: "pinned", at: SWEEP_INSTANT },
+    courtWeightEntries: [],
+  });
+const sweepOf = (ids: CrossingIds): CrossingStep => ({
+  name: "sweep",
+  run: async (tx) => await sweepBatch(tx, ids),
+});
+const named = (name: string, { run }: CrossingStep): CrossingStep => ({
+  name,
+  run,
+});
 const lockRows = (...ids: SafeId<"caseLawDecision">[]): CrossingStep => ({
   name: "lock-rows",
   run: async (tx) =>
@@ -303,6 +346,17 @@ const updateEdges = (
         sql`, `,
       )})`),
 });
+
+/** Each of three decisions cited once, so a sweep has a value for each. */
+const citedInACircle = ({
+  low,
+  middle,
+  high,
+}: CrossingIds): LockCrossing["edges"] => [
+  { id: Bun.randomUUIDv7(), citing: middle, cited: low },
+  { id: Bun.randomUUIDv7(), citing: high, cited: middle },
+  { id: Bun.randomUUIDv7(), citing: low, cited: high },
+];
 
 /**
  * Two transactions that meet on decision rows and statistics stripes, each
@@ -437,6 +491,52 @@ const LOCK_CROSSINGS: readonly {
         "b.commit",
       ],
     }),
+  },
+  {
+    name: "a writer that takes its rows by id against an authority sweep of all of them",
+    arrange: (ids) => {
+      const { low, high } = ids;
+      return {
+        edges: citedInACircle(ids),
+        a: [lockRows(low), named("lock-high", lockRows(high))],
+        b: [sweepOf(ids)],
+        schedule: [
+          "a.lock-rows",
+          "b.sweep",
+          "a.lock-high",
+          "b.commit",
+          "a.commit",
+        ],
+        authorityCounts: { low: 0, middle: 1, high: 1 },
+      };
+    },
+  },
+  {
+    name: "a writer whose edge moves to an earlier decision against an authority sweep that holds it",
+    arrange: (ids) => {
+      const { low, middle, high } = ids;
+      const edges = citedInACircle(ids);
+      const moved = edges.filter(({ cited }) => cited === middle);
+      return {
+        edges,
+        a: [
+          admit,
+          lockRows(middle, high),
+          updateEdges(moved, sql`cited_decision_id = ${low}::uuid`),
+        ],
+        b: [sweepOf(ids)],
+        schedule: [
+          "a.admit",
+          "a.lock-rows",
+          "b.sweep",
+          "a.update-edges",
+          "b.commit",
+          "a.commit",
+        ],
+        // The edge arrives after the sweep's value; the next pass counts it.
+        authorityCounts: { low: 1, middle: 0, high: 0 },
+      };
+    },
   },
 ];
 
@@ -1128,7 +1228,7 @@ if (!databaseUrl || !runPostgresTests) {
               // db-await-in-loop: one decision per refresh, four in all
               await refreshDecisionCitationStats({ tx: db, decisionId });
             }
-            const { edges, a, b, schedule } = arrange(ids);
+            const { edges, a, b, schedule, authorityCounts } = arrange(ids);
             for (const edge of edges) {
               // db-await-in-loop: the statement under test meets the edges in this order
               await insertEdge(observer, edge);
@@ -1150,6 +1250,10 @@ if (!databaseUrl || !runPostgresTests) {
               },
               timeoutMs: 10_000,
             });
+            if (authorityCounts) {
+              const { low, middle, high } = await storedCounts(db, ids);
+              expect({ low, middle, high }).toEqual(authorityCounts);
+            }
           } finally {
             await db
               .delete(caseLawDecisions)
@@ -1162,6 +1266,75 @@ if (!databaseUrl || !runPostgresTests) {
       },
       20_000, // timeout: a crossing is found only after the server's deadlock timeout
     );
+
+    test("an authority batch counts a citation another session commits before it locks", async () => {
+      if (!databaseUrl) {
+        return;
+      }
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { sql: writer, db } = openClient();
+        const { db: sweeper } = openClient();
+        const source = caseLawSourceRow({
+          adapterKey: `citation-authority-race-${Bun.randomUUIDv7()}`,
+        });
+        try {
+          await db.insert(caseLawSources).values(source);
+          const ids = await crossingDecisionIds(writer);
+          await db.insert(caseLawDecisions).values(
+            Object.values(ids).map((id) => ({
+              id,
+              sourceId: source.id,
+              country: "CZE" as const,
+              court: "Court",
+              language: "cs",
+              caseNumber: id,
+              decisionDate: "2020-01-01",
+              metadata: {},
+            })),
+          );
+          for (const edge of citedInACircle(ids)) {
+            // db-await-in-loop: three edges
+            await insertEdge(writer, edge);
+          }
+          let arrivals = 0;
+          const batch = await sweeper.transaction(
+            async (tx) =>
+              await sweepBatch(
+                {
+                  execute: async (statement) => {
+                    const result = await tx.execute(statement);
+                    const { sql: text } = new PgDialect().sqlToQuery(statement);
+                    if (text.includes("AS moved")) {
+                      arrivals += 1;
+                      await insertEdge(writer, {
+                        citing: ids.high,
+                        cited: ids.low,
+                      });
+                    }
+                    return result;
+                  },
+                },
+                ids,
+              ),
+          );
+          expect(arrivals).toBe(1);
+          expect(batch).toMatchObject({ written: 3, skipped: [] });
+          expect(await storedCounts(db, ids)).toEqual({
+            low: 2,
+            middle: 1,
+            twin: 0,
+            high: 1,
+          });
+        } finally {
+          await db
+            .delete(caseLawDecisions)
+            .where(eq(caseLawDecisions.sourceId, source.id));
+          await db
+            .delete(caseLawSources)
+            .where(eq(caseLawSources.id, source.id));
+        }
+      });
+    });
 
     test("visibility changes preserve exact projections across 2049 distinct citing decisions", async () => {
       if (!databaseUrl) {

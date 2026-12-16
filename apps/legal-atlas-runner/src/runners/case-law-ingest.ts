@@ -1276,9 +1276,15 @@ export const runCaseLawIngest = async (
               outcome = RECOMPUTE_OUTCOME.ADVANCED;
               scannedSinceLog += step.batch.scanned;
               writtenSinceLog += step.batch.written;
+              if (step.skippedAgain.length > 0) {
+                logCitationAuthorityFailure(
+                  step.skippedAgain.join(", "),
+                  "[citation-authority] Held by another writer in two passes in a row, value not refreshed:",
+                );
+              }
               if (step.passComplete) {
                 logInfo(
-                  `[citation-authority] Pass complete (${scannedSinceLog} decisions examined, ${writtenSinceLog} rewritten)`,
+                  `[citation-authority] Pass complete (${scannedSinceLog} decisions examined, ${writtenSinceLog} rewritten, ${step.skippedTotal} skipped)`,
                 );
                 scannedSinceLog = 0;
                 writtenSinceLog = 0;
