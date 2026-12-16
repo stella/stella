@@ -386,6 +386,7 @@
         "remedyRevisionSought": "Révision demandée, issue inconnue :",
         "remedySeeksRevision": "Demande en révision de",
         "remedyUnclassified": "Procédure ultérieure de nature non précisée :",
+        "remedyUnlinked": "Une procédure ultérieure dans cette affaire peut concerner cette décision. Les données de la Cour n’indiquent pas quelle décision elle concerne.",
         "reviewedBy": "Décisions de réexamen",
         "reviews": "Décisions réexaminées",
         "setAsideInWholeOrPart": "Annulée en tout ou en partie",

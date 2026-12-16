@@ -27,8 +27,8 @@ import type { TranslationKey } from "@/i18n/types";
 import { formatDecisionDate } from "@/lib/decision-date";
 
 // A decision that no other decision reviews shows no status: the row exists
-// only for the reviews it lists, or for an EU ruling's recorded silence. A
-// court no appeal lies against shows no incoming line at all.
+// only for the reviews it lists, or for what an EU ruling's answer says of
+// itself (`answerNoteOf`).
 type ShownStatus = Exclude<
   DecisionReviews["status"],
   "none_found" | "not_read" | "none_recorded" | "not_applicable"
@@ -143,13 +143,43 @@ const sectionTitleOf = (reviews: DecisionReviews): TranslationKey =>
     : "caseLaw.viewer.appealReviews.title";
 
 /**
+ * What a ruling no appeal lies against says of itself beside the remedies it
+ * lists: nothing about appeals, and that a remedy on its docket may be
+ * against it. A list that was cut says so below the list.
+ */
+const finalRulingNoteOf = (
+  reason: Extract<DecisionReviews, { status: "not_applicable" }>["reason"],
+): TranslationKey | null => {
+  switch (reason) {
+    case "last_instance_court":
+    case "remedies_partial":
+      return null;
+    case "remedy_unlinked":
+      return "caseLaw.viewer.appealReviews.remedyUnlinked";
+    default:
+      reason satisfies never;
+      return panic("Unhandled reason of a final ruling");
+  }
+};
+
+/** The line the answer itself adds, whatever links it lists, or null. */
+const answerNoteOf = (reviews: DecisionReviews): TranslationKey | null => {
+  if (reviews.status === "none_recorded") {
+    return "caseLaw.viewer.appealReviews.noneRecorded";
+  }
+  return reviews.status === "not_applicable"
+    ? finalRulingNoteOf(reviews.reason)
+    : null;
+};
+
+/**
  * Whether the row has something to say: a decision reviewed by, or itself
- * reviewing, another decision, or an EU ruling with no appeal recorded.
+ * reviewing, another decision, or an EU ruling whose answer adds a line.
  */
 const hasAppealReviews = (reviews: DecisionReviews): boolean =>
   reviews.reviewedBy.length > 0 ||
   reviews.reviews.length > 0 ||
-  reviews.status === "none_recorded";
+  answerNoteOf(reviews) !== null;
 
 /** The status chip each status shows, total over the contract's statuses. */
 const SHOWN_STATUS = {
@@ -198,8 +228,8 @@ type DecisionAppealReviewsProps = {
 
 /**
  * Procedural review evidence, distinct from the authority citator. It shows
- * the reviews found, and for an EU ruling with none the recorded silence;
- * otherwise a decision with none has no row at all.
+ * the reviews found and the line an EU ruling's answer adds; a decision with
+ * neither has no row at all.
  */
 export const DecisionAppealReviews = ({
   reviews,
@@ -230,6 +260,7 @@ export const DecisionAppealReviews = ({
     return null;
   }
   const status = shownStatus(reviews.status);
+  const note = answerNoteOf(reviews);
   const title = t(sectionTitleOf(reviews));
   return (
     <section
@@ -244,10 +275,8 @@ export const DecisionAppealReviews = ({
           </ReviewStatusBadge>
         )}
       </div>
-      {reviews.status === "none_recorded" && (
-        <p className="text-muted-foreground text-xs">
-          {t("caseLaw.viewer.appealReviews.noneRecorded")}
-        </p>
+      {note !== null && (
+        <p className="text-muted-foreground text-xs">{t(note)}</p>
       )}
       {hasConflict && (
         <p className="text-warning-foreground text-xs">

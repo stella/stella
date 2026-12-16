@@ -232,6 +232,45 @@ test("a Court of Justice ruling says nothing about appeals against it and still 
   expect(html).not.toContain("Left standing");
 });
 
+test("a final ruling whose docket holds an unlinked remedy says so, alone and beside the remedies it lists", () => {
+  const line = "A later proceeding in this case may concern this ruling.";
+  const unlinked = {
+    status: "not_applicable",
+    reason: "remedy_unlinked",
+    basis: "available_corpus",
+    reviewedBy: [],
+    reviews: [],
+    reviewedByTruncated: false,
+    reviewsTruncated: false,
+  } satisfies DecisionReviews;
+  const alone = renderReviews("EU", unlinked);
+  expect(alone).toContain(line);
+  expect(renderHeaderButton("EU", unlinked)).toContain(
+    'aria-label="Related proceedings"',
+  );
+  const rectified = {
+    ...unlinked,
+    reviewedBy: [
+      {
+        ...reviews.reviews[0],
+        kind: "rectification",
+        evidenceStatus: "metadata_only",
+      },
+    ],
+  } satisfies DecisionReviews;
+  const beside = renderReviews("EU", rectified);
+  expect(beside).toContain(line);
+  expect(beside).toContain("Rectified by");
+  for (const html of [alone, beside]) {
+    expect(html).toContain("Related proceedings");
+    expect(html).not.toContain("Appeal review");
+  }
+  // The same remedies with nothing left unlinked add no such line.
+  expect(
+    renderReviews("EU", { ...rectified, reason: "last_instance_court" }),
+  ).not.toContain(line);
+});
+
 test("unread reviewers add neither a row nor a status chip", () => {
   const unread = {
     status: "not_read",

@@ -1459,6 +1459,7 @@
   "caseLaw.viewer.appealReviews.remedyRevisionSought": "Revision sought, outcome unknown:",
   "caseLaw.viewer.appealReviews.remedySeeksRevision": "Seeks revision of",
   "caseLaw.viewer.appealReviews.remedyUnclassified": "Later proceeding of a kind not stated:",
+  "caseLaw.viewer.appealReviews.remedyUnlinked": "A later proceeding in this case may concern this ruling. The Court's data does not say which ruling it concerns.",
   "caseLaw.viewer.appealReviews.reviewedBy": "Reviewing decisions",
   "caseLaw.viewer.appealReviews.reviews": "Reviewed decisions",
   "caseLaw.viewer.appealReviews.setAsideInWholeOrPart": "Set aside in whole or in part",

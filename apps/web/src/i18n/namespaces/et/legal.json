@@ -386,6 +386,7 @@
         "remedyRevisionSought": "Taotleti teistmist, tulemus teadmata:",
         "remedySeeksRevision": "Teistmise taotlus:",
         "remedyUnclassified": "Hilisem menetlus, mille liik pole märgitud:",
+        "remedyUnlinked": "Hilisem menetlus selles kohtuasjas võib puudutada seda lahendit. Euroopa Kohtu andmetes ei ole märgitud, millist lahendit see puudutab.",
         "reviewedBy": "Läbivaatavad lahendid",
         "reviews": "Läbivaadatud lahendid",
         "setAsideInWholeOrPart": "Tühistatud täielikult või osaliselt",

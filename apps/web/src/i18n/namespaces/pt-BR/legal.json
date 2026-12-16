@@ -386,6 +386,7 @@
         "remedyRevisionSought": "Revisão pedida, resultado desconhecido:",
         "remedySeeksRevision": "Pedido de revisão de",
         "remedyUnclassified": "Processo posterior de natureza não indicada:",
+        "remedyUnlinked": "Um processo posterior neste caso pode se referir a esta decisão. Os dados do Tribunal de Justiça não indicam a qual decisão ele se refere.",
         "reviewedBy": "Decisões revisoras",
         "reviews": "Decisões revisadas",
         "setAsideInWholeOrPart": "Anulada total ou parcialmente",

@@ -386,6 +386,7 @@
         "remedyRevisionSought": "Wiederaufnahme beantragt, Ergebnis unbekannt:",
         "remedySeeksRevision": "Wiederaufnahmeantrag gegen",
         "remedyUnclassified": "Späteres Verfahren nicht angegebener Art:",
+        "remedyUnlinked": "Ein späteres Verfahren in dieser Rechtssache kann diese Entscheidung betreffen. Die Daten des Gerichtshofs geben nicht an, welche Entscheidung es betrifft.",
         "reviewedBy": "Überprüfende Entscheidungen",
         "reviews": "Überprüfte Entscheidungen",
         "setAsideInWholeOrPart": "Ganz oder teilweise aufgehoben",

@@ -165,6 +165,20 @@ test("generated: docket, CELEX number and docket again are one fixed point, and 
         dash: fc.constantFrom("-", "‑", "–", " − "),
         zeros: fc.integer({ min: 0, max: 3 }),
         fullYear: fc.boolean(),
+        // The form a docket is printed with; the CELEX number has none of it.
+        form: fc.constantFrom(
+          "",
+          " P",
+          " P-DEP",
+          " P(R)",
+          " P (I)",
+          " P-REC",
+          " P–REV",
+          " P TO",
+          " RX-II",
+          "-DEP",
+          " - REV",
+        ),
       }),
       fc.constantFrom("", "(01)", "R(01)", "(01)R(02)"),
       (court, year, number, spelling, suffix) => {
@@ -179,6 +193,7 @@ test("generated: docket, CELEX number and docket again are one fixed point, and 
           String(number),
           "/",
           spelling.fullYear ? String(year) : String(year).slice(2),
+          spelling.form,
         ].join("");
         const celex = `6${String(year)}${court}J${String(number).padStart(4, "0")}${suffix}`;
         const read = readEuDocket(text);
@@ -193,7 +208,9 @@ test("generated: docket, CELEX number and docket again are one fixed point, and 
         }
         accepted += 1;
         const own = `${court}-${String(number)}/${String(year).slice(2)}`;
-        expect(read).toEqual(docket(own));
+        const printed = `${own}${spelling.form}`;
+        expect(read).toEqual(docket(printed));
+        expect(readEuDocket(printed)).toEqual(docket(printed));
         expect(celexToCaseNumber(celex)).toEqual(docket(own));
         expect(readEuDocket(own)).toEqual(docket(own));
       },
