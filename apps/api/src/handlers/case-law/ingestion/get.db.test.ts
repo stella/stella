@@ -1,6 +1,6 @@
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -622,8 +622,90 @@ test("a surveyed slice whose later walk is unfinished stays surveyed and keeps i
       unreadSlices: 0,
       lastCheckedAt: relistedAt.toISOString(),
     });
+    // The time kept for the unfinished walk goes with the counts it dated.
+    expect(
+      await db
+        .select({
+          checkedAt: caseLawCoverageSlices.checkedAt,
+          proofObservedAt: caseLawCoverageSlices.proofObservedAt,
+        })
+        .from(caseLawCoverageSlices)
+        .where(eq(caseLawCoverageSlices.sourceId, sourceId)),
+    ).toEqual([{ checkedAt: relistedAt, proofObservedAt: null }]);
   } finally {
     await db.delete(caseLawSources).where(eq(caseLawSources.id, sourceId));
+  }
+});
+
+const RETIRED_YEAR_SLICES_MIGRATION = new URL(
+  "../../../../drizzle/20261216130134_case_law_coverage_retired_year_slices/migration.sql",
+  import.meta.url,
+);
+
+test("the retired year slices go by their exact names, whatever number a database holds", async () => {
+  const sourceId = createSafeId<"caseLawSource">();
+  const otherId = createSafeId<"caseLawSource">();
+  const retired = Array.from(
+    { length: 8 },
+    (_, index) => `decision-year:${String(1993 + index)}`,
+  );
+  const kept = ["0000pub:2026-01", "1993", "2000", "decision-year:2001"];
+  const statements = (await Bun.file(RETIRED_YEAR_SLICES_MIGRATION).text())
+    .split("--> statement-breakpoint")
+    .map((statement) => statement.trim())
+    .filter((statement) => statement.length > 0);
+  const row = (source: SafeId<"caseLawSource">, slice: string) => ({
+    sourceId: source,
+    slice,
+    reported: 1,
+    collected: 1,
+    checkedAt: minutesAgo(5),
+  });
+  const slicesOf = async (source: SafeId<"caseLawSource">) =>
+    (
+      await db
+        .select({ slice: caseLawCoverageSlices.slice })
+        .from(caseLawCoverageSlices)
+        .where(eq(caseLawCoverageSlices.sourceId, source))
+    )
+      .map(({ slice }) => slice)
+      .toSorted();
+  await db.insert(caseLawSources).values([
+    { id: sourceId, adapterKey: ADAPTER_KEYS.CZ_US, name: "Retired slices" },
+    { id: otherId, adapterKey: "other-year-slices", name: "Other slices" },
+  ]);
+  try {
+    await db
+      .insert(caseLawCoverageSlices)
+      .values([
+        ...kept.map((slice) => row(sourceId, slice)),
+        ...retired.map((slice) => row(otherId, slice)),
+      ]);
+    for (const held of [[], retired.slice(2, 5), retired]) {
+      if (held.length > 0) {
+        // db-await-in-loop: one database state after another
+        await db
+          .insert(caseLawCoverageSlices)
+          .values(held.map((slice) => row(sourceId, slice)));
+      }
+      // db-await-in-loop: the migration on that state
+      await db.transaction(async (tx) => {
+        for (const statement of statements) {
+          // db-await-in-loop: the statements of one migration, in order
+          await tx.execute(
+            sql.raw(statement.replace(/^SET (?!LOCAL)/u, "SET LOCAL ")),
+          );
+        }
+      });
+      // db-await-in-loop: what that run left
+      expect(await slicesOf(sourceId)).toEqual(kept);
+      // db-await-in-loop: what that run left
+      expect(await slicesOf(otherId)).toEqual(retired);
+    }
+  } finally {
+    await db
+      .delete(caseLawSources)
+      .where(inArray(caseLawSources.id, [sourceId, otherId]));
   }
 });
 

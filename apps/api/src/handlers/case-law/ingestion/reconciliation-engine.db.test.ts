@@ -575,6 +575,7 @@ test("an unsurveyed slice whose first walk wedges moves to durable retry", async
   } satisfies SourceReconciliation;
   const request = Promise.withResolvers<undefined>();
   const timers = new Map<() => void, number>();
+  const sliceRetries: SliceRetrySchedule = new Map();
   const turn = runReconciliationWorkUnit({
     adapterKey: "engine-fixture",
     sourceId,
@@ -583,7 +584,7 @@ test("an unsurveyed slice whose first walk wedges moves to durable retry", async
     fetchDelayMs: 0,
     sleep: async () => {},
     reparseStoredRaw: undefined,
-    sliceRetries: new Map(),
+    sliceRetries,
     waitForTurnTimer: async (delay, signal) => {
       await new Promise<void>((resolve) => {
         const wake = () => {
@@ -630,6 +631,7 @@ test("an unsurveyed slice whose first walk wedges moves to durable retry", async
     collected: null,
     walkError: "phase-wedge:listing",
   });
+  expect([...sliceRetries.keys()]).toEqual([refused]);
   expect(
     await runUnitWith({
       sourceId,
@@ -6354,6 +6356,7 @@ test("a turn stopped before it recorded the owed dates records no failed tip abo
   const asked = Promise.withResolvers<undefined>();
   const verdict = Promise.withResolvers<"hold">();
   const timers = new Map<() => void, number>();
+  const sliceRetries: SliceRetrySchedule = new Map();
   const turn = runReconciliationWorkUnit({
     adapterKey: "engine-fixture",
     sourceId,
@@ -6362,7 +6365,7 @@ test("a turn stopped before it recorded the owed dates records no failed tip abo
     fetchDelayMs: 0,
     sleep: async () => {},
     reparseStoredRaw: undefined,
-    sliceRetries: new Map(),
+    sliceRetries,
     reconciliation,
     // The turn has planned its slice and still waits for the governor.
     listingAdmission: {
@@ -6396,9 +6399,11 @@ test("a turn stopped before it recorded the owed dates records no failed tip abo
   verdict.resolve("hold");
   expect(await turn).toMatchObject({
     type: "aborted",
-    cause: { type: "phase-wedge" },
+    cause: { type: "phase-wedge", slice: toUtcDateString(NOW) },
   });
   expect(await recorded()).toEqual(datesFromNewest(1));
+  // Nothing was listed, so the planned date does not rest either.
+  expect([...sliceRetries]).toEqual([]);
   await expectAllOwedNextDay();
 });
 

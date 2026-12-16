@@ -5601,7 +5601,10 @@ export const runReconciliationWorkUnit = async (
     outcome.type === "aborted" &&
     (outcome.cause?.type === "turn-deadline" ||
       outcome.cause?.type === "phase-wedge") &&
-    outcome.cause.slice !== null
+    outcome.cause.slice !== null &&
+    // Stopped before its owed slices had rows, the turn listed nothing: the
+    // slice has no failure to rest from.
+    (outcome.cause.unit !== "slice" || owedSlices.recorded)
   ) {
     options.sliceRetries.set(
       outcome.cause.slice,
