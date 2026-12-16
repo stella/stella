@@ -819,12 +819,18 @@ test("an entry saved on a retry also lets later time start from the template", a
       narrative: "Lease renewal: drafted the tenant's reply",
     });
   });
+  let saved = 0;
   testing.act(() => {
-    result.current.acceptance(noop).accept(item);
+    result.current
+      .acceptance(() => {
+        saved += 1;
+      })
+      .accept(item);
   });
   await testing.waitFor(() => {
     expect(result.current.submission.type).toBe("retry");
   });
+  expect(saved).toBe(0);
   testing.act(() => {
     const { submission } = result.current;
     if (submission.type !== "retry") {
@@ -835,6 +841,7 @@ test("an entry saved on a retry also lets later time start from the template", a
   await testing.waitFor(() => {
     expect(result.current.submission.type).toBe("saved");
   });
+  expect(saved).toBe(1);
 
   // The afternoon goes on the same matter; the saved entry keeps the morning.
   rerender({

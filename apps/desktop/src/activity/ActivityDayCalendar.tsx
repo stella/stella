@@ -2324,11 +2324,13 @@ function useBatchSubmission({
   });
   const [errorMessage, setError] = useState<string | null>(null);
   const sending = useRef(false);
-  /** What each batch accepted in this window does once saved, by its key, so
-   * a retry that saves it does the same. */
-  const afterSaving = useRef(
-    new Map<string, (items: readonly BatchItem[]) => void>(),
-  );
+  /** What the batch accepted in this window does once saved, so a retry
+   * that saves it does the same. One batch is out at a time: a new one
+   * replaces it, and one that can no longer be retried drops it. */
+  const afterSaving = useRef<{
+    key: string;
+    onSaved: (items: readonly BatchItem[]) => void;
+  } | null>(null);
 
   /** Sends `pending`; `onSaved` runs once it is saved. A retry passes none
    * and runs what its first attempt was given. */
@@ -2341,7 +2343,7 @@ function useBatchSubmission({
     }
     sending.current = true;
     if (onSaved !== undefined) {
-      afterSaving.current.set(pending.idempotencyKey, onSaved);
+      afterSaving.current = { key: pending.idempotencyKey, onSaved };
     }
     setError(null);
     updateSubmission({
@@ -2378,9 +2380,11 @@ function useBatchSubmission({
           return undefined;
         }
         updateSubmission({ type: "saved", count: entries.length });
-        const saved = afterSaving.current.get(pending.idempotencyKey);
-        afterSaving.current.delete(pending.idempotencyKey);
-        saved?.(pending.items);
+        const saved = afterSaving.current;
+        afterSaving.current = null;
+        if (saved?.key === pending.idempotencyKey) {
+          saved.onSaved(pending.items);
+        }
         return undefined;
       })
       .catch((error: unknown) => {
@@ -2390,6 +2394,7 @@ function useBatchSubmission({
           "type" in error &&
           error.type === "rejected";
         if (rejected && pendingBatch === null) {
+          afterSaving.current = null;
           updateSubmission({ type: "editing" });
         } else {
           updateSubmission({
