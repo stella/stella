@@ -43,7 +43,7 @@ const MIGRATION_SQL = readFileSync(
 /** Adds the publication evidence and one more expression kind. */
 const WORDING_PUBLICATION_MIGRATION_SQL = readFileSync(
   new URL(
-    "../../drizzle/20261216125426_legislation_wording_publication/migration.sql",
+    "../../drizzle/20261216185608_legislation_wording_publication/migration.sql",
     import.meta.url,
   ),
   "utf-8",
@@ -296,19 +296,16 @@ describe("legislation expression identity columns", () => {
 describe("legislation wording publication", () => {
   /** Whether the database stores the value, leaving the row as it was. */
   const stores = async (value: unknown): Promise<boolean> =>
-    await db
-      .transaction(async (tx) => {
+    (await rejectionOf(
+      db.transaction(async (tx) => {
         await tx.execute(sql`
           UPDATE legislation_documents
           SET wording_publication = ${JSON.stringify(value)}::text::jsonb
           WHERE id = ${DOCUMENT_ID}
         `);
         return tx.rollback();
-      })
-      .then(
-        () => panic("expected the transaction to roll back"),
-        (error: unknown) => error instanceof TransactionRollbackError,
-      );
+      }),
+    )) instanceof TransactionRollbackError;
 
   test("an existing row states no publication", async () => {
     const [row] = await db
