@@ -10,6 +10,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./commonmark-code-oracle": "./src/commonmark-code-oracle.ts",
+    "./counted-map": "./src/counted-map.ts",
     "./dom-environment": "./src/dom-environment.ts",
     "./external-state": "./src/external-state.ts",
     "./fake-timers": "./src/fake-timers.ts",
