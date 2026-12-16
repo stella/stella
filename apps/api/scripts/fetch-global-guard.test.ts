@@ -3,11 +3,6 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-const guard = path.join(
-  import.meta.dirname,
-  "../src/tests/fetch-global-guard.ts",
-);
-
 const runFixtures = (sources: readonly string[]) => {
   const directory = mkdtempSync(path.join(tmpdir(), "api-fetch-guard-"));
   const fixtures = sources.map((source, index) => {
@@ -19,7 +14,8 @@ const runFixtures = (sources: readonly string[]) => {
     return fixture;
   });
   const result = Bun.spawnSync({
-    cmd: [process.execPath, "test", "--preload", guard, ...fixtures],
+    // The package's bunfig.toml loads the guard into every run.
+    cmd: [process.execPath, "test", ...fixtures],
     cwd: path.join(import.meta.dirname, ".."),
     env: process.env,
     stderr: "pipe",

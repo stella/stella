@@ -5,7 +5,6 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
 import { API_TEST_TIMEOUT_MS } from "../src/tests/test-timeouts";
 import { testRunnerFlagArity } from "./test-path-filters";
-import { API_TEST_PRELOADS } from "./test-preloads";
 
 let timingSequence = 0;
 
@@ -69,8 +68,6 @@ export const buildApiTestCommand = ({
     `--timeout=${API_TEST_TIMEOUT_MS}`,
     `--timings=${timingPath}`,
     "--update-timings",
-    "--preload",
-    path.join(import.meta.dirname, "..", API_TEST_PRELOADS.fetchGlobalGuard),
     ...testArguments.slice(0, flagCount),
     ...(junitPath === undefined
       ? []

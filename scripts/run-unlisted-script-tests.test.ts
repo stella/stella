@@ -12,6 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { bunfigTestPreloads } from "../apps/api/scripts/test-preloads";
 import { buildImportGraph } from "./api-test-impact";
 import { readCiCheckCommandText } from "./ci-check-pool-registry";
 import { comparisonBase } from "./ci-comparison-base";
@@ -1534,9 +1535,14 @@ describe("directory scan coverage", () => {
   });
 
   test("reads of files whose change selects every test need no declaration", () => {
+    const rootPreloads = bunfigTestPreloads(
+      readFileSync(path.join(repositoryRoot, "bunfig.toml"), "utf-8"),
+    ).map((preload) => path.posix.normalize(preload));
+    expect(rootPreloads).not.toEqual([]);
     const shared = [
       "package.json",
       "bunfig.toml",
+      ...rootPreloads,
       "tsconfig.scripts.json",
       "packages/sha256/package.json",
       "packages/sha256/tsconfig.json",

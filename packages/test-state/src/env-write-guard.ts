@@ -18,6 +18,9 @@ export const guardEnvWrites = (check: (key: string) => void) => {
   envWriteCheck = check;
 };
 
+/** Whether the preload that puts the test environment in place has run. */
+export const envWritesAreGuarded = (): boolean => envWriteCheck !== undefined;
+
 /** Runs the registered check before a fixture writes `key`. */
 export const checkEnvWrite = (key: string) => {
   envWriteCheck?.(key);
