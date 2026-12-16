@@ -548,9 +548,10 @@ test("selection floats above the footer without moving rows or resizing the tabl
     await checkLayout();
   };
   await checkBar();
-  const single = await bar.getAttribute("aria-label");
+  const second = page.locator(BODY_ROW).nth(1);
+  await expect(second).not.toHaveAttribute("aria-selected", "true");
   await bar.getByRole("button", { name: "Select all" }).click();
-  await expect(bar).not.toHaveAttribute("aria-label", single ?? "");
+  await expect(second).toHaveAttribute("aria-selected", "true");
   await checkBar();
   await bar.getByRole("button").first().click();
   await expect(bar).toHaveCount(0);

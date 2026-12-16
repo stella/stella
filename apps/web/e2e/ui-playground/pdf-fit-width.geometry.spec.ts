@@ -171,7 +171,7 @@ test("docked controls remain readable over black and white pages", async ({
       const surface = text.closest('[data-slot="docked-chat-composer"]');
       const ctx = document.createElement("canvas").getContext("2d");
       if (!surface || !ctx) {
-        throw new Error("Missing dock label or canvas");
+        throw new TypeError("Missing dock label or canvas");
       }
       const paint = (color: string) => {
         ctx.fillStyle = color;
@@ -191,7 +191,7 @@ test("docked controls remain readable over black and white pages", async ({
     for (const { paper, background, foreground } of samples) {
       expect(
         contrastRatio(foreground, background),
-        `${palette} over ${paper} (${foreground} on ${background})`,
+        `${palette || "default"} over ${paper} (${foreground} on ${background})`,
       ).toBeGreaterThanOrEqual(4.5);
     }
   }
