@@ -322,6 +322,7 @@ if (!databaseUrl || !enabled) {
             sourceHash: "lock-order-supplement",
             metadata: {},
             decisionId: judgment,
+            mergedSourceHash: "lock-order-supplement",
             observedAt: new Date("2026-01-01T00:00:00.000Z"),
           });
           try {
