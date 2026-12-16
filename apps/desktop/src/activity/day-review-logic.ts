@@ -293,23 +293,27 @@ const likelyMatter = ({
   };
   // A client's name is a proper name and names the matter alone. A word of
   // the matter's own name may be an ordinary one ("purchase", "lease"), so
-  // it needs a second word of the matter or its client beside it. Only a
-  // matter the evidence names this way competes, so a lone ordinary word
-  // never blocks or displaces one it does; and every matter whose own words
-  // hold the same words competes beside it (a client two matters share, a
-  // client's name in another matter's name), left to the tie-break.
-  const named = candidates.filter(({ id }) => {
+  // it needs a second word of the matter or its client beside it. And the
+  // words must single the matter out: when another matter's own words hold
+  // them all (a client two matters share, one matter's client in another's
+  // name), they name neither, whatever the signals. Only a matter named and
+  // singled out this way competes, so a lone ordinary word never blocks or
+  // displaces one that is.
+  const singledOut = candidates.filter(({ id }) => {
     const hit = hits.get(id);
-    return hit !== undefined && (hit.client || wordsOf(id).length >= 2);
+    const words = wordsOf(id);
+    return (
+      hit !== undefined &&
+      (hit.client || words.length >= 2) &&
+      !candidates.some(
+        (other) =>
+          other.id !== id &&
+          words.every((token) => ownWords(other.id).has(token)),
+      )
+    );
   });
-  const contenders = candidates.filter(({ id }) =>
-    named.some((matter) => {
-      const words = wordsOf(matter.id);
-      return words.every((token) => ownWords(id).has(token));
-    }),
-  );
   const matter =
-    (contenders.length === 1 ? contenders.at(0) : tieBreak(contenders)) ?? null;
+    (singledOut.length === 1 ? singledOut.at(0) : tieBreak(singledOut)) ?? null;
   return matter === null
     ? null
     : {

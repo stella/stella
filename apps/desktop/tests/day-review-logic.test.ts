@@ -535,7 +535,17 @@ describe("local matter day review", () => {
   });
 
   test("a client two matters share names neither, and a name's words in another order are one way", () => {
-    const shared = candidates.map((candidate) => ({
+    // Either matter may carry a signal: shared words name neither all the
+    // same, so a signal never picks one for them.
+    const signalled = (id: string) =>
+      candidates.map((candidate) => ({
+        ...candidate,
+        signals: {
+          ...candidate.signals,
+          lastWorkedAt: candidate.id === id ? "2026-10-01T00:00:00.000Z" : null,
+        },
+      }));
+    const shared = signalled("b").map((candidate) => ({
       ...candidate,
       name: candidate.id === "a" ? "Acme lease" : "Beta sale",
       clientName: "Acme Corp",
@@ -555,26 +565,31 @@ describe("local matter day review", () => {
     // client, not one of its matters.
     expect(matched("Acme Corp board pack")).toBeUndefined();
     expect(matched("Acme lease draft")).toBe("a");
-    // One matter's name holding another's client: both are named, and
-    // without a signal to tell them apart neither is chosen.
-    const crossed = candidates.map((candidate) => ({
-      ...candidate,
-      name: candidate.id === "a" ? "Northbank lease" : "Office lease",
-      clientName: candidate.id === "a" ? "Alpha holdings" : "Northbank",
-    }));
-    for (const ordered of [crossed, crossed.toReversed()]) {
-      expect(
-        matchDay({
-          segments: timedSegments([segment(0, 30, "Northbank lease v2")]),
-          candidates: ordered,
-          resolved: [],
-          learning: EMPTY_MATTER_LEARNING,
-          nowMs: NOW_MS,
-          captureDetails: true,
-          manualAssignments: [],
-          draftedEntries: [],
-        }).segments.at(0)?.matter,
-      ).toBeNull();
+    // One matter's name holding another's client: the words name both, so
+    // neither, whichever carries a signal and whatever the order.
+    for (const id of ["a", "b"]) {
+      const crossed = signalled(id).map((candidate) => ({
+        ...candidate,
+        name: candidate.id === "a" ? "Northbank lease" : "Office lease",
+        clientName: candidate.id === "a" ? "Alpha holdings" : "Northbank",
+      }));
+      for (const ordered of [crossed, crossed.toReversed()]) {
+        for (const title of ["Northbank lease v2", "Northbank draft"]) {
+          expect(
+            matchDay({
+              segments: timedSegments([segment(0, 30, title)]),
+              candidates: ordered,
+              resolved: [],
+              learning: EMPTY_MATTER_LEARNING,
+              nowMs: NOW_MS,
+              captureDetails: true,
+              manualAssignments: [],
+              draftedEntries: [],
+            }).segments.at(0)?.matter,
+            title,
+          ).toBeNull();
+        }
+      }
     }
 
     const matters = candidates.map((candidate) => ({
