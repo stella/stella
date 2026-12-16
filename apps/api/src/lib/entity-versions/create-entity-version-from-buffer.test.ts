@@ -30,7 +30,6 @@ import {
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { createFileKey } from "@/api/lib/files/utils";
 import { FILE_SIZE_LIMIT_BYTES } from "@/api/lib/limits";
-import type { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3, FakeS3Method } from "@/api/tests/helpers/fake-s3";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
@@ -38,7 +37,10 @@ import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { createEncryptedPdf } from "@/api/tests/helpers/signed-pdf";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionDouble } from "@/api/tests/helpers/test-transaction";
+import {
+  scopedDbDouble,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 const workerState = testState.forConfig(envDocumentProcessingWorker);
@@ -188,8 +190,7 @@ const dependencies = {
   enqueuePdfDerivativeOrMarkFailed: pdfDerivativeMock,
   enqueueImageThumbnailOrMarkFailed: thumbnailDerivativeMock,
   computeVersionDiffStats: diffStatsMock,
-  createRootScopedDb: () =>
-    asTestRaw<ReturnType<typeof createRootScopedDb>>(mock()),
+  createRootScopedDb: () => scopedDbDouble(mock()),
   broadcast: (workspaceId, event) => {
     void broadcastMock(workspaceId, event);
   },

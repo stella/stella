@@ -30,7 +30,7 @@ import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { mcpToolHandler } from "@/api/tests/helpers/mcp-tool-args";
 import { sbirkaGlobalFetch } from "@/api/tests/helpers/sbirka-global-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
 const fixtureRoot = `${import.meta.dir}/../../../../../packages/business-registries/src/sbirka/__fixtures__/`;
@@ -47,9 +47,9 @@ const XHTML =
   '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Výroční zpráva za rok 2025</p></body></html>';
 const XHTML_FILENAME = "99990000LHOTICE00042-2025-12-31-1-cs.xhtml";
 
-const unreachableDb = asTestRaw<
-  Parameters<typeof deliverSbirkaFiling>[0]["scopedDb"]
->(() => panic("A register read must not reach the database before delivery"));
+const unreachableDb = scopedDbDouble(() =>
+  panic("A register read must not reach the database before delivery"),
+);
 
 const caller = (dependencies: SbirkaFilingDependencies) => ({
   organizationId,

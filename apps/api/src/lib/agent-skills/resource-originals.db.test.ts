@@ -36,6 +36,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -139,7 +140,8 @@ const installedSkill = async (
 
 const originalsOf = async (skillId: SafeId<"agentSkill">) =>
   await testDb.transaction(
-    async (tx) => await readSkillResourceOriginals(asTestRaw(tx), skillId),
+    async (tx) =>
+      await readSkillResourceOriginals(testTransaction(tx), skillId),
   );
 
 const queuedKeys = async (keys: readonly string[]) =>

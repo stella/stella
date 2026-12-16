@@ -19,7 +19,7 @@ import {
   NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const toolCallId = "connector-request";
 const input = {
@@ -106,7 +106,7 @@ const scriptedDb = ({
   };
   const tx = { execute: async () => [{ id: "locked" }], select };
   const safeDb: SafeDb = async (operation) =>
-    Result.ok(await operation(asTestRaw<Parameters<typeof operation>[0]>(tx)));
+    Result.ok(await operation(transactionDouble(tx)));
   return { reads, safeDb };
 };
 

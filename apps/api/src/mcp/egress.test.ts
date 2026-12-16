@@ -30,6 +30,7 @@ import {
 } from "@/api/tests/helpers/anonymize-pipeline-fakes";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 beforeEach(() => {
@@ -123,7 +124,7 @@ const finalizeMcpEgress = async (
   );
 
 const createContext = (): AuthorizedMcpRequestContext => {
-  const scopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(mock());
+  const scopedDb = scopedDbDouble(mock());
   return authorizedMcpContextForTest({
     accessibleWorkspaceIds: [toSafeId<"workspace">("ws_1")],
     accessibleWorkspaceIdSet: new Set(["ws_1"]),

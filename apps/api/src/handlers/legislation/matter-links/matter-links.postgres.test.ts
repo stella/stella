@@ -15,7 +15,10 @@ import { linkProvisionsToMatter } from "@/api/handlers/legislation/matter-links/
 import type { AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
 import { resolveMatterLinkProvisions } from "@/api/lib/legal-search/legislation-matter-link-provisions";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -119,7 +122,7 @@ describe.skipIf(!runPostgresTests)("legislation matter links", () => {
   ) => {
     const provisions = await resolveMatterLinkProvisions({
       items,
-      legislationDb: async (fn) => await fn(asTestRaw(db)),
+      legislationDb: transactionScopedDb(db),
     });
     return await createScopedDb(
       db,
@@ -129,7 +132,7 @@ describe.skipIf(!runPostgresTests)("legislation matter links", () => {
     )(
       async (tx) =>
         await linkProvisionsToMatter({
-          tx: asTestRaw(tx),
+          tx: testTransaction(tx),
           workspaceId: ids.wsA1,
           organizationId: ids.orgA,
           userId: ids.userA1,

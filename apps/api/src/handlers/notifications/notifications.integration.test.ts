@@ -39,6 +39,7 @@ import type { NewNotification } from "@/api/lib/notifications";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -697,10 +698,7 @@ describe("push alerts for committed notifications", () => {
       ids.userA1,
     )(
       async (tx) =>
-        await createNotificationsInTransaction(
-          rows,
-          asTestRaw<Parameters<typeof createNotificationsInTransaction>[1]>(tx),
-        ),
+        await createNotificationsInTransaction(rows, testTransaction(tx)),
     );
 
   test("the write hands back the ids it filed, and after commit each is queued for the recipient's devices", async () => {

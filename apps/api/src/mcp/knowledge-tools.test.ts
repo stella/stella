@@ -15,7 +15,7 @@ import {
   mcpToolHandler,
   uncheckedMcpToolName,
 } from "@/api/tests/helpers/mcp-tool-args";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const materializePlaybookRunMock = mock();
@@ -52,21 +52,20 @@ const APPROVED_VERSION_ID = toSafeId<"playbookDefinitionVersion">(
 );
 
 /** A scopedDb whose select chain resolves to the seeded clause rows. */
-const createClauseScopedDb = (rows: unknown[]) =>
-  asTestRaw<AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>>(
-    mock(async (run: (tx: unknown) => unknown) => {
-      const builder = {
-        select: () => builder,
-        from: () => builder,
-        // The list joins each clause's last editor.
-        leftJoin: () => builder,
-        where: () => builder,
-        orderBy: () => builder,
-        limit: async () => rows,
-      };
-      return await run(builder);
-    }),
-  );
+const createClauseScopedDb =
+  (rows: unknown[]): AuthorizedMcpRequestContext["scopedDb"] =>
+  async (run) => {
+    const builder = {
+      select: () => builder,
+      from: () => builder,
+      // The list joins each clause's last editor.
+      leftJoin: () => builder,
+      where: () => builder,
+      orderBy: () => builder,
+      limit: async () => rows,
+    };
+    return await run(transactionDouble(builder));
+  };
 
 /**
  * A playbook's positions, tagged by the issue text so the approved snapshot and
@@ -93,18 +92,17 @@ const positionsSaying = (issue: string) => ({
 });
 
 /** A scopedDb whose playbookDefinitions.findFirst resolves to `playbook`. */
-const createPlaybookScopedDb = (playbook: unknown) =>
-  asTestRaw<AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>>(
-    mock(
-      async (run: (tx: unknown) => unknown) =>
-        await run({
-          query: {
-            playbookDefinitions: { findFirst: async () => playbook },
-            documentTypes: { findFirst: async () => null },
-          },
-        }),
-    ),
-  );
+const createPlaybookScopedDb =
+  (playbook: unknown): AuthorizedMcpRequestContext["scopedDb"] =>
+  async (run) =>
+    await run(
+      transactionDouble({
+        query: {
+          playbookDefinitions: { findFirst: async () => playbook },
+          documentTypes: { findFirst: async () => null },
+        },
+      }),
+    );
 
 /**
  * A scopedDb standing in for the clause-create write path, capturing every
@@ -113,25 +111,21 @@ const createPlaybookScopedDb = (playbook: unknown) =>
  */
 const createClauseWriteScopedDb = () => {
   const insertedBodies: unknown[] = [];
-  const scopedDb = asTestRaw<
-    AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>
-  >(
-    mock(async (run: (tx: unknown) => unknown) => {
-      const tx = {
-        $count: async () => 0,
-        insert: () => ({
-          values: (row: { body?: unknown }) => {
-            if (row.body !== undefined) {
-              insertedBodies.push(row.body);
-            }
-            return { returning: async () => [{ id: CLAUSE_ID }] };
-          },
-        }),
-        update: () => ({ set: () => ({ where: async () => undefined }) }),
-      };
-      return await run(tx);
-    }),
-  );
+  const scopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) => {
+    const tx = {
+      $count: async () => 0,
+      insert: () => ({
+        values: (row: { body?: unknown }) => {
+          if (row.body !== undefined) {
+            insertedBodies.push(row.body);
+          }
+          return { returning: async () => [{ id: CLAUSE_ID }] };
+        },
+      }),
+      update: () => ({ set: () => ({ where: async () => undefined }) }),
+    };
+    return await run(transactionDouble(tx));
+  };
   return { insertedBodies, scopedDb };
 };
 
@@ -189,79 +183,75 @@ const createPlaybookWriteScopedDb = ({
   const writes: Record<string, unknown>[] = [];
   let lockedReadCompleted = false;
   const savedAt = new Date("2026-09-20T10:05:00.000Z");
-  const scopedDb = asTestRaw<
-    AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>
-  >(
-    mock(async (run: (tx: unknown) => unknown) => {
-      const tx = {
-        $count: async () => 0,
-        query: {
-          documentTypes: { findFirst: async () => undefined },
-          playbookDefinitions: {
-            findFirst: async () => {
-              if (lockedReadCompleted && rereadFailure === "not-found") {
-                return undefined;
-              }
-              if (lockedReadCompleted && rereadFailure === "rejected") {
-                throw new Error("Conflict reread unavailable");
-              }
-              return {
-                ...STORED_PLAYBOOK,
-                positions: { version: 3, items: storedPositions },
-                updatedAt: writes.length === 0 ? lockedUpdatedAt : savedAt,
-              };
-            },
-          },
-        },
-        select: () => {
-          const source = {
-            // The listing joins each playbook's last editor.
-            leftJoin: () => source,
-            where: () => ({
-              for: async () => {
-                lockedReadCompleted = true;
-                return [{ updatedAt: lockedUpdatedAt }];
-              },
-              // The listing a full read's one record comes from.
-              orderBy: () => ({
-                limit: async () => [
-                  {
-                    id: STORED_PLAYBOOK.id,
-                    name: STORED_PLAYBOOK.name,
-                    description: STORED_PLAYBOOK.description,
-                    status: STORED_PLAYBOOK.status,
-                    createdAt: savedAt,
-                    updatedAt: savedAt,
-                  },
-                ],
-              }),
-            }),
-            innerJoin: () => ({
-              where: () => ({ limit: async () => readableSources }),
-            }),
-          };
-          return { from: () => source };
-        },
-        insert: () => ({
-          values: (row: Record<string, unknown>) => {
-            writes.push(row);
-            return { returning: async () => [{ id: PLAYBOOK_ID }] };
-          },
-        }),
-        update: () => ({
-          set: (row: Record<string, unknown>) => {
-            writes.push(row);
+  const scopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) => {
+    const tx = {
+      $count: async () => 0,
+      query: {
+        documentTypes: { findFirst: async () => undefined },
+        playbookDefinitions: {
+          findFirst: async () => {
+            if (lockedReadCompleted && rereadFailure === "not-found") {
+              return undefined;
+            }
+            if (lockedReadCompleted && rereadFailure === "rejected") {
+              throw new Error("Conflict reread unavailable");
+            }
             return {
-              where: () => ({
-                returning: async () => [{ updatedAt: savedAt }],
-              }),
+              ...STORED_PLAYBOOK,
+              positions: { version: 3, items: storedPositions },
+              updatedAt: writes.length === 0 ? lockedUpdatedAt : savedAt,
             };
           },
-        }),
-      };
-      return await run(tx);
-    }),
-  );
+        },
+      },
+      select: () => {
+        const source = {
+          // The listing joins each playbook's last editor.
+          leftJoin: () => source,
+          where: () => ({
+            for: async () => {
+              lockedReadCompleted = true;
+              return [{ updatedAt: lockedUpdatedAt }];
+            },
+            // The listing a full read's one record comes from.
+            orderBy: () => ({
+              limit: async () => [
+                {
+                  id: STORED_PLAYBOOK.id,
+                  name: STORED_PLAYBOOK.name,
+                  description: STORED_PLAYBOOK.description,
+                  status: STORED_PLAYBOOK.status,
+                  createdAt: savedAt,
+                  updatedAt: savedAt,
+                },
+              ],
+            }),
+          }),
+          innerJoin: () => ({
+            where: () => ({ limit: async () => readableSources }),
+          }),
+        };
+        return { from: () => source };
+      },
+      insert: () => ({
+        values: (row: Record<string, unknown>) => {
+          writes.push(row);
+          return { returning: async () => [{ id: PLAYBOOK_ID }] };
+        },
+      }),
+      update: () => ({
+        set: (row: Record<string, unknown>) => {
+          writes.push(row);
+          return {
+            where: () => ({
+              returning: async () => [{ updatedAt: savedAt }],
+            }),
+          };
+        },
+      }),
+    };
+    return await run(transactionDouble(tx));
+  };
   return { savedAt, scopedDb, writes, wasLocked: () => lockedReadCompleted };
 };
 
@@ -284,18 +274,17 @@ const createPlaybookWriteContext = (
 };
 
 /** A scopedDb whose clauses.findFirst resolves to `clause` (detail mode). */
-const createClauseDetailScopedDb = (clause: unknown) =>
-  asTestRaw<AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>>(
-    mock(
-      async (run: (tx: unknown) => unknown) =>
-        await run({
-          $count: async () => 0,
-          query: {
-            clauses: { findFirst: async () => clause },
-          },
-        }),
-    ),
-  );
+const createClauseDetailScopedDb =
+  (clause: unknown): AuthorizedMcpRequestContext["scopedDb"] =>
+  async (run) =>
+    await run(
+      transactionDouble({
+        $count: async () => 0,
+        query: {
+          clauses: { findFirst: async () => clause },
+        },
+      }),
+    );
 
 const createContext = ({
   memberRole = "owner",
@@ -312,9 +301,7 @@ const createContext = ({
     grantedScopes: [],
     memberRole,
     organizationId: toSafeId<"organization">("org_1"),
-    recordAuditEvent: asTestRaw<AuditRecorder & ReturnType<typeof mock>>(
-      mock(async () => undefined),
-    ),
+    recordAuditEvent: mock<AuditRecorder>(async () => undefined),
     testDependencies: {
       materializePlaybookRun: materializePlaybookRunMock,
       startWorkflow: startWorkflowMock,
@@ -635,9 +622,9 @@ describe("MCP knowledge tools", () => {
       versions: [],
     };
     let writes = 0;
-    const scopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      async (run: (tx: unknown) => unknown) =>
-        await run({
+    const scopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) =>
+      await run(
+        transactionDouble({
           $count: async () => stored.variants.length,
           query: { clauses: { findFirst: async () => stored } },
           select: () => {
@@ -663,7 +650,7 @@ describe("MCP knowledge tools", () => {
             }),
           }),
         }),
-    );
+      );
     const context = createContext({ scopedDb });
     const read = await mcpToolHandler(
       KNOWLEDGE_TOOL_SET,
@@ -708,9 +695,9 @@ describe("MCP knowledge tools", () => {
           },
         ],
       };
-      const scopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-        async (run: (tx: unknown) => unknown) =>
-          await run({
+      const scopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) =>
+        await run(
+          transactionDouble({
             query: { clauses: { findFirst: async () => stored } },
             select: () => ({
               from: () => ({ where: () => ({ for: async () => [stored] }) }),
@@ -726,7 +713,7 @@ describe("MCP knowledge tools", () => {
               }),
             }),
           }),
-      );
+        );
       const result = await handleMcpToolCall({
         args: {
           clause_id: CLAUSE_ID,

@@ -20,6 +20,7 @@ import type {
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 
 // The deployment flag is read at env import time; the gate itself is not
 // under test here, so replace it wholesale (a full module mock, no partial).
@@ -63,7 +64,7 @@ const failingLookupContext = (
     query: { code: "auth-code", state: "state-token" },
     request,
     safeDb: queuedSafeDb([error]),
-    scopedDb: asTestRaw<CallbackCtx["scopedDb"]>(async () => undefined),
+    scopedDb: scopedDbDouble(async () => undefined),
     session: { activeOrganizationId: orgA },
     user: { id: userA },
     memberRole: sessionMemberRole("owner"),

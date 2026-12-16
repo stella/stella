@@ -91,7 +91,7 @@ import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decisio
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -104,7 +104,7 @@ beforeAll(
     client = await createTestPglite();
     db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
     scopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
   },
   { timeout: 120_000 },
 );
@@ -1253,7 +1253,7 @@ describe("source-declared date observations", () => {
       },
     });
     const recordingDb: ScopedDb = async (work) =>
-      await recorded.transaction(async (tx) => await work(asTestRaw(tx)));
+      await recorded.transaction(async (tx) => await work(testTransaction(tx)));
     const outcome = await resolveExistingDecisionPolicy({
       scopedDb: recordingDb,
       sourceId: source.id,

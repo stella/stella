@@ -26,6 +26,7 @@ import {
   listRecoverableEntityDeletionEffectRequestIds,
 } from "@/api/lib/entity-deletion-effect-store";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 
@@ -369,7 +370,7 @@ describe("destructive-effect lease fencing", () => {
         retainedWorkspaceIds: [],
         s3KeysToDelete: keys,
         taskReassignmentCount: 0,
-        tx: asTestRaw(tx),
+        tx: testTransaction(tx),
         workspaceIds: [],
       });
     });

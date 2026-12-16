@@ -61,6 +61,7 @@ import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
+  driverScopedDb,
   testTransaction,
   transactionScopedDb,
 } from "@/api/tests/helpers/test-transaction";
@@ -166,9 +167,7 @@ const testTokenDb = (): TokenScopedDatabase => ({
         });
         return callback(testTransaction(bunRowsTx));
       }),
-  tenantless: asTestRaw<TokenScopedDatabase["tenantless"]>(
-    createTenantlessDb(testDb),
-  ),
+  tenantless: driverScopedDb(createTenantlessDb(testDb)),
 });
 let tokenDb: TokenScopedDatabase;
 

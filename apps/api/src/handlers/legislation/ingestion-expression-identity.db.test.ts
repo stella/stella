@@ -38,6 +38,7 @@ import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -203,7 +204,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   await db.insert(legislationSources).values({
     id: SOURCE_ID,
     adapterKey: "expression-writer-test",

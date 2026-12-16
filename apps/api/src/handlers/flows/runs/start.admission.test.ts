@@ -22,6 +22,7 @@ import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -65,7 +66,7 @@ describe("manual flow start admission response", () => {
       const safeDb = safeDbFromScoped(
         async (run) =>
           await run(
-            asTestRaw({
+            transactionDouble({
               query: { flowDefinitions: { findFirst: async () => definition } },
               insert: () => ({
                 values: async () => {

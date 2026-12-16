@@ -27,7 +27,7 @@ import {
 import { corpusContentHash } from "@/api/lib/legal-search/corpus-content-hash";
 import { caseLawCanonicalPayload } from "@/api/lib/legal-search/decision-payload";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const OBSERVATIONS = ["textless", "weak-full", "ecli", "sheet"] as const;
@@ -84,7 +84,7 @@ test(
       relations: { ...relations, ...authRelationsPart },
     });
     const scopedDb: ScopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
     try {
       await assertProperty(
         "all compatible fallback observation orders preserve the original publication UUID",
@@ -203,7 +203,7 @@ test("legacy inline fulltext without persisted proof is adopted before sibling i
     relations: { ...relations, ...authRelationsPart },
   });
   const scopedDb: ScopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   const sourceId = createSafeId<"caseLawSource">();
   const originalId = createSafeId<"caseLawDecision">();
   const input = observation("weak-full");
@@ -328,7 +328,7 @@ test(
       relations: { ...relations, ...authRelationsPart },
     });
     const scopedDb: ScopedDb = async (callback) =>
-      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await db.transaction(async (tx) => await callback(testTransaction(tx)));
     try {
       await assertProperty(
         "generated fallback sequences preserve contradictory and different-document siblings",

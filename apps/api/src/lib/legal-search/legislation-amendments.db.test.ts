@@ -245,7 +245,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
 });
 beforeEach(async () => {
   await db

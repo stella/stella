@@ -237,6 +237,10 @@ import {
 } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  scopedDbDouble,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import {
   compileWireSchema,
@@ -1124,240 +1128,237 @@ const DEFAULT_CURRENT_VERSION_FILE_CONTENT: MockFieldContent = {
   type: "file",
 };
 
-const createScopedDb = (
-  rows: unknown[] = [],
-  extractedContentRow: ExtractedContentRow | null = null,
-  // The current version's field contents, in field order. Pass a DOCX
-  // `FieldContent` as the sole entry to exercise the live docx-to-markdown
-  // branch, or provide provenance that selects one entry in a multi-file
-  // version.
-  currentVersionFields: MockFieldContent[] = [
-    DEFAULT_CURRENT_VERSION_FILE_CONTENT,
-  ],
-  currentDocument: {
-    entityId: string;
-    kind: string;
-    name: string;
-    workspaceId: string;
-  } | null = extractedContentRow
-    ? {
-        entityId: extractedContentRow.entityId,
-        kind: extractedContentRow.entity.kind,
-        name: extractedContentRow.entity.name,
-        workspaceId: extractedContentRow.workspaceId,
-      }
-    : null,
-  processingState: {
-    documentProcessingMode?: "off" | "searchable-text";
-    latestVersionId?: string;
-    runs?: unknown[];
-    searchUpdatedAt?: Date | null;
-  } = {},
-) =>
-  asTestRaw<AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>>(
-    mock(
-      async (callback: (tx: MockMcpTransaction) => unknown) =>
-        await callback({
-          query: {
-            entities: {
-              findMany: async () => [],
-              findFirst: async ({ where }: MockEntityFindFirstInput = {}) => {
-                if (!currentDocument) {
-                  return null;
-                }
+const createScopedDb =
+  (
+    rows: unknown[] = [],
+    extractedContentRow: ExtractedContentRow | null = null,
+    // The current version's field contents, in field order. Pass a DOCX
+    // `FieldContent` as the sole entry to exercise the live docx-to-markdown
+    // branch, or provide provenance that selects one entry in a multi-file
+    // version.
+    currentVersionFields: MockFieldContent[] = [
+      DEFAULT_CURRENT_VERSION_FILE_CONTENT,
+    ],
+    currentDocument: {
+      entityId: string;
+      kind: string;
+      name: string;
+      workspaceId: string;
+    } | null = extractedContentRow
+      ? {
+          entityId: extractedContentRow.entityId,
+          kind: extractedContentRow.entity.kind,
+          name: extractedContentRow.entity.name,
+          workspaceId: extractedContentRow.workspaceId,
+        }
+      : null,
+    processingState: {
+      documentProcessingMode?: "off" | "searchable-text";
+      latestVersionId?: string;
+      runs?: unknown[];
+      searchUpdatedAt?: Date | null;
+    } = {},
+  ): AuthorizedMcpRequestContext["scopedDb"] =>
+  async (callback) =>
+    await callback(
+      transactionDouble({
+        query: {
+          entities: {
+            findMany: async () => [],
+            findFirst: async ({ where }: MockEntityFindFirstInput = {}) => {
+              if (!currentDocument) {
+                return null;
+              }
 
-                const allowedWorkspaces = where?.workspaceId?.in;
-                if (
-                  where?.id?.eq !== currentDocument.entityId ||
-                  (where.workspaceId?.eq !== undefined &&
-                    where.workspaceId.eq !== currentDocument.workspaceId) ||
-                  (allowedWorkspaces !== undefined &&
-                    !allowedWorkspaces.includes(currentDocument.workspaceId))
-                ) {
-                  return null;
-                }
+              const allowedWorkspaces = where?.workspaceId?.in;
+              if (
+                where?.id?.eq !== currentDocument.entityId ||
+                (where.workspaceId?.eq !== undefined &&
+                  where.workspaceId.eq !== currentDocument.workspaceId) ||
+                (allowedWorkspaces !== undefined &&
+                  !allowedWorkspaces.includes(currentDocument.workspaceId))
+              ) {
+                return null;
+              }
 
-                return {
-                  createdAt: new Date("2025-12-01T00:00:00.000Z"),
-                  kind: currentDocument.kind,
-                  name: currentDocument.name,
-                  updatedAt: new Date("2026-01-01T00:00:00.000Z"),
-                  workspaceId: currentDocument.workspaceId,
-                  extractedContent: extractedContentRow
-                    ? {
-                        extractedAt: extractedContentRow.extractedAt,
-                        sourceEntityVersionId:
-                          extractedContentRow.sourceEntityVersionId,
-                        sourceFieldId: extractedContentRow.sourceFieldId,
-                        sourceFileId: extractedContentRow.sourceFileId,
-                        sourceSha256Hex: extractedContentRow.sourceSha256Hex,
-                      }
-                    : null,
-                  versions: [{ id: "entity_version_1" }],
-                  currentVersion: {
-                    createdAt: new Date("2026-01-01T00:00:00.000Z"),
-                    id: "entity_version_1",
-                    fields: currentVersionFields.map((content, index) => ({
-                      id: `field_${index + 1}`,
-                      propertyId: `property_${index + 1}`,
-                      content,
-                    })),
-                  },
-                };
-              },
+              return {
+                createdAt: new Date("2025-12-01T00:00:00.000Z"),
+                kind: currentDocument.kind,
+                name: currentDocument.name,
+                updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+                workspaceId: currentDocument.workspaceId,
+                extractedContent: extractedContentRow
+                  ? {
+                      extractedAt: extractedContentRow.extractedAt,
+                      sourceEntityVersionId:
+                        extractedContentRow.sourceEntityVersionId,
+                      sourceFieldId: extractedContentRow.sourceFieldId,
+                      sourceFileId: extractedContentRow.sourceFileId,
+                      sourceSha256Hex: extractedContentRow.sourceSha256Hex,
+                    }
+                  : null,
+                versions: [{ id: "entity_version_1" }],
+                currentVersion: {
+                  createdAt: new Date("2026-01-01T00:00:00.000Z"),
+                  id: "entity_version_1",
+                  fields: currentVersionFields.map((content, index) => ({
+                    id: `field_${index + 1}`,
+                    propertyId: `property_${index + 1}`,
+                    content,
+                  })),
+                },
+              };
             },
-            extractedContent: {
-              findFirst: async () => extractedContentRow,
-              findMany: async () =>
-                extractedContentRow
-                  ? [
+          },
+          extractedContent: {
+            findFirst: async () => extractedContentRow,
+            findMany: async () =>
+              extractedContentRow
+                ? [
+                    {
+                      ...extractedContentRow,
+                      entity: {
+                        ...extractedContentRow.entity,
+                        workspace: { status: "active" },
+                        versions: [
+                          {
+                            id:
+                              processingState.latestVersionId ??
+                              "entity_version_1",
+                          },
+                        ],
+                        currentVersion: {
+                          createdAt: new Date("2026-01-01T00:00:00.000Z"),
+                          deletedAt: null,
+                          id: "entity_version_1",
+                          fields: currentVersionFields.map(
+                            (content, index) => ({
+                              id: `field_${index + 1}`,
+                              content,
+                            }),
+                          ),
+                        },
+                      },
+                    },
+                  ]
+                : rows.flatMap((row) => {
+                    if (
+                      typeof row !== "object" ||
+                      row === null ||
+                      !("entityId" in row) ||
+                      typeof row.entityId !== "string" ||
+                      !("workspaceId" in row) ||
+                      typeof row.workspaceId !== "string" ||
+                      !("fieldId" in row) ||
+                      typeof row.fieldId !== "string"
+                    ) {
+                      return [];
+                    }
+                    const sourceFileId = `file_${row.entityId}`;
+                    const sourceSha256Hex = "a".repeat(64);
+                    return [
                       {
-                        ...extractedContentRow,
+                        ...createExtractedContentRow({
+                          entityId: row.entityId,
+                          workspaceId: row.workspaceId,
+                          sourceEntityVersionId: "entity_version_1",
+                          sourceFieldId: row.fieldId,
+                          sourceFileId,
+                          sourceSha256Hex,
+                        }),
                         entity: {
-                          ...extractedContentRow.entity,
+                          name: "Document",
                           workspace: { status: "active" },
-                          versions: [
-                            {
-                              id:
-                                processingState.latestVersionId ??
-                                "entity_version_1",
-                            },
-                          ],
+                          versions: [{ id: "entity_version_1" }],
                           currentVersion: {
                             createdAt: new Date("2026-01-01T00:00:00.000Z"),
                             deletedAt: null,
                             id: "entity_version_1",
-                            fields: currentVersionFields.map(
-                              (content, index) => ({
-                                id: `field_${index + 1}`,
-                                content,
-                              }),
-                            ),
+                            fields: [
+                              {
+                                id: row.fieldId,
+                                content: {
+                                  type: "file",
+                                  id: sourceFileId,
+                                  sha256Hex: sourceSha256Hex,
+                                },
+                              },
+                            ],
                           },
                         },
                       },
-                    ]
-                  : rows.flatMap((row) => {
-                      if (
-                        typeof row !== "object" ||
-                        row === null ||
-                        !("entityId" in row) ||
-                        typeof row.entityId !== "string" ||
-                        !("workspaceId" in row) ||
-                        typeof row.workspaceId !== "string" ||
-                        !("fieldId" in row) ||
-                        typeof row.fieldId !== "string"
-                      ) {
-                        return [];
-                      }
-                      const sourceFileId = `file_${row.entityId}`;
-                      const sourceSha256Hex = "a".repeat(64);
-                      return [
-                        {
-                          ...createExtractedContentRow({
-                            entityId: row.entityId,
-                            workspaceId: row.workspaceId,
-                            sourceEntityVersionId: "entity_version_1",
-                            sourceFieldId: row.fieldId,
-                            sourceFileId,
-                            sourceSha256Hex,
-                          }),
-                          entity: {
-                            name: "Document",
-                            workspace: { status: "active" },
-                            versions: [{ id: "entity_version_1" }],
-                            currentVersion: {
-                              createdAt: new Date("2026-01-01T00:00:00.000Z"),
-                              deletedAt: null,
-                              id: "entity_version_1",
-                              fields: [
-                                {
-                                  id: row.fieldId,
-                                  content: {
-                                    type: "file",
-                                    id: sourceFileId,
-                                    sha256Hex: sourceSha256Hex,
-                                  },
-                                },
-                              ],
-                            },
-                          },
-                        },
-                      ];
-                    }),
-            },
-            documentProcessingRuns: {
-              findFirst: findNoDocumentProcessingRun,
-              findMany: async (input) => {
-                const filtered = (processingState.runs ?? []).filter((run) => {
-                  if (typeof run !== "object" || run === null) {
-                    return true;
-                  }
-                  const sourceFileId =
-                    "sourceFileId" in run ? run.sourceFileId : undefined;
-                  const sourceSha256Hex =
-                    "sourceSha256Hex" in run ? run.sourceSha256Hex : undefined;
-                  const fieldId = "fieldId" in run ? run.fieldId : "field_1";
-                  return (
-                    (input?.where?.fieldId?.eq === undefined ||
-                      fieldId === input.where.fieldId.eq) &&
-                    (input?.where?.sourceFileId?.eq === undefined ||
-                      sourceFileId === input.where.sourceFileId.eq) &&
-                    (input?.where?.sourceSha256Hex?.eq === undefined ||
-                      sourceSha256Hex === input.where.sourceSha256Hex.eq)
-                  );
-                });
-                const selected =
-                  input?.limit === undefined
-                    ? filtered
-                    : filtered.slice(0, input.limit);
-                return selected.map((run) =>
-                  typeof run === "object" && run !== null && !("fieldId" in run)
-                    ? Object.assign(run, {
-                        fieldId: input?.where?.fieldId?.eq,
-                      })
-                    : run,
+                    ];
+                  }),
+          },
+          documentProcessingRuns: {
+            findFirst: findNoDocumentProcessingRun,
+            findMany: async (input) => {
+              const filtered = (processingState.runs ?? []).filter((run) => {
+                if (typeof run !== "object" || run === null) {
+                  return true;
+                }
+                const sourceFileId =
+                  "sourceFileId" in run ? run.sourceFileId : undefined;
+                const sourceSha256Hex =
+                  "sourceSha256Hex" in run ? run.sourceSha256Hex : undefined;
+                const fieldId = "fieldId" in run ? run.fieldId : "field_1";
+                return (
+                  (input?.where?.fieldId?.eq === undefined ||
+                    fieldId === input.where.fieldId.eq) &&
+                  (input?.where?.sourceFileId?.eq === undefined ||
+                    sourceFileId === input.where.sourceFileId.eq) &&
+                  (input?.where?.sourceSha256Hex?.eq === undefined ||
+                    sourceSha256Hex === input.where.sourceSha256Hex.eq)
                 );
-              },
-            },
-            entityVersions: {
-              findFirst: async () => ({
-                id: processingState.latestVersionId ?? "entity_version_1",
-              }),
-            },
-            fields: {
-              findMany: async () => [
-                {
-                  content: { type: "file" },
-                  id: "field_1",
-                  propertyId: "property_1",
-                },
-              ],
-            },
-            organizationSettings: {
-              findFirst: async () => ({
-                documentProcessingMode:
-                  processingState.documentProcessingMode ?? "off",
-              }),
-            },
-            searchDocuments: {
-              findFirst: async () =>
-                processingState.searchUpdatedAt === undefined ||
-                processingState.searchUpdatedAt === null
-                  ? undefined
-                  : { updatedAt: processingState.searchUpdatedAt },
+              });
+              const selected =
+                input?.limit === undefined
+                  ? filtered
+                  : filtered.slice(0, input.limit);
+              return selected.map((run) =>
+                typeof run === "object" && run !== null && !("fieldId" in run)
+                  ? Object.assign(run, {
+                      fieldId: input?.where?.fieldId?.eq,
+                    })
+                  : run,
+              );
             },
           },
-          select: () => createSelectBuilder(rows),
-          selectDistinct: () => createSelectBuilder([{ id: WORKSPACE_ID }]),
-        }),
-    ),
-  );
+          entityVersions: {
+            findFirst: async () => ({
+              id: processingState.latestVersionId ?? "entity_version_1",
+            }),
+          },
+          fields: {
+            findMany: async () => [
+              {
+                content: { type: "file" },
+                id: "field_1",
+                propertyId: "property_1",
+              },
+            ],
+          },
+          organizationSettings: {
+            findFirst: async () => ({
+              documentProcessingMode:
+                processingState.documentProcessingMode ?? "off",
+            }),
+          },
+          searchDocuments: {
+            findFirst: async () =>
+              processingState.searchUpdatedAt === undefined ||
+              processingState.searchUpdatedAt === null
+                ? undefined
+                : { updatedAt: processingState.searchUpdatedAt },
+          },
+        },
+        select: () => createSelectBuilder(rows),
+        selectDistinct: () => createSelectBuilder([{ id: WORKSPACE_ID }]),
+      } satisfies MockMcpTransaction),
+    );
 
 const createRecordAuditEventMock = () =>
-  asTestRaw<AuditRecorder & ReturnType<typeof mock>>(
-    mock(async () => undefined),
-  );
+  mock<AuditRecorder>(async () => undefined);
 
 /** The court spellings a Czech corpus stores, as the court filter reads them. */
 const STORED_CZ_COURTS = [
@@ -1930,7 +1931,8 @@ describe("OpenAI-compatible MCP tools", () => {
   });
 
   test("does not resolve dynamic definitions for unprefixed unknown tools", async () => {
-    const scopedDb = createScopedDb();
+    const opened = mock(async () => undefined);
+    const scopedDb = scopedDbDouble(opened);
 
     expect(
       await getMcpToolDefinition(
@@ -1939,11 +1941,12 @@ describe("OpenAI-compatible MCP tools", () => {
         "default",
       ),
     ).toBe(undefined);
-    expect(scopedDb).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
   });
 
   test("filters listed tools by granted scopes", async () => {
-    const scopedDb = createScopedDb();
+    const opened = mock(async () => undefined);
+    const scopedDb = scopedDbDouble(opened);
     const toolNames = (
       await listMcpTools(createContext({ scopedDb }), "default", [
         "stella:read",
@@ -1953,7 +1956,7 @@ describe("OpenAI-compatible MCP tools", () => {
     expect(toolNames).toContain("list_matters");
     expect(toolNames).not.toContain("search_case_law");
     expect(toolNames).not.toContain("set_practice_jurisdictions");
-    expect(scopedDb).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
   });
 
   test.each([
@@ -2239,22 +2242,14 @@ describe("OpenAI-compatible MCP tools", () => {
         context: {
           ...baseContext,
           // No organization credential either.
-          scopedDb: asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-            async (
-              callback: (tx: {
-                query: {
-                  businessRegistryCredentials: {
-                    findMany: () => Promise<never[]>;
-                  };
-                };
-              }) => unknown,
-            ) =>
-              await callback({
+          scopedDb: async (callback) =>
+            await callback(
+              transactionDouble({
                 query: {
                   businessRegistryCredentials: { findMany: async () => [] },
                 },
               }),
-          ),
+            ),
           testDependencies: {
             ...baseContext.testDependencies,
             executeRegistryLookup: executeRegistryLookupMock,
@@ -2906,7 +2901,7 @@ describe("OpenAI-compatible MCP tools", () => {
     const result = await handleMcpToolCall({
       args: { id: "stella://reference/template-markers" },
       context: createContext({
-        scopedDb: asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(() => {
+        scopedDb: scopedDbDouble(() => {
           throw new Error("the malformed id must never reach the database");
         }),
       }),
@@ -13662,35 +13657,22 @@ describe("OpenAI-compatible MCP tools", () => {
   // document/folder kinds list_documents surfaces. An entity ID that names a
   // task/message/link (kinds hidden from list_documents) must be rejected, not
   // acted on, even though the caller can read that workspace.
-  const createEntityKindScopedDb = (kind: string) =>
-    asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      mock(
-        async (
-          callback: (tx: {
-            query: {
-              entities: {
-                findFirst: () => Promise<{
-                  kind: string;
-                  name: string;
-                  workspaceId: string;
-                }>;
-              };
-            };
-          }) => unknown,
-        ) =>
-          await callback({
-            query: {
-              entities: {
-                findFirst: async () => ({
-                  kind,
-                  name: "Weekly sync",
-                  workspaceId: WORKSPACE_ID,
-                }),
-              },
+  const createEntityKindScopedDb =
+    (kind: string): AuthorizedMcpRequestContext["scopedDb"] =>
+    async (callback) =>
+      await callback(
+        transactionDouble({
+          query: {
+            entities: {
+              findFirst: async () => ({
+                kind,
+                name: "Weekly sync",
+                workspaceId: WORKSPACE_ID,
+              }),
             },
-          }),
-      ),
-    );
+          },
+        }),
+      );
 
   test("read_document rejects an entity that is not a document or folder", async () => {
     const result = await handleMcpToolCall({
@@ -15134,18 +15116,16 @@ describe("OpenAI-compatible MCP tools", () => {
 
   // The one write allowed on an archived matter is a pure status:"active" flip
   // (unarchive); it must still go through.
-  const createWorkspaceUnarchiveScopedDb = () =>
-    asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      mock(
-        async (callback: (tx: unknown) => unknown) =>
-          await callback({
-            // The transition engine's one UPDATE ... RETURNING statement.
-            execute: async () => [
-              { id: WORKSPACE_ID, status: WORKSPACE_STATUS.active },
-            ],
-          }),
-      ),
-    );
+  const createWorkspaceUnarchiveScopedDb =
+    (): AuthorizedMcpRequestContext["scopedDb"] => async (callback) =>
+      await callback(
+        transactionDouble({
+          // The transition engine's one UPDATE ... RETURNING statement.
+          execute: async () => [
+            { id: WORKSPACE_ID, status: WORKSPACE_STATUS.active },
+          ],
+        }),
+      );
 
   test("save_matter allows unarchiving an archived matter", async () => {
     const result = await handleMcpToolCall({
@@ -15689,27 +15669,17 @@ describe("OpenAI-compatible MCP tools", () => {
   // link_matter_contact accepts contact_id as an unlink selector, but a contact
   // holding several roles maps to several links, so it must ask for the precise
   // matter_contact_id instead of guessing.
-  const createMultiRoleContactScopedDb = () =>
-    asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      mock(
-        async (
-          callback: (tx: {
-            query: {
-              workspaceContacts: {
-                findMany: () => Promise<{ id: string }[]>;
-              };
-            };
-          }) => unknown,
-        ) =>
-          await callback({
-            query: {
-              workspaceContacts: {
-                findMany: async () => [{ id: "wc_1" }, { id: "wc_2" }],
-              },
+  const createMultiRoleContactScopedDb =
+    (): AuthorizedMcpRequestContext["scopedDb"] => async (callback) =>
+      await callback(
+        transactionDouble({
+          query: {
+            workspaceContacts: {
+              findMany: async () => [{ id: "wc_1" }, { id: "wc_2" }],
             },
-          }),
-      ),
-    );
+          },
+        }),
+      );
 
   test("link_matter_contact rejects an ambiguous contact_id unlink", async () => {
     const result = await handleMcpToolCall({
@@ -15733,19 +15703,20 @@ describe("OpenAI-compatible MCP tools", () => {
   // `.limit()`. Shared by the list_tasks and list_time_entries anonymized-egress
   // tests, both of which run one `.select().from().where().orderBy().limit()`
   // read through the structured egress pipeline.
-  const createSelectListScopedDb = (rows: readonly Record<string, unknown>[]) =>
-    asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      mock(async (callback: (tx: unknown) => unknown) => {
-        const builder = {
-          from: () => builder,
-          innerJoin: () => builder,
-          where: () => builder,
-          orderBy: () => builder,
-          limit: () => rows,
-        };
-        return await callback({ select: () => builder });
-      }),
-    );
+  const createSelectListScopedDb =
+    (
+      rows: readonly Record<string, unknown>[],
+    ): AuthorizedMcpRequestContext["scopedDb"] =>
+    async (callback) => {
+      const builder = {
+        from: () => builder,
+        innerJoin: () => builder,
+        where: () => builder,
+        orderBy: () => builder,
+        limit: () => rows,
+      };
+      return await callback(transactionDouble({ select: () => builder }));
+    };
 
   test("list_tasks anonymizes task and matter names in anonymized mode", async () => {
     anonymizeTextFieldsMock.mockResolvedValue(

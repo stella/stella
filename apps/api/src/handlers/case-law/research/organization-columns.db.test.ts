@@ -853,10 +853,7 @@ const retireResearchDocument = async (
     decisionId,
     removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: "Fixture document state changed",
-    scopedDb: asTestRaw(
-      async <T>(run: (tx: unknown) => Promise<T>) =>
-        await testDb.transaction(async (tx) => await run(tx)),
-    ),
+    scopedDb: transactionScopedDb(testDb),
   });
   expect(outcome.isOk() && outcome.value).toEqual({ type: "withdrawn" });
   const [decision] = await testDb

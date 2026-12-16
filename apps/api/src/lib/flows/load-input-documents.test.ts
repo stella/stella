@@ -39,16 +39,16 @@ import { authorizedWorkspaceIds } from "@/api/lib/workspaces/authorized-workspac
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createDryScopedQuery,
   getTestDb,
   releaseTestDb,
 } from "@/api/tests/security/test-utils";
-import type {
-  TestDatabase,
-  TestDatabaseTransaction,
-} from "@/api/tests/security/test-utils";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 setDefaultTimeout(60_000);
 
@@ -202,7 +202,7 @@ describe("loadInputDocuments", () => {
   });
 
   const scopedDb = () =>
-    asTestRaw<Parameters<typeof loadInputDocuments>[0]["scopedDb"]>(
+    driverScopedDb(
       createScopedDb(testDb, [workspaceId], organizationId, userId),
     );
 
@@ -285,13 +285,9 @@ describe("loadInputDocuments", () => {
           .update(entityVersions)
           .set({ deletedAt: new Date("2026-04-30T09:00:00.000Z") })
           .where(eq(entityVersions.id, versionId));
-        const scoped = asTestRaw<
-          Parameters<typeof loadInputDocuments>[0]["scopedDb"]
-        >(
-          async (
-            run: (transaction: TestDatabaseTransaction) => Promise<unknown>,
-          ) => await run(tx),
-        );
+        const scoped: Parameters<
+          typeof loadInputDocuments
+        >[0]["scopedDb"] = async (run) => await run(testTransaction(tx));
         const workspaceIds = (
           await authorizedWorkspaceIds(tx, {
             organizationId,
@@ -322,13 +318,9 @@ describe("loadInputDocuments", () => {
       [workspaceId],
       organizationId,
       async (tx) => {
-        const scoped = asTestRaw<
-          Parameters<typeof loadInputDocuments>[0]["scopedDb"]
-        >(
-          async (
-            run: (transaction: TestDatabaseTransaction) => Promise<unknown>,
-          ) => await run(tx),
-        );
+        const scoped: Parameters<
+          typeof loadInputDocuments
+        >[0]["scopedDb"] = async (run) => await run(testTransaction(tx));
         const readableIds = (
           await authorizedWorkspaceIds(tx, {
             organizationId,
@@ -351,13 +343,9 @@ describe("loadInputDocuments", () => {
       [],
       organizationId,
       async (tx) => {
-        const scoped = asTestRaw<
-          Parameters<typeof loadInputDocuments>[0]["scopedDb"]
-        >(
-          async (
-            run: (transaction: TestDatabaseTransaction) => Promise<unknown>,
-          ) => await run(tx),
-        );
+        const scoped: Parameters<
+          typeof loadInputDocuments
+        >[0]["scopedDb"] = async (run) => await run(testTransaction(tx));
         const unreadableIds = (
           await authorizedWorkspaceIds(tx, {
             organizationId,
@@ -404,13 +392,9 @@ describe("loadInputDocuments", () => {
             },
           })
           .where(eq(fields.id, fieldId));
-        const scoped = asTestRaw<
-          Parameters<typeof loadInputDocuments>[0]["scopedDb"]
-        >(
-          async (
-            run: (transaction: TestDatabaseTransaction) => Promise<unknown>,
-          ) => await run(tx),
-        );
+        const scoped: Parameters<
+          typeof loadInputDocuments
+        >[0]["scopedDb"] = async (run) => await run(testTransaction(tx));
         const workspaceIds = (
           await authorizedWorkspaceIds(tx, {
             organizationId,

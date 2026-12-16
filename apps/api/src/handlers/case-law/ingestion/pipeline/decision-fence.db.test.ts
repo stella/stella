@@ -14,7 +14,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import { processDecision, processRecoveredDecision } from "./decision";
@@ -67,7 +67,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: "decision-fence-test",

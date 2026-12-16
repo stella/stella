@@ -13,7 +13,7 @@ import { startFlowRun } from "@/api/lib/flows/start-flow-run";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { PLAIN_MEMBER_FACTS } from "@/api/tests/helpers/member-authorization";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const organizationId = mintAuthProviderId<"organization">();
 const userId = mintAuthProviderId<"user">();
@@ -111,7 +111,7 @@ describe("flow kickoff acceptance", () => {
     const safeDb = safeDbFromScoped(
       async (run) =>
         await run(
-          asTestRaw({
+          transactionDouble({
             query: {
               flowDefinitions: { findFirst: async () => loadedDefinition },
             },
@@ -176,7 +176,7 @@ describe("flow kickoff acceptance", () => {
       const queuedRunIds: string[] = [];
       const safeDb = safeDbFromScoped(async (run) => {
         const result = await run(
-          asTestRaw({
+          transactionDouble({
             query: { flowDefinitions: { findFirst: async () => definition } },
             insert: () => ({
               values: async () => {
@@ -241,7 +241,7 @@ describe("flow kickoff acceptance", () => {
         const safeDb = safeDbFromScoped(
           async (run) =>
             await run(
-              asTestRaw({
+              transactionDouble({
                 query: {
                   flowDefinitions: { findFirst: async () => definition },
                 },
@@ -293,7 +293,7 @@ describe("flow kickoff acceptance", () => {
       const safeDb = safeDbFromScoped(
         async (run) =>
           await run(
-            asTestRaw({
+            transactionDouble({
               query: { flowDefinitions: { findFirst: async () => definition } },
               insert: () => ({
                 values: async () => {

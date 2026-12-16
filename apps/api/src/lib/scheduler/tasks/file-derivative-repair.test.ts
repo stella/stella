@@ -39,7 +39,6 @@ import {
 import type { RequeueFileDerivativeDependencies } from "@/api/lib/file-derivative-queue";
 import { allocateFileObject } from "@/api/lib/files/file-object-ids";
 import { logger } from "@/api/lib/observability/logger";
-import type { createRootScopedDb } from "@/api/lib/root-scoped-db";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import { runJob } from "@/api/lib/scheduler/runner";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
@@ -54,6 +53,7 @@ import type {
 } from "@/api/tests/helpers/recording-telemetry";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -103,13 +103,7 @@ class StubQueue {
 const { REPAIR_FILE_DERIVATIVES_TASK, createRepairFileDerivativesTask } =
   await import("@/api/lib/scheduler/tasks/file-derivative-repair");
 const requeueDependencies = {
-  createRootScopedDb: () =>
-    asTestRaw<ReturnType<typeof createRootScopedDb>>(
-      async (run: Parameters<ReturnType<typeof createRootScopedDb>>[0]) =>
-        await testDb.transaction(
-          async (tx) => await run(asTestRaw<Parameters<typeof run>[0]>(tx)),
-        ),
-    ),
+  createRootScopedDb: () => transactionScopedDb(testDb),
   getQueue: () =>
     asTestRaw<
       ReturnType<NonNullable<RequeueFileDerivativeDependencies["getQueue"]>>

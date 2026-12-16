@@ -75,7 +75,6 @@ import {
 } from "@/api/lib/legal-search/corpus-tombstones";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   testTransaction,
   transactionScopedDb,
@@ -755,7 +754,7 @@ test("a reservation withdrawn while its transfer runs is cleaned once that trans
           async (tx) =>
             await cancelCaseLawCorpusUploadIntents({
               decisionIds: [FIRST_DECISION_ID],
-              tx: asTestRaw(tx),
+              tx: testTransaction(tx),
             }),
         );
         await completeCaseLawCorpusUploadIntentCleanups({

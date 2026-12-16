@@ -103,7 +103,7 @@ import { plCourtsFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures"
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -1252,7 +1252,9 @@ test.each([ADAPTER_KEYS.PL_COURTS, ADAPTER_KEYS.CZ_NS])(
       },
     });
     const countedScopedDb: ScopedDb = async (callback) =>
-      await countedDb.transaction(async (tx) => await callback(asTestRaw(tx)));
+      await countedDb.transaction(
+        async (tx) => await callback(testTransaction(tx)),
+      );
     const sourceLease = await leaseFor(sourceId);
     const fakeS3 = startFakeS3();
     try {

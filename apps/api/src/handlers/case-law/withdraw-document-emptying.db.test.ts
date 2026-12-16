@@ -37,8 +37,10 @@ import type { sendRecordedCorpusDeletes } from "@/api/lib/legal-search/corpus-ad
 import { fulltextBytesOf } from "@/api/lib/legal-search/corpus-payload-frames";
 import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { interruptedScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  interruptedScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -226,7 +228,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: "withdrawal-emptying-test",

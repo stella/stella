@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { SafeDb } from "@/api/db/safe-db";
 import { toSafeId } from "@/api/lib/branded-types";
 import { loadConnectableMcpConnectorsForUser } from "@/api/lib/mcp-upstream/connections";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const organizationId = toSafeId<"organization">(
   "00000000-0000-0000-0000-000000000001",
@@ -29,7 +29,7 @@ describe("connectable connector catalog", () => {
       const safeDb: SafeDb = async (operation) =>
         Result.ok(
           await operation(
-            asTestRaw<Parameters<typeof operation>[0]>({
+            transactionDouble({
               selectDistinctOn: () => query,
             }),
           ),

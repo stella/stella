@@ -199,18 +199,16 @@ const visibleReferenceDatabase = (ids: readonly string[]) =>
     },
   });
 
-const emptyScopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-  async (run: (tx: unknown) => unknown) => {
-    const builder = {
-      select: () => builder,
-      from: () => builder,
-      where: () => builder,
-      orderBy: () => builder,
-      limit: async () => [],
-    };
-    return await run(builder);
-  },
-);
+const emptyScopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) => {
+  const builder = {
+    select: () => builder,
+    from: () => builder,
+    where: () => builder,
+    orderBy: () => builder,
+    limit: async () => [],
+  };
+  return await run(transactionDouble(builder));
+};
 
 const createContext = ({
   credential,
@@ -3057,19 +3055,18 @@ describe("capability executor upload purpose gate", () => {
   const WORKSPACE_ID = "33333333-3333-4333-8333-333333333333";
 
   // A pending upload the finalize gate reads its purpose from.
-  const storedPurposeDb = (purpose: string) =>
-    asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      async (run: (tx: unknown) => unknown) => {
-        const builder = {
-          select: () => builder,
-          from: () => builder,
-          where: () => builder,
-          orderBy: () => builder,
-          limit: async () => [{ purpose }],
-        };
-        return await run(builder);
-      },
-    );
+  const storedPurposeDb =
+    (purpose: string): AuthorizedMcpRequestContext["scopedDb"] =>
+    async (run) => {
+      const builder = {
+        select: () => builder,
+        from: () => builder,
+        where: () => builder,
+        orderBy: () => builder,
+        limit: async () => [{ purpose }],
+      };
+      return await run(transactionDouble(builder));
+    };
 
   test("a skill-pack upload needs the skills consent, not the domain scope alone", async () => {
     const result = await handleCapabilityCall({
@@ -3128,16 +3125,18 @@ describe("capability executor upload purpose gate", () => {
   // checks the same consent against the scopes the MCP session carries.
   test("the upload handler holds an MCP call to its purpose's consent too", async () => {
     const reserved: unknown[] = [];
-    const reservationDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      async (run: (tx: unknown) => unknown) =>
-        await run({
+    const reservationDb: AuthorizedMcpRequestContext["scopedDb"] = async (
+      run,
+    ) =>
+      await run(
+        transactionDouble({
           insert: () => ({
             values: async (row: unknown) => {
               reserved.push(row);
             },
           }),
         }),
-    );
+      );
     const endpoint = await loadCapabilityEndpoint("uploads.create");
     const invoke = async (grantedScopes: string[]) =>
       await endpoint?.handler(

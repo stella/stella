@@ -68,9 +68,7 @@ beforeAll(async () => {
       driverScopedDb(
         createScopedDb(testDb, workspaceIds, organizationId, userId),
       ),
-    tenantless: asTestRaw<TokenScopedDatabase["tenantless"]>(
-      createTenantlessDb(testDb),
-    ),
+    tenantless: driverScopedDb(createTenantlessDb(testDb)),
   };
   ids = fixture.ids;
 });

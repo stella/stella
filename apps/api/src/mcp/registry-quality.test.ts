@@ -62,7 +62,7 @@ import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority
 import { selectableOperations } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import {
   compileWireSchema,
   createWireSchemaValidator,
@@ -100,9 +100,7 @@ const SURFACES = MCP_MODES.map((mode) => ({
   definitions: listStaticMcpToolDefinitions(mode),
 }));
 
-const databaseAccessForbidden = asTestRaw<
-  AuthorizedMcpRequestContext["scopedDb"]
->(() => {
+const databaseAccessForbidden = scopedDbDouble(() => {
   throw new Error("database must not be reached before tool authorization");
 });
 

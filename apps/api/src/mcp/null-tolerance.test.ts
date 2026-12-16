@@ -15,6 +15,7 @@ import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-
 import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -47,24 +48,22 @@ import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
  * handled exactly as any other value under that key.
  */
 
-const emptyScopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-  async (run: (tx: unknown) => unknown) => {
-    const builder = {
-      select: () => builder,
-      from: () => builder,
-      where: () => builder,
-      for: async () => [],
-      orderBy: () => builder,
-      limit: async () => [],
-      // list_matters reads the org's practice jurisdictions once it gets past
-      // argument validation, which a null that reads as absence now does.
-      query: {
-        organizationSettings: { findFirst: async () => undefined },
-      },
-    };
-    return await run(builder);
-  },
-);
+const emptyScopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) => {
+  const builder = {
+    select: () => builder,
+    from: () => builder,
+    where: () => builder,
+    for: async () => [],
+    orderBy: () => builder,
+    limit: async () => [],
+    // list_matters reads the org's practice jurisdictions once it gets past
+    // argument validation, which a null that reads as absence now does.
+    query: {
+      organizationSettings: { findFirst: async () => undefined },
+    },
+  };
+  return await run(transactionDouble(builder));
+};
 
 const noopRecorder = asTestRaw<AuditRecorder>(mock(async () => undefined));
 

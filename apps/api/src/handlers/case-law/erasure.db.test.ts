@@ -34,7 +34,6 @@ import {
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   testTransaction,
   transactionScopedDb,
@@ -114,7 +113,7 @@ beforeEach(async () => {
   });
   await db.transaction(async (tx) => {
     await ensureCorpusProjectionDesiredStateTx(
-      asTestRaw(tx),
+      testTransaction(tx),
       { family: "case_law", entityId: DECISION_ID },
       SERVING_GENERATION,
     );

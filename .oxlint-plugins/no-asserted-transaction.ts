@@ -1,15 +1,12 @@
 import { eslintCompatPlugin } from "@oxlint/plugins";
 
-import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import type { AstNode } from "./utils.ts";
 import {
   everyNode,
-  filenameForContext,
   getImportedName,
   getImportLocalName,
   getPropertyName,
   isAstNode,
-  isFileIn,
   isIdentifier,
 } from "./utils.ts";
 
@@ -29,18 +26,16 @@ import {
 // aliased import, or a local type alias that names one. The names count
 // whatever module they come from.
 //
-// Also caught, on changed lines only under the `no-asserted-transaction-call`
-// rollout (scripts/guard-rollouts), so existing sites pass until edited:
-// - a call to a cast helper (`CAST_HELPERS`, `asTestRaw`) whose type
-//   argument names a transaction or a scoped database type
-//   (`SCOPED_DB_TYPES`) the same way, since `asTestRaw<Transaction>(db)`
-//   asserts as `as` does;
-// - a cast helper call with no type argument: `asTestRaw(db)` takes its
-//   type from context, so it stands a database in for a transaction where
-//   no syntax shows it;
-// - an assertion into a scoped database type.
-// The helper module that owns the sanctioned transaction helpers is the one
-// place a cast helper call is allowed.
+// Also caught:
+// - an assertion into a scoped database type (`SCOPED_DB_TYPES`), named the
+//   same way;
+// - a cast helper (`CAST_HELPERS`, `asTestRaw`) whose type argument names
+//   either kind anywhere in it, since `asTestRaw<{ tx: Transaction }>(deps)`
+//   asserts as `as` does.
+//
+// `asTestRaw` itself accepts neither kind as its whole target, so the
+// compiler refuses `asTestRaw(db)` where the type comes from context
+// (`apps/api/src/tests/helpers/test-transaction.type-test.ts`).
 //
 // Not caught, for lack of type information or because existing tests use
 // the shape on real transactions:
@@ -49,6 +44,9 @@ import {
 // - the read-transaction picks (`CaseLawPublicReadTransaction`,
 //   `LegislationReadTransaction`, ...), which tests assert role
 //   transactions into;
+// - a transaction inside an object whose type comes from context
+//   (`run(asTestRaw({ tx: db }))`), which neither this rule nor the
+//   compiler refuses;
 // - a type reached through inference (`Parameters<typeof f>[0]`), a type
 //   alias imported from another module, and an interface extending a
 //   transaction type.
@@ -58,7 +56,7 @@ import {
 //
 // Instead: open a real transaction with `transactionScopedDb(db)` or type the
 // driver's own with `testTransaction(tx)`; a scripted double goes through
-// `transactionDouble(double)`. All three live in
+// `transactionDouble(double)` or `scopedDbDouble(script)`. They live in
 // `apps/api/src/tests/helpers/test-transaction.ts`.
 
 const RULE_NAME = "no-asserted-transaction";
@@ -94,13 +92,6 @@ const CAST_TARGET_TYPES: ReadonlySet<string> = new Set([
 
 /** Identity helpers that return their argument as the type argument names. */
 const CAST_HELPERS: ReadonlySet<string> = new Set(["asTestRaw"]);
-
-/** The module that owns the sanctioned transaction helpers. */
-const TRANSACTION_HELPER_MODULE =
-  "apps/api/src/tests/helpers/test-transaction.ts";
-
-/** The rollout that scopes cast helper calls to changed lines. */
-const CAST_HELPER_GUARD = "no-asserted-transaction-call";
 
 type FileTypes = {
   /** Local binding name to the name it was imported under. */
@@ -211,29 +202,11 @@ export default eslintCompatPlugin({
             "Do not assert a value into a scoped database type: the callback gets whatever the double hands it, a bare database included, outside any transaction. Open one with `transactionScopedDb(db)`, or answer each scope with a canned result through `scopedDbDouble(script)` (apps/api/src/tests/helpers/test-transaction.ts).",
           castTransaction:
             "Do not cast a value into a transaction or scoped database type with `asTestRaw`: it asserts as `as` does, so code run on it is outside any transaction, where production never runs it. Open one with `transactionScopedDb(db)`, type the driver's own with `testTransaction(tx)`, pass a scripted double through `transactionDouble(double)`, or answer each scope with a canned result through `scopedDbDouble(script)` (apps/api/src/tests/helpers/test-transaction.ts).",
-          untypedCast:
-            "Write the target type argument of `asTestRaw`: without it the type comes from context, so the call can stand a bare database in for a transaction where no rule sees it. A transaction or scoped database goes through `transactionScopedDb(db)`, `testTransaction(tx)`, `transactionDouble(double)` or `scopedDbDouble(script)` (apps/api/src/tests/helpers/test-transaction.ts).",
         },
         schema: [],
       },
       createOnce(context) {
         let file: FileTypes = { imports: new Map(), aliases: new Map() };
-        /** Reports `node` on a line its rollout enforces. */
-        const reportGuarded = (
-          node: AstNode,
-          messageId: "assertedScopedDb" | "castTransaction" | "untypedCast",
-        ) => {
-          const [start] = node.range;
-          if (
-            guardEnforcesLine({
-              guard: CAST_HELPER_GUARD,
-              file: filenameForContext(context),
-              line: context.sourceCode.getLocFromIndex(start).line,
-            })
-          ) {
-            context.report({ node, messageId });
-          }
-        };
         const check = (node: unknown) => {
           if (!isAstNode(node)) {
             return;
@@ -241,23 +214,17 @@ export default eslintCompatPlugin({
           if (namesType(node.typeAnnotation, file, TRANSACTION_TYPES)) {
             context.report({ node, messageId: "assertedTransaction" });
           } else if (namesType(node.typeAnnotation, file, SCOPED_DB_TYPES)) {
-            reportGuarded(node, "assertedScopedDb");
+            context.report({ node, messageId: "assertedScopedDb" });
           }
         };
-        // `asTestRaw<Transaction>(value)`, `asTestRaw<Transaction>`, and
-        // `asTestRaw(value)`, whose target type no rule can read.
+        // `asTestRaw<Transaction>(value)` and `asTestRaw<Transaction>`.
         const checkCast = (node: unknown, callee: unknown) => {
           if (
-            !isAstNode(node) ||
-            !isCastHelper(callee, file) ||
-            isFileIn(context, [TRANSACTION_HELPER_MODULE])
+            isAstNode(node) &&
+            isCastHelper(callee, file) &&
+            namesType(node.typeArguments, file, CAST_TARGET_TYPES)
           ) {
-            return;
-          }
-          if (node.typeArguments === null || node.typeArguments === undefined) {
-            reportGuarded(node, "untypedCast");
-          } else if (namesType(node.typeArguments, file, CAST_TARGET_TYPES)) {
-            reportGuarded(node, "castTransaction");
+            context.report({ node, messageId: "castTransaction" });
           }
         };
         return {

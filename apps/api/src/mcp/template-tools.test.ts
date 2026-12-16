@@ -245,26 +245,27 @@ type SeededEntityTarget =
   | { kind: "folder" | "document" }
   | null;
 
-const createScopedDb = (
-  templates: unknown[] = [],
-  entityTargets: Record<string, SeededEntityTarget> = {},
-  entityCount = 0,
-) =>
-  asTestRaw<AuthorizedMcpRequestContext["scopedDb"] & ReturnType<typeof mock>>(
-    mock(async (run: (tx: unknown) => unknown) => {
-      // list_templates now uses the core query builder; the chain ignores its
-      // column/where/order arguments and resolves to the seeded rows.
-      const builder = {
-        select: () => builder,
-        from: () => builder,
-        // The gateway connector load joins two tables; model the step so its
-        // read resolves to the (empty by default) seed instead of erroring.
-        innerJoin: () => builder,
-        where: () => builder,
-        orderBy: () => builder,
-        limit: async () => templates,
-      };
-      return await run({
+const createScopedDb =
+  (
+    templates: unknown[] = [],
+    entityTargets: Record<string, SeededEntityTarget> = {},
+    entityCount = 0,
+  ): AuthorizedMcpRequestContext["scopedDb"] =>
+  async (run) => {
+    // list_templates now uses the core query builder; the chain ignores its
+    // column/where/order arguments and resolves to the seeded rows.
+    const builder = {
+      select: () => builder,
+      from: () => builder,
+      // The gateway connector load joins two tables; model the step so its
+      // read resolves to the (empty by default) seed instead of erroring.
+      innerJoin: () => builder,
+      where: () => builder,
+      orderBy: () => builder,
+      limit: async () => templates,
+    };
+    return await run(
+      transactionDouble({
         ...builder,
         $count: async () => entityCount,
         query: {
@@ -291,9 +292,9 @@ const createScopedDb = (
           // Public registries remain available without practice jurisdictions.
           organizationSettings: { findFirst: async () => undefined },
         },
-      });
-    }),
-  );
+      }),
+    );
+  };
 
 const createContext = ({
   memberRole = "owner",
@@ -312,9 +313,7 @@ const createContext = ({
     grantedScopes: [],
     memberRole,
     organizationId: toSafeId<"organization">("org_1"),
-    recordAuditEvent: asTestRaw<AuditRecorder & ReturnType<typeof mock>>(
-      mock(async () => undefined),
-    ),
+    recordAuditEvent: mock<AuditRecorder>(async () => undefined),
     safeDb: toSafeDbMock(scopedDb),
     scopedDb,
     userId: toSafeId<"user">("user_1"),

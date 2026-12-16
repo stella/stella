@@ -32,11 +32,11 @@ import {
   uncheckedMcpToolHandler,
 } from "@/api/tests/helpers/mcp-tool-args";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
-const emptyScopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-  async (run: (tx: unknown) => unknown) => await run({}),
-);
+const emptyScopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) =>
+  await run(transactionDouble({}));
 const noopRecorder = asTestRaw<AuditRecorder>(async () => undefined);
 
 const createContext = (): AuthorizedMcpRequestContext => {
@@ -154,9 +154,9 @@ describe("document file upload surface", () => {
   test("returns the picker's next step in the result the model reads", async () => {
     const entityId = "00000000-0000-4000-8000-000000000010";
     const workspaceId = "00000000-0000-4000-8000-000000000001";
-    const scopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-      async (run: (tx: unknown) => unknown) =>
-        await run({
+    const scopedDb: AuthorizedMcpRequestContext["scopedDb"] = async (run) =>
+      await run(
+        transactionDouble({
           query: {
             entities: {
               findFirst: async () => ({
@@ -167,7 +167,7 @@ describe("document file upload surface", () => {
             },
           },
         }),
-    );
+      );
 
     const result = await mcpToolHandler(
       DOCUMENT_TOOL_SET,

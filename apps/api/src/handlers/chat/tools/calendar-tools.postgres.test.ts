@@ -13,7 +13,7 @@ import { encryptSharepointSecret } from "@/api/lib/auth/microsoft365/crypto";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { ChatToolError } from "@/api/lib/errors/tagged-errors";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -87,7 +87,7 @@ test("calendar executions use current stored grants, shared result provenance an
       await scopedQuery(
         noWorkspaces,
         organizationId,
-        async (tx) => await run(asTestRaw(tx)),
+        async (tx) => await run(testTransaction(tx)),
         userId,
       ),
     );

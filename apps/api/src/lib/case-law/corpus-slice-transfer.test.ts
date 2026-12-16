@@ -14,6 +14,7 @@ import {
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
 import { parseExportCorpusSliceArguments } from "@/api/scripts/export-corpus-slice-plan";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const decisionId = createSafeId<"caseLawDecision">();
 const laterId = createSafeId<"caseLawDecision">();
@@ -66,7 +67,7 @@ const snapshotDatabase = (committedIds: Set<string>) => {
       const visible = () => snapshot ?? committedIds;
       let decisionPage = 0;
       return await work(
-        asTestRaw({
+        transactionDouble({
           execute: async (query: unknown) => {
             if (typeof query !== "string") {
               throw new TypeError(

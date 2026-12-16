@@ -43,11 +43,6 @@ export const wrapped = Promise.resolve(handle) as Promise<Transaction>;
 // oxlint-disable-next-line no-asserted-transaction/no-asserted-transaction -- fixture: cast through asTestRaw
 export const cast = asTestRaw<Transaction>(handle);
 
-// MUST flag: an untyped cast takes its type from context, here a
-// transaction, with nothing written for the rule to read.
-// oxlint-disable-next-line no-asserted-transaction/no-asserted-transaction -- fixture: untyped cast
-export const untyped: Transaction = asTestRaw(handle);
-
 // MUST flag: a scoped database double, which hands its callback whatever
 // it holds.
 // oxlint-disable-next-line no-asserted-transaction/no-asserted-transaction -- fixture: cast into a scoped database

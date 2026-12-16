@@ -170,7 +170,8 @@ import {
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { readOfResponse } from "@/api/tests/helpers/publisher-read";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // A listed item whose read stays unavailable holds its page for a bounded
@@ -193,7 +194,7 @@ const bindIngestionDatabase = (connection: typeof client) => {
   scopedDb = async (callback) =>
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      return await callback(asTestRaw(tx));
+      return await callback(testTransaction(tx));
     });
 };
 
@@ -3604,7 +3605,7 @@ describe("a listed item whose read stays unavailable", () => {
     const loggedScopedDb: ScopedDb = async (callback) =>
       await loggedDb.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-        return await callback(asTestRaw(tx));
+        return await callback(testTransaction(tx));
       });
     const written = await processDecision({
       sourceId,
@@ -4566,7 +4567,9 @@ describe("a listed item whose read stays unavailable", () => {
           reason: "takedown",
           decisionId: redacted.id,
           scopedDb: async (callback) =>
-            await db.transaction(async (tx) => await callback(asTestRaw(tx))),
+            await db.transaction(
+              async (tx) => await callback(testTransaction(tx)),
+            ),
         }),
       ),
     ).toBe(true);

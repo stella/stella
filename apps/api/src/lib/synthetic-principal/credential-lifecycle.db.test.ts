@@ -49,7 +49,10 @@ import {
   syntheticCredentialPrincipal,
 } from "@/api/tests/helpers/session-credential-issuer-probes";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  driverScopedDb,
+  testTransaction,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -205,7 +208,7 @@ const setup = async () => {
     async (tx) =>
       await refreshFolioCollabToken({
         tokenId: authorized.value.tokenId,
-        tx: asTestRaw(tx),
+        tx: testTransaction(tx),
         sourceSessionExpiresAt: authorized.value.sourceSessionExpiresAt,
       }),
   );

@@ -114,7 +114,10 @@ import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { heldProjection } from "@/api/tests/helpers/held-corpus-projection";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -540,10 +543,12 @@ const PROBES = {
   "analysis-input": async (id) =>
     await resolveAnalysisInput({
       decisionId: id,
-      scopedDb: asTestRaw(
-        async <T>(read: (tx: CaseLawPublicReadTransaction) => Promise<T>) =>
-          await readPublic(read),
-      ),
+      // The public reader role, as every other surface here reads.
+      scopedDb: async (run) =>
+        await withPublicLawReaderRole(
+          db,
+          async (tx) => await run(testTransaction(tx)),
+        ),
     }),
   "court-paragraph-numbers": async (id) => [
     ...(await loadDecisionBlocks({ caseLawDb, decisionIds: [id] })).entries(),

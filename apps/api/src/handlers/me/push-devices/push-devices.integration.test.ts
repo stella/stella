@@ -31,6 +31,7 @@ import {
 } from "@/api/lib/push/push-devices";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -126,8 +127,7 @@ const rowsOf = async (userId: SafeId<"user">) =>
 const ownerDb = () =>
   asTestRaw<
     Parameters<typeof listDeliverableDevices>[0] &
-      Parameters<typeof removeDeadPushDevices>[0] &
-      Parameters<typeof deletePushDevices>[0]
+      Parameters<typeof removeDeadPushDevices>[0]
   >(testDb);
 
 /** Delivery's device list, in tests that stay within the per-person cap. */
@@ -442,7 +442,9 @@ describe("delivery's view of devices", () => {
     );
     await register({ userId: ids.userA2, organizationId: ids.orgA });
 
-    await deletePushDevices(ownerDb(), ids.userA1);
+    await transactionScopedDb(testDb)(
+      async (tx) => await deletePushDevices(tx, ids.userA1),
+    );
 
     expect(await rowsOf(ids.userA1)).toEqual([]);
     expect(await rowsOf(ids.userA2)).toHaveLength(1);

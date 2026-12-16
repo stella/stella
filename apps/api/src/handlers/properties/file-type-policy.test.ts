@@ -17,6 +17,7 @@ import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-q
 import { validateEntityCreate } from "@/api/lib/uploads/entity-create";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -309,9 +310,9 @@ test("renaming a file column retains its scope and generated document creation",
   try {
     const created = await createEntityFromBuffer({
       authority: CALLER_AUTHORIZED,
-      scopedDb: asTestRaw<
-        Parameters<typeof createEntityFromBuffer>[0]["scopedDb"]
-      >(createScopedDb(db, [ids.wsA1], ids.orgA, ids.userA1)),
+      scopedDb: driverScopedDb(
+        createScopedDb(db, [ids.wsA1], ids.orgA, ids.userA1),
+      ),
       organizationId: ids.orgA,
       workspaceId: ids.wsA1,
       userId: ids.userA1,

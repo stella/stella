@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { is } from "drizzle-orm";
+import { is, TransactionRollbackError } from "drizzle-orm";
 import type { AnyRelations } from "drizzle-orm";
 import { PgAsyncTransaction } from "drizzle-orm/pg-core";
 import type { PgQueryResultHKT } from "drizzle-orm/pg-core";
@@ -13,7 +13,18 @@ import type {
   RlsDatabase,
   RlsDatabaseMarker,
 } from "@/api/db/scoped";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+
+type TestHandle = Transaction | ScopedDb | RlsDatabase<Transaction>;
+
+/**
+ * The one place a test value is asserted into a transaction handle. The helpers
+ * below own what each kind of value must be before it gets here.
+ */
+// oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the explicit target type is the test cast API
+function asHandle<T extends TestHandle>(raw: unknown): T;
+function asHandle(raw: unknown): unknown {
+  return raw;
+}
 
 /**
  * A transaction a test driver opened: Drizzle's own class, whose protected
@@ -33,7 +44,7 @@ export type DriverTransaction = PgAsyncTransaction<
  */
 export const testTransaction = (tx: DriverTransaction): Transaction =>
   is(tx, PgAsyncTransaction)
-    ? asTestRaw<Transaction>(tx)
+    ? asHandle<Transaction>(tx)
     : panic("A test transaction must be one a driver opened.");
 
 /** The calls a script answers, under whatever names the code under test uses. */
@@ -47,7 +58,7 @@ type ScriptedMembers = Record<string, unknown>;
  */
 export const transactionDouble = (
   double: ScriptedMembers & { transaction?: never; rollback?: never },
-): Transaction => asTestRaw<Transaction>(double);
+): Transaction => asHandle<Transaction>(double);
 
 /**
  * A scripted double that nests work in savepoints: `transaction` runs its
@@ -63,7 +74,7 @@ export const savepointDouble = (
     rollback: () => never;
     nestedIndex?: never;
   },
-): Transaction => asTestRaw<Transaction>(double);
+): Transaction => asHandle<Transaction>(double);
 
 /**
  * A proxy database whose script answers every statement, typed as a
@@ -74,7 +85,39 @@ export const savepointDouble = (
  */
 export const scriptedProxyTransaction = (
   database: PgRemoteDatabase & { $client?: never; rollback?: never },
-): Transaction => asTestRaw<Transaction>(database);
+): Transaction => asHandle<Transaction>(database);
+
+/**
+ * A proxy database whose script answers every statement, typed as a
+ * transaction that nests savepoints: each savepoint is its own handle on the
+ * same script, as a driver's are, and `rollback` aborts by throwing. Like a
+ * driver's transaction, every handle answers `"rollback" in`, which is how the
+ * aggregate lock owner tells a transaction from a database.
+ */
+export const scriptedProxySavepoints = (
+  database: PgRemoteDatabase & { $client?: never; rollback?: never },
+): Transaction => {
+  const savepoint = (): Transaction =>
+    asHandle<Transaction>(
+      new Proxy(database, {
+        has: (target, property) =>
+          property === "rollback" || Reflect.has(target, property),
+        get: (target, property, receiver) => {
+          if (property === "rollback") {
+            return () => {
+              throw new TransactionRollbackError();
+            };
+          }
+          if (property === "transaction") {
+            return async (run: (handle: Transaction) => Promise<unknown>) =>
+              await run(savepoint());
+          }
+          return Reflect.get(target, property, receiver) as unknown;
+        },
+      }),
+    );
+  return savepoint();
+};
 
 /**
  * A scripted scoped database: a unit double that answers each scope with
@@ -86,7 +129,7 @@ export const scriptedProxyTransaction = (
  */
 export const scopedDbDouble = (
   script: (work: never, options?: CreateIngestionDbOptions) => Promise<unknown>,
-): IngestionScopedDb => asTestRaw<IngestionScopedDb>(script);
+): IngestionScopedDb => asHandle<IngestionScopedDb>(script);
 
 /**
  * A scoped database that production's own factory built on a test driver, typed
@@ -98,7 +141,7 @@ export const driverScopedDb = (
   scopedDb: <TResult>(
     run: (tx: DriverTransaction) => Promise<TResult>,
   ) => Promise<TResult>,
-): ScopedDb => asTestRaw<ScopedDb>(scopedDb);
+): ScopedDb => asHandle<ScopedDb>(scopedDb);
 
 /**
  * The `ScopedDb` production hands its writers: every callback runs in a real
@@ -134,7 +177,7 @@ export type DriverRlsDatabase = RlsDatabaseMarker & {
  */
 export const applicationRoleDatabase = (
   database: DriverRlsDatabase,
-): RlsDatabase<Transaction> => asTestRaw<RlsDatabase<Transaction>>(database);
+): RlsDatabase<Transaction> => asHandle<RlsDatabase<Transaction>>(database);
 
 /**
  * The same database, with `between` run once before its `nth` transaction

@@ -74,6 +74,7 @@ import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 import { admitEveryLiveRead } from "@/api/tests/helpers/admit-live-read";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -743,10 +744,7 @@ test(
     // A removal discards the country's files with its shards, so a later
     // recount listing the same range cannot serve a removed decision.
     await db.transaction(async (tx) => {
-      await invalidateCaseLawSitemapShardsTx(
-        asTestRaw<Parameters<typeof invalidateCaseLawSitemapShardsTx>[0]>(tx),
-        "CZE",
-      );
+      await invalidateCaseLawSitemapShardsTx(testTransaction(tx), "CZE");
     });
     expect(await files(MONTH.year, MONTH.month)).toEqual([]);
     await db

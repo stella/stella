@@ -25,6 +25,7 @@ import type {
 import type { McpRequestResources } from "@/api/mcp/context";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 export type StoredPlaybook = {
@@ -200,9 +201,8 @@ export const createPlaybookStore = ({
     }),
   };
 
-  const scopedDb = asTestRaw<McpRequestResources["scopedDb"]>(
-    async (run: (transaction: unknown) => unknown) => await run(tx),
-  );
+  const scopedDb: McpRequestResources["scopedDb"] = async (run) =>
+    await run(transactionDouble(tx));
 
   return {
     context: {

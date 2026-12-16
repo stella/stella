@@ -39,8 +39,10 @@ import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-st
 import { logger } from "@/api/lib/observability/logger";
 import * as failureObservation from "@/api/lib/observability/observe-failure";
 import { processSingleLegislationDocument } from "@/api/tests/helpers/legislation-observation";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // Validates the legislation ingestion entry: store + upsert + source-hash
@@ -95,7 +97,7 @@ beforeAll(
     ]);
 
     scopedDb = async (fn) =>
-      await db.transaction(async (tx) => await fn(asTestRaw(tx)));
+      await db.transaction(async (tx) => await fn(testTransaction(tx)));
   },
   { timeout: 30_000 },
 );

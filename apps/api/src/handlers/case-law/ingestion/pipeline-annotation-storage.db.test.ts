@@ -43,7 +43,7 @@ import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { refuseObjectWrites } from "@/api/tests/helpers/corpus-transfer";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -289,7 +289,7 @@ const withDocumentWinner = (
           return isCallable(value) ? value.bind(object) : value;
         },
       });
-      return await callback(asTestRaw(racing));
+      return await callback(testTransaction(racing));
     });
 };
 
@@ -330,7 +330,7 @@ const withScopeReadWinner = (
           return isCallable(value) ? value.bind(object) : value;
         },
       });
-      return await callback(asTestRaw(racing));
+      return await callback(testTransaction(racing));
     });
 };
 
@@ -338,7 +338,7 @@ beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
   scopedDb = async (callback) =>
-    await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+    await db.transaction(async (tx) => await callback(testTransaction(tx)));
   await db.insert(caseLawSources).values({
     id: sourceId,
     adapterKey: `annotation-storage-${sourceId}`,

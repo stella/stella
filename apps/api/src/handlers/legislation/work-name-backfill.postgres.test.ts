@@ -14,6 +14,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { syncLegislationWorkNamesTx } from "@/api/lib/legal-search/legislation-work-names";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -69,7 +70,9 @@ if (!databaseUrl || !runPostgresTests) {
           });
 
           const backfill: ScopedDb = async (fn) =>
-            await backfillDb.transaction(async (tx) => await fn(asTestRaw(tx)));
+            await backfillDb.transaction(
+              async (tx) => await fn(testTransaction(tx)),
+            );
 
           const held = Promise.withResolvers<undefined>();
           const started = Promise.withResolvers<undefined>();

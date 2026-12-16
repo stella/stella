@@ -17,7 +17,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestHandlerContext } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { driverScopedDb } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -67,7 +67,7 @@ type CreateContext = Parameters<typeof createContact.handler>[0];
 
 const createVia = async (tenant: Tenant, body: CreateContactBody) => {
   // The test database is PGlite; the route types its handle for Bun SQL.
-  const scopedDb = asTestRaw<CreateContext["scopedDb"]>(
+  const scopedDb = driverScopedDb(
     createScopedDb(
       markRlsDatabase(db),
       [],

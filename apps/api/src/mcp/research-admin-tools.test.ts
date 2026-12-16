@@ -33,7 +33,7 @@ import {
   uncheckedMcpToolHandler,
 } from "@/api/tests/helpers/mcp-tool-args";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -43,11 +43,9 @@ const WORKSPACE_ID = "00000000-0000-4000-8000-000000000001";
 // A DB accessor that fails the test if any handler reaches it. Every assertion
 // here exercises authorization or input validation, which must reject before
 // the tool touches the database.
-const throwingScopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(
-  () => {
-    throw new Error("database must not be reached in a rejection path");
-  },
-);
+const throwingScopedDb = scopedDbDouble(() => {
+  throw new Error("database must not be reached in a rejection path");
+});
 
 const createContext = (
   memberRole: MemberRole = "owner",

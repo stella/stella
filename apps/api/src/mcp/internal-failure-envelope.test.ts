@@ -33,6 +33,7 @@ import type {
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scopedDbDouble } from "@/api/tests/helpers/test-transaction";
 import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
 
 const createTimeEntryHandlerMock = mock();
@@ -76,7 +77,7 @@ const createRecordAuditEventMock = () =>
 const createFailingDbContext = (
   failure?: HandlerError,
 ): AuthorizedMcpRequestContext => {
-  const scopedDb = asTestRaw<AuthorizedMcpRequestContext["scopedDb"]>(() => {
+  const scopedDb = scopedDbDouble(() => {
     throw new Error(`database unavailable: ${DB_INTERNAL_LEAK_TOKEN}`);
   });
   const safeDb =

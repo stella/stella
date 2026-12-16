@@ -1,5 +1,8 @@
+import type { ScopedDb } from "@/api/db/safe-db";
 import type { SafeHandlerLogContext } from "@/api/lib/api-handlers";
+import type { CitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import type { ChatToolMap } from "@/api/lib/chat/chat-tool-types";
+import type { DriverTransaction } from "@/api/tests/helpers/test-transaction";
 
 /**
  * Test-only adapter for TanStack chat tool maps.
@@ -68,6 +71,10 @@ export const asFetchMock = (fn: TestFetchMock): typeof fetch =>
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   Object.assign(fn, FETCH_MOCK_PROPERTIES) as unknown as typeof fetch;
 
+/** The handles whose callers count on an open transaction, of any driver. */
+type TransactionHandle =
+  DriverTransaction | CitationGraphTransaction | ScopedDb<DriverTransaction>;
+
 /**
  * Narrow an `unknown` raw value to a caller-declared test shape.
  *
@@ -78,13 +85,20 @@ export const asFetchMock = (fn: TestFetchMock): typeof fetch =>
  */
 // Handler invocations may fake unrelated collaborators, but must carry the
 // request and declared route that the safe-handler boundary always reads.
+// A transaction or a function that opens one is no target, written out or
+// inferred: the cast would stand a bare database in for it. Those come from
+// `test-transaction.ts`. One inside an object still passes when inferred.
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the explicit target type is the test cast API
 export function asTestRaw<T extends SafeHandlerLogContext>(
   raw: Pick<SafeHandlerLogContext, "request" | "route"> &
     Record<string, unknown>,
 ): T;
 export function asTestRaw<T>(
-  raw: T extends SafeHandlerLogContext ? never : unknown,
+  raw: T extends SafeHandlerLogContext
+    ? never
+    : [Extract<T, TransactionHandle>] extends [never]
+      ? unknown
+      : never,
 ): T;
 export function asTestRaw(raw: unknown): unknown {
   return raw;

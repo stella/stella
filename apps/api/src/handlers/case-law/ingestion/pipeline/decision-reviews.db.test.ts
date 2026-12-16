@@ -15,7 +15,7 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { runCitationGraphTransaction } from "@/api/lib/case-law/citation-graph-transaction";
 import { rowHoldsDocumentFor } from "@/api/lib/case-law/stored-payload";
 import { lockCaseLawDecisionSnapshot } from "@/api/lib/db/aggregate-lock";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 
 const MIGRATION =
   "../../../../../drizzle/20261116180000_case_law_decision_reviews/migration.sql";
@@ -122,17 +122,14 @@ const apply = async ({
   previousIdentity = null,
 }: ApplyOptions) =>
   await runCitationGraphTransaction(
-    async (run) => await db.transaction(run),
+    transactionScopedDb(db),
     async (tx) =>
-      await writeDecisionReviews(
-        asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
-        {
-          decisionId: id,
-          country,
-          previousIdentity,
-          reviews: plan,
-        },
-      ),
+      await writeDecisionReviews(tx, {
+        decisionId: id,
+        country,
+        previousIdentity,
+        reviews: plan,
+      }),
   );
 const links = async (client: PGlite) =>
   (
@@ -443,7 +440,7 @@ test.each([
       "reviewed_decision_id",
       null,
     );
-    await runCitationGraphTransaction(db.transaction.bind(db), async (tx) => {
+    await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
       const previousIdentity =
         (
           await lockCaseLawDecisionSnapshot({
@@ -459,15 +456,12 @@ test.each([
             docket_family_key = ${correctedIdentity.docketFamilyKey},
             country = ${correctedIdentity.country}
           WHERE id = ${duplicate}::uuid`);
-      await writeDecisionReviews(
-        asTestRaw<Parameters<typeof writeDecisionReviews>[0]>(tx),
-        {
-          decisionId: duplicate,
-          country: "country" in changes ? changes.country : "CZE",
-          previousIdentity,
-          reviews: null,
-        },
-      );
+      await writeDecisionReviews(tx, {
+        decisionId: duplicate,
+        country: "country" in changes ? changes.country : "CZE",
+        previousIdentity,
+        reviews: null,
+      });
     });
     expect((await links(client)).at(0)).toHaveProperty(
       "reviewed_decision_id",
