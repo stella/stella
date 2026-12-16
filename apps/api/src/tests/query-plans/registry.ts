@@ -8,6 +8,7 @@ import {
   DECISION_LIST_SORTS,
   type DecisionListSort,
 } from "@stll/api-contract/search";
+import { DEFERRED_DOCUMENT_ADAPTER_KEYS } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/types";
@@ -318,6 +319,19 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["case-law.outstanding-document-probe"],
   },
   {
+    // Where every walk starts: the same read with no lower bound.
+    id: "case-law.refused-copy-first-page",
+    class: "page",
+    role: "root",
+    build: (tx) =>
+      refusedCopyPageQuery(tx, {
+        after: null,
+        limit: CASE_LAW_PROJECTION_REPAIR_BATCH_SIZE,
+      }),
+    seed: "case-law",
+    contract: planContracts["case-law.refused-copy-first-page"],
+  },
+  {
     id: "case-law.refused-copy-page",
     class: "page",
     role: "root",
@@ -334,7 +348,10 @@ export const QUERY_PLAN_REGISTRY = [
     class: "point",
     role: "root",
     build: (tx) =>
-      corpusServedDecisionsQuery(tx, QUERY_PLAN_SAMPLE.caseLaw.candidateIds),
+      corpusServedDecisionsQuery(tx, {
+        decisionIds: QUERY_PLAN_SAMPLE.caseLaw.candidateIds,
+        adapterKeys: DEFERRED_DOCUMENT_ADAPTER_KEYS,
+      }),
     seed: "case-law",
     contract: planContracts["case-law.refused-copy-decisions"],
   },

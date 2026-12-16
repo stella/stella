@@ -10,6 +10,7 @@ import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { EMPTY_AST } from "@stll/legal-ast/document-types";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
@@ -63,6 +64,7 @@ import {
 const JOB_ID = SCHEDULER_BACKFILL_IDS.refusedCopies;
 const DEFERRED_SOURCE = createSafeId<"caseLawSource">();
 const INLINE_SOURCE = createSafeId<"caseLawSource">();
+const INLINE_ADAPTER_KEY = "refused-copy-inline-test";
 const MARKED_AT = new Date("2026-01-03T00:00:00Z");
 
 const openDb = (client: Awaited<ReturnType<typeof createTestPglite>>) =>
@@ -82,7 +84,7 @@ beforeAll(async () => {
     },
     {
       id: INLINE_SOURCE,
-      adapterKey: "refused-copy-inline-test",
+      adapterKey: INLINE_ADAPTER_KEY,
       name: "Documents sent with the decision",
     },
   ]);
@@ -392,7 +394,11 @@ const LEFT_ALONE: Record<string, Stored> = {
   "stored again at another address": { names: "new" },
   withdrawn: { row: { textWithdrawnAt: MARKED_AT } },
   "without a document address": { row: { documentUrl: null } },
-  "served from its own row": { row: { fulltext: "Text rozhodnutia." } },
+  "with its text on the row": { row: { fulltext: "Text rozhodnutia." } },
+  "with only its sections on the row": { row: { sections: [] } },
+  "with only its document tree on the row": {
+    row: { documentAst: EMPTY_AST },
+  },
   "whose publisher sends documents itself": {
     row: { sourceId: INLINE_SOURCE },
   },
@@ -410,6 +416,24 @@ test.each(Object.entries(LEFT_ALONE))(
   },
 );
 
+/** Every step of one walk, each in a transaction of its own. */
+const walk = async (
+  options: Omit<Parameters<typeof reopenRefusedCopiesTx>[1], "after">,
+): Promise<RefusedCopyReopenStep[]> => {
+  const steps: RefusedCopyReopenStep[] = [];
+  let after: SafeId<"caseLawDecision"> | null = null;
+  do {
+    const cursor: SafeId<"caseLawDecision"> | null = after;
+    const step: RefusedCopyReopenStep = await transactionScopedDb(db)(
+      async (tx) =>
+        await reopenRefusedCopiesTx(tx, { ...options, after: cursor }),
+    );
+    steps.push(step);
+    after = step.cursor;
+  } while (after !== null);
+  return steps;
+};
+
 test("a walk in pages reaches every refused decision past the ones it leaves", async () => {
   const withdrawn = { row: { textWithdrawnAt: MARKED_AT } };
   await store(withdrawn);
@@ -418,46 +442,64 @@ test("a walk in pages reaches every refused decision past the ones it leaves", a
   await store(withdrawn);
   const last = await store();
 
-  const reopened: SafeId<"caseLawDecision">[] = [];
-  let after: SafeId<"caseLawDecision"> | null = null;
-  let steps = 0;
-  do {
-    const cursor: SafeId<"caseLawDecision"> | null = after;
-    const step: RefusedCopyReopenStep = await transactionScopedDb(db)(
-      async (tx) =>
-        // Three refusals each: both full pages end inside a decision's.
-        await reopenRefusedCopiesTx(tx, { after: cursor, limit: 5 }),
-    );
-    reopened.push(...step.reopened);
-    after = step.cursor;
-    steps += 1;
-  } while (after !== null);
+  // Three refusals each: both full pages end inside a decision's.
+  const steps = await walk({ limit: 5 });
 
-  expect(reopened).toEqual([second, last]);
-  expect(steps).toBe(3);
+  expect(steps.flatMap(({ reopened }) => reopened)).toEqual([second, last]);
+  expect(steps.length).toBe(3);
+});
+
+test("a step reopens the copies of one source and ends before the next one's", async () => {
+  const inline = { row: { sourceId: INLINE_SOURCE } };
+  const first = await store();
+  const partly = await store({ ...inline, refused: ["text"] });
+  const second = await store();
+  const other = await store(inline);
+  const last = await store();
+
+  const steps = await walk({
+    limit: 50,
+    adapterKeys: [ADAPTER_KEYS.SK_COURTS, INLINE_ADAPTER_KEY],
+  });
+
+  expect(steps).toEqual([
+    { cursor: second, reopened: [first, second], partlyRefused: [partly] },
+    { cursor: other, reopened: [other], partlyRefused: [] },
+    { cursor: null, reopened: [last], partlyRefused: [] },
+  ]);
 });
 
 type Landing = {
   lands: (id: SafeId<"caseLawDecision">) => SQL;
-  names: Copy;
+  names: Record<Member, Copy>;
+  /** Whether the step reports the row as one it leaves partly refused. */
+  reported: boolean;
 };
 
 const LANDING: Record<string, Landing> = {
   "a withdrawal": {
     lands: (id) =>
       sql`UPDATE case_law_decisions SET text_withdrawn_at = now() WHERE id = ${id}::uuid`,
-    names: "old",
+    names: { text: "old", sections: "old", ast: "old" },
+    reported: false,
   },
   "a copy stored again": {
     lands: (id) =>
       sql`UPDATE case_law_decisions SET text_s3_key = ${addressOf(id, "new", "text")}, normalized_s3_key = ${addressOf(id, "new", "sections")}, ast_s3_key = ${addressOf(id, "new", "ast")} WHERE id = ${id}::uuid`,
-    names: "new",
+    names: { text: "new", sections: "new", ast: "new" },
+    reported: false,
+  },
+  "a copy stored again in part": {
+    lands: (id) =>
+      sql`UPDATE case_law_decisions SET text_s3_key = ${addressOf(id, "new", "text")} WHERE id = ${id}::uuid`,
+    names: { text: "new", sections: "old", ast: "old" },
+    reported: true,
   },
 };
 
 test.each(Object.entries(LANDING))(
   "%s that lands before the row lock keeps its row",
-  async (_write, { lands, names }) => {
+  async (_write, { lands, names, reported }) => {
     const id = await store();
     const before = await copyOf(id);
 
@@ -493,11 +535,12 @@ test.each(Object.entries(LANDING))(
     });
 
     expect(step.reopened).toEqual([]);
+    expect(step.partlyRefused).toEqual(reported ? [id] : []);
     expect(await copyOf(id)).toEqual({
       ...before,
-      textKey: addressOf(id, names, "text"),
-      sectionsKey: addressOf(id, names, "sections"),
-      astKey: addressOf(id, names, "ast"),
+      textKey: addressOf(id, names.text, "text"),
+      sectionsKey: addressOf(id, names.sections, "sections"),
+      astKey: addressOf(id, names.ast, "ast"),
     });
   },
 );

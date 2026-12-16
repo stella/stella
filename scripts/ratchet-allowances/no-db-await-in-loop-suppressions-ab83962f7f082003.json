@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/legal-search/refused-copy-reopen.ts",
+  "delta": 1,
+  "reason": "The loop covers the decisions one step reopened, at most one repair batch. Each decision's write extension runs in a savepoint of the step's transaction, so the calls cannot overlap or be joined into one statement."
+}

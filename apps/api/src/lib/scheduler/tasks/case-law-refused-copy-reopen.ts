@@ -96,7 +96,6 @@ export const createCaseLawRefusedCopyReopenTask =
               return "budget" as const;
             }
             boundedSignal.throwIfAborted();
-            // db-await-in-loop: one governed page per step, each from the cursor the last one left, at most maxStepsPerRun steps before the deadline.
             const { value, sleepMs } = await runtime.step(
               async ({ tx, cursor, size }) => {
                 const reopen = await asIngestionRole(

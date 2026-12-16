@@ -85,10 +85,16 @@ const storesOnlyCorpusDocument = (): SQL | undefined =>
     not(storesNoCorpusDocumentSql(caseLawDecisions)),
   );
 
+type CorpusServedDecisionsOptions = {
+  decisionIds: readonly SafeId<"caseLawDecision">[];
+  /** The publishers whose documents are fetched after the decision. */
+  adapterKeys: readonly string[];
+};
+
 /** Those of these decisions whose document only the corpus holds. */
 export const corpusServedDecisionsQuery = (
   tx: Transaction,
-  decisionIds: readonly SafeId<"caseLawDecision">[],
+  { decisionIds, adapterKeys }: CorpusServedDecisionsOptions,
 ) =>
   tx
     .select({
@@ -103,7 +109,7 @@ export const corpusServedDecisionsQuery = (
     .where(
       and(
         inArray(caseLawDecisions.id, [...decisionIds]),
-        inArray(caseLawSources.adapterKey, DEFERRED_DOCUMENT_ADAPTER_KEYS),
+        inArray(caseLawSources.adapterKey, [...adapterKeys]),
         storesOnlyCorpusDocument(),
       ),
     )
@@ -125,12 +131,12 @@ const copyServiceOf = (
 
 const readCopyServicesTx = async (
   tx: Transaction,
-  decisionIds: readonly SafeId<"caseLawDecision">[],
+  options: CorpusServedDecisionsOptions,
 ) => {
-  if (decisionIds.length === 0) {
+  if (options.decisionIds.length === 0) {
     return [];
   }
-  const rows = (await corpusServedDecisionsQuery(tx, decisionIds)).map(
+  const rows = (await corpusServedDecisionsQuery(tx, options)).map(
     ({ id, sourceId, textKey, sectionsKey, astKey }) => ({
       id,
       sourceId,
@@ -147,29 +153,49 @@ const readCopyServicesTx = async (
   }));
 };
 
+type CopyServices = Awaited<ReturnType<typeof readCopyServicesTx>>;
+
+const partlyRefusedOf = (services: CopyServices) =>
+  services.flatMap(({ id, service }) =>
+    service === "partly-refused" ? [id] : [],
+  );
+
 type ReopenSourceBatchOptions = {
   sourceId: SafeId<"caseLawSource">;
-  decisionIds: readonly SafeId<"caseLawDecision">[];
+  /** The decisions to reopen, all of them this source's. */
+  refusedIds: readonly SafeId<"caseLawDecision">[];
+  /** Every decision the step met, those to reopen among them. */
+  metIds: readonly SafeId<"caseLawDecision">[];
+  adapterKeys: readonly string[];
 };
 
 /**
- * Take the refused copies of one source's decisions off their rows. Asked
- * again under the row locks, where the answer stands until the commit.
+ * Take the refused copies of one source's decisions off their rows. Every
+ * decision the step met is asked again once the rows to reopen are locked,
+ * where their answer stands until the commit.
  */
 const reopenSourceBatchTx = async (
   tx: Transaction,
-  { sourceId, decisionIds }: ReopenSourceBatchOptions,
-): Promise<SafeId<"caseLawDecision">[]> => {
+  { sourceId, refusedIds, metIds, adapterKeys }: ReopenSourceBatchOptions,
+): Promise<Pick<RefusedCopyReopenStep, "reopened" | "partlyRefused">> => {
   const lock = await lockActiveCorpusProjectionSourceByIdTx(tx, {
     family: "case_law",
     sourceId,
   });
-  await lockCaseLawDecisionRows({ tx, decisionIds });
-  const ids = (await readCopyServicesTx(tx, decisionIds)).flatMap((row) =>
-    row.service === "refused" && row.sourceId === sourceId ? [row.id] : [],
+  await lockCaseLawDecisionRows({ tx, decisionIds: refusedIds });
+  const services = await readCopyServicesTx(tx, {
+    decisionIds: metIds,
+    adapterKeys,
+  });
+  const partlyRefused = partlyRefusedOf(services);
+  const locked = new Set(refusedIds);
+  const ids = services.flatMap((row) =>
+    row.service === "refused" && row.sourceId === sourceId && locked.has(row.id)
+      ? [row.id]
+      : [],
   );
   if (ids.length === 0) {
-    return [];
+    return { reopened: [], partlyRefused };
   }
   // The document columns hold nothing on these rows, and a check constraint
   // keeps a row with a content hash settled, so neither is written.
@@ -203,7 +229,7 @@ const reopenSourceBatchTx = async (
     // db-await-in-loop: each extension runs in a savepoint of this transaction, so the calls cannot overlap; at most one page of decisions.
     await runDecisionWriteExtension(tx, id);
   }
-  return ids;
+  return { reopened: ids, partlyRefused };
 };
 
 export type RefusedCopyReopenStep = {
@@ -214,6 +240,9 @@ export type RefusedCopyReopenStep = {
   partlyRefused: SafeId<"caseLawDecision">[];
 };
 
+type RefusedCopyReopenOptions = RefusedCopyPageOptions &
+  Partial<Pick<CorpusServedDecisionsOptions, "adapterKeys">>;
+
 /**
  * One step of the walk over the refusals: at most `limit` of them, reopening
  * the refused copies of one source, so a transaction locks one source only.
@@ -223,12 +252,19 @@ export type RefusedCopyReopenStep = {
  */
 export const reopenRefusedCopiesTx = async (
   tx: Transaction,
-  { after, limit }: RefusedCopyPageOptions,
+  {
+    after,
+    limit,
+    adapterKeys = DEFERRED_DOCUMENT_ADAPTER_KEYS,
+  }: RefusedCopyReopenOptions,
 ): Promise<RefusedCopyReopenStep> => {
   const page = (await refusedCopyPageQuery(tx, { after, limit })).map(
     ({ id }) => id,
   );
-  const services = await readCopyServicesTx(tx, [...new Set(page)]);
+  const services = await readCopyServicesTx(tx, {
+    decisionIds: [...new Set(page)],
+    adapterKeys,
+  });
   const refused = services.filter(({ service }) => service === "refused");
   const first = refused.at(0);
   const other = refused.find(({ sourceId }) => sourceId !== first?.sourceId);
@@ -236,19 +272,19 @@ export const reopenRefusedCopiesTx = async (
     other === undefined
       ? new Set(page)
       : new Set(page.slice(0, page.indexOf(other.id)));
-  const reopened =
+  const { reopened, partlyRefused } =
     first === undefined
-      ? []
+      ? { reopened: [], partlyRefused: partlyRefusedOf(services) }
       : await reopenSourceBatchTx(tx, {
           sourceId: first.sourceId,
-          decisionIds: refused.flatMap(({ id }) => (met.has(id) ? [id] : [])),
+          refusedIds: refused.flatMap(({ id }) => (met.has(id) ? [id] : [])),
+          metIds: [...met],
+          adapterKeys,
         });
   const walked = other === undefined && page.length < limit;
   return {
     cursor: walked ? null : ([...met].at(-1) ?? null),
     reopened,
-    partlyRefused: services.flatMap(({ id, service }) =>
-      service === "partly-refused" && met.has(id) ? [id] : [],
-    ),
+    partlyRefused,
   };
 };
