@@ -1,0 +1,3 @@
+{
+  "create-trigger": "CREATE OR REPLACE TRIGGER on case_law_citations only redefines the three citation-stats triggers from row to statement level, a catalog-only change that rewrites no rows; its SHARE ROW EXCLUSIVE lock waits at most the 1s lock_timeout and is held only until this short migration commits, which runs no other statement over the table."
+}

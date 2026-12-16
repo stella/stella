@@ -70,6 +70,7 @@ import {
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { timestampMatchesCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -287,6 +288,8 @@ const withholdHolder = async (
     return Result.ok("incomplete");
   }
   await runExclusiveCitationGraphTransaction(scopedDb, async (tx) => {
+    // Before its citations go, while they still name its neighbours.
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [judgmentId] });
     // audit: skip — GDPR redaction; recorded in case_law_index_jobs by the erasure
     await tx
       .delete(caseLawCitations)

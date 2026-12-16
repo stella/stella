@@ -327,10 +327,13 @@ export const renameCourtTx = async (
   },
 ): Promise<boolean> =>
   (
-    await writeDecisionResolution(tx, [id], async (rowTx) => {
-      // audit: skip — operator repair of a derived court identity
-      const renamed = executedRows(
-        await rowTx.execute(sql`
+    await writeDecisionResolution(
+      tx,
+      [id],
+      async (rowTx) => {
+        // audit: skip — operator repair of a derived court identity
+        const renamed = executedRows(
+          await rowTx.execute(sql`
   UPDATE case_law_decisions AS d
      SET court = ${to},
          court_id = ${courtId},
@@ -346,9 +349,11 @@ export const renameCourtTx = async (
      AND d.court_id IS NULL
   RETURNING d.id
 `),
-      );
-      return writtenRow(id, renamed);
-    })
+        );
+        return writtenRow(id, renamed);
+      },
+      { countedInputs: "kept" },
+    )
   ).value;
 
 /** One guarded row write's outcome, as the resolution write takes it. */
@@ -413,10 +418,13 @@ export const revertCourtIdentityTx = async (
 ): Promise<boolean> => {
   const id = brandPersistedCaseLawDecisionId(write.id);
   return (
-    await writeDecisionResolution(tx, [id], async (rowTx) => {
-      // audit: skip — operator revert of a derived court identity
-      const reverted = executedRows(
-        await rowTx.execute(sql`
+    await writeDecisionResolution(
+      tx,
+      [id],
+      async (rowTx) => {
+        // audit: skip — operator revert of a derived court identity
+        const reverted = executedRows(
+          await rowTx.execute(sql`
   UPDATE case_law_decisions AS d
      SET court = ${write.from},
          court_id = ${write.previousCourtId},
@@ -435,8 +443,10 @@ export const revertCourtIdentityTx = async (
      AND d.court_id = ${write.courtId}
   RETURNING d.id
 `),
-      );
-      return writtenRow(id, reverted);
-    })
+        );
+        return writtenRow(id, reverted);
+      },
+      { countedInputs: "kept" },
+    )
   ).value;
 };

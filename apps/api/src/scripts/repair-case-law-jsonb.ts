@@ -51,7 +51,10 @@ import {
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { runDecisionWriteExtension } from "@/api/lib/case-law/decision-write-extension";
 import { enterCaseLawMaintenanceLane } from "@/api/lib/case-law/maintenance-lane";
-import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  lockCaseLawDecisionRowsForRemoval,
+  withAggregateTransaction,
+} from "@/api/lib/db/aggregate-lock";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 
 await runScriptWithErrorOutput(async () => {
@@ -127,6 +130,12 @@ await runScriptWithErrorOutput(async () => {
         if (wrappedIds.length === 0) {
           return { ...scan, updated: 0 };
         }
+        // Unwrapped metadata may carry the listing-only marker, which the
+        // citation statistics count by, on the neighbours too.
+        await lockCaseLawDecisionRowsForRemoval({
+          tx,
+          decisionIds: wrappedIds,
+        });
         const { value: updated } = await writeDecisionResolution(
           tx,
           wrappedIds,

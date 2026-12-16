@@ -256,7 +256,7 @@ if (!databaseUrl || !enabled) {
         });
         const refreshPid = Promise.withResolvers<number>();
         const proceed = Promise.withResolvers<undefined>();
-        // The refresh between its row lock and its stripe.
+        // A holder of the citing row that takes its stripe next.
         const refresh = openClient().db.transaction(async (raw) => {
           const tx = testTransaction(raw);
           const pid = await backendPid(tx);
@@ -265,7 +265,7 @@ if (!databaseUrl || !enabled) {
           );
           refreshPid.resolve(pid);
           await proceed.promise;
-          await refreshDecisionCitationStats({ tx, decisionIds: [citing] });
+          await refreshDecisionCitationStats({ tx, decisionId: citing });
         });
         const holdingPid = await refreshPid.promise;
         const redactionPid = Promise.withResolvers<number>();

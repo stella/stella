@@ -75,11 +75,14 @@ export const normalizeSheetNumbersTx = async (
   if (batch.length === 0) {
     return { normalized: 0, reopened: 0 };
   }
-  const written = await writeDecisionResolution(tx, batch, async (rowTx) => {
-    const returned = new Set(
-      executedRows(
-        // audit: skip — operator normalization of public case-law dockets
-        await rowTx.execute(sql`
+  const written = await writeDecisionResolution(
+    tx,
+    batch,
+    async (rowTx) => {
+      const returned = new Set(
+        executedRows(
+          // audit: skip — operator normalization of public case-law dockets
+          await rowTx.execute(sql`
         UPDATE case_law_decisions d
         SET case_number = regexp_replace(d.case_number, ${SHEET_PATTERN}, ${String.raw`\1`}),
             sheet_number = regexp_replace(d.case_number, ${SHEET_PATTERN}, ${String.raw`\2`}),
@@ -91,13 +94,15 @@ export const normalizeSheetNumbersTx = async (
         )})
         RETURNING d.id
       `),
-      ).flatMap((row) =>
-        isRecord(row) && typeof row["id"] === "string" ? [row["id"]] : [],
-      ),
-    );
-    const rows = batch.filter((id) => returned.has(id)).map((id) => ({ id }));
-    return { value: rows.length, written: writtenDecisions(rows) };
-  });
+        ).flatMap((row) =>
+          isRecord(row) && typeof row["id"] === "string" ? [row["id"]] : [],
+        ),
+      );
+      const rows = batch.filter((id) => returned.has(id)).map((id) => ({ id }));
+      return { value: rows.length, written: writtenDecisions(rows) };
+    },
+    { countedInputs: "kept" },
+  );
   return {
     normalized: written.value,
     reopened: written.reopened.reopened,

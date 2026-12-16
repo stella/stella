@@ -31,6 +31,7 @@ import {
   writeDecisionResolution,
   writtenDecisions,
 } from "@/api/lib/case-law/decision-resolution-write";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { citationFixtureKeyOf } from "@/api/tests/helpers/citation-fixtures";
 import { drainTestCitationKeyReopens } from "@/api/tests/helpers/citation-key-reopen";
 import {
@@ -558,8 +559,9 @@ const redate = async (
   holder: ReturnType<typeof decision>,
   decisionDate: string,
 ) =>
-  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) =>
-    writeDecisionResolution(tx, [holder.id], async (writeTx) => {
+  await runCitationGraphTransaction(transactionScopedDb(db), async (tx) => {
+    await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [holder.id] });
+    return await writeDecisionResolution(tx, [holder.id], async (writeTx) => {
       await writeTx
         .update(caseLawDecisions)
         .set({ decisionDate })
@@ -568,8 +570,50 @@ const redate = async (
         value: holder.id,
         written: writtenDecisions([holder]),
       };
-    }),
+    });
+  });
+
+test("a write that may change what the statistics count is refused without its neighbours' rows", async () => {
+  const holder = decision(900, EARLY_DATE, OTHER_KEY);
+  await writeHolder(900, EARLY_DATE);
+  let writes = 0;
+  const redateUnlocked = async (options?: { countedInputs: "kept" }) =>
+    await rejectionOf(
+      runCitationGraphTransaction(transactionScopedDb(db), async (tx) =>
+        writeDecisionResolution(
+          tx,
+          [holder.id],
+          async (writeTx) => {
+            writes += 1;
+            await writeTx
+              .update(caseLawDecisions)
+              .set({ decisionDate: LATE_DATE })
+              .where(eq(caseLawDecisions.id, holder.id));
+            return { value: holder.id, written: writtenDecisions([holder]) };
+          },
+          options,
+        ),
+      ),
+    );
+  // Refused before the write runs, so it never waits for a neighbour.
+  expect(String(await redateUnlocked())).toContain(
+    "lockCaseLawDecisionRowsForRemoval",
   );
+  expect(writes).toBe(0);
+  // A write that declares it keeps them is held to it.
+  expect(String(await redateUnlocked({ countedInputs: "kept" }))).toContain(
+    "declared that it keeps",
+  );
+  expect(writes).toBe(1);
+  const dateOf = async () =>
+    await db
+      .select({ decisionDate: caseLawDecisions.decisionDate })
+      .from(caseLawDecisions)
+      .where(eq(caseLawDecisions.id, holder.id));
+  expect(await dateOf()).toEqual([{ decisionDate: EARLY_DATE }]);
+  await redate(holder, LATE_DATE);
+  expect(await dateOf()).toEqual([{ decisionDate: LATE_DATE }]);
+});
 
 const linksTo = async (ordinal: number) =>
   await db

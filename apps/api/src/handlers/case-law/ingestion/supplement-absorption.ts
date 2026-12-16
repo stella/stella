@@ -67,6 +67,7 @@ import {
 } from "@/api/lib/case-law/decision-resolution-write";
 import type { DecisionResolutionWriteTransaction } from "@/api/lib/case-law/decision-resolution-write";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
+import { lockCaseLawDecisionRowsForRemoval } from "@/api/lib/db/aggregate-lock";
 import { timestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { TimestampCasToken } from "@/api/lib/db/timestamp-cas";
 import type { DatabaseError } from "@/api/lib/errors/tagged-errors";
@@ -620,6 +621,8 @@ export const absorbStandaloneSupplementRow = async ({
   const written = await runExclusiveCitationGraphTransaction(
     scopedDb,
     async (tx) => {
+      // The row leaves publication: its neighbours are locked with it.
+      await lockCaseLawDecisionRowsForRemoval({ tx, decisionIds: [row.id] });
       const locked = (
         await tx
           .select({
@@ -628,7 +631,6 @@ export const absorbStandaloneSupplementRow = async ({
           })
           .from(caseLawDecisions)
           .where(eq(caseLawDecisions.id, row.id))
-          .for("update")
           .limit(1)
       ).at(0);
       if (locked === undefined) {
