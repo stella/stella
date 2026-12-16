@@ -369,6 +369,7 @@ test.describe("lockless DOCX collaboration", () => {
           .toBe(true);
       });
 
+      const convergedText = await readDocumentText(page);
       const secondPublishResponse = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -386,6 +387,7 @@ test.describe("lockless DOCX collaboration", () => {
       const secondFileField = await currentFile();
       expect(secondFileField.id).not.toBe(publishedFileField.id);
       const secondPublication = await publishedText(secondFileField.id);
+      expect(secondPublication).toBe(convergedText);
       expect(secondPublication.split(onlineToken)).toHaveLength(2);
       expect(secondPublication.split(secondToken)).toHaveLength(2);
       // A caret can land inside an earlier edit. Undo only the two insertions
