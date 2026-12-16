@@ -673,7 +673,7 @@ test("time recorded on a matter after its entry was created starts from the temp
       case "activity_get_matter_learning":
         return { type: "unavailable" };
       case "time_entry_day_entries":
-        return { entries: [] };
+        return { entries: [], forgotten: [] };
       case "time_entry_submit_batch_confirmed":
         return {
           entries: [{ id: "entry-1", matterId: MATTER.id }],
@@ -767,7 +767,7 @@ test("an entry saved on a retry also lets later time start from the template", a
       case "activity_get_matter_learning":
         return { type: "unavailable" };
       case "time_entry_day_entries":
-        return { entries: [] };
+        return { entries: [], forgotten: [] };
       case "time_entry_submit_batch_confirmed":
         attempts += 1;
         if (attempts === 1) {
