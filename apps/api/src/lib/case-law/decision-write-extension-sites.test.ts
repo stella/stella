@@ -59,6 +59,9 @@ const MUTATION_OWNERS = {
     writeOwnedPayloadTx: "applyStoredPayload",
     markDocumentUnavailableOwned: "markDocumentUnavailableOwned",
   },
+  "lib/legal-search/refused-copy-reopen.ts": {
+    reopenSourceBatchTx: "reopenSourceBatchTx",
+  },
   "lib/legal-search/sk-emptied-document-repair.ts": {
     requeueEmptiedDocumentBatchTx: "requeueEmptiedDocumentBatchTx",
   },

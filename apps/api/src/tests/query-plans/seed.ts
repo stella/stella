@@ -8,7 +8,9 @@ import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-iden
 import { corpusMorphologyLanguage } from "@stll/legal-morphology/corpus-language";
 
 import {
+  CASE_LAW_CORPUS_TOMBSTONE_REASON,
   caseLawCitations,
+  caseLawCorpusTombstones,
   caseLawDecisionCitationStats,
   caseLawDecisionCitationStatsState,
   caseLawDecisionIdentifiers,
@@ -660,6 +662,17 @@ export const seedQueryPlanData = async (
       jsonb_build_object('sweptUploads', n),
       ${QUERY_PLAN_SAMPLE.systemAudit.now}::timestamptz
         - make_interval(mins => n * 384)
+    FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
+  `);
+
+  // Three refused members for every third decision.
+  await db.execute(sql`
+    INSERT INTO ${caseLawCorpusTombstones} (location, pack_key, decision_id, reason)
+    SELECT
+      'pack:qpg-pack-' || (n / 30)::text || '#' || n::text,
+      'qpg-pack-' || (n / 30)::text,
+      (${sql.raw(`'${DECISION_ID_PREFIX}'`)} || lpad((n - n % 3)::text, 12, '0'))::uuid,
+      ${CASE_LAW_CORPUS_TOMBSTONE_REASON.WITHDRAWAL}
     FROM generate_series(1, ${QUERY_PLAN_ROW_COUNT}) AS generated(n)
   `);
 

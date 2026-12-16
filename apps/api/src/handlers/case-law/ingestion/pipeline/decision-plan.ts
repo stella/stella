@@ -1,7 +1,7 @@
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 import { panic, Result } from "better-result";
 import type { InferOk } from "better-result";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type { DecisionLanguageIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
@@ -87,12 +87,13 @@ const storedScopeRow = async (
         astS3Key: caseLawDecisions.astS3Key,
         metadata: caseLawDecisions.metadata,
         updateToken: timestampCasToken(caseLawDecisions.updatedAt),
+        shown: decisionTextShownSql(caseLawDecisions).mapWith(Boolean),
       })
       .from(caseLawDecisions)
       .where(
         and(
           eq(caseLawDecisions.id, decisionId),
-          decisionTextShownSql(caseLawDecisions),
+          isNull(caseLawDecisions.redactedAt),
         ),
       )
       .limit(1),
@@ -111,7 +112,8 @@ type StoredScopeStateOptions = {
 /**
  * A row with the document it stores. Readers refusing the stored copy is an
  * answer, not a failure: reading it again would give the same one, so a write
- * that failed on it could never reach the row.
+ * that failed on it could never reach the row. The same holds for a withdrawn
+ * row, whose document is not read here at all.
  */
 const storedScopeState = async ({
   decisionId,
@@ -123,6 +125,9 @@ const storedScopeState = async ({
   const row = await storedScopeRow(decisionId, scopedDb);
   if (row === undefined) {
     return { type: "read" as const, row, ast: undefined };
+  }
+  if (!row.shown) {
+    return { type: "withdrawn" as const, row };
   }
   const { astS3Key } = row;
   const packed = packedAddresses(astS3Key ? [astS3Key] : []);
@@ -205,7 +210,9 @@ const readReplacedBlockAnchors = async ({
   if (stored.type === "refused") {
     return [];
   }
-  return stored.ast !== undefined && hasPreparedUsableAst(stored.ast)
+  return stored.type === "read" &&
+    stored.ast !== undefined &&
+    hasPreparedUsableAst(stored.ast)
     ? replacedBlockAnchorsOf(new CitationDocument(stored.ast))
     : null;
 };
@@ -250,12 +257,13 @@ const verifyStoredCitationScopes = async ({
   ) {
     return Result.ok(true);
   }
-  if (pendingMirrorPayload === null && snapshot.type === "refused") {
-    // The envelope and the document it describes both stay as stored, and
-    // nobody is served that document, so there is nothing to check it against.
+  if (pendingMirrorPayload === null && snapshot.type !== "read") {
+    // Nobody is served the document the envelope describes, so there is
+    // nothing to check it against. The row write keeps the envelope while the
+    // row still stores that document, and drops it once the row is emptied.
     return Result.ok(false);
   }
-  const storedAst = snapshot.type === "refused" ? undefined : snapshot.ast;
+  const storedAst = snapshot.type === "read" ? snapshot.ast : undefined;
   const ast = pendingMirrorPayload?.ast ?? storedAst;
   const verified = validatedCitationScopes(snapshot.row?.metadata ?? {}, ast);
   if (Result.isError(verified)) {

@@ -11,6 +11,8 @@ export const PLAN_GUARD_TABLES = [
   "legislation_search_documents",
   // Not corpus-sized, but its retention purge reads it by age every day.
   "system_audit_runs",
+  // Never pruned, and walked whole in pages every few minutes.
+  "case_law_corpus_tombstones",
   // A generation's bookkeeping: the retired-history pages read both by
   // keyset, and a page that read from the range start would grow with every
   // row an earlier page deleted and vacuum had not yet reclaimed.
