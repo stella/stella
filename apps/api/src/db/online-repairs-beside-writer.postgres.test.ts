@@ -376,6 +376,7 @@ const unlinkedRemedySeed = (constraint: string) =>
     constraint,
     `INSERT INTO case_law_decision_reviews (reviewing_decision_id, unlinked_reason, reviewed_case_number, reviewed_citation_key, reviewed_docket_family_key, reviewed_court, outcome, source, evidence_classification, opening_evidence, parser_version) VALUES ('${ID_2}', 'deciding_ruling_absent', 'C-1/19', 'c-1/19', 'c-1/19', 'Court of Justice', 'unknown', 'metadata', 'metadata_only', '[]'::jsonb, 6)`,
     {
+      ingestion: true,
       parents: async (client) => {
         await exec(client, [
           FIXTURE_CASE_LAW_SOURCE,

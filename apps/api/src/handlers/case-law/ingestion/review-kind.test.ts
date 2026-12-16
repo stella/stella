@@ -159,6 +159,23 @@ test("a label marks its own docket in either field, any case and from before the
   }
 });
 
+test("a title's form is read from its closing designation, not from its subject", () => {
+  const ancillary = (title: string) =>
+    isAncillaryByForm({ caseIdentifier: [], noticeTitle: [title] }, "C-42/21");
+  expect(
+    ancillary(
+      "Order.#Costs after the order in Case C-42/21 P#Case C-42/21 P-DEP.",
+    ),
+  ).toBe(true);
+  // A closing separator with nothing after it ends no designation.
+  expect(ancillary("Order.#Costs#Case C-42/21 P-DEP.#")).toBe(true);
+  expect(
+    ancillary(
+      "Judgment.#Appeal after the order in Case C-42/21 P-DEP#Case C-42/21 P.",
+    ),
+  ).toBe(false);
+});
+
 test("generated: a zero-padded docket keys and marks as its unpadded form, and never as another number", () => {
   const costs = new RegExp(String.raw`\s+P${DASH}DEP`, "u");
   assertProperty(

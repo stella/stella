@@ -59,8 +59,10 @@ export const marksOwnDocket = (text: string, own: string, form: RegExp) =>
 
 /**
  * Where a notice prints the act's own docket with its form: the case
- * identifier, and the title, whose record ends with the case designation. A
- * notice may state either alone, so whoever reads a form reads both.
+ * identifier, and the last `#` part of a title record. A notice may state
+ * either alone, so whoever reads a form reads both. The title's earlier parts
+ * name the parties and the subject, which may cite the same docket in another
+ * form.
  */
 export type DocketLabels = {
   caseIdentifier: readonly string[];
@@ -71,9 +73,12 @@ const marksOwnDocketIn = (
   own: string,
   form: RegExp,
 ) =>
-  [...caseIdentifier, ...noticeTitle].some((text) =>
-    marksOwnDocket(text, own, form),
-  );
+  [
+    ...caseIdentifier,
+    ...noticeTitle.flatMap(
+      (title) => title.split("#").findLast((part) => part.trim() !== "") ?? [],
+    ),
+  ].some((text) => marksOwnDocket(text, own, form));
 
 /**
  * An act beside the ruling on its docket, by the form its own docket is
