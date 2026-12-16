@@ -110,7 +110,7 @@ import { parseSync } from "oxc-parser";
 
 import { guardEnforcesLine } from "../scripts/guard-rollouts.ts";
 import ledger from "../scripts/test-timing-ledger.json" with { type: "json" };
-import { createBudgetLedger } from "./budget-ledger.ts";
+import { createBudgetLedger, staleReportNode } from "./budget-ledger.ts";
 import {
   type AstNode,
   filenameForContext,
@@ -1880,7 +1880,7 @@ export default eslintCompatPlugin({
           WhileStatement: check,
           "Program:exit"(node) {
             for (const report of tracker.stale()) {
-              context.report({ node, ...report });
+              context.report({ node: staleReportNode(node), ...report });
             }
           },
         };
@@ -1943,7 +1943,7 @@ export default eslintCompatPlugin({
           },
           "Program:exit"(node) {
             for (const report of tracker.stale()) {
-              context.report({ node, ...report });
+              context.report({ node: staleReportNode(node), ...report });
             }
           },
         };

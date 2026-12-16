@@ -4,6 +4,7 @@
 // line numbers, so unrelated edits do not move a key. A hit beyond a budget is
 // reported, and so is a budget the file no longer reaches.
 
+import type { ESTree } from "@oxlint/plugins";
 import { panic } from "better-result";
 import path from "node:path";
 
@@ -20,6 +21,14 @@ import {
 type LedgerRow = { id: string; count: number; reason: string };
 type Budget = Map<string, number>;
 type Report = { messageId: string; data: Record<string, string> };
+
+// A Program's span starts at the file's first byte, so a disable directive on
+// the first line could never cover a report on the Program itself. A budget
+// the file no longer reaches is reported on the first statement.
+export const staleReportNode = (
+  program: ESTree.Program,
+): ESTree.Program | ESTree.Program["body"][number] =>
+  program.body.at(0) ?? program;
 
 export const FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "ArrowFunctionExpression",
