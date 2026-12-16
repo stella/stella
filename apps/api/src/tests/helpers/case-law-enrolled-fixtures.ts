@@ -24,6 +24,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import nodePath from "node:path";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import { AT_ASYLGH_SOURCE } from "@stll/case-law-adapters/at-asylgh";
 import { AT_BKS_SOURCE } from "@stll/case-law-adapters/at-bks";
 import { AT_BVWG_SOURCE } from "@stll/case-law-adapters/at-bvwg";
@@ -108,10 +109,7 @@ import {
   encodeBrTstCursor,
 } from "@/api/handlers/case-law/ingestion/adapters/br-tst";
 import { coeEchrAdapter } from "@/api/handlers/case-law/ingestion/adapters/coe-echr";
-import {
-  HUDOC_DOCX_MEDIA_TYPE,
-  HUDOC_SELECT,
-} from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
+import { HUDOC_SELECT } from "@/api/handlers/case-law/ingestion/adapters/coe-echr-record";
 import { courtListenerConformanceFixture } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/conformance-fixture";
 import { COURTLISTENER_IMPORT_KEY } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/map";
 import { buildCzNsDecision } from "@/api/handlers/case-law/ingestion/adapters/cz-ns";
@@ -3890,7 +3888,7 @@ const hudocFixture = (
           }
           return await Promise.resolve(
             new Response(docx, {
-              headers: { "Content-Type": HUDOC_DOCX_MEDIA_TYPE },
+              headers: { "Content-Type": DOCX_MIME_TYPE },
             }),
           );
         }),

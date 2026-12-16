@@ -1,6 +1,8 @@
+// parser-output-unchanged: the DOCX MIME type comes from its shared owner with the same value; parsed output is unchanged.
 import { panic, Result } from "better-result";
 import * as v from "valibot";
 
+import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 import {
   ADAPTER_KEYS,
   PARSER_VERSIONS,
@@ -41,8 +43,6 @@ export const HUDOC_RAW_PART = {
   TEXT_ROUTE: "text-route",
 } as const;
 export const HUDOC_DOCUMENT_PATH = "/app/conversion/docx";
-export const HUDOC_DOCX_MEDIA_TYPE =
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 const ECHR_COURT = "European Court of Human Rights";
 export const ECHR_LANGUAGE = { ENG: "en", FRE: "fr" } as const;
 export const HUDOC_LANGUAGE = v.picklist(["ENG", "FRE"]);
@@ -587,7 +587,7 @@ export const buildHudocDecision = async (row: HudocRow, text: HudocText) => {
       ? {
           [HUDOC_RAW_PART.DOCUMENT]: {
             bytes: text.bytes,
-            contentType: HUDOC_DOCX_MEDIA_TYPE,
+            contentType: DOCX_MIME_TYPE,
           },
         }
       : otherResponse;
