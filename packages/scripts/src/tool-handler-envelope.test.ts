@@ -150,10 +150,16 @@ test("every tool handler runs inside the call envelope", () => {
     if (file.endsWith(".test.ts") || file.startsWith("tests/")) {
       continue;
     }
-    const lines = outsideEnvelope(
-      file,
-      readFileSync(path.join(API_SOURCE, file), "utf-8"),
-    );
+    const source = readFileSync(path.join(API_SOURCE, file), "utf-8");
+    // Only a file that names a handler map or the lookup can reach a
+    // handler; parsing the rest would find nothing.
+    if (
+      !source.includes(HANDLER_MAP_SUFFIX) &&
+      !source.includes(HANDLER_LOOKUP)
+    ) {
+      continue;
+    }
+    const lines = outsideEnvelope(file, source);
     if (lines.length > 0) {
       outside.set(file, lines);
     }
