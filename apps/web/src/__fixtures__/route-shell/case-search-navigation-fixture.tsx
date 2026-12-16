@@ -830,7 +830,7 @@ async function unmountCaseSearch(
     runtime.queryClient.clear();
     fixture.cleanup();
   });
-  delete fixture.state.response;
+  fixture.state.response = undefined;
 }
 
 function abortFailure(signal: AbortSignal) {

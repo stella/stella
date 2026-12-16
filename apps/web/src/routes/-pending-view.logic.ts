@@ -1,6 +1,7 @@
 import type { RouteComponent } from "@tanstack/react-router";
+import { panic } from "better-result";
 
-const FRAME_SAFE: unique symbol = Symbol("frame-safe pending view");
+declare const FRAME_SAFE: unique symbol;
 
 /**
  * A pending view that keeps the pending-view contract
@@ -14,11 +15,18 @@ type FramePendingView = RouteComponent & {
   readonly [FRAME_SAFE]: true;
 };
 
-export const framePendingView = (view: RouteComponent): FramePendingView =>
-  Object.assign(view, { [FRAME_SAFE]: true as const });
+const framePendingViews = new WeakSet<object>();
 
 export const isFramePendingView = (view: unknown): view is FramePendingView =>
-  typeof view === "function" && FRAME_SAFE in view;
+  typeof view === "function" && framePendingViews.has(view);
+
+export const framePendingView = (view: RouteComponent): FramePendingView => {
+  framePendingViews.add(view);
+  if (!isFramePendingView(view)) {
+    return panic("framePendingView: WeakSet membership check failed");
+  }
+  return view;
+};
 
 /**
  * Pending timing for a route a matter's view switch lands on. The router's

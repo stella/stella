@@ -308,5 +308,5 @@ async function unmountStatutes(
     runtime.queryClient.clear();
     fixture.cleanup();
   });
-  delete fixture.state.response;
+  fixture.state.response = undefined;
 }

@@ -247,9 +247,9 @@ export const useAutocompleteStream = ({
         return;
       }
 
-      const nextProps = { ...view.props, state: view.state };
-      delete nextProps.dispatchTransaction;
-      view.update(nextProps);
+      const { dispatchTransaction: _dispatchTransaction, ...props } =
+        view.props;
+      view.update({ ...props, state: view.state });
     };
     view.setProps({
       dispatchTransaction: (tr) => {

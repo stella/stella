@@ -95,12 +95,10 @@ export const fetchTimeEntries = async ({
   );
   return {
     ...page,
-    items: page.items.map((entry) =>
-      Object.assign(entry, {
-        rateAtEntry:
-          entry.rateAtEntry === null ? null : cents(entry.rateAtEntry),
-      }),
-    ),
+    items: page.items.map((entry) => ({
+      ...entry,
+      rateAtEntry: entry.rateAtEntry === null ? null : cents(entry.rateAtEntry),
+    })),
   };
 };
 

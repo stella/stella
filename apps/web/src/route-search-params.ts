@@ -86,8 +86,8 @@ export const routeSearchSchema = <const TEntries extends RouteSearchEntries>(
 ) => {
   const schema = v.object(entries);
   // `entries` stays readable, so a schema can extend another's fields.
-  return Object.assign(
-    v.pipe(
+  return {
+    ...v.pipe(
       // The input a link may pass, typed for navigation; any value reads.
       v.custom<v.InferInput<typeof schema>>(
         (search) => typeof search === "object" && search !== null,
@@ -106,8 +106,8 @@ export const routeSearchSchema = <const TEntries extends RouteSearchEntries>(
         ),
       ),
     ),
-    { entries },
-  );
+    entries,
+  };
 };
 
 const toUndefinedIfEmpty = (value: string) =>
