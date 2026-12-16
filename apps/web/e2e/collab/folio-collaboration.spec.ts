@@ -13,6 +13,7 @@ import {
 } from "../helpers/api";
 import {
   findFileFieldForProperty,
+  plainDocumentText,
   readDocumentXml,
   readEntity,
 } from "../helpers/docx";
@@ -146,9 +147,11 @@ test.describe("lockless DOCX collaboration", () => {
         await readEntity(request, testWorkspace.id, uploaded.entityId),
         testWorkspace.filePropertyId,
       ) ?? panic("DOCX file field missing");
-    const publishedXml = async (fieldId: string) =>
-      await readDocumentXml(
-        await apiDownloadFileField(request, testWorkspace.id, fieldId),
+    const publishedText = async (fieldId: string) =>
+      plainDocumentText(
+        await readDocumentXml(
+          await apiDownloadFileField(request, testWorkspace.id, fieldId),
+        ),
       );
     const fileField = await currentFile();
     const originalFieldFile = await apiGet<{ entityVersionId: string }>(
@@ -220,6 +223,7 @@ test.describe("lockless DOCX collaboration", () => {
         })
         .toEqual({ converged: true, leftEdit: true, rightEdit: true });
 
+      const beforePublication = await readDocumentText(page);
       const publishResponse = page.waitForResponse(
         (response) =>
           response.request().method() === "POST" &&
@@ -271,9 +275,11 @@ test.describe("lockless DOCX collaboration", () => {
       });
       const publishedFileField = await currentFile();
       expect(publishedFileField.id).not.toBe(fileField.id);
-      const firstXml = await publishedXml(publishedFileField.id);
-      expect(firstXml).toContain(firstConcurrentToken.trim());
-      expect(firstXml).toContain(secondConcurrentToken.trim());
+      const firstPublication = await publishedText(publishedFileField.id);
+      // The concurrent edit may race the snapshot, but must survive rejoin.
+      expect(firstPublication.replace(whilePublishingToken, "")).toBe(
+        beforePublication,
+      );
       collaboratorContext = await newWatchedContext(browser, {
         baseURL: WEB_BASE_URL,
         storageState: STORAGE_STATE,
@@ -290,6 +296,11 @@ test.describe("lockless DOCX collaboration", () => {
         workspaceId: testWorkspace.id,
       });
 
+      const beforeDisconnect = await readDocumentText(page);
+      expect(await readDocumentText(rejoinedPage)).toBe(beforeDisconnect);
+      expect(beforeDisconnect.replace(whilePublishingToken, "")).toBe(
+        beforePublication,
+      );
       const secondToken = "RECOVERED_EDIT";
       const onlineToken = "CONNECTED_EDIT";
       await test.step("isolate one editor while both keep typing", async () => {
@@ -369,13 +380,13 @@ test.describe("lockless DOCX collaboration", () => {
         .toContain(secondToken);
       const secondFileField = await currentFile();
       expect(secondFileField.id).not.toBe(publishedFileField.id);
-      const secondXml = await publishedXml(secondFileField.id);
-      expect(secondXml).toContain(firstConcurrentToken.trim());
-      expect(secondXml).toContain(secondConcurrentToken.trim());
-      // The concurrent edit may race the first snapshot but must survive into the next.
-      expect(secondXml).toContain(whilePublishingToken.trim());
-      expect(secondXml.split(secondToken)).toHaveLength(2);
-      expect(secondXml.split(onlineToken)).toHaveLength(2);
+      const secondPublication = await publishedText(secondFileField.id);
+      expect(secondPublication).toBe(await readDocumentText(page));
+      // A caret can land inside an earlier edit. Undo only the two insertions
+      // and require every character of the pre-disconnect document to survive.
+      expect(
+        secondPublication.replace(secondToken, "").replace(onlineToken, ""),
+      ).toBe(beforeDisconnect);
     } finally {
       stopTrackingCollaborator();
     }

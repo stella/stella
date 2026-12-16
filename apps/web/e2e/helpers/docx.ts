@@ -1,6 +1,7 @@
 import type { APIRequestContext } from "@playwright/test";
 import { panic } from "better-result";
 
+import { parseStreamingXml, type XmlElement } from "@stll/docx-core/xml";
 import { ZipArchive } from "@stll/docx-core/zip";
 
 import { apiGet } from "./api";
@@ -38,4 +39,20 @@ export const readDocumentXml = async (docxBuffer: Buffer) => {
     return panic("Saved DOCX is missing word/document.xml");
   }
   return documentXml;
+};
+
+/** The plain text fixtures contain paragraphs of runs, with no fields or drawings. */
+export const plainDocumentText = (xml: string) => {
+  const parsed = parseStreamingXml(xml);
+  if (parsed.status !== "parsed") {
+    return panic("Saved DOCX has invalid document XML");
+  }
+  const text = (node: XmlElement): string => {
+    const children = node.elements ?? [];
+    if (node.name === "w:t") {
+      return children.map((child) => child.text).join("");
+    }
+    return children.map(text).join("");
+  };
+  return text(parsed.value);
 };
