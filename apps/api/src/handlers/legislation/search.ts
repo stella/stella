@@ -138,7 +138,7 @@ import type {
 } from "@/api/lib/legal-search/legislation-work-names";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { publicLawCountryUnavailable } from "@/api/lib/legal-search/public-law-country";
-import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
   stableBlendUpperBound,
@@ -197,10 +197,7 @@ type SearchLegislationDependencies = {
   servingGeneration?: Awaited<
     ReturnType<typeof readLegislationServingGeneration>
   >;
-  /**
-   * The call's cancellation: its engine reads stop on it, and a caller
-   * waiting on a shared search leaves it, which runs on its own.
-   */
+  /** The call's cancellation, which its engine reads stop on. */
   signal?: AbortSignal;
   now?: () => number;
   emitStage?: typeof emitRequestStage;
@@ -1916,16 +1913,16 @@ const createSearchStageAccumulator = (
 type LegislationSearchAnswer = Awaited<ReturnType<typeof runSearchLegislation>>;
 
 /** Answers kept per process; a burst's length, as for case-law search. */
-const LEGISLATION_SEARCH_COALESCER_TTL_MS = 30 * 1000;
-const LEGISLATION_SEARCH_COALESCER_MAX_ENTRIES = 256;
-const LEGISLATION_SEARCH_COALESCER_MAX_BYTES = 16 * 1024 * 1024;
+const LEGISLATION_SEARCH_ANSWERS_TTL_MS = 30 * 1000;
+const LEGISLATION_SEARCH_ANSWERS_MAX_ENTRIES = 256;
+const LEGISLATION_SEARCH_ANSWERS_MAX_BYTES = 16 * 1024 * 1024;
 
-const legislationSearchCoalescer =
-  createPublicSearchCoalescer<LegislationSearchAnswer>({
+const legislationSearchAnswers =
+  createPublicSearchAnswers<LegislationSearchAnswer>({
     limits: {
-      maxEntries: LEGISLATION_SEARCH_COALESCER_MAX_ENTRIES,
-      maxBytes: LEGISLATION_SEARCH_COALESCER_MAX_BYTES,
-      ttlMs: LEGISLATION_SEARCH_COALESCER_TTL_MS,
+      maxEntries: LEGISLATION_SEARCH_ANSWERS_MAX_ENTRIES,
+      maxBytes: LEGISLATION_SEARCH_ANSWERS_MAX_BYTES,
+      ttlMs: LEGISLATION_SEARCH_ANSWERS_TTL_MS,
     },
     now: () => Temporal.Now.instant().epochMilliseconds,
   });
@@ -2070,33 +2067,20 @@ const answerLegislationSearch = async (
     legislationDb,
     dependencies,
   );
-  const withServing = { ...dependencies, servingGeneration: servingRead };
+  const run = async () =>
+    await runSearchLegislation(body, legislationDb, observer, {
+      ...dependencies,
+      servingGeneration: servingRead,
+    });
   if (Result.isError(servingRead) || servingRead.value === null) {
-    return await runSearchLegislation(
-      body,
-      legislationDb,
-      observer,
-      withServing,
-    );
+    return await run();
   }
-  // The shared search runs under no tenant's policy: its page is the one the
-  // key names.
-  const pageBody = {
-    ...body,
-    limit: normalizeTenantPageLimit(
-      body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
-    ),
-  };
-  return await legislationSearchCoalescer.search({
-    key: legislationSearchCoalescingKey(pageBody, servingRead.value),
+  return await legislationSearchAnswers.search({
+    key: legislationSearchCoalescingKey(body, servingRead.value),
     signal: dependencies.signal,
     cacheable: (answer) =>
       "items" in answer && isRepeatableSearchOutcome(answer.paginationOutcome),
-    run: async (signal) =>
-      await runSearchLegislation(pageBody, legislationDb, observer, {
-        ...withServing,
-        signal,
-      }),
+    run,
   });
 };
 

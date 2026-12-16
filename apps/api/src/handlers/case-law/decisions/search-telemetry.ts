@@ -688,7 +688,7 @@ type PhrasingRecordFacts = Omit<
 
 /**
  * Where the slowest phrasing's answer came from: its own search wrote a
- * record, another search's flight served it (no record of its own), or it
+ * record, a kept answer served it (no record of its own), or it
  * wrote none (it failed before its search began).
  */
 const SLOWEST_PHRASING_SOURCE = {
@@ -721,7 +721,7 @@ type CaseLawSearchCall = {
    * `undefined` keys a record written outside a timed phrasing.
    */
   readonly recordByPhrasing: Map<number | undefined, PhrasingRecordSummary>;
-  /** Phrasings another search's flight served. */
+  /** Phrasings a kept answer served. */
   readonly coalescedIndexes: Set<number>;
   /** The country each phrasing of a `countries` call searched. */
   readonly countryByPhrasing: Map<number, string>;
@@ -740,9 +740,8 @@ type CaseLawSearchCall = {
   /** Phrasing records written inside the call, completed or not. */
   phrasingRecords: number;
   /**
-   * Phrasings whose own search never ran, so they write no record: another
-   * search's answer served them, that search failed them, or they left
-   * while waiting on it.
+   * Phrasings whose own search never ran, so they write no record: a kept
+   * answer served them, or they had left or run out of time before it.
    */
   coalescedPhrasings: number;
   firstPhrasingStartedAt: number | null;
@@ -918,20 +917,20 @@ const noteCoalescedCaseLawSearchPhrasing = (): void => {
 };
 
 /**
- * Runs a phrasing's search through a coalescer: `search` hands the coalescer
- * the phrasing's own `run`. A phrasing whose own run never started ran
- * nothing and writes no record, whether another search's answer served it,
- * that search failed it, or it left while waiting; the call counts it.
+ * Runs a phrasing's search through the kept answers: `search` hands them the
+ * phrasing's own `run`. A phrasing whose own run never started ran nothing
+ * and writes no record, whether a kept answer served it or its time had run
+ * out; the call counts it.
  */
 export const searchCoalescedCaseLawPhrasing = async <TAnswer>(
-  search: (run: (signal: AbortSignal) => Promise<TAnswer>) => Promise<TAnswer>,
-  run: (signal: AbortSignal) => Promise<TAnswer>,
+  search: (run: () => Promise<TAnswer>) => Promise<TAnswer>,
+  run: () => Promise<TAnswer>,
 ): Promise<TAnswer> => {
-  // Set by the phrasing's own run, which the coalescer may never start.
+  // Set by the phrasing's own run, which a kept answer makes unnecessary.
   const own = { ran: false };
-  const running = search(async (signal) => {
+  const running = search(async () => {
     own.ran = true;
-    return await run(signal);
+    return await run();
   });
   await settle(running);
   if (!own.ran) {

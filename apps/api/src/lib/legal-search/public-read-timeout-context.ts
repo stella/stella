@@ -108,32 +108,6 @@ const settlePublicReadWork = async (work: PublicReadWork): Promise<void> => {
   work.status = "settled";
 };
 
-/**
- * Run `fn`, work several callers share started outside every request
- * (`runOutsideRequestContext`), under a public-read scope of its own:
- * `signal` is its only cancellation, and no caller's scope waits on its
- * reads, so a caller can leave without cancelling it for the others or
- * holding its slot until it ends. Without a statement budget (`budgetMs`,
- * the starting caller's), `fn` runs in no scope, `signal` reaching it only as
- * its argument. Settles once every read it started has.
- */
-export const runSharedPublicRead = async <T>(
-  { budgetMs, signal }: { budgetMs: number | undefined; signal: AbortSignal },
-  fn: (signal: AbortSignal) => Promise<T>,
-): Promise<T> => {
-  if (budgetMs === undefined) {
-    return await fn(signal);
-  }
-  const work: PublicReadWork = { pending: new Set(), status: "active" };
-  return await publicReadTimeout.run({ budgetMs, signal, work }, async () => {
-    try {
-      return await fn(signal);
-    } finally {
-      await settlePublicReadWork(work);
-    }
-  });
-};
-
 const registerPublicRead = (work: PublicReadWork | undefined) => {
   if (work === undefined) {
     return () => undefined;

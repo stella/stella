@@ -190,7 +190,7 @@ export const DECISION_TEXT_BOUNDED_DELAYS = [
     surface: "search-results",
     boundMs: 30 * 1000,
     holds:
-      "Each finished engine search answer, per API process (CASE_LAW_SEARCH_COALESCER_TTL_MS in decisions/search.ts).",
+      "Each finished engine search answer, per API process (CASE_LAW_SEARCH_ANSWERS_TTL_MS in decisions/search.ts).",
   },
 ] as const satisfies readonly BoundedDelay[];
 

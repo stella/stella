@@ -344,7 +344,7 @@ import {
 } from "@/api/lib/legal-search/legal-alternatives";
 import { buildPgFtsSearchSql } from "@/api/lib/legal-search/pg-fts-query";
 import { readPublicLawCountry } from "@/api/lib/legal-search/public-law-country";
-import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
+import { createPublicSearchAnswers } from "@/api/lib/legal-search/public-search-answers";
 import {
   blendStableCitationAuthority,
   courtStandingSignal,
@@ -537,9 +537,9 @@ type SearchDecisionsHandlerArgs = Omit<
  * cache as fast as it leaves a request already in flight; the byte bound holds
  * a storm of distinct queries to a few percent of the process heap.
  */
-export const CASE_LAW_SEARCH_COALESCER_TTL_MS = 30 * 1000;
-const CASE_LAW_SEARCH_COALESCER_MAX_ENTRIES = 512;
-const CASE_LAW_SEARCH_COALESCER_MAX_BYTES = 32 * 1024 * 1024;
+export const CASE_LAW_SEARCH_ANSWERS_TTL_MS = 30 * 1000;
+const CASE_LAW_SEARCH_ANSWERS_MAX_ENTRIES = 512;
+const CASE_LAW_SEARCH_ANSWERS_MAX_BYTES = 32 * 1024 * 1024;
 
 type CorpusIndexCaseLawSearchAnswer = Awaited<
   ReturnType<typeof tracedCorpusIndexSearch>
@@ -547,16 +547,16 @@ type CorpusIndexCaseLawSearchAnswer = Awaited<
 
 /** A process's search answers, on `now`: production keeps one; a probe builds its own. */
 export const createCaseLawSearchAnswers = (now: () => number) =>
-  createPublicSearchCoalescer<CorpusIndexCaseLawSearchAnswer>({
+  createPublicSearchAnswers<CorpusIndexCaseLawSearchAnswer>({
     limits: {
-      maxEntries: CASE_LAW_SEARCH_COALESCER_MAX_ENTRIES,
-      maxBytes: CASE_LAW_SEARCH_COALESCER_MAX_BYTES,
-      ttlMs: CASE_LAW_SEARCH_COALESCER_TTL_MS,
+      maxEntries: CASE_LAW_SEARCH_ANSWERS_MAX_ENTRIES,
+      maxBytes: CASE_LAW_SEARCH_ANSWERS_MAX_BYTES,
+      ttlMs: CASE_LAW_SEARCH_ANSWERS_TTL_MS,
     },
     now,
   });
 
-const caseLawSearchCoalescer = createCaseLawSearchAnswers(
+const caseLawSearchAnswers = createCaseLawSearchAnswers(
   () => Temporal.Now.instant().epochMilliseconds,
 );
 
@@ -565,7 +565,7 @@ const caseLawSearchCoalescer = createCaseLawSearchAnswers(
  * reads it again instead of reading the previous answer.
  */
 export const resetCaseLawSearchAnswersForTesting = (): void => {
-  caseLawSearchCoalescer.clear();
+  caseLawSearchAnswers.clear();
 };
 
 /**
@@ -725,15 +725,7 @@ const answerDecisionsSearch = async ({
     return status(400, { message: docketRefusal });
   }
 
-  // A shared search runs under no tenant's policy: its page is the one the
-  // coalescing key names.
-  const scopedBody = {
-    ...body,
-    country,
-    limit: normalizeTenantPageLimit(
-      body.limit ?? LIMITS.caseLawSearchPageSizeDefault,
-    ),
-  };
+  const scopedBody = { ...body, country };
   if (envBase.LEGAL_SEARCH_PROVIDER === "corpus-index") {
     const readServingTarget = corpusIndexRequestConfiguration({
       body: scopedBody,
@@ -787,10 +779,10 @@ const answerDecisionsSearch = async ({
     if (Result.isError(servingTarget)) {
       return await run(signal);
     }
-    // Earlier admissions may finish. Later revisions cannot join their search.
+    // A later revision reads no answer kept under an earlier one.
     return await searchCoalescedCaseLawPhrasing(
       async (ownRun) =>
-        await caseLawSearchCoalescer.search({
+        await caseLawSearchAnswers.search({
           key: caseLawSearchCoalescingKey(
             scopedBody,
             servingTarget.value.serving,
@@ -806,7 +798,7 @@ const answerDecisionsSearch = async ({
           cacheable: isCacheableCaseLawSearch,
           run: ownRun,
         }),
-      run,
+      async () => await run(signal),
     );
   }
 

@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pg-proxy";
 
@@ -18,10 +18,6 @@ import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { isSafePublicHandler } from "@/api/lib/api-handlers";
 import { toSafeId } from "@/api/lib/branded-types";
-import {
-  CORPUS_INDEX_MANIFESTS,
-  corpusIndexManifestDigest,
-} from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   type readCorpusIndexSearchPage,
   scanPageEnd,
@@ -613,69 +609,6 @@ test("public pagination preserves the corpus phase cursor in both directions", a
   expect(body).toEqual({ ...result, nextCursor: cursor });
   const forwarded = calls.at(0)?.at(0);
   expect(forwarded).toMatchObject({ cursor });
-});
-
-/** A read database whose serving legislation generation is registered. */
-const servingLegislationDb: LegislationReadDb = async (read) =>
-  await read(
-    drizzle(async () => ({
-      rows: [
-        [
-          "q09",
-          "legislation",
-          "legislation_v2",
-          corpusIndexManifestDigest(CORPUS_INDEX_MANIFESTS.legislation_v2),
-          "serving",
-        ],
-      ],
-    })),
-  );
-
-test("callers of one shared statute search leave it on their own cancellation", async () => {
-  const flightSignals: AbortSignal[] = [];
-  const readStarted = Promise.withResolvers<undefined>();
-  const search = async (signal: AbortSignal) =>
-    await searchLegislationHandler(
-      { query: "shared search left by its callers", limit: 1 },
-      servingLegislationDb,
-      "unobserved",
-      {
-        provider: "corpus-index",
-        loadSearchConfigs: async () => [],
-        signal,
-        corpusReads: {
-          readPage: async (options) => {
-            const flight =
-              options.signal ?? panic("A shared read is cancellable");
-            flightSignals.push(flight);
-            readStarted.resolve(undefined);
-            const stopped = Promise.withResolvers<never>();
-            flight.addEventListener(
-              "abort",
-              () => {
-                stopped.reject(flight.reason);
-              },
-              { once: true },
-            );
-            return await stopped.promise;
-          },
-          readCandidateRows: async () => ({ rows: [], dispositions: [] }),
-          readNamedWorks: async () => [],
-        },
-      },
-    );
-  const first = new AbortController();
-  const second = new AbortController();
-  const one = rejectionOf(search(first.signal));
-  const two = rejectionOf(search(second.signal));
-  await readStarted.promise;
-  expect(flightSignals).toHaveLength(1);
-  first.abort(new Error("first caller left"));
-  expect(await one).toEqual(new Error("first caller left"));
-  expect(flightSignals.at(0)?.aborted).toBe(false);
-  second.abort(new Error("second caller left"));
-  expect(await two).toEqual(new Error("second caller left"));
-  expect(flightSignals.at(0)?.aborted).toBe(true);
 });
 
 test("a statute search over HTTP hands the search its request's cancellation", async () => {

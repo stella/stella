@@ -88,31 +88,7 @@ const stopWaiting = (reads: PatientCorpusReads, atMs: number): void => {
   }
 };
 
-/**
- * The patient callers a run's reads report to: each caller's own counts, and
- * how many of the run's reads are waiting now, so a caller that joins the
- * run while they wait counts them from then on. Reads are patient while any
- * caller is.
- */
-type PatientReadAudience = {
-  readonly members: Set<PatientCorpusReads>;
-  waiting: number;
-};
-
-const patientReads = contextStore<PatientReadAudience>("corpus.patient-reads");
-
-/** Report to every patient caller of the run. */
-const forEachMember = (
-  audience: PatientReadAudience | undefined,
-  report: (reads: PatientCorpusReads) => void,
-): void => {
-  if (audience === undefined) {
-    return;
-  }
-  for (const reads of audience.members) {
-    report(reads);
-  }
-};
+const patientReads = contextStore<PatientCorpusReads>("corpus.patient-reads");
 
 /** How often a patient read looks again at a queue that was full. */
 const FULL_QUEUE_RETRY_MS = 250;
@@ -126,54 +102,7 @@ const FULL_QUEUE_RETRY_MS = 250;
 export const runWithPatientCorpusReads = <T>(
   fn: () => T,
   reads?: PatientCorpusReads,
-): T =>
-  patientReads.run(
-    { members: new Set([reads ?? noPatientCorpusReads()]), waiting: 0 },
-    fn,
-  );
-
-/**
- * The patient callers of work several requests share, which each caller
- * joins while it waits on that work: its reads count in every caller's
- * counts while that caller waits, and are patient while any caller is.
- */
-export const sharedPatientCorpusReads = () => {
-  const audience: PatientReadAudience = { members: new Set(), waiting: 0 };
-  return {
-    /**
-     * Count the shared reads in the current caller's counts from `atMs`; the
-     * function returned stops, at the time it is given. A read still waiting
-     * then left the queue unadmitted, as far as that caller saw.
-     */
-    addCaller: (atMs: number): ((atMs: number) => void) => {
-      const caller = patientReads.getStore();
-      if (caller === undefined) {
-        return () => undefined;
-      }
-      const joined = [...caller.members].filter(
-        (reads) => !audience.members.has(reads),
-      );
-      for (const reads of joined) {
-        audience.members.add(reads);
-        for (let read = 0; read < audience.waiting; read += 1) {
-          startWaiting(reads, atMs);
-        }
-      }
-      return (leftAtMs) => {
-        for (const reads of joined) {
-          audience.members.delete(reads);
-          if (audience.waiting > 0) {
-            reads.leftQueued += 1;
-          }
-          for (let read = 0; read < audience.waiting; read += 1) {
-            stopWaiting(reads, leftAtMs);
-          }
-        }
-      };
-    },
-    run: <T>(fn: () => T): T => patientReads.run(audience, fn),
-  };
-};
+): T => patientReads.run(reads ?? noPatientCorpusReads(), fn);
 
 /** Reads per caller a queue's fairness tracks; only backlogged callers count. */
 type CallerFlow = {
@@ -367,10 +296,10 @@ export const createCorpusSearchAdmission = ({
     const taken = slotsFor(searches);
     const startedAt = now();
     const { inFlight, queued: queuedAhead } = budget.stats();
-    const audience = patientReads.getStore();
-    const isPatient = () => (audience?.members.size ?? 0) > 0;
+    const patientCounts = patientReads.getStore();
+    const patient = patientCounts !== undefined;
     if (
-      !isPatient() &&
+      !patient &&
       maxWaitMs !== undefined &&
       inFlight >= slots &&
       queuedAhead > 0 &&
@@ -393,37 +322,32 @@ export const createCorpusSearchAdmission = ({
       rank: admissionRank(virtualStart),
     };
     admissionEntrySink.getStore()?.();
-    if (audience !== undefined) {
-      audience.waiting += 1;
+    if (patientCounts !== undefined) {
+      startWaiting(patientCounts, startedAt);
     }
-    forEachMember(audience, (reads) => {
-      startWaiting(reads, startedAt);
-    });
     let result = await budget.acquire(request);
     let retriedFullQueue = false;
-    while (
-      isPatient() &&
-      result.type === "refused" &&
-      result.reason === "busy" &&
-      !waitSignal.aborted
-    ) {
-      // Cut short by the wait limit or a cancel: the next acquire reports it.
-      retriedFullQueue = true;
-      await sleepUntilAborted(FULL_QUEUE_RETRY_MS, waitSignal);
-      result = await budget.acquire(request);
+    if (patient) {
+      while (
+        result.type === "refused" &&
+        result.reason === "busy" &&
+        !waitSignal.aborted
+      ) {
+        // Cut short by the wait limit or a cancel: the next acquire reports it.
+        retriedFullQueue = true;
+        await sleepUntilAborted(FULL_QUEUE_RETRY_MS, waitSignal);
+        result = await budget.acquire(request);
+      }
     }
     leaveFlow(caller);
     const waitedMs = now() - startedAt;
-    if (audience !== undefined) {
-      audience.waiting -= 1;
+    if (patientCounts !== undefined) {
+      stopWaiting(patientCounts, startedAt + waitedMs);
     }
-    forEachMember(audience, (reads) => {
-      stopWaiting(reads, startedAt + waitedMs);
-    });
     if (result.type === "admitted") {
-      forEachMember(audience, (reads) => {
-        reads.admitted += 1;
-      });
+      if (patientCounts !== undefined) {
+        patientCounts.admitted += 1;
+      }
       virtualNow = Math.max(virtualNow, virtualStart);
       const admittedAt = now();
       return {
@@ -441,9 +365,9 @@ export const createCorpusSearchAdmission = ({
     if (result.reason !== "aborted") {
       return { type: "refused", reason: "busy", waitedMs, queued };
     }
-    forEachMember(audience, (reads) => {
-      reads.leftQueued += 1;
-    });
+    if (patientCounts !== undefined) {
+      patientCounts.leftQueued += 1;
+    }
     return signal?.aborted === true
       ? {
           type: "refused",
