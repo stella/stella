@@ -26,7 +26,7 @@ import {
 import { lockCaseLawKeys } from "@/api/lib/db/aggregate-lock";
 import { runTransactionAfter } from "@/api/lib/db/fenced-transaction";
 import { withTestFetchInterceptor } from "@/api/tests/helpers/test-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import { courtListenerRecord } from "./adapters/courtlistener/test-records";
 import {
@@ -315,7 +315,7 @@ test("retained corpus pack writes lock pack addresses, then the source, without 
     },
   });
   const transact: ScopedDb = async (work) =>
-    await work(asTestRaw<Transaction>(stubTx()));
+    await work(transactionDouble(stubTx()));
   const guard = {
     assertSlot: async () => await Promise.resolve(),
     lockSourceLease: async () => {

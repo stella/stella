@@ -4,7 +4,6 @@ import { sql } from "drizzle-orm";
 import { integer, pgTable } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   PUBLIC_READ_STATEMENT_TIMEOUT_MS,
   setSharedTransactionTimeouts,
@@ -27,7 +26,7 @@ import {
 } from "@/api/lib/public-law-read-db";
 import { isRecord } from "@/api/lib/type-guards";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /** The real PostgreSQL settings must match the public-read transaction guard. */
@@ -109,7 +108,7 @@ test("a request deadline retains the read's own statement cap", async () => {
 test("an awaited select builder returns its query rows", async () => {
   const rows = await db.transaction(
     async (tx) =>
-      await observePublicLawReadTransaction(asTestRaw<Transaction>(tx))
+      await observePublicLawReadTransaction(testTransaction(tx))
         .select({ value: observationProbe.value })
         .from(observationProbe),
   );
@@ -119,9 +118,7 @@ test("an awaited select builder returns its query rows", async () => {
 
 test("a select builder finally handler preserves its resolved rows", async () => {
   const rows = await db.transaction(async (transaction) => {
-    const query = observePublicLawReadTransaction(
-      asTestRaw<Transaction>(transaction),
-    )
+    const query = observePublicLawReadTransaction(testTransaction(transaction))
       .select({ value: observationProbe.value })
       .from(observationProbe);
     return await query.finally(() => undefined);
@@ -137,9 +134,7 @@ test("a slow select logs its source callsite and duration", async () => {
     now.mockReturnValueOnce(0).mockReturnValueOnce(1001);
     const rows = await db.transaction(
       async (transaction) =>
-        await observePublicLawReadTransaction(
-          asTestRaw<Transaction>(transaction),
-        )
+        await observePublicLawReadTransaction(testTransaction(transaction))
           .select({ value: observationProbe.value })
           .from(observationProbe),
     );
@@ -167,7 +162,7 @@ test("a slow select logs its source callsite and duration", async () => {
 test("a prepared select executes through the observation wrapper", async () => {
   const rows = await db.transaction(
     async (transaction) =>
-      await observePublicLawReadTransaction(asTestRaw<Transaction>(transaction))
+      await observePublicLawReadTransaction(testTransaction(transaction))
         .select({ value: observationProbe.value })
         .from(observationProbe)
         .prepare("public_law_observation_probe")
@@ -180,7 +175,7 @@ test("a prepared select executes through the observation wrapper", async () => {
 test("raw execution preserves getSQL and execute methods", async () => {
   const rows = await db.transaction(async (transaction) => {
     const raw = observePublicLawReadTransaction(
-      asTestRaw<Transaction>(transaction),
+      testTransaction(transaction),
     ).execute(sql`SELECT 1 AS value`);
     expect(raw.getSQL()).toBeDefined();
     return await raw.execute();
@@ -196,7 +191,7 @@ test.each(["await", "execute", "catch", "finally"] as const)(
       async () =>
         await db.transaction(async (transaction) => {
           const query = observePublicLawReadTransaction(
-            asTestRaw<Transaction>(transaction),
+            testTransaction(transaction),
           ).execute(
             sql`SELECT missing_column FROM public_law_observation_probe`,
           );
@@ -255,7 +250,7 @@ test("a caught select cancellation is logged with the surface that ran it", asyn
           );
           try {
             const observedQuery = observePublicLawReadTransaction(
-              asTestRaw<Transaction>(transaction),
+              testTransaction(transaction),
             )
               .select({ value: observationProbe.value })
               .from(observationProbe);

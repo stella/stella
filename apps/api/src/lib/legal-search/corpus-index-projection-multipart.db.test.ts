@@ -44,7 +44,7 @@ import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-p
 import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = { family: "legislation", generation: "legislation_v2" } as const;
@@ -84,9 +84,7 @@ let fake: FakeS3;
 const runInTransaction = async <TResult>(
   operation: (tx: Transaction) => Promise<TResult>,
 ): Promise<TResult> =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 /**
  * One cycle, and the documents per revision its accepted parts queued: the

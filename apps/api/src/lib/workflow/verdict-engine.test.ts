@@ -7,7 +7,6 @@ import {
   UNTRUSTED_CONTENT_OPEN,
 } from "@stll/api-contract/untrusted-content-fence";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { justifications } from "@/api/db/schema";
 import type {
@@ -34,6 +33,7 @@ import {
 import type { GradeTierMatchArgs } from "@/api/lib/workflow/verdict-engine";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const tiers: ResolvedTiers = {
   ideal: "Governed by the laws of England and Wales.",
@@ -192,8 +192,7 @@ describe("computeVerdictBatch — pre-v2 verdict row without tiers", () => {
         }),
       }),
     };
-    const scopedDb: ScopedDb = async (run) =>
-      await run(asTestRaw<Transaction>(tx));
+    const scopedDb: ScopedDb = async (run) => await run(transactionDouble(tx));
 
     const result = await computeVerdictBatch({
       // A pre-aborted signal proves no external LLM call is attempted: the
@@ -372,7 +371,7 @@ describe("computeVerdictBatch — passages for the grader", () => {
       }),
     };
     const scopedDb: ScopedDb = async (read) =>
-      await read(asTestRaw<Transaction>(tx));
+      await read(transactionDouble(tx));
     const calls: GradeTierMatchArgs[] = [];
     const output = await computeVerdictBatch({
       abortSignal: new AbortController().signal,
@@ -713,8 +712,7 @@ describe("computeVerdictBatch — a failed extraction is not a missing clause", 
         }),
       }),
     };
-    const scopedDb: ScopedDb = async (run) =>
-      await run(asTestRaw<Transaction>(tx));
+    const scopedDb: ScopedDb = async (run) => await run(transactionDouble(tx));
     return await computeVerdictBatch({
       abortSignal,
       organizationId: toSafeId<"organization">("org"),

@@ -28,7 +28,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 import {
   isTreeParentGuardError,
@@ -715,7 +715,7 @@ if (!databaseUrl || !runPostgresTests) {
           try {
             await tree.insert(observer, scope, [{ id: a, parentId: null }]);
             const holder = holderDb.transaction(async (tx) => {
-              await lockTree(asTestRaw<Transaction>(tx), {
+              await lockTree(testTransaction(tx), {
                 tree: treeName,
                 scopeId: scope.organizationId,
               });
@@ -725,7 +725,7 @@ if (!databaseUrl || !runPostgresTests) {
             await locked.promise;
             const inserted = await failureOf(
               writerDb.transaction(async (tx) => {
-                await setSharedLockTimeout(asTestRaw<Transaction>(tx), 2000);
+                await setSharedLockTimeout(testTransaction(tx), 2000);
                 await tree.insert(tx, scope, [{ id: b, parentId: a }]);
               }),
             );
@@ -766,7 +766,7 @@ if (!databaseUrl || !runPostgresTests) {
           const writerPid = await backendPid(writerDb);
           const holder = holderDb.transaction(async (tx) => {
             await lockTree(
-              asTestRaw<Transaction>(tx),
+              testTransaction(tx),
               treeName === "entities"
                 ? { tree: treeName, scopeId: scope.workspaceId }
                 : { tree: treeName, scopeId: scope.organizationId },
@@ -778,7 +778,7 @@ if (!databaseUrl || !runPostgresTests) {
 
           const reparent = failureOf(
             writerDb.transaction(async (tx) => {
-              await setSharedLockTimeout(asTestRaw<Transaction>(tx), 10_000);
+              await setSharedLockTimeout(testTransaction(tx), 10_000);
               await tree.setParent(tx, b, a);
             }),
           );
@@ -828,10 +828,7 @@ if (!databaseUrl || !runPostgresTests) {
 
               const firstMove = failureOf(
                 firstDb.transaction(async (tx) => {
-                  await setSharedLockTimeout(
-                    asTestRaw<Transaction>(tx),
-                    10_000,
-                  );
+                  await setSharedLockTimeout(testTransaction(tx), 10_000);
                   await tree.setParent(tx, firstChild, firstParent);
                   updated.resolve(undefined);
                   await release.promise;
@@ -849,10 +846,7 @@ if (!databaseUrl || !runPostgresTests) {
 
               const secondMove = failureOf(
                 secondDb.transaction(async (tx) => {
-                  await setSharedLockTimeout(
-                    asTestRaw<Transaction>(tx),
-                    10_000,
-                  );
+                  await setSharedLockTimeout(testTransaction(tx), 10_000);
                   await tree.setParent(tx, firstParent, firstChild);
                 }),
               );
@@ -936,7 +930,7 @@ if (!databaseUrl || !runPostgresTests) {
     (db: GatedTestDb, instrument: Instrument): ScopedDb =>
     async (run) =>
       await db.transaction(async (tx) => {
-        const raw = asTestRaw<Transaction>(tx);
+        const raw = testTransaction(tx);
         await setSharedLockTimeout(raw, 10_000);
         return await run(instrumented(raw, instrument));
       });

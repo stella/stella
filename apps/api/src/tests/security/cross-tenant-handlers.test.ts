@@ -40,7 +40,6 @@ import { dbClock } from "@stll/test-kit/db";
 import { createTestState } from "@stll/test-state";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   agentSkills,
@@ -352,6 +351,7 @@ import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestWithdrawalCopyReader } from "@/api/tests/helpers/withdrawn-copy-reader";
 import { createRlsDesktopCredentials } from "@/api/tests/security/rls-desktop-credentials";
 import {
@@ -5246,7 +5246,7 @@ testState.beforeAll(async () => {
   const prepareAction = async () => {
     const prepared = await testDb.transaction(async (tx) => {
       const action = await prepareOutboundAction({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         organizationId: ids.orgB,
         userId: ids.userA1,
         chatThreadId: chatThreadB,

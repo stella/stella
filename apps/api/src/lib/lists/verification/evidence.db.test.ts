@@ -12,7 +12,6 @@ import { sql } from "drizzle-orm";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   entityVersions,
@@ -26,7 +25,7 @@ import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readVerificationEvidence } from "@/api/lib/lists/verification/evidence";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -196,7 +195,7 @@ const readEvidence = async () =>
   await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
     return await readVerificationEvidence({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       workspaceId,
       listId,
     });

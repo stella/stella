@@ -11,7 +11,7 @@ import {
   aggregateExecutionRows,
   aggregateFences,
 } from "@/api/tests/fixtures/aggregate-lock-order";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { savepointDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   ADVISORY_LOCK_MODES,
@@ -40,13 +40,14 @@ const recorder = (advisoryKey2?: number) => {
   const rollback = (): never => {
     throw new TransactionRollbackError();
   };
-  const tx = asTestRaw<Transaction>({
-    execute,
-    rollback,
-    transaction: async (run: (child: Transaction) => Promise<unknown>) =>
-      await run(asTestRaw<Transaction>({ execute, rollback })),
-  });
-  return { tx, statements, parameters };
+  const savepoint = (): Transaction =>
+    savepointDouble({
+      execute,
+      rollback,
+      transaction: async (run: (child: Transaction) => Promise<unknown>) =>
+        await run(savepoint()),
+    });
+  return { tx: savepoint(), statements, parameters };
 };
 
 for (const mode of ADVISORY_LOCK_MODES) {

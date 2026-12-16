@@ -18,6 +18,7 @@ import {
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const loadActiveMcpConnectionsForUserMock = mock();
 const refreshCachedMcpToolsForConnectionMock = mock(async () => undefined);
@@ -96,9 +97,9 @@ const createContext = (
   };
   const scopedDb: ScopedDb = async <T>(
     callback: (transaction: Transaction) => Promise<T>,
-  ) => await callback(asTestRaw<Transaction>(tx));
+  ) => await callback(transactionDouble(tx));
   const safeDb: AuthorizedMcpRequestContext["safeDb"] = async (callback) =>
-    Result.ok(await callback(asTestRaw<Transaction>(tx)));
+    Result.ok(await callback(transactionDouble(tx)));
 
   return authorizedMcpContextForTest({
     accessibleWorkspaceIds: [],

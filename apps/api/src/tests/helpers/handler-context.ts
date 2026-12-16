@@ -18,6 +18,7 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { executeRowsScopedDb } from "@/api/tests/helpers/pglite-rows-scoped-db";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import type { DriverTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabaseTransaction } from "@/api/tests/security/test-utils";
 
 type OrganizationTestPrincipal = {
@@ -27,7 +28,7 @@ type OrganizationTestPrincipal = {
 
 /** Run handler authorization against the fixture's actual scoped database. */
 export const createOrganizationScopedTestDb = (
-  database: RlsDatabase,
+  database: RlsDatabase<DriverTransaction>,
   { organizationId, userId }: OrganizationTestPrincipal,
 ) => executeRowsScopedDb(createScopedDb(database, [], organizationId, userId));
 

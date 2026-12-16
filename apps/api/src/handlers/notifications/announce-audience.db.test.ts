@@ -28,6 +28,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -64,7 +65,7 @@ const readAudience = async (
       organizationId,
       serverValidatedWorkspaceIds: [],
       userId,
-    })(async (tx) => await read(asTestRaw<Transaction>(tx)))
+    })(async (tx) => await read(testTransaction(tx)))
   )
     .map((row) => row.userId)
     .toSorted();

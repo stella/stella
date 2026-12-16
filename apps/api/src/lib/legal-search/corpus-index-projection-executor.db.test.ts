@@ -47,7 +47,7 @@ import {
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { unknownShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -389,9 +389,7 @@ let db: ReturnType<typeof drizzle>;
 const runInTransaction = async <TResult>(
   operation: (tx: Transaction) => Promise<TResult>,
 ): Promise<TResult> =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 const unusedIngest = async () =>
   panic("An idle projection cycle must not reach the engine");

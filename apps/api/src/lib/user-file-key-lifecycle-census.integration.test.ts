@@ -9,7 +9,6 @@ import { createTestState } from "@stll/test-state";
 
 import { ACCOUNT_EXPORT_PROJECTIONS } from "@/api/account-export-projections";
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   chatThreads,
   entityDeletionCleanupRequests,
@@ -67,6 +66,7 @@ import {
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -297,7 +297,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
     await database.transaction(async (tx) => {
       await recordOrganizationStorageTeardown({
         organizationId: fixture.organizationId,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
       });
     });
     const requests = await database
@@ -317,7 +317,7 @@ describe.skipIf(!enabled)("user file key lifecycle census", () => {
     await database
       .transaction(async (tx) => {
         await deleteUserFiles({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           currentUserId: fixture.userId,
           retainedWorkspaceIds: [],
           s3KeysToDelete: accountDeletionKeys,

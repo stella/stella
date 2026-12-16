@@ -31,6 +31,7 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedDbMock,
   createSelectQueryMock,
@@ -98,7 +99,7 @@ const copyFileObjectsMock = mock(
 );
 
 const createFileDeletionTx = () =>
-  asTestRaw<Transaction>({
+  transactionDouble({
     select: () => createSelectQueryMock([]),
     selectDistinct: () => createSelectQueryMock([]),
   });

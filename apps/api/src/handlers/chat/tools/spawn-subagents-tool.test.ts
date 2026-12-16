@@ -10,7 +10,6 @@ import {
 import { SUBAGENT_TITLE_MAX_CHARS } from "@stll/api-contract/spawn-subagents";
 import { createTestState } from "@stll/test-state";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { env } from "@/api/env";
 import type {
@@ -45,7 +44,7 @@ import {
   UsageLimitExceededError,
 } from "@/api/lib/errors/tagged-errors";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const testState = createTestState({ file: import.meta.path, config: env });
 
@@ -190,7 +189,7 @@ const rawBoundary: ChatThirdPartyBoundary = { type: "raw" };
 /** Runs `fn` against a stub `Transaction` — real content doesn't matter
  *  since `assertUsageAvailable` is mocked above and never reads it. */
 const passthroughSafeDb: SafeDb = async (fn) =>
-  Result.ok(await fn(asTestRaw<Transaction>({})));
+  Result.ok(await fn(transactionDouble({})));
 
 const buildToolDefinition = (
   buildSubagentToolset: (

@@ -5,7 +5,6 @@ import { eq, inArray } from "drizzle-orm";
 import { DOCX_MIME_TYPE, PDF_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import {
   BUFFER_OBJECT_CLEANUP_INTENT_STATUS,
@@ -51,6 +50,7 @@ import {
   seedReadyOrganizationAuditExport,
 } from "@/api/tests/helpers/organization-audit-export";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -624,7 +624,7 @@ beforeAll(async () => {
       await completeOrganizationDeletion({
         deletedBy: userId,
         organizationId,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
       }),
   );
 });
@@ -655,7 +655,7 @@ afterAll(async () => {
       await completeOrganizationDeletion({
         deletedBy: fixture.userId,
         organizationId: fixture.otherOrganizationId,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
       }),
   );
   await testDb
@@ -848,7 +848,7 @@ describe("organization deletion storage teardown", () => {
             deletedBy: fixture.userId,
             organizationId: fixture.otherOrganizationId,
             pagesMax: 1,
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
           }),
       )
       .then(

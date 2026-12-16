@@ -11,7 +11,6 @@ import {
 } from "@stll/api-contract/signals";
 import type { PermissionInput } from "@stll/permissions";
 
-import type { Transaction } from "@/api/db/root";
 import { resultTx } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { SIGNAL_EVENT_TYPE, signals } from "@/api/db/schema";
@@ -27,6 +26,7 @@ import {
 import { withSignalRequestAuthorization } from "@/api/lib/signals/proofs/may-create-signal-request";
 import { withVisibleSignal } from "@/api/lib/signals/proofs/signal-visible-to";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -194,7 +194,7 @@ describe("signal authorization evidence", () => {
     const outcome = await testDb.transaction(async (transaction) =>
       withVisibleSignal(
         {
-          tx: asTestRaw<Transaction>(transaction),
+          tx: testTransaction(transaction),
           organizationId: ids.orgA,
           actorUserId: ids.userA1,
           memberRole: owner(),
@@ -251,7 +251,7 @@ describe("signal authorization evidence", () => {
     const outcome = await testDb.transaction(async (transaction) =>
       withSignalRequestAuthorization(
         {
-          tx: asTestRaw<Transaction>(transaction),
+          tx: testTransaction(transaction),
           organizationId: ids.orgA,
           actorUserId: ids.userA1,
           memberRole: owner(),

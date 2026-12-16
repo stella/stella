@@ -7,7 +7,6 @@ import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
 import { createTestState } from "@stll/test-state";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { hostedUsageWebhookEvents, usagePolicies } from "@/api/db/schema";
 import { env } from "@/api/env";
 import {
@@ -24,7 +23,7 @@ import type {
   RecordingAnalytics,
   RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -100,7 +99,7 @@ describe("receiveHostedUsageWebhook — ignored event records", () => {
   let client: Awaited<ReturnType<typeof createTestPglite>>;
   let db: ReturnType<typeof drizzle>;
   const runTransaction: WebhookTransactionRunner = async (fn) =>
-    await db.transaction(async (tx) => await fn(asTestRaw<Transaction>(tx)));
+    await db.transaction(async (tx) => await fn(testTransaction(tx)));
 
   testState.beforeAll(async () => {
     client = await createTestPglite();

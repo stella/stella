@@ -3,13 +3,12 @@ import { describe, expect, test } from "bun:test";
 
 import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
-import type { Transaction } from "@/api/db/root";
 import { createMembershipFence } from "@/api/lib/review-organization/reset";
 import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-access-state";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { ORGANIZATION_DELETION_FOR_TEST_SQL } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -62,7 +61,7 @@ if (!databaseUrl || !enabled) {
             await release.promise;
           });
           const fenced = reset.db.transaction(async (tx) => {
-            await fence.assert(asTestRaw<Transaction>(tx));
+            await fence.assert(testTransaction(tx));
           });
           await held.promise;
 
@@ -100,7 +99,7 @@ if (!databaseUrl || !enabled) {
           const refused = await Result.tryPromise({
             try: async () =>
               await reset.db.transaction(async (tx) => {
-                await next.assert(asTestRaw<Transaction>(tx));
+                await next.assert(testTransaction(tx));
               }),
             catch: (cause) => cause,
           });

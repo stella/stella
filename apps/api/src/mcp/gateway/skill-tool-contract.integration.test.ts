@@ -1,4 +1,3 @@
-import { Result } from "better-result";
 import {
   afterAll,
   afterEach,
@@ -13,7 +12,7 @@ import * as v from "valibot";
 
 import { listSkillMetadata } from "@stll/skills";
 
-import type { Transaction } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import type { CachedMcpToolDefinition } from "@/api/db/schema";
 import { agentSkills, libraryUsageEvents } from "@/api/db/schema";
@@ -32,6 +31,7 @@ import { uncheckedMcpToolName } from "@/api/tests/helpers/mcp-tool-args";
 import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -59,10 +59,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  safeDb = async (callback) =>
-    await Result.tryPromise(
-      async () => await callback(asTestRaw<Transaction>(testDb)),
-    );
+  safeDb = safeDbFromScoped(transactionScopedDb(testDb));
 });
 
 afterAll(async () => {

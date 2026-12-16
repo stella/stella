@@ -3,7 +3,6 @@ import { panic, Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -39,6 +38,7 @@ import { readCaseLawRankingSignals } from "@/api/lib/legal-search/corpus-index-p
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -275,7 +275,7 @@ describe.skipIf(!runEngineTests)(
       const signals = await db.transaction(
         async (tx) =>
           await readCaseLawRankingSignals(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             fixtures.map(({ id }) => id),
           ),
       );

@@ -29,6 +29,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import updateAIConfig from "./update-ai-config";
 
@@ -71,7 +72,7 @@ const createSettingsDb = (
   };
   let written: typeof row | undefined;
   let operations = 0;
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     insert: () => ({
       values: (value: typeof row) => ({
         onConflictDoUpdate: () => {

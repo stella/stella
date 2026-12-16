@@ -12,7 +12,6 @@ import { drizzle } from "drizzle-orm/pglite";
 import { DOCX_MIME_TYPE } from "@stll/api-contract/mime-types";
 
 import { organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   searchProjectionRepairQueue,
@@ -35,6 +34,10 @@ import type {
   SearchProjectionRepairDeps,
 } from "@/api/lib/search/projection-repair-queue";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 setDefaultTimeout(120_000);
@@ -115,8 +118,6 @@ const copiesOwnedBy = (owner: SearchIndexOwner): SafeId<"entity">[] =>
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
-
-const asTx = () => asTestRaw<Transaction>(db);
 
 const queuedSourceIds = async () =>
   (
@@ -213,7 +214,7 @@ test("every copy's mark shares the fate of the duplicate transaction", async () 
   // type-aware lint; capture the rejection explicitly instead.
   const rejection: unknown = await db
     .transaction(async (tx) => {
-      await enqueueEntitySearchRepairs(asTestRaw<Transaction>(tx), marked);
+      await enqueueEntitySearchRepairs(testTransaction(tx), marked);
       throw new Error("duplicate failed after the copies were written");
     })
     .then(
@@ -225,7 +226,7 @@ test("every copy's mark shares the fate of the duplicate transaction", async () 
   expect(await queuedSourceIds()).toEqual([]);
 
   await db.transaction(async (tx) => {
-    await enqueueEntitySearchRepairs(asTestRaw<Transaction>(tx), marked);
+    await enqueueEntitySearchRepairs(testTransaction(tx), marked);
   });
 
   expect(await queuedSourceIds()).toEqual([...marked].toSorted());
@@ -233,7 +234,9 @@ test("every copy's mark shares the fate of the duplicate transaction", async () 
 
 test("a drain rebuilds every copy once, including extraction-owned content", async () => {
   const marked = duplicatedCopies.map((copy) => copy.entityId);
-  await enqueueEntitySearchRepairs(asTx(), marked);
+  await transactionScopedDb(db)(
+    async (tx) => await enqueueEntitySearchRepairs(tx, marked),
+  );
 
   const repaired: string[] = [];
   const outcome = await drainSearchProjectionRepairQueue({

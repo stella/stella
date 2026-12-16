@@ -18,7 +18,6 @@ import type {
 } from "@stll/sanctions";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   sanctionsEditionEntries,
@@ -54,6 +53,7 @@ import {
   installRecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import {
@@ -268,7 +268,7 @@ beforeAll(async () => {
   requestDb = async (fn) =>
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella`);
-      return await fn(asTestRaw<Transaction>(tx));
+      return await fn(testTransaction(tx));
     });
   for (const source of sanctionsSourceIds()) {
     await seedSource(source);

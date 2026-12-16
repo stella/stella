@@ -17,7 +17,7 @@ import {
   readReferenceRateHistory,
   refreshReferenceRateSeries,
 } from "@/api/lib/reference-rates/store";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -54,7 +54,7 @@ const readAsRequest = async <T>(
 ): Promise<T> =>
   await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL ROLE stella`);
-    return await read(asTestRaw<Transaction>(tx));
+    return await read(testTransaction(tx));
   });
 
 const cnbUrl = REFERENCE_RATE_SERIES["cz-cnb-repo"].sourceUrl;

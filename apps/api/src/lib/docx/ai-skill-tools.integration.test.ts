@@ -1,13 +1,14 @@
 import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
 import type { SafeId, SafeIdType } from "@/api/lib/branded-types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { maybeSkillTools } from "@/api/lib/docx/ai-skill-tools";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -25,10 +26,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  safeDb = async (callback) =>
-    await Result.tryPromise(
-      async () => await callback(asTestRaw<Transaction>(testDb)),
-    );
+  safeDb = safeDbFromScoped(transactionScopedDb(testDb));
 });
 
 afterAll(async () => {

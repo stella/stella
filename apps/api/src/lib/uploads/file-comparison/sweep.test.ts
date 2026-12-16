@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { DeleteOrganizationFileError } from "@/api/lib/files/delete-organization-file";
 import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-usage";
@@ -9,7 +8,7 @@ import {
   FileComparisonSweepError,
   sweepExpiredFileComparisonUploads,
 } from "@/api/lib/uploads/file-comparison/sweep";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const ORGANIZATION_ID = "org_1";
 const FIRST_ID = "11111111-1111-4111-8111-111111111111";
@@ -41,7 +40,7 @@ const createHarness = ({
   const selectLimits: number[] = [];
   const rowDeletes: number[] = [];
 
-  const transaction = asTestRaw<Transaction>({
+  const transaction = transactionDouble({
     select: () => ({
       from: () => ({
         where: () => ({

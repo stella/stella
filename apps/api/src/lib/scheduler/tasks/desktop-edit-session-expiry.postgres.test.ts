@@ -37,6 +37,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 import { expireDesktopEditSessions } from "./desktop-edit-session-expiry";
@@ -156,7 +157,7 @@ if (!databaseUrl || !runPostgresTests) {
             await Result.tryPromise(
               async () =>
                 await db.transaction(
-                  async (tx) => await run(asTestRaw<Transaction>(tx)),
+                  async (tx) => await run(testTransaction(tx)),
                 ),
             ),
         );

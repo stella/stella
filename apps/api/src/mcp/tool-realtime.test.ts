@@ -1,7 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
 import path from "node:path";
 
-import type { Transaction } from "@/api/db/root";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { announceResourceSetUpdates } from "@/api/lib/resource-set-realtime";
@@ -13,13 +12,14 @@ import type { McpToolHandler } from "@/api/mcp/tool-types";
 import { bindWorkspaceRecorder, errorResult } from "@/api/mcp/tool-utils";
 import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 type AnnounceOptions = Parameters<typeof announceResourceSetUpdates>[0];
 
 const ORGANIZATION_ID = toSafeId<"organization">("org_1");
 const WORKSPACE_ID = toSafeId<"workspace">("ws_1");
 const OTHER_WORKSPACE_ID = toSafeId<"workspace">("ws_2");
-const TX = asTestRaw<Transaction>({});
+const TX = transactionDouble({});
 const SUCCESS = { status: "success", data: { updated: true } };
 
 const auditEvent = (): AuditEvent =>

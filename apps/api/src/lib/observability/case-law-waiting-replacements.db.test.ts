@@ -9,14 +9,13 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import "@/api/tests/setup-env";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { readCaseLawFreshnessReportTx } from "@/api/lib/observability/case-law-freshness-metrics";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const GENERATIONS = [
@@ -105,8 +104,7 @@ afterAll(async () => {
 
 test("every active generation reports its waiting replacements, a building one included", async () => {
   const report = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
   expect(
     report.waitingReplacements.map(({ generation, indexId, count }) => ({

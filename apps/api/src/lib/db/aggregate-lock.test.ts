@@ -16,6 +16,10 @@ import {
 } from "@/api/tests/fixtures/aggregate-lock-order";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  savepointDouble,
+  transactionDouble,
+} from "@/api/tests/helpers/test-transaction";
 import { createSelectQueryMock } from "@/api/tests/scoped-db-mock";
 
 import {
@@ -44,7 +48,7 @@ test.each(["present", "missing"] as const)(
     const organizationId = mintAuthProviderId<"organization">();
     const statements: ReturnType<PgDialect["sqlToQuery"]>[] = [];
     const dialect = new PgDialect();
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: async (statement: SQL) => {
         const query = dialect.sqlToQuery(statement);
         statements.push(query);
@@ -89,7 +93,7 @@ test.each(["present", "missing"] as const)(
 
 test("an empty invoice matter plan refuses before any lock query", async () => {
   let executions = 0;
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     execute: async () => {
       executions += 1;
       return [];
@@ -111,7 +115,7 @@ test("an overflowing invoice matter plan refuses before acquiring any matter loc
     LIMITS.invoiceLinesPerInvoice + 1,
   );
   let executions = 0;
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     selectDistinct: () => createSelectQueryMock(lines),
     execute: async () => {
       executions += 1;
@@ -152,7 +156,7 @@ describe("case-law source lock order", () => {
   const transaction = () => {
     const dialect = new PgDialect();
     const statements: string[] = [];
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: async (statement: SQL) => {
         statements.push(dialect.sqlToQuery(statement).sql);
         return [];
@@ -239,7 +243,7 @@ describe("case-law source lock order", () => {
 test("the flow cap owner opens one transaction and holds the organization, then its fence, before running the decision", async () => {
   const events: string[] = [];
   const statements: string[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     execute: async (statement: SQL) => {
       events.push("locked");
       statements.push(new PgDialect().sqlToQuery(statement).sql);
@@ -507,23 +511,17 @@ describe("aggregate acquisition ordering", () => {
           },
         }),
       });
-      const tx = asTestRaw<Transaction>({
-        rollback: () => {
-          throw new TransactionRollbackError();
-        },
-        execute,
-        select,
-        transaction: async (run: (child: Transaction) => Promise<unknown>) =>
-          await run(
-            asTestRaw<Transaction>({
-              rollback: () => {
-                throw new TransactionRollbackError();
-              },
-              execute,
-              select,
-            }),
-          ),
-      });
+      const savepoint = (): Transaction =>
+        savepointDouble({
+          rollback: () => {
+            throw new TransactionRollbackError();
+          },
+          execute,
+          select,
+          transaction: async (run: (child: Transaction) => Promise<unknown>) =>
+            await run(savepoint()),
+        });
+      const tx = savepoint();
       await withAggregateLock({ ...fixture.workspace, tx });
       const result = await lockRequestReceiptPrincipalRows({
         tx,
@@ -562,26 +560,20 @@ describe("aggregate acquisition ordering", () => {
   test("a principal-scoped NOWAIT request receipt permits later handler aggregate locks", async () => {
     const fixture = fences();
     const statements: ReturnType<PgDialect["sqlToQuery"]>[] = [];
-    const tx = asTestRaw<Transaction>({
-      rollback: () => {
-        throw new TransactionRollbackError();
-      },
-      execute: async (statement: SQL) => {
-        statements.push(new PgDialect().sqlToQuery(statement));
-        return aggregateExecutionRows(statement);
-      },
-      transaction: async (
-        run: (transaction: Transaction) => Promise<unknown>,
-      ) =>
-        await run(
-          asTestRaw<Transaction>({
-            rollback: () => {
-              throw new TransactionRollbackError();
-            },
-            execute: tx.execute,
-          }),
-        ),
-    });
+    const savepoint = (): Transaction =>
+      savepointDouble({
+        rollback: () => {
+          throw new TransactionRollbackError();
+        },
+        execute: async (statement: SQL) => {
+          statements.push(new PgDialect().sqlToQuery(statement));
+          return aggregateExecutionRows(statement);
+        },
+        transaction: async (
+          run: (transaction: Transaction) => Promise<unknown>,
+        ) => await run(savepoint()),
+      });
+    const tx = savepoint();
     expect(
       await withAggregateLock({
         ...fixture.requestReceipt,

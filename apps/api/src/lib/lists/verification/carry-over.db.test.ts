@@ -12,7 +12,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, asc, eq, sql, TransactionRollbackError } from "drizzle-orm";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   legalListClaimCarryOutcomes,
@@ -34,7 +33,7 @@ import { readReviewHistory } from "@/api/lib/lists/verification/review-history";
 import { completeVerificationRun } from "@/api/lib/lists/verification/run-persistence";
 import { isPgConstraintError, PG_ERROR } from "@/api/lib/pg-error";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedQuery,
   getTestDb,
@@ -608,7 +607,7 @@ describe("completing the next run of a document", () => {
     const history = await raw(
       async (tx) =>
         await readReviewHistory({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           workspaceId,
           organizationId,
           runId: newRunId,

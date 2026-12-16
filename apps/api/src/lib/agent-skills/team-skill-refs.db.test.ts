@@ -3,11 +3,10 @@ import { eq, inArray } from "drizzle-orm";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { agentSkills } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { ACTIVE_SKILL_BODY_PROMPT_MAX_CHARS } from "@/api/lib/agent-skills/skills";
 import type { SafeId } from "@/api/lib/branded-types";
 import { insertTestSkill } from "@/api/tests/helpers/agent-skill-db";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -64,8 +63,7 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
-const scopedDb: ScopedDb = async (fn) =>
-  await fn(asTestRaw<Transaction>(testDb));
+const scopedDb: ScopedDb = async (fn) => await transactionScopedDb(testDb)(fn);
 
 const ref = (slug: string) => `[${slug}](#stella-skill-ref=${slug})`;
 

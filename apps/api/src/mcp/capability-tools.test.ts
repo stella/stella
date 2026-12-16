@@ -16,7 +16,6 @@ import { sha256Hex } from "@stll/sha256/bun";
 import { createTestState } from "@stll/test-state";
 
 import { member } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { workspaceViews } from "@/api/db/schema";
 import {
   auditLogs,
@@ -76,6 +75,7 @@ import { installRecordingAnalytics } from "@/api/tests/helpers/recording-telemet
 import type { RecordingAnalytics } from "@/api/tests/helpers/recording-telemetry";
 import { repositoryCapabilityCatalog } from "@/api/tests/helpers/repository-capability-catalog";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import {
   createScopedDbMock,
   createSelectQueryMock,
@@ -2829,7 +2829,7 @@ describe("handlerCtx capability authorization lifetime", () => {
       request: new Request("http://localhost/mcp"),
       workspaceId: toSafeId<"workspace">("ws_1"),
     });
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       insert: () => ({
         values: async (rows: Record<string, unknown>[]) => {
           inserted = rows;

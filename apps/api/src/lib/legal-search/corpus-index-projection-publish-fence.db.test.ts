@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -19,7 +18,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { travelCorpusProjectionClock } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -56,15 +55,12 @@ const acceptAppendAt = async (acceptedAt: Date) =>
 const censusCandidates = async () =>
   await db.transaction(
     async (tx) =>
-      await readAppliedCorpusProjectionCensusPageTx(
-        asTestRaw<Transaction>(tx),
-        {
-          ...TARGET,
-          indexId: INDEX_ID,
-          after: null,
-          limit: 8,
-        },
-      ),
+      await readAppliedCorpusProjectionCensusPageTx(testTransaction(tx), {
+        ...TARGET,
+        indexId: INDEX_ID,
+        after: null,
+        limit: 8,
+      }),
   );
 
 beforeAll(async () => {
@@ -134,7 +130,7 @@ test("cleanup of an accepted append waits out the same publish barrier", async (
   expect(
     await db.transaction(
       async (tx) =>
-        await repairAppliedCorpusProjectionDriftTx(asTestRaw<Transaction>(tx), {
+        await repairAppliedCorpusProjectionDriftTx(testTransaction(tx), {
           ...TARGET,
           indexId: INDEX_ID,
           revisions: [REVISION],

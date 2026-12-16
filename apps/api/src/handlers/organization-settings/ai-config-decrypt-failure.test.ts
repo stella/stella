@@ -25,6 +25,7 @@ import {
   assertSettingsFailureConfidential,
 } from "@/api/tests/helpers/settings-failure-confidentiality";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import readAIConfig from "./read-ai-config";
 import updateAIConfig from "./update-ai-config";
@@ -58,7 +59,7 @@ const updateBody = {
   decision: null,
 };
 
-const writeRejectingTx = asTestRaw<Transaction>({
+const writeRejectingTx = transactionDouble({
   insert: () => {
     throw new Error("the stored AI config must not be overwritten");
   },

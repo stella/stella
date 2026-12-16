@@ -14,7 +14,7 @@ import {
   corpusProjectionNextCommittedIndexQuery,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { planLines } from "@/api/tests/helpers/explain-plan";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const GENERATION = "case_law_v5";
@@ -104,7 +104,7 @@ type Plan = { text: string; rows: number; buffers: number };
 
 const explain = async (query: (tx: Transaction) => SQL): Promise<Plan> =>
   await db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     // A table this small lets the planner scan where production, with
     // millions of settled rows, probes the partial index; pin that shape.
     await tx.execute(sql`SET LOCAL enable_seqscan = off`);

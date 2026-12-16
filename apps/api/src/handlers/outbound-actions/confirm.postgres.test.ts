@@ -12,7 +12,6 @@ import { createTestClock } from "@stll/test-kit";
 import { dbClock } from "@stll/test-kit/db";
 
 import { member, organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { chatThreads, outboundActions } from "@/api/db/schema";
 import { createSafeDb, markRlsDatabase } from "@/api/db/scoped";
 import { outboundPreviewHash } from "@/api/handlers/outbound-actions/preview";
@@ -29,7 +28,7 @@ import {
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 import { createConfirmOutboundActionHandler } from "./confirm";
 
@@ -110,7 +109,7 @@ if (!databaseUrl || !runPostgres) {
         });
         const prepared = await firstDb.transaction(async (tx) => {
           const action = await prepareOutboundAction({
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             organizationId,
             userId,
             chatThreadId,

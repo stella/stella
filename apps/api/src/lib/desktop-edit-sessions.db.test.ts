@@ -32,7 +32,10 @@ import {
   mintAuthProviderId,
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -140,7 +143,7 @@ const sessionScope = async <T>(
     [session.workspaceId],
     session.organizationId,
     session.createdBy,
-  )(async (tx) => await fn(asTestRaw<Transaction>(tx)));
+  )(async (tx) => await fn(testTransaction(tx)));
 
 const readTokenExpiry = async (sessionId: SafeId<"desktopEditSession">) =>
   (
@@ -356,9 +359,12 @@ describe("desktop edit session event state", () => {
 describe("desktop edit session authorization", () => {
   test("authorizes an owner without a matter membership on a client matter", async () => {
     const session = sessions.ownerOnClientMatter;
-    const result = await authorizeDesktopEditSessionWithDb(
-      { sessionId: session.id, sessionToken: session.token },
-      asTestRaw<Transaction>(testDb),
+    const result = await transactionScopedDb(testDb)(
+      async (tx) =>
+        await authorizeDesktopEditSessionWithDb(
+          { sessionId: session.id, sessionToken: session.token },
+          tx,
+        ),
     );
 
     expect(result.status).toBe("authorized");
@@ -366,9 +372,12 @@ describe("desktop edit session authorization", () => {
 
   test("refuses an owner without a matter membership on a matter without a client", async () => {
     const session = sessions.ownerOnPersonalMatter;
-    const result = await authorizeDesktopEditSessionWithDb(
-      { sessionId: session.id, sessionToken: session.token },
-      asTestRaw<Transaction>(testDb),
+    const result = await transactionScopedDb(testDb)(
+      async (tx) =>
+        await authorizeDesktopEditSessionWithDb(
+          { sessionId: session.id, sessionToken: session.token },
+          tx,
+        ),
     );
 
     expect(result.status).toBe("permission-revoked");

@@ -10,7 +10,6 @@ import {
   IMPORT_SOURCE_KEYS,
 } from "@stll/case-law-ingestion-core/ingestion-constants";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawSources,
   corpusIndexGenerations,
@@ -28,7 +27,7 @@ import {
   readCaseLawFreshnessReportTx,
   readServedCaseLawBacklogTx,
 } from "@/api/lib/observability/case-law-freshness-metrics";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const GENERATION = "case_law_v5";
@@ -271,7 +270,7 @@ test("source-age bindings and rows omit inactive opt-in sources and retain legac
       const report = await observedDb.transaction(
         async (tx) =>
           await readCaseLawFreshnessReportTx(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             readAdapterActivation(env),
           ),
       );
@@ -294,8 +293,7 @@ test("source-age bindings and rows omit inactive opt-in sources and retain legac
 
 test("an absent identifier checkpoint has no completed-pass age or repair count", async () => {
   const report = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
 
   expect(report.lastCompletedIdentifierPass).toBeNull();
@@ -303,8 +301,7 @@ test("an absent identifier checkpoint has no completed-pass age or repair count"
 
 test("counts the serving generation's pending projections and reports only enabled scheduled-source freshness", async () => {
   const report = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
 
   // The serving generation's two pending states. The other generation's
@@ -325,8 +322,7 @@ test("counts the serving generation's pending projections and reports only enabl
     .set({ createdAt: OLD, desiredAt: null })
     .where(eq(corpusIndexProjectionStates.entityId, ids[7]!));
   const fallbackReport = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
   expect(measuredSeconds(fallbackReport)).toBeGreaterThanOrEqual(7100);
   expect(fallbackReport.oldestUnpublishedAge).toMatchObject({
@@ -363,8 +359,7 @@ test("the oldest pending state counts wherever its retry puts it in the queue", 
     desiredAt: MONTH_OLD,
   });
   const report = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
 
   expect(measuredSeconds(report)).toBeGreaterThanOrEqual((29 * DAY_MS) / 1000);
@@ -372,8 +367,7 @@ test("the oldest pending state counts wherever its retry puts it in the queue", 
 
 test("a jurisdiction flipped to a partial generation counts that generation's queue", async () => {
   const before = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
   await db.insert(corpusIndexGenerations).values({
     family: "case_law",
@@ -395,8 +389,7 @@ test("a jurisdiction flipped to a partial generation counts that generation's qu
     desiredAt: TWO_MONTHS_OLD,
   });
   const unflipped = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
   expect(unflipped.backlogItems).toBe(before.backlogItems);
 
@@ -407,8 +400,7 @@ test("a jurisdiction flipped to a partial generation counts that generation's qu
     fromGeneration: GENERATION,
   });
   const flipped = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
 
   // Czech readers are served from the partial generation now, so its pending
@@ -426,8 +418,7 @@ test("a queue past the scan cap reports the cap and says so", async () => {
     FROM generate_series(1, ${CASE_LAW_FRESHNESS_SCAN_CAP}) AS generated(n)
   `);
   const report = await db.transaction(
-    async (tx) =>
-      await readCaseLawFreshnessReportTx(asTestRaw<Transaction>(tx)),
+    async (tx) => await readCaseLawFreshnessReportTx(testTransaction(tx)),
   );
 
   expect(report.backlogItems).toBe(CASE_LAW_FRESHNESS_SCAN_CAP);
@@ -461,7 +452,7 @@ test("one cap covers every served generation", async () => {
   `);
   const backlog = await db.transaction(
     async (tx) =>
-      await readServedCaseLawBacklogTx(asTestRaw<Transaction>(tx), [
+      await readServedCaseLawBacklogTx(testTransaction(tx), [
         OTHER_GENERATION,
         PARTIAL_GENERATION,
         THIRD_GENERATION,

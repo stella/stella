@@ -3,7 +3,6 @@ import { describe, expect, test } from "bun:test";
 import type { SQL } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { CHAT_TOOL_SEARCH_CANDIDATES_PER_HIT } from "@/api/handlers/chat/tools/chat-tool-copies";
 import { PAST_CHAT_SCOPE_TYPE } from "@/api/handlers/chat/tools/past-chat-tools";
@@ -11,6 +10,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { LIMITS } from "@/api/lib/limits";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   createChatHistoryTools,
@@ -36,7 +36,7 @@ const createSafeDbCapture = () => {
     },
   };
   const safeDb: SafeDb = async (callback) =>
-    Result.ok(await callback(asTestRaw<Transaction>(tx)));
+    Result.ok(await callback(transactionDouble(tx)));
 
   return { queries, safeDb };
 };

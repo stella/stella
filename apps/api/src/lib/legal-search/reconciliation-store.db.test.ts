@@ -42,7 +42,7 @@ import {
   retireReconciliationItem,
   selectDueReconciliationItems,
 } from "@/api/lib/legal-search/reconciliation-store";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 import {
   fingerprintReconciliationPayload,
@@ -61,9 +61,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof connect>;
 
 const scopedDb: ScopedDb = async (callback) =>
-  await db.transaction(
-    async (tx) => await callback(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await callback(testTransaction(tx)));
 const LEASE_TOKEN = createSafeId<"caseLawSourceIngestionLease">();
 
 beforeAll(async () => {

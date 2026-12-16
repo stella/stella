@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 
 import { createTestClock } from "@stll/test-kit";
 
-import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -13,6 +12,7 @@ import type { TemplatePersistenceResult } from "@/api/db/schema";
 import { createScopedDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -141,7 +141,7 @@ describe("a receipt stored under an earlier input name", () => {
     await run.scopedDb(
       async (tx) =>
         await recordTemplatePersistenceReceipt({
-          tx: asTestRaw<Transaction>(tx),
+          tx: testTransaction(tx),
           organizationId: run.organizationId,
           workspaceId: run.workspaceId,
           userId: run.userId,

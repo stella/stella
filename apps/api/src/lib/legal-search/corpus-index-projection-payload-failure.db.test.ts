@@ -47,7 +47,7 @@ import { CORPUS_TRANSFER_MAX_BYTES } from "@/api/lib/legal-search/corpus-storage
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -77,7 +77,7 @@ test("a decision in a language its jurisdiction does not declare is persisted as
   const lease = (
     await db.transaction(
       async (tx) =>
-        await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+        await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
           family: TARGET.family,
           generation: TARGET.generation,
           scope: { type: "subjects", entityIds: [row.id] },
@@ -108,7 +108,7 @@ test("a decision in a language its jurisdiction does not declare is persisted as
     await db.transaction(
       async (tx) =>
         await classifyCorpusProjectionReservationFailureTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           {
             intentId: lease.intentId,
             leaseToken: lease.leaseToken,
@@ -177,7 +177,7 @@ const runInTransaction = async <TResult>(
 ): Promise<TResult> => {
   transactionCount += 1;
   return await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
+    async (tx) => await operation(testTransaction(tx)),
   );
 };
 
@@ -340,7 +340,7 @@ test("a planner-rejected cap-plus-one revision is persisted as blocked", async (
   const lease = (
     await db.transaction(
       async (tx) =>
-        await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+        await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
           family: TARGET.family,
           generation: TARGET.generation,
           scope: { type: "subjects", entityIds: [row.id] },
@@ -383,7 +383,7 @@ test("a planner-rejected cap-plus-one revision is persisted as blocked", async (
     await db.transaction(
       async (tx) =>
         await classifyCorpusProjectionReservationFailureTx(
-          asTestRaw<Transaction>(tx),
+          testTransaction(tx),
           {
             intentId: lease.intentId,
             leaseToken: lease.leaseToken,

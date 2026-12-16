@@ -49,7 +49,7 @@ import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-pu
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const TARGET = {
@@ -70,9 +70,7 @@ const ingested: number[] = [];
 const runInTransaction = async <TResult>(
   operation: (tx: Transaction) => Promise<TResult>,
 ): Promise<TResult> =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 const documentId = (index: number): string =>
   `0198e331-e578-7000-8000-0000000002${String(index).padStart(2, "0")}`;

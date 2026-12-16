@@ -12,7 +12,6 @@ import { waitForExternalState } from "@stll/property-testing/external-state";
 import { childExitStatus } from "@stll/scripts/src/child-exit-status";
 import { dbClock } from "@stll/test-kit/db";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -45,7 +44,7 @@ import {
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { openGatedTestDatabase } from "@/api/tests/gated-test-database";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -461,9 +460,7 @@ const runBuild = async (
   let lockHeld = false;
   return await buildCorpusProjectionRouteOffline({
     runInTransaction: async (operation) =>
-      await db.transaction(
-        async (tx) => await operation(asTestRaw<Transaction>(tx)),
-      ),
+      await db.transaction(async (tx) => await operation(testTransaction(tx))),
     client,
     ...TARGET,
     indexId,

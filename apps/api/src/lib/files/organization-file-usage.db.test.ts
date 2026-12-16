@@ -61,6 +61,7 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { startScopedOnlyS3 } from "@/api/tests/helpers/scoped-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -1115,7 +1116,7 @@ describe("organization file usage", () => {
     );
     expect(intentIds).toHaveLength(1);
     await testDb.transaction(async (tx) => {
-      const transaction = asTestRaw<Transaction>(tx);
+      const transaction = testTransaction(tx);
       expect(
         Result.isOk(
           await lockCopyPublicationIntentsInTransaction({
@@ -1190,7 +1191,7 @@ describe("organization file usage", () => {
       await Result.tryPromise(
         async () =>
           await testDb.transaction(
-            async (tx) => await run(asTestRaw<Transaction>(tx)),
+            async (tx) => await run(testTransaction(tx)),
           ),
       );
     const inFlightDeletes: string[] = [];
@@ -1206,7 +1207,7 @@ describe("organization file usage", () => {
     ).toBe(0);
     expect(inFlightDeletes).toEqual([]);
     await testDb.transaction(async (tx) => {
-      const transaction = asTestRaw<Transaction>(tx);
+      const transaction = testTransaction(tx);
       await tx
         .update(workspaces)
         .set({ status: "deleting" })

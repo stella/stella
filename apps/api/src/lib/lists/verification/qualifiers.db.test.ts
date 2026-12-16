@@ -12,7 +12,6 @@ import { eq, sql } from "drizzle-orm";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   entities,
   entityVersions,
@@ -40,7 +39,7 @@ import {
   readVerificationRun,
 } from "@/api/lib/lists/verification/read-run";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -327,7 +326,7 @@ const readRun = async () => {
   const run = await testDb.transaction(async (tx: TestDatabaseTransaction) => {
     await tx.execute(sql.raw("RESET ROLE"));
     return await readVerificationRun({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       workspaceId,
       runId,
     });
@@ -420,7 +419,7 @@ test("qualifiers follow the facts as they stand when the run is read", async () 
   const routine = await testDb.transaction(
     async (tx: TestDatabaseTransaction) => {
       await tx.execute(sql.raw("RESET ROLE"));
-      const raw = asTestRaw<Transaction>(tx);
+      const raw = testTransaction(tx);
       const inputs = await readRunAttentionInputs({
         tx: raw,
         workspaceId,

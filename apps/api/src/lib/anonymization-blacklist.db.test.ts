@@ -3,7 +3,6 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
 import { anonymizationBlacklistEntries, workspaces } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
   normalizeAnonymizationBlacklistEntry,
   replaceOrganizationAnonymizationBlacklist,
@@ -11,7 +10,7 @@ import {
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -60,7 +59,7 @@ const runReplace = async (terms: { canonical: string; label: string }[]) =>
     return await replaceOrganizationAnonymizationBlacklist({
       entries: terms.map((term) => normalizeAnonymizationBlacklistEntry(term)),
       organizationId,
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       userId,
     });
   });

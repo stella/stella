@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
@@ -10,7 +9,7 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import {
@@ -217,7 +216,7 @@ test("the ingestion role records revisions through the trigger boundary", async 
 
 test("the typed read and proof boundaries return the current revision", async () => {
   const [read, locked, promotion] = await db.transaction(async (tx) => {
-    const transaction = asTestRaw<Transaction>(tx);
+    const transaction = testTransaction(tx);
     return [
       await readCorpusIndexProjectionRevisionTx(transaction, TARGET),
       (await lockCorpusIndexProjectionRevisionTx(transaction, TARGET)).unwrap(),
@@ -256,7 +255,7 @@ test("mutation fences validate registered targets in any caller order", async ()
   });
 
   await db.transaction(async (tx) => {
-    const transaction = asTestRaw<Transaction>(tx);
+    const transaction = testTransaction(tx);
     await lockCorpusIndexProjectionMutationsTx(transaction, [
       LEGISLATION_TARGET,
       TARGET,

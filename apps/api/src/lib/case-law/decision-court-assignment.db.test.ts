@@ -29,7 +29,7 @@ import {
   lockActiveCorpusProjectionSourceTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const FIXTURES = [
@@ -51,7 +51,7 @@ const STORED_AT = new Date("2026-01-01T00:00:00Z");
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 const inTx = async <T>(run: (tx: Transaction) => Promise<T>) =>
-  await db.transaction(async (tx) => await run(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await run(testTransaction(tx)));
 
 // timeout: the isolated PGlite fixture installs the complete schema before seeding.
 beforeAll(async () => {

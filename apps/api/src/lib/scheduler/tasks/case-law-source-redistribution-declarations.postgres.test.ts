@@ -7,13 +7,12 @@ import {
   caseLawHeldDecisionAttachments,
   caseLawSources,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { createSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { HELD_DECISION_MATCH_BASIS } from "@/api/lib/legal-search/held-decision-attachment-values";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { withQueryPerfRollback } from "@/api/tests/query-perf/rollback";
 
 import {
@@ -38,7 +37,7 @@ describe.skipIf(!enabled)(
         async ({ openClient }) => {
           const { db } = openClient({ max: 1 });
           await withQueryPerfRollback(db, async (rollbackTx) => {
-            const tx = asTestRaw<Transaction>(rollbackTx);
+            const tx = testTransaction(rollbackTx);
             const owner = v.parse(
               v.object({
                 actor: v.string(),

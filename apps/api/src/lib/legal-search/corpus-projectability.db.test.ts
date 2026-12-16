@@ -39,6 +39,7 @@ import {
 import type { SchedulerTaskContext } from "@/api/lib/scheduler/types";
 import { heldSchedulerLease } from "@/api/tests/helpers/scheduler-lease";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const CASE_LAW_SOURCE_ID = toSafeId<"caseLawSource">(
@@ -63,7 +64,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const inTx = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await work(testTransaction(tx)));
 
 const register = async (
   generation: "case_law_v5" | "case_law_v6" | "legislation_v2",

@@ -11,7 +11,6 @@ import { readFileSync } from "node:fs";
 import nodePath from "node:path";
 
 import { agentSkills, auditLogs } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { hashSkillContent } from "@/api/lib/agent-skills/content-hash";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -29,7 +28,7 @@ import {
   initAgentAuthTestDb,
   releaseAgentAuthTestDb,
 } from "@/api/tests/helpers/mock-agent-auth-db";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // Default skills arrive with the membership: the real organization plugin
@@ -162,7 +161,7 @@ describe("default skills for a new membership", () => {
     await testDb.transaction(async (tx) => {
       await seedDefaultSkills({
         ...membership,
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
       });
     });
 

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import {
   desktopEditSessions,
   documentProcessingRuns,
@@ -21,7 +20,7 @@ import { FOLIO_COLLAB_ROOM_ACTIVITY_TIMEOUT_MS } from "@/api/lib/folio-collab-ro
 import { cents } from "@/api/lib/money";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -109,7 +108,7 @@ const validate = async (
   db.transaction(
     async (tx) =>
       await validateEntityRemovalState({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         workspaceId,
         entityIds: [createSafeId<"entity">(), f.entityId],
         operation,
@@ -297,7 +296,7 @@ test.each(["desktop", "signing"] as const)(
         const result = await db.transaction(
           async (tx) =>
             await validateEntityRemovalState({
-              tx: asTestRaw<Transaction>(tx),
+              tx: testTransaction(tx),
               workspaceId: f.workspaceId,
               entityIds: [f.entityId],
               operation: "move",

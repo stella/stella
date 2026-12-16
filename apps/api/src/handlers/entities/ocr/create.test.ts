@@ -19,6 +19,7 @@ import {
 import type { PersistManualOcrRunOptions } from "@/api/lib/document-processing-request";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 beforeEach(() => {
   recordAuditEvent.mockClear();
@@ -120,7 +121,7 @@ const lockedRunSelect = (run: LockedRun) => ({
 const createSafeDb =
   (content: unknown): SafeDb =>
   async (callback) => {
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: () => ({
         from: () => ({
           innerJoin: () => ({
@@ -363,7 +364,7 @@ describe("requestManualOcrHandler", () => {
       let retrySet: unknown;
       let retryWhere: SQL | undefined;
       let selectCount = 0;
-      const tx = asTestRaw<Transaction>({
+      const tx = transactionDouble({
         execute: executeParentLock,
         select: () => {
           selectCount += 1;
@@ -491,7 +492,7 @@ describe("requestManualOcrHandler", () => {
       let selectCount = 0;
       let updateSet: unknown;
       let updateWhere: SQL | undefined;
-      const tx = asTestRaw<Transaction>({
+      const tx = transactionDouble({
         execute: executeParentLock,
         select: () => {
           selectCount += 1;
@@ -609,7 +610,7 @@ describe("requestManualOcrHandler", () => {
     async ({ expectedStatus, hasProjection }) => {
       let selectCount = 0;
       let updateSet: unknown;
-      const tx = asTestRaw<Transaction>({
+      const tx = transactionDouble({
         execute: executeParentLock,
         select: () => {
           selectCount += 1;
@@ -728,7 +729,7 @@ describe("requestManualOcrHandler", () => {
     let cancellationSet: Record<string, unknown> | undefined;
     let cancellationWhere: SQL | undefined;
     let selectCount = 0;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: executeParentLock,
       insert: () => ({
         values: () => ({
@@ -822,7 +823,7 @@ describe("requestManualOcrHandler", () => {
         onConflictDoNothing: () => ({ returning: async () => [] }),
       }),
     }));
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: executeParentLock,
       insert,
       select: () => {
@@ -872,7 +873,7 @@ describe("requestManualOcrHandler", () => {
 
   test("locks the source only while its workspace is active", async () => {
     let workspaceQuery: { sql: string; params: unknown[] } | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       execute: executeParentLock,
       select: () => {
         const query = createMockDatabase()

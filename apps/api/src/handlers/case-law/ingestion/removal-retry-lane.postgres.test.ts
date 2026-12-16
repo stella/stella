@@ -61,6 +61,7 @@ import { publisherRefusalFixture } from "@/api/tests/helpers/publisher-read";
 import { publisherRemovalProbe } from "@/api/tests/helpers/publisher-removal-probe";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { waitForBlockedPid } from "@/api/tests/helpers/wait-for-blocked-pid";
 
 const testFetchState = createTestFetch();
@@ -1291,7 +1292,7 @@ if (!databaseUrl || !runPostgresTests) {
               };
             },
           });
-          return await callback(asTestRaw<Transaction>(intercepted));
+          return await callback(testTransaction(intercepted));
         });
 
       const failed = await reconcilePublisherRemovals({

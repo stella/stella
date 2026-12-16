@@ -90,8 +90,10 @@ import {
   unknownShardPositions,
 } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 type ModelledGeneration = "legislation_v2" | "legislation_v4";
@@ -351,7 +353,7 @@ const transactionRunner =
     const dies = crash.type === "transaction" && crash.index === index;
     crashIf(harness, dies && crash.phase === "before", `transaction ${index}`);
     return await db.transaction(async (tx) => {
-      const value = await operation(asTestRaw<Transaction>(tx));
+      const value = await operation(testTransaction(tx));
       crashIf(harness, dies, `commit of transaction ${index}`);
       return value;
     });
@@ -1115,7 +1117,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       const value = census.isOk() ? census.value : panic("Census failed");
       const prove = async () =>
         await db.transaction(async (raw) => {
-          const tx = asTestRaw<Transaction>(raw);
+          const tx = testTransaction(raw);
           return await proveAcceptedCorpusProjectionAppendsTx(tx, {
             indexId: run.indexId,
             census: value,
@@ -1171,7 +1173,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       const erasedAt = await now(run);
       await db.transaction(
         async (tx) =>
-          await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+          await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
             ...run.model.target,
             scope: { type: "subjects", entityIds: [toLegislationId(entityId)] },
             limit: 1,
@@ -1200,18 +1202,15 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       const sweptAt = await now(run);
       await db.transaction(
         async (tx) =>
-          await recoverExpiredCorpusProjectionIntentsTx(
-            asTestRaw<Transaction>(tx),
-            {
-              ...run.model.target,
-              scope: {
-                type: "subjects",
-                entityIds: run.entityIds.map(toLegislationId),
-              },
-              limit: 16,
-              testNow: sweptAt,
+          await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+            ...run.model.target,
+            scope: {
+              type: "subjects",
+              entityIds: run.entityIds.map(toLegislationId),
             },
-          ),
+            limit: 16,
+            testNow: sweptAt,
+          }),
       );
       return;
     }
@@ -1838,7 +1837,7 @@ const startAppend = async (): Promise<AcceptedFixture> => {
   const lease = (
     await db.transaction(
       async (tx) =>
-        await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+        await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
           ...TARGET,
           scope: {
             type: "subjects",
@@ -1855,7 +1854,7 @@ const startAppend = async (): Promise<AcceptedFixture> => {
   expect(
     await db.transaction(
       async (tx) =>
-        await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
+        await startCorpusProjectionAppendTx(testTransaction(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
         }),
@@ -1875,19 +1874,16 @@ const recordAccepted = async (
 ) =>
   await db.transaction(
     async (tx) =>
-      await recordAcceptedCorpusProjectionAppendsTx(
-        asTestRaw<Transaction>(tx),
-        {
-          accepted: [
-            {
-              intentId: fixture.intentId,
-              leaseToken: overrides.leaseToken ?? fixture.leaseToken,
-              documentCount: 2,
-            },
-          ],
-          delivery: { type: "ingest_api" },
-        },
-      ),
+      await recordAcceptedCorpusProjectionAppendsTx(testTransaction(tx), {
+        accepted: [
+          {
+            intentId: fixture.intentId,
+            leaseToken: overrides.leaseToken ?? fixture.leaseToken,
+            documentCount: 2,
+          },
+        ],
+        delivery: { type: "ingest_api" },
+      }),
   );
 
 const censusOf = async (fixture: AcceptedFixture, documents: number) => {
@@ -1929,7 +1925,7 @@ const proveAt = async (
 ) =>
   (
     await db.transaction(async (raw) => {
-      const tx = asTestRaw<Transaction>(raw);
+      const tx = testTransaction(raw);
       return await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId: fixture.indexId,
         census: await censusOf(fixture, documents),
@@ -1947,9 +1943,7 @@ const observedAt = async (
 ) =>
   await observeCorpusProjectionPublication({
     runInTransaction: async (operation) =>
-      await db.transaction(
-        async (tx) => await operation(asTestRaw<Transaction>(tx)),
-      ),
+      await db.transaction(async (tx) => await operation(testTransaction(tx))),
     client: { readIngestShardPositions },
     log: createCorpusProjectionPublicationLog(),
     indexId: fixture.indexId,
@@ -2235,7 +2229,7 @@ describe("proving an acceptance", () => {
       .where(eq(corpusIndexProjectionStates.entityId, fixture.entityId));
     await db.transaction(
       async (tx) =>
-        await advanceCorpusProjectionErasuresTx(asTestRaw<Transaction>(tx), {
+        await advanceCorpusProjectionErasuresTx(testTransaction(tx), {
           ...TARGET,
           scope: {
             type: "subjects",
@@ -2596,7 +2590,7 @@ describe("a route's reservation backlog", () => {
   const backlogOf = async (indexId: string) =>
     await db.transaction(
       async (tx) =>
-        await readCorpusProjectionRouteBacklogTx(asTestRaw<Transaction>(tx), {
+        await readCorpusProjectionRouteBacklogTx(testTransaction(tx), {
           ...TARGET,
           indexId,
         }),
@@ -2608,7 +2602,7 @@ describe("a route's reservation backlog", () => {
       async () =>
         await db.transaction(async (tx) => {
           reservable = (
-            await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+            await reserveCorpusProjectionIntentsTx(testTransaction(tx), {
               ...TARGET,
               scope: { type: "route", indexId },
               limit: 16,

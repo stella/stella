@@ -5,7 +5,6 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { SEARCH_PAGE_END, searchPageEnd } from "@stll/api-contract/search";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -39,6 +38,7 @@ import type { DecisionRankingArm } from "@/api/lib/legal-search/corpus-ranked-de
 import { corpusIndexId } from "@/api/lib/legal-search/index-naming";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -270,7 +270,7 @@ describe.skipIf(!runEngineTests)(
       const signals = await db.transaction(
         async (tx) =>
           await readCaseLawRankingSignals(
-            asTestRaw<Transaction>(tx),
+            testTransaction(tx),
             fixtures.map(({ id }) => id),
           ),
       );

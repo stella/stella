@@ -4,12 +4,11 @@ import type { Logger } from "drizzle-orm";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import { chatThreads, fileChatThreads } from "@/api/db/schema";
 import { createScopedDb, markRlsDatabase } from "@/api/db/scoped";
 import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -94,7 +93,7 @@ const lookup = async (
   return await scopedDb(async (tx) => {
     queryCount = 0;
     loggedQueries = [];
-    const mapping = await mappingLookup(asTestRaw<Transaction>(tx), {
+    const mapping = await mappingLookup(testTransaction(tx), {
       entityId,
       fieldId,
       organizationId: ids.orgA,
@@ -174,7 +173,7 @@ const materialize = async (
   );
   return await scopedDb(async (tx) =>
     createFileChatThread({
-      tx: asTestRaw<Transaction>(tx),
+      tx: testTransaction(tx),
       input: {
         entityId: ids.entityA1,
         fieldId: ids.fileFieldA1,

@@ -31,7 +31,7 @@ import {
   mintAuthProviderIdValue,
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
@@ -123,7 +123,7 @@ describe("manual entitlements", () => {
     const organizationId = await insertOrganization();
     const usagePolicyId = await insertPolicy();
     await db.transaction(async (testTx) => {
-      const tx = asTestRaw<Transaction>(testTx);
+      const tx = testTransaction(testTx);
       const granted = await grant(tx, organizationId, usagePolicyId);
       expect(Result.isOk(granted)).toBe(true);
 
@@ -187,7 +187,7 @@ describe("manual entitlements", () => {
       hostedEntitlementExternalId: `hosted_${Bun.randomUUIDv7()}`,
     });
     await db.transaction(async (testTx) => {
-      const tx = asTestRaw<Transaction>(testTx);
+      const tx = testTransaction(testTx);
       const refused = await grant(tx, organizationId, usagePolicyId);
       expect(Result.isError(refused) && refused.error).toBeInstanceOf(
         ManualEntitlementRefusedError,
@@ -205,7 +205,7 @@ describe("manual entitlements", () => {
     const first = await db.transaction(
       async (testTx) =>
         await grant(
-          asTestRaw<Transaction>(testTx),
+          testTransaction(testTx),
           manualOrganizationId,
           usagePolicyId,
         ),
@@ -214,7 +214,7 @@ describe("manual entitlements", () => {
     const renewed = await db.transaction(
       async (testTx) =>
         await grant(
-          asTestRaw<Transaction>(testTx),
+          testTransaction(testTx),
           manualOrganizationId,
           usagePolicyId,
           5,
@@ -244,11 +244,7 @@ describe("manual entitlements", () => {
     });
     const result = await db.transaction(
       async (testTx) =>
-        await grant(
-          asTestRaw<Transaction>(testTx),
-          organizationId,
-          usagePolicyId,
-        ),
+        await grant(testTransaction(testTx), organizationId, usagePolicyId),
     );
     expect(Result.isError(result) && result.error).toBeInstanceOf(
       ManualEntitlementRefusedError,
@@ -263,7 +259,7 @@ describe("manual entitlements", () => {
     });
     const usagePolicyId = await insertPolicy();
     await db.transaction(async (testTx) => {
-      const tx = asTestRaw<Transaction>(testTx);
+      const tx = testTransaction(testTx);
       for (const policyId of [addonPolicyId, unbudgetedPolicyId]) {
         const result = await grant(tx, organizationId, policyId);
         expect(Result.isError(result)).toBe(true);
@@ -284,7 +280,7 @@ describe("manual entitlements", () => {
     const organizationId = await insertOrganization();
     const usagePolicyId = await insertPolicy();
     await db.transaction(async (testTx) => {
-      const tx = asTestRaw<Transaction>(testTx);
+      const tx = testTransaction(testTx);
       expect(Result.isOk(await grant(tx, organizationId, usagePolicyId))).toBe(
         true,
       );
@@ -313,7 +309,7 @@ describe("manual entitlements", () => {
     const organizationId = await insertOrganization();
     const usagePolicyId = await insertPolicy();
     await db.transaction(async (testTx) => {
-      const tx = asTestRaw<Transaction>(testTx);
+      const tx = testTransaction(testTx);
       expect(Result.isOk(await grant(tx, organizationId, usagePolicyId))).toBe(
         true,
       );
@@ -339,7 +335,7 @@ describe("manual entitlements", () => {
     });
     const revived = await db.transaction(
       async (testTx) =>
-        await endManualEntitlement(asTestRaw<Transaction>(testTx), {
+        await endManualEntitlement(testTransaction(testTx), {
           organizationId: lapsedOrganizationId,
           endsAt: new Date("2030-01-01T00:00:00.000Z"),
           actor: "operator:test",
@@ -379,12 +375,7 @@ describe("manual entitlements", () => {
     }
     const result = await db.transaction(
       async (testTx) =>
-        await grant(
-          asTestRaw<Transaction>(testTx),
-          organizationId,
-          usagePolicyId,
-          1,
-        ),
+        await grant(testTransaction(testTx), organizationId, usagePolicyId, 1),
     );
     expect(Result.isError(result)).toBe(true);
   });

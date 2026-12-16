@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { Temporal } from "@stll/time";
 
-import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditEvent } from "@/api/lib/audit-log";
 import { auditedPresignDownload } from "@/api/lib/audited-download";
@@ -11,7 +10,7 @@ import {
   markContentDeliveryIntent,
   runWithContentDeliveryScope,
 } from "@/api/lib/files/content-delivery";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const DELIVERY_ERROR = "Could not complete content delivery.";
 const FIXTURE_LINK = {
@@ -25,7 +24,7 @@ describe("signed content delivery", () => {
       readSessionAuthority: async () => null,
       userId: null,
       source: { kind: "request", sessionId: "fixture-session" },
-      tx: asTestRaw<Transaction>({}),
+      tx: transactionDouble({}),
       recordAuditEvent: async () => undefined,
       resourceType: AUDIT_RESOURCE_TYPE.ENTITY,
       resourceId: "fixture-entity",
@@ -50,7 +49,7 @@ describe("signed content delivery", () => {
           readSessionAuthority: async () => null,
           userId: null,
           source: { kind: "request", sessionId: "fixture-session" },
-          tx: asTestRaw<Transaction>({}),
+          tx: transactionDouble({}),
           recordAuditEvent: async (_tx, event) => {
             events.push(event);
           },
@@ -89,7 +88,7 @@ describe("signed content delivery", () => {
         readSessionAuthority: async () => null,
         userId: null,
         source: { kind: "request", sessionId: "fixture-session" },
-        tx: asTestRaw<Transaction>({}),
+        tx: transactionDouble({}),
         recordAuditEvent: async () => await Promise.reject(failure),
         resourceType: AUDIT_RESOURCE_TYPE.USER_FILE,
         resourceId: "fixture-user-file",
@@ -121,7 +120,7 @@ describe("signed content delivery", () => {
         readSessionAuthority: async () => null,
         userId: null,
         source: { kind: "request", sessionId: "fixture-session" },
-        tx: asTestRaw<Transaction>({}),
+        tx: transactionDouble({}),
         recordAuditEvent: async () => {
           started.resolve(undefined);
           await insert.promise;

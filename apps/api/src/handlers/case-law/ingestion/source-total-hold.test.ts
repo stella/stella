@@ -6,7 +6,6 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import { CorpusSchemaLaneUnavailableError } from "@/api/db/corpus-schema-lane";
 import { databaseRelations } from "@/api/db/database-relations";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { caseLawSources } from "@/api/db/schema";
@@ -14,7 +13,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { startCycleDeadline } from "@/api/lib/legal-search/cycle-deadline";
 import { logger } from "@/api/lib/observability/logger";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 import {
@@ -37,7 +36,7 @@ const connect = (
 ) => drizzle({ client: databaseClient, relations: databaseRelations });
 let db: ReturnType<typeof connect>;
 const scopedDb: ScopedDb = async (fn) =>
-  await db.transaction(async (tx) => await fn(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await fn(testTransaction(tx)));
 beforeAll(async () => {
   client = await createTestPglite();
   db = connect(client);

@@ -129,6 +129,7 @@ import {
 } from "@/api/tests/helpers/handler-context";
 import { testOrganizationStateDb } from "@/api/tests/helpers/model-dispatch-admission";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -699,11 +700,14 @@ const storedRanOn = async (
   actionKind: (typeof OWNED_COMPLETION_KINDS)[number],
   subjectType: "chat_thread" | "skill_proposal" = "chat_thread",
 ) =>
-  await readAIExecution(asTestRaw<Transaction>(testDb), {
-    organizationId: ids.orgA,
-    subject: { type: subjectType, id: subjectId },
-    actionKind,
-  });
+  await transactionScopedDb(testDb)(
+    async (tx) =>
+      await readAIExecution(tx, {
+        organizationId: ids.orgA,
+        subject: { type: subjectType, id: subjectId },
+        actionKind,
+      }),
+  );
 
 /** A skill of the member's, whose SKILL.md keeps the proof's frontmatter. */
 const seedSkill = async () =>
@@ -1580,16 +1584,19 @@ describe("every owned completion kind runs on the member's computer", () => {
 describe("where a stored result ran lives as long as the result", () => {
   test("a record outlives its window while its chat exists, and is swept once the chat is gone", async () => {
     const { threadId } = await seedChatThread();
-    await recordAIExecution(asTestRaw<Transaction>(testDb), {
-      organizationId: ids.orgA,
-      subject: { type: "chat_thread", id: threadId, workspaceId: null },
-      record: {
-        target: "cloud",
-        actionKind: "chat.thread-recap",
-        model: "fixture-model",
-        fallbackReason: "desktop_not_connected",
-      },
-    });
+    await transactionScopedDb(testDb)(
+      async (tx) =>
+        await recordAIExecution(tx, {
+          organizationId: ids.orgA,
+          subject: { type: "chat_thread", id: threadId, workspaceId: null },
+          record: {
+            target: "cloud",
+            actionKind: "chat.thread-recap",
+            model: "fixture-model",
+            fallbackReason: "desktop_not_connected",
+          },
+        }),
+    );
     // Written long before the window, so only the subject keeps it.
     await testDb
       .update(aiExecutionRecords)
@@ -1630,11 +1637,14 @@ describe("where a stored result ran lives as long as the result", () => {
         fallbackReason: "desktop_not_connected",
       }) as const;
     const write = async (actionKind: (typeof OWNED_COMPLETION_KINDS)[number]) =>
-      await recordAIExecution(asTestRaw<Transaction>(testDb), {
-        organizationId: ids.orgA,
-        subject: { type: "chat_thread", id: threadId, workspaceId: null },
-        record: record(actionKind),
-      });
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await recordAIExecution(tx, {
+            organizationId: ids.orgA,
+            subject: { type: "chat_thread", id: threadId, workspaceId: null },
+            record: record(actionKind),
+          }),
+      );
     // Written in turn, each before the window: only the subject's newest
     // record of a kind still describes its stored result.
     const backdateNewest = async (days: number) => {

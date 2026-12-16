@@ -2,9 +2,9 @@ import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { SafeDb } from "@/api/db/safe-db";
 import { agentSkillResources, agentSkills, auditLogs } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import {
   NO_SKILL_BINDING_SCOPE,
   resolveSkillBindingScope,
@@ -23,6 +23,7 @@ import { ChatToolError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -40,10 +41,7 @@ beforeAll(async () => {
   const fixture = await getRlsFixture();
   testDb = fixture.testDb;
   ids = fixture.ids;
-  safeDb = async (callback) =>
-    await Result.tryPromise(
-      async () => await callback(asTestRaw<Transaction>(testDb)),
-    );
+  safeDb = safeDbFromScoped(transactionScopedDb(testDb));
 });
 
 afterAll(async () => {

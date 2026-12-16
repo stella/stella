@@ -62,7 +62,7 @@ import {
   laggingShardPositions,
 } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /**
@@ -252,7 +252,7 @@ const transactionRunner =
     const dies = crash.type === "transaction" && crash.index === index;
     crashIf(harness, dies && crash.phase === "before", `transaction ${index}`);
     return await db.transaction(async (tx) => {
-      const value = await operation(asTestRaw<Transaction>(tx));
+      const value = await operation(testTransaction(tx));
       crashIf(harness, dies, `commit of transaction ${index}`);
       return value;
     });
@@ -496,7 +496,7 @@ const writeCanonical = async (
   hash: string | null,
 ): Promise<bigint> =>
   await db.transaction(async (transaction) => {
-    const tx = asTestRaw<Transaction>(transaction);
+    const tx = testTransaction(transaction);
     await tx
       .update(legislationDocuments)
       .set({ contentHash: hash })
@@ -764,10 +764,11 @@ const applyCommand = async (run: ModelRun, next: Command) => {
     case "sweep":
       await db.transaction(
         async (tx) =>
-          await recoverExpiredCorpusProjectionIntentsTx(
-            asTestRaw<Transaction>(tx),
-            { ...TARGET, scope: scopeOf(run), limit: 16 },
-          ),
+          await recoverExpiredCorpusProjectionIntentsTx(testTransaction(tx), {
+            ...TARGET,
+            scope: scopeOf(run),
+            limit: 16,
+          }),
       );
       break;
     case "repair": {
@@ -778,14 +779,11 @@ const applyCommand = async (run: ModelRun, next: Command) => {
         harness.engine.published.delete(served.id);
         await db.transaction(
           async (tx) =>
-            await repairAppliedCorpusProjectionDriftTx(
-              asTestRaw<Transaction>(tx),
-              {
-                ...TARGET,
-                indexId: run.indexId,
-                revisions: [served.id],
-              },
-            ),
+            await repairAppliedCorpusProjectionDriftTx(testTransaction(tx), {
+              ...TARGET,
+              indexId: run.indexId,
+              revisions: [served.id],
+            }),
         );
       }
       break;

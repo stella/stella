@@ -8,6 +8,7 @@ import type { AuditRecorder } from "@/api/lib/audit-log";
 import { toSafeId } from "@/api/lib/branded-types";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 import { withTimeBillingEnrolment } from "@/api/tests/helpers/time-billing-enrolment";
 
 import updateSellerProfile from "./update";
@@ -17,7 +18,7 @@ type UpdateContext = Parameters<typeof updateSellerProfile.handler>[0];
 describe("seller profile updates", () => {
   test("returns 404 when the active organization does not own the profile", async () => {
     let auditCalled = false;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: () => ({
         from: () => ({
           where: () => ({
@@ -66,7 +67,7 @@ describe("seller profile updates", () => {
   test("records changed field names without copying sensitive bank values", async () => {
     const profileId = toSafeId<"sellerProfile">("profile_test");
     let persistedUpdate: Record<string, unknown> | undefined;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: () => ({
         from: () => ({
           where: () => ({

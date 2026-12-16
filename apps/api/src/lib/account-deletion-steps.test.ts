@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/types";
 import {
   deleteDesktopEditSessionsAndHandoffs,
   deletePendingUploads,
@@ -8,7 +7,7 @@ import {
 } from "@/api/lib/account-deletion-steps";
 import { toSafeId } from "@/api/lib/branded-types";
 import { pendingUploadS3KeysForDeletion } from "@/api/lib/pending-upload-keys";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 describe("pendingUploadS3KeysForDeletion", () => {
   const organizationId = toSafeId<"organization">(
@@ -60,7 +59,7 @@ describe("pendingUploadS3KeysForDeletion", () => {
     const deletedUserIds: unknown[] = [];
     const insertedCleanupValues: unknown[] = [];
     const updateValues: unknown[] = [];
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: () => ({
         from: () => ({
           where: () => ({
@@ -193,7 +192,7 @@ describe("desktop edit session deletion", () => {
         workspaceId,
       },
     ] as const;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       select: () => ({
         from: () => ({
           innerJoin: () => ({ where: async () => checkpointRows }),
@@ -220,7 +219,7 @@ describe("desktop edit session deletion", () => {
 
 test("storage cleanup keeps its publication deadline on the parent request", async () => {
   const stored: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     insert: () => ({
       values: async (values: unknown) => {
         stored.push(values);

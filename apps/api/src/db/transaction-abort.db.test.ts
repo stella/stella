@@ -15,7 +15,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -74,7 +74,7 @@ const testSafeDb: SafeDb = async (fn) =>
     try: async () =>
       await testDb.transaction(async (tx: TestDatabaseTransaction) => {
         await tx.execute(sql.raw("RESET ROLE"));
-        return await fn(asTestRaw<Transaction>(tx));
+        return await fn(testTransaction(tx));
       }),
     catch: (cause) =>
       new DatabaseError({ message: "test transaction failed", cause }),

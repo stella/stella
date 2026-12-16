@@ -40,6 +40,7 @@ import {
 } from "@/api/scripts/corpus-generation";
 import { seedCorpusProjectionIntentHistory } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 /** v10's hits carry their revision; v7's do not. */
@@ -80,7 +81,7 @@ let db: ReturnType<typeof drizzle>;
 const rootHandle = (): CaseLawRootHandle =>
   asTestRaw<CaseLawRootHandle>({
     transaction: async <T>(fn: (tx: Transaction) => Promise<T>) =>
-      await db.transaction(async (tx) => await fn(asTestRaw<Transaction>(tx))),
+      await db.transaction(async (tx) => await fn(testTransaction(tx))),
     execute: async (query: Parameters<typeof db.execute>[0]) =>
       await db.execute(query),
   });

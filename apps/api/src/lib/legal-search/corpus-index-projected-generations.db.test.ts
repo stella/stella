@@ -68,7 +68,7 @@ import {
 } from "@/api/lib/legal-search/corpus-projectability-write";
 import { logger } from "@/api/lib/observability/logger";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -87,7 +87,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const inTx = async <T>(work: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await work(testTransaction(tx)));
 
 const register = async (
   generation: "case_law_v10" | "case_law_v11" | "case_law_v12" | "case_law_v13",

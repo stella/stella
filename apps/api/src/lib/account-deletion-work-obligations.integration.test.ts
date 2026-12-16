@@ -20,7 +20,6 @@ import {
   workObligationEvents,
   workObligations,
 } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import { reassignActiveTaskAssignmentsAndDropMemberships } from "@/api/lib/account-deletion-steps";
 import { createSafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -34,7 +33,7 @@ import {
   brandPersistedOrganizationId,
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -118,7 +117,7 @@ describe("account deletion governed ownership", () => {
 
         const reassignmentCount =
           await reassignActiveTaskAssignmentsAndDropMemberships({
-            tx: asTestRaw<Transaction>(tx),
+            tx: testTransaction(tx),
             currentUserId: ids.userA1,
             deletionRequestId: createSafeId<"accountDeletionRequest">(),
             reassignments: [
@@ -290,7 +289,7 @@ test("account erasure unassigns open tasks, keeps finished work's assignee and a
         responsibleAttorneyId: ids.userA2,
       });
       const count = await reassignActiveTaskAssignmentsAndDropMemberships({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         currentUserId: ids.userA1,
         deletionRequestId: createSafeId<"accountDeletionRequest">(),
         reassignments: [],
@@ -402,7 +401,7 @@ describe("account erasure spans every organization", () => {
       ]);
 
       await reassignActiveTaskAssignmentsAndDropMemberships({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         currentUserId: ids.userA1,
         deletionRequestId: createSafeId<"accountDeletionRequest">(),
         reassignments: [],
@@ -441,7 +440,7 @@ describe("account erasure spans every organization", () => {
 
   test("counted cleanup drains multiple tenant pages and audits every changed row", async () => {
     await rollingBack(async (tx) => {
-      const raw = asTestRaw<Transaction>(tx);
+      const raw = testTransaction(tx);
       const tasks = Array.from(
         { length: LIMITS.memberRemovalCleanupBatchSize + 1 },
         (_, index) => ({
@@ -563,7 +562,7 @@ describe("account erasure spans every organization", () => {
 
   test("the matter bound is the per-organization cap once per organization involved", async () => {
     await rollingBack(async (tx) => {
-      const raw = asTestRaw<Transaction>(tx);
+      const raw = testTransaction(tx);
       // Three matter memberships across two organizations, cap two each.
       expect(
         await selectMemberCleanupWorkspaceIds({

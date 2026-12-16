@@ -28,7 +28,7 @@ import {
   PARTIAL_OBSERVATION_KEY,
 } from "@/api/lib/legal-search/partial-observation-sql";
 import { installCorpusProjectionCanonicalEpochGuard } from "@/api/tests/helpers/corpus-projection-canonical-epoch-guard";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SOURCE_ID = toSafeId<"caseLawSource">(
@@ -52,7 +52,7 @@ let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
 
 const runInTransaction = async <T>(work: (tx: Transaction) => Promise<T>) =>
-  await db.transaction(async (tx) => await work(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await work(testTransaction(tx)));
 
 const decision = (
   id: ReturnType<typeof decisionId>,

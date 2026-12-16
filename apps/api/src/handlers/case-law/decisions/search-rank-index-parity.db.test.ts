@@ -12,7 +12,6 @@ import {
 } from "@stll/api-contract/decision-instance";
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -47,6 +46,7 @@ import { DEFAULT_AUTHORITY_WEIGHT } from "@/api/lib/legal-search/rerank";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { seedCorpusProjectionIntentHistory } from "@/api/tests/helpers/corpus-projection-lifecycle-guard-off";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -230,8 +230,7 @@ beforeAll(async () => {
     status: "building",
   });
   const signals = await db.transaction(
-    async (tx) =>
-      await readCaseLawRankingSignals(asTestRaw<Transaction>(tx), ids),
+    async (tx) => await readCaseLawRankingSignals(testTransaction(tx), ids),
   );
   const appliedAt = new Date();
   const indexId = corpusIndexId(GENERATION, "CZE");

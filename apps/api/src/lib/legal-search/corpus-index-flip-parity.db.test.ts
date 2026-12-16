@@ -12,7 +12,6 @@ import fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import { corpusIndexGenerations } from "@/api/db/schema";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
@@ -28,7 +27,6 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -651,7 +649,7 @@ const readParity = async ({
         await beforeTransaction.run();
       }
       return await db.transaction(
-        async (tx) => await work(asTestRaw<Transaction>(tx)),
+        async (tx) => await work(testTransaction(tx)),
       );
     },
     family,

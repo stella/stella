@@ -7,7 +7,6 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -55,6 +54,7 @@ import {
   type RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -183,8 +183,7 @@ beforeAll(async () => {
     status: "building",
   });
   const signals = await db.transaction(
-    async (tx) =>
-      await readCaseLawRankingSignals(asTestRaw<Transaction>(tx), ids),
+    async (tx) => await readCaseLawRankingSignals(testTransaction(tx), ids),
   );
   const indexId = corpusIndexId(GENERATION, "CZE");
   for (const [index, id] of ids.entries()) {

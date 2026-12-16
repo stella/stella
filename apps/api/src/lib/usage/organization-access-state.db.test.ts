@@ -14,7 +14,6 @@ import { createTestState } from "@stll/test-state";
 import { DAY_IN_MS } from "@stll/time";
 
 import { apikey, member, organization } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   auditLogs,
@@ -60,6 +59,7 @@ import {
 } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createTestIds,
   setupRlsTestData,
@@ -149,13 +149,9 @@ const strictLoads = async (
   ];
 };
 
-/** The owner connection the creation hook and the operator script write through. */
-const ownerDb = () => asTestRaw<Transaction>(testDb);
-
 /**
  * Records a creation inside a transaction, as the production creation callers
- * do. ownerDb() is the shared test pool typed as a transaction, which the
- * aggregate lock history already tracks, so it cannot open one itself.
+ * do.
  */
 const recordCreation = async (
   change: Parameters<typeof recordNewOrganizationAccessState>[1],
@@ -274,10 +270,13 @@ describe("moving keyless organizations to the free floor", () => {
     try {
       const beforeEvaluating = await readState(accessIds.evaluating);
       const beforeEnded = await readState(accessIds.ended);
-      moved = await moveKeylessOrganizationsToFree(ownerDb(), {
-        now,
-        actor: "operator:test",
-      });
+      moved = await transactionScopedDb(testDb)(
+        async (tx) =>
+          await moveKeylessOrganizationsToFree(tx, {
+            now,
+            actor: "operator:test",
+          }),
+      );
 
       expect(new Set(moved.filter((id) => expectedMoved.includes(id)))).toEqual(
         new Set(expectedMoved),
@@ -302,10 +301,13 @@ describe("moving keyless organizations to the free floor", () => {
           .from(usageEntitlements)
           .where(eq(usageEntitlements.id, entitlementId)),
       ).toEqual([{ id: entitlementId }]);
-      const movedAgain = await moveKeylessOrganizationsToFree(ownerDb(), {
-        now: new Date(now.getTime() + DAY_IN_MS),
-        actor: "operator:test",
-      });
+      const movedAgain = await transactionScopedDb(testDb)(
+        async (tx) =>
+          await moveKeylessOrganizationsToFree(tx, {
+            now: new Date(now.getTime() + DAY_IN_MS),
+            actor: "operator:test",
+          }),
+      );
       expect(movedAgain).toEqual([]);
       // One audit event per moved organization, none for a re-run or a kept one.
       for (const organizationId of [...expectedMoved, accessIds.ownKey]) {
@@ -382,25 +384,31 @@ describe("moving keyless organizations to the free floor", () => {
       ]);
 
       expect(
-        await endOrganizationEvaluation(ownerDb(), {
-          organizationId: endedId,
-          now: new Date(),
-          actor: "operator:test",
-        }),
+        await transactionScopedDb(testDb)(
+          async (tx) =>
+            await endOrganizationEvaluation(tx, {
+              organizationId: endedId,
+              now: new Date(),
+              actor: "operator:test",
+            }),
+        ),
       ).toBe(false);
-      const moved = await transitionScopedBatch({
-        tx: ownerDb(),
-        spec: TRANSITIONS.organizationAccessStates,
-        identities: [{ organizationId: evaluationId }],
-        options: {
-          from: [ORGANIZATION_ACCESS_STATE.selfManagedKeys],
-          to: ORGANIZATION_ACCESS_STATE.evaluationEnded,
-          set: { evaluationEndedAt: new Date() },
-        },
-        recordTransitionAuditEvent: (_tx, rows) => {
-          auditEvents += rows.length;
-        },
-      });
+      const moved = await transactionScopedDb(testDb)(
+        async (tx) =>
+          await transitionScopedBatch({
+            tx,
+            spec: TRANSITIONS.organizationAccessStates,
+            identities: [{ organizationId: evaluationId }],
+            options: {
+              from: [ORGANIZATION_ACCESS_STATE.selfManagedKeys],
+              to: ORGANIZATION_ACCESS_STATE.evaluationEnded,
+              set: { evaluationEndedAt: new Date() },
+            },
+            recordTransitionAuditEvent: (_tx, rows) => {
+              auditEvents += rows.length;
+            },
+          }),
+      );
 
       expect(moved).toEqual([]);
       expect(auditEvents).toBe(0);
@@ -556,7 +564,7 @@ describe("with FEATURE_ORG_ACCESS_STATE off", () => {
     );
     expect(await readCreationAudits(createdOrgId)).toHaveLength(0);
 
-    await ownerDb().insert(organizationAccessStates).values({
+    await testDb.insert(organizationAccessStates).values({
       organizationId: unenforcedReconciledOrgId,
       state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
       origin: ORGANIZATION_ACCESS_STATE_ORIGIN.legacyReconcile,
@@ -647,8 +655,16 @@ describe("with FEATURE_ORG_ACCESS_STATE on", () => {
 
       // Ending is once; nothing brings the evaluation back.
       const end = { organizationId: createdOrgId, now, actor: "operator:test" };
-      expect(await endOrganizationEvaluation(ownerDb(), end)).toBe(true);
-      expect(await endOrganizationEvaluation(ownerDb(), end)).toBe(false);
+      expect(
+        await transactionScopedDb(testDb)(
+          async (tx) => await endOrganizationEvaluation(tx, end),
+        ),
+      ).toBe(true);
+      expect(
+        await transactionScopedDb(testDb)(
+          async (tx) => await endOrganizationEvaluation(tx, end),
+        ),
+      ).toBe(false);
       // The ending is audited once; the refused repeat records nothing.
       expect(
         await testDb
@@ -676,7 +692,7 @@ describe("with FEATURE_ORG_ACCESS_STATE on", () => {
 
   test("enabled creation supersedes only a legacy reconciler row", async () => {
     const reconciledAt = new Date(Date.now() - DAY_IN_MS);
-    await ownerDb().insert(organizationAccessStates).values({
+    await testDb.insert(organizationAccessStates).values({
       organizationId: reconciledOrgId,
       state: ORGANIZATION_ACCESS_STATE.selfManagedKeys,
       origin: ORGANIZATION_ACCESS_STATE_ORIGIN.legacyReconcile,
@@ -686,9 +702,6 @@ describe("with FEATURE_ORG_ACCESS_STATE on", () => {
 
     await withAccessStateEnforced(async () => {
       const before = await readState(reconciledOrgId);
-      // testDb already carries aggregate lock history from the owner-pool
-      // fixtures, so the rollback runs in a plain transaction like the
-      // production creation callers.
       const rejection = await rejectionOf(
         testDb.transaction(async (tx) => {
           await recordNewOrganizationAccessState(tx, {
@@ -737,11 +750,14 @@ describe("with FEATURE_ORG_ACCESS_STATE on", () => {
 
   test("ending applies only to a running evaluation", async () => {
     expect(
-      await endOrganizationEvaluation(ownerDb(), {
-        organizationId: selfManagedOrgId,
-        now: new Date(),
-        actor: "operator:test",
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await endOrganizationEvaluation(tx, {
+            organizationId: selfManagedOrgId,
+            now: new Date(),
+            actor: "operator:test",
+          }),
+      ),
     ).toBe(false);
     expect((await readState(selfManagedOrgId))?.state).toBe(
       ORGANIZATION_ACCESS_STATE.selfManagedKeys,
@@ -858,13 +874,19 @@ describe("recording missing states", () => {
     const evaluating = await readState(evaluatingOrgId);
 
     await withAccessStateEnforced(async () => {
-      await recordMissingOrganizationAccessStatesWhileUnenforced(ownerDb());
+      await transactionScopedDb(testDb)(
+        recordMissingOrganizationAccessStatesWhileUnenforced,
+      );
     });
     expect(await readState(unrecordedOrgId)).toBeUndefined();
 
     testState.setConfig("FEATURE_ORG_ACCESS_STATE", false);
-    await recordMissingOrganizationAccessStatesWhileUnenforced(ownerDb());
-    await recordMissingOrganizationAccessStatesWhileUnenforced(ownerDb());
+    await transactionScopedDb(testDb)(
+      recordMissingOrganizationAccessStatesWhileUnenforced,
+    );
+    await transactionScopedDb(testDb)(
+      recordMissingOrganizationAccessStatesWhileUnenforced,
+    );
 
     expect((await readState(unrecordedOrgId))?.state).toBe(
       ORGANIZATION_ACCESS_STATE.selfManagedKeys,

@@ -14,6 +14,7 @@ import { DESKTOP_HANDOFF_FAILURE } from "@stll/api-contract/desktop-handoff";
 
 import { member } from "@/api/db/auth-schema";
 import type { rootDb, Transaction } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   auditLogs,
   entities,
@@ -59,6 +60,10 @@ import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
 import { createTestOrgAISettingsGetter } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import {
+  testTransaction,
+  transactionScopedDb,
+} from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -159,7 +164,7 @@ const testTokenDb = (): TokenScopedDatabase => ({
             return Reflect.get(target, key, receiver) as unknown;
           },
         });
-        return callback(asTestRaw<Transaction>(bunRowsTx));
+        return callback(testTransaction(bunRowsTx));
       }),
   tenantless: asTestRaw<TokenScopedDatabase["tenantless"]>(
     createTenantlessDb(testDb),
@@ -340,16 +345,19 @@ describe("pdf signing handoff redemption", () => {
     ).not.toBeNull();
   });
 
-  test("locks the creator's access rows while redeeming", () => {
+  test("locks the creator's access rows while redeeming", async () => {
     // The row locks are what order a racing revocation against redemption;
     // assert they are taken rather than trusting a comment.
-    const access = lockedCreatorAccess(asTestRaw<Transaction>(testDb), {
-      createdBy: ids.userA1,
-      organizationId: asTestRaw(ids.orgA),
-      workspaceId: ids.wsA1,
+    const statements = await testDb.transaction(async (tx) => {
+      const access = lockedCreatorAccess(testTransaction(tx), {
+        createdBy: ids.userA1,
+        organizationId: ids.orgA,
+        workspaceId: ids.wsA1,
+      });
+      return [access.role.toSQL().sql, access.membership.toSQL().sql];
     });
-    for (const query of [access.role, access.membership]) {
-      expect(query.toSQL().sql).toMatch(/ for share$/u);
+    for (const statement of statements) {
+      expect(statement).toMatch(/ for share$/u);
     }
   });
 
@@ -458,9 +466,9 @@ describe("pdf signing session authorization", () => {
       .where(eq(member.id, ids.memberA1org));
     try {
       expect(
-        await holdCurrentPdfSigningWriteAuthority(
-          asTestRaw<Transaction>(testDb),
-          authorized.value,
+        await transactionScopedDb(testDb)(
+          async (tx) =>
+            await holdCurrentPdfSigningWriteAuthority(tx, authorized.value),
         ),
       ).toBe(false);
     } finally {
@@ -601,8 +609,6 @@ describe("pdf signing session authorization", () => {
 });
 
 describe("pdf signing finalization attempts", () => {
-  const store = () => asTestRaw<Transaction>(testDb);
-
   test.each(["close", "browser-cancel"] as const)(
     "%s records one current cancellation and leaves repeats unchanged",
     async (owner) => {
@@ -623,7 +629,7 @@ describe("pdf signing finalization attempts", () => {
               recordAuditEvent: audit,
               safeDb: async (run, retry) =>
                 await safeDb(
-                  async (tx) => await run(asTestRaw<Transaction>(tx)),
+                  async (tx) => await run(testTransaction(tx)),
                   retry,
                 ),
               sessionId: targetId,
@@ -723,29 +729,38 @@ describe("pdf signing finalization attempts", () => {
     const signature = new Uint8Array([1, 2, 3]);
 
     expect(
-      await storeDesktopSignature({
-        recordAuditEvent,
-        sessionId,
-        signature,
-        tx: store(),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await storeDesktopSignature({
+            recordAuditEvent,
+            sessionId,
+            signature,
+            tx,
+          }),
+      ),
     ).toEqual({ status: "stored" });
     // Repeating the same signature is how a retry resends it.
     expect(
-      await storeDesktopSignature({
-        recordAuditEvent,
-        sessionId,
-        signature,
-        tx: store(),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await storeDesktopSignature({
+            recordAuditEvent,
+            sessionId,
+            signature,
+            tx,
+          }),
+      ),
     ).toEqual({ status: "stored" });
     expect(
-      await storeDesktopSignature({
-        recordAuditEvent,
-        sessionId,
-        signature: new Uint8Array([9, 9, 9]),
-        tx: store(),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await storeDesktopSignature({
+            recordAuditEvent,
+            sessionId,
+            signature: new Uint8Array([9, 9, 9]),
+            tx,
+          }),
+      ),
     ).toEqual({ status: "conflict" });
 
     const rows = await testDb
@@ -759,23 +774,29 @@ describe("pdf signing finalization attempts", () => {
     const { sessionId } = await seedHandoff();
     const start = new Date();
     const claim = async (now: Date) =>
-      await claimFinalizeAttempt({
-        recordAuditEvent,
-        now,
-        sessionId,
-        tx: store(),
-      });
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await claimFinalizeAttempt({
+            recordAuditEvent,
+            now,
+            sessionId,
+            tx,
+          }),
+      );
 
     expect(await claim(start)).toEqual({ status: "claimed", attempt: 1 });
     // A retry racing a live attempt waits instead of embedding twice.
     expect(await claim(start)).toEqual({ status: "in-progress" });
 
-    await releaseFinalizeAttempt({
-      recordAuditEvent,
-      attempt: 1,
-      sessionId,
-      tx: store(),
-    });
+    await transactionScopedDb(testDb)(
+      async (tx) =>
+        await releaseFinalizeAttempt({
+          recordAuditEvent,
+          attempt: 1,
+          sessionId,
+          tx,
+        }),
+    );
     expect(await claim(start)).toEqual({ status: "claimed", attempt: 2 });
 
     // An attempt that died without releasing stops blocking once its lease
@@ -783,12 +804,15 @@ describe("pdf signing finalization attempts", () => {
     const afterLease = new Date(start.getTime() + 10 * MINUTE_MS);
     expect(await claim(afterLease)).toEqual({ status: "claimed", attempt: 3 });
 
-    await releaseFinalizeAttempt({
-      recordAuditEvent,
-      attempt: 3,
-      sessionId,
-      tx: store(),
-    });
+    await transactionScopedDb(testDb)(
+      async (tx) =>
+        await releaseFinalizeAttempt({
+          recordAuditEvent,
+          attempt: 3,
+          sessionId,
+          tx,
+        }),
+    );
     expect(MAX_FINALIZE_ATTEMPTS).toBe(3);
     expect(await claim(afterLease)).toEqual({ status: "exhausted" });
   });
@@ -797,12 +821,15 @@ describe("pdf signing finalization attempts", () => {
     const { sessionId } = await seedHandoff();
     const start = new Date();
     const claim = async (now: Date) =>
-      await claimFinalizeAttempt({
-        recordAuditEvent,
-        now,
-        sessionId,
-        tx: store(),
-      });
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await claimFinalizeAttempt({
+            recordAuditEvent,
+            now,
+            sessionId,
+            tx,
+          }),
+      );
     const lapsed = new Date(start.getTime() + 10 * MINUTE_MS);
 
     expect(await claim(start)).toEqual({ status: "claimed", attempt: 1 });
@@ -811,18 +838,21 @@ describe("pdf signing finalization attempts", () => {
 
     // Attempt 1 finally fails: its release and its close are both fenced
     // off, so attempt 2 keeps its lease and the exchange stays open.
-    await releaseFinalizeAttempt({
-      recordAuditEvent,
-      attempt: 1,
-      sessionId,
-      tx: store(),
-    });
+    await transactionScopedDb(testDb)(
+      async (tx) =>
+        await releaseFinalizeAttempt({
+          recordAuditEvent,
+          attempt: 1,
+          sessionId,
+          tx,
+        }),
+    );
     const auditsBeforeClose = recordedAuditEvents.length;
     const closed = await closePdfSigningSession({
       attempt: 1,
       closeReason: "signing_failed",
       recordAuditEvent,
-      safeDb: async (callback) => Result.ok(await callback(store())),
+      safeDb: safeDbFromScoped(transactionScopedDb(testDb)),
       sessionId,
     });
     expect(Result.isOk(closed)).toBe(true);
@@ -846,20 +876,26 @@ describe("pdf signing finalization attempts", () => {
       .where(eq(pdfSigningSessions.id, sessionId));
 
     expect(
-      await claimFinalizeAttempt({
-        recordAuditEvent,
-        now: start,
-        sessionId,
-        tx: store(),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await claimFinalizeAttempt({
+            recordAuditEvent,
+            now: start,
+            sessionId,
+            tx,
+          }),
+      ),
     ).toEqual({ status: "claimed", attempt: MAX_FINALIZE_ATTEMPTS });
     expect(
-      await claimFinalizeAttempt({
-        recordAuditEvent,
-        now: start,
-        sessionId,
-        tx: store(),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await claimFinalizeAttempt({
+            recordAuditEvent,
+            now: start,
+            sessionId,
+            tx,
+          }),
+      ),
     ).toEqual({ status: "in-progress" });
   });
 
@@ -871,20 +907,26 @@ describe("pdf signing finalization attempts", () => {
       .where(eq(pdfSigningSessions.id, sessionId));
 
     expect(
-      await claimFinalizeAttempt({
-        recordAuditEvent,
-        now: new Date(),
-        sessionId,
-        tx: store(),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await claimFinalizeAttempt({
+            recordAuditEvent,
+            now: new Date(),
+            sessionId,
+            tx,
+          }),
+      ),
     ).toEqual({ status: "closed" });
     expect(
-      await storeDesktopSignature({
-        recordAuditEvent,
-        sessionId,
-        signature: new Uint8Array([1]),
-        tx: store(),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await storeDesktopSignature({
+            recordAuditEvent,
+            sessionId,
+            signature: new Uint8Array([1]),
+            tx,
+          }),
+      ),
     ).toEqual({ status: "closed" });
   });
 
@@ -930,24 +972,27 @@ describe("opening a pdf signing exchange", () => {
     const id = createSafeId<"pdfSigningSession">();
     createdSessionIds.push(id);
     const expiresAt = new Date(now.getTime() + 2 * MINUTE_MS);
-    const opened = await openPdfSigningSession({
-      recordAuditEvent,
-      now,
-      tx: asTestRaw<Transaction>(testDb),
-      values: {
-        baseVersionId: ids.entityVersionA1,
-        createdBy: ids.userA1,
-        entityId: ids.entityA1,
-        handoffExpiresAt: expiresAt,
-        handoffTokenHash: hashPdfSigningToken(
-          createPdfSigningToken({ userId: null }),
-        ),
-        id,
-        propertyId: ids.filePropertyA1,
-        tokenExpiresAt: expiresAt,
-        workspaceId: ids.wsA1,
-      },
-    });
+    const opened = await transactionScopedDb(testDb)(
+      async (tx) =>
+        await openPdfSigningSession({
+          recordAuditEvent,
+          now,
+          tx,
+          values: {
+            baseVersionId: ids.entityVersionA1,
+            createdBy: ids.userA1,
+            entityId: ids.entityA1,
+            handoffExpiresAt: expiresAt,
+            handoffTokenHash: hashPdfSigningToken(
+              createPdfSigningToken({ userId: null }),
+            ),
+            id,
+            propertyId: ids.filePropertyA1,
+            tokenExpiresAt: expiresAt,
+            workspaceId: ids.wsA1,
+          },
+        }),
+    );
     return { id, opened };
   };
 
@@ -967,24 +1012,27 @@ describe("opening a pdf signing exchange", () => {
     try {
       const id = createSafeId<"pdfSigningSession">();
       const expiresAt = new Date(Date.now() + 2 * MINUTE_MS);
-      const opened = await openPdfSigningSession({
-        recordAuditEvent,
-        now: new Date(),
-        tx: asTestRaw<Transaction>(testDb),
-        values: {
-          baseVersionId: stale,
-          createdBy: ids.userA1,
-          entityId: ids.entityA1,
-          handoffExpiresAt: expiresAt,
-          handoffTokenHash: hashPdfSigningToken(
-            createPdfSigningToken({ userId: null }),
-          ),
-          id,
-          propertyId: ids.filePropertyA1,
-          tokenExpiresAt: expiresAt,
-          workspaceId: ids.wsA1,
-        },
-      });
+      const opened = await transactionScopedDb(testDb)(
+        async (tx) =>
+          await openPdfSigningSession({
+            recordAuditEvent,
+            now: new Date(),
+            tx,
+            values: {
+              baseVersionId: stale,
+              createdBy: ids.userA1,
+              entityId: ids.entityA1,
+              handoffExpiresAt: expiresAt,
+              handoffTokenHash: hashPdfSigningToken(
+                createPdfSigningToken({ userId: null }),
+              ),
+              id,
+              propertyId: ids.filePropertyA1,
+              tokenExpiresAt: expiresAt,
+              workspaceId: ids.wsA1,
+            },
+          }),
+      );
 
       expect(opened).toEqual({ status: "version-changed" });
       const rows = await testDb
@@ -1045,21 +1093,26 @@ describe("storing phase 1's result", () => {
 
   test("the first of two concurrent preparations wins and the second reads it back", async () => {
     const { sessionId } = await seedHandoff();
-    const tx = asTestRaw<Transaction>(testDb);
 
     const [first, second] = await Promise.all([
-      storePreparedState({
-        recordAuditEvent,
-        sessionId,
-        tx,
-        values: prepared([1, 2, 3], "a".repeat(64)),
-      }),
-      storePreparedState({
-        recordAuditEvent,
-        sessionId,
-        tx,
-        values: prepared([1, 2, 3], "b".repeat(64)),
-      }),
+      transactionScopedDb(testDb)(
+        async (tx) =>
+          await storePreparedState({
+            recordAuditEvent,
+            sessionId,
+            tx,
+            values: prepared([1, 2, 3], "a".repeat(64)),
+          }),
+      ),
+      transactionScopedDb(testDb)(
+        async (tx) =>
+          await storePreparedState({
+            recordAuditEvent,
+            sessionId,
+            tx,
+            values: prepared([1, 2, 3], "b".repeat(64)),
+          }),
+      ),
     ]);
     const statuses = [first.status, second.status].toSorted();
     expect(statuses).toEqual(["already-prepared", "stored"]);
@@ -1079,21 +1132,26 @@ describe("storing phase 1's result", () => {
 
   test("a different certificate cannot replace a stored preparation", async () => {
     const { sessionId } = await seedHandoff();
-    const tx = asTestRaw<Transaction>(testDb);
-    await storePreparedState({
-      recordAuditEvent,
-      sessionId,
-      tx,
-      values: prepared([1, 2, 3], "a".repeat(64)),
-    });
+    await transactionScopedDb(testDb)(
+      async (tx) =>
+        await storePreparedState({
+          recordAuditEvent,
+          sessionId,
+          tx,
+          values: prepared([1, 2, 3], "a".repeat(64)),
+        }),
+    );
 
     expect(
-      await storePreparedState({
-        recordAuditEvent,
-        sessionId,
-        tx,
-        values: prepared([9, 9, 9], "c".repeat(64)),
-      }),
+      await transactionScopedDb(testDb)(
+        async (tx) =>
+          await storePreparedState({
+            recordAuditEvent,
+            sessionId,
+            tx,
+            values: prepared([9, 9, 9], "c".repeat(64)),
+          }),
+      ),
     ).toEqual({ status: "conflict" });
     const rows = await testDb
       .select({ digestHex: pdfSigningSessions.digestHex })

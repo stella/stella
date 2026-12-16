@@ -14,7 +14,6 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import {
   caseLawDecisions,
   caseLawSources,
@@ -37,7 +36,7 @@ import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -74,9 +73,7 @@ const failureOf = async (work: () => Promise<unknown>): Promise<string> => {
 const retireOn = async (db: GatedTestDb) => {
   const outcome = await retireCorpusIndexGeneration(
     async (work) =>
-      await db.transaction(
-        async (tx) => await work(asTestRaw<Transaction>(tx)),
-      ),
+      await db.transaction(async (tx) => await work(testTransaction(tx))),
     TARGET,
     RECEIPT,
   );
@@ -87,7 +84,7 @@ const retireOn = async (db: GatedTestDb) => {
 
 const canonicalWrite = async (db: GatedTestDb, subject: Fixture["subject"]) =>
   await db.transaction(async (raw) => {
-    const tx = asTestRaw<Transaction>(raw);
+    const tx = testTransaction(raw);
     await tx
       .update(caseLawDecisions)
       .set({ court: sql`${caseLawDecisions.court} || '.'` })
@@ -153,7 +150,7 @@ const withFixture = async (run: (fixture: Fixture) => Promise<void>) => {
         const current = keyset;
         const page = await writerDb.transaction(
           async (tx) =>
-            await purgeRetiredEntityPageTx(asTestRaw<Transaction>(tx), TARGET, {
+            await purgeRetiredEntityPageTx(testTransaction(tx), TARGET, {
               keyset: current,
               limit: 1000,
             }),
@@ -200,7 +197,7 @@ if (!databaseUrl || !runPostgresTests) {
         const writerWrote = Promise.withResolvers<undefined>();
         const releaseWriter = Promise.withResolvers<undefined>();
         const writer = writerDb.transaction(async (raw) => {
-          const tx = asTestRaw<Transaction>(raw);
+          const tx = testTransaction(raw);
           await tx.execute(sql`SET LOCAL statement_timeout = '15s'`);
           await tx
             .update(caseLawDecisions)
@@ -334,7 +331,7 @@ if (!databaseUrl || !runPostgresTests) {
 
         const page = await writerDb.transaction(
           async (tx) =>
-            await purgeRetiredEntityPageTx(asTestRaw<Transaction>(tx), TARGET, {
+            await purgeRetiredEntityPageTx(testTransaction(tx), TARGET, {
               keyset: { state: null, intent: null },
               limit: 1,
             }),

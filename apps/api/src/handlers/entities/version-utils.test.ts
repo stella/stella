@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Transaction } from "@/api/db/root";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
   buildVersionStamp,
@@ -12,12 +11,12 @@ import {
   allocateFileObject,
   fileContentWithMintedObject,
 } from "@/api/lib/files/file-object-ids";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 describe("nextEntityVersionNumber", () => {
   // The allocator reads MAX(versionNumber); the mock returns that scalar row.
   const txReturning = (rows: { max: number | null }[]) =>
-    asTestRaw<Transaction>({
+    transactionDouble({
       select: () => ({
         from: () => ({
           where: async () => rows,

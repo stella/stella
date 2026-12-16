@@ -5,7 +5,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
-import type { Transaction } from "@/api/db/root";
 import { caseLawDecisions } from "@/api/db/schema";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
@@ -24,7 +23,7 @@ import {
   DOCUMENT_SCAN_ROW_BUDGET,
 } from "@/api/lib/legal-search/sk-document-remaining-scan";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   explainRoot,
   indexedAccessPaths,
@@ -105,7 +104,7 @@ test("outstanding candidate pages bound cooldown-heavy first, middle and NULL-ta
       { decisionDate: null, id: idAt(18_500) },
     ];
     await db.transaction(async (rootTx) => {
-      const tx = asTestRaw<Transaction>(rootTx);
+      const tx = testTransaction(rootTx);
       for (const after of cursors) {
         const query = remainingDocumentCandidateQuery({
           tx,

@@ -68,7 +68,7 @@ import { CORPUS_BM25_RATIO_POWER } from "@/api/lib/legal-search/corpus-ranking-p
 import { RELEVANCE_ORDER } from "@/api/lib/legal-search/corpus-search-order";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const testFetchState = createTestFetch();
@@ -102,7 +102,7 @@ let db: ReturnType<typeof drizzle>;
 let seededSnapshot: Blob;
 
 const inTx = async <T>(run: (tx: Transaction) => Promise<T>): Promise<T> =>
-  await db.transaction(async (tx) => await run(asTestRaw<Transaction>(tx)));
+  await db.transaction(async (tx) => await run(testTransaction(tx)));
 
 beforeAll(async () => {
   await using template = await createTestPglite();
@@ -578,7 +578,7 @@ test("the flipping transaction holds the attestations it checked until the point
       ...flipContext(engine),
       writeTransaction: async (run) =>
         await loggingDb.transaction(
-          async (tx) => await run(asTestRaw<Transaction>(tx)),
+          async (tx) => await run(testTransaction(tx)),
         ),
     },
     { jurisdiction: "CZE", generation: V9.generation, mode: "apply" },

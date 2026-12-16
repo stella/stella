@@ -13,6 +13,7 @@ import { OrganizationFileUsageError } from "@/api/lib/files/organization-file-us
 import { isRecord } from "@/api/lib/type-guards";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 const s3DeleteMock = mock(
   async (_key: string, _signal: AbortSignal) => undefined,
@@ -65,7 +66,7 @@ const createReconciliationSafeDb = (updates: UpdateValues[]): SafeDb => {
     },
     workspaceId,
   };
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     select: () => ({
       from: () => ({
         where: () => ({
@@ -130,7 +131,7 @@ const advisoryLockRows = (statement: SQL) => {
 
 test("share-locks an active workspace before reserving a writer intent", async () => {
   const locks: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     select: () => ({
       from: () => ({
         where: () => ({
@@ -151,7 +152,7 @@ test("share-locks an active workspace before reserving a writer intent", async (
 });
 
 test("rejects a writer reservation after workspace deletion seals", async () => {
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     select: () => ({
       from: () => ({
         where: () => ({
@@ -181,7 +182,7 @@ test("reserves multi-workspace ownership under one ordered lock", async () => {
   let lockQueries = 0;
   const matterLocks: unknown[] = [];
   const insertedRows: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     execute: async (statement: SQL) => {
       const advisory = advisoryLockRows(statement);
       if (advisory !== null) {
@@ -250,7 +251,7 @@ test("reserves several objects in one transaction, each under every owner", asyn
   let advisoryLocks = 0;
   let workspaceReads = 0;
   const inserts: unknown[][] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     execute: async (statement: SQL) => {
       const advisory = advisoryLockRows(statement);
       if (advisory === null) {
@@ -340,7 +341,7 @@ test("reserves several objects in one transaction, each under every owner", asyn
 test("reserves organization-scoped ownership without inventing a matter", async () => {
   let lockQueries = 0;
   const insertedRows: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     execute: async (statement: SQL) => {
       const advisory = advisoryLockRows(statement);
       if (advisory !== null) {
@@ -381,7 +382,7 @@ test("reserves organization-scoped ownership without inventing a matter", async 
 test("reserves chat ownership for archived scope while deletion stays fenced", async () => {
   let lockQueries = 0;
   const insertedRows: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     execute: async (statement: SQL) => {
       const advisory = advisoryLockRows(statement);
       if (advisory !== null) {
@@ -434,7 +435,7 @@ test("reserves chat ownership for archived scope while deletion stays fenced", a
 
 test("holds every exact-key intent until its writer transaction settles", async () => {
   const locks: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     select: () => ({
       from: () => ({
         where: () => ({
@@ -458,7 +459,7 @@ test("holds every exact-key intent until its writer transaction settles", async 
 });
 
 test("rejects a second settlement after writer ownership has transferred", async () => {
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     delete: () => ({
       where: () => ({ returning: async () => [] }),
     }),
@@ -480,7 +481,7 @@ test("rejects a second settlement after writer ownership has transferred", async
 
 test("transfers in-flight exact keys to lifecycle cleanup", async () => {
   const updates: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     update: () => ({
       set: (values: unknown) => {
         updates.push(values);
@@ -506,7 +507,7 @@ test("transfers in-flight exact keys to lifecycle cleanup", async () => {
 
 test("retires recovering cleanup ownership after the late-write quarantine", async () => {
   let retired = 0;
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     delete: () => ({
       where: async () => {
         retired += 1;
@@ -575,7 +576,7 @@ test("keeps a reclaimed writer intent recoverable after deleting its object", as
 
 test("keeps a lifecycle tombstone while backing off repeated deletion", async () => {
   const updates: unknown[] = [];
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     select: () => ({
       from: () => ({
         where: () => ({
@@ -631,7 +632,7 @@ test("keeps a lifecycle tombstone while backing off repeated deletion", async ()
 
 test("retires orphaned cleanup ownership after exact-key deletion", async () => {
   let retired = 0;
-  const tx = asTestRaw<Transaction>({
+  const tx = transactionDouble({
     delete: () => ({
       where: async () => {
         retired += 1;
@@ -682,7 +683,7 @@ test.each(["exception", "ledger"] as const)(
   "retains orphaned cleanup ownership when exact-key deletion fails: %s",
   async (failure) => {
     let retired = 0;
-    const tx = asTestRaw<Transaction>({
+    const tx = transactionDouble({
       delete: () => ({
         where: async () => {
           retired += 1;

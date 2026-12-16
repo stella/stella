@@ -11,7 +11,7 @@ import {
 import { eq } from "drizzle-orm";
 import crypto from "node:crypto";
 
-import type { Transaction } from "@/api/db/root";
+import { safeDbFromScoped } from "@/api/db/safe-db";
 import type { ScopedDb } from "@/api/db/safe-db";
 import { entityVersions, pdfSigningSessions } from "@/api/db/schema";
 import { createScopedDb, createTenantlessDb } from "@/api/db/scoped";
@@ -38,7 +38,7 @@ import {
 import { createSelfSignedCertificate } from "@/api/tests/helpers/self-signed-certificate";
 import { settled } from "@/api/tests/helpers/settled";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { toSafeDbMock } from "@/api/tests/scoped-db-mock";
+import { transactionScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -187,9 +187,7 @@ const authorizeAgainstTestDb: SubmitPdfSigningSignatureDependencies["authorize"]
       kind: "open",
       session: {
         ...authorized.value,
-        safeDb: toSafeDbMock(
-          async (callback) => await callback(asTestRaw<Transaction>(testDb)),
-        ),
+        safeDb: safeDbFromScoped(transactionScopedDb(testDb)),
       },
     });
   };

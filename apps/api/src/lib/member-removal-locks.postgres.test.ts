@@ -5,7 +5,6 @@ import { and, eq, sql } from "drizzle-orm";
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
 import { member, organization, user, verification } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
 import {
   accountDeletionRequests,
@@ -34,7 +33,7 @@ import {
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -236,7 +235,7 @@ const heldRemoval = (db: GatedTestDb, data: Fixture) => {
   const release = Promise.withResolvers<undefined>();
   const done = db.transaction(async (tx) => {
     pid.resolve(await backendPid(tx));
-    await removeOrganizationMemberInTransaction(asTestRaw<Transaction>(tx), {
+    await removeOrganizationMemberInTransaction(testTransaction(tx), {
       organizationId: data.organizationId,
       memberId: data.leaverMemberId,
       userId: data.leaverId,
@@ -585,7 +584,7 @@ describeLocks("matter creation against organization removal (postgres)", () => {
                       sql`SELECT set_config('app.organization_id', ${data.organizationId}, true),
                         set_config('app.user_id', ${data.ownerId}, true)`,
                     );
-                    const value = await fn(asTestRaw<Transaction>(tx));
+                    const value = await fn(testTransaction(tx));
                     if (hold) {
                       // Signal only once the creation's writes hold their
                       // locks: a removal started earlier can take the
@@ -661,7 +660,7 @@ describeLocks("matter creation against organization removal (postgres)", () => {
                   try: async () =>
                     await removalDb.transaction(async (tx) => {
                       await removeOrganizationMemberInTransaction(
-                        asTestRaw<Transaction>(tx),
+                        testTransaction(tx),
                         {
                           organizationId: data.organizationId,
                           memberId: data.leaverMemberId,

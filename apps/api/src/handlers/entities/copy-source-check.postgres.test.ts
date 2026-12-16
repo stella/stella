@@ -30,6 +30,7 @@ import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 import {
   copyEntities,
@@ -215,7 +216,7 @@ if (!databaseUrl || !runPostgresTests) {
           );
           const move = async () =>
             mover.db.transaction(async (rawTx) => {
-              const tx = asTestRaw<Transaction>(rawTx);
+              const tx = testTransaction(rawTx);
               const result = await copyEntities({
                 tx,
                 organizationId,
@@ -279,7 +280,7 @@ if (!databaseUrl || !runPostgresTests) {
                 case "version":
                 case "field": {
                   const changed = await writeCarriedRow(
-                    asTestRaw<Transaction>(tx),
+                    testTransaction(tx),
                     owner,
                   );
                   if (first === "writer") {
@@ -290,7 +291,7 @@ if (!databaseUrl || !runPostgresTests) {
                 }
                 case "desktop-open": {
                   await lockDesktopEditTarget({
-                    tx: asTestRaw<Transaction>(tx),
+                    tx: testTransaction(tx),
                     entityId: documentId,
                     propertyId: sourcePropertyId,
                     workspaceId: sourceWorkspaceId,
@@ -347,7 +348,7 @@ if (!databaseUrl || !runPostgresTests) {
                   if (owner === "version-write") {
                     const written = await writeFileVersion({
                       authority: CALLER_AUTHORIZED,
-                      tx: asTestRaw<Transaction>(tx),
+                      tx: testTransaction(tx),
                       organizationId,
                       workspaceId: sourceWorkspaceId,
                       entityId: documentId,
@@ -596,7 +597,7 @@ if (!databaseUrl || !runPostgresTests) {
                 if (owner === "version-write") {
                   const outcome = await writeFileVersion({
                     authority: CALLER_AUTHORIZED,
-                    tx: asTestRaw<Transaction>(tx),
+                    tx: testTransaction(tx),
                     organizationId,
                     workspaceId: sourceWorkspaceId,
                     entityId: documentId,
@@ -632,7 +633,7 @@ if (!databaseUrl || !runPostgresTests) {
                   expect(sourceRows).toHaveLength(0);
                   return sourceRows;
                 }
-                return await writeCarriedRow(asTestRaw<Transaction>(tx), owner);
+                return await writeCarriedRow(testTransaction(tx), owner);
               });
             };
             const writing = writeAfterMove();

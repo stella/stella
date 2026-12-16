@@ -57,7 +57,7 @@ import {
   type RetiredEntityKeyset,
   type RetiredEntityPage,
 } from "@/api/lib/legal-search/corpus-index-retired-history-store";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const SERVING = "case_law_v7";
@@ -90,9 +90,7 @@ let db: ReturnType<typeof drizzle>;
 const runInTransaction = async <Value>(
   operation: (tx: Transaction) => Promise<Value>,
 ): Promise<Value> =>
-  await db.transaction(
-    async (tx) => await operation(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await operation(testTransaction(tx)));
 
 beforeAll(async () => {
   client = await createTestPglite();

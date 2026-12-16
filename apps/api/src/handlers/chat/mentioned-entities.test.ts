@@ -10,13 +10,13 @@ import {
 import { createChatPastedTextPart } from "@stll/api-contract/chat-pasted-text";
 import { assertProperty } from "@stll/property-testing";
 
-import type { Transaction } from "@/api/db/root";
 import type { SafeDb } from "@/api/db/safe-db";
 import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { toSafeId } from "@/api/lib/branded-types";
 import { createChatRefRegistry } from "@/api/lib/chat/ref-registry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { transactionDouble } from "@/api/tests/helpers/test-transaction";
 
 import {
   attachMentionedEntityContext,
@@ -191,7 +191,7 @@ describe("resolveMentionedEntities", () => {
     const safeDb: SafeDb = async (callback) =>
       Result.ok(
         await callback(
-          asTestRaw<Transaction>({
+          transactionDouble({
             query: {
               entities: {
                 findMany: async ({ where, limit }: Record<string, unknown>) => {
@@ -266,7 +266,7 @@ describe("resolveMentionedEntities", () => {
     const safeDb: SafeDb = async (callback) =>
       Result.ok(
         await callback(
-          asTestRaw<Transaction>({
+          transactionDouble({
             query: { entities: { findMany: async () => [] } },
           }),
         ),

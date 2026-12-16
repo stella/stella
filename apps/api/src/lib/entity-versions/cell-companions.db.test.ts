@@ -1,7 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 
-import type { Transaction } from "@/api/db/root";
 import {
   cellMetadata,
   fields,
@@ -16,7 +15,7 @@ import {
   planCellCompanions,
 } from "@/api/lib/entity-versions/cell-companions";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import {
   getRlsFixture,
   releaseRlsFixture,
@@ -99,7 +98,7 @@ const seedClone = async (tx: TestDatabaseTransaction) => {
     fileFieldIds: [ids.fileFieldA1],
   });
   const targetVersionId = createSafeId<"entityVersion">();
-  await insertEntityVersion(asTestRaw<Transaction>(tx), {
+  await insertEntityVersion(testTransaction(tx), {
     createdBy: null,
     entityId: ids.entityA1,
     id: targetVersionId,
@@ -169,7 +168,7 @@ describe("cell companions across a clone", () => {
       const clonedFile = fieldClones.get(ids.fileFieldA1);
 
       const companions = await planCellCompanions({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         kind: "restore",
         sourceWorkspaceId: ids.wsA1,
         targetWorkspaceId: ids.wsA1,
@@ -206,7 +205,7 @@ describe("cell companions across a clone", () => {
       });
 
       const companions = await planCellCompanions({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         kind: "desktop-edit",
         sourceWorkspaceId: ids.wsA1,
         targetWorkspaceId: ids.wsA1,
@@ -253,7 +252,7 @@ describe("cell companions across a clone", () => {
       });
 
       const companions = await planCellCompanions({
-        tx: asTestRaw<Transaction>(tx),
+        tx: testTransaction(tx),
         kind: "copy",
         sourceWorkspaceId: ids.wsA1,
         targetWorkspaceId: ids.wsA1,

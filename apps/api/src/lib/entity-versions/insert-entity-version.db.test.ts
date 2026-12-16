@@ -4,13 +4,12 @@ import { eq, sql } from "drizzle-orm";
 import { VERIFICATION_CODE_PATTERN } from "@stll/api-contract";
 
 import { organization, user } from "@/api/db/auth-schema";
-import type { Transaction } from "@/api/db/root";
 import { entities, entityVersions, workspaces } from "@/api/db/schema";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { insertEntityVersion } from "@/api/lib/entity-versions/insert-entity-version";
 import { isPgConstraintError, isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type {
   TestDatabase,
@@ -144,7 +143,7 @@ test("a verification-code collision is redrawn, and the row still lands", async 
     });
 
     await armForcedCollision(tx, takenCode, "once");
-    await insertEntityVersion(asTestRaw<Transaction>(tx), {
+    await insertEntityVersion(testTransaction(tx), {
       id: collidingVersionId,
       workspaceId,
       entityId,
@@ -181,7 +180,7 @@ test("a code that can never be redrawn fails loudly rather than looping", async 
         verificationCode: takenCode,
       });
       await armForcedCollision(tx, takenCode, "always");
-      await insertEntityVersion(asTestRaw<Transaction>(tx), {
+      await insertEntityVersion(testTransaction(tx), {
         id: createSafeId<"entityVersion">(),
         workspaceId,
         entityId,
@@ -202,7 +201,7 @@ test("an unstamped version carries no verification code", async () => {
   const versionId = createSafeId<"entityVersion">();
   await testDb.transaction(async (tx) => {
     await resetRole(tx);
-    await insertEntityVersion(asTestRaw<Transaction>(tx), {
+    await insertEntityVersion(testTransaction(tx), {
       id: versionId,
       workspaceId,
       entityId,
@@ -234,8 +233,8 @@ test("a unique violation on any other constraint is not retried", async () => {
   const failure: unknown = await testDb
     .transaction(async (tx) => {
       await resetRole(tx);
-      await insertEntityVersion(asTestRaw<Transaction>(tx), values);
-      await insertEntityVersion(asTestRaw<Transaction>(tx), values);
+      await insertEntityVersion(testTransaction(tx), values);
+      await insertEntityVersion(testTransaction(tx), values);
     })
     .then(
       () => null,

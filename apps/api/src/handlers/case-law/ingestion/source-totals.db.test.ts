@@ -13,7 +13,6 @@ import { eq, inArray, sql } from "drizzle-orm";
 
 import { waitForExternalState } from "@stll/property-testing/external-state";
 
-import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawDecisions,
@@ -53,7 +52,7 @@ import {
   openGatedTestDatabase,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { testTransaction } from "@/api/tests/helpers/test-transaction";
 
 // The trio is nullable in the schema and only this module keeps it whole, so
 // what is asserted here is the writer's invariant rather than the columns:
@@ -66,9 +65,7 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 let db: GatedTestDb;
 
 const scopedDb: ScopedDb = async (callback) =>
-  await db.transaction(
-    async (tx) => await callback(asTestRaw<Transaction>(tx)),
-  );
+  await db.transaction(async (tx) => await callback(testTransaction(tx)));
 
 describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
   if (databaseUrl === undefined) {
@@ -745,7 +742,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
   const ingestionScopedDb: ScopedDb = async (callback) =>
     await db.transaction(async (tx) => {
       await tx.execute(sql`SET LOCAL ROLE stella_ingestion`);
-      return await callback(asTestRaw<Transaction>(tx));
+      return await callback(testTransaction(tx));
     });
 
   test("the ingestion role counts a source and writes the stored pair", async () => {
@@ -1005,7 +1002,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       await worker.db.execute(sql.raw(`SET search_path TO ${schema}, public`));
       const workerScope: ScopedDb = async (callback) =>
         await worker.db.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         );
       if (interruption === "crash") {
         expect(
@@ -1061,7 +1058,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       await worker.db.execute(sql.raw(`SET search_path TO ${schema}, public`));
       const restartScope: ScopedDb = async (callback) =>
         await worker.db.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         );
       let counts = 0;
       const countSource = async () => {
@@ -1130,14 +1127,14 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
           if (firstTransactions++ === 0) {
             firstEntered.resolve(undefined);
           }
-          return await callback(asTestRaw<Transaction>(tx));
+          return await callback(testTransaction(tx));
         });
       const secondScope: ScopedDb = async (callback) =>
         await secondDb.transaction(async (tx) => {
           if (secondTransactions++ === 0) {
             secondEntered.resolve(undefined);
           }
-          return await callback(asTestRaw<Transaction>(tx));
+          return await callback(testTransaction(tx));
         });
       const firstPid = (
         await firstDb.execute(sql`SELECT pg_backend_pid() AS pid`, "objects")
@@ -1894,7 +1891,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       );
       const restartScope: ScopedDb = async (callback) =>
         await restartedDb.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         );
       const acquireAdmission = async (phase?: "reserve" | "start") => {
         if (phase === "start") {
@@ -1972,7 +1969,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         scopes.push(
           async (callback) =>
             await worker.db.transaction(
-              async (tx) => await callback(asTestRaw<Transaction>(tx)),
+              async (tx) => await callback(testTransaction(tx)),
             ),
         );
       }
@@ -2054,7 +2051,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
       );
       const restartScope: ScopedDb = async (callback) =>
         await restarted.db.transaction(
-          async (tx) => await callback(asTestRaw<Transaction>(tx)),
+          async (tx) => await callback(testTransaction(tx)),
         );
       const countSource = async () => {
         counts += 1;
@@ -2810,7 +2807,7 @@ describe.skipIf(!enabled)("source totals on PostgreSQL 18", () => {
         countSource: async (id) => {
           // The removal commits in its own transaction while the count runs.
           await db.transaction(async (tx) => {
-            await invalidateSourceStoredTotalTx(asTestRaw<Transaction>(tx), id);
+            await invalidateSourceStoredTotalTx(testTransaction(tx), id);
           });
           expect(await readOutcome(id)).toEqual({ outcome: null, since: null });
           removed.version = await rowVersion();
