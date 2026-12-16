@@ -326,6 +326,7 @@ import {
 import type { PublicStreamChunk } from "@/api/lib/chat/tanstack-chat-runtime";
 import { ToolCallIdLedger } from "@/api/lib/chat/unique-tool-call-ids";
 import type { LocalRunAttachment } from "@/api/lib/desktop-runner/control";
+import { ModelOutputModeratedError } from "@/api/lib/errors/provider-call-error";
 import { streamProviderRequest } from "@/api/lib/errors/provider-request";
 import {
   createProviderDiagnostic,
@@ -1848,6 +1849,8 @@ export const chatTurnRejectsStreamingTools = ({
 type ChatAttemptState = {
   emptyCompletion: ChatEmptyCompletionError | null;
   finalLoopDetection: ChatLoopDetectedError | null;
+  /** The provider filtered the attempt's answer before it streamed any. */
+  moderatedCompletion: ModelOutputModeratedError | null;
   /** Whether the attempt has streamed an answer (`chunkCarriesAnswer`). */
   producedAnswer: boolean;
 };
@@ -1855,12 +1858,13 @@ type ChatAttemptState = {
 export const createChatAttemptState = (): ChatAttemptState => ({
   emptyCompletion: null,
   finalLoopDetection: null,
+  moderatedCompletion: null,
   producedAnswer: false,
 });
 
 type ChatAttemptModelInfo = Pick<
   ResolvedTanStackTextModel,
-  "modelId" | "provider"
+  "keySource" | "modelId" | "provider"
 >;
 
 type RecordChatAttemptFinishProps = {
@@ -1889,8 +1893,18 @@ export const recordChatAttemptFinish = ({
 
   // Emptiness is read from what the attempt streamed, never from the
   // provider's token count: a model can spend completion tokens on an answer
-  // that holds nothing. Any other finish reason is left to the terminal
-  // guard, which settles the turn without trying the fallback model.
+  // that holds nothing. A filtered finish with nothing shown is the
+  // provider's decision about the content, not an empty answer: neither the
+  // same request again nor the fallback model changes it. Any other finish
+  // reason is left to the terminal guard, which settles the turn without
+  // trying the fallback model.
+  if (finishReason === "content_filter" && !state.producedAnswer) {
+    state.moderatedCompletion = new ModelOutputModeratedError({
+      model: modelInfo,
+      finish: { finish: "content_filter" },
+    });
+    return;
+  }
   if (finishReason !== "stop" || state.producedAnswer) {
     return;
   }
@@ -1908,15 +1922,19 @@ export const recordChatAttemptFinish = ({
   );
 };
 
+type ChatAttemptTerminalError = ChatTerminalError | ModelOutputModeratedError;
+
 const chatAttemptTerminalError = (
   state: ChatAttemptState,
-): ChatTerminalError | null =>
-  state.finalLoopDetection ?? state.emptyCompletion;
+): ChatAttemptTerminalError | null =>
+  state.finalLoopDetection ??
+  state.moderatedCompletion ??
+  state.emptyCompletion;
 
 type ShouldAttemptChatFallbackInput = {
   hasFallbackModel: boolean;
   hasNativeContinuation: boolean;
-  primaryError: ChatLoopDetectedError | ChatEmptyCompletionError;
+  primaryError: ChatAttemptTerminalError;
   runMode: ChatRunMode | undefined;
 };
 
