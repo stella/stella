@@ -177,6 +177,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusIndexWholeGenerationUpsertsError: "tagged_failure",
   CorpusMemberDigestMismatchError: "tagged_failure",
   CorpusMemberTombstonedError: "tagged_failure",
+  CorpusObjectNotDeletedError: "tagged_failure",
   CorpusPackError: "tagged_failure",
   CorpusProjectionServedCopyHold: "conflict",
   CorpusPayloadUnavailableError: "tagged_failure",

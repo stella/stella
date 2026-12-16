@@ -5,14 +5,14 @@
  * at the store while a second writer of the same decisions and a cleanup run
  * to completion, and the held upload landing afterwards.
  */
-import { panic, Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { inArray, sql } from "drizzle-orm";
 
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { sha256Hex } from "@stll/sha256/node";
 
-import type { SafeDb, ScopedDb } from "@/api/db/safe-db";
+import type { ScopedDb } from "@/api/db/safe-db";
 import {
   caseLawCorpusPackRefs,
   caseLawCorpusUploadIntents,
@@ -35,7 +35,6 @@ import {
   useCaseLawSchema as pinRunSchema,
 } from "@/api/tests/helpers/case-law-ingest-schema";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
-import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const enabled =
@@ -56,7 +55,6 @@ if (!databaseUrl || !enabled) {
   type Run = {
     sourceId: SafeId<"caseLawSource">;
     scopedDb: ScopedDb;
-    safeDb: SafeDb;
     observe: <T>(read: (tx: Transaction) => Promise<T>) => Promise<T>;
   };
 
@@ -77,17 +75,6 @@ if (!databaseUrl || !enabled) {
       return await run({
         sourceId,
         scopedDb,
-        safeDb: asTestRaw<SafeDb>(
-          async (callback: (tx: Transaction) => Promise<unknown>) =>
-            await Result.tryPromise({
-              try: async () =>
-                await db.transaction(async (tx) => {
-                  await pinRunSchema(tx, schemaName);
-                  return await callback(tx);
-                }),
-              catch: (cause) => cause,
-            }),
-        ),
         observe: async (read) =>
           await observer.db.transaction(async (tx) => {
             await pinRunSchema(tx, schemaName);
@@ -140,7 +127,8 @@ if (!databaseUrl || !enabled) {
 
   const cleanUp = async (run: Run) =>
     await reconcileCaseLawCorpusUploadIntents({
-      safeDb: run.safeDb,
+      scopedDb: run.scopedDb,
+      signal: new AbortController().signal,
       limit: 100,
     });
 

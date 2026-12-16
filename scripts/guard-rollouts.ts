@@ -82,6 +82,26 @@ type GuardLineOptions = {
   changedLines?: ReadonlyMap<string, ReadonlySet<number>>;
 };
 
+/**
+ * `STELLA_GUARD_SCOPE` widens changed-lines rollouts to every line: `all` of
+ * them, or the one it names. A name no rollout has would widen nothing and
+ * read as clean, so it panics.
+ */
+const ALL_GUARDS = "all";
+const isFullScope = (
+  guard: string,
+  rollouts: readonly GuardRollout[],
+): boolean => {
+  const scope = process.env["STELLA_GUARD_SCOPE"];
+  if (scope === undefined || scope === "") {
+    return false;
+  }
+  if (scope !== ALL_GUARDS && !rollouts.some(({ id }) => id === scope)) {
+    return panic(`STELLA_GUARD_SCOPE names no guard rollout: ${scope}`);
+  }
+  return scope === ALL_GUARDS || scope === guard;
+};
+
 // A passing deadline does not widen the scope: that would fail changes that
 // never touched the guarded line. scripts/dated-waivers.ts owns the deadline,
 // and healing restores `type: "full"` once the full check passes.
@@ -96,10 +116,7 @@ export const guardEnforcesLine = ({
   if (rollout === undefined) {
     return panic(`Unregistered guard rollout: ${guard}`);
   }
-  if (
-    rollout.type !== "changed-lines" ||
-    process.env["STELLA_GUARD_SCOPE"] === "all"
-  ) {
+  if (rollout.type !== "changed-lines" || isFullScope(guard, rollouts)) {
     return true;
   }
   // Expected-violation directives must remain used even in unchanged fixtures.

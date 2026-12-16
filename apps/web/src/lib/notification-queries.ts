@@ -1,6 +1,8 @@
 import { infiniteQueryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { firstNotificationPage } from "@stll/ui/notification-history";
+
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { stringCursorSeed } from "@/lib/infinite-query";
@@ -75,12 +77,7 @@ export const firstNotificationsPageRefresh = ({
     queryKey,
     prepare: () => {
       queryClient.setQueryData(queryKey, (cached) =>
-        cached === undefined
-          ? cached
-          : {
-              pages: cached.pages.slice(0, 1),
-              pageParams: cached.pageParams.slice(0, 1),
-            },
+        cached === undefined ? cached : firstNotificationPage(cached),
       );
     },
   };

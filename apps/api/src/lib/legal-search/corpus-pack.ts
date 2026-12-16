@@ -92,6 +92,8 @@ type PackedEntry = {
   location: PackedCorpusLocation;
 };
 
+/** Every pack's key starts with this, and no other object's does. */
+export const CORPUS_PACK_PREFIX = "legal-corpus/packs/";
 const PACK_EXTENSION = ".stlpack";
 
 export const corpusMemberDigest = (bytes: Uint8Array): string => {
@@ -167,7 +169,7 @@ const inLayoutOrder = (
  * question is answered by the key derivation rather than beside it.
  */
 export const packJurisdictionPrefix = (jurisdiction: string): string =>
-  `legal-corpus/packs/jurisdiction=${jurisdiction}/`;
+  `${CORPUS_PACK_PREFIX}jurisdiction=${jurisdiction}/`;
 
 type EncodePackInput = { jurisdiction: string; members: PackMemberInput[] };
 
@@ -259,27 +261,41 @@ const magicMatches = (bytes: Uint8Array): boolean =>
     (byte, index) => bytes[bytes.byteLength - MAGIC_LENGTH + index] === byte,
   );
 
+type PackFooterSource = {
+  /** The whole object's size. */
+  byteLength: number;
+  /** Exactly these bytes of the object. A failed read rejects. */
+  readRange: (range: { offset: number; length: number }) => Promise<Uint8Array>;
+};
+
 /**
- * Decode a whole pack's footer, refusing anything that does not read as a
- * version-1 pack: an object shorter than the trailer, wrong magic, a footer
- * length that does not fit inside the object, or a member that points
- * outside the payload region. Every refusal is a {@link CorpusPackError} the
- * caller receives rather than catches: a pack that does not decode is an
- * answer about that object, not a failure of the process reading it.
+ * Read a pack's footer from the end of the object, refusing anything that
+ * does not read as a version-1 pack: an object shorter than the trailer,
+ * wrong magic, a footer length that does not fit inside the object, or a
+ * member that points outside the payload region. Every refusal is a
+ * {@link CorpusPackError} the caller receives rather than catches: a pack
+ * that does not decode is an answer about that object, not a failure of the
+ * process reading it. The payloads are never read, whatever their size.
  */
-export const decodePackFooter = async (
-  bytes: Uint8Array,
-): Promise<Result<PackFooter, CorpusPackError>> => {
+export const readPackFooter = async ({
+  byteLength,
+  readRange,
+}: PackFooterSource): Promise<Result<PackFooter, CorpusPackError>> => {
   // The trailer (footer length + magic) is read as a whole; checking the
-  // full length first keeps the magic and length reads inside the buffer.
-  if (bytes.byteLength < TRAILER_LENGTH) {
+  // full length first keeps the magic and length reads inside the object.
+  if (byteLength < TRAILER_LENGTH) {
     return Result.err(
       new CorpusPackError({
-        message: `Corpus pack of ${bytes.byteLength} bytes is shorter than the ${TRAILER_LENGTH}-byte trailer`,
+        message: `Corpus pack of ${byteLength} bytes is shorter than the ${TRAILER_LENGTH}-byte trailer`,
       }),
     );
   }
-  if (!magicMatches(bytes)) {
+  const payloadEnd = byteLength - TRAILER_LENGTH;
+  const trailer = await readRange({
+    offset: payloadEnd,
+    length: TRAILER_LENGTH,
+  });
+  if (!magicMatches(trailer)) {
     return Result.err(
       new CorpusPackError({
         message: "Corpus pack does not end with the pack magic",
@@ -287,25 +303,32 @@ export const decodePackFooter = async (
     );
   }
   const lengthField = new DataView(
-    bytes.buffer,
-    bytes.byteOffset + bytes.byteLength - TRAILER_LENGTH,
+    trailer.buffer,
+    trailer.byteOffset,
     FOOTER_LENGTH_FIELD_BYTES,
   ).getBigUint64(0, true);
-  const payloadEnd = bytes.byteLength - TRAILER_LENGTH;
-  if (lengthField === 0n || lengthField > BigInt(payloadEnd)) {
+  if (
+    lengthField === 0n ||
+    lengthField > BigInt(payloadEnd) ||
+    lengthField > BigInt(FOOTER_MAX_DECOMPRESSED_BYTES)
+  ) {
     return Result.err(
       new CorpusPackError({
-        message: `Corpus pack footer length ${lengthField} does not fit a ${bytes.byteLength}-byte pack`,
+        message: `Corpus pack footer length ${lengthField} does not fit a ${byteLength}-byte pack`,
       }),
     );
   }
   const footerLength = Number(lengthField);
   const footerStart = payloadEnd - footerLength;
+  const compressed = await readRange({
+    offset: footerStart,
+    length: footerLength,
+  });
   const decoded = await Result.tryPromise({
     try: async (): Promise<unknown> =>
       JSON.parse(
         await zstdDecompressToStringBounded(
-          bytes.subarray(footerStart, payloadEnd),
+          compressed,
           FOOTER_MAX_DECOMPRESSED_BYTES,
         ),
       ),
@@ -337,3 +360,13 @@ export const decodePackFooter = async (
   }
   return Result.ok(footer.output);
 };
+
+/** {@link readPackFooter} for a pack held in memory. */
+export const decodePackFooter = async (
+  bytes: Uint8Array,
+): Promise<Result<PackFooter, CorpusPackError>> =>
+  await readPackFooter({
+    byteLength: bytes.byteLength,
+    readRange: async ({ offset, length }) =>
+      await Promise.resolve(bytes.subarray(offset, offset + length)),
+  });

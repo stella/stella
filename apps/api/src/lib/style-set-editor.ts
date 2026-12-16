@@ -655,7 +655,8 @@ const applyNumberingSettings = (
     preserveEditorNumberingDefinition(styleSet, roles);
     for (const style of [roles.level1, roles.level2, roles.level3]) {
       if (style.pPr) {
-        delete style.pPr.numPr;
+        const { numPr: _numPr, ...paragraphFormatting } = style.pPr;
+        style.pPr = paragraphFormatting;
       }
     }
     return;
@@ -676,7 +677,11 @@ const applyNumberingSettings = (
         (candidate) => candidate.name === EDITOR_NUMBERING_NAME,
       );
   const activeAbstract =
-    abstract ?? createEditorNumberingDefinition(styleSet.numbering);
+    abstract ??
+    createEditorNumberingDefinition(styleSet.numbering, {
+      multiLevelType: "multilevel",
+      levels: [],
+    });
   const activeNumId =
     currentInstance?.numId ??
     styleSet.numbering.nums.find(
@@ -697,22 +702,29 @@ const applyNumberingSettings = (
     existing.level3,
   ] as const;
   for (const [index, levelSettingsValue] of levelSettings.entries()) {
-    const level = ensureNumberingLevel(
+    const current = ensureNumberingLevel(
       activeAbstract,
       index,
       existingLevels[index],
     );
-    applyNumberingFormat(level, levelSettingsValue.numberingFormat, index + 1);
+    const level = withNumberingFormat(
+      current,
+      levelSettingsValue.numberingFormat,
+      index + 1,
+    );
     const authoredFirstLineIndent = level.pPr?.indentFirstLine ?? 0;
     const indentFirstLine =
       levelSettingsValue.hangingPt > 0
         ? -toTwips(levelSettingsValue.hangingPt)
         : Math.max(0, authoredFirstLineIndent);
-    level.pPr = {
-      ...level.pPr,
-      indentLeft: toTwips(levelSettingsValue.indentLeftPt),
-      indentFirstLine,
-      hangingIndent: indentFirstLine < 0,
+    activeAbstract.levels[activeAbstract.levels.indexOf(current)] = {
+      ...level,
+      pPr: {
+        ...level.pPr,
+        indentLeft: toTwips(levelSettingsValue.indentLeftPt),
+        indentFirstLine,
+        hangingIndent: indentFirstLine < 0,
+      },
     };
   }
 
@@ -753,13 +765,10 @@ const preserveEditorNumberingDefinition = (
     return;
   }
 
-  const preserved = createEditorNumberingDefinition(numbering);
-  if (currentAbstract.multiLevelType === undefined) {
-    delete preserved.multiLevelType;
-  } else {
-    preserved.multiLevelType = currentAbstract.multiLevelType;
-  }
-  preserved.levels = structuredClone(currentAbstract.levels);
+  const preserved = createEditorNumberingDefinition(numbering, {
+    multiLevelType: currentAbstract.multiLevelType,
+    levels: structuredClone(currentAbstract.levels),
+  });
   const preservedNumId = numbering.nums.find(
     (candidate) => candidate.abstractNumId === preserved.abstractNumId,
   )?.numId;
@@ -800,8 +809,14 @@ const ensureEditorNumberingMarkerStyle = (
   });
 };
 
+type EditorNumberingContent = {
+  levels: NumberingLevel[];
+  multiLevelType: AbstractNumbering["multiLevelType"] | undefined;
+};
+
 const createEditorNumberingDefinition = (
   numbering: NumberingDefinitions,
+  { levels, multiLevelType }: EditorNumberingContent,
 ): AbstractNumbering => {
   const abstractNumId =
     Math.max(-1, ...numbering.abstractNums.map((item) => item.abstractNumId)) +
@@ -809,9 +824,9 @@ const createEditorNumberingDefinition = (
   const numId = Math.max(0, ...numbering.nums.map((item) => item.numId)) + 1;
   const abstract = {
     abstractNumId,
-    multiLevelType: "multilevel",
+    ...(multiLevelType === undefined ? {} : { multiLevelType }),
     name: EDITOR_NUMBERING_NAME,
-    levels: [],
+    levels,
   } satisfies AbstractNumbering;
   numbering.abstractNums.push(abstract);
   numbering.nums.push({ numId, abstractNumId });
@@ -841,22 +856,24 @@ const ensureNumberingLevel = (
   return level;
 };
 
-const applyNumberingFormat = (
+const withNumberingFormat = (
   level: NumberingLevel,
   format: NumberingFormat,
   displayLevel: number,
-) => {
+): NumberingLevel => {
   if (format === "preserve") {
-    return;
+    return level;
   }
   if (format === "hierarchicalDecimal") {
-    level.numFmt = "decimal";
-    level.lvlText = Array.from(
-      { length: displayLevel },
-      (_, index) => `%${index + 1}`,
-    ).join(".");
-    level.isLgl = true;
-    return;
+    return {
+      ...level,
+      numFmt: "decimal",
+      lvlText: Array.from(
+        { length: displayLevel },
+        (_, index) => `%${index + 1}`,
+      ).join("."),
+      isLgl: true,
+    };
   }
 
   const formatValues = {
@@ -876,15 +893,15 @@ const applyNumberingFormat = (
     upperRoman: { numFmt: "upperRoman", parenthetical: false },
   } as const;
   const selected = formatValues[format];
-  level.numFmt = selected.numFmt;
-  level.lvlText = selected.parenthetical
+  const numFmt = selected.numFmt;
+  const lvlText = selected.parenthetical
     ? `(%${displayLevel})`
     : `%${displayLevel}`;
   if (format === "decimal") {
-    level.isLgl = true;
-  } else {
-    delete level.isLgl;
+    return { ...level, numFmt, lvlText, isLgl: true };
   }
+  const { isLgl: _isLgl, ...unmarked } = level;
+  return { ...unmarked, numFmt, lvlText };
 };
 
 const projectPageSettings = (

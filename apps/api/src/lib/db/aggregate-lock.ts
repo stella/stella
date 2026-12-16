@@ -3875,6 +3875,10 @@ export const lockCaseLawDecisionSnapshot = async ({
       decisionDate: decisions.decisionDate,
       holdsDocument,
       metadata: decisions.metadata,
+      textWithdrawnAt: decisions.textWithdrawnAt,
+      textS3Key: decisions.textS3Key,
+      normalizedS3Key: decisions.normalizedS3Key,
+      astS3Key: decisions.astS3Key,
     })
     .from(decisions)
     .where(eq(decisions.id, decisionId))

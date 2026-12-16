@@ -1081,22 +1081,22 @@ export const lookupDecisionsByIdentity = async ({
         caseLanguage: _caseLanguage,
         exactDocketIdentity: _exactDocketIdentity,
         ...decision
-      }): DecisionIdentityRow =>
-        Object.assign(decision, {
-          exactIdentityRead,
-          courtAbbreviation: courtPresentation(registry, {
-            ...decision,
-            courtId,
-          }).courtAbbreviation,
-          decisionTypeKind: classifiedDecisionTypeKind(
-            decision.decisionType,
-            decision.country,
-          ),
-          identifiers:
-            identifiersByDecision.get(String(decision.id)) ??
-            panic("Lost a decision's identifier list"),
-          languageAlternates: alternates.alternatesFor(languageGroupKey),
-        }),
+      }): DecisionIdentityRow => ({
+        ...decision,
+        exactIdentityRead,
+        courtAbbreviation: courtPresentation(registry, {
+          ...decision,
+          courtId,
+        }).courtAbbreviation,
+        decisionTypeKind: classifiedDecisionTypeKind(
+          decision.decisionType,
+          decision.country,
+        ),
+        identifiers:
+          identifiersByDecision.get(String(decision.id)) ??
+          panic("Lost a decision's identifier list"),
+        languageAlternates: alternates.alternatesFor(languageGroupKey),
+      }),
     );
   });
 

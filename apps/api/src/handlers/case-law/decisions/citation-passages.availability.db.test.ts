@@ -17,10 +17,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import {
   packedAddresses,
   selectCorpusTombstones,
+  writeCaseLawWithdrawalTombstonesTx,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -129,27 +129,30 @@ const testReader = Object.assign(
 );
 
 /**
- * A withdrawal whose object deletion cannot be confirmed: the packed members
- * are refused first, then the standalone delete fails, so the row is left as
- * it was (`corpus-objects-remain`).
+ * A withdrawn row that still names its document, whose packed members are
+ * refused already: the fixture's standalone key is no corpus key, so the
+ * withdrawal stops at its mark (`corpus-objects-remain`).
  */
-const withdrawUntilObjectDeleteFails = async (
+const withdrawWithMembersRefused = async (
   decisionId: SafeId<"caseLawDecision">,
 ) => {
+  const scopedDb = transactionScopedDb(testDb);
   const outcome = await withdrawCaseLawDecisionDocument({
     decisionId,
     removal: DOCUMENT_REMOVAL.SUPPLEMENT_ERASED,
     reason: "Fixture document state changed",
-    scopedDb: transactionScopedDb(testDb),
-    deleteCorpus: async (keys, options) =>
-      await deleteCorpusDocument(keys, {
-        ...options,
-        deleteObject: async () => {
-          throw new Error("synthetic object store unavailable");
-        },
-      }),
+    scopedDb,
   });
   expect(outcome.isOk() && outcome.value.type).toBe("corpus-objects-remain");
+  await scopedDb(async (tx) => {
+    await writeCaseLawWithdrawalTombstonesTx(tx, {
+      decisionId,
+      addresses: [
+        packedLocation(decisionId, "text"),
+        packedLocation(decisionId, "ast"),
+      ],
+    });
+  });
   const refused = await readTestTombstones([
     packedLocation(decisionId, "text"),
   ]);
@@ -177,7 +180,7 @@ for (const withAstKey of [true, false]) {
     const decisionId = await seedDecision({ withAstKey });
     expect(await citationTextOf(decisionId)).toContain(passage);
 
-    await withdrawUntilObjectDeleteFails(decisionId);
+    await withdrawWithMembersRefused(decisionId);
 
     expect(await citationTextOf(decisionId)).not.toContain(passage);
   });
@@ -185,7 +188,7 @@ for (const withAstKey of [true, false]) {
 
 test("citation text after a refused member whose refusal was compacted away", async () => {
   const decisionId = await seedDecision({ withAstKey: true });
-  await withdrawUntilObjectDeleteFails(decisionId);
+  await withdrawWithMembersRefused(decisionId);
   expect(await citationTextOf(decisionId)).not.toContain(passage);
 
   // What pack compaction does once it has rewritten the pack.

@@ -251,7 +251,9 @@ export const collectWaivers = ({
       kind: "guard-rollout",
       expiresAt: rollout.expiresAt,
       probe: {
-        command: ["env", "STELLA_GUARD_SCOPE=all", ...rollout.check],
+        // Its own lines only: the linter loads every rule, so another
+        // rollout's backlog would fail this probe.
+        command: ["env", `STELLA_GUARD_SCOPE=${rollout.id}`, ...rollout.check],
         attempts: STATIC_CHECK_ATTEMPTS,
       },
     });

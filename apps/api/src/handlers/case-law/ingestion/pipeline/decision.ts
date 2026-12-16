@@ -886,6 +886,7 @@ const runDecisionAttempt = async (
         corpus,
         incomingCarriesDocument: prepared.shape.incomingCarriesDocument,
         polarityRules,
+        endsWithdrawal,
       });
       if (planned.isErr()) {
         return Result.err(planned.error);

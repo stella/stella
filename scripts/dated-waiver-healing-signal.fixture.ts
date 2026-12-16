@@ -53,6 +53,7 @@ const completed = await runHealingBoundary(async () => {
     ],
     sha: "fixture",
     now: new Date(),
+    reopenBudget: () => panic("No probe was cut off"),
     probe: async (entry) => {
       await runWaiverProbe(entry, {
         run: async (command) =>

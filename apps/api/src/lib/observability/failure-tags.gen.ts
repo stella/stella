@@ -162,6 +162,7 @@ export const FAILURE_TAGS = [
   "CorpusIndexWholeGenerationUpsertsError",
   "CorpusMemberDigestMismatchError",
   "CorpusMemberTombstonedError",
+  "CorpusObjectNotDeletedError",
   "CorpusPackError",
   "CorpusPayloadUnavailableError",
   "CorpusProjectionAppendError",

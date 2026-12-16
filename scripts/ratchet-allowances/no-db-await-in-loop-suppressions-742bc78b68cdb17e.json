@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/handlers/case-law/erasure.ts",
+  "delta": 1,
+  "reason": "The loop covers the cancelled reservation of one decision: a unique index allows one active reservation per decision, and it names three objects. Each object's hold commits before its delete is sent and ends in a transaction of its own, so one failed delete cannot roll back what is recorded for the others."
+}

@@ -1591,7 +1591,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_STAND_IN_USER_ID",
   "STELLA_STAND_IN_WEB",
 
-  // Dated guard-rollout healing requests full scope before removing the temporary scope.
+  // Dated guard-rollout healing requests one guard's full scope before removing its temporary scope.
   "STELLA_GUARD_SCOPE",
   // scripts/lint.ts prints the linter command instead of running it.
   "STELLA_LINT_DRY_RUN",

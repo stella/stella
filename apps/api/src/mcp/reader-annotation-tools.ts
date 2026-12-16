@@ -123,7 +123,7 @@ const visibilitySchema = v.pipe(
 
 const commentBodySchema = v.pipe(
   v.string(),
-  v.minLength(1),
+  v.minLength(LIMITS.mcpNonEmptyMin),
   v.maxLength(READER_ANNOTATION_BODY_MAX_LENGTH),
   v.description("The comment's words."),
 );
@@ -235,7 +235,7 @@ const listArgsSchema = nullAsAbsent(
       v.pipe(
         v.number(),
         v.integer(),
-        v.minValue(1),
+        v.minValue(LIMITS.mcpListPageSizeMin),
         v.maxValue(LIMITS.readerAnnotationsPageSizeMax),
         v.description(
           "Max rows to read (a mark over several paragraphs is several rows).",
@@ -438,7 +438,7 @@ const passageSchema = v.strictObject({
   anchor: v.optional(
     v.pipe(
       v.string(),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(64),
       v.description(
         "The block anchor the document text prints in square brackets, " +
@@ -449,7 +449,7 @@ const passageSchema = v.strictObject({
   ),
   quote: v.pipe(
     v.string(),
-    v.minLength(1),
+    v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(READER_ANNOTATION_QUOTE_MAX_LENGTH),
     v.description(
       "The words to mark, copied from that block. Differences in whitespace " +
@@ -470,7 +470,7 @@ const createArgsSchema = nullAsAbsent(
     ),
     passages: v.pipe(
       v.array(passageSchema),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(READER_ANNOTATION_MAX_SPANS),
       v.description(
         "Where the mark sits: one passage per paragraph it covers, in " +

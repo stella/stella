@@ -358,7 +358,7 @@ describe("clause detail with the real editor", () => {
     );
     schema.unmount();
   });
-  test.each(["en", "ar"] as const)(
+  test.each(["en", "ar"])(
     "an incomplete directive autosaves, reloads, and refuses only publication inline (%s)",
     async (locale) => {
       const messages = locale === "ar" ? arabicMessages : englishMessages;

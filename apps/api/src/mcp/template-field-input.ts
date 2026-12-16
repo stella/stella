@@ -47,6 +47,8 @@ import {
   LOOKUP_REGISTRIES,
 } from "@stll/docx-engine/types";
 
+import { LIMITS } from "@/api/lib/limits";
+
 const { entries: fieldEntries } = fieldMetaToolInputObjectSchema;
 const { entries: validationEntries } = fieldValidationObjectSchema;
 
@@ -88,7 +90,7 @@ const templateFieldSourceInputSchema = v.union([
     formats: v.optional(
       v.pipe(
         v.array(fieldLookupFormatSchema),
-        v.minLength(1),
+        v.minLength(LIMITS.mcpNonEmptyMin),
         v.maxLength(LOOKUP_FORMATS_MAX),
       ),
     ),

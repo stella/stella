@@ -249,11 +249,11 @@ const withLanguageAlternates = async (
     tx,
     decisions.map((decision) => decision?.languageGroupKey ?? null),
   );
-  return ({ languageGroupKey, courtId, ...decision }) =>
-    Object.assign(decision, {
-      courtAbbreviation: decisionCourtAbbreviation({ ...decision, courtId }),
-      languageAlternates: alternates.alternatesFor(languageGroupKey),
-    });
+  return ({ languageGroupKey, courtId, ...decision }) => ({
+    ...decision,
+    courtAbbreviation: decisionCourtAbbreviation({ ...decision, courtId }),
+    languageAlternates: alternates.alternatesFor(languageGroupKey),
+  });
 };
 
 export type DecisionCitationRow = {

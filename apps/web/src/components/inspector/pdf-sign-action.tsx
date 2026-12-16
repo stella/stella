@@ -201,7 +201,7 @@ export const usePdfSignFlow = (
 };
 
 type SigningAuthority = {
-  allowedNextFieldId?: string;
+  allowedNextFieldId?: string | undefined;
   /** The placement this session registered; another flow's placement is never ended for it. */
   cancelPlacement?: () => void;
   cancelled: boolean;
@@ -242,7 +242,7 @@ const acceptsIdentity = (
     return false;
   }
   authority.fieldId = identity.fieldId;
-  delete authority.allowedNextFieldId;
+  authority.allowedNextFieldId = undefined;
   return true;
 };
 

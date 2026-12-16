@@ -449,9 +449,8 @@ const installRecorder = ({
       throw error;
     }
   };
-  globalThis.fetch = Object.assign(recorder, {
-    preconnect: () => undefined,
-  });
+  recorder.preconnect = () => undefined;
+  globalThis.fetch = recorder;
   return {
     exchanges,
     refusal,

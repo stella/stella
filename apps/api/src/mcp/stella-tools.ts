@@ -337,7 +337,7 @@ const listMattersArgsSchema = nullAsAbsent(
       v.pipe(
         v.number(),
         v.integer(),
-        v.minValue(1),
+        v.minValue(LIMITS.mcpListPageSizeMin),
         v.maxValue(MAX_LIST_LIMIT),
         v.description("Max matters to return"),
       ),
@@ -352,7 +352,7 @@ const searchAcrossMattersArgsSchema = nullAsAbsent(
   v.strictObject({
     query: v.pipe(
       v.string(),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(LIMITS.searchQueryMaxLength),
       v.description("Search query"),
     ),
@@ -360,7 +360,7 @@ const searchAcrossMattersArgsSchema = nullAsAbsent(
       v.pipe(
         v.number(),
         v.integer(),
-        v.minValue(1),
+        v.minValue(LIMITS.mcpPageSizeMin),
         v.maxValue(MAX_SEARCH_LIMIT),
         v.description("Max results to return"),
       ),
@@ -418,7 +418,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
   v.strictObject({
     decision_ids: v.pipe(
       v.array(uuidInputSchema("Case-law decision ID")),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(LIMITS.caseLawDecisionBatchMax),
       v.description(
         `Decisions, max ${LIMITS.caseLawDecisionBatchMax}/call; each id answered independently, including unknown ids.`,
@@ -528,7 +528,7 @@ const setPracticeJurisdictionsArgsSchema = nullAsAbsent(
   v.strictObject({
     jurisdictions: v.pipe(
       v.array(practiceJurisdictionInputSchema),
-      v.minLength(1),
+      v.minLength(LIMITS.mcpNonEmptyMin),
       v.maxLength(LIMITS.practiceJurisdictionsPerOrganization),
       v.description(
         "Practice jurisdictions for this organization. country_code is an " +

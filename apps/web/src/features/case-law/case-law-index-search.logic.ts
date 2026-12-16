@@ -176,45 +176,65 @@ const hasDecisionDateRange = (search: CaseLawIndexSearch): boolean => {
   return range.from !== undefined || range.to !== undefined;
 };
 
+type CaseLawDroppableFilter = CaseLawFilterKey | "from" | "to" | "year";
+
+const withoutCaseLawFilter = (
+  search: CaseLawIndexSearch,
+  field: CaseLawDroppableFilter,
+): CaseLawIndexSearch => {
+  switch (field) {
+    case "court": {
+      const { court: _court, ...rest } = search;
+      return rest;
+    }
+    case "lang": {
+      const { lang: _lang, ...rest } = search;
+      return rest;
+    }
+    case "sourceId": {
+      const { sourceId: _sourceId, ...rest } = search;
+      return rest;
+    }
+    case "type": {
+      const { type: _type, ...rest } = search;
+      return rest;
+    }
+    case "from": {
+      const { from: _from, ...rest } = search;
+      return rest;
+    }
+    case "to": {
+      const { to: _to, ...rest } = search;
+      return rest;
+    }
+    case "year": {
+      const { year: _year, ...rest } = search;
+      return rest;
+    }
+    default:
+      field satisfies never;
+      return panic(`Unhandled case-law filter removal: ${String(field)}`);
+  }
+};
+
 /** Remove named filters from the full search; all other keys retain their types. */
-export const dropCaseLawFilters = <
+export function dropCaseLawFilters<
   TSearch extends CaseLawIndexSearch,
-  TField extends CaseLawFilterKey | "from" | "to" | "year",
+  TField extends CaseLawDroppableFilter,
 >(
   search: TSearch,
   fields: readonly TField[],
-): Omit<TSearch, TField> & Pick<CaseLawIndexSearch, TField> => {
-  const next = { ...search };
+): Omit<TSearch, TField> & Pick<CaseLawIndexSearch, TField>;
+export function dropCaseLawFilters(
+  search: CaseLawIndexSearch,
+  fields: readonly CaseLawDroppableFilter[],
+): CaseLawIndexSearch {
+  let next = { ...search };
   for (const field of fields) {
-    switch (field) {
-      case "court":
-        delete next.court;
-        break;
-      case "lang":
-        delete next.lang;
-        break;
-      case "sourceId":
-        delete next.sourceId;
-        break;
-      case "type":
-        delete next.type;
-        break;
-      case "from":
-        delete next.from;
-        break;
-      case "to":
-        delete next.to;
-        break;
-      case "year":
-        delete next.year;
-        break;
-      default:
-        field satisfies never;
-        panic(`Unhandled case-law filter removal: ${String(field)}`);
-    }
+    next = withoutCaseLawFilter(next, field);
   }
   return next;
-};
+}
 
 /**
  * The URL a query edit lands on, with `strict` and `questions` dropped.

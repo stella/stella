@@ -738,10 +738,12 @@ export const createAutoApplySuggestChangesTools = ({
         // The reviewer bridge has no version notion of its own; the loaded
         // entity version is the host's, and folio compares the model's
         // `documentVersion` pin against it before applying anything.
-        const bridge: FolioAgentBridge = Object.assign(
-          createReviewerBridge(reviewer, { mode: docxEditRepresentation }),
-          { getDocumentVersion: () => loaded.entityVersionId },
-        );
+        // Set on the bridge itself: folio keys its comment handlers and
+        // operation session by the bridge's identity, which a copy would lose.
+        const bridge: FolioAgentBridge = createReviewerBridge(reviewer, {
+          mode: docxEditRepresentation,
+        });
+        bridge.getDocumentVersion = () => loaded.entityVersionId;
         const executed = executeFolioToolCall(
           SUGGEST_CHANGES_TOOL_NAME,
           input,

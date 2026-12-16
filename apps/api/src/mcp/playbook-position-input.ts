@@ -16,6 +16,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { arrayOrEmpty } from "@/api/lib/array";
+import { LIMITS } from "@/api/lib/limits";
 import { positionSourceKey } from "@/api/lib/workflow/playbook-position-sources";
 import {
   POSITION_LIMITS,
@@ -44,7 +45,7 @@ const REFERENCE_STANDARD_REFUSAL =
 const boundedText = (maxLength: number, description: string) =>
   v.pipe(
     v.string(),
-    v.minLength(1),
+    v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(maxLength),
     v.description(description),
   );

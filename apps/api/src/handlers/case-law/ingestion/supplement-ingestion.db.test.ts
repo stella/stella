@@ -28,6 +28,7 @@ import type {
 } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { sha256Hex } from "@stll/sha256/bun";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
 import type { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
@@ -80,11 +81,14 @@ import {
   UNPERSISTABLE_DECISION_FIELDS,
   UnpersistableDecisionFieldError,
 } from "@/api/lib/errors/tagged-errors";
-import { recordCorpusPackRefsTx } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
+import {
+  reconcileCaseLawCorpusUploadIntents,
+  recordCorpusPackRefsTx,
+} from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
 import { formatCorpusLocation } from "@/api/lib/legal-search/corpus-location";
-import { deleteCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
+import { corpusKeys } from "@/api/lib/legal-search/corpus-storage";
 import {
   eraseRawDocument,
   RAW_SOURCE_FAMILY,
@@ -111,6 +115,7 @@ import {
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { interruptedScopedDb } from "@/api/tests/helpers/test-transaction";
 import {
   createIngestionRoleScopedDb,
   createTestPglite,
@@ -200,6 +205,17 @@ beforeEach(() => {
 afterEach(() => {
   fake.stop();
 });
+
+/** The key a decision's text is stored at, for content told apart by a name. */
+const corpusTextKey = (
+  documentId: SafeId<"caseLawDecision">,
+  content: string,
+): string =>
+  corpusKeys({
+    documentId,
+    jurisdiction: "POL",
+    contentHash: sha256Hex(content),
+  }).textKey;
 
 const withdrawalOf = async (id: SafeId<"caseLawDecision">) =>
   (
@@ -1577,7 +1593,7 @@ describe("the reasons' stored payload", () => {
     await ingestDecision(fixture, decisionOf(RULING));
     const absorbed = await decisionBy(fixture.sourceId, "339001");
     const corpusBucket = envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET;
-    const ownCorpusKey = `legal-corpus/erasure/${absorbed.id}.txt`;
+    const ownCorpusKey = corpusTextKey(absorbed.id, "own");
     const ownRawKey = `${rawDocumentPrefix({ family: RAW_SOURCE_FAMILY.CASE_LAW, sourceId: fixture.sourceId, documentId: absorbed.id })}payloads/retained`;
     fake.put(corpusBucket, ownCorpusKey, REASONS_TEXT);
     fake.put(envBase.S3_BUCKET, ownRawKey, REASONS_TEXT);
@@ -2220,10 +2236,8 @@ describe("the reasons' stored payload", () => {
     const ruling = await decisionBy(fixture.sourceId, "339002");
     await advanceSourceCounter(fixture.sourceId);
     const corpusBucket = envBase.LEGAL_CORPUS_S3_BUCKET ?? envBase.S3_BUCKET;
-    const firstKey = `legal-corpus/restart/${ruling.id}-first.txt`;
-    const movedKey = `legal-corpus/restart/${ruling.id}-moved.txt`;
+    const firstKey = corpusTextKey(ruling.id, "first");
     fake.put(corpusBucket, firstKey, REASONS_TEXT);
-    fake.put(corpusBucket, movedKey, REASONS_TEXT);
     await db
       .update(caseLawDecisions)
       .set({ textS3Key: firstKey })
@@ -2242,17 +2256,20 @@ describe("the reasons' stored payload", () => {
         const first = ofRuling && outcomes.length === 0;
         const withdrawn = await withdrawCaseLawDecisionDocument({
           ...options,
-          // The first attempt's row gains another corpus object after its
-          // mark: what it deleted is no longer all the row names.
-          deleteCorpus: async (keys, deleteOptions) => {
-            if (first) {
-              await db
-                .update(caseLawDecisions)
-                .set({ textS3Key: movedKey })
-                .where(eq(caseLawDecisions.id, ruling.id));
-            }
-            return await deleteCorpusDocument(keys, deleteOptions);
-          },
+          // The publisher corrects the ruling after the first attempt's mark:
+          // the row no longer names what that attempt read.
+          scopedDb: first
+            ? interruptedScopedDb(options.scopedDb, {
+                nth: 2,
+                between: async () => {
+                  await ingestDecision(fixture, decisionOf(EDITED_RULING));
+                  // A write no longer composes reasons whose erasure began.
+                  const corrected = await withdrawalOf(ruling.id);
+                  expect(corrected.fulltext).toContain(EDITED_RULING_TEXT);
+                  expect(corrected.fulltext).not.toContain(REASONS_TEXT);
+                },
+              })
+            : options.scopedDb,
         });
         if (ofRuling) {
           outcomes.push(
@@ -2263,14 +2280,20 @@ describe("the reasons' stored payload", () => {
       },
     });
 
-    // Superseded, then withdrawn from a new mark; the erasure withholds its
-    // holders once more after its tombstone.
-    expect(outcomes).toEqual(["superseded", "withdrawn", "withdrawn"]);
+    // Superseded, then withdrawn from a new mark. After its tombstone the
+    // erasure finds no ruling that still holds the reasons.
+    expect(outcomes).toEqual(["superseded", "withdrawn"]);
     expect(Result.isOk(erased) && erased.value.holders).toEqual([
       { type: "recomposed", judgmentId: ruling.id },
     ]);
-    // The second attempt deleted the object the row named at its own mark.
-    expect(fake.objects.has(`${corpusBucket}/${movedKey}`)).toBe(false);
+    // No attempt emptied a row that named the object. The write that replaced
+    // it handed it to the cleanup, which removes it.
+    await reconcileCaseLawCorpusUploadIntents({
+      limit: 50,
+      scopedDb,
+      signal: new AbortController().signal,
+    });
+    expect(fake.objects.has(`${corpusBucket}/${firstKey}`)).toBe(false);
     const after = await withdrawalOf(ruling.id);
     expect(after.fulltext).not.toContain(REASONS_TEXT);
   });

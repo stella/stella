@@ -278,5 +278,6 @@ export const redirectRouteComponent = ({
       <LeafPendingView />
     </>
   );
-  return Object.assign(RedirectRoute, { redirectTarget: to });
+  RedirectRoute.redirectTarget = to;
+  return RedirectRoute;
 };

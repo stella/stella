@@ -1040,6 +1040,11 @@ type AdmittedFiniteContext = {
   modelAdmission: ModelDispatchAdmission;
 };
 
+const isAdmittedFiniteContext = <TContext extends FiniteActionContext>(
+  ctx: TContext,
+): ctx is TContext & AdmittedFiniteContext =>
+  ctx.actionSignal !== undefined && ctx.modelAdmission !== undefined;
+
 type FiniteActionOptions<TContext, TResult extends SafeHandlerPayload> = {
   actionKind: PeriodActionKind;
   ctx: TContext;
@@ -1089,10 +1094,12 @@ const runAdmittedFiniteHandler = async function* <
           organizationStateDb: ctx.scopedDb,
           signal,
           run: async (modelAdmission) => {
-            const admitted = Object.assign(ctx, {
-              actionSignal: AbortSignal.any([ctx.request.signal, signal]),
-              modelAdmission,
-            });
+            ctx.actionSignal = AbortSignal.any([ctx.request.signal, signal]);
+            ctx.modelAdmission = modelAdmission;
+            if (!isAdmittedFiniteContext(ctx)) {
+              return panic("Finite work ran without its admission");
+            }
+            const admitted = ctx;
             admitted.actionSignal.throwIfAborted();
             return await Result.gen(() => handler(admitted));
           },

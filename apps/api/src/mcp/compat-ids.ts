@@ -134,7 +134,7 @@ export const COMPAT_CORPUS_ID_HINT = `Pass an 'id' from a search result verbatim
 export const compatIdInputSchema = (description: string) =>
   v.pipe(
     v.string(),
-    v.minLength(1),
+    v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(COMPAT_ID_MAX_CHARS),
     v.regex(COMPAT_ID_PATTERN, "Expected an id returned by search"),
     v.description(description),
@@ -158,7 +158,7 @@ export const decodeCompatCorpusId = (raw: string): CompatCorpusId | null => {
 export const compatCorpusIdInputSchema = (description: string) =>
   v.pipe(
     v.string(),
-    v.minLength(1),
+    v.minLength(LIMITS.mcpNonEmptyMin),
     v.maxLength(COMPAT_ID_MAX_CHARS),
     v.regex(COMPAT_CORPUS_ID_PATTERN, "Expected an id returned by search"),
     v.description(description),

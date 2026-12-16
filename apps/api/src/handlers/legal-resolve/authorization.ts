@@ -178,10 +178,9 @@ export const authorizeOncePerRequest = (
     byRequest.set(request, authorization);
     return await authorization;
   };
-  return Object.assign(authorizeRequest, {
-    getExistingAuthorization: async (request: Request) =>
-      await byRequest.get(request),
-  });
+  authorizeRequest.getExistingAuthorization = async (request: Request) =>
+    await byRequest.get(request);
+  return authorizeRequest;
 };
 
 /** The production authorization, shared by the endpoints and the limiter. */
