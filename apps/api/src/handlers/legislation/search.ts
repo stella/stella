@@ -932,11 +932,20 @@ export const rehydrateLegislationCandidates = async ({
           // A probe reads every id it is given, so the last one leaves none.
           return panic("Lazy statute admission left candidates unread");
         }
+        if (admitted.complete) {
+          return { ...hydrated(), settled: undefined };
+        }
+        // A Work is shown as its representative. When that version is a
+        // candidate of this round, its row is read as the eager read reads
+        // it: the page's excerpt comes from its applied copy. Unread, it
+        // ranks below every settled entry, so it joins its Work without
+        // moving one.
+        const shown = new Set(admitted.ranked.map(({ id }) => id));
+        await readRows(ids.filter((id) => shown.has(id)));
+        await readKnownRepresentatives();
         return {
           ...hydrated(),
-          settled: admitted.complete
-            ? undefined
-            : { entries: admitted.ranked.length, units: admitted.units },
+          settled: { entries: admitted.ranked.length, units: admitted.units },
         };
       }),
     () => ({ candidateCount: candidates.length }),
